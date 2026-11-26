@@ -435,7 +435,7 @@ it.effect(
       expect(JSON.parse(outboxEffect!.payloadJson)).toMatchObject({
         create: {
           projectId: `exodus-isolated-worker:${decoded.attempt.attemptId}`,
-          workspaceRoot: snapshot?.workspaceIdentity.cwd,
+          worktreePath: snapshot?.workspaceIdentity.cwd,
         },
       });
       // Keep ExecutionSnapshot schema referenced for strict type check verification.

@@ -462,6 +462,7 @@ it.effect("rejects a malformed persisted digest before reading history content",
     const docs = yield* PersonaDocuments.PersonaDocuments;
     yield* docs.editAboutMe({ expectedRevision: null, content: "valid" });
     yield* sql`PRAGMA ignore_check_constraints = ON`;
+    yield* sql`DROP TRIGGER exodus_persona_versions_immutable`;
     yield* sql`UPDATE exodus_persona_versions SET digest = 'malformed' WHERE document_kind = 'about_me'`;
     expect(yield* Effect.flip(docs.readHistory({ kind: "about_me" }, { includeContent: false })))
       .toMatchObject({ _tag: "PersonaIntegrityError", anomaly: "tampered" });

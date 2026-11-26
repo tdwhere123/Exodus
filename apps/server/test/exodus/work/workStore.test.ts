@@ -851,6 +851,8 @@ describe("workStore SQLite persistence", () => {
         expect(withheld).toBeNull();
 
         // Anti-laundering: even with a live disclosure, Room-audience work cannot publish.
+        const workerBindingRoom = BindingId.make("bind-worker-room-launder");
+        const workerThreadRoom = ThreadId.make("thread-worker-room-launder");
         yield* sql`
           INSERT INTO exodus_conversations (
             conversation_id, kind, bot_id, room_id, version, created_at, updated_at
@@ -861,8 +863,8 @@ describe("workStore SQLite persistence", () => {
             binding_id, conversation_id, bot_id, kind, generation, project_id,
             cwd, thread_id, status, version, created_at, updated_at
           ) VALUES (
-            ${workerBinding2}, NULL, ${botId}, 'ephemeral_worker', 1, NULL,
-            '/isolated/room', ${workerThread2}, 'valid', 1, ${t1}, ${t1}
+            ${workerBindingRoom}, NULL, ${botId}, 'ephemeral_worker', 1, NULL,
+            '/isolated/room', ${workerThreadRoom}, 'valid', 1, ${t1}, ${t1}
           )
         `;
         yield* sql`
@@ -870,11 +872,11 @@ describe("workStore SQLite persistence", () => {
             ${snapRoomId},
             ${JSON.stringify({
               snapshotId: snapRoomId,
-              bindingId: workerBinding2,
+              bindingId: workerBindingRoom,
               bindingGeneration: 1,
               conversationId: originConversationId,
               projectId: null,
-              t3ThreadId: workerThread2,
+              t3ThreadId: workerThreadRoom,
               workspaceIdentity: {
                 cwdSource: "override",
                 cwd: "/isolated/room",
@@ -923,8 +925,8 @@ describe("workStore SQLite persistence", () => {
             responsibleBotId: botId,
             projectId: null,
             attemptId: WorkAttemptId.make("att-pub-room"),
-            bindingId: workerBinding2,
-            childThreadId: workerThread2,
+            bindingId: workerBindingRoom,
+            childThreadId: workerThreadRoom,
             launchMode: "idle_standalone",
             parentRunId: null,
             delegatedTaskId: null,
@@ -937,10 +939,10 @@ describe("workStore SQLite persistence", () => {
           INSERT INTO orchestration_v2_projection_messages (
             message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
           ) VALUES
-            ('msg-pub-room', ${workerThread2}, ${runRoom}, NULL, 'assistant', 0, ${t4}, ${t4}, '{"text":"Room launder attempt"}')
+            ('msg-pub-room', ${workerThreadRoom}, ${runRoom}, NULL, 'assistant', 0, ${t4}, ${t4}, '{"text":"Room launder attempt"}')
         `;
         const roomWithheld = yield* sql.withTransaction(
-          publishCompletedWorkResultInTx(workerThread2, roomWork.workItem, runRoom, t4),
+          publishCompletedWorkResultInTx(workerThreadRoom, roomWork.workItem, runRoom, t4),
         );
         expect(roomWithheld).toBeNull();
       }).pipe(Effect.provide(sqlite)),

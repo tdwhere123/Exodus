@@ -424,7 +424,7 @@ it.effect(
         ) VALUES (
           ${workItemId}, 'Inspect private observation', 'Report safely', NULL, NULL, NULL,
           'automation', 'del:dl', ${JSON.stringify({ kind: "bot_private", botId })},
-          ${botId}, NULL, 'running', NULL, ${attemptId}, 1, ${now}, ${now}
+          ${botId}, NULL, 'running', NULL, NULL, 1, ${now}, ${now}
         )
       `;
       yield* sql`
@@ -435,6 +435,9 @@ it.effect(
           ${attemptId}, ${workItemId}, 1, ${bindingId}, ${childThreadId},
           'idle_standalone', 'accepted', ${snapshotId}, 1, ${now}, ${now}
         )
+      `;
+      yield* sql`
+        UPDATE exodus_work_items SET current_attempt_id = ${attemptId} WHERE work_item_id = ${workItemId}
       `;
 
       const principal = SourceAuthorization.verifyHumanReadPrincipal({

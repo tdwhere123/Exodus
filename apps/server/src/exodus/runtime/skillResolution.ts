@@ -87,15 +87,21 @@ export const discoverExecutionSkills = Effect.fn("ExodusExecution.discoverSkills
   cwd: string,
 ) {
   if (instance?.driverKind !== "pi" || !instance.enabled) return [];
+  const machine = yield* instance.snapshot.getSnapshot;
+  const global = discoveredSkillsFromProviders([machine], null).filter(
+    (skill) => skill.scope === "pi_global",
+  );
+  if (projectId === null) return global;
   if (instance.snapshotForCwd === undefined) {
-    return discoveredSkillsFromProviders([yield* instance.snapshot.getSnapshot], projectId, cwd);
+    const discovered = discoveredSkillsFromProviders([machine], projectId, cwd);
+    return [...new Map([...global, ...discovered].map((skill) => [skill.path, skill])).values()];
   }
   const workspace = yield* instance.snapshotForCwd(cwd).pipe(
     Effect.tapError((cause) => Effect.logWarning("Pi workspace skill discovery failed", cause)),
     Effect.mapError((cause) => new ExecutionSkillDiscoveryError({ cwd, projectId, cause })),
   );
-  // snapshotForCwd returns the scan on the top-level provider. Attach the cwd at its trusted caller.
-  return discoveredSkillsFromProviders(
+  // snapshotForCwd returns the scan on the top-level provider; attach cwd and preserve shadowed globals.
+  const discovered = discoveredSkillsFromProviders(
     [
       {
         ...workspace,
@@ -112,6 +118,7 @@ export const discoverExecutionSkills = Effect.fn("ExodusExecution.discoverSkills
     projectId,
     cwd,
   );
+  return [...new Map([...global, ...discovered].map((skill) => [skill.path, skill])).values()];
 });
 
 export const resolveFrozenExecutionSkills = Effect.fn("ExodusExecution.resolveFrozenSkills")(

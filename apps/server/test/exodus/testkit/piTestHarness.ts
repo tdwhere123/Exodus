@@ -68,7 +68,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-pi-test-" });
+  const root = yield* fs.makeTempDirectoryScoped({ directory: "/tmp", prefix: "exodus-pi-test-" });
   const home = path.join(root, "home");
   const cwd = path.join(root, "project");
   const agentDir = path.join(root, "agent");
@@ -213,6 +213,11 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
       instanceId,
       displayName: "Local Pi",
       environment: [
+        { name: "HOME", value: home, sensitive: false },
+        { name: "XDG_CONFIG_HOME", value: environment.XDG_CONFIG_HOME, sensitive: false },
+        { name: "XDG_DATA_HOME", value: environment.XDG_DATA_HOME, sensitive: false },
+        { name: "XDG_CACHE_HOME", value: environment.XDG_CACHE_HOME, sensitive: false },
+        { name: "XDG_STATE_HOME", value: environment.XDG_STATE_HOME, sensitive: false },
         { name: "PI_CODING_AGENT_DIR", value: agentDir, sensitive: false },
         { name: "PI_CODING_AGENT_SESSION_DIR", value: sessionDir, sensitive: false },
       ],

@@ -49,6 +49,13 @@ export type ExcludedMaterial = (SourceRevisionRef | { readonly materialKey: stri
     | "revision_mismatch"
     | "digest_mismatch"
     | "internal_fault"
+    | "not_user_private"
+    | "source_deleted"
+    | "bot_not_active"
+    | "disclosure_missing"
+    | "disclosure_revoked"
+    | "disclosure_expired"
+    | "rule_scope_mismatch"
     | AuthorizationDenyReason;
 };
 

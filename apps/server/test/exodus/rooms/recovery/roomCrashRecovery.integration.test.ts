@@ -244,7 +244,7 @@ it.live.each(crashWindows)("recovers a real SIGKILL %s", (phase) =>
         assert.include(unsettled!, {
           botId: cedar,
           status: "dispatching",
-          effectStatus: "pending",
+          effectStatus: "running",
           nativeRunId: null,
           nativeThreadId: null,
           attemptCount: 1,

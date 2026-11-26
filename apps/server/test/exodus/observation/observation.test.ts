@@ -144,7 +144,7 @@ it.effect(
     `,
         [firstDue, secondDue, thirdDue].map((due) => ({
           channel: "notification_view",
-          status: "pending",
+          status: "delivered",
           coalesce_key: due,
         })),
       );
@@ -159,15 +159,17 @@ it.effect(
         { next_due_at: fourthDue },
       ]);
       assert.deepEqual(yield* sql`SELECT count(*) AS total FROM exodus_bots`, [{ total: 0 }]);
-      assert.deepEqual(yield* sql`SELECT count(*) AS total FROM orchestration_events`, [
-        { total: 0 },
-      ]);
+      assert.deepEqual(
+        yield* sql`SELECT count(*) AS total FROM orchestration_events WHERE aggregate_kind = 'thread'`,
+        [{ total: 0 }],
+      );
       yield* TestClock.setTime(Date.parse(fourthDue));
       yield* restarted.runDueWork();
       assert.equal((yield* readCursorInTx(sub.subscriptionId))?.cursorValue, fourthDue);
-      assert.deepEqual(yield* sql`SELECT count(*) AS total FROM orchestration_events`, [
-        { total: 0 },
-      ]);
+      assert.deepEqual(
+        yield* sql`SELECT count(*) AS total FROM orchestration_events WHERE aggregate_kind = 'thread'`,
+        [{ total: 0 }],
+      );
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 

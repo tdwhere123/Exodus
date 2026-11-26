@@ -1775,6 +1775,9 @@ export const layer = Layer.effect(
                     live.schedule_json !== row.schedule_json
                   )
                     return "disabled" as const;
+                  const isOffline =
+                    request.receivedAt !== undefined &&
+                    DateTime.toEpochMillis(receivedAt) < DateTime.toEpochMillis(startupTime);
                   const fact = yield* provideObservation(
                     recordScheduledWebhookInTx({
                       task: { ...task, schedule },
@@ -1782,11 +1785,8 @@ export const layer = Layer.effect(
                       deliveryId,
                       now: iso(now),
                       relayReceivedAt: request.receivedAt === undefined ? null : receivedAtIso,
-                      offlineBatch: receivedAtIso < startedAt ? `offline:${startedAt}` : undefined,
-                      expiresAt:
-                        maxAgeMinutes === null
-                          ? undefined
-                          : DateTime.toEpochMillis(receivedAt) + maxAgeMinutes * 60_000,
+                      offlineBatch: isOffline ? `offline:${startedAt}` : undefined,
+                      expiresAt: maxAgeMinutes === null ? undefined : DateTime.toEpochMillis(receivedAt) + maxAgeMinutes * 60_000,
                     }),
                   );
                   const outcome = fact.kind === "recorded" ? ("accepted" as const) : fact.kind;

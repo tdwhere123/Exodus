@@ -587,6 +587,36 @@ it.live(
         },
       });
       yield* seedWorker();
+      const sql = yield* SqlClient.SqlClient;
+      const nowIso = "2026-11-20T00:00:00.000Z";
+      yield* sql`
+        INSERT INTO exodus_work_items (
+          work_item_id, goal, completion_condition, origin_conversation_id, origin_binding_id,
+          origin_message_id, origin_initiator_kind, origin_delivery_id, origin_audience_json,
+          responsible_bot_id, project_id, status, waiting_reason, current_attempt_id,
+          version, created_at, updated_at
+        ) VALUES (
+          'work:progressive-worker', 'Execute restricted worker task', 'Complete safely',
+          ${workerCaller.conversationId}, ${mainCaller.bindingId}, NULL, 'user', NULL,
+          ${JSON.stringify({ kind: "bot_private", botId: workerCaller.botId })},
+          ${workerCaller.botId}, ${projectA}, 'running', NULL, NULL, 1, ${nowIso}, ${nowIso}
+        )
+      `;
+      yield* sql`
+        INSERT INTO exodus_work_attempts (
+          attempt_id, work_item_id, attempt_ordinal, binding_id, child_thread_id,
+          launch_mode, phase, execution_snapshot_id, version, created_at, updated_at
+        ) VALUES (
+          'attempt:progressive-worker', 'work:progressive-worker', 1,
+          ${workerCaller.bindingId}, ${workerCaller.threadId},
+          'idle_standalone', 'accepted', NULL, 1, ${nowIso}, ${nowIso}
+        )
+      `;
+      yield* sql`
+        UPDATE exodus_work_items
+        SET current_attempt_id = 'attempt:progressive-worker'
+        WHERE work_item_id = 'work:progressive-worker'
+      `;
 
       yield* scenario.runTurn({
         ordinal: 1,

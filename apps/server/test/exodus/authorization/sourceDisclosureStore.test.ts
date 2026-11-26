@@ -10,6 +10,7 @@ import {
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import { createRuleInTx, createSubscriptionInTx } from "../../../src/exodus/observation/observationStore.ts";
 import { createFormalSource } from "../../../src/exodus/sources/sourceStore.ts";
@@ -55,6 +56,7 @@ const seedReceiptInTx = Effect.fn("DisclosureStoreTest.seedReceipt")(function* (
 
 it.effect("grants, lists, verifies, and terminally revokes user_private disclosures with receipts", () =>
   Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(now));
     yield* seedMainBot();
     yield* seedOtherBot();
     const sql = yield* SqlClient.SqlClient;

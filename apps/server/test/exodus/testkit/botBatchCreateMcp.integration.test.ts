@@ -423,9 +423,9 @@ it.live(
         expect((yield* trace(forceCall(primaryMcp.scope, retry))).result).toMatchObject({
           status: "succeeded",
         });
-        expect(queries.find(({ query }) => query.includes("SELECT run.run_id"))?.connection).toBe(
-          "writer",
-        );
+        expect(
+          queries.findLast(({ query }) => query.includes("SELECT run.run_id"))?.connection,
+        ).toBe("writer");
 
         yield* bots.setMainBot({ botId: secondary.bot.botId });
         expect(yield* listTools(config, session)).not.toContain(CreateBotsToolName);

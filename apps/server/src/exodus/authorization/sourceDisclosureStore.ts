@@ -534,9 +534,9 @@ export const verifyLiveSourceDisclosureInTx = Effect.fn("SourceDisclosureStore.v
       return { decision: "allow", disclosure: grant };
     }
 
+    if (sawRuleMismatch) return { decision: "deny", reason: "rule_scope_mismatch" };
     if (sawRevoked) return { decision: "deny", reason: "disclosure_revoked" };
     if (sawExpired) return { decision: "deny", reason: "disclosure_expired" };
-    if (sawRuleMismatch) return { decision: "deny", reason: "rule_scope_mismatch" };
     return { decision: "deny", reason: "disclosure_missing" };
   },
 );

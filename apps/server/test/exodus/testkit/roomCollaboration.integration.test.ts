@@ -483,7 +483,7 @@ it.live(
       const globalSkillsDir = path.join(pi.agentDir, "skills");
       const globalEnabledPath = yield* writeSkillFile(globalSkillsDir, "room-global-enabled");
       const globalDisabledPath = yield* writeSkillFile(globalSkillsDir, "room-global-disabled");
-      const projDir = yield* fs.makeTempDirectoryScoped({ prefix: "room-e2e-proj-" });
+      const projDir = yield* fs.makeTempDirectoryScoped({ directory: "/tmp", prefix: "room-e2e-proj-" });
       const projSkillPath = yield* writeSkillFile(
         path.join(projDir, ".pi", "skills"),
         "room-project-only",

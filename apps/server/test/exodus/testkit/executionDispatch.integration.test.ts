@@ -306,7 +306,11 @@ it.live("starts a queued frozen model after a selection change and keeps it thro
       expect(request.body).toMatchObject({ model: "deliberate", reasoning_effort: "high" });
     }
     expect(yield* listExecutionAdoptions(runId)).toMatchObject([
-      { toolPolicyRevision: null, discrepancies: ["tool_policy_unobserved"] },
+      {
+        toolPolicyRevision: 1,
+        discrepancies: [],
+        provenance: expect.objectContaining({ toolPolicyRevision: "host_enforced" }),
+      },
     ]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );

@@ -142,10 +142,9 @@ const resolveScratchRoot = Effect.fn("RuntimePolicyV2.resolveScratchRoot")(funct
   services: ProjectScopeServices,
 ) {
   if (Option.isNone(services.serverConfigOpt) || Option.isNone(services.pathOpt)) return undefined;
-  const rawScratchRoot = services.pathOpt.value.resolve(
-    services.serverConfigOpt.value.baseDir,
-    "scratch",
-  );
+  const baseDir = services.serverConfigOpt.value.baseDir;
+  if (typeof baseDir !== "string" || baseDir.length === 0) return undefined;
+  const rawScratchRoot = services.pathOpt.value.resolve(baseDir, "scratch");
   return yield* canonicalizePathForScope(services.fsOpt, services.pathOpt.value, rawScratchRoot);
 });
 

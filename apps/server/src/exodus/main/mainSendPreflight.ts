@@ -30,6 +30,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -37,6 +38,7 @@ import { hasUnsafeHandoffReplay } from "../handoff/handoffEvidence.ts";
 import { StartWorkerToolName } from "../mcp/tools.ts";
 
 import { isActiveRun } from "../../orchestration-v2/policy/CommandPolicy.ts";
+import { isProjectionStoreThreadNotFoundError } from "../../orchestration-v2/projection/errors.ts";
 import * as ProjectStore from "../../orchestration-v2/projects/ProjectStore.ts";
 import * as RuntimePolicy from "../../orchestration-v2/projects/RuntimePolicy.ts";
 import * as ThreadManagement from "../../orchestration-v2/threads/ThreadManagementService.ts";
@@ -279,9 +281,30 @@ const validatePauseAndSteer = Effect.fn("ExodusMainPreflight.validatePauseAndSte
   if (Option.isNone(services.threadManagement)) {
     return yield* mainError("configuration_unavailable", { _tag: "configuration_unavailable" });
   }
-  const projection = yield* services.threadManagement.value
-    .getThreadProjection(existingBinding.threadId)
-    .pipe(Effect.mapError(() => mainError("internal_fault", { _tag: "internal_fault" })));
+  const projectionResult = yield* Effect.result(
+    services.threadManagement.value.getThreadProjection(existingBinding.threadId),
+  );
+  if (Result.isFailure(projectionResult)) {
+    const failure = projectionResult.failure as {
+      readonly _tag?: string;
+      readonly cause?: unknown;
+    };
+    const isMissingThread =
+      failure._tag === "ThreadManagementThreadNotFoundError" ||
+      (failure._tag === "OrchestratorProjectionError" &&
+        isProjectionStoreThreadNotFoundError(failure.cause));
+    if (!isMissingThread) {
+      return yield* mainError("internal_fault", { _tag: "internal_fault" });
+    }
+    if (payload.steerTargetRunId !== undefined) {
+      return yield* mainError("invalid_steer_target", { _tag: "target_invalidated" });
+    }
+    if (payload.heldQueueDisposition !== undefined) {
+      return yield* mainError("held_queue_not_active", { _tag: "target_invalidated" });
+    }
+    return { existingThread: undefined, steeredTargetSnapshot: undefined };
+  }
+  const projection = projectionResult.success;
   const hasHold = projection.thread.queuePause?.hold != null;
   if (payload.steerTargetRunId !== undefined) {
     if (payload.heldQueueDisposition !== undefined) {

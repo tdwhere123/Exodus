@@ -229,8 +229,8 @@ it.live(
       });
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const projADir = yield* fs.makeTempDirectoryScoped({ prefix: "fork-e2e-proj-a-" });
-      const projBDir = yield* fs.makeTempDirectoryScoped({ prefix: "fork-e2e-proj-b-" });
+      const projADir = yield* fs.makeTempDirectoryScoped({ directory: "/tmp", prefix: "fork-e2e-proj-a-" });
+      const projBDir = yield* fs.makeTempDirectoryScoped({ directory: "/tmp", prefix: "fork-e2e-proj-b-" });
       const globalSkillsDir = path.join(pi.agentDir, "skills");
       const globalEnabledPath = yield* writeSkillFile(globalSkillsDir, "fork-global-enabled");
       const globalDisabledPath = yield* writeSkillFile(globalSkillsDir, "fork-global-disabled");
@@ -695,7 +695,7 @@ it.live(
         ],
       });
       const fs = yield* FileSystem.FileSystem;
-      const projDir = yield* fs.makeTempDirectoryScoped({ prefix: "fork-fail-proj-" });
+      const projDir = yield* fs.makeTempDirectoryScoped({ directory: "/tmp", prefix: "fork-fail-proj-" });
 
       yield* Effect.gen(function* () {
         yield* EffectWorker.runDaemonWithOptions({ concurrency: 2 }).pipe(Effect.forkScoped);
@@ -1046,8 +1046,8 @@ it.live(
       });
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const projADir = yield* fs.makeTempDirectoryScoped({ prefix: "fork-cont-a-" });
-      const projBDir = yield* fs.makeTempDirectoryScoped({ prefix: "fork-cont-b-" });
+      const projADir = yield* fs.makeTempDirectoryScoped({ directory: "/tmp", prefix: "fork-cont-a-" });
+      const projBDir = yield* fs.makeTempDirectoryScoped({ directory: "/tmp", prefix: "fork-cont-b-" });
       const specPath = path.join(projBDir, "design-notes.md");
       const removedPath = path.join(projBDir, "removed-notes.md");
       const specBody = "PROJECT_B_FILE_BODY_AUTHORIZED";

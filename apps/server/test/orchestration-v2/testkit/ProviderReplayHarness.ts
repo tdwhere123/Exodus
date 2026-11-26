@@ -9,7 +9,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import type * as Scope from "effect/Scope";
-import type * as SqlClient from "effect/sql/SqlClient";
+import * as SqlClient from "effect/sql/SqlClient";
 import type { MigrationError } from "effect/sql/Migrator";
 import type { SqlError } from "effect/sql/SqlError";
 
@@ -39,6 +39,8 @@ import * as ContextHandoffService from "../../../src/orchestration-v2/continuity
 import * as EffectOutbox from "../../../src/orchestration-v2/journal/EffectOutbox.ts";
 import * as EffectWorker from "../../../src/orchestration-v2/effects/EffectWorker.ts";
 import * as EventSink from "../../../src/orchestration-v2/commit/EventSink.ts";
+import { EventSinkTransactionParticipants } from "../../../src/orchestration-v2/commit/EventSinkParticipants.ts";
+import { associateExecutionRun } from "../../../src/exodus/runtime/executionSnapshots.ts";
 import * as ThreadViewers from "../../../src/orchestration-v2/live/ThreadViewers.ts";
 import * as EventStore from "../../../src/orchestration-v2/journal/EventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
@@ -403,7 +405,19 @@ export function layerWithRegistry<Error>(
           Layer.provide(layerRuntimeBase),
         );
   const layerEventSinkProvided = EventSink.layerFromStores.pipe(
-    Layer.provide(Layer.mergeAll(layerStores, layerDatabase, ThreadViewers.layer)),
+    Layer.provide(
+      Layer.mergeAll(
+        layerStores,
+        layerDatabase,
+        ThreadViewers.layer,
+        Layer.succeed(EventSinkTransactionParticipants, {
+          onEventApplied: () => Effect.void,
+          onCommandExecutionAssociate: (sql, execution) =>
+            associateExecutionRun(execution).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+          onProjectPromoted: () => Effect.succeed([]),
+        }),
+      ),
+    ),
   );
   const layerRuntime = layerResolvedRuntime;
   const layerCommandReceiptStoreProvided = CommandReceiptStore.layer.pipe(

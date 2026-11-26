@@ -230,20 +230,19 @@ export const dispatchPullRequestWatchBatch = Effect.fn("PullRequestWatchDelivery
     const binding =
       sql === undefined ? undefined : yield* readPullRequestWatchBinding(sql, threadId);
     const hasWake = items.some((item) => item.wake !== undefined);
-    const decision =
-      binding === undefined && hasWake
-        ? yield* verifyAndRecordWakeAuthorization({
-            threadId,
-            projectId,
-            pullRequestKey: threadPullRequestKeyOf(first.target.link),
-            authorization,
-            sql,
-            onSuppressed: input.onSuppressed,
-          })
-        : undefined;
+    const decision = hasWake
+      ? yield* verifyAndRecordWakeAuthorization({
+          threadId,
+          projectId,
+          pullRequestKey: threadPullRequestKeyOf(first.target.link),
+          authorization,
+          sql,
+          onSuppressed: input.onSuppressed,
+        })
+      : undefined;
     const command = watchSyncCommand(
       items,
-      decision?.allowed === true && decision.subject === "native",
+      binding === undefined && decision?.allowed === true && decision.subject === "native",
       commandId,
       input.messageId,
     );

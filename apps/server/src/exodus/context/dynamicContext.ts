@@ -12,6 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { lookupFormalSource } from "../sources/SourceReader.ts";
 
 import type * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
+import { verifyLiveSourceDisclosureInTx } from "../authorization/sourceDisclosureStore.ts";
 import type {
   CurrentSection,
   DynamicSection,
@@ -111,8 +112,18 @@ export const authorizePinnedSource = Effect.fn("ContextAssembler.authorizePinned
   if (live.revision !== source.revision) return "revision_mismatch" as const;
   if (source.digest !== undefined && live.digest !== source.digest)
     return "digest_mismatch" as const;
-  if (live.owner.kind === "user_private" && caller.kind === "room_member") {
-    return "source_scope_denied" as const;
+  if (live.owner.kind === "user_private") {
+    if (caller.kind === "room_member") {
+      return "source_scope_denied" as const;
+    }
+    const disclosure = yield* Effect.result(
+      verifyLiveSourceDisclosureInTx({
+        targetBotId: caller.botId,
+        source: live,
+      }),
+    );
+    if (Result.isFailure(disclosure)) return "internal_fault" as const;
+    if (disclosure.success.decision === "deny") return disclosure.success.reason;
   }
   const result = yield* Effect.result(authorization.authorizeSourceRead(caller, live));
   if (Result.isFailure(result)) return "internal_fault" as const;

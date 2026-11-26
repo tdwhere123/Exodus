@@ -54,6 +54,7 @@ import {
 } from "../runtime/executionStart.ts";
 import { type ExecutionSnapshotAdmission } from "../runtime/executionSnapshots.ts";
 import { discoverExecutionSkills } from "../runtime/skillResolution.ts";
+import { lookupFormalSource } from "../sources/SourceReader.ts";
 import { validateAndPinWorkerSources } from "./workResultPublication.ts";
 import {
   appendRetryAttemptInTx,
@@ -341,6 +342,25 @@ export const prepareWorkerAttempt = Effect.fn("WorkerAdmission.prepareAttempt")(
 ) {
   const origin =
     payload.origin.conversationId === null ? null : yield* readWorkerOrigin(payload.origin, actor);
+  const resolvedAudience =
+    origin === null || payload.origin.conversationId === null
+      ? payload.origin.audience
+      : origin.roomId === null
+        ? ({ kind: "bot_private", botId: origin.botId } as const)
+        : ({ kind: "room", roomId: origin.roomId } as const);
+  if (
+    (resolvedAudience.kind === "room" || resolvedAudience.kind === "project") &&
+    (payload.explicitSources?.length ?? 0) > 0
+  ) {
+    for (const ref of payload.explicitSources!) {
+      const source = yield* lookupFormalSource(ref.sourceId).pipe(
+        Effect.catchTags({ SchemaError: () => Effect.undefined }),
+      );
+      if (source?.owner.kind === "user_private") {
+        return yield* Effect.fail(denied);
+      }
+    }
+  }
   const parent = yield* resolveParent(origin, actor, payload.parentRunId, retry);
   const bot = yield* readBotById(payload.responsibleBotId);
   if (bot?.lifecycle !== "active") return yield* Effect.fail(invalidated);

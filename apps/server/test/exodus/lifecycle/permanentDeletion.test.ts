@@ -451,7 +451,12 @@ it.effect(
           bindingId: main.bindingId,
           bindingGeneration: 1,
           t3ThreadId: main.threadId,
-          personaVersionRefs: { selfAgreementVersion: 1 },
+          personaVersionRefs: {
+            publicBaselineVersion: null,
+            aboutMeVersion: null,
+            selfAgreementVersion: 1,
+            selfHabitsVersion: null,
+          },
         })}, ${runId}
       )
     `;

@@ -1446,6 +1446,20 @@ it.effect(
       }
 
       // Room views cannot launder user_private references even for human or Room caller.
+      yield* sql`
+        INSERT INTO exodus_rooms (
+          room_id, conversation_id, name, coordinator_bot_id, project_id,
+          next_seq, revision, created_at, updated_at
+        ) VALUES (
+          ${roomId}, ${roomCaller.conversationId}, 'Room Launder', ${botId}, ${projectA},
+          1, 1, ${timestamp}, ${timestamp}
+        )
+      `;
+      yield* sql`
+        INSERT INTO exodus_room_members (
+          room_id, bot_id, status, revision, joined_at, removed_at, updated_at
+        ) VALUES (${roomId}, ${botId}, 'active', 1, ${timestamp}, NULL, ${timestamp})
+      `;
       const roomPrivViewId = RichViewId.make("view-room-user-private");
       yield* sql`
         INSERT INTO exodus_ui_views (

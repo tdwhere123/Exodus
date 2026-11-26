@@ -830,7 +830,7 @@ const layerBase: Layer.Layer<
                   acceptedAt: input.acceptedAt,
                   resultSequence: yield* eventStore.latestSequence({ threadId: input.threadId }),
                   status: "rejected",
-                  error: "Cannot fork a missing or deleted thread.",
+                  error: "Cannot fork a missing or deleted thread.", resultProof: null,
                 };
                 yield* commandReceipts.upsert(receipt);
                 return {
@@ -878,7 +878,7 @@ const layerBase: Layer.Layer<
             acceptedAt: input.acceptedAt,
             resultSequence: sequence,
             status: "accepted",
-            error: null,
+            error: null, resultProof: null,
           };
           yield* commandReceipts.upsert(receipt);
           const cancelledEffectIds =
@@ -930,7 +930,7 @@ const layerBase: Layer.Layer<
             acceptedAt: input.rejectedAt,
             resultSequence: sequence,
             status: "rejected",
-            error: input.error,
+            error: input.error, resultProof: null,
           };
           const inserted = yield* commandReceipts.insertIfAbsent(receipt);
           if (inserted) {

@@ -335,7 +335,8 @@ it.live("runtime startup reconciles a durable native acceptance before the worke
         WHERE command_id = ${row!.commandId}
       `;
       yield* sql`
-        UPDATE orchestration_v2_effect_outbox SET status = 'running', lease_owner = 'lost-worker', completed_at = NULL
+        UPDATE orchestration_v2_effect_outbox
+        SET status = 'running', outcome_code = NULL, lease_owner = 'lost-worker', completed_at = NULL
         WHERE json_extract(payload_json, '$.message.messageId') = ${row!.commandId}
       `;
       const startupRecovery = ExodusRecovery.layer.pipe(
