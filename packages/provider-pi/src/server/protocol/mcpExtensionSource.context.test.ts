@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeModule from "node:module";
+import * as NodeTimers from "node:timers/promises";
 import * as NodeVM from "node:vm";
 import { assert, describe, expect, it } from "@effect/vitest";
 
@@ -34,6 +35,12 @@ type ToolCallHook = (
   ctx: { ui: { confirm: (title: string, detail?: string) => Promise<boolean> } },
 ) => Promise<{ block: true; reason: string } | undefined>;
 
+type BashExecutor = (
+  command: string,
+  cwd: string,
+  options: { signal?: AbortSignal },
+) => Promise<unknown>;
+
 async function loadExtension(
   env: NodeJS.ProcessEnv = {},
   options: {
@@ -41,10 +48,12 @@ async function loadExtension(
     tools?: ReadonlyArray<string>;
     installedPath?: string;
     context?: (route: string, body: string | undefined) => Response;
+    resource?: (request: { action: string }, signal?: AbortSignal) => Promise<unknown>;
   } = {},
 ) {
   const handlers = new Map<string, unknown>();
   const commands = new Map<string, CommandHandler>();
+  let bash: BashExecutor | undefined;
   const registered: Array<{ name: string; sourceInfo: { path: string } }> = [];
   const source = NodeModule.stripTypeScriptTypes(
     PI_EXODUS_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
@@ -60,8 +69,14 @@ async function loadExtension(
       }
     : env;
   await NodeVM.runInNewContext(`${source}\nexodusMcpExtension(pi)`, {
-    process: { env: processEnv },
+    process: { env: processEnv, cwd: () => "/fixture" },
+    createBashToolDefinition: (_cwd: string, options: { operations: { exec: BashExecutor } }) => {
+      bash = options.operations.exec;
+      return { name: "bash" };
+    },
+    AbortController,
     AbortSignal,
+    NodeTimers,
     URL,
     ...(options.context === undefined
       ? {}
@@ -69,6 +84,7 @@ async function loadExtension(
           __exodusTransportGuard: {
             bridgeToken: () => "fixture-token",
             enableBridge: () => undefined,
+            resource: options.resource,
           },
         }),
     NodeCrypto,
@@ -108,10 +124,42 @@ async function loadExtension(
       getAllTools: () => registered,
     },
   });
-  return { handlers, commands };
+  return { handlers, commands, bash };
 }
 
 describe("Pi Run context", () => {
+  it("requests capacity in the authorized executor and cancels a waiting operation", async () => {
+    const controller = new AbortController();
+    const calls: string[] = [];
+    const { handlers, bash } = await loadExtension(
+      {
+        [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+        [EXODUS_PI_RUNTIME_MODE_ENV]: "approval-required",
+      },
+      {
+        mcp: true,
+        context: () => new Response(null, { status: 204 }),
+        resource: async ({ action }) => {
+          calls.push(action);
+          if (action === "reserve") controller.abort();
+          return {
+            status: action === "reserve" ? 202 : 200,
+            epoch: "epoch",
+            operationId: "operation",
+          };
+        },
+      },
+    );
+    const hook = handlers.get("tool_call") as ToolCallHook;
+    const event = { toolName: "bash", input: { command: "echo fixture" } };
+    expect((await hook(event, { ui: { confirm: async () => false } }))?.block).toBe(true);
+    expect(await hook(event, { ui: { confirm: async () => true } })).toBeUndefined();
+    expect(calls).toEqual([]);
+    await expect(bash!("echo fixture", "/fixture", { signal: controller.signal })).rejects.toThrow(
+      "aborted",
+    );
+    expect(calls).toEqual(["reserve", "finish"]);
+  });
   it("acknowledges after assembling authenticated context into the system prompt", async () => {
     const sections: Record<string, string> = {};
     const calls: string[] = [];
@@ -131,6 +179,8 @@ describe("Pi Run context", () => {
       },
     );
     assert.isFalse(commands.has("t3-exodus-context"));
+    const userBash = handlers.get("user_bash") as () => { result: { exitCode: number } };
+    assert.equal(userBash().result.exitCode, 1);
     const hook = handlers.get("before_agent_start") as AgentStartHook;
     await hook(
       { systemPrompt: "base", systemPromptOptions: { sections } },

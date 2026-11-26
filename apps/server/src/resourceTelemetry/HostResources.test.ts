@@ -92,6 +92,41 @@ const read = Effect.gen(function* () {
 });
 
 describe("HostResources.layer", () => {
+  it.effect(
+    "samples workload ancestors and retains unavailable metrics without a subscriber",
+    () => {
+      const target = HostResources.workloadControlGroup;
+      const parent = target.slice(0, target.lastIndexOf("/"));
+      return Effect.gen(function* () {
+        const host = yield* HostResources.HostResources;
+        yield* TestClock.adjust("200 millis");
+        const perception = host.perception!;
+        const sample = yield* perception.latest;
+        assert.strictEqual(sample.epoch, perception.epoch);
+        assert.strictEqual(sample.guestHeadroomBytes, 2 * GiB);
+        assert.deepEqual(sample.memoryDomains.slice(0, 2), [
+          { path: target, limitBytes: "max", headroomBytes: "max" },
+          { path: parent, limitBytes: GiB, headroomBytes: GiB - MiB },
+        ]);
+        assert.strictEqual(sample.swapFreeBytes, null);
+        assert.strictEqual(sample.provenance["swapFreeBytes"], "unknown");
+        yield* perception.setHeavyActivity(true);
+        yield* TestClock.adjust("2 seconds");
+        const history = yield* perception.history;
+        assert.isTrue(history.length > 1);
+        assert.isTrue(history[history.length - 1]!.revision > sample.revision);
+      }).pipe(
+        Effect.provide(
+          linuxHost({
+            ...unlimitedCgroup,
+            [target + "/memory.max"]: ["max"],
+            [parent + "/memory.max"]: [String(GiB)],
+            [parent + "/memory.current"]: [String(MiB)],
+          }),
+        ),
+      );
+    },
+  );
   it.effect("reports the CPU quota and usage of the server's cgroup", () =>
     Effect.gen(function* () {
       setup();

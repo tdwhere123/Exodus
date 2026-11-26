@@ -1943,6 +1943,7 @@ export const layer: Layer.Layer<
           runId,
           session,
           skills,
+          hostToolPolicyRevision: snapshot.toolPolicyRevision,
           workspaceIdentity: frozenStart.success.workspaceIdentity,
           multiRootDegraded: resolvedRuntimePolicy.workspaceResolution?.multiRootDegraded ?? null,
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql));

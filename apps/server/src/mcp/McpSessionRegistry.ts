@@ -40,11 +40,11 @@ export interface McpSessionRegistryShape {
     rawToken: string,
   ) => Effect.Effect<McpInvocationContext.McpThreadInvocationScope | undefined>;
   /** Undefined steer IDs mean authorization only. An empty list still submits the active turn. */
-  readonly authorizeExecutionSend?: (
+  readonly authorizeExecutionSend?: <E>(
     caller: McpInvocationContext.McpThreadCaller,
     requestedSteerAssemblyIds: readonly string[] | undefined,
-    authorize: (assemblyIds: readonly string[]) => Effect.Effect<boolean>,
-  ) => Effect.Effect<boolean>;
+    authorize: (assemblyIds: readonly string[]) => Effect.Effect<boolean, E>,
+  ) => Effect.Effect<boolean, E>;
   readonly armMaintenance?: (
     providerSessionId: string,
     settledRunId: RunId,
@@ -54,11 +54,11 @@ export interface McpSessionRegistryShape {
     providerSessionId: string,
     operationId: string,
   ) => Effect.Effect<void>;
-  readonly authorizeMaintenance?: (
+  readonly authorizeMaintenance?: <E>(
     caller: McpInvocationContext.McpThreadCaller,
     operationId: string,
-    authorize: Effect.Effect<boolean>,
-  ) => Effect.Effect<boolean>;
+    authorize: Effect.Effect<boolean, E>,
+  ) => Effect.Effect<boolean, E>;
   readonly getExecutionContext?: (
     caller: McpInvocationContext.McpThreadCaller,
   ) => Effect.Effect<RunContext | undefined>;
@@ -508,28 +508,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   });
 });
 
-let activeMcpSessionRegistry: McpSessionRegistryShape | undefined;
-
-const make = Effect.acquireRelease(
-  makeWithOptions().pipe(
-    Effect.tap((registry) =>
-      Effect.sync(() => {
-        activeMcpSessionRegistry = registry;
-      }),
-    ),
-  ),
-  (registry) =>
-    Effect.sync(() => {
-      if (activeMcpSessionRegistry === registry) {
-        activeMcpSessionRegistry = undefined;
-      }
-    }),
-);
-
-export const layer = Layer.effect(McpSessionRegistry, make);
-
-export const touchActiveMcpThread = (threadId: ThreadId): Effect.Effect<void> =>
-  activeMcpSessionRegistry ? activeMcpSessionRegistry.touch(threadId) : Effect.void;
+export const layer = Layer.effect(McpSessionRegistry, makeWithOptions());
 
 export const __testing = {
   make: makeWithOptions,

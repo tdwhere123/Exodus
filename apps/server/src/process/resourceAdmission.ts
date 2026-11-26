@@ -1,0 +1,663 @@
+// @effect-diagnostics nodeBuiltinImport:off -- flock must inherit the server's open file description.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFs from "node:fs/promises";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Layer from "effect/Layer";
+import * as Semaphore from "effect/Semaphore";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+
+import {
+  agentWorkloadDomain,
+  HostResources,
+  workloadControlGroup,
+  type ResourceSample,
+} from "../resourceTelemetry/HostResources.ts";
+import { tryReserveOperationWorkspace } from "../workspace/workspaceLease.ts";
+import {
+  capOperationScope,
+  drainOperationScope,
+  operationGroupName,
+  verifyOperationMember,
+} from "./agentScope.ts";
+
+const GiB = 1024 ** 3;
+const watermark = 2 * GiB;
+const maxQueue = 32;
+const leaseMs = 30_000;
+const monotonicMillis = Clock.monotonicTimeNanos.pipe(
+  Effect.map((nanos) => Number(nanos / 1_000_000n)),
+);
+
+type Phase =
+  | "waiting"
+  | "reserved"
+  | "launching"
+  | "running"
+  | "draining"
+  | "cleanup_unknown"
+  | "terminal";
+type WaitReason = "slot" | "pressure" | "stale" | "containment";
+type AdmissionDecision = WaitReason | "impossible" | "reserve";
+
+type AuthorizedOperation =
+  | { readonly kind: "bounded_read"; readonly maxBytes: number }
+  | { readonly kind: "shell" | "build" | "test" | "typecheck" | "script" };
+
+export function classifyAuthorizedOperation(operation: AuthorizedOperation) {
+  return operation.kind === "bounded_read" &&
+    Number.isSafeInteger(operation.maxBytes) &&
+    operation.maxBytes >= 0 &&
+    operation.maxBytes <= 64 * 1024
+    ? "light"
+    : "heavy";
+}
+
+export function decideReservation(input: {
+  sample: ResourceSample;
+  epoch: string;
+  now: number;
+  requested: number;
+  reserved: number;
+  contained: boolean;
+}): AdmissionDecision {
+  const { sample, requested, reserved } = input;
+  if (!Number.isSafeInteger(requested) || requested <= 0) return "impossible";
+  if (
+    sample.epoch !== input.epoch ||
+    sample.freshness !== "fresh" ||
+    sample.sampledAt > input.now ||
+    input.now - sample.sampledAt > 6000
+  )
+    return "stale";
+  if (
+    !input.contained ||
+    sample.guestHeadroomBytes === null ||
+    sample.guestTotalBytes === null ||
+    !sample.memoryDomains.length ||
+    sample.memoryDomains.some((d) => d.headroomBytes === null || d.limitBytes === null)
+  )
+    return "containment";
+  const limits = [
+    sample.guestTotalBytes,
+    ...sample.memoryDomains.flatMap((d) =>
+      typeof d.limitBytes === "number" ? [d.limitBytes] : [],
+    ),
+  ];
+  if (limits.some((limit) => limit - watermark < requested)) return "impossible";
+  if (reserved > 0) return "slot";
+  const headroom = [
+    sample.guestHeadroomBytes,
+    ...sample.memoryDomains.flatMap((d) =>
+      typeof d.headroomBytes === "number" ? [d.headroomBytes] : [],
+    ),
+  ];
+  return headroom.every((value) => value - watermark - reserved >= requested)
+    ? "reserve"
+    : "pressure";
+}
+
+interface Operation {
+  readonly operationId: string;
+  readonly epoch: string;
+  readonly runId: string;
+  readonly sessionId: string;
+  readonly requestedBytes: number;
+  readonly directory: string;
+  phase: Phase;
+  waitReason: WaitReason | null;
+  expiresAt: number;
+  scopeCreated: boolean;
+  workspaceRelease?: Effect.Effect<void>;
+  workspaceCwd?: string;
+}
+
+interface AdmissionNotice {
+  readonly sequence: number;
+  readonly runId: string;
+  readonly operationId: string;
+  readonly phase: Phase;
+  readonly reason: string;
+}
+
+interface AdmissionSnapshot {
+  readonly epoch: string;
+  readonly revision: number;
+  readonly operations: readonly (Pick<
+    Operation,
+    "operationId" | "runId" | "phase" | "requestedBytes" | "waitReason"
+  > & {
+    queuePosition: number | null;
+    containment: "verified" | "unknown";
+  })[];
+  readonly reservedBytes: number;
+  readonly availableBytes: number | null;
+  readonly notices: readonly AdmissionNotice[];
+}
+
+type Action = "reserve" | "launch" | "confirm" | "renew" | "finish";
+export interface ResourceRequest {
+  readonly cwd: string;
+  readonly workload: AuthorizedOperation;
+  readonly action: Action;
+  readonly operationId: string;
+  readonly sessionId: string;
+  readonly runId: string;
+  readonly epoch?: string | undefined;
+  readonly pid?: number | undefined;
+  readonly exitSignal?: "SIGKILL" | undefined;
+}
+
+interface PermitResponse {
+  readonly status: number;
+  readonly reason: string;
+  readonly epoch?: string;
+  readonly directory?: string;
+  readonly operationId?: string;
+}
+
+export class PhysicalResourceAdmission extends Context.Service<
+  PhysicalResourceAdmission,
+  {
+    readonly snapshot: SubscriptionRef.SubscriptionRef<AdmissionSnapshot>;
+    readonly handle: (request: ResourceRequest) => Effect.Effect<PermitResponse>;
+  }
+>()("@exodus/server/process/PhysicalResourceAdmission") {}
+
+// All servers lock the same cgroup2 root inode, independent of stateDir. flock(1) takes the
+// lock on the inherited FD. The parent's open file description keeps it through helper exit.
+async function lockPhysicalDomain() {
+  const mounts = await NodeFs.readFile("/proc/self/mountinfo", "utf8");
+  if (
+    !mounts
+      .split("\n")
+      .some(
+        (line) =>
+          line.split(" ")[3] === "/" &&
+          line.split(" ")[4] === "/sys/fs/cgroup" &&
+          line.includes(" - cgroup2 "),
+      )
+  )
+    return null;
+  // Only the actual hierarchy root lacks cgroup.type. A private namespace may show its
+  // delegated subtree as "/" in mountinfo and would otherwise acquire an independent lock.
+  try {
+    await NodeFs.stat("/sys/fs/cgroup/cgroup.type");
+    return null;
+  } catch (cause) {
+    if (!(cause instanceof Error) || !("code" in cause) || cause.code !== "ENOENT")
+      throw cause;
+  }
+  const fd = await NodeFs.open("/sys/fs/cgroup", "r");
+  try {
+    const result = NodeChildProcess.spawnSync(
+      "/usr/bin/flock",
+      ["--exclusive", "--nonblock", "3"],
+      {
+        stdio: ["ignore", "ignore", "ignore", fd.fd],
+        timeout: 2000,
+      },
+    );
+    if (result.status === 0) return fd;
+  } catch {
+    // Unsupported locks leave protected launches unavailable.
+  }
+  await fd.close();
+  return null;
+}
+
+interface DomainLock {
+  close(): Promise<void>;
+}
+
+const recordOperationalNotices = Effect.fn("PhysicalResourceAdmission.observeNotices")(function* (
+  epoch: string,
+  snapshot: SubscriptionRef.SubscriptionRef<AdmissionSnapshot>,
+) {
+  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+  if (sql !== undefined) {
+    let written = 0;
+    const operational = new Set([
+      "pressure",
+      "confirmed_oom",
+      "wait_entry",
+      "wait_recovered",
+      "workspace_conflict",
+    ]);
+    yield* SubscriptionRef.changes(snapshot).pipe(
+      Stream.runForEach(
+        Effect.fn("PhysicalResourceAdmission.recordNotices")(function* (value) {
+          const pending = value.notices.filter(
+            (item) => item.sequence > written && operational.has(item.reason),
+          );
+          if (pending.length === 0) return;
+          const at = DateTime.formatIso(yield* DateTime.now);
+          yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                for (const notice of pending) {
+                  const id = epoch + ":" + notice.sequence;
+                  yield* sql`
+              INSERT OR IGNORE INTO orchestration_events (
+                event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at,
+                actor_kind, payload_json, metadata_json, application_event_version
+              ) VALUES (
+                ${id}, 'host_resource', ${epoch}, ${notice.sequence}, 'host.resource.notice', ${at},
+                'server', ${JSON.stringify(notice)}, '{}', 2
+              )`;
+                }
+                yield* sql`DELETE FROM orchestration_events WHERE aggregate_kind = 'host_resource'
+            AND (julianday(occurred_at) < julianday(${at}) - 2 OR sequence IN (
+              SELECT sequence FROM orchestration_events WHERE aggregate_kind = 'host_resource'
+              ORDER BY sequence DESC LIMIT -1 OFFSET 256
+            ))`;
+              }),
+            )
+            .pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  written = pending[pending.length - 1]!.sequence;
+                }),
+              ),
+              Effect.catch((cause) =>
+                Effect.logError("Could not record resource admission notices", cause),
+              ),
+            );
+        }),
+      ),
+      Effect.forkScoped,
+    );
+  }
+});
+
+const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
+  acquire: () => Promise<DomainLock | null> = lockPhysicalDomain,
+  drainScope: typeof drainOperationScope = drainOperationScope,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const host = (yield* HostResources).perception;
+  const epoch = NodeCrypto.randomUUID();
+  const guard = yield* Semaphore.make(1);
+  const operations = new Map<string, Operation>();
+  const notices: AdmissionNotice[] = [];
+  const refusals = new Map<
+    string,
+    Pick<Operation, "sessionId" | "runId"> & { response: PermitResponse }
+  >();
+  let revision = 0;
+  let noticeSequence = 0;
+  let admittedSampleRevision = 0;
+  let availableBytes: number | null = null;
+  const snapshot = yield* SubscriptionRef.make<AdmissionSnapshot>({
+    epoch,
+    revision,
+    operations: [],
+    notices: [],
+    reservedBytes: 0,
+    availableBytes,
+  });
+  const reserved = () =>
+    [...operations.values()].reduce(
+      (total, op) =>
+        op.phase === "waiting" || op.phase === "terminal" ? total : total + op.requestedBytes,
+      0,
+    );
+  const publish = Effect.fn("PhysicalResourceAdmission.publish")(function* () {
+    let position = 0;
+    const items = [...operations.values()].map((op) => ({
+      operationId: op.operationId,
+      runId: op.runId,
+      phase: op.phase,
+      requestedBytes: op.requestedBytes,
+      containment: op.phase === "running" ? ("verified" as const) : ("unknown" as const),
+      waitReason: op.waitReason,
+      queuePosition: op.phase === "waiting" ? ++position : null,
+    }));
+    yield* SubscriptionRef.set(snapshot, {
+      epoch,
+      revision: ++revision,
+      operations: items,
+      reservedBytes: reserved(),
+      availableBytes,
+      notices: notices.slice(),
+    });
+    yield* host?.setHeavyActivity(items.length > 0) ?? Effect.void;
+  });
+  const transition = (op: Operation, phase: Phase, reason: string) => {
+    op.phase = phase;
+    notices.push({
+      sequence: ++noticeSequence,
+      runId: op.runId,
+      operationId: op.operationId,
+      phase,
+      reason,
+    });
+    if (notices.length > 256) notices.shift();
+  };
+
+  yield* recordOperationalNotices(epoch, snapshot);
+
+  let lock: DomainLock | null = null;
+  let owned = false;
+  yield* Effect.addFinalizer(() =>
+    lock === null ? Effect.void : Effect.promise(() => lock!.close()),
+  );
+  const drain = Effect.fn("PhysicalResourceAdmission.drain")(function* (
+    op: Operation,
+    exitSignal?: "SIGKILL",
+  ) {
+    if (op.phase !== "cleanup_unknown") transition(op, "draining", "release");
+    const result = op.scopeCreated
+      ? yield* drainScope(op.directory, op.epoch === epoch).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.orElseSucceed(() => ({ empty: false, oomKilled: null })),
+        )
+      : { empty: true, oomKilled: false };
+    if (result.empty) {
+      yield* op.workspaceRelease ?? Effect.void;
+      const reason = result.oomKilled
+        ? "confirmed_oom"
+        : exitSignal === "SIGKILL"
+          ? "unexplained_sigkill"
+          : "released";
+      transition(op, "terminal", reason);
+      operations.delete(op.operationId);
+      return reason;
+    } else if (op.phase !== "cleanup_unknown") {
+      transition(op, "cleanup_unknown", "unverified_drain");
+    }
+    return "cleanup_unknown";
+  });
+
+  const reconcile = Effect.gen(function* () {
+    // A different server (including another user manager) may have lost the host lock on crash.
+    // Inaccessible prior domains quarantine admission. Missing inactive slices have no descendants.
+    const root = "/sys/fs/cgroup/user.slice";
+    const userSlices = yield* fs.readDirectory(root);
+    for (const slice of userSlices) {
+      const uid = /^user-(\d+)\.slice$/.exec(slice)?.[1];
+      if (uid === undefined) continue;
+      const domain = agentWorkloadDomain(Number(uid));
+      const entries = yield* fs
+        .readDirectory(domain)
+        .pipe(
+          Effect.catch((e) => (e.reason._tag === "NotFound" ? Effect.succeed([]) : Effect.fail(e))),
+        );
+      for (const entry of entries) {
+        if (!operationGroupName.test(entry)) {
+          if ((yield* fs.stat(domain + "/" + entry)).type === "Directory") return false;
+          continue;
+        }
+        const op: Operation = {
+          operationId: domain + "/" + entry,
+          epoch: "prior",
+          runId: "",
+          sessionId: "",
+          requestedBytes: GiB,
+          directory: domain + "/" + entry,
+          phase: "cleanup_unknown",
+          expiresAt: 0,
+          waitReason: null,
+          scopeCreated: true,
+        };
+        operations.set(op.operationId, op);
+        yield* drain(op);
+      }
+    }
+    yield* publish();
+    return true;
+  }).pipe(Effect.orElseSucceed(() => false));
+  const claim = Effect.gen(function* () {
+    if (owned || !host) return;
+    lock ??= yield* Effect.tryPromise(acquire).pipe(Effect.orElseSucceed(() => null));
+    if (lock !== null) owned = yield* reconcile;
+  }).pipe(Effect.uninterruptible);
+  yield* claim;
+  const prepareDomain = Effect.gen(function* () {
+    // The agent slice must already exist under the user's delegated controller tree.
+    const path = workloadControlGroup;
+    if (!(yield* fs.exists("/usr/bin/bwrap"))) return false;
+    const existing = yield* fs.exists(path);
+    if (!existing)
+      yield* fs
+        .makeDirectory(path)
+        .pipe(Effect.catchReason("PlatformError", "AlreadyExists", () => Effect.void));
+    const controllers = fs
+      .readFileString(path + "/cgroup.subtree_control")
+      .pipe(Effect.map((text) => text.trim().split(/\s+/)));
+    if ((yield* controllers).includes("memory")) return true;
+    yield* fs.writeFileString(path + "/cgroup.subtree_control", "+memory");
+    return (yield* controllers).includes("memory");
+  }).pipe(Effect.orElseSucceed(() => false));
+
+  const updateWaiters = Effect.fn("PhysicalResourceAdmission.admit")(function* (
+    sample: ResourceSample,
+    expectedEpoch: string,
+  ) {
+    if (sample.revision < admittedSampleRevision) return;
+    admittedSampleRevision = sample.revision;
+    availableBytes =
+      sample.guestHeadroomBytes === null
+        ? null
+        : Math.min(
+            sample.guestHeadroomBytes,
+            ...sample.memoryDomains.flatMap((d) =>
+              typeof d.headroomBytes === "number" ? [d.headroomBytes] : [],
+            ),
+          );
+    let drained = false;
+    const leaseNow = yield* monotonicMillis;
+    for (const op of operations.values()) {
+      if (op.expiresAt <= leaseNow || op.phase === "cleanup_unknown") {
+        const before = op.phase;
+        yield* drain(op);
+        drained ||= before !== op.phase;
+      }
+    }
+    const next = [...operations.values()].find((op) => op.phase === "waiting");
+    if (next === undefined) {
+      if (drained) yield* publish();
+      return;
+    }
+    let decision = decideReservation({
+      sample,
+      epoch: expectedEpoch,
+      now: yield* Clock.currentTimeMillis,
+      requested: next.requestedBytes,
+      reserved: reserved(),
+      contained: owned,
+    });
+    if (decision === "reserve") {
+      next.scopeCreated = yield* fs.makeDirectory(next.directory).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+      const verified =
+        next.scopeCreated &&
+        (yield* capOperationScope(next.directory, next.requestedBytes).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.orElseSucceed(() => false),
+        ));
+      if (!verified) decision = "containment";
+    }
+    if (decision === "reserve") {
+      next.waitReason = null;
+      transition(next, "reserved", "wait_recovered");
+    } else if (decision === "impossible" || decision === "containment") {
+      refusals.set(next.operationId, {
+        sessionId: next.sessionId,
+        runId: next.runId,
+        response: { epoch, status: decision === "impossible" ? 422 : 503, reason: decision },
+      });
+      if (refusals.size > 256) refusals.delete(refusals.keys().next().value!);
+      yield* drain(next);
+    } else if (decision !== next.waitReason) {
+      next.waitReason = decision;
+      transition(next, "waiting", decision);
+    } else if (!drained) return;
+    yield* publish();
+  });
+
+  const sampleEpoch = host?.epoch;
+  const handle = Effect.fn("PhysicalResourceAdmission.handle")(function* (req: ResourceRequest) {
+    const response = (status: number, reason: string): PermitResponse => ({
+      status,
+      reason,
+      epoch,
+    });
+    if (classifyAuthorizedOperation(req.workload) === "light") return response(204, "bounded_read");
+    if (!owned) yield* guard.withPermits(1)(claim);
+    if (!owned || host === undefined || sampleEpoch === undefined)
+      return response(503, "containment_unavailable");
+    if (req.action === "reserve" && req.epoch === undefined && !(yield* prepareDomain)) {
+      return response(503, "containment_unavailable");
+    }
+    let sample = yield* host.latest;
+    if (
+      req.action === "reserve" &&
+      req.epoch === undefined &&
+      (sample.freshness === "stale" ||
+        sample.memoryDomains.some((domain) => domain.headroomBytes === null))
+    ) {
+      sample = yield* host.refresh;
+    }
+    return yield* guard.withPermits(1)(
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        const leaseNow = yield* monotonicMillis;
+        const refused =
+          req.epoch === epoch && req.action === "reserve"
+            ? refusals.get(req.operationId)
+            : undefined;
+        if (refused && req.sessionId === refused.sessionId && req.runId === refused.runId)
+          return refused.response;
+        let op = req.epoch === undefined ? undefined : operations.get(req.operationId);
+        if (req.action === "reserve" && op === undefined && req.epoch === undefined) {
+          if (operations.size >= maxQueue + 1) return response(429, "queue_full");
+          const decision = decideReservation({
+            sample,
+            epoch: sampleEpoch,
+            now,
+            requested: GiB,
+            reserved: reserved(),
+            contained: owned,
+          });
+          if (decision === "impossible") return response(422, decision);
+          if (decision === "containment") return response(503, decision);
+          op = {
+            operationId: NodeCrypto.randomUUID(),
+            runId: req.runId,
+            sessionId: req.sessionId,
+            epoch,
+            requestedBytes: GiB,
+            directory: workloadControlGroup + "/operation-" + NodeCrypto.randomUUID(),
+            phase: "waiting",
+            expiresAt: leaseNow + leaseMs,
+            scopeCreated: false,
+            waitReason: null,
+          };
+          operations.set(op.operationId, op);
+          transition(op, "waiting", "wait_entry");
+          yield* publish();
+        } else if (
+          op === undefined ||
+          req.epoch !== epoch ||
+          req.sessionId !== op.sessionId ||
+          req.runId !== op.runId
+        ) {
+          return response(409, "stale_operation");
+        }
+        if (op.expiresAt <= leaseNow || req.action === "finish") {
+          const reason = yield* drain(op, req.action === "finish" ? req.exitSignal : undefined);
+          yield* publish();
+          return response(op.phase === "terminal" && req.action === "finish" ? 200 : 409, reason);
+        }
+        op.expiresAt = leaseNow + leaseMs;
+        if (req.action === "reserve") {
+          yield* updateWaiters(sample, sampleEpoch);
+          const refused = refusals.get(op.operationId);
+          if (refused) return refused.response;
+          return {
+            ...response(
+              op.phase === "reserved" ? 200 : op.phase === "waiting" ? 202 : 409,
+              op.phase,
+            ),
+            operationId: op.operationId,
+          };
+        }
+        if (req.action === "launch" && op.phase === "reserved") {
+          const canonical = yield* fs.realPath(req.cwd).pipe(Effect.orElseSucceed(() => null));
+          const workspace =
+            canonical === null ? null : tryReserveOperationWorkspace(path, canonical);
+          if (workspace === null || canonical === null) {
+            transition(op, "draining", "workspace_conflict");
+            yield* drain(op);
+            yield* publish();
+            return response(409, "workspace_conflict");
+          }
+          op.workspaceRelease = workspace;
+          op.workspaceCwd = canonical;
+          transition(op, "launching", "awaiting_membership");
+          yield* publish();
+          return { ...response(200, "launching"), directory: op.directory };
+        }
+        if (req.action === "confirm" && op.phase === "launching" && req.pid !== undefined) {
+          const verified = yield* verifyOperationMember(
+            op.directory,
+            req.pid,
+            op.requestedBytes,
+          ).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.orElseSucceed(() => false),
+          );
+          const cwd = yield* fs
+            .realPath(`/proc/${req.pid}/cwd`)
+            .pipe(Effect.orElseSucceed(() => null));
+          if (!verified || cwd !== op.workspaceCwd) {
+            yield* drain(op);
+            yield* publish();
+            return response(409, "membership_unverified");
+          }
+          transition(op, "running", "membership_verified");
+          yield* publish();
+          return response(200, "running");
+        }
+        return response(req.action === "renew" && op.phase === "running" ? 200 : 409, op.phase);
+      }).pipe(Effect.uninterruptible),
+    );
+  });
+
+  if (host !== undefined && sampleEpoch !== undefined) {
+    yield* Effect.gen(function* () {
+      while (true) {
+        yield* Effect.sleep("1 second");
+        if (!operations.size) continue;
+        const sample = yield* host.latest;
+        yield* guard.withPermits(1)(
+          Effect.gen(function* () {
+            yield* updateWaiters(sample, sampleEpoch);
+          }),
+        );
+      }
+    }).pipe(Effect.forkScoped);
+    yield* Effect.addFinalizer(() =>
+      guard.withPermits(1)(
+        Effect.forEach(operations.values(), (operation) => drain(operation), { discard: true }),
+      ),
+    );
+  }
+  return PhysicalResourceAdmission.of({ snapshot, handle });
+});
+
+export const layer = Layer.effect(PhysicalResourceAdmission, make());
+
+export const __testing = { make };

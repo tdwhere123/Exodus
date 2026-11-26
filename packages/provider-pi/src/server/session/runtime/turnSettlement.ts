@@ -29,16 +29,13 @@ import {
 
 type SessionCore = Pick<
   PiSessionCore,
-  | "execution"
-  | "sessionTreeCursor"
-  | "projectionCtx"
+  | "deps"
   | "emit"
-  | "updateProviderThread"
+  | "lifecycle"
+  | "projectionCtx"
+  | "state"
   | "updateProviderSession"
-  | "lastNativeThreadId"
-  | "connection"
-  | "scope"
-  | "idAllocator"
+  | "updateProviderThread"
 >;
 
 type Dependencies = {
@@ -57,7 +54,7 @@ export class PiTurnSettlement {
   }
 
   private readonly readTokenUsage = (turn: ActivePiTurn, at: DateTime.Utc) =>
-    readPiSettledUsage(this.dependencies.request, turn, at, this.core.execution !== undefined);
+    readPiSettledUsage(this.dependencies.request, turn, at, this.core.deps.execution !== undefined);
 
   readonly captureTurnTreeRefs = Effect.fnUntraced(
     { self: this },
@@ -66,13 +63,13 @@ export class PiTurnSettlement {
       timeoutMs = PI_REQUEST_TIMEOUT_MS,
     ): Effect.fn.Return<PiTurnTreeRefs | null> {
       const self = this;
-      const captured = yield* capturePiTurnTreeRefs(self.core.sessionTreeCursor, (since) =>
+      const captured = yield* capturePiTurnTreeRefs(self.core.state.sessionTreeCursor, (since) =>
         self.dependencies.request(
           { type: "get_entries", ...(since === null ? {} : { since }) },
           timeoutMs,
         ),
       );
-      self.core.sessionTreeCursor = captured.cursor;
+      self.core.state.sessionTreeCursor = captured.cursor;
       return captured.refs;
     },
   );
@@ -104,7 +101,7 @@ export class PiTurnSettlement {
             driver: PI_PROVIDER,
             turnItem: {
               ...baseItemFields(
-                self.core.idAllocator.derive,
+                self.core.deps.idAllocator.derive,
                 turn,
                 failureItemId,
                 completedAt,
@@ -156,7 +153,7 @@ export class PiTurnSettlement {
       const self = this;
       const turn = state.activeTurn;
       if (turn === null) return;
-      state.activeTurn = null;
+      self.core.lifecycle.settleTurn(state, turn);
       yield* self.dependencies.finishExodusContext();
       const interrupted = turn.interrupted || turn.nativeAborted;
       const completedAt = yield* DateTime.now;
@@ -252,7 +249,7 @@ export class PiTurnSettlement {
       ...state.providerThread,
       nativeThreadRef: providerRef(sessionFile),
     };
-    this.core.lastNativeThreadId = sessionFile;
+    this.core.state.lastNativeThreadId = sessionFile;
   };
 
   readonly scheduleSettleProbe = (
@@ -265,7 +262,7 @@ export class PiTurnSettlement {
     return this.dependencies.request({ type: "get_state" }, 2_000).pipe(
       Effect.matchEffect({
         onSuccess: (data) =>
-          Queue.offer(this.core.connection.events, {
+          Queue.offer(this.core.state.connection.events, {
             type: "exodus.settle_probe",
             providerTurnId,
             settleAfterAgentActivity,
@@ -275,7 +272,7 @@ export class PiTurnSettlement {
           }),
         // Failed probes must reach the pump; command-only turns emit no agent events to settle them.
         onFailure: () =>
-          Queue.offer(this.core.connection.events, {
+          Queue.offer(this.core.state.connection.events, {
             type: "exodus.settle_probe",
             providerTurnId,
             settleAfterAgentActivity,
@@ -285,7 +282,7 @@ export class PiTurnSettlement {
           }),
       }),
       Effect.ignore,
-      Effect.forkIn(this.core.scope),
+      Effect.forkIn(this.core.deps.scope),
     );
   };
 }

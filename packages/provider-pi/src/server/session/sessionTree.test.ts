@@ -388,8 +388,18 @@ describe("Pi sessionTree", () => {
 
       assert.isTrue(yield* piSessionHeaderNamesCwd(matching, `${dir}/repo`));
       assert.isFalse(yield* piSessionHeaderNamesCwd(mismatched, `${dir}/repo`));
-      assert.isTrue(yield* piSessionHeaderNamesCwd(noHeader, `${dir}/repo`));
-      assert.isTrue(yield* piSessionHeaderNamesCwd(`${dir}/missing.jsonl`, `${dir}/repo`));
+      const undecodable = `${dir}/malformed.jsonl`;
+      yield* fs.writeFileString(undecodable, "{broken");
+      const invalidUtf8 = `${dir}/invalid-utf8.jsonl`;
+      const valid = new TextEncoder().encode(
+        encodeJsonLine({ type: "session", cwd: `${dir}/repo`, data: "Z" }),
+      );
+      valid[valid.lastIndexOf(90)] = 255;
+      yield* fs.writeFile(invalidUtf8, valid);
+      for (const file of [noHeader, undecodable, invalidUtf8, `${dir}/missing.jsonl`]) {
+        const failure = yield* Effect.flip(piSessionHeaderNamesCwd(file, `${dir}/repo`));
+        assert.equal(failure._tag, "ProviderAdapterProtocolError");
+      }
 
       // Recover historical fork session only when both target and boundary lie in-window on one branch.
       const oldFile = `${dir}/001_old.jsonl`;

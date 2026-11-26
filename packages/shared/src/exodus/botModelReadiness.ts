@@ -4,6 +4,7 @@ import type { Bot, BotModelReadiness } from "@exodus/contracts/exodus";
 import { resolveSelectableModel } from "../usage/model.ts";
 
 export interface BotModelReadinessOptions {
+  readonly defaultEffort?: "medium" | "off";
   readonly cwd?: string | null;
   readonly fallbackReadiness?: BotModelReadiness;
 }
@@ -29,17 +30,21 @@ function resolveProviderModelsForCwd(
   return workspace?.models ?? provider.models;
 }
 
-function isModelEffortSupported(model: ServerProviderModel, effort: string | null): boolean {
-  if (effort === null) return true;
+export function resolveEffectiveEffort(
+  model: ServerProviderModel,
+  preference: string | null,
+  defaultEffort: "medium" | "off",
+): string | null {
   const descriptors = model.capabilities?.optionDescriptors;
-  if (descriptors === undefined || descriptors.length === 0) return true;
-  const thinking = descriptors.find(
-    (descriptor) => descriptor.type === "select" && descriptor.id === "thinking",
-  );
-  if (thinking === undefined || thinking.type !== "select" || thinking.options.length === 0) {
-    return true;
-  }
-  return thinking.options.some((option) => option.id === effort);
+  const effort = preference ?? defaultEffort;
+  if (!["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(effort)) return null;
+  // Pi can omit metadata for custom models. Preserve their explicit selection for runtime validation.
+  if (descriptors === undefined) return effort;
+  const thinking = descriptors.find((option) => option.id === "thinking");
+  if (thinking === undefined) return preference === null || preference === "off" ? "off" : null;
+  return thinking.type === "select" && thinking.options.some((option) => option.id === effort)
+    ? effort
+    : null;
 }
 
 export function evaluateBotModelReadiness(
@@ -55,10 +60,24 @@ export function evaluateBotModelReadiness(
       reason: "unconfigured",
     };
   }
+  const slug = bot.defaultModel.model;
+  if (["default", "pi default"].includes(slug.trim().toLowerCase())) {
+    return {
+      botId: bot.botId,
+      status: "unready",
+      model: bot.defaultModel,
+      reason: "model_unavailable",
+    };
+  }
   if (providers === null || providers === undefined) {
     const cached = options?.fallbackReadiness;
     if (
       cached !== undefined &&
+      cached.botId === bot.botId &&
+      (cached.status !== "ready" ||
+        (cached.model !== null &&
+          /^\S+\/\S+$/.test(cached.model.model) &&
+          cached.model.effort !== null)) &&
       cached.model?.instanceId === bot.defaultModel.instanceId &&
       cached.model?.model === bot.defaultModel.model &&
       cached.model?.effort === bot.defaultModel.effort
@@ -81,20 +100,19 @@ export function evaluateBotModelReadiness(
       reason: "provider_unavailable",
     };
   }
-  const slug = bot.defaultModel.model;
-  if (slug.trim().toLowerCase() === "default") {
-    return {
-      botId: bot.botId,
-      status: "unready",
-      model: bot.defaultModel,
-      reason: "model_unavailable",
-    };
-  }
   const models = resolveProviderModelsForCwd(provider, options?.cwd);
   const resolvedSlug = resolveSelectableModel(provider.driver, slug, models);
   const matched =
     resolvedSlug === null ? undefined : models.find((item) => item.slug === resolvedSlug);
-  if (matched === undefined || !isModelEffortSupported(matched, bot.defaultModel.effort)) {
+  const effort =
+    matched === undefined
+      ? null
+      : resolveEffectiveEffort(
+          matched,
+          bot.defaultModel.effort,
+          options?.defaultEffort ?? "medium",
+        );
+  if (matched === undefined || effort === null || !/^\S+\/\S+$/.test(matched.slug)) {
     return {
       botId: bot.botId,
       status: "unready",
@@ -105,7 +123,7 @@ export function evaluateBotModelReadiness(
   return {
     botId: bot.botId,
     status: "ready",
-    model: bot.defaultModel,
+    model: { ...bot.defaultModel, model: matched.slug, effort },
     reason: null,
   };
 }

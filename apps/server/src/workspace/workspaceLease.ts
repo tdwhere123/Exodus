@@ -69,6 +69,16 @@ const release = (reservation: Reservation) =>
     Deferred.doneUnsafe(released, Effect.void);
   });
 
+/** A managed process can wait for memory before trying this guard. Never queue for a restore here. */
+export function tryReserveOperationWorkspace(path: Path.Path, canonicalCwd: string) {
+  const operation: Reservation = { cwd: canonicalCwd, kind: "turn-start" };
+  for (const held of reservations) {
+    if (conflicts(path, held, operation)) return null;
+  }
+  reservations.add(operation);
+  return release(operation);
+}
+
 // A worktree removed by storage cleanup is recreated inside the reserved
 // section, so resolve its nearest existing ancestor: a symlink alias above it
 // must still canonicalize the same on both sides. Walks at most the path depth.

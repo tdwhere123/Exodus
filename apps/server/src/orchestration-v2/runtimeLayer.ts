@@ -1,3 +1,5 @@
+import * as HostResources from "../resourceTelemetry/HostResources.ts";
+import * as PhysicalResourceAdmission from "../process/resourceAdmission.ts";
 import * as WorktreeBranchSync from "./threads/WorktreeBranchSync.ts";
 import * as CommandAdmission from "../exodus/admission/CommandAdmission.ts";
 import * as CommandDispatch from "../exodus/admission/CommandDispatch.ts";
@@ -513,6 +515,7 @@ const layerStartupScheduler = Layer.effect(
 ).pipe(Layer.provide(Scheduler.layer));
 
 export const layerProduction = Layer.mergeAll(
+  PhysicalResourceAdmission.layer.pipe(Layer.provide(HostResources.layer)),
   layerCommandAdmission,
   layerPersonaDocuments,
   layerCommandHandlers,

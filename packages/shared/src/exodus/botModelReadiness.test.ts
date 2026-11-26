@@ -7,7 +7,7 @@ import {
 } from "@exodus/contracts";
 import { BotId } from "@exodus/contracts/exodus";
 
-import { evaluateBotModelReadiness } from "./botModelReadiness.ts";
+import { evaluateBotModelReadiness, resolveEffectiveEffort } from "./botModelReadiness.ts";
 
 const botId = BotId.make("bot:readiness");
 const instanceId = ProviderInstanceId.make("pi-1");
@@ -54,7 +54,10 @@ describe("shared Bot model readiness evaluation", () => {
   it("resolves model slugs and aliases case-insensitively through canonical model resolution", () => {
     const providers = [
       provider([
-        model("Claude-Sonnet-4-6", { aliases: ["sonnet"], effortIds: ["medium", "high"] }),
+        model("anthropic/Claude-Sonnet-4-6", {
+          aliases: ["sonnet"],
+          effortIds: ["medium", "high"],
+        }),
       ]),
     ];
 
@@ -62,11 +65,15 @@ describe("shared Bot model readiness evaluation", () => {
       evaluateBotModelReadiness(
         {
           botId,
-          defaultModel: { instanceId, model: "claude-sonnet-4-6", effort: "high" },
+          defaultModel: { instanceId, model: "ANTHROPIC/claude-sonnet-4-6", effort: "high" },
         },
         providers,
       ),
-    ).toMatchObject({ status: "ready", reason: null });
+    ).toMatchObject({
+      status: "ready",
+      model: { model: "anthropic/Claude-Sonnet-4-6" },
+      reason: null,
+    });
 
     expect(
       evaluateBotModelReadiness(
@@ -76,7 +83,11 @@ describe("shared Bot model readiness evaluation", () => {
         },
         providers,
       ),
-    ).toMatchObject({ status: "ready", reason: null });
+    ).toMatchObject({
+      status: "ready",
+      model: { model: "anthropic/Claude-Sonnet-4-6" },
+      reason: null,
+    });
 
     expect(
       evaluateBotModelReadiness(
@@ -88,4 +99,16 @@ describe("shared Bot model readiness evaluation", () => {
       ),
     ).toMatchObject({ status: "unready", reason: "model_unavailable" });
   });
+});
+
+it("validates the caller's default and distinguishes absent metadata from a known non-reasoning model", () => {
+  const offOnly = model("local/small", { effortIds: ["off"] });
+  expect(resolveEffectiveEffort(offOnly, null, "off")).toBe("off");
+  expect(resolveEffectiveEffort(offOnly, null, "medium")).toBeNull();
+  const nonReasoning = { ...offOnly, capabilities: { optionDescriptors: [] } };
+  expect(resolveEffectiveEffort(nonReasoning, null, "medium")).toBe("off");
+  expect(resolveEffectiveEffort(nonReasoning, "high", "medium")).toBeNull();
+  expect(resolveEffectiveEffort(model("custom/model"), "high", "medium")).toBe("high");
+  const bot = { botId, defaultModel: { instanceId, model: "Pi default", effort: null } };
+  expect(evaluateBotModelReadiness(bot, [provider([model("Pi default")])]).status).toBe("unready");
 });

@@ -207,16 +207,40 @@ export const piSessionHeaderNamesCwd = Effect.fn("PiSessionTree.headerNamesCwd")
   cwd: string,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
-  const header = yield* fileSystem.stream(sessionFile).pipe(
-    Stream.decodeText(),
-    Stream.splitLines,
-    Stream.runHead,
-    Effect.map(Option.getOrUndefined),
-    Effect.orElseSucceed(() => undefined),
+  const header = yield* Effect.gen(function* () {
+    const file = yield* fileSystem.open(sessionFile);
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    let text = "";
+    while (text.length <= 1_048_576) {
+      const chunk = yield* file.readAlloc(4096);
+      if (Option.isNone(chunk)) return text + (yield* Effect.try(() => decoder.decode()));
+      const newline = chunk.value.indexOf(10);
+      const bytes = newline < 0 ? chunk.value : chunk.value.subarray(0, newline);
+      text += yield* Effect.try(() => decoder.decode(bytes, { stream: newline < 0 }));
+      if (newline >= 0) return text;
+    }
+    return undefined;
+  }).pipe(
+    Effect.scoped,
+    Effect.mapError(
+      (cause) =>
+        new ProviderAdapter.ProviderAdapterProtocolError({
+          driver: PI_DRIVER_KIND,
+          detail: "Could not read Pi session header",
+          cause,
+        }),
+    ),
   );
-  if (header === undefined) return true;
-  const sessionCwd = recordString(Option.getOrUndefined(decodeSessionLine(header)), "cwd");
-  if (sessionCwd === undefined || sessionCwd === cwd) return true;
+  const record =
+    header === undefined ? undefined : Option.getOrUndefined(decodeSessionLine(header));
+  const sessionCwd = recordString(record, "cwd");
+  if (recordField(record, "type") !== "session" || !sessionCwd?.trim()) {
+    return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+      driver: PI_DRIVER_KIND,
+      detail: "Cannot establish cwd from the Pi session header",
+    });
+  }
+  if (sessionCwd === cwd) return true;
   const realCwd = yield* fileSystem.realPath(cwd).pipe(Effect.orElseSucceed(() => cwd));
   return sessionCwd === realCwd;
 });
@@ -257,7 +281,7 @@ const readPiSessionFileListing = Effect.fnUntraced(function* (
     Effect.as(true),
     Effect.orElseSucceed(() => false),
   );
-  return readable && valid ? { entries, leafId } : null;
+  return readable && valid && (!strict || !first) ? { entries, leafId } : null;
 });
 
 // Old records hold entry IDs without a session file. Recover only when both

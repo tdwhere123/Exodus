@@ -168,20 +168,15 @@ export const resolveForkSendContext = Effect.fn("ExodusForkSend.resolveContext")
   const effectiveSelection = modelOverride ?? bot.defaultModel;
   if (effectiveSelection === null) return yield* Effect.fail(unavailable);
   const providerList = yield* deps.providerRegistry.getProviders;
-  if (
-    evaluateBotModelReadiness(
-      { ...bot, defaultModel: effectiveSelection },
-      providerList,
-      binding.cwd,
-    ).status !== "ready"
-  ) {
-    return yield* Effect.fail(unavailable);
-  }
-  const modelSelection = yield* decodeExplicitModel({
-    instanceId: effectiveSelection.instanceId,
-    model: effectiveSelection.model,
-    effort: effectiveSelection.effort ?? "medium",
-  }).pipe(Effect.mapError(() => unavailable));
+  const readiness = evaluateBotModelReadiness(
+    { ...bot, defaultModel: effectiveSelection },
+    providerList,
+    binding.cwd,
+  );
+  if (readiness.status !== "ready") return yield* Effect.fail(unavailable);
+  const modelSelection = yield* decodeExplicitModel(readiness.model).pipe(
+    Effect.mapError(() => unavailable),
+  );
   const instance = yield* deps.providerInstances.getInstance(modelSelection.instanceId);
   const skillConfigs = yield* readBotSkillConfigs(bot.botId);
   const discovered = yield* discoverExecutionSkills(instance, projectId, binding.cwd).pipe(

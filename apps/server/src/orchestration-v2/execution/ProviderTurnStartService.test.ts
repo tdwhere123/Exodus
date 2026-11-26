@@ -1,3 +1,4 @@
+import * as McpSessionRegistryTestkit from "../../mcp/McpSessionRegistry.testkit.ts";
 import {
   serializeAssistantCitation,
   expandAssistantCitationsForProvider,
@@ -1775,6 +1776,7 @@ effectIt.effect("preserves a replacement committed before exhausted start settle
       ),
     );
     const executionLayer = RunExecutionService.layer.pipe(
+      Layer.provide(McpSessionRegistryTestkit.layer),
       Layer.provide(
         Layer.mergeAll(
           PreviewAgentActivity.layer,

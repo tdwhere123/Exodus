@@ -695,6 +695,7 @@ export class RunExecutionServiceV2 extends Context.Service<
 export const layer: Layer.Layer<
   RunExecutionServiceV2,
   never,
+  | McpSessionRegistry.McpSessionRegistry
   | CheckpointService.CheckpointServiceV2
   | EventSink.EventSinkV2
   | IdAllocator.IdAllocatorV2
@@ -715,6 +716,7 @@ export const layer: Layer.Layer<
     const previewAgentActivity = yield* PreviewAgentActivity.PreviewAgentActivity;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const finalizationObserver = yield* RunFinalizationService.RunFinalizationObserver;
+    const registry = yield* McpSessionRegistry.McpSessionRegistry;
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
     const scopeServices = yield* RuntimePolicy.captureProjectScopeServices();
 
@@ -1882,17 +1884,22 @@ export const layer: Layer.Layer<
               : undefined;
           const shouldStartProviderTurn = input.shouldStartProviderTurn;
           if (deliveredEvent && startedRootTurn !== undefined && shouldStartProviderTurn) {
-            rootTurnOwnershipChecked = true;
-            // Stop plans under this lock from stored turns. Storing the first turn and rechecking
-            // the attempt under it means Stop either saw the turn or already settled the run.
-            const [stored, owned] = yield* threadCommands.withLock(
+            const [stored, ownership] = yield* threadCommands.withLock(
               input.run.threadId,
-              Effect.all([
-                ingestDelivered(event, deliveredEvent),
-                shouldStartProviderTurn().pipe(Effect.orElseSucceed(() => true)),
-              ]),
+              Effect.gen(function* () {
+                const count = yield* ingestDelivered(event, deliveredEvent);
+                return [count, yield* Effect.result(shouldStartProviderTurn())] as const;
+              }),
             );
             storedEventCount = stored;
+            // Retry only the ownership read. Release the command lock between attempts so Stop can proceed.
+            const owned =
+              ownership._tag === "Success"
+                ? ownership.success
+                : yield* threadCommands
+                    .withLock(input.run.threadId, Effect.suspend(shouldStartProviderTurn))
+                    .pipe(Effect.retry({ schedule: Schedule.spaced("250 millis") }));
+            rootTurnOwnershipChecked = true;
             if (!owned) {
               yield* Ref.get(latestProviderThread).pipe(
                 Effect.flatMap((providerThread) =>
@@ -2203,7 +2210,7 @@ export const layer: Layer.Layer<
         // A provider turn is a sign that the session is still alive. Keep
         // its already-issued MCP credential valid even when the agent goes
         // a long time between browser-tool calls.
-        const touchMcpCredential = McpSessionRegistry.touchActiveMcpThread(input.run.threadId).pipe(
+        const touchMcpCredential = registry.touch(input.run.threadId).pipe(
           Effect.ignoreCause({
             log: true,
             message: "Failed to refresh MCP credential liveness.",

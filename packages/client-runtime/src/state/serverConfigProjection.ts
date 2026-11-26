@@ -81,7 +81,7 @@ function withHeldProviderCatalogs(
       return provider;
     }
     const held = previous.find((candidate) => candidate.instanceId === provider.instanceId);
-    if (held === undefined) return provider;
+    if (held === undefined || held.driver !== provider.driver) return provider;
     return {
       ...provider,
       slashCommands: held.slashCommands,

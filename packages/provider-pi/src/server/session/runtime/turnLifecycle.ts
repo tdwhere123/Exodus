@@ -25,31 +25,14 @@ import {
 
 type SessionCore = Pick<
   PiSessionCore,
-  | "execution"
-  | "sessionTransitionInProgress"
-  | "rollbackBarrier"
-  | "threadState"
-  | "closed"
-  | "stopRequested"
-  | "pendingPromptResponsesDrained"
-  | "selectionState"
-  | "appliedSessionName"
-  | "pendingWake"
-  | "connection"
-  | "pendingCompactResponses"
-  | "sendPrompt"
+  | "deps"
   | "emit"
-  | "updateProviderThread"
+  | "lifecycle"
+  | "sendPrompt"
+  | "sessionTransitionInProgress"
+  | "state"
   | "updateProviderSession"
-  | "outOfTurnExtensionErrors"
-  | "sessionEventPermit"
-  | "clearingTurn"
-  | "compactionPrompts"
-  | "input"
-  | "protocolError"
-  | "fileSystem"
-  | "idAllocator"
-  | "host"
+  | "updateProviderThread"
 >;
 
 type Dependencies = {
@@ -89,10 +72,10 @@ export class PiTurnLifecycle {
       if (!continuation)
         yield* applySelection(
           self.dependencies.selectionCtx,
-          self.core.selectionState,
+          self.core.state.selectionState,
           turnInput.modelSelection,
         );
-      if (turnInput.appThread.title !== self.core.appliedSessionName) {
+      if (turnInput.appThread.title !== self.core.state.appliedSessionName) {
         yield* self.dependencies
           .request({
             type: "set_session_name",
@@ -100,7 +83,7 @@ export class PiTurnLifecycle {
           })
           .pipe(
             Effect.tap(() =>
-              Effect.sync(() => (self.core.appliedSessionName = turnInput.appThread.title)),
+              Effect.sync(() => (self.core.state.appliedSessionName = turnInput.appThread.title)),
             ),
             Effect.ignore,
           );
@@ -109,12 +92,12 @@ export class PiTurnLifecycle {
       const compactCommand = continuation ? null : parsePiCompactCommand(turnInput.message.text);
       const promptRecord =
         !continuation && compactCommand === null
-          ? yield* resolvePromptRecord(self.core.host, self.core.fileSystem, turnInput)
+          ? yield* resolvePromptRecord(self.core.deps.host, self.core.deps.fileSystem, turnInput)
           : null;
       const startedAt = yield* DateTime.now;
       const syntheticNativeTurnId = `${state.providerThread.id}:attempt:${turnInput.attemptId}`;
       const providerTurn: OrchestrationV2ProviderTurn = {
-        id: self.core.idAllocator.derive.providerTurn({
+        id: self.core.deps.idAllocator.derive.providerTurn({
           driver: PI_PROVIDER,
           nativeTurnId: syntheticNativeTurnId,
         }),
@@ -177,35 +160,39 @@ export class PiTurnLifecycle {
       const { activeTurn, continuation, compactCommand, promptRecord } = prepared;
       const { turnInput, providerTurn } = activeTurn;
       if (
-        self.core.threadState !== state ||
+        self.core.state.threadState !== state ||
         self.core.sessionTransitionInProgress() ||
         state.activeTurn !== null ||
-        self.core.closed ||
-        self.core.stopRequested ||
-        self.core.rollbackBarrier !== null ||
+        self.core.state.closed ||
+        self.core.state.stopRequested ||
+        self.core.state.rollbackBarrier !== null ||
         !isLiveSessionOf(state, turnInput.providerThread.nativeThreadRef?.nativeId)
       ) {
-        return yield* self.core.protocolError("Pi turn ownership changed before it could start");
+        return yield* self.core.deps.protocolError(
+          "Pi turn ownership changed before it could start",
+        );
       }
-      if (self.core.pendingPromptResponsesDrained !== null)
-        return self.core.pendingPromptResponsesDrained;
-      const wake = self.core.pendingWake?.state === state ? self.core.pendingWake : null;
+      if (self.core.state.pendingPromptResponsesDrained !== null)
+        return self.core.state.pendingPromptResponsesDrained;
+      const wake =
+        self.core.state.pendingWake?.state === state ? self.core.state.pendingWake : null;
       if (wake !== null && wake.state.providerThread.appThreadId !== turnInput.threadId) {
-        return yield* self.core.protocolError("Pi native wake belongs to a different app thread");
+        return yield* self.core.deps.protocolError(
+          "Pi native wake belongs to a different app thread",
+        );
       }
-      self.core.pendingWake = null;
       state.providerThread = {
         ...turnInput.providerThread,
         nativeThreadRef: state.providerThread.nativeThreadRef,
       };
-      state.activeTurn = activeTurn;
+      self.core.lifecycle.installTurn(state, activeTurn);
       if (!continuation) yield* self.dependencies.armExodusContext(turnInput.assembledContext);
       activeTurn.adoptedWake = wake !== null && !continuation;
       if (compactCommand !== null) {
-        yield* self.core.connection.send(
+        yield* self.core.state.connection.send(
           compactRpcRecord(compactCommand, turnInput.assembledContext),
         );
-        self.core.pendingCompactResponses.push({
+        self.core.state.pendingCompactResponses.push({
           providerTurnId: providerTurn.id,
           kind: "turn_start",
         });
@@ -240,8 +227,10 @@ export class PiTurnLifecycle {
       } else if (continuation) {
         yield* self.dependencies.finalizeTurn(state);
       }
-      if (self.core.outOfTurnExtensionErrors.length > 0) {
-        yield* Queue.offer(self.core.connection.events, { type: "exodus.flush_extension_errors" });
+      if (self.core.state.outOfTurnExtensionErrors.length > 0) {
+        yield* Queue.offer(self.core.state.connection.events, {
+          type: "exodus.flush_extension_errors",
+        });
       }
       return null;
     },
@@ -249,11 +238,11 @@ export class PiTurnLifecycle {
       const { finishExodusContext } = this.dependencies;
       return effect.pipe(
         // Leave correlated setup outside the permit so Pi can await interactive dialogs.
-        this.core.sessionEventPermit.withPermits(1),
+        this.core.deps.sessionEventPermit.withPermits(1),
         Effect.onError(() =>
           Effect.gen(function* () {
             if (state.activeTurn !== activeTurn) return;
-            state.activeTurn = null;
+            this.core.lifecycle.settleTurn(state, activeTurn);
             yield* finishExodusContext();
           }),
         ),
@@ -267,20 +256,20 @@ export class PiTurnLifecycle {
       function* (this: PiTurnLifecycle, turnInput) {
         const self = this;
         if (
-          self.core.execution !== undefined &&
-          (turnInput.runId !== self.core.execution.identity.runId ||
-            !modelSelectionsEqual(turnInput.modelSelection, self.core.input.modelSelection))
+          self.core.deps.execution !== undefined &&
+          (turnInput.runId !== self.core.deps.execution.identity.runId ||
+            !modelSelectionsEqual(turnInput.modelSelection, self.core.deps.input.modelSelection))
         )
-          return yield* self.core.protocolError(
+          return yield* self.core.deps.protocolError(
             "A protected Pi session can only start its frozen Run",
           );
         if (self.core.sessionTransitionInProgress())
-          return yield* self.core.protocolError("Cannot start a Pi turn during registration");
-        if (self.core.rollbackBarrier !== null)
-          return yield* self.core.protocolError("Cannot start a Pi turn during rollback");
-        const state = self.core.threadState;
+          return yield* self.core.deps.protocolError("Cannot start a Pi turn during registration");
+        if (self.core.state.rollbackBarrier !== null)
+          return yield* self.core.deps.protocolError("Cannot start a Pi turn during rollback");
+        const state = self.core.state.threadState;
         if (state === null)
-          return yield* self.core.protocolError("Pi session has no registered thread");
+          return yield* self.core.deps.protocolError("Pi session has no registered thread");
         while (true) {
           if (state.activeTurn !== null) {
             return yield* new ProviderAdapter.ProviderAdapterProtocolError({
@@ -289,13 +278,17 @@ export class PiTurnLifecycle {
               reason: "previous_turn_active",
             });
           }
-          if (self.core.closed || self.core.stopRequested)
-            return yield* self.core.protocolError("Cannot start a Pi turn after session closure");
-          if (self.core.pendingPromptResponsesDrained === null) break;
-          yield* Deferred.await(self.core.pendingPromptResponsesDrained);
+          if (self.core.state.closed || self.core.state.stopRequested)
+            return yield* self.core.deps.protocolError(
+              "Cannot start a Pi turn after session closure",
+            );
+          if (self.core.state.pendingPromptResponsesDrained === null) break;
+          yield* Deferred.await(self.core.state.pendingPromptResponsesDrained);
         }
         if (!isLiveSessionOf(state, turnInput.providerThread.nativeThreadRef?.nativeId))
-          return yield* self.core.protocolError("Pi turn requested for a different native session");
+          return yield* self.core.deps.protocolError(
+            "Pi turn requested for a different native session",
+          );
         const prepared = yield* self.prepareTurn(state, turnInput);
         while (true) {
           const pendingAck = yield* self.installTurn(state, prepared);
@@ -327,9 +320,9 @@ export class PiTurnLifecycle {
       { self: this },
       function* (this: PiTurnLifecycle, steerInput: ProviderAdapter.ProviderAdapterV2SteerInput) {
         const self = this;
-        const turn = self.core.threadState?.activeTurn ?? null;
+        const turn = self.core.state.threadState?.activeTurn ?? null;
         if (turn === null || turn.providerTurn.id !== steerInput.providerTurnId) {
-          return yield* self.core.protocolError(
+          return yield* self.core.deps.protocolError(
             `Pi turn ${steerInput.providerTurnId} is not active`,
           );
         }
@@ -338,31 +331,33 @@ export class PiTurnLifecycle {
         const assembly = assemblyId === undefined ? {} : { assemblyId };
         const record =
           compactCommand === null
-            ? yield* steerPromptRecord(self.core.host, self.core.fileSystem, steerInput)
+            ? yield* steerPromptRecord(self.core.deps.host, self.core.deps.fileSystem, steerInput)
             : null;
         if (
-          self.core.execution !== undefined &&
-          steerInput.runId !== self.core.execution.identity.runId
+          self.core.deps.execution !== undefined &&
+          steerInput.runId !== self.core.deps.execution.identity.runId
         ) {
-          return yield* self.core.protocolError("Pi steering must target the active protected Run");
+          return yield* self.core.deps.protocolError(
+            "Pi steering must target the active protected Run",
+          );
         }
         // prompt with steer atomically queues or starts; fire-and-forget under the permit avoids dialog deadlocks.
         // /compact uses its RPC, which aborts the agent first.
-        yield* self.core.sessionEventPermit.withPermits(1)(
+        yield* self.core.deps.sessionEventPermit.withPermits(1)(
           Effect.gen(function* () {
-            if (self.core.threadState?.activeTurn !== turn || turn.interrupted) {
-              return yield* self.core.protocolError(
+            if (self.core.state.threadState?.activeTurn !== turn || turn.interrupted) {
+              return yield* self.core.deps.protocolError(
                 `Pi turn ${steerInput.providerTurnId} is not active`,
               );
             }
             yield* self.dependencies.registerExodusSteer(steerInput.assembledContext);
             if (compactCommand !== null) {
-              yield* self.core.connection.send({
+              yield* self.core.state.connection.send({
                 ...compactRpcRecord(compactCommand, steerInput.assembledContext),
                 ...assembly,
               });
               turn.manualCompactInFlight = true;
-              self.core.pendingCompactResponses.push({
+              self.core.state.pendingCompactResponses.push({
                 providerTurnId: turn.providerTurn.id,
                 kind: "steer",
                 ...assembly,
@@ -400,56 +395,58 @@ export class PiTurnLifecycle {
     { self: this },
     function* (this: PiTurnLifecycle, interruptInput) {
       const self = this;
-      const turn = yield* self.core.sessionEventPermit.withPermits(1)(
+      const turn = yield* self.core.deps.sessionEventPermit.withPermits(1)(
         Effect.gen(function* () {
-          const candidate = self.core.threadState?.activeTurn ?? null;
+          const candidate = self.core.state.threadState?.activeTurn ?? null;
           if (candidate === null && interruptInput.requestRuntimeRestart === true) {
-            if (self.core.pendingWake !== null)
-              yield* self.dependencies.stopPendingWake(self.core.pendingWake);
+            if (self.core.state.pendingWake !== null)
+              yield* self.dependencies.stopPendingWake(self.core.state.pendingWake);
             return null;
           }
           if (candidate?.providerTurn.id !== interruptInput.providerTurnId) {
-            return yield* self.core.protocolError(
+            return yield* self.core.deps.protocolError(
               `Pi turn ${interruptInput.providerTurnId} is not active`,
             );
           }
-          if (self.core.clearingTurn !== null) return null;
-          candidate.interrupted = true;
-          self.core.clearingTurn = candidate;
+          if (self.core.state.clearingTurn !== null) return null;
+          self.core.lifecycle.interrupt(candidate);
           return candidate;
         }),
       );
       if (turn === null) return { status: "unknown" } as const;
       const clear = yield* turn.steerQueue
-        .clear(self.core.connection, interruptInput.interruptCommandId ?? turn.providerTurn.id)
+        .clear(
+          self.core.state.connection,
+          interruptInput.interruptCommandId ?? turn.providerTurn.id,
+        )
         .pipe(
           Effect.flatMap((outcome) =>
-            self.core.sessionEventPermit.withPermits(1)(
-              self.core.compactionPrompts.clear(
+            self.core.deps.sessionEventPermit.withPermits(1)(
+              self.core.state.compactionPrompts.clear(
                 turn.providerTurn.id,
                 outcome,
                 self.dependencies.finishExodusSteer,
               ),
             ),
           ),
-          Effect.ensuring(Effect.sync(() => (self.core.clearingTurn = null))),
+          Effect.ensuring(Effect.sync(() => self.core.lifecycle.finishInterrupt(turn))),
         );
       if (
         interruptInput.requestRuntimeRestart === true ||
         turn.settleWhenIdle ||
         turn.activeCompaction !== null ||
         turn.manualCompactInFlight ||
-        self.core.compactionPrompts.compacting
+        self.core.state.compactionPrompts.compacting
       ) {
         // Generic abort misses manual compaction; terminate so Stop covers /compact and recovery.
-        self.core.stopRequested = true;
+        self.core.lifecycle.requestStop();
         if (interruptInput.requestRuntimeRestart === true && !turn.settleWhenIdle) {
           yield* self.dependencies.request({ type: "abort" }, 2_000).pipe(Effect.ignore);
         }
         // Capture session identity and rollback refs while Pi can still answer; serialize with settlement.
-        yield* self.core.sessionEventPermit.withPermits(1)(
+        yield* self.core.deps.sessionEventPermit.withPermits(1)(
           Effect.gen(function* () {
-            const state = self.core.threadState;
+            const state = self.core.state.threadState;
             if (state?.activeTurn === turn) {
               // Probes answered before Stop may carry a session file the extension already left.
               turn.settleProbeGeneration += 1;
@@ -461,7 +458,7 @@ export class PiTurnLifecycle {
                 turn.stopTreeRefs = yield* self.dependencies.captureTurnTreeRefs(2_000);
               }
             }
-            yield* self.core.connection.terminate;
+            yield* self.core.state.connection.terminate;
           }),
         );
         return clear;

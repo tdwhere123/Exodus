@@ -1,4 +1,4 @@
-import type { ProjectId, ServerProvider } from "@exodus/contracts";
+import type { ProjectId } from "@exodus/contracts";
 import {
   AvailableSkillEntry,
   BotSkillConfig,
@@ -9,7 +9,6 @@ import {
   type SkillId,
 } from "@exodus/contracts/exodus";
 import {
-  discoveredSkillsFromProviders as sharedDiscoveredSkillsFromProviders,
   resolveBotSkills as sharedResolveBotSkills,
   type DiscoveredBotSkill,
   type ResolvedBotSkills,
@@ -46,13 +45,7 @@ const toBotSkillConfig = (row: {
     updatedAt: row.updatedAt,
   }).pipe(Effect.orDie);
 
-export function discoveredSkillsFromProviders(
-  providers: ReadonlyArray<ServerProvider>,
-  targetProjectId: ProjectId | null,
-  cwd?: string | null,
-): ReadonlyArray<DiscoveredBotSkill> {
-  return sharedDiscoveredSkillsFromProviders(providers, targetProjectId, cwd);
-}
+export { discoveredSkillsFromProviders } from "@exodus/shared/exodusSkills";
 
 export function resolveBotSkills(input: {
   readonly discovered: ReadonlyArray<DiscoveredBotSkill>;

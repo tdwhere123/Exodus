@@ -12,42 +12,60 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { PhysicalResourceAdmission } from "../../process/resourceAdmission.ts";
+import { readExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import { parseBearerToken } from "../../auth/EnvironmentAuth.ts";
 import type { McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
 import { settlePreparedContextEvidence } from "../context/contextEvidence.ts";
 import * as SourceAuthorization from "./SourceAuthorization.ts";
 
-export const allowProviderCredential = Effect.fn("ExodusExecutionPermit.authorizeCredential")(
-  function* (
-    authorization: Option.Option<SourceAuthorization.SourceAuthorization["Service"]>,
-    caller: McpThreadCaller,
-    maintenanceOperationId?: string,
-  ) {
-    if (Option.isNone(authorization))
-      return caller.execution === undefined && maintenanceOperationId === undefined;
-    const check =
-      maintenanceOperationId === undefined
-        ? authorization.value.authorizeExecution(caller)
-        : caller.execution === undefined
-          ? undefined
-          : authorization.value.authorizeMaintenance?.({
-              ...caller,
-              execution: caller.execution,
-              maintenanceOperationId,
-            });
-    if (check === undefined) return false;
-    return yield* check.pipe(
-      Effect.map((decision) => decision.decision === "allow"),
-      Effect.orElseSucceed(() => false),
-    );
-  },
+const checkProviderCredential = Effect.fn("ExodusExecutionPermit.authorizeCredential")(function* (
+  authorization: Option.Option<SourceAuthorization.SourceAuthorization["Service"]>,
+  caller: McpThreadCaller,
+  maintenanceOperationId?: string,
+) {
+  if (Option.isNone(authorization)) {
+    if (caller.execution !== undefined)
+      return yield* Effect.fail({ _tag: "internal_fault" } as const);
+    return maintenanceOperationId === undefined;
+  }
+  const check =
+    maintenanceOperationId === undefined
+      ? authorization.value.authorizeExecution(caller)
+      : caller.execution === undefined
+        ? undefined
+        : authorization.value.authorizeMaintenance?.({
+            ...caller,
+            execution: caller.execution,
+            maintenanceOperationId,
+          });
+  if (check === undefined) return false;
+  return yield* check.pipe(Effect.map((decision) => decision.decision === "allow"));
+});
+
+export const allowProviderCredential = Effect.fn("ExodusExecutionPermit.allowProviderCredential")(
+  (...args: Parameters<typeof checkProviderCredential>) =>
+    checkProviderCredential(...args).pipe(Effect.orDie),
 );
+
+const internalFailure = HttpServerResponse.empty({ status: 500 });
+const permitFailure = (cause: unknown) =>
+  Effect.logError("Execution permit check failed", cause).pipe(Effect.as(internalFailure));
 
 const forbidden = HttpServerResponse.empty({ status: 403 });
 const permitted = HttpServerResponse.empty({ status: 204 });
 const permitBody = Schema.Union([
   Schema.Struct({ phase: Schema.Literal("authorize") }),
+  Schema.Struct({
+    phase: Schema.Literal("resource"),
+    action: Schema.Literals(["reserve", "launch", "confirm", "renew", "finish"]),
+    operationId: Schema.String.check(Schema.isUUID(4)),
+    epoch: Schema.optionalKey(Schema.String.check(Schema.isUUID(4))),
+    pid: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+    exitSignal: Schema.optionalKey(Schema.Literal("SIGKILL")),
+    cwd: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
+  }),
   Schema.Struct({
     phase: Schema.Literal("maintenance"),
     operationId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
@@ -76,7 +94,7 @@ const resolveRun = Effect.fn("ExodusExecutionPermit.resolveLoopbackRun")(functio
   const registry = Option.getOrUndefined(
     yield* Effect.serviceOption(McpSessionRegistry.McpSessionRegistry),
   );
-  if (registry === undefined) return undefined;
+  if (registry === undefined) return yield* Effect.fail({ _tag: "internal_fault" } as const);
   const scope = yield* purpose === "mcp"
     ? registry.resolve(token)
     : (registry.resolveBarrier?.(token) ?? Effect.undefined);
@@ -95,7 +113,7 @@ const resolveAuthorizedRun = Effect.fn("ExodusExecutionPermit.resolveAuthorizedR
   purpose: "mcp" | "barrier",
 ) {
   const run = yield* resolveRun(purpose);
-  return run !== undefined && (yield* allowProviderCredential(run.authorization, run.caller))
+  return run !== undefined && (yield* checkProviderCredential(run.authorization, run.caller))
     ? run
     : undefined;
 });
@@ -114,13 +132,13 @@ const checkMaintenance = (
   run.registry.authorizeMaintenance?.(
     run.caller,
     operationId,
-    allowProviderCredential(run.authorization, run.caller, operationId),
+    checkProviderCredential(run.authorization, run.caller, operationId),
   ) ?? Effect.succeed(false);
 
 const bootstrap = Effect.fn("ExodusExecutionPermit.bootstrap")(function* () {
   const run = yield* resolveRun("barrier");
   if (run === undefined) return forbidden;
-  if (yield* allowProviderCredential(run.authorization, run.caller)) return permitted;
+  if (yield* checkProviderCredential(run.authorization, run.caller)) return permitted;
   const body = yield* readPermit(run.request);
   return body?.phase === "maintenance" && (yield* checkMaintenance(run, body.operationId))
     ? permitted
@@ -130,30 +148,59 @@ const bootstrap = Effect.fn("ExodusExecutionPermit.bootstrap")(function* () {
 const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
   const run = yield* resolveRun("barrier");
   const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
-  if (run === undefined || sql === undefined) return forbidden;
+  if (run === undefined) return forbidden;
+  if (sql === undefined) return internalFailure;
   const body = yield* readPermit(run.request);
   if (body === undefined) return forbidden;
+  if (body.phase === "resource") {
+    const admission = Option.getOrUndefined(yield* Effect.serviceOption(PhysicalResourceAdmission));
+    if (admission === undefined) return internalFailure;
+    if (body.action !== "finish") {
+      if (Option.isNone(run.authorization)) return internalFailure;
+      const ids = yield* run.authorization.value.readAuthorizedToolIds({
+        ...run.caller,
+        execution: run.execution,
+      });
+      if (!ids?.some((id) => id === "bash")) return forbidden;
+      const active = yield* (
+        run.registry.authorizeExecutionSend?.(run.caller, undefined, () => Effect.succeed(true)) ??
+          Effect.succeed(false)
+      );
+      if (!active) return forbidden;
+      const snapshot = yield* readExecutionSnapshot({ runId: run.execution.runId }).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+      if (!snapshot || snapshot.workspaceIdentity.cwd !== body.cwd) return forbidden;
+    }
+    const result = yield* admission.handle({
+      operationId: body.operationId,
+      runId: run.execution.runId,
+      sessionId: run.caller.providerSessionId,
+      epoch: body.epoch,
+      pid: body.pid,
+      exitSignal: body.exitSignal,
+      action: body.action,
+      cwd: body.cwd,
+      workload: { kind: "shell" },
+    });
+    return HttpServerResponse.jsonUnsafe(result, { status: result.status });
+  }
   if (body.phase === "maintenance") {
     const allowed = yield* checkMaintenance(run, body.operationId);
     return allowed ? permitted : forbidden;
   }
-  if (run.registry.authorizeExecutionSend === undefined) return forbidden;
+  if (run.registry.authorizeExecutionSend === undefined) return internalFailure;
   // The live authorization read joins the writer transaction that records submission.
   const checkLive = (assemblyIds: readonly string[]) =>
     sql
       .withTransaction(
         Effect.gen(function* () {
-          if (!(yield* allowProviderCredential(run.authorization, run.caller))) return false;
+          if (!(yield* checkProviderCredential(run.authorization, run.caller))) return false;
           yield* settlePreparedContextEvidence(run.execution.runId, "submitted", assemblyIds);
           return true;
         }),
       )
-      .pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.catch((cause) =>
-          Effect.logError("Failed to authorize Exodus send", cause).pipe(Effect.as(false)),
-        ),
-      );
+      .pipe(Effect.provideService(SqlClient.SqlClient, sql));
   const steerAssemblyIds = body.phase === "send" ? body.assemblyIds : undefined;
   return (yield* run.registry.authorizeExecutionSend(run.caller, steerAssemblyIds, checkLive))
     ? permitted
@@ -192,8 +239,12 @@ const acknowledge = Effect.fn("ExodusExecutionPermit.acknowledgeContext")(functi
 });
 
 export const layer = Layer.mergeAll(
-  HttpRouter.add("POST", EXECUTION_BARRIER_PATH, permit()),
-  HttpRouter.add("POST", EXECUTION_BOOTSTRAP_PATH, bootstrap()),
-  HttpRouter.add("POST", EXECUTION_CONTEXT_PATH, getContext()),
-  HttpRouter.add("POST", EXECUTION_CONTEXT_ACK_PATH, acknowledge()),
+  HttpRouter.add("POST", EXECUTION_BARRIER_PATH, permit().pipe(Effect.catch(permitFailure))),
+  HttpRouter.add("POST", EXECUTION_BOOTSTRAP_PATH, bootstrap().pipe(Effect.catch(permitFailure))),
+  HttpRouter.add("POST", EXECUTION_CONTEXT_PATH, getContext().pipe(Effect.catch(permitFailure))),
+  HttpRouter.add(
+    "POST",
+    EXECUTION_CONTEXT_ACK_PATH,
+    acknowledge().pipe(Effect.catch(permitFailure)),
+  ),
 );

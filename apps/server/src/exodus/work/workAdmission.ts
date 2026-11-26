@@ -206,12 +206,12 @@ export const prepareWorkerAttempt = Effect.fn("WorkerAdmission.prepareAttempt")(
     { ...bot, defaultModel: selection },
     yield* providers.getProviders,
     cwd,
+    "off",
   );
-  if (readiness.status !== "ready" || selection === null) return yield* Effect.fail(unavailable);
-  const modelSelection = yield* decodeModel({
-    ...selection,
-    effort: selection.effort ?? "off",
-  }).pipe(Effect.mapError(() => unavailable));
+  if (readiness.status !== "ready") return yield* Effect.fail(unavailable);
+  const modelSelection = yield* decodeModel(readiness.model).pipe(
+    Effect.mapError(() => unavailable),
+  );
 
   const providerInstances = yield* ProviderInstanceRegistry;
   const instance = yield* providerInstances.getInstance(modelSelection.instanceId);
