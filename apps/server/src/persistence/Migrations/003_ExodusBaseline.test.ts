@@ -88,33 +88,38 @@ const seedReferences = Effect.gen(function* () {
 });
 
 it.effect(
-  "preserves populated source references, foreign keys, and Room validation on upgrade",
+  "preserves source links across Room messages, Work results, Forks, and Bot batches",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`PRAGMA foreign_keys = ON`;
-      yield* runMigrations({ toMigrationInclusive: 8 });
+      yield* runMigrations();
       yield* seedReferences;
-      const sources = yield* sql`SELECT * FROM exodus_source_refs ORDER BY source_id`;
-      const references = sql`
-      SELECT m.source_id, w.result_source_id, f.fork_conversation_id, b.cited_source_id,
-             b.created_source_id, a.source_ref
-      FROM exodus_room_messages m, exodus_work_items w, exodus_forks f,
-           exodus_fork_bring_backs b, exodus_bot_batches a
-    `;
-      const before = yield* references;
-      expect(before).toHaveLength(1);
-
-      expect(yield* runMigrations({ toMigrationInclusive: 9 })).toEqual([
-        [9, "ExodusSourceExtensions"],
+      expect(yield* sql`
+        SELECT source_id, metadata_json FROM exodus_source_refs ORDER BY source_id
+      `).toEqual([
+        { source_id: "fork-source", metadata_json: null },
+        { source_id: "main-source", metadata_json: null },
+        { source_id: "room-source", metadata_json: null },
+        { source_id: "work-source", metadata_json: null },
       ]);
-      expect(yield* sql`SELECT * FROM exodus_source_refs ORDER BY source_id`).toEqual(
-        sources.map((source) => ({ ...source, metadata_json: null })),
-      );
-      expect(yield* references).toEqual(before);
+      expect(yield* sql`
+        SELECT m.source_id, w.result_source_id, f.fork_conversation_id, b.cited_source_id,
+               b.created_source_id, a.source_ref
+        FROM exodus_room_messages m, exodus_work_items w, exodus_forks f,
+             exodus_fork_bring_backs b, exodus_bot_batches a
+      `).toEqual([
+        {
+          source_id: "room-source",
+          result_source_id: "work-source",
+          fork_conversation_id: "fork",
+          cited_source_id: "fork-source",
+          created_source_id: "main-source",
+          source_ref: "main-source",
+        },
+      ]);
       expect(yield* sql`PRAGMA foreign_key_check`).toEqual([]);
       expect(yield* sql`PRAGMA foreign_keys`).toEqual([{ foreign_keys: 1 }]);
-      expect(yield* sql`PRAGMA legacy_alter_table`).toEqual([{ legacy_alter_table: 0 }]);
       expect(
         yield* sql`
       SELECT name FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'exodus_source_refs'
@@ -196,30 +201,4 @@ it.effect(
         sql`UPDATE exodus_source_refs SET deleted_at = NULL WHERE source_id = 'source'`,
       );
     }).pipe(Effect.provide(sqlite)),
-);
-
-it.effect("rolls back the rebuild and restores pragmas when the foreign key check fails", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* runMigrations({ toMigrationInclusive: 8 });
-    yield* sql`PRAGMA foreign_keys = OFF`;
-    yield* sql`
-      INSERT INTO exodus_bot_batches (batch_request_id, initiator_kind, source_ref, created_at, updated_at)
-      VALUES ('orphan', 'user', 'missing', ${timestamp}, ${timestamp})
-    `;
-    yield* sql`PRAGMA foreign_keys = ON`;
-    const error = yield* Effect.flip(runMigrations());
-    expect(error).toMatchObject({
-      kind: "Failed",
-      cause: { message: "Source table rebuild detected 1 foreign key violation(s)" },
-    });
-    expect(yield* sql`SELECT max(migration_id) AS latest FROM effect_sql_migrations`).toEqual([
-      { latest: 8 },
-    ]);
-    expect(yield* sql`PRAGMA foreign_keys`).toEqual([{ foreign_keys: 1 }]);
-    expect(yield* sql`PRAGMA legacy_alter_table`).toEqual([{ legacy_alter_table: 0 }]);
-    expect(
-      yield* sql`SELECT name FROM pragma_table_info('exodus_source_refs') WHERE name = 'metadata_json'`,
-    ).toEqual([]);
-  }).pipe(Effect.provide(sqlite)),
 );

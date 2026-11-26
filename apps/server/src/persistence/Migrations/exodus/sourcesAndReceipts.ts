@@ -1,11 +1,11 @@
 import * as Effect from "effect/Effect";
-import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
 
-export default Effect.gen(function* () {
+export const createSourceAndReceiptSchema = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+
   yield* sql`
-    CREATE TABLE exodus_source_refs_new (
+    CREATE TABLE "exodus_source_refs" (
       source_id TEXT PRIMARY KEY,
       owner_kind TEXT NOT NULL CHECK (owner_kind IN ('bot_private', 'room', 'project', 'restricted_work', 'user_private')),
       owner_id TEXT NOT NULL CHECK (owner_kind <> 'user_private' OR owner_id = 'user'),
@@ -34,17 +34,7 @@ export default Effect.gen(function* () {
       UNIQUE (native_kind, native_scope_id, native_id)
     ) STRICT, WITHOUT ROWID
   `;
-  yield* sql`
-    INSERT INTO exodus_source_refs_new (
-      source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
-      author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
-    )
-    SELECT source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
-           author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
-    FROM exodus_source_refs
-  `;
-  yield* sql`DROP TABLE exodus_source_refs`;
-  yield* sql`ALTER TABLE exodus_source_refs_new RENAME TO exodus_source_refs`;
+
   yield* sql`CREATE INDEX exodus_source_refs_owner_idx ON exodus_source_refs(owner_kind, owner_id)`;
   yield* sql`CREATE INDEX exodus_source_refs_author_idx ON exodus_source_refs(author_bot_id)`;
   yield* sql`
@@ -89,12 +79,39 @@ export default Effect.gen(function* () {
     END
   `;
 
-  // Check before the migrator commits the replacement and its history entry.
-  const violations = yield* sql`PRAGMA foreign_key_check`;
-  if (violations.length > 0) {
-    return yield* new Migrator.MigrationError({
-      kind: "BadState",
-      message: `Source table rebuild detected ${violations.length} foreign key violation(s)`,
-    });
-  }
+  // Native command keys survive pruning of the outbox and the event log.
+  yield* sql`
+    CREATE TABLE exodus_command_receipts (
+      request_id TEXT PRIMARY KEY,
+      receipt_id TEXT NOT NULL UNIQUE,
+      command TEXT NOT NULL,
+      request_digest TEXT NOT NULL,
+      payload_hash TEXT NOT NULL,
+      outcome_json TEXT NOT NULL CHECK (
+        CASE WHEN json_valid(outcome_json) THEN
+          COALESCE(
+            (outcome_json ->> '$.kind' = 'success' AND json_type(outcome_json, '$.value') IS NOT NULL)
+            OR (outcome_json ->> '$.kind' = 'error' AND json_type(outcome_json, '$.error') = 'object'),
+            0
+          )
+        ELSE 0 END
+      ),
+      attempt_id TEXT,
+      native_commands_json TEXT NOT NULL DEFAULT '[]' CHECK (
+        CASE WHEN json_valid(native_commands_json)
+          THEN json_type(native_commands_json) = 'array' ELSE 0 END
+      ),
+      created_at TEXT NOT NULL
+    ) STRICT
+  `;
+  yield* sql`
+    CREATE INDEX exodus_command_receipts_attempt_idx
+    ON exodus_command_receipts (attempt_id) WHERE attempt_id IS NOT NULL
+  `;
+
+  // Reuse the application event log and its global cursor for Exodus projection deltas.
+  yield* sql`
+    CREATE INDEX idx_orchestration_events_exodus_sequence
+    ON orchestration_events(sequence) WHERE aggregate_kind = 'exodus'
+  `;
 });
