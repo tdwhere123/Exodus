@@ -78,7 +78,6 @@ import * as WorkService from "../../../src/exodus/work/workService.ts";
 
 export const JOURNEY_TIME = "2026-11-26T12:00:00.000Z";
 export const DEFAULT_PI_INSTANCE = ProviderInstanceId.make("pi-journey");
-export const ALT_PI_INSTANCE = ProviderInstanceId.make("pi-journey-alt");
 export const PROJECT_ALPHA = ProjectId.make("project:journey-alpha");
 export const PROJECT_BETA = ProjectId.make("project:journey-beta");
 export const SCRATCH_PROJECT_ID = ProjectId.make("project:journey-scratch");
@@ -147,7 +146,7 @@ export function makeReadyProvider(overrides: Partial<ServerProvider> = {}): Serv
   };
 }
 
-export function makeDefaultResourceSample(overrides: Partial<ResourceSample> = {}): ResourceSample {
+function makeDefaultResourceSample(overrides: Partial<ResourceSample> = {}): ResourceSample {
   return {
     epoch: "journey-host-epoch",
     revision: 1,

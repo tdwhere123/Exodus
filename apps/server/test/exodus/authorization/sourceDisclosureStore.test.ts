@@ -24,7 +24,6 @@ import {
   roomCaller,
   seedMainBot,
   seedOtherBot,
-  seedRoomMember,
   workerCaller,
 } from "./Authorization.testkit.ts";
 import {

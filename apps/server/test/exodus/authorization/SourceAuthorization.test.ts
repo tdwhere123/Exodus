@@ -864,7 +864,7 @@ it.effect(
         commandRequestId: "req:grant-user-priv" as never,
         now: "2026-11-20T00:00:00.000Z" as never,
       });
-      const grant2 = yield* createSourceDisclosureInTx({
+      yield* createSourceDisclosureInTx({
         targetBotId: botId,
         sourceId: extraUserSource.sourceId,
         sourceRevision: extraUserSource.revision,

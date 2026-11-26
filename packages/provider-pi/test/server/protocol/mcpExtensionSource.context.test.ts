@@ -3,7 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeModule from "node:module";
-import * as NodeTimers from "node:timers/promises";
+import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeVM from "node:vm";
 import { assert, describe, expect, it } from "@effect/vitest";
 
@@ -76,7 +76,7 @@ async function loadExtension(
     },
     AbortController,
     AbortSignal,
-    NodeTimers,
+    NodeTimers: NodeTimersPromises,
     URL,
     ...(options.context === undefined
       ? {}

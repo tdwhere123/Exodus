@@ -52,6 +52,8 @@ import * as RpcTest from "effect/rpc/RpcTest";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+
+const decodeObservationCursor = Schema.decodeUnknownSync(ObservationCursor);
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as RpcAuthorization from "../../../src/auth/RpcAuthorization.ts";
@@ -598,7 +600,7 @@ it.effect(
         Effect.forkChild,
       );
       yield* Deferred.await(syncedObs);
-      const nextCursor = Schema.decodeUnknownSync(ObservationCursor)({
+      const nextCursor = decodeObservationCursor({
         subscriptionId: subId,
         cursorValue: "v1",
         coverageMode: "latest_snapshot",

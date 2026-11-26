@@ -31,6 +31,13 @@ import { createRuleInTx, createSubscriptionInTx } from "../../../src/exodus/obse
 import { recordScheduledObservationInTx } from "../../../src/exodus/observation/webhookObservation.ts";
 
 const grantId = AutomationGrantId.make("grant:observation");
+const ThinObservationWakeHeaderJson = Schema.fromJsonString(ThinObservationWakeHeader);
+const decodeThinObservationWakeHeaderEffect = Schema.decodeUnknownEffect(
+  ThinObservationWakeHeaderJson,
+);
+const decodeThinObservationWakeHeaderSync = Schema.decodeUnknownSync(
+  ThinObservationWakeHeaderJson,
+);
 const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* (ownerKind: "project" | "user_private" = "project") {
   yield* seedMainBot();
   yield* grantProject("grant-project-for-observation");
@@ -142,7 +149,7 @@ it.effect("prunes expired members before proposing a detached Worker with a thin
       responsibleBotId: botId,
     });
     const { prompt } = calls[0]!.payload as { prompt: string };
-    const header = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ThinObservationWakeHeader))(prompt);
+    const header = yield* decodeThinObservationWakeHeaderEffect(prompt);
     expect(header.eventIds).toEqual([second.event.eventId]);
     expect(prompt).not.toContain(first.event.eventId);
     expect(prompt).not.toContain("private webhook text");
@@ -200,7 +207,7 @@ it.effect.each(["subscription", "exact", "first_member_only"] as const)(
           calls++;
           if (actor.kind !== "automation") return yield* Effect.die("Expected automation actor");
           const { prompt } = envelope.payload as { prompt: string };
-          const header = Schema.decodeUnknownSync(Schema.fromJsonString(ThinObservationWakeHeader))(prompt);
+          const header = decodeThinObservationWakeHeaderSync(prompt);
           expect(header.disclosureIds).toEqual([disclosureId]);
           const authority = yield* sql.withTransaction(actor.authorize(WorkAttemptId.make("attempt"))).pipe(
             Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie,

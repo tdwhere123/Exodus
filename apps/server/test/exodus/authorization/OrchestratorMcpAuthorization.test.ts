@@ -43,6 +43,7 @@ import {
 } from "./Authorization.testkit.ts";
 
 const nativeThreadId = ThreadId.make("thread:native-a");
+const decodeScheduledTask = Schema.decodeUnknownSync(ScheduledTask);
 const projectBThreadId = ThreadId.make("thread:project-b");
 const instanceId = ProviderInstanceId.make("pi");
 
@@ -172,7 +173,7 @@ it.effect("authorizes a detached schedule for its Bot and rejects a revoked Auto
     });
     assert.equal(granted.outcome.kind, "success");
     const at = "2026-11-26T00:00:00.000Z";
-    const detached = Schema.decodeUnknownSync(ScheduledTask)({
+    const detached = decodeScheduledTask({
       id: "task:detached", title: "Check build", prompt: "Read the last build status", enabled: true,
       schedule: { type: "interval", everyMs: 60_000 }, projectId: projectA, threadId: null,
       workspaceStrategy: { type: "root" }, modelSelection: { instanceId, model: "local" },

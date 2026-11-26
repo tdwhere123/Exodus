@@ -95,7 +95,7 @@ export function followObservationProjection<E, R>(
   });
 }
 
-export function subscribeObservationProjection(filter?: {
+function subscribeObservationProjection(filter?: {
   readonly subscriptionId?: ObservationSubscriptionId;
   readonly botId?: BotId;
 }) {

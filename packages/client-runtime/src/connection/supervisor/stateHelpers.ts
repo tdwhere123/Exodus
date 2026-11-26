@@ -21,7 +21,7 @@ import type * as ConnectionWakeups from "../wakeups.ts";
 export const RETRY_BASE_DELAY_MS = 1_000;
 export const RETRY_MAX_DELAY_MS = 300_000;
 export const BETTER_ROUTE_CHECK_INTERVAL_MS = 60_000;
-export const SILENT_ROUTE_BACKOFF_MAX_MS = 1_800_000;
+const SILENT_ROUTE_BACKOFF_MAX_MS = 1_800_000;
 
 export interface SupervisorIntent {
   readonly desired: boolean;

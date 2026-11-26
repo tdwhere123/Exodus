@@ -21,6 +21,7 @@ import {
   type BotBatchCreateResultCard,
   type ExecutionCallerContext,
 } from "@exodus/contracts/exodus";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -259,7 +260,7 @@ it.effect(
       });
 
       // Scoped skills freshness + no project skill leak when projectId is null.
-      const nowMs = Date.now();
+      const nowMs = yield* Clock.currentTimeMillis;
       harness.setProviders([
         makeReadyProvider({
           catalogDigest: "cat-1",

@@ -1,11 +1,9 @@
 import { expect, it } from "@effect/vitest";
-import { AuthOrchestrationReadScope, ProjectId, ThreadId } from "@exodus/contracts";
+import { AuthOrchestrationReadScope, ThreadId } from "@exodus/contracts";
 import {
   BindingId,
-  ConversationId,
   ExecutionSnapshotId,
   ObservationRuleId,
-  ObservationSubscriptionId,
   RequestId,
   Revision,
   SourceDisclosureId,
@@ -35,7 +33,6 @@ import {
   seedWorker,
   sourceId,
   threadId,
-  workerCaller,
 } from "../authorization/Authorization.testkit.ts";
 import * as SourceAuthorization from "../../../src/exodus/authorization/SourceAuthorization.ts";
 import {

@@ -9,7 +9,6 @@ import {
   ExecutionSnapshotId,
   ObservationRuleId,
   ObservationSubscriptionId,
-  RequestId,
   Revision,
   RoomId,
   SourceDisclosureId,

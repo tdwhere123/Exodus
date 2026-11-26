@@ -24,7 +24,6 @@ import {
   type WorkDeliveryProjection,
   type WorkItemProjection,
 } from "@exodus/contracts/exodus";
-import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 
 const isDomainProjectionStreamItem = Schema.is(DomainProjectionStreamItem);

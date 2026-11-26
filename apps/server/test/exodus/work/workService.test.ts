@@ -28,6 +28,9 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+const decodeStartWorkerResult = Schema.decodeUnknownSync(StartWorkerResult);
+const isExecutionSnapshot = Schema.is(ExecutionSnapshot);
+
 import { ServerConfig } from "../../../src/config.ts";
 import {
   grantProject,
@@ -411,7 +414,7 @@ it.effect(
       const admitted = yield* startPrivateWorker("req-start-allowed", mainCaller);
       expect(admitted.outcome.kind).toBe("success");
       if (admitted.outcome.kind !== "success") return;
-      const decoded = Schema.decodeUnknownSync(StartWorkerResult)(admitted.outcome.value);
+      const decoded = decodeStartWorkerResult(admitted.outcome.value);
       expect(decoded.workItem.projectId).toBeNull();
       expect(decoded.attempt.executionSnapshotId).not.toBeNull();
       const snapshot = yield* readExecutionSnapshot({
@@ -436,7 +439,7 @@ it.effect(
         },
       });
       // Keep ExecutionSnapshot schema referenced for strict type check verification.
-      expect(Schema.is(ExecutionSnapshot)(snapshot)).toBe(true);
+      expect(isExecutionSnapshot(snapshot)).toBe(true);
     }).pipe(
       Effect.provide(
         Layer.unwrap(

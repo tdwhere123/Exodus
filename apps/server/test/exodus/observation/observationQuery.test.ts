@@ -4,7 +4,6 @@ import {
   AutomationGrant,
   AutomationGrantId,
   BotId,
-  EntityVersion,
   ObservationCoverageInterval,
   ObservationCursor,
   ObservationDelivery,

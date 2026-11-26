@@ -53,6 +53,10 @@ import { recordScheduledObservationInTx } from "../../../src/exodus/observation/
 import { canonicalJsonDigest } from "../../../src/exodus/persistence/CommandReceipts.ts";
 import { reconcileObservationSubscriptionsOnStartup } from "../../../src/exodus/recovery/observationRecovery.ts";
 import { openHumanSourceReader } from "../../../src/exodus/sources/SourceReader.ts";
+
+const decodeThinObservationWakeHeader = Schema.decodeUnknownSync(
+  Schema.fromJsonString(ThinObservationWakeHeader),
+);
 import { publishCompletedWorkResultInTx, verifyWorkerSnapshotAccessInTx } from "../../../src/exodus/work/workResultPublication.ts";
 import { WorkService } from "../../../src/exodus/work/workService.ts";
 import { readWorkAttemptInTx, readWorkItemInTx } from "../../../src/exodus/work/workStore.ts";
@@ -740,7 +744,7 @@ it.effect(
         work: {
           startWorker: (envelope, actor) =>
             Effect.gen(function* () {
-              const header = Schema.decodeUnknownSync(Schema.fromJsonString(ThinObservationWakeHeader))(
+              const header = decodeThinObservationWakeHeader(
                 (envelope.payload as { readonly prompt: string }).prompt,
               );
               expect(header.disclosureIds).toEqual([disclosureId]);

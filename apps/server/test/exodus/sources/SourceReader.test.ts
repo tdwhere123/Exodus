@@ -1,5 +1,12 @@
-import { assert, it } from "@effect/vitest";
-import { Revision, SourceId, type SourceResourceMetadata } from "@exodus/contracts/exodus";
+import { assert, expect, it } from "@effect/vitest";
+import { AuthOrchestrationReadScope } from "@exodus/contracts";
+import {
+  RequestId,
+  Revision,
+  SourceDisclosureId,
+  SourceId,
+  type SourceResourceMetadata,
+} from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -10,16 +17,24 @@ import {
   insertSource,
   layer,
   mainCaller,
+  otherBotId,
+  otherCaller,
   privateSourceId,
   projectA,
   projectB,
   revokeProject,
   roomCaller,
   seedMainBot,
+  seedOtherBot,
   seedRoomMember,
   sourceId,
   threadId,
 } from "../authorization/Authorization.testkit.ts";
+import { verifyHumanReadPrincipal } from "../../../src/exodus/authorization/SourceAuthorization.ts";
+import {
+  createSourceDisclosureInTx,
+  revokeSourceDisclosureInTx,
+} from "../../../src/exodus/authorization/sourceDisclosureStore.ts";
 import { lookupFormalSource, openSourceReader } from "../../../src/exodus/sources/SourceReader.ts";
 import { createFormalSource, reviseFormalSource, tombstoneFormalSource } from "../../../src/exodus/sources/sourceStore.ts";
 

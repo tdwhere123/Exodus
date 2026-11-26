@@ -217,7 +217,7 @@ it.effect(
       });
       expect(contextRefs.length).toBeGreaterThanOrEqual(2);
       expect(contextRefs.map((ref) => ref.seq)).toEqual(
-        [...contextRefs.map((ref) => ref.seq)].sort((a, b) => a - b),
+        contextRefs.map((ref) => ref.seq).sort((a, b) => a - b),
       );
 
       // Start an in-flight publishing reply from Cedar, then remove Cedar via RoomRemoveMemberCommand.
