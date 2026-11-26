@@ -82,8 +82,12 @@ const insertBaseFixtures = Effect.gen(function* () {
   `;
   yield* sql`
     INSERT INTO exodus_command_receipts (
-      request_id, command, actor_kind, accepted_at, outcome_kind, outcome_json, created_at
-    ) VALUES (${reqSeed}, 'automation.grant.create', 'user', ${t0}, 'success', '{}', ${t0})
+      request_id, receipt_id, command, request_digest, payload_hash,
+      outcome_json, attempt_id, native_commands_json, created_at
+    ) VALUES (
+      ${reqSeed}, ${`rec:${reqSeed}`}, 'automation.grant.create', 'd1', 'p1',
+      '{"kind":"success","value":{}}', NULL, '[]', ${t0}
+    )
   `;
   yield* sql`
     INSERT INTO exodus_bot_project_grants (

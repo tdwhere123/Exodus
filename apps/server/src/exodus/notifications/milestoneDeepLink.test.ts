@@ -351,11 +351,11 @@ it.effect(
       `;
       yield* sql`
         INSERT INTO exodus_command_receipts (
-          request_id, receipt_id, command_type, request_digest, payload_hash,
-          outcome_kind, outcome_json, attempt_id, native_commands_json, created_at
+          request_id, receipt_id, command, request_digest, payload_hash,
+          outcome_json, attempt_id, native_commands_json, created_at
         ) VALUES
-          ('req-dl-grant', 'rec-dl-grant', 'exodus.disclosure.grant', 'd1', 'p1', 'success', 'null', NULL, '[]', ${now}),
-          ('req-dl-revoke', 'rec-dl-revoke', 'exodus.disclosure.revoke', 'd2', 'p2', 'success', 'null', NULL, '[]', ${now})
+          ('req-dl-grant', 'rec-dl-grant', 'exodus.disclosure.grant', 'd1', 'p1', '{"kind":"success","value":{}}', NULL, '[]', ${now}),
+          ('req-dl-revoke', 'rec-dl-revoke', 'exodus.disclosure.revoke', 'd2', 'p2', '{"kind":"success","value":{}}', NULL, '[]', ${now})
       `;
       const disclosureId = SourceDisclosureId.make("disc:dl-1");
       yield* sql.withTransaction(

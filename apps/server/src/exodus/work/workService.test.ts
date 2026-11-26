@@ -346,11 +346,11 @@ it.effect(
       `;
       yield* sql`
         INSERT INTO exodus_command_receipts (
-          request_id, receipt_id, command_type, request_digest, payload_hash,
-          outcome_kind, outcome_json, attempt_id, native_commands_json, created_at
+          request_id, receipt_id, command, request_digest, payload_hash,
+          outcome_json, attempt_id, native_commands_json, created_at
         ) VALUES (
           'req-work-disc', 'rec-work-disc', 'exodus.disclosure.grant', 'd1', 'p1',
-          'success', 'null', NULL, '[]', ${now}
+          '{"kind":"success","value":{}}', NULL, '[]', ${now}
         )
       `;
 
