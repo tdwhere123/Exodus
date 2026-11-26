@@ -4,7 +4,9 @@ import * as NodeNet from "node:net";
 import { NodeHttpClient } from "@effect/platform-node";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import { Agent as UndiciAgent } from "undici";
 
 /**
  * Hosts that may receive webhooks although they are private or plain `http:`, for testing
@@ -122,6 +124,17 @@ export const make = (hosts: ReadonlyArray<string>) => {
   return {
     check,
     allowsPlaintext: (url: URL) => allowed.has(hostOf(url)),
-    layerClient: NodeHttpClient.layerUndiciOptions({ connect: { lookup } }),
+    // Build the Undici dispatcher from a static import so Rolldown bundles preserve the Agent constructor.
+    layerClient: NodeHttpClient.layerUndiciNoDispatcher.pipe(
+      Layer.provide(
+        Layer.effect(
+          NodeHttpClient.Dispatcher,
+          Effect.acquireRelease(
+            Effect.sync(() => new UndiciAgent({ connect: { lookup } })),
+            (dispatcher) => Effect.promise(() => dispatcher.destroy()),
+          ),
+        ),
+      ),
+    ),
   };
 };
