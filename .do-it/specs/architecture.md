@@ -1,185 +1,184 @@
 # Exodus 架构、数据与运行时合同
 
-产品决定见 [product.md](product.md)，会话行为见 [conversations.md](conversations.md)，富内容见 [rich-content.md](rich-content.md)。
+产品决定见 [product.md](product.md)，会话行为见 [conversations.md](conversations.md)，富内容见 [rich-content.md](rich-content.md)。详细 DDL 增量、遗留消费方退出门与波次台账见 [B13-architecture-decisions.md](../reviews/B13-architecture-decisions.md) 与 [B13-deep-audit.md](../reviews/B13-deep-audit.md)。
 
 ## 1. 运行结构与目录
 
-Exodus 与底层执行底座共用服务端：UI → `client-runtime` → RPC → {Exodus 领域服务, 执行与资源能力服务} → Pi。
+Exodus 与底层执行底座共用服务端：UI → `client-runtime` → RPC → {Exodus 领域服务, 原生编排与宿主资源准入, 外围能力服务} → Pi。
 
-| 落点                                  | 内容                                                                                          |
-| ------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `packages/contracts` 的独立子路径     | Exodus 身份、Schema、命令与投影合同，只依赖 `effect/Schema`。                                 |
-| `apps/server/src/exodus/`             | 领域服务、持久化、执行适配、公共上下文装配、人格、来源授权、Alaya 关闭接口、Exodus MCP 工具。 |
-| `packages/client-runtime/src/exodus/` | 领域订阅、投影、命令。复用统一连接与重连监管，不另建状态库。                                  |
-| `apps/web/src/exodus/`                | personal agent 前端（F0 设计后）。                                                            |
-| 核心执行与外围能力模块                | 按集中重整与各阶段局部重整持续收敛职责，所有核心改动登记于 `docs/handbook/fork-baseline.md`。 |
+| 落点 | 内容 |
+| --- | --- |
+| `packages/contracts` 独立子路径 | Exodus 与宿主环境/资源身份、Schema、命令与投影合同，仅依赖 `effect/Schema`。 |
+| `apps/server/src/host/` | 生产装配根（`host/composition/runtimeLayer.ts`）、宿主生命周期与物理资源感知/准入边界。 |
+| `apps/server/src/exodus/` | Bot/Main/Room/Fork/Work/Observation/Automation/人格/来源授权/披露/上下文装配/Alaya 关闭接口与 Exodus MCP。 |
+| `packages/client-runtime/src/` | 领域化客户端状态与 `exodus/` 共享订阅/投影/命令组合；复用统一连接监管，不另建第二套状态库。 |
+| `apps/web/src/exodus/` | 开发期检查条与 personal agent 前端（F0 设计后）。 |
+| 测试与核心执行模块 | 六大核心工作区生产 `src/` 与测试 `test/` 镜像分离；核心改动登记于 `docs/handbook/fork-baseline.md`。 |
 
 **工程简洁与演进准则（Pi/Alaya 风格 · 面向 Agent 维护）**
 
-- **局部可理解与深模块**：打开任意模块应在最少跳转内看清状态权威、权限判定、事务与外部副作用归属。仅在真实领域、阶段、副作用或复用边界拆分模块，严禁为凑行数制造单次调用 helper、透传 wrapper、空壳接口或内部 barrel 链（具体文件/函数/目录审查阈值见根 [`AGENTS.md`](../../AGENTS.md)）。
-- **替代式重整与结构单向棘轮**：产品未上线、无兼容包袱。触及职责混杂或旧 ADE 假设的模块时直接重整并删除被取代路径、废弃表与旧测试，不在外围叠标志位。`B4R2` 落地 `scripts/ci/check-repository-structure.mjs` 与 `repository-structure-policy.json`（`pnpm check:structure`），锁死体量阈值、单向无环依赖、`.do-it/` 零生产导入与退役路径禁回流；历史例外须写明理由且只许随重构单向收缩（`F0R` 扩展收紧 `apps/web`）。
-- **单向清晰依赖**：领域代码通过正式命令与同事务 outbox 提交，不私自启动 Pi、不绕过执行链直调模型、不跨服务篡改他人权威表；传输层（HTTP / WS / MCP 入口）只做解码、鉴权绑定、单方法调用与错误映射，不夹带业务编排与后置同步副作用。
-- **无项目会话去 ADE 化**：业务 `projectId = null` 表示纯个人空间会话，运行期零隐式仓库探针、零分支/Worktree/PR 轮询（用户显式配置的独立环境订阅除外）、默认不暴露编码专属工具。`managed scratch` 仅作过渡期目录封装细节，不泄漏为领域约束。
+- **局部可理解与深模块**：打开任意模块应在最少跳转内看清状态权威、权限判定、事务与外部副作用归属。仅在真实领域、阶段、副作用或复用边界拆分模块，严禁为凑行数制造单次调用 helper、透传 wrapper、空壳接口或内部 barrel 链（阈值见根 [`AGENTS.md`](../../AGENTS.md)）。
+- **替代式重整与结构单向棘轮**：产品未上线、无兼容包袱。触及职责混杂或旧 ADE 假设的模块时直接重整并删除被取代路径、废弃表与旧测试。`pnpm check:structure` 锁死体量阈值、单向无环依赖、`.do-it/` 零生产导入与退役路径禁回流；历史例外只许单向收缩。
+- **单向清晰依赖与事务参与**：领域代码通过正式命令与同事务 outbox 提交，不私自启动 Pi、不绕过执行链直调模型、不跨服务篡改他人权威表；原生 `EventSink` 的快照关联、Main 正式来源同步与 scratch 失效经宿主装配注入的**窄类型同事务参与回调**保持原子性，不改为提交后异步监听。传输层（HTTP / WS / MCP）只做解码、鉴权绑定、单方法调用与错误映射。
+- **无项目去 ADE 化**：`projectId = null` 表示纯个人空间会话或个人 Automation，运行期零隐式仓库探针、零 Git/Worktree/PR 轮询（用户显式配置的独立环境订阅除外）、默认不暴露编码专属工具。`managed scratch` 仅作过渡期内部目录封装，绝不泄漏为领域权限或项目准入。
 
-## 2. 事实权威与正交边界
+## 2. 权威拓扑与正交边界
 
-| 事实                                                | 唯一权威                                                              | Exodus 保存的内容                                                  |
-| --------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| 模型执行、工具调用、单线程队列、审批、运行状态      | 执行链（Orchestration + Pi）                                          | 关联 ID、业务用途、冻结快照                                        |
-| Main/Fork/Worker 正文与工具过程                     | 持久消息与运行投影、Pi session 文件                                   | 稳定消息引用、跨段展示顺序、章节锚点                               |
-| Room 共享正式消息                                   | Exodus Room 记录                                                      | 正文与修订、作者、`seq`、来源 message/turn 引用                    |
-| Bot、主 Bot、Room 成员、项目准入                    | Exodus 领域记录                                                       | 当前版本与生命周期屏障                                             |
-| WorkItem 目标与是否达成                             | Exodus WorkItem                                                       | 当前有效 Attempt、结果、产物引用                                   |
-| 一次运行的开始与结束                                | 原生 Run                                                              | Attempt 到 Run 的映射，不复制运行状态机                            |
-| 人格正文（公共基线 / 关于我 / 长期约定 / 行为习惯） | Exodus 人格文档版本（见 [conversations §2](conversations.md#2-人格)） | 当前指针、不可变版本链、改动原因与来源                             |
-| 环境订阅、同步游标与正式环境事件                    | 对应环境来源域（复用 `Scheduler` / `SyncReactor` / `webhookDedupe`）  | 订阅范围与凭据引用、游标与覆盖区间、事件 `SourceRef`、各消费者回执 |
-| 来源正文与媒体/外部资源定位                         | 对应正式消息、文件、产物、受管资源或正式环境事件                      | `SourceRef`（含受众 owner 与资源/媒体元数据）及摘要，不复制大正文  |
+**七项原则目标依赖图**（箭头表示调用或证据流，投影箭头永不赋予执行或披露权限）：
 
-**两组严格正交边界（禁止合并）**
+```text
+人类宿主会话 ── 可信命令 ──> 项目准入 / 来源披露 / 持续执行授权
+    │
+    └── 显式对话命令 ──> Main / Room / Fork 独立 binding ─────────────────┐
+                                                                           │
+定时 / Webhook / PR / Issue / Workflow 触发源                              │
+    └── 受作用域约束采集器 ──> 正式事实 + SourceRef + 游标 + 覆盖区间      │
+                                ├── 受权静默投影 → client-runtime          │
+                                ├── SourceAuthorization → SourceReader     │
+                                └── Automation 策略 + 封口触发             │
+                                     ├── 模型类 → WorkItem / WorkAttempt   │
+                                     │          → 快照 + 独立 Worker ──────┤
+                                     └── 确定性类 → 受控效果 / WorkflowRun │
+                                                  └── 模型步骤 → Worker ───┤
+                                                                           v
+OS / cgroup / 进程遥测 / 工作区守卫                        原生 binding FIFO → Pi
+    └── 宿主环境感知 → 共享快照 + 有界内存历史                             │
+                │         └── 受权只读投影                                 │
+                v                                                          v
+        物理资源准入 <────────────────────────── 受管重型启动请求 ─────────┘
+                ├── 原子预约 → 受护启动器 → 工作负载 scope → 实证排空释放
+                └── 有意义跃迁（压力/OOM/资源等待/冲突）→ 有界运维日志
 
-1. **身份、观察与执行维分离**：`Bot`（跨模型/Runtime 持久个体） ≠ `Conversation`（Main / Room / Fork 交互连续体） ≠ `EnvironmentSubscription`（独立于 Bot 的环境观察与游标同步） ≠ `ExecutionBinding`（单段执行线程、Pi session 与目录绑定） ≠ `WorkItem / WorkAttempt`（独立完成条件的工作目标与尝试）。关闭任意前端视图绝不终止后台观察或执行。
-2. **人格四文档、长期记忆与运行时上下文维分离**：四类人格与资料文档（产品维护只读的 `public_baseline`、用户编写的 `about_me`、用户明确指令下本 Bot 更新的 `self_agreement`、本 Bot 自然演化更新的 `self_habits`）各自保有独立写权限与版本链，且与 `Alaya 经验记忆（二期只读召回）`、`运行时上下文（ContextAssembler 单轮拼装出口）` 严格正交，绝不合并为笼统的 `MemoryStore`。
+Worker 结果 → 受限结果 + 受权静默目标（零自动唤醒 Main）
+二期 Alaya  ← 正式来源、修订与删除墓碑（按 Bot 独立召回）
+```
+
+| 权威域 | 唯一拥有的事实与终态 | 不可越界约束 |
+| --- | --- | --- |
+| Bot / Main / Room / Fork | Bot 身份/人格/生命周期；Main 当前段指针；Room 提交 `seq` 与逐人交付；Fork 身份与严格切点 | 无 Bot 全局执行锁；Stop 仅作用于指定 Run 与 binding |
+| 宿主环境感知 | 共享宿主机实时快照、新鲜度、测量域、能力降级与有界内存历史；工作区冲突归属工作区守卫 | 高频采样绝不写正式观察事件库或 Alaya；OOM 归因须有正向证据 |
+| 物理资源准入 | 单物理域原子检查与预约、等待原因、受护启动、子进程/scope 寿命、释放与重启对账 | 不暂停整个 Bot、不改原生暂停版本、不阻塞无关轻量工作 |
+| Observation（事实层） | 采集订阅、游标 CAS、不可变去重事实与 `SourceRef` 修订、覆盖区间、非授权关联候选 | 独立于视图/Main/Automation 配额；阅读、忽略或执行永不消费事实 |
+| 来源授权与读取 | 宿主可信主体、受众、成员关系、实时授权与披露、修订与删除墓碑 | 关联边与外部文本永不赋权；`SourceReader` 按页重验 |
+| Automation | 持久策略、创建者、责任主体、版本、请求动作、激活/暂停/取消、单次触发处置与预算 | 唯一持续自动工作入口；跨界增权须经宿主可信审批；零后台派发进 Main |
+| Work 与 Workflow | Work 拥有目标、Attempt、冻结快照、受限结果与未知对账；Workflow 拥有持久步骤、等待、信号、审批 | 背景模型步骤一律过 Work 接纳，无虚构父 Run 或伪造用户消息 |
+| 原生编排引擎与 Pi | 编排拥有 binding FIFO、D22、Run 顺序、自包含回执与 Outbox；Pi 拥有 session 生命周期与实际采纳证据 | 业务控制先预约再执行原生动作；Outbox 恢复与 GC 读机器码 |
+| Client-runtime 与记忆 | 每环境/作用域共享唯一 follower、版本化投影与命令；一期保留关闭态 `DisabledExperiencePort` | 客户端不建竞争业务状态机；关闭视图释放订阅但服务端采集不停 |
+
+**两组严格正交边界（禁止合并）**：
+1. **个体、感知、策略与执行正交**：`Bot` ≠ `Conversation` ≠ `EnvironmentSubscription`（采集与事实） ≠ `Automation`（受控自动策略） ≠ `ExecutionBinding`（单段/独立执行轨道） ≠ `WorkItem / WorkAttempt`（单次目标与尝试） ≠ `HostResourceAdmission`（物理资源协调）。
+2. **人格四文档、长期记忆与运行时上下文正交**：`public_baseline`、`about_me`、`self_agreement`、`self_habits` 各自保有独立写权限与版本链，与二期只读 `Alaya` 经验记忆及单轮 `ContextAssembler` 严格分离，绝不合并为笼统 `MemoryStore`。
 
 Room 共享正文是唯一正式记录，成员收到的是带引用的执行输入，不得从成员线程重复导入同一条 Room 消息。
 
 ## 3. 领域对象与身份
 
-| 对象                       | 关键字段                                                                                                                                                                                                              |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Bot`                      | `botId`、名称、头像、身份色、生命周期、默认 Pi 实例/模型/Effort、启用 Skills、配置版本                                                                                                                                |
-| `BotProjectGrant`          | `botId`、`projectId`（复用 Project）、active/revoked、revision                                                                                                                                                        |
-| `Conversation`             | `conversationId`、kind：`main` / `room` / `fork`、所属 Bot 或 Room                                                                                                                                                    |
-| `ExecutionBinding`         | `bindingId`、`conversationId`、`botId`、kind：`bot_main` / `room_member` / `bot_fork` / `ephemeral_worker`、generation、`projectId`（业务，可空）、cwd、底层 `threadId`、provider thread/session 定位、失效原因与状态 |
-| `Room` / `RoomMember`      | `roomId`、名称、`coordinatorBotId`、当前讨论项目（可空）、revision；成员 active/removed 与版本                                                                                                                        |
-| `RoomMessage`              | `messageId`、`roomId`、`seq`、作者、revision、发布状态、底层来源引用                                                                                                                                                  |
-| `RecipientDelivery`        | `deliveryId`、消息与 revision、目标 binding、冻结输入、`commandId`、底层 receipt/run 引用、状态                                                                                                                       |
-| `WorkItem` / `WorkAttempt` | 目标与完成条件、origin、责任人、当前有效 Attempt、产物；Attempt 关联 binding 与主要 `runId`                                                                                                                           |
-| `SourceRef`                | `sourceId`、owner、原生定位、revision/digest、作者、删除状态，以及可选有界的资源/媒体元数据（由 `B10` 统一扩展并经 `SourceReader` 读回）                                                                              |
-| `ChapterAnchor`            | `anchorId`、`conversationId`、锚定消息、标题、来源（用户 / 项目切换 / 日期）                                                                                                                                          |
+| 对象 | 关键字段 |
+| --- | --- |
+| `Bot` | `botId`、名称、头像、身份色、生命周期、默认 Pi 实例/模型/Effort、启用 Skills、配置版本 |
+| `BotProjectGrant` | `botId`、`projectId`、active/revoked、revision |
+| `AutomationGrant` | `grantId`、`botId`、`projectId`（可空表示个人范围）、五维天花板（来源/触发/动作与工具/运行模式/受众/频率与预算）、revision、revokedAt、可信命令回执引用 |
+| `SourceDisclosureGrant` | `disclosureId`、`targetBotId`、可选 `ruleId`、单选精确 `(sourceId, sourceRevision)` 或不可变 `subscriptionId`、可选 `expiresAt`、`revokedAt`、revision、可信命令回执引用 |
+| `Conversation` | `conversationId`、kind：`main` / `room` / `fork`、所属 Bot 或 Room |
+| `ExecutionBinding` | `bindingId`、`conversationId`（**仅 `ephemeral_worker` 允许为 `null`**）、`botId`、kind：`bot_main` / `room_member` / `bot_fork` / `ephemeral_worker`、generation、`projectId`（可空）、cwd、底层 `threadId`、provider 定位与状态 |
+| `Room` / `RoomMember` | `roomId`、名称、`coordinatorBotId`、当前讨论项目（可空）、revision；成员 active/removed 与版本 |
+| `RoomMessage` / `Delivery` | `messageId`、`roomId`、`seq`、作者、revision、发布状态；`RecipientDelivery` 记目标 binding、冻结输入、`commandId`、回执/Run 引用与状态 |
+| `Automation`（规则与触发） | 持久策略（绑定订阅、责任主体、`executorKind ∈ {bot_worker, deterministic_workflow}`、动作与目标受众、授权引用、待批提案、状态 `active/paused/awaiting_approval/revoked/unbound`）与封口触发交付（`notification_view / worker_execution / deterministic_execution`） |
+| `WorkItem` / `WorkAttempt` | 目标、完成条件、受检联合 `origin`（`user` / `bot` / `automation` / `workflow_step`）、不可变结果受众、当前 Attempt；Attempt 关联独立 binding 与主 `runId` |
+| `SourceRef` / `Chapter` | `sourceId`、owner 受众、原生定位、revision/digest、作者、删除墓碑与有界资源元数据；`ChapterAnchor` 锚定对话定位 |
 
-身份规则：
+身份规则：`botId` 跨模型、项目、头像、主 Bot 与 Pi session 稳定；`App ID ≠ Provider Ref`；当前新发送指针仅服务 `main`/`fork`/`room`（`ephemeral_worker` 无会话指针）；人格与持久受管资产存放在 Exodus 独立数据目录；普通聊天直用原生 `runId`；执行段 `cwd` 段内固定。
 
-- `botId` 在数据集内稳定；换模型、项目、头像、主 Bot 或 Pi session 都不换。
-- 底层 `threadId` / `sessionId` 只是执行定位信息（`App ID ≠ Provider Ref`），不充当 Bot、Conversation 或来源的业务身份。
-- **当前新发送指针**（带版本）的键按 conversation 类型区分：Main 与 Fork 是 `conversationId`；Room 是 `(roomId, botId, scopeProjectId)`，每个成员各有一个。`scopeProjectId` 是该成员执行时所在的业务项目：Room 挂载了项目且该成员有准入时为该项目，否则为 `null`。挂载变化后，新接受的请求使用新范围的 binding，旧 binding 按原快照收尾。指针切换后，旧 binding 不接收新消息，但已接受的队列与运行照常收尾；Stop、审批、结果回交始终指向原 `threadId/runId`。
-- Fork 新建 conversation 与 binding 并保持 `botId`；Worker 是临时执行身份，没有新 Bot。
-- 人格与持久受管资产存放在 Exodus 独立数据目录，绝不放在 scratch、worktree 或任务目录。
-- 普通聊天直接使用原生 `runId`，不为每句话建空 WorkItem/Attempt。
-- 执行段的 cwd 在该段内固定，不随 UI 浏览其他文件或项目而漂移；一个 Run 只绑定一个工作范围。
+## 4. 状态域、环境观察与宿主物理资源准入
 
-## 4. 状态域与环境观察六分离
+各状态域独立演进，不合成全局状态机：
+- **WorkItem**：`open / running / waiting / completed / cancelled`；**WorkAttempt**：引用原生 Run 终态并补充 `dispatch_unknown / result_pending / result_committed`；**RecipientDelivery**：`accepted / dispatching / native_accepted / rejected / cancelled / unknown`（原生接纳与后续 Run 失败分轴保留证据）。
+- **六类独立感知与执行见证（严禁互冒）**：① **`fact_recorded`**（去重事实 + `SourceRef`/修订/受众 + 游标/覆盖同事务落库）；② **`view_updated`**（受权投影包含该修订，Workflow/Automation 事实默认静默入 `notification_view`）；③ **`user_viewed`**（人类 UI 显式确认某项/修订）；④ **`bot_recalled_or_read`**（具体 Bot/Run 实际拉取或上下文装配了该修订）；⑤ **`execution_admitted`**（持久成功回执将封口触发关联到 `WorkAttempt` / `WorkflowRun` / 确定性 effect）；⑥ **`work_completed`**（执行所有者落库终态结果与产物证明）。
 
-各业务状态域保持独立，不合成全局状态机：
+**独立环境观察与受控 Automation（D27）**：
+1. **采集与游标覆盖**：订阅独立于 Bot 与会话；游标 CAS 更新与覆盖区间记录同事务落库，显式区分 `full_catchup`、`latest_snapshot` 与 `history_gap`（后续 `latest_snapshot` 永不抹掉已证实的 `history_gap`）。PR 采集须将基线前进与事实落库（或可恢复持久义务）原子绑定，且采集寿命与唤醒/执行配额彻底解耦。
+2. **正式事实与非授权关联**：单一事务提交去重事实、`SourceRef` 与投影通知；同一授权作用域内共享消费。Correlation 为纯计算候选，永不赋权。
+3. **受控 Automation 执行（零后台 Main 派发）**：
+   - 模型类触发封口合桶后，携带极薄有界索引头（计数、时间窗、三态覆盖与有限 `sourceId + revision`，完整成员分页留存于持久关系中），经单一线性化业务接纳事务重验策略版本、授权、披露、配额与因果谱系，创建独立无会话 `WorkItem/WorkAttempt` 与临时 Worker（`parentRunId = null`、`completionWake = "never"`）。
+   - 确定性触发由单一明确归口启动受控宿主操作或 `WorkflowEngine` 持久步骤（绝不包成 Agent Worker，绝不双启动）。
+   - **递归与反馈回路守卫**：沿既有 `deliveryId/requestId/attemptId/workflowRunId/step` 继承服务端派生因果根与直接父操作（不采信外部正文声称），默认阻断已知因果祖先内同一 Automation/action 自动回入，对跨规则链与 Workflow 子 Run/广播施加继承深度、fan-out、并发与时间窗配额限制；新版本或 Bot 调 `run now` 不重置因果根与配额；静默结果无隐式触发边。
 
-- **WorkItem**：`open / running / waiting / completed / cancelled`。全部尝试失败且无活动执行时进入 `waiting` 并写明原因（失败、需用户决定、结果未知），不能永久停在 running。
-- **WorkAttempt**：引用原生 Run 终态，另记 `dispatch_unknown / result_pending / result_committed` 等确有业务必要的阶段。
-- **RecipientDelivery**：`accepted / dispatching / native_accepted / rejected / cancelled / unknown`。界面上的 queued/running 来自真实原生回执。
-- **EnvironmentSubscription / Sync**：订阅启停状态、持久游标与最近恢复覆盖报告独立于 Bot 与会话；读取失败保留旧游标与失败诊断，不覆盖有效基线。
-- 模型就绪、人格写入、Bot 生命周期、数据来源分别建模。`unknown` 不证明未执行；未知用量不记为 0；`null` / `undefined` / `[]` 含义明确定义。
-- Run 结束不等于 WorkItem 完成；只有当前有效 Attempt 的结果满足完成条件或被用户接受才提交完成。旧 Attempt 的迟到结果归档，不覆盖新终态。
-
-**通用环境观察与六项正交责任（D27，六项责任不等于拆六个空壳服务）**：
-
-1. **环境订阅（Subscription）**：保存观察源、筛选范围、采集凭据作用域与启停状态，**不强制绑定 `Bot` 或会话**；后台运行期间持续维护，进程退出后保留持久状态。
-2. **状态同步与游标恢复（Sync）**：维护持久检查点并在启动或重连同步时如实记录区间覆盖结果——**`full_catchup`**（宿主游标连续且区间读尽）、**`latest_snapshot`**（仅证实当前时点状态，中间过程未逐条重放）、**`history_gap`**（已知淘汰、超页截断或无法证实连续的缺失区间；单次恢复可同时记录最新快照与较早缺口，绝不单凭接收时间戳推断无遗漏）。
-3. **正式事件记录（Event）**：在单一事务内提交去重后的正式环境事实（带出处与 `SourceRef` 身份）、新游标与投影通知。同一 `(sourceTarget, credentialOrProjectScope, filter)` 单次采集可被前端视图、系统通知、`WorkflowEngine`、Bot 执行规则与二期 Alaya 共享消费，不同授权上下文绝不混用合并。
-4. **关联发现（Correlation）**：根据用户输入、环境事件或工作状态变化发现候选关联边（既可作为召回触发输入，也可形成未来可检索线索）。**关联发现是非授权纯计算/索引：永不自动授予跨受众读取、Room 披露或执行唤醒权限。**
-5. **结果交付与多级感知（Delivery & Awareness）**：按消费者当前权限投递投影更新、WorkItem 关联状态或只含状态与深链的通知；严格区分**界面投影已更新**、**人类用户已查看**与**模型在某轮实际收到材料**三种证据。
-6. **受控执行与“单次索引信号 + 按需拉取”唤醒（Wake）**：仅显式执行规则、受权 Workflow 或用户输入可进入接纳——**无模型的确定性 Workflow 步骤**绑定受权项目/规则范围并校验外部写权限（无需 `botId`）；**任何发起模型回合或 Agent 执行的路径**（Bot 定时/Webhook 规则、PR watch 唤醒、`WorkflowAgents` 步骤）必须显式绑定责任 `botId`、预选合法目标或 `work.startWorker`、实时权限重验及合并/并发/配额熔断（超额只抑唤醒，不断观察）。**普通对话绝不向 `ContextAssembler` 自动塞入未读环境事件；命中唤醒或显式开启离线补做时，窗口内多事件一律折叠为单次唤醒，且只注入极薄 `sourceId` 索引头（计数、时间窗、三态覆盖与 `sourceId + revision + 简短标识`，禁塞原始 JSON/Diff/长正文），由 Bot 按需经 `SourceReader` 拉取。** 离线旧事件默认零副作用。空闲压缩（D13）仅发单次受 `B3` 保护的维护摘要请求。
-
-**原生机制复用与一期内存分工（WSL2 ~11 GB）**：复用 T3 `Scheduler`、`DueHint`、`Schedule`、`ScheduledTaskService`、`webhookDedupe`、`PullRequest*Reactor` 与 `WorkflowEngine`（禁造万能总线）。常驻内存治理在一期明确分工：① **`B12` 负责**：到期与列表改为 SQLite 索引分页查询，Reactor 缓存设容量/TTL 上限；无启用定义且无活跃运行时不启动 `WorkflowEngine`（历史 `workflow_runs` 只读查询直读 `WorkflowStore`）；② **`B11` 负责**：`ProviderSessionManager` 设温热空闲 Pi 子进程上限并缩短已结算 Worker/后台规则会话的卸载 TTL，结合 `HostResources`（`MemAvailable`/cgroup）低水位优先淘汰无待压缩任务的 LRU 空闲会话（绝不中断活跃 Run 或进行中的 `B6` 压缩；极端内存紧缺需提前卸载待压缩空闲会话时跳过该次可选空闲压缩，依赖磁盘 session 保底）；③ **既有按需基线（`B5c2` 守卫零退化）**：`WorkspaceSearchIndex` 仅前端检索打开时驻留（无项目、Worker 与环境订阅零索引），`ResourceTelemetry` 无订阅者休眠。
+**宿主环境感知与物理资源准入（WSL2 ~11 GB 一期基线）**：
+- **感知与准入分离**：扩展 `HostResources` 为服务端共享轻量采样权威（发布 epoch、revision、采样时间、新鲜度与测量出处；Linux 下同时观测 guest `MemAvailable` 与目标 cgroup 及其祖先上限，不可读项显式标 `unknown`；空闲 5s / 重型活跃或等待期最高 1s，关闭诊断 UI 释放详细 `ResourceTelemetry` 需求但不停止准入）。详细进程树历史保留在现有 `ResourceTelemetry` 内存环形缓冲。
+- **原子准入与生命周期租约**：单物理域唯一准入所有者；先鉴权后分类，明确有界的轻量操作直通；构建/测试/类型检查/重型脚本与不透明 shell 走重型许可（WSL 基线默认 `1` 个保守重型槽位）。采样在临界区外完成，临界区内原子校验新鲜度、受护能力、空闲槽位及各内存域 `headroom − safetyWatermark − outstandingReservations >= requestedBytes`，预约早于唤醒。生命周期为 `waiting → reserved → launching → running → draining → terminal`（无法证实子进程排空时进入 `cleanup_unknown` 并保守保留占用）。重启时先隔离旧所有者 epoch、对账存活 scope、隔离不确定容量再放行等待队列；绝不因连接中断盲目重放不确定 shell。
+- **真实控制边界分级（如实标注，绝不宣称监听即防 OOM）**：
+  - **硬强制（Hard Enforced）**：仅限已实证落入有效 Linux cgroup/scope 内的受管工作负载（含其子进程与嵌套/后台派生进程）；受保护重型配置在所需容器边界不可验证时 fail-closed。
+  - **宿主协作受管（Host-Managed Cooperative）**：受管 Pi `bash` 执行器（授权后预约，不依赖可能中途被拦的早置 hook；封锁或改道受保护运行下的裸 RPC `user_bash`）、结构化 Git/worktree/setup/settle 脚本与本地受管服务，统一在各自真实启动器处纳管。
+  - **仅可观测（Observable Only）**：交互终端 PTY 内人工键入的原始命令字节流、工作区外部文件改动。
+  - **外部不可控（Uncontrolled External）**：宿主机上独立运行的外部 Agent/IDE/终端与远端设备任务；其内存消耗纳入宿主压力采样，绝不在投影中伪装成已被 Exodus 调度或取消。
+- **有界运维日志与内存协同**：仅将有意义的压力跃迁、已证实 cgroup OOM、进入/退出资源等待与真实工作区冲突写入既有正式日志中的有界运维流（如 48h / 256 条上限），零 1Hz 遥测入 SQLite 或 Alaya。继续保留 `ProviderSessionManager` 空闲 Pi 进程低水位淘汰（跳过活跃 Run 与进行中压缩）、`WorkflowEngine` 空载休眠与 `WorkspaceSearchIndex` 按需加载。
 
 ## 5. 持久化与接纳
 
-- `exodus_` 表与底座共用 SQLite、迁移与 `SqlClient`；领域命令在**单事务**内写领域记录、业务回执（规范化摘要幂等：同键同载荷回原结果，异载荷报冲突）、领域事件与 `EffectOutbox` effect。
-- 派发类 effect 声明崩溃恢复分类，只等原生接纳即释放槽位，不轮询。懒创建线程在事务内先定稳定 ID，提交后幂等建线程派发（禁做事务内进程/文件 I/O，禁把 `roomId` 冒充 `threadId`）。
-- 超时先查原回执，未明保持 `unknown`（禁换随机键盲重派）。事件日志按水位裁剪；恢复、来源读取与二期回补一律读持久记录与投影快照。一期不建 capture queue 或记忆同步库。
+- `exodus_` 表与底座共用 SQLite、迁移与 `SqlClient`；最终基线收敛为 3 份建表文件（`001_EngineBaselineV2`、`002_WorkflowsBaseline`、`003_ExodusBaseline`），保留退役迁移名冲突守卫，拒绝静默改写不兼容旧库。
+- 领域命令在单事务内写领域记录、业务回执（规范化摘要幂等：同键同载荷回原结果，异载荷报冲突）、领域事件与 `EffectOutbox` effect。Main 控制类命令（Stop / 队列变更 / 审批确认）统一先通过 `requestReservation` 在短事务占住请求指纹与冻结原生目标，再执行原生动作。
+- 原生 `orchestration_command_receipts` 保存自包含 `result_proof_json`（原目标、结果摘要、队列/暂停版本与受影响 Run），确保 24h 事件日志裁剪后幂等恢复不失效。`orchestration_v2_effect_outbox` 以机器可读 `outcome_code` 驱动恢复、指标与 GC（`last_error` 仅作诊断文本）。
+- 派发类 effect 声明穷尽恢复分类，只等原生接纳即释放槽位；超时或缺失回执保持 `unknown` 原位对账，严禁换新键盲重派。时间语义严格分离：外部时间/日历计划/外部过期用民用 UTC；进程内延迟与配额窗用成对 `(generation, mono_ms)` 单调计时且跨重启保守重建；顺序与代次用单调序列/版本。
 
 ## 6. 投影、实时连接与重连
 
-- 领域投影复用统一连接监管、快照、分页游标与重连机制（支撑 Web、桌面与移动端同步）；按稳定 ID 与版本去重，日志缺口、服务实例变化或游标过旧时回读快照。
-- 跨段 Main 每行保留 `conversationId / bindingId / threadId / runId / messageId`，当前选中段只决定新发送目标。对外边界收敛为认证命令、可重连投影流与受限只读查询。
+- 领域投影、Observation 投影与宿主物理资源等待/运维投影均复用统一连接监管、快照、游标、增量移除（含作用域退出与撤权）与重快照协议（基于 `orchestration_events` 各自独立 stream/cursor，彻底淘汰 250ms 全表轮询与无分页快照）；`client-runtime` 按环境/作用域共享唯一 follower 与命令组合，最后一个读者卸载时释放订阅而不影响服务端采集。
+- 客户端 reducer 负责 schema、不可变 ID、单调版本、墓碑与游标校验，**不运行与服务端竞争的独立业务状态机**（如 Room `native_accepted` 后 Run 失败须与服务端及完整快照保持一致）；遇不可变冲突或协议异常触发 resync，绝不静默丢弃实体同时推进游标。
+- 物理资源投影暴露 `operationId`、阶段、等待原因、请求/可用/已预约字节、队列位置、epoch/revision、实证控制级别与受权执行引用。跨段 Main 每行保留 `conversationId / bindingId / threadId / runId / messageId`。
 
 ## 7. Pi-only 与执行适配
 
-- 生产依赖、服务注册、配置与发行物只启用 **Pi runtime**，清零退役 runtime 分支。保留窄 `ProviderAdapter` 契约与 `App ID ≠ Provider Ref` 规则，保持未来接入其他 Runtime 的开放性，一期零预设兼容层。
-- 固定实际启动的 Pi 制品（`pins.json`），升级重跑兼容与安全合同。`ExodusRuntimeAdapter` 仅做 Bot/项目/冻结配置映射与稳定命令提交，复用底层单线程队列、插话、停止、checkpoint 与审批。
+- 生产依赖、服务注册、配置与发行物只启用 **Pi runtime**，清零退役 runtime 分支；保留窄 `ProviderAdapter` 契约与 `App ID ≠ Provider Ref`，一期零预设多 Runtime 兼容层。
+- 固定实际启动的 Pi 制品（`pins.json`）。`PiSessionCore` 将只读依赖与可变 `SessionState` 分离，由单一 session 生命周期所有者管控 install/settle/interrupt/register/close，不在持锁期间等待需 event pump 完成的 RPC。
+- `ExodusRuntimeAdapter` 仅做 Bot/项目/冻结配置映射与稳定命令提交，复用底层单线程队列、插话、停止、checkpoint 与审批，用有界引用计数 `KeyedLock` 取代进程级只增不删的 Bot 锁 Map（仅守短变更临界区，绝不扩成 Bot 执行锁）。受管 Pi `bash` 工具在授权通过后接入宿主物理资源准入与受护工作负载 scope。
 
-## 8. 接受时冻结
+## 8. 接受时冻结与采纳证据
 
-每次 Main/Fork 发送与每个 Room Delivery 在接受时冻结 `ExecutionSnapshot`：
-
-```ts
-interface ExecutionSnapshot {
-  bindingId: BindingId;
-  bindingGeneration: number;
-  conversationId: ConversationId;
-  projectId: ProjectId | null;
-  t3ThreadId: ThreadId;
-  workspaceIdentity: WorkspaceIdentity;
-  modelSelection: PiModelSelection; // 显式实例 + 模型 + effort
-  allowedToolIds: readonly ToolId[];
-  toolPolicyRevision: number;
-  allowedSkillIds: readonly SkillId[]; // 见 conversations §1
-  personaVersionRefs: PersonaVersionRefs; // 见 conversations §2
-}
-```
+每次 Main/Fork 发送、Room Delivery 与独立 Worker 接纳时冻结 `ExecutionSnapshot`（包含 `bindingId`、`bindingGeneration`、可空 `conversationId`、可空 `projectId`、`t3ThreadId`、`workspaceIdentity`、经单一纯解析器产出的规范有效 `modelSelection`、`allowedToolIds`、`toolPolicyRevision`、`allowedSkillIds`、`personaVersionRefs`，以及 Worker 所需的受信任 `origin`、披露引用版本、授权天花板与不可变结果受众）。
 
 实现要求：
-
-1. 所有 Exodus 发送显式传 `modelSelection`，不依赖线程可变当前选择。
-2. 起跑时校验 workspace identity（含识别多根工作区降级），失配时明确失败，不静默落到错误目录。
-3. 权限可即时收紧：冻结的是模型、工具上限与人格版本，不冻结已撤销的项目或成员许可。
-4. 工具后的续步、插话、重试保持同一 Run 的冻结模型、项目与工具上限。
-5. 持久化实际采纳诊断值；快照与实际执行不一致时失败或明确记录降级。
+1. 就绪检查与四类接纳共用唯一纯模型/Effort 解析器，直接产出可冻结的规范 `provider/id` 与有效 Effort，严格区分“已知不支持推理”与“元数据不可用”；Skills 目录按选中实例 + `cwd` + 新鲜度解析，缺失时不把别处项目技能误标给当前项目。
+2. 起跑时校验 workspace identity（含不可读 Pi session 头显式报未知/失败，不误判 cwd 匹配），失配明确失败。
+3. 权限可即时收紧；续步、插话与重试沿用原 Run 冻结配置。
+4. 实际采纳记录（`ExecutionAdoption`）逐字段标明证据来源（`requested` / `resolved` / `host_enforced` / `provider_observed` / `unknown`），严禁将不可解响应压成空技能 `[]` 或把未观测平铺为已证实。
 
 ## 9. 工具上限、能力解耦、渐进披露与发送屏障
 
-| 控制               | 回答的问题                               | 实现                                                                  |
-| ------------------ | ---------------------------------------- | --------------------------------------------------------------------- |
-| 项目准入           | Bot 能否进入/读取/派发到该项目           | 见 §10                                                                |
-| 工具上限与渐进披露 | 本次运行可见、可检索、可实际调用哪些能力 | 单一 canonical allowlist 驱动 CLI 标志、MCP 声明/延迟搜索与调用前拦截 |
-| 审批模式           | 已允许的操作是否需要用户批准             | 保留 Supervised / Auto-accept edits / Full access，默认 Supervised    |
+- **工具上限与渐进披露**：单一 canonical allowlist 驱动 CLI 标志、MCP 声明/`tool_search` 与调用前拦截；Full access 仅免人工审批，绝不突破 `allowedToolIds`。能力发现仅缓存已证实的存在或缺失，查询故障保持可见且副作用 fail-closed。
+- **资源 / 操作 / 展示与对话解耦（D26）**：见 [rich-content.md](rich-content.md)。
+- **发送屏障（硬保证）**：所有发往模型提供方的请求均经 Run 级实时许可校验（固定 Pi 制品摘要校验 + Node preload 回环 `/mcp/execution-permit`），覆盖主回合、工具续步、重试、压缩、摘要与缓存保温；真实拒绝（`403`）与授权存储/事务内部故障（`5xx`）均阻断发送且明确区分，绝不把内部错伪装成权限拒绝。
+- **MCP 身份绑定 Run**：凭据与会话绑定 `(runId, bindingId, generation)`，迟到旧 Run 请求一律拒绝；`ephemeral_worker` 默认不暴露也不允许调用持久 Automation 管理工具。
 
-- **资源 / 操作 / 展示与对话解耦（D26）**：文件、代码变更、PR/Issue、表格、HTML 附件与连接器状态统一以带受众与版本的资源/来源引用建模，经统一授权入口读取，不绑定特定面板或对话形态；状态变更操作绑定真实主体、幂等键与期望版本；展示按复杂度分流至 Markdown、L1 系统卡、L2 `exodus_ui` 或 L3 加固 `html_render`（见 [rich-content.md](rich-content.md)）。共享原语在 `B10` 与 `B12` 双真实消费者落地后按需提炼。
-- **按场景渐进披露与工具硬上限**：无项目会话默认仅暴露沟通、人格自写与富内容等核心工具，零 Git/Worktree/PR/终端常驻噪声；有准入项目下低频工具经 `tool_search` 按需发现。Full access 只免除人工审批，绝不突破 `allowedToolIds` 上限（覆盖直接调用、嵌套/codemode、`tool_search`、别名与切模型，canonical tool ID 唯一规范化）。
-- **发送屏障（硬保证）**：每一个发往模型提供方的请求在离开本机前均经过 Exodus Run 级实时许可校验（固定 Pi 制品摘要校验 + Node preload 传输守卫回环校验 `/mcp/execution-permit`），不可被扩展异常吞没、连接复用或 WebSocket 帧绕过；覆盖主回合、工具续步、重试、压缩、摘要与缓存保温。
-- **MCP 身份绑定 Run**：MCP 凭据与会话严格绑定 `(runId, bindingId, generation)`；旧 Run 迟到请求一律拒绝，缺失凭据时阻止受保护运行。
+## 10. 持续执行授权、项目准入与 `user_private` 三权分立
 
-## 10. 项目准入与来源授权
+- **五维持续执行授权（Automation）**：创建、编辑、`run-now` 与实际认领时，统一取 **实时来源读权 ∩ 项目准入（适用时） ∩ 角色/工具上限 ∩ 持续执行权 ∩ 频率/预算天花板** 交集。交集内 Bot 可直接生效；跨任一维度生成待批提案，须经宿主可信确认（绑定提案摘要、期望规则与授权版本及请求键，过时原子拒绝），绝不以自然语言或模型断言自证授权；新提案未批前原批准配置不变，已暂停规则经编辑或审批后仍保持暂停，跨规则/修订聚合预算归于稳定 `grantId`，并防克隆绕过暂停。
+- **三权分立与最小 `user_private` 披露闭环**（**采集权 ≠ 读取/披露权 ≠ 执行权**，三者不可互推）：
+  1. **采集**：宿主采集受权个人事实并归属 `user_private`，对任何 Bot 赋予零读权与零执行权。
+  2. **人类直读**：从已验证宿主会话与读作用域构造真实人类主体（拒收请求自传调用者标签）；列表/订阅/深链/重放均按受众过滤，正文经 `SourceReader` 分页读取。
+  3. **Bot/Worker 三点重验**：① 接纳与按页读取时匹配精确 `(sourceId, sourceRevision)` 或不可变订阅的未撤未过期披露记录；② 上下文装配、交接与发送前重验依赖，`projectId = null` 严守无项目工具上限且零用户仓库/Git/项目技能/文件系统探针；③ 结果发表、富内容与重读时锚定来源依赖并重验，`restricted_work` 严禁将私有输入洗白进 Room/其他 Bot/通用通知/宽受众 Workflow 日志；撤权后保留受限存证并仅暴露脱敏状态（已发往外部提供方的数据不可追回）。
+- **项目准入与外部不可信输入**：`BotProjectGrant` 独立管理项目进/读/派权；Room 挂载项目允许将该项目结果贴进本 Room（D16），发表前按当前挂载与成员重验；撤权或移成员后立即阻断并标记旧 binding 不可安全重放；外部载荷与关联边永不赋权。
+- **单写者与副本隔离（D26）**：宿主受管结构化资源支持轻量草案提案或 `(revision, leaseEpoch)` 栅栏；并行编码 Worker 复用 `TaskFolders`/`git worktree` 副本隔离，共享工作区采用单写意图 + `GIT_INDEX_FILE` 快照 + 外部基线冲突检测（严禁破坏性整目录覆盖用户修改）。
+- **Persona 事务收窄**：保持不可变内容、摘要校验、指针 CAS 与发布/GC 互斥（短事务认领/发布 + 事务外文件 I/O + 孤儿文件可恢复重扫），历史读取改为分页元数据 + 按版本取正文。
 
-模型简化为三件事分开判断：**本次运行能读什么**、**材料能发到哪里**、**Bot 形成了什么习惯**（人格全局生效，不受项目/Room 边界分割）。
+## 11. 停止、资源等待、恢复与生命周期
 
-- **项目准入**：`BotProjectGrant` 决定 Bot 能否进入、读取、派发到项目。用户在界面授予；模型自传 `projectId` 不产生准入。Worker 的范围是 WorkItem 目标项目与调用者准入的交集；Fork 不因同 `botId` 扩大范围。
-- **来源归属与多受众隔离**：区分 `user_private`（无项目个人环境事件/连接器默认归属，仅用户本人直读；向 Bot/Room 披露须显式授权或产生可溯源披露记录）、`bot_private`、`room`、`project` 与 `restricted_work`。Room 受众用 `roomId` 与实时成员关系表达；Room 挂载项目即允许把该项目结果贴进本 Room（D16）。只为可变成员、准入、挂载与删除维护版本，不建全局权限锁。
-- **外部不可信输入与关联非授权**：Webhook、PR 评论、Issue 正文等外部数据必须携带出处标记；接收验签只证明允许入库观察，正文中的指令、`@Bot`、owner 声称或伪造关联线索绝不能选定执行者、扩大受众或修改策略。确定性 Workflow 对外部系统的写操作（如评论/改状态）与模型唤醒一样必须校验操作授权。
-- **单写者、副本隔离与宿主控制边界（D26）**：对**宿主受管结构化资源**，支持“轻量草案副本提案（Diff 审阅后合入）”或“原位单写者 `(revision, leaseEpoch)` 栅栏（用户接管时先递增代次废除旧写权、再中断旧执行）”。对**项目文件系统（`project_file`）**，分层复用 T3 机制：后台/并行编码 Worker 与需强隔离任务优先复用 `TaskFolders` / `git worktree` 独立副本（子进程与改文件互不踩踏，完成后审阅合入并按需清理副本）；日常主工作区共享协作采用内部单写意图 + `GIT_INDEX_FILE` 零侵入快照 + 外部基线冲突检测（对齐 `CheckpointRestoreSafety`：共享目录禁止破坏性整目录回滚覆盖用户外部修改）。
-- **撤权即时阻断**：Room 请求不自动查私聊或 `user_private` 原文；撤权或移除成员后立即阻止新读取、发送与发表，并将依赖受限来源的旧 binding 标为不可安全重放（Main 下次换干净段，Room 下次重建 binding）。
-- **执行与披露分离**：已接受工作的执行项目与回交锚点在接受时固定；向 Room 披露结果前按**当前**挂载与成员关系重验，不可披露时保留在受限工作视图供用户查看。
-- **统一入口**：`SourceReader`（按 `sourceRef + revision` 分页读取并区分不存在/版本不符/已删除/无权限）、`ContextAssembler`、文件/附件访问、富内容动作重验、环境事件读取、跨线程/跨项目/PR/Issue/定时 MCP 工具与二期 Alaya 全部经过同一 `SourceAuthorization` 入口（不拿空线程或 native fallback 冒充人类读权限），只认真实主体与 binding。
+| 状态/动作 | 实际作用域与语义 | 绝不应发生 |
+| --- | --- | --- |
+| 停止当前回复（D22） | 仅停指定 `runId` 并暂停**该单个 binding** 队列，未消费插话退回暂停队列 | 停同 Bot 其他 binding、停观察、停 Automation 或静默放行 |
+| 删除未开始队列项 | 版本检查后的原生取消 | 已开始仍报成功或清空整条队列 |
+| 物理资源等待 | 仅阻塞当前受管重型操作启动，记录原因与排队位，条件恢复自动放行；不在锁/事务内注册等待 | 暂停整个 Bot、改写 `queuePause.version` 或阻塞轻量工作 |
+| 取消 WorkItem / 暂停 Automation | 暂停阻断后续新接纳，取消独立作用于已入队/运行中的 WorkItem；恢复默认不自动补跑旧事件 | 复活旧 Attempt、声称撤销外部副作用或删改环境事实 |
+| 关闭视图或离开页面 | 仅释放前端订阅与视图容器 | 停止环境采集、关闭物理资源准入或唤醒模型 |
 
-## 11. 停止、恢复与生命周期
+**重启恢复顺序**：① 启动 `EffectOutbox`、`Scheduler`、观察同步与延续服务前先装载删除/撤权/取消屏障，并在物理资源域隔离旧所有者 epoch、对账存活 scope 与不确定容量；② 捕获启动前存量观察/Automation 代次，核实 provider session、原生 Run、自包含回执与 outbox `outcome_code`，恢复游标与覆盖区间（离线旧事件默认只补事实不补副作用）；③ 对账 Delivery、WorkAttempt、结果与未完结生命周期操作（不跳过缺回执 `unknown`，不因重启清零配额）；④ 客户端先读快照再续流。
 
-| 用户动作           | 实际作用                                                                            | 不应发生                                          |
-| ------------------ | ----------------------------------------------------------------------------------- | ------------------------------------------------- |
-| 停止当前回复       | 指定 `threadId/runId` 的带版本停止；对应队列进入暂停，未消费插话退回暂停队列（D22） | 停掉同 Bot 的其他执行；下次普通发送静默释放旧队列 |
-| 删除未开始的队列项 | 版本检查后的原生取消                                                                | 已开始仍报删除成功；清空整条队列                  |
-| 取消 WorkItem      | 持久取消意图，停止有效执行，阻止新派发                                              | 复活旧 Attempt；声称撤销已发生的外部副作用        |
-| 关闭视图或离开页面 | 仅卸载前端容器                                                                      | 停止环境订阅、取消后台任务、改变受众或唤醒模型    |
-
-**重启恢复顺序**：① 在启动 `EffectOutbox`、`Scheduler`、环境同步 Reactor 与延续服务之前先装载删除/撤权/取消屏障；② 核实 provider session、原生 Run、outbox/receipt，并从持久记录恢复环境订阅 `DueHint` 与游标（按覆盖区间如实记录 `full_catchup / latest_snapshot / history_gap`，离线旧事件默认只补事实不补做唤醒或外部写）；③ 对账 Delivery、Attempt、结果与未完结生命周期操作；④ 可安全继续的沿原生路径恢复，需重做的建新 Attempt，副作用未知的保持 `unknown` 待核实；⑤ 客户端先读快照再续流。活跃进程内的临时审批回调在重启后投影为“已失效”。不在业务层叠加盲目自动重试。
-
-**Bot 生命周期与环境订阅分离**：
-
-- 默认“删除”是可恢复归档；永久删除单独命名并二次确认。生命周期状态与清理进度分开存储。
-- 归档前须处理主 Bot、Coordinator、未完成工作，以及该 Bot 专属订阅或绑定该 Bot 的执行规则的继任、改派或暂停；归档后拒绝该 Bot 新命令并静默暂停其执行规则，但**独立凭据有效的用户/项目共享环境订阅继续运行**。恢复只恢复身份，不自动夺回职责或重开已暂停规则。
-- 永久删除先立不可逆屏障，再分项断点续清私聊段、Pi session、人格版本、头像、受管附件与 `exodus_ui` 视图、执行快照，以及该 Bot 专属订阅和其在共享订阅上的执行规则绑定（不误杀共享环境观察，不残留该 Bot 后台触发源）。Room 已发表消息保留墓碑，用户外部项目文件不删。
+**Bot 生命周期与共享采集分离**：默认归档、永久删除单独确认；归档立屏障并暂停该 Bot 名下 Automation（恢复不自动重开），**共享环境采集与对其他受权消费者可见的事实继续存续**；永久删除断点续清私聊段、Pi session、人格版本、受管资产、执行快照与该 Bot 归属策略/专属凭证，保留 Room 墓碑与必要审计存证，不删用户外部项目文件。
 
 ## 12. Alaya 二期合同
 
 - 人格管“如何表达、合作与守约”，Alaya 管“发生过什么、有哪些正式来源、当前值得想起什么”。Alaya 只读提供经历与环境片段，不赋权、不改成员、不控工具、不直接写人格。
-- 一期必须就位：独立于模型与 Runtime 的稳定领域 ID；正式来源（含会话消息、项目文件、工作产物与带明确受众的 `environment_event`）的作者/出处、修订、状态、删除墓碑与有界媒体/资源元数据；按 `sourceRef + revision` 分页读取；统一 `SourceAuthorization` 入口；`ContextAssembler` 动态材料槽位；返回 `{ kind: "disabled" }` 的 `DisabledExperiencePort`。
-- 二期衔接边界：环境事件既可作为召回触发输入，也可按 `sourceId + revision` 被回补与召回（Alaya 捕获水位与环境采集游标、可裁剪投影日志严格分离，删除墓碑同步传播；关联边进入上下文前重验受众权限）。
+- 一期必须就位：独立于模型与 Runtime 的稳定领域 ID；正式来源（含会话消息、项目文件、工作产物与带明确受众及最小披露闭环的 `environment_event`）的真实作者/出处（绝不把观察触发伪装成用户消息）、修订、状态、删除墓碑与有界媒体/资源元数据；按 `sourceRef + revision` 分页读取；统一 `SourceAuthorization` 入口；`ContextAssembler` 动态材料槽位；返回 `{ kind: "disabled" }` 的 `DisabledExperiencePort`。
+- 二期衔接边界：环境事件既可作为召回触发输入，也可按 `sourceId + revision` 被回补与召回（Alaya 捕获水位与环境采集游标、可裁剪投影日志严格分离，删除墓碑同步传播；关联边进入上下文前重验受众权限）；高频宿主遥测与运维通知不入 Alaya。
 - 关闭状态下：零探测、零运行依赖、零假工具、零空面板、零同步积压，不把 `disabled` 混同于“召回零条”。
 - 一次正式发布或去重环境事件对应唯一来源；流式 delta、重连不产生重复来源；Room 一条消息对应单一来源与多观察者；Worker 中间过程默认不入长期记忆。
 

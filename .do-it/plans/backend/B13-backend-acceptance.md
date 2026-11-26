@@ -1,57 +1,65 @@
-# B13 — 全局架构审计、核心算法收尾优化与后端整体验收
+# B13 — 全局架构审计、第一性原理收敛、物理资源准入与后端整体验收
 
-| 状态    | 依赖                       | 实现                                                                                          | 评审                                      |
-| ------- | -------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| planned | B0–B4, B4R1–4, B14, B5–B12 | 双评审分域只读审计 → AGY2→AGY1 Hydrogen/Sol/Grok 按问题与核心算法收尾优化 → 同一最终 SHA 终验 | 双评审（Astra + Neon）+ 协调者 + 全量门禁 |
+| 状态        | 依赖                       | 实现                                                                                                                                              | 评审                                       |
+| ----------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| in_progress | B0–B4, B4R1–4, B14, B5–B12 | Stage A 清理(`bf4ba695`) → Stage B 链路修整(`953fcb4b`) + B13c/d → **已锁定 Option C + 第一性原理 + 物理资源准入 `W0–W8`** → 同一最终 SHA 终验 | 多路只读审计 + Astra 终版综合 + 全量门禁 |
 
-**规范**：[product §1–§2](../../specs/product.md#1-产品定位)、[architecture §1–§6](../../specs/architecture.md#1-运行结构与目录)、[acceptance.md](../acceptance.md)。
+**规范与权威决策**：[product.md](../../specs/product.md)、[architecture.md](../../specs/architecture.md)、[conversations.md](../../specs/conversations.md)、[acceptance.md](../acceptance.md)、[B13-architecture-decisions.md](../../reviews/B13-architecture-decisions.md)、[B13-deep-audit.md](../../reviews/B13-deep-audit.md)。
 
 ## 目标
 
-在 `B4R1–B4R4` 减负清包袱与 `B5–B12` 业务跑通之后，作为后端唯一**里程碑总审与全量封板关口**：执行一次跨模块全局架构与简洁度双评审审计，集中回看并优化跑通后值得二次重构的核心算法与演进冗余，确认 `B5–B12` 新增基线表干净整洁，并在**所有代码改动全部合入后的同一个最终候选 SHA** 上跑通调试检查条、隔离并存启动、真实 Pi 全旅程 E2E 与全仓串行终验门禁，封板后端阶段。
+在 `B4R1–B4R4` 减负清包袱、`B5–B12` 业务跑通以及 Stage A/B 清理修整之后，作为后端与前后端统一层的唯一**里程碑总审与定型封板关口**：按七项原则（**持久个体独立、环境感知共享、正式事实统一、认知与记忆个体化、自动工作受控、执行轨道独立、物理资源统一协调**）完成架构收敛与 Option C 深度重构——彻底退役后台向 Exodus Main 的自动派发，统一 **Automation**（持续执行授权 + 独立 Worker / 确定性执行）、落地 **`user_private` 三权分立最小披露闭环**、建立**宿主环境感知与重型操作原子物理资源准入**、修复全部已证实正确性/回执/投影/17 条队列失败债务、完成 **W3→W4 `B13b2` 终版 3 文件 DDL 压扁**与 **6 大核心工作区 `996` 路径 `src/`→`test/` 镜像分离**，并在**同一个最终候选 SHA** 上串行跑通 `B13e1–e5`、6 项物理资源实边界验收、`B13d` 隔离并存、`S01–S36` 与全量门禁，封板进入 `F0R/F1`。
 
 ## 范围内
 
-1. **阶段 1：双评审全局只读审计（Astra `xhigh` + Neon `high` 并行）**
-   - 按三个正交维度输出可定位到文件与行号的审计清单：
-     1. **身份与执行维**：`Bot` / `Conversation` / `ExecutionBinding` / `WorkItem` 及人格四文档、`ExperiencePort`、`ContextAssembler` 是否存在双状态权威或越层直写捷径；
-     2. **资源、权限与去 ADE 维**：无项目会话是否残留隐式仓库/PR 探针，文件/附件/工具/动作是否全部经统一 `SourceAuthorization`；
-     3. **核心算法简洁度、六分离、死代码与白名单收缩维**：核查 `B5–B12` 跑通后的核心算法（队列/插话、空闲压缩与长历史窗口、Room 路由对账、Worker 汇合、调度/同步游标/Workflow 循环）是否存在可进一步精简或重构的臃肿路径；是否严格遵守环境观察六分离；是否存在 `B5–B12` 替代后残留的无消费者旧函数/表字段、透传空壳模块、超预算大文件与漏网历史兼容分支，并单向收缩 `scripts/ci/repository-structure-policy.json` 中已具备移除条件的后端/共享包白名单。
-2. **阶段 2：按因果问题与算法优化独立派修 + 终版基线表收整（AGY2→AGY1 Hydrogen `xhigh` + Sol `high` + Grok `xhigh` 短切片）**
-   - 协调者将审计确认的 P0/P1 缺陷、与用户确认的**核心算法二次重构/优化项**以及演进冗余拆为独立短周期自绿切片派发；清理与优化必须真实减少概念与代码体量，禁止新增防御性兼容壳。
-   - **终版 SQLite 基线收整（轻量收尾）**：113 个 T3 历史迁移、僵尸表与 `reconcileV2PreviewMigration` 已在 `B4R4` 前置清零压平；本阶段仅按需将 `B5–B12` 新增的 Exodus 增量迁移收整归并到清晰的 2–3 份领域基线建表文件，并以 `sqlite_master` DDL 等价测试证明 100% 一致。
-3. **阶段 3：调试检查条、隔离启动形态与同一最终 SHA 全旅程终验**
-   - **极薄调试检查条**：现有前端开发期检查入口（生产构建可关），仅调正式 RPC 与订阅：切换 Bot/Room/Project（含无项目）、查看环境订阅同步状态、触发 Worker/Fork/重新开始、查看只读运行标识/交接/人格版本与正文。
-   - **WSL2 独立服务端启动脚本与隔离并存复验**：输出 Exodus 独立启动脚本/服务单元；并存验证**严格沿用 `B0` 临时 `HOME` + 模拟端口/目录隔离方案**（严禁触碰用户本机正在使用的 `~/.t3` 或真实运行实例）。
-   - **模块化旅程套件 + 跨域贯通 E2E**：复用既有边界测试底座，按短文件拆分为四组清晰旅程（① Main/无项目/执行段/压缩、② Room/跨项目 Worker/零唤醒、③ 严格 Fork/富内容回交、④ 环境观察共享/受控唤醒/工具披露/生命周期与缺口恢复）外加一条端到端贯通冒烟，防止单个巨型测试文件超时难排错。
-   - **同一最终 SHA 封板门禁（唯一后端全仓串行终验）**：所有阶段 2/3 代码合入后，在**同一最终 SHA** 上串行跑完 `S01–S36` 全部必验项（含对 `B14` 前置命名统一、`B4R4` 清包袱与 `B5–B12` 随卡去 T3 品牌清扫的全仓零回流复审）及独立全量门禁，登记 [acceptance.md](../acceptance.md) 与 `docs/handbook/fork-baseline.md`。
+1. **已完成历史基线（归属各自原 SHA，最终仍须在单终版 SHA 重验）**
+   - **Stage A 清理与双轨清除**（`bf4ba695`，−4,687 net LOC，全量静态/构建/隔离 Pi 门禁通过）。
+   - **Stage B Wave 2B-a 链路修复（`W2B-1..6`）**（`953fcb4b`，全量静态门禁 28/28、`B13c` 调试检查条 3/3 Chromium、`B13d` WSL2 独立启动与隔离并存 8/8 单元测试通过）。
+2. **已锁定核心收敛（Option C + `Q06` + `W0–W8`，详见 [B13-architecture-decisions.md](../../reviews/B13-architecture-decisions.md) 与 [B13-deep-audit.md](../../reviews/B13-deep-audit.md)）**
+   - **零后台自动派发进 Main + 统一 Automation**：退役 `Observation → Main`（含 `bot_conversation`、PR-watch 受保护 Main 发送与 Workflow 后台 `target: main`），保留临时原生编程线程消费方隔离栅栏与退出登记表；落地五维持续执行授权（`exodus_automation_grants`）、`user_private` 三权分立最小披露闭环（`exodus_source_disclosure_grants` + 人类认证读边界 + Worker 三点重验）、非会话 `WorkItem`/`WorkDelivery`/`ExecutionBinding` 起源、确定性单一启动归口、PR 基线/事实同提交（`G-R02`）与采集/预算解耦（`G-R03`）、因果递归守卫。
+   - **宿主环境感知与物理资源原子准入**：扩展共享 `HostResources` 感知快照，实现单物理域原子检查/预约、WSL 保守重型槽位与安全内存水位、受管 Pi `bash`/结构化脚本启动器与 Linux cgroup/scope 全子进程寿命租约、取消与重启对账/隔离、有界运维跃迁日志及资源等待态投影（零 1Hz 遥测入 SQLite/Alaya，绝不锁无关轻量工作）。
+   - **原生队列/回执/客户端/Runtime 正确性清零**：单一 binding 级可执行性判定与有界 FIFO（逐条关闭 17 例 `Q-R01–R17`）、Main 控制先预约再执行（`G-R05`）、原生回执自包含 `result_proof_json` 耐 24h 裁剪（`G-R06`）、Outbox 机器 `outcome_code`（`G-R11`）、Room 服务端终态权威（`G-R07`）、Observation 统一 `orchestration_events` 投影与 `client-runtime` 共享订阅组合（`M6`/`G-R08`）、规范有效模型/Effort/Skills 解析（`M1`/`M2`/`H1`/`G-R09`）、Pi 403/5xx 发送屏障与采纳证据出处（`D-A02`/`G-R12`）、Persona 窄事务与分页历史（`G-R13`）及 `Sol D-A01–D-A04`/`C01–C14`/`H1–H6`。
+   - **Option C 拓扑、终版 3 文件 DDL 压扁与 `src/`→`test/` 镜像分离**：先在原路径完成全部行为与查询计划实证（`W0–W3`）→ 单一负责人以 `W3` 为基线压扁为 `001_EngineBaselineV2`、`002_WorkflowsBaseline`、`003_ExodusBaseline` 并按具名预期差异比对 `sqlite_master`（`W4`）→ 协同落定 `host/composition/runtimeLayer.ts`、`exodus/`、`client-runtime/`、`contracts/` 最终目录并将 6 大核心工作区 `996` 个测试/testkit/资产路径一步搬迁至 `test/<domain>/` 镜像（`W5`）→ 按 14 组行为/生命周期拆分 `runtimeLayer.test.ts` 与巨型服务职责边界并收紧结构棘轮（`W6`）。
+3. **模块化全旅程 E2E 与同一最终 SHA 封板门禁（`W7–W8`）**
+   - `B13e1→e5` 四组旅程 + 跨域贯通冒烟，并入 **6 项物理资源实边界验收场景**与 `G-§9` 崩溃/竞态验收。
+   - **同一最终集成 SHA** 上串行跑完 `docs/handbook/README.md` 冻结安装、构建、`typecheck`、`lint`、`check:structure`、两项 `knip`、`i18n:check`、全量测试、隔离并存实测与 `S01–S36`（扩展 `S13/S14/S23–26/S29–33`），回填 [acceptance.md](../acceptance.md) 与 `docs/handbook/fork-baseline.md`。
 
-## 范围外（零兼容与旧壳边界）
+## 范围外
 
-- personal agent 正式产品 UI 与前端重整（`F0R`/`F1`）；`B14` 已完成全仓包名/MCP/环境变量统一、`B4R4` 已前置完成 113 迁移压平/僵尸表/非 Pi 死分支/冻结边缘模块清理，本卡仅复核零回流并按实际消费者收整任何漏网残留。
+- personal agent 正式产品 UI 与前端视觉实现（`F0R`/`F1`/`F2`）；新闻/邮件/文件连接器扩展（`backlog §3`）；Alaya 二期记忆召回实现；新 OS 沙盒或通用集群/GPU 调度器。`Q06` 受控外围修改严格限于 `apps/mobile/metro.config.js`、测试 setup/fixtures、`B13c` debug 订阅方迁移及移除废弃 `legacyThreadMigration` 的 web 消费清理。
 
 ## 写入范围
 
-阶段 1 核准的有界修复/算法重构/清理文件、`apps/server/src/persistence/{Migrations.ts,Migrations/**}`（仅轻量收整 `B5–B12` 新增迁移）、`apps/web/` 开发期调试检查条目录、WSL2 启动脚本、全旅程 E2E 测试目录、`.do-it/plans/acceptance.md`、`docs/handbook/fork-baseline.md`。
+- `apps/server/src/{host,process,resourceTelemetry,exodus,orchestration-v2,persistence,pullRequest,scheduledTasks,workflows,mcp,ws,terminal,project,vcs,preview,htmlRender,device}/**` 及对应 `apps/server/test/**`
+- `packages/{contracts,shared,client-runtime,provider-core,provider-pi}/{src,test,package.json,vite.config.ts,tsconfig*.json}/**`
+- 受控外围（`Q06`）：`apps/mobile/metro.config.js`、共享测试 setup/mobile fixture 消费方、`apps/web/src/exodus/debug/**`、废弃 `legacyThreadMigration` web 消费清理
+- 根配置与脚本：`vite.config.ts`、`package.json`、`scripts/ci/{check-changed.ts,repository-structure-policy.json}`、`.github/scripts/ci-changes.cjs`、`.gitignore`、`apps/server/scripts/migrate-dev-db.ts`、`scripts/exodus/**`
+- 文档与验收台账：`.do-it/{specs,plans,reviews}/**`、`docs/handbook/fork-baseline.md`
 
-## 分片与并行计划（单切片 15–25 分钟自绿预算）
+## 分片与执行波次（`W0–W8`，`W0` 就绪，后续执行与验证均 `PENDING`）
 
-| 波次                         | 切片              | 模型                                                    | 独占写入范围                                                                                                                                              | 负责内容与独立自绿检查                                                                               |
-| ---------------------------- | ----------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Wave 1（只读并行）           | `B13-audit`       | Astra `xhigh` + Neon `high`                             | 只读全仓审计（零文件写入）                                                                                                                                | 按三维度输出硬缺陷、可重构精简的核心算法清单与漏网冗余，交用户/协调者确认阶段 2 独立切片             |
-| Wave 2a（按问题切薄）        | `B13a` / `B13b1`  | GPT-6.2 Sol high + AGY2 Hydrogen xhigh + Grok 4.6 xhigh | 按协调者锁定的互斥文件范围（状态/安全与核心算法重构由 Sol、跨特性接线由 Hydrogen、确定性删减由 Grok 独立提交）                                            | 每个切片各自跑绿 `typecheck`、局部 `lint` 与定向回归                                                 |
-| Wave 2b（阶段 2 收口，1 片） | `B13b2`           | AGY2 Hydrogen xhigh（或 Sol high）                      | 基于 Wave 2a 合流：`apps/server/src/persistence/{Migrations.ts,Migrations/**}` 与 `repository-structure-policy.json` 棘轮收缩                             | 将 `B5–B12` 新增迁移按需归并入终版 2–3 份基线建表并跑绿 `sqlite_master` 等价校验，收缩后端结构白名单 |
-| Wave 3（并行，基于 Wave 2b） | `B13c`            | AGY2 Hydrogen xhigh                                     | `apps/web/` 极薄调试检查条目录                                                                                                                            | 仅调正式 RPC 的开发期调试检查条（生产可关）与组件/交互验证（S33 支撑）                               |
-| Wave 3（并行，基于 Wave 2b） | `B13d`            | Grok 4.6 xhigh                                          | WSL2 服务端独立启动脚本/服务单元 + 隔离并存验证脚本                                                                                                       | 独立端口/数据目录启动形态与临时 `HOME` 隔离并存实测（不碰本机真实 `~/.t3`）                          |
-| Wave 3（按旅程分片）         | `B13e`（`e1→e5`） | GPT-6.2 Sol high                                        | 全旅程 E2E 测试目录（每次派发仅写并跑绿 1 组旅程：`e1` Main/无项目/压缩、`e2` Room/Worker、`e3` Fork/富内容、`e4` 主动工作/生命周期，最后 `e5` 贯通冒烟） | 在终版基线库上按旅程逐片独立交付，杜绝单 Agent 一次性调 5 组端到端套件                               |
-| Wave 4（终验封板）           | 协调者 + 独立门禁 | 协调者 + Grok 4.6 xhigh（独立门禁实例）                 | `.do-it/plans/acceptance.md`、`docs/handbook/fork-baseline.md`                                                                                            | 在**同一最终合流 SHA** 串行跑完全量门禁与 `S01–S36` 全部证明，封板进入 `F0R`                         |
+| 波次  | 状态    | 独占写入归属                                                                 | 核心交付与退出证据                                                                                     |
+| ----- | ------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `W0`  | ready   | 协调者独占测试发现、selector、CI/shard 权重、ignore、setup 与 `996` 路径台账 | 启用 `src/`+`test/` 双布局发现；固定原生遗留清单、宿主覆盖矩阵与基线用例名，零业务改动                 |
+| `W1a` | pending | 原生队列/控制唯一写者（含未拆 `runtimeLayer.test.ts` 全部语义修订）          | 单一 `Q04` 可执行性判定与有界 FIFO、关闭 `Q-R01–R17`、`D-A05/06`、Main 控制 `G-R05` 预约（原路径）     |
+| `W1b` | pending | 契约/持久化唯一写者                                                          | 冻结闭环 DDL 增量（授权/披露/Automation/非会话 Work/自包含回执/Outbox 机器码/覆盖区间/诊断契约）       |
+| `W1c` | pending | Runtime 与宿主进程唯一写者（指定单人编辑当前 `runtimeLayer.ts`）             | `M1/M2/H1/G-R09/G-R12`、`D-A01/02/04`、Pi 受管 bash、扩展 `HostResources`、物理资源准入与 `AgentScope` |
+| `W2a` | pending | 生产源与接纳唯一写者（单集成人管 `ExodusRuntimeAdapter`）                    | PR 基线/事实同提交(`G-R02`)、预算解耦(`G-R03`)、Automation CRUD/认领/递归守卫、独立 Worker、确定性归口 |
+| `W2b` | pending | 恢复/生命周期 + 投影/客户端两位互斥写者                                      | 启动代次(`M3/M5/H6`)、三点 `user_private` 披露、资源启动对账、统一事件流(`M6`)、Room reducer、共享订阅 |
+| `W3`  | pending | `EventSink` 单写者 + `Persona` 单写者 + C/H/G 收尾                           | 同事务 `EventSink` 参与回调、Persona 窄事务与分页、`C01–C14`/`H3–H5`、实测 `DB09/10/13` 查询计划       |
+| `W4`  | pending | 单一持久化负责人（禁止并发迁移/改名/测试改写）                               | `B13b2` 压扁为 3 基线文件，对标 `W3` 完整 `sqlite_master` + 预期差异清单 + 旧库守卫 + FK/触发器校验    |
+| `W5`  | pending | 协同迁移列车（单写者管公共配置/导出/Metro/策略）                             | Option C 最终目录（`host/composition/runtimeLayer.ts` 等）+ 6 工作区 `996` 路径直迁 `test/<domain>/`   |
+| `W6`  | pending | 运行时套件与单体拆解负责人                                                   | 按 14 组拆分 `runtimeLayer.test.ts` + 单体收口（`D11–D16`）；核验 996 原始路径处置与全量发现并集       |
+| `W7`  | pending | 旅程 E2E 负责人（逐组交付：`e1 → e2 → e3 → e4 → e5`）                        | 四组旅程 + 跨域冒烟 + **6 项物理资源实边界验收**（含 Main 暂停下 0 后台 Main 启动 + 独立 Worker 正常） |
+| `W8`  | pending | 协调者 + 独立门禁（单一终版 SHA）                                            | 串行执行 handbook 全量门禁、`i18n`、隔离并存实测与 `S01–S36` 全证据回填，封板进入 `F0R`                |
 
 ## 验收
 
-- 保留原计划的 **Astra `xhigh` + Neon `high` 双评审全局审计**与确认项闭环，完成与用户拍板的核心算法二次优化项。
-- 终版 SQLite 基线建表清晰整洁，`sqlite_master` 存活表/索引/触发器/约束等价性实测通过。
-- **同一最终 SHA** 上独立启动、四组旅程 + 跨域冒烟、**S01–S36** 全部必验项与独立全量门禁全绿并填齐证据（`NOT_VERIFIED` 仅限用户明确接受的可选外部项）。
+- 所有 `W0–W6` 缺陷与重构台账（[B13-deep-audit.md](../../reviews/B13-deep-audit.md)）及四项核心合同（[B13-architecture-decisions.md](../../reviews/B13-architecture-decisions.md)）闭环且无静态规范冲突。
+- `W4` 终版 3 文件 SQLite 基线相对 `W3` 完整 `sqlite_master` 等价性（含具名预期差异）、外键、触发器、索引计划与旧库防误改守卫实测通过。
+- `W6` 6 工作区 `996` 原始路径与 `Q-R01–R17` 均有明确处置且 root/workspace/shard 发现并集零遗漏，结构白名单单向收缩。
+- **同一最终 SHA** 上完成 `B13e1–e5`、6 项物理资源实边界场景、隔离并存、`S01–S36` 全部必验项与全仓串行终验门禁并填齐证据（`NOT_VERIFIED` 仅限用户明确接受的可选外部项）。
 
 ## 完成记录
 
-（待填写）
+- Stage A 清理（`bf4ba695`）、Stage B Wave 2B-a（`953fcb4b`）、`B13c`（`3db5d1f7`/`953fcb4b`）、`B13d` 单元测试（`5416090c`）已完成历史阶段验证；`W0–W8` 最终集成与同一最终 SHA 终验待执行。
