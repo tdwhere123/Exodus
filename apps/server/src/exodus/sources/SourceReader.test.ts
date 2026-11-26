@@ -249,3 +249,136 @@ it.effect("refuses a Room binding that asks for a bot-private source", () =>
     );
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect("allows verified human principal and explicitly disclosed Bot to page user_private sources", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seedMainBot();
+    yield* seedOtherBot();
+    yield* seedRoomMember();
+    const userPrivateId = SourceId.make("src:user-private:paged");
+    yield* createFormalSource({
+      sourceId: userPrivateId,
+      revision: Revision.make(1),
+      owner: { kind: "user_private" },
+      locator: {
+        kind: "environment_event",
+        subscriptionId: "sub:priv-paged",
+        eventId: "evt:priv-paged",
+      },
+      digest: "priv-digest",
+      author: { kind: "user" },
+      publicationStatus: "committed",
+      createdAt: time,
+    });
+
+    const principal = verifyHumanReadPrincipal({
+      sessionId: "sess-human-1",
+      subject: "host-user",
+      scopes: [AuthOrchestrationReadScope],
+    });
+    expect(principal).toBeDefined();
+    const humanReader = yield* openSourceReader({
+      principal: principal!,
+      readBodyPage: () => Effect.succeed({ kind: "page", text: "HUMAN_SECRET", hasMore: false }),
+    });
+    const req = {
+      sourceRef: userPrivateId,
+      revision: Revision.make(1),
+      cursor: null,
+      limit: 32,
+    };
+    expect(yield* humanReader.read(req)).toEqual({
+      kind: "page",
+      source: { sourceId: userPrivateId, revision: Revision.make(1) },
+      text: "HUMAN_SECRET",
+      nextCursor: null,
+    });
+
+    // Unverified forged human principal object is rejected.
+    const forgedReader = yield* openSourceReader({
+      caller: {
+        kind: "verified_human",
+        sessionId: "forged",
+        subject: "spoof",
+        scopes: [AuthOrchestrationReadScope],
+      } as never,
+      readBodyPage: () => Effect.die("Forged human principal must never read user_private"),
+    });
+    expect(yield* forgedReader.read(req)).toEqual({ kind: "unauthorized" });
+
+    // Bot cannot read user_private until granted disclosure, and loses access on revocation.
+    const botReader = yield* openSourceReader({
+      caller: mainCaller,
+      readBodyPage: () => Effect.succeed({ kind: "page", text: "HUMAN_SECRET", hasMore: false }),
+    });
+    const roomReader = yield* openSourceReader({
+      caller: roomCaller,
+      readBodyPage: () => Effect.die("Room member must never read user_private"),
+    });
+    expect(yield* botReader.read(req)).toEqual({ kind: "unauthorized" });
+    expect(yield* roomReader.read(req)).toEqual({ kind: "unauthorized" });
+
+    const grantReq = RequestId.make("req-reader-grant");
+    const revokeReq = RequestId.make("req-reader-revoke");
+    const disclosureId = SourceDisclosureId.make("disc-reader-1");
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* sql`
+          INSERT INTO exodus_command_receipts (
+            request_id, receipt_id, command, request_digest, payload_hash,
+            outcome_json, attempt_id, native_commands_json, created_at
+          ) VALUES (
+            ${grantReq}, 'rec-reader-grant', 'exodus.disclosure.grant', 'd1', 'h1',
+            '{"kind":"success","value":{}}', NULL, '[]', ${time}
+          )
+        `;
+        yield* createSourceDisclosureInTx({
+          disclosureId,
+          targetBotId: botId,
+          sourceId: userPrivateId,
+          sourceRevision: Revision.make(1),
+          commandRequestId: grantReq,
+          now: time,
+        });
+      }),
+    );
+
+    expect(yield* botReader.read(req)).toEqual({
+      kind: "page",
+      source: { sourceId: userPrivateId, revision: Revision.make(1) },
+      text: "HUMAN_SECRET",
+      nextCursor: null,
+    });
+    expect(yield* roomReader.read(req)).toEqual({ kind: "unauthorized" });
+
+    // Other bot (non-recipient) remains unauthorized.
+    const otherReader = yield* openSourceReader({
+      caller: otherCaller,
+      readBodyPage: () => Effect.die("Other bot must never read user_private"),
+    });
+    expect(yield* otherReader.read(req)).toEqual({ kind: "unauthorized" });
+    void otherBotId;
+
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* sql`
+          INSERT INTO exodus_command_receipts (
+            request_id, receipt_id, command, request_digest, payload_hash,
+            outcome_json, attempt_id, native_commands_json, created_at
+          ) VALUES (
+            ${revokeReq}, 'rec-reader-revoke', 'exodus.disclosure.revoke', 'd2', 'h2',
+            '{"kind":"success","value":{}}', NULL, '[]', ${time}
+          )
+        `;
+        yield* revokeSourceDisclosureInTx({
+          disclosureId,
+          commandRequestId: revokeReq,
+          now: time,
+        });
+      }),
+    );
+    expect(yield* botReader.read(req)).toEqual({ kind: "unauthorized" });
+    expect(yield* humanReader.read(req)).toMatchObject({ kind: "page", text: "HUMAN_SECRET" });
+  }).pipe(Effect.provide(layer)),
+);

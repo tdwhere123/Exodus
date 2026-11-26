@@ -86,7 +86,7 @@ export const layerWsRpc = (
           .refreshStatus(cwd)
           .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid);
 
-      const orchestrationHandlers = yield* makeOrchestrationHandlers();
+      const orchestrationHandlers = yield* makeOrchestrationHandlers({ currentSession });
       const projectWorkspaceHandlers = yield* makeProjectWorkspaceHandlers({ refreshGitStatus });
       const gitTerminalHandlers = yield* makeGitTerminalHandlers({ refreshGitStatus });
       const collaborationHandlers = yield* makeCollaborationHandlers({

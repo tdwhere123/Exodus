@@ -6,7 +6,13 @@ import {
   ConversationId,
   DeliveryId,
   EntityVersion,
+  ExecutionSnapshotId,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+  RequestId,
   Revision,
+  RoomId,
+  SourceDisclosureId,
   SourceId,
   WorkAttemptId,
   WorkItemId,
@@ -659,6 +665,284 @@ describe("workStore SQLite persistence", () => {
         expect(late.delivery?.kind).toBe("archived_late_result");
         expect(yield* readWorkItemInTx(workItemId)).toEqual(cancelled.workItem);
         expect(created.workItem.origin).toEqual(cancelled.workItem.origin);
+      }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect(
+    "withholds completed work publication when a pinned disclosure is revoked or targeted at a Room",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* setupDatabase;
+        const privSourceId = SourceId.make("src-user-priv");
+        const subId = ObservationSubscriptionId.make("sub-pub");
+        const ruleId = ObservationRuleId.make("rule-pub");
+        const deliveryId = "del-pub";
+        const discId = SourceDisclosureId.make("disc-pub-1");
+        const discRoomId = SourceDisclosureId.make("disc-pub-room");
+        const snapId = ExecutionSnapshotId.make("snap-pub-1");
+        const snapRoomId = ExecutionSnapshotId.make("snap-pub-room");
+        const roomId = RoomId.make("room-pub");
+        const roomConvId = ConversationId.make("conv-room-pub");
+
+        yield* sql`
+          INSERT INTO exodus_source_refs (
+            source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+            author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
+          ) VALUES (
+            ${privSourceId}, 'user_private', 'user', 'environment_event', ${subId}, 'evt-priv-1',
+            'system', NULL, 1, 'priv-digest', 'committed', ${t1}, NULL
+          )
+        `;
+        yield* sql`
+          INSERT INTO exodus_observation_subscriptions (
+            subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+            owner_kind, owner_id, project_id, exclusive_bot_id, schedule_json, next_due_at,
+            status, version, created_at, updated_at
+          ) VALUES (
+            ${subId}, 'webhook', 'hook-pub', 'user:pub', 'all', 'user_private', 'user',
+            NULL, NULL, NULL, NULL, 'active', 1, ${t1}, ${t1}
+          )
+        `;
+        yield* sql`
+          INSERT INTO exodus_observation_rules (
+            rule_id, subscription_id, executor_kind, responsible_bot_id, target_project_id,
+            workflow_name, creator_kind, grant_id, grant_revision, action_json,
+            pending_proposal_json, resume_after_sequence, coalesce_window_ms,
+            offline_catchup_enabled, max_wakes_per_window, quota_window_ms, status,
+            version, created_at, updated_at
+          ) VALUES (
+            ${ruleId}, ${subId}, 'bot_worker', ${botId}, NULL, NULL, 'user', NULL, NULL,
+            ${JSON.stringify({
+              schemaVersion: 1,
+              executorKind: "bot_worker",
+              subject: "Check private event",
+              params: {},
+              toolIds: [],
+              audience: { kind: "bot_private", botId },
+            })},
+            NULL, NULL, 0, 0, 5, 60_000, 'active', 1, ${t1}, ${t1}
+          )
+        `;
+        yield* sql`
+          INSERT INTO exodus_observation_deliveries (
+            delivery_id, subscription_id, rule_id, rule_version, channel, coalesce_key,
+            event_ids_json, source_refs_json, status, created_at, updated_at
+          ) VALUES (
+            ${deliveryId}, ${subId}, ${ruleId}, 1, 'worker_execution', ${deliveryId},
+            '[]', '[]', 'admitted', ${t1}, ${t1}
+          )
+        `;
+        yield* sql`
+          INSERT INTO exodus_command_receipts (
+            request_id, receipt_id, command_type, request_digest, payload_hash,
+            outcome_kind, outcome_json, attempt_id, native_commands_json, created_at
+          ) VALUES
+            ('req-disc-pub', 'rec-disc-pub', 'exodus.disclosure.grant', 'd1', 'p1', 'success', 'null', NULL, '[]', ${t1}),
+            ('req-disc-room', 'rec-disc-room', 'exodus.disclosure.grant', 'd2', 'p2', 'success', 'null', NULL, '[]', ${t1})
+        `;
+        yield* sql`
+          INSERT INTO exodus_source_disclosure_grants (
+            disclosure_id, target_bot_id, rule_id, source_id, source_revision,
+            subscription_id, expires_at, revoked_at, revision, command_request_id,
+            created_at, updated_at
+          ) VALUES
+            (${discId}, ${botId}, ${ruleId}, ${privSourceId}, 1, NULL, NULL, NULL, 1, 'req-disc-pub', ${t1}, ${t1}),
+            (${discRoomId}, ${botId}, NULL, ${privSourceId}, 1, NULL, NULL, NULL, 1, 'req-disc-room', ${t1}, ${t1})
+        `;
+
+        const pinnedDisclosure = {
+          disclosureId: discId,
+          sourceId: privSourceId,
+          sourceRevision: Revision.make(1),
+          subscriptionId: null,
+          expiresAt: null,
+          revision: Revision.make(1),
+        };
+        yield* sql`
+          INSERT INTO exodus_execution_snapshots (snapshot_id, snapshot_json) VALUES (
+            ${snapId},
+            ${JSON.stringify({
+              snapshotId: snapId,
+              bindingId: workerBinding1,
+              bindingGeneration: 1,
+              conversationId: null,
+              projectId: null,
+              t3ThreadId: workerThread1,
+              workspaceIdentity: {
+                cwdSource: "override",
+                cwd: "/isolated/pub",
+                trackedRoots: [],
+                extraRoots: [],
+              },
+              modelSelection: { instanceId: "pi", model: "local/baseline", effort: "off" },
+              allowedToolIds: ["tool_search"],
+              toolPolicyRevision: 1,
+              allowedSkillIds: [],
+              personaVersionRefs: {
+                publicBaselineVersion: null,
+                aboutMeVersion: null,
+                selfAgreementVersion: null,
+                selfHabitsVersion: null,
+              },
+              origin: { kind: "automation", deliveryId },
+              disclosures: [pinnedDisclosure],
+              sourceDependencies: [{ sourceId: privSourceId, revision: 1 }],
+              audience: { kind: "bot_private", botId },
+              createdAt: t1,
+            })}
+          )
+        `;
+
+        const workItemId = WorkItemId.make("work-pub-1");
+        const attemptId = WorkAttemptId.make("att-pub-1");
+        const detachedOrigin = {
+          conversationId: null,
+          bindingId: null,
+          messageId: null,
+          initiator: { kind: "automation" as const, deliveryId },
+          audience: { kind: "bot_private" as const, botId },
+        };
+        const created = yield* sql.withTransaction(
+          createWorkItemWithInitialAttemptInTx({
+            workItemId,
+            goal: "Process private observation",
+            completionCondition: "Publish restricted result",
+            origin: detachedOrigin,
+            responsibleBotId: botId,
+            projectId: null,
+            attemptId,
+            bindingId: workerBinding1,
+            childThreadId: workerThread1,
+            launchMode: "idle_standalone",
+            parentRunId: null,
+            delegatedTaskId: null,
+            executionSnapshotId: snapId,
+            now: t1,
+          }),
+        );
+        const run1 = RunId.make("run-pub-1");
+        const run2 = RunId.make("run-pub-2");
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_messages (
+            message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
+          ) VALUES
+            ('msg-pub-1', ${workerThread1}, ${run1}, NULL, 'assistant', 0, ${t2}, ${t2}, '{"text":"Allowed detached summary"}'),
+            ('msg-pub-2', ${workerThread1}, ${run2}, NULL, 'assistant', 0, ${t3}, ${t3}, '{"text":"Revoked summary"}')
+        `;
+
+        // Live disclosure allows publication.
+        const published = yield* sql.withTransaction(
+          publishCompletedWorkResultInTx(workerThread1, created.workItem, run1, t2),
+        );
+        expect(published).toEqual({
+          sourceId: SourceId.make("worker-result:msg-pub-1"),
+          revision: Revision.make(1),
+        });
+
+        // Revoking the pinned disclosure before settlement withholds publication.
+        yield* sql`
+          UPDATE exodus_source_disclosure_grants
+          SET revoked_at = ${t3}, revision = 2, updated_at = ${t3}
+          WHERE disclosure_id = ${discId}
+        `;
+        const withheld = yield* sql.withTransaction(
+          publishCompletedWorkResultInTx(workerThread1, created.workItem, run2, t3),
+        );
+        expect(withheld).toBeNull();
+
+        // Anti-laundering: even with a live disclosure, Room-audience work cannot publish.
+        yield* sql`
+          INSERT INTO exodus_conversations (
+            conversation_id, kind, bot_id, room_id, version, created_at, updated_at
+          ) VALUES (${roomConvId}, 'room', NULL, ${roomId}, 1, ${t1}, ${t1})
+        `;
+        yield* sql`
+          INSERT INTO exodus_execution_bindings (
+            binding_id, conversation_id, bot_id, kind, generation, project_id,
+            cwd, thread_id, status, version, created_at, updated_at
+          ) VALUES (
+            ${workerBinding2}, NULL, ${botId}, 'ephemeral_worker', 1, NULL,
+            '/isolated/room', ${workerThread2}, 'valid', 1, ${t1}, ${t1}
+          )
+        `;
+        yield* sql`
+          INSERT INTO exodus_execution_snapshots (snapshot_id, snapshot_json) VALUES (
+            ${snapRoomId},
+            ${JSON.stringify({
+              snapshotId: snapRoomId,
+              bindingId: workerBinding2,
+              bindingGeneration: 1,
+              conversationId: originConversationId,
+              projectId: null,
+              t3ThreadId: workerThread2,
+              workspaceIdentity: {
+                cwdSource: "override",
+                cwd: "/isolated/room",
+                trackedRoots: [],
+                extraRoots: [],
+              },
+              modelSelection: { instanceId: "pi", model: "local/baseline", effort: "off" },
+              allowedToolIds: ["tool_search"],
+              toolPolicyRevision: 1,
+              allowedSkillIds: [],
+              personaVersionRefs: {
+                publicBaselineVersion: null,
+                aboutMeVersion: null,
+                selfAgreementVersion: null,
+                selfHabitsVersion: null,
+              },
+              origin: { kind: "user" },
+              disclosures: [
+                {
+                  disclosureId: discRoomId,
+                  sourceId: privSourceId,
+                  sourceRevision: 1,
+                  subscriptionId: null,
+                  expiresAt: null,
+                  revision: 1,
+                },
+              ],
+              sourceDependencies: [{ sourceId: privSourceId, revision: 1 }],
+              audience: { kind: "room", roomId },
+              createdAt: t1,
+            })}
+          )
+        `;
+        const roomWork = yield* sql.withTransaction(
+          createWorkItemWithInitialAttemptInTx({
+            workItemId: WorkItemId.make("work-pub-room"),
+            goal: "Attempt Room laundering",
+            completionCondition: "Must be withheld",
+            origin: {
+              conversationId: originConversationId,
+              bindingId: originBindingId,
+              messageId: null,
+              initiator: { kind: "user" },
+              audience: { kind: "room", roomId },
+            },
+            responsibleBotId: botId,
+            projectId: null,
+            attemptId: WorkAttemptId.make("att-pub-room"),
+            bindingId: workerBinding2,
+            childThreadId: workerThread2,
+            launchMode: "idle_standalone",
+            parentRunId: null,
+            delegatedTaskId: null,
+            executionSnapshotId: snapRoomId,
+            now: t1,
+          }),
+        );
+        const runRoom = RunId.make("run-pub-room");
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_messages (
+            message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
+          ) VALUES
+            ('msg-pub-room', ${workerThread2}, ${runRoom}, NULL, 'assistant', 0, ${t4}, ${t4}, '{"text":"Room launder attempt"}')
+        `;
+        const roomWithheld = yield* sql.withTransaction(
+          publishCompletedWorkResultInTx(workerThread2, roomWork.workItem, runRoom, t4),
+        );
+        expect(roomWithheld).toBeNull();
       }).pipe(Effect.provide(sqlite)),
   );
 });

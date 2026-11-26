@@ -45,6 +45,9 @@ const settleRoomEffect = Effect.fn("RoomDeliveryReconciler.settleEffect")(functi
   effect: RoomEffect | undefined,
   status: "succeeded" | "cancelled",
   lastError: string | null = null,
+  outcomeCode: "succeeded" | "cancelled" | "unknown_native_effect" = status === "succeeded"
+    ? "succeeded"
+    : "cancelled",
 ) {
   if (
     effect === undefined ||
@@ -57,7 +60,7 @@ const settleRoomEffect = Effect.fn("RoomDeliveryReconciler.settleEffect")(functi
   const now = DateTime.formatIso(yield* DateTime.now);
   const [settled] = yield* sql<{ id: string }>`
     UPDATE orchestration_v2_effect_outbox
-    SET status = ${status}, lease_owner = NULL, completed_at = ${now},
+    SET status = ${status}, outcome_code = ${outcomeCode}, lease_owner = NULL, completed_at = ${now},
         updated_at = ${now}, last_error = ${lastError}
     WHERE effect_id = ${effect.id} AND status = ${effect.status}
     RETURNING effect_id AS id
@@ -118,7 +121,8 @@ const reconcileDeliveryInTx = Effect.fn("RoomDeliveryReconciler.reconcileDeliver
       const now = DateTime.formatIso(yield* DateTime.now);
       yield* sql`
         UPDATE orchestration_v2_effect_outbox
-        SET status = 'pending', lease_owner = NULL, available_at = ${now}, updated_at = ${now}
+        SET status = 'pending', outcome_code = NULL, lease_owner = NULL, available_at = ${now},
+            updated_at = ${now}
         WHERE effect_id = ${effect.id} AND status = 'running'
       `;
       return { requeued: true };
@@ -133,7 +137,12 @@ const reconcileDeliveryInTx = Effect.fn("RoomDeliveryReconciler.reconcileDeliver
         });
   return {
     updated,
-    settled: yield* settleRoomEffect(effect, "cancelled", "Room delivery requires reconciliation."),
+    settled: yield* settleRoomEffect(
+      effect,
+      "cancelled",
+      "Room delivery requires reconciliation.",
+      "unknown_native_effect",
+    ),
   };
 });
 

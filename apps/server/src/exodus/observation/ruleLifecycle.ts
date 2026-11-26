@@ -65,18 +65,37 @@ export const cleanupBotObservationsOnDeleteInTx = Effect.fn("ObservationRuleLife
         yield* sql`
           DELETE FROM exodus_observation_deliveries
           WHERE status = 'pending' AND rule_id IN (${ownedRules})
+            AND NOT EXISTS (
+              SELECT 1 FROM exodus_work_items AS work
+              WHERE work.origin_delivery_id = exodus_observation_deliveries.delivery_id
+            )
         `;
-        // Keep settled execution accounting addressable by its original rule ID.
+        yield* sql`
+          UPDATE exodus_observation_deliveries
+          SET status = 'denied_auth', reason = 'Bot permanently deleted', updated_at = ${now}
+          WHERE status = 'pending' AND rule_id IN (${ownedRules})
+        `;
+        // Keep settled execution accounting and disclosed/correlated rules addressable by original rule ID.
         yield* sql`
           DELETE FROM exodus_observation_rules
-          WHERE rule_id IN (${ownedRules}) AND NOT EXISTS (
-            SELECT 1 FROM exodus_observation_deliveries AS delivery
-            WHERE delivery.rule_id = exodus_observation_rules.rule_id
-          )
+          WHERE rule_id IN (${ownedRules})
+            AND NOT EXISTS (
+              SELECT 1 FROM exodus_observation_deliveries AS delivery
+              WHERE delivery.rule_id = exodus_observation_rules.rule_id
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM exodus_source_disclosure_grants AS disclosure
+              WHERE disclosure.rule_id = exodus_observation_rules.rule_id
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM exodus_observation_correlations AS correlation
+              WHERE correlation.rule_id = exodus_observation_rules.rule_id
+            )
         `;
         yield* sql`
           UPDATE exodus_observation_rules
-          SET status = 'unbound', updated_at = ${now}, version = version + 1
+          SET status = 'unbound', pending_proposal_json = NULL, grant_id = NULL,
+              grant_revision = NULL, updated_at = ${now}, version = version + 1
           WHERE rule_id IN (${ownedRules}) AND status <> 'unbound'
         `;
         yield* sql`

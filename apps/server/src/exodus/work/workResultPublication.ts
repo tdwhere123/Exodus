@@ -1,9 +1,280 @@
-import type { MessageId, RunId, ThreadId } from "@exodus/contracts";
-import { Revision, SourceId, type WorkItem } from "@exodus/contracts/exodus";
+import type { MessageId, ProjectId, RunId, ThreadId } from "@exodus/contracts";
+import {
+  type BotId,
+  type ExecutionCallerContext,
+  type ExecutionDisclosureRef,
+  type ObservationRuleId,
+  Revision,
+  type SourceRef,
+  type SourceRevisionRef,
+  SourceId,
+  type WorkAttempt,
+  type WorkItem,
+  type WorkOrigin,
+} from "@exodus/contracts/exodus";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import { type SourceAuthorization } from "../authorization/SourceAuthorization.ts";
+import { verifyLiveSourceDisclosureInTx } from "../authorization/sourceDisclosureStore.ts";
+import { readExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import { mainMessageDigest } from "../sources/mainMessageSources.ts";
+import { lookupFormalSource } from "../sources/SourceReader.ts";
 import { createFormalSource } from "../sources/sourceStore.ts";
+import { readWorkAttemptByChildThreadInTx, readWorkItemInTx } from "./workStore.ts";
+
+const denied = { _tag: "permission_denied" } as const;
+
+const hasActiveProjectGrant = Effect.fn("WorkResultPublication.hasProjectGrant")(function* (
+  botId: BotId,
+  projectId: ProjectId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [grant] = yield* sql`
+    SELECT 1 FROM exodus_bot_project_grants
+    WHERE bot_id = ${botId} AND project_id = ${projectId} AND status = 'active'
+    LIMIT 1
+  `;
+  return grant !== undefined;
+});
+
+const hasActiveRoomMembership = Effect.fn("WorkResultPublication.hasRoomMember")(function* (
+  roomId: string,
+  botId: BotId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [member] = yield* sql`
+    SELECT 1 FROM exodus_room_members
+    WHERE room_id = ${roomId} AND bot_id = ${botId} AND status = 'active'
+    LIMIT 1
+  `;
+  return member !== undefined;
+});
+
+const verifyPinnedDisclosureInTx = Effect.fn("WorkResultPublication.verifyPinnedDisclosure")(
+  function* (
+    pinned: ExecutionDisclosureRef,
+    targetBotId: BotId,
+    ruleId: ObservationRuleId | null,
+    now: string,
+  ) {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{ readonly ruleId: string | null }>`
+      SELECT rule_id AS ruleId FROM exodus_source_disclosure_grants
+      WHERE disclosure_id = ${pinned.disclosureId}
+        AND target_bot_id = ${targetBotId}
+        AND revision = ${pinned.revision}
+        AND revoked_at IS NULL
+        AND (expires_at IS NULL OR expires_at > ${now})
+      LIMIT 1
+    `;
+    if (row === undefined) return false;
+    if (row.ruleId !== null) {
+      if (ruleId !== null && row.ruleId !== ruleId) return false;
+      const [rule] = yield* sql<{ readonly status: string }>`
+        SELECT status FROM exodus_observation_rules
+        WHERE rule_id = ${row.ruleId} AND responsible_bot_id = ${targetBotId}
+        LIMIT 1
+      `;
+      if (rule === undefined || rule.status === "revoked" || rule.status === "unbound") {
+        return false;
+      }
+    }
+    return true;
+  },
+);
+
+const verifyWorkDependencyDisclosuresLive = Effect.fn(
+  "WorkResultPublication.verifyDependencyWork",
+)(function* (
+  workItemId: WorkItem["workItemId"],
+  readerBotId: BotId,
+  now: string,
+  visited = new Set<string>(),
+): Effect.Effect<boolean, import("effect/sql/SqlError").SqlError, SqlClient.SqlClient> {
+  if (visited.has(workItemId)) return false;
+  visited.add(workItemId);
+  const work = yield* readWorkItemInTx(workItemId).pipe(
+    Effect.catchTags({ SchemaError: () => Effect.undefined }),
+  );
+  if (work === undefined || work.currentAttemptId === null) return true;
+  const sql = yield* SqlClient.SqlClient;
+  const [attempt] = yield* sql<{ readonly executionSnapshotId: string | null }>`
+    SELECT execution_snapshot_id AS executionSnapshotId
+    FROM exodus_work_attempts WHERE attempt_id = ${work.currentAttemptId} LIMIT 1
+  `;
+  if (attempt?.executionSnapshotId == null) return true;
+  const snapshot = yield* readExecutionSnapshot({
+    snapshotId: attempt.executionSnapshotId as never,
+  }).pipe(Effect.catchTags({ SchemaError: () => Effect.undefined }));
+  if (snapshot === undefined) return false;
+  const disclosures = snapshot.disclosures ?? [];
+  if (disclosures.length === 0) return true;
+  if (
+    work.origin.audience.kind === "room" ||
+    work.origin.audience.kind === "project" ||
+    work.responsibleBotId !== readerBotId
+  ) {
+    return false;
+  }
+  for (const pinned of disclosures) {
+    if (!(yield* verifyPinnedDisclosureInTx(pinned, readerBotId, null, now))) {
+      return false;
+    }
+  }
+  for (const dep of snapshot.sourceDependencies ?? []) {
+    const depSource = yield* lookupFormalSource(dep.sourceId).pipe(
+      Effect.catchTags({ SchemaError: () => Effect.undefined }),
+    );
+    if (
+      depSource !== undefined &&
+      depSource.owner.kind === "restricted_work" &&
+      !(yield* verifyWorkDependencyDisclosuresLive(
+        depSource.owner.workItemId,
+        readerBotId,
+        now,
+        visited,
+      ))
+    ) {
+      return false;
+    }
+  }
+  return true;
+});
+
+const verifyDependencySourceAccess = Effect.fn("WorkResultPublication.verifyDependency")(
+  function* (input: {
+    readonly workItem: WorkItem;
+    readonly source: SourceRef;
+    readonly expectedRevision: Revision;
+    readonly disclosures: ReadonlyArray<ExecutionDisclosureRef>;
+    readonly ruleId: ObservationRuleId | null;
+    readonly now: string;
+  }) {
+    const { workItem, source, expectedRevision, disclosures, ruleId, now } = input;
+    if (source.deletedAt !== null || source.revision !== expectedRevision) return false;
+    if (
+      source.metadata?.location.kind === "project_relative" &&
+      !(yield* hasActiveProjectGrant(workItem.responsibleBotId, source.metadata.location.projectId))
+    ) {
+      return false;
+    }
+    switch (source.owner.kind) {
+      case "user_private": {
+        if (workItem.origin.audience.kind === "room" || workItem.origin.audience.kind === "project") {
+          return false;
+        }
+        const pinned = disclosures.find((entry) =>
+          entry.sourceId !== null && entry.sourceRevision !== null
+            ? entry.sourceId === source.sourceId && entry.sourceRevision === source.revision
+            : source.locator.kind === "environment_event" &&
+              entry.subscriptionId !== null &&
+              entry.subscriptionId === source.locator.subscriptionId,
+        );
+        if (pinned === undefined) return false;
+        const verified = yield* verifyLiveSourceDisclosureInTx({
+          targetBotId: workItem.responsibleBotId,
+          source,
+          disclosureId: pinned.disclosureId,
+          expectedRevision: pinned.revision,
+          requirePinnedMatch: true,
+          ...(ruleId === null ? {} : { ruleId }),
+          now: now as never,
+        });
+        return verified.decision === "allow";
+      }
+      case "bot_private":
+        return source.owner.botId === workItem.responsibleBotId;
+      case "project":
+        if (workItem.projectId !== null && workItem.projectId !== source.owner.projectId) {
+          return false;
+        }
+        return yield* hasActiveProjectGrant(workItem.responsibleBotId, source.owner.projectId);
+      case "room":
+        return yield* hasActiveRoomMembership(source.owner.roomId, workItem.responsibleBotId);
+      case "restricted_work":
+        return yield* verifyWorkDependencyDisclosuresLive(
+          source.owner.workItemId,
+          workItem.responsibleBotId,
+          now,
+        );
+    }
+  },
+);
+
+const hasNoRevokedProjectGrant = Effect.fn("WorkResultPublication.hasNoRevokedProjectGrant")(
+  function* (botId: BotId, projectId: ProjectId) {
+    const sql = yield* SqlClient.SqlClient;
+    const [grant] = yield* sql<{ readonly status: string }>`
+      SELECT status FROM exodus_bot_project_grants
+      WHERE bot_id = ${botId} AND project_id = ${projectId}
+      LIMIT 1
+    `;
+    return grant?.status !== "revoked";
+  },
+);
+
+export const verifyWorkerSnapshotAccessInTx = Effect.fn(
+  "WorkResultPublication.verifySnapshotAccess",
+)(function* (input: {
+  readonly workItem: WorkItem;
+  readonly attempt: Pick<WorkAttempt, "executionSnapshotId">;
+  readonly now: string;
+}) {
+  const { workItem, attempt, now } = input;
+  if (workItem.projectId !== null) {
+    if (!(yield* hasNoRevokedProjectGrant(workItem.responsibleBotId, workItem.projectId))) {
+      return false;
+    }
+  }
+  if (attempt.executionSnapshotId === null) return true;
+  const snapshot = yield* readExecutionSnapshot({
+    snapshotId: attempt.executionSnapshotId,
+  }).pipe(Effect.catchTags({ SchemaError: () => Effect.undefined }));
+  if (snapshot === undefined) return false;
+  const disclosures = snapshot.disclosures ?? [];
+  const wideAudience =
+    workItem.origin.audience.kind === "room" || workItem.origin.audience.kind === "project";
+  if (disclosures.length > 0 && wideAudience) return false;
+
+  const sql = yield* SqlClient.SqlClient;
+  let ruleId: ObservationRuleId | null = null;
+  if (workItem.origin.initiator.kind === "automation") {
+    const [delivery] = yield* sql<{ readonly ruleId: string | null }>`
+      SELECT rule_id AS ruleId FROM exodus_observation_deliveries
+      WHERE delivery_id = ${workItem.origin.initiator.deliveryId}
+      LIMIT 1
+    `;
+    ruleId = (delivery?.ruleId ?? null) as ObservationRuleId | null;
+  }
+
+  for (const pinned of disclosures) {
+    if (!(yield* verifyPinnedDisclosureInTx(pinned, workItem.responsibleBotId, ruleId, now))) {
+      return false;
+    }
+  }
+  const deps: ReadonlyArray<SourceRevisionRef> =
+    snapshot.sourceDependencies ?? snapshot.explicitSources ?? [];
+  for (const dep of deps) {
+    const source = yield* lookupFormalSource(dep.sourceId).pipe(
+      Effect.catchTags({ SchemaError: () => Effect.undefined }),
+    );
+    if (
+      source === undefined ||
+      !(yield* verifyDependencySourceAccess({
+        workItem,
+        source,
+        expectedRevision: dep.revision,
+        disclosures,
+        ruleId,
+        now,
+      }))
+    ) {
+      return false;
+    }
+  }
+  return true;
+});
 
 // Call inside the transaction that settles the Attempt. Projection upserts retain the
 // row's original insertion order across streaming updates and wall-clock changes.
@@ -22,6 +293,17 @@ export const publishCompletedWorkResultInTx = Effect.fn("WorkResultPublication.p
       ORDER BY rowid DESC LIMIT 1
     `;
   if (message === undefined) return null;
+  const attempt = yield* readWorkAttemptByChildThreadInTx(threadId);
+  if (
+    attempt !== undefined &&
+    !(yield* verifyWorkerSnapshotAccessInTx({
+      workItem,
+      attempt,
+      now: DateTime.formatIso(yield* DateTime.now),
+    }))
+  ) {
+    return null;
+  }
   const sourceId = SourceId.make(`worker-result:${message.id}`);
   const revision = Revision.make(1);
   yield* createFormalSource({
@@ -36,3 +318,124 @@ export const publishCompletedWorkResultInTx = Effect.fn("WorkResultPublication.p
   });
   return { sourceId, revision };
 });
+
+const hasPinnedWorkDisclosures = Effect.fn("WorkResultPublication.hasPinnedWorkDisclosures")(
+  function* (workItemId: WorkItem["workItemId"]) {
+    const work = yield* readWorkItemInTx(workItemId).pipe(
+      Effect.catchTags({ SchemaError: () => Effect.fail(denied) }),
+    );
+    if (work?.currentAttemptId == null) return false;
+    const sql = yield* SqlClient.SqlClient;
+    const [attempt] = yield* sql<{ readonly snapshotId: string | null }>`
+      SELECT execution_snapshot_id AS snapshotId FROM exodus_work_attempts
+      WHERE attempt_id = ${work.currentAttemptId} LIMIT 1
+    `;
+    if (attempt?.snapshotId == null) return false;
+    const snap = yield* readExecutionSnapshot({ snapshotId: attempt.snapshotId as never }).pipe(
+      Effect.catchTags({ SchemaError: () => Effect.fail(denied) }),
+    );
+    return (snap?.disclosures?.length ?? 0) > 0;
+  },
+);
+
+export const validateAndPinWorkerSources = Effect.fn("WorkResultPublication.validateSources")(
+  function* (input: {
+    readonly sources: ReadonlyArray<SourceRevisionRef>;
+    readonly automationDeliveryId?: Extract<WorkOrigin["initiator"], { kind: "automation" }>["deliveryId"];
+    readonly origin: ExecutionCallerContext | null;
+    readonly binding: ExecutionCallerContext;
+    readonly audience: WorkOrigin["audience"];
+    readonly automationDisclosures: ReadonlyArray<ExecutionDisclosureRef> | undefined;
+    readonly authorization: SourceAuthorization["Service"];
+  }) {
+    const sql = yield* SqlClient.SqlClient;
+    const wideAudience = input.audience.kind === "room" || input.audience.kind === "project";
+    const pinnedById = new Map<string, ExecutionDisclosureRef>();
+    const now = DateTime.formatIso(yield* DateTime.now);
+
+    let automationRuleId: ObservationRuleId | undefined;
+    if (input.automationDeliveryId !== undefined) {
+      const [delivery] = yield* sql<{ readonly ruleId: string | null }>`
+        SELECT rule_id AS ruleId FROM exodus_observation_deliveries
+        WHERE delivery_id = ${input.automationDeliveryId}
+        LIMIT 1
+      `;
+      if (delivery?.ruleId != null) automationRuleId = delivery.ruleId as ObservationRuleId;
+    }
+
+    for (const prePinned of input.automationDisclosures ?? []) {
+      if (wideAudience || input.origin?.kind === "room_member") {
+        return yield* Effect.fail(denied);
+      }
+      const [row] = yield* sql<{ readonly ruleId: string | null }>`
+        SELECT rule_id AS ruleId FROM exodus_source_disclosure_grants
+        WHERE disclosure_id = ${prePinned.disclosureId}
+          AND target_bot_id = ${input.binding.botId}
+          AND revision = ${prePinned.revision}
+          AND revoked_at IS NULL
+          AND (expires_at IS NULL OR expires_at > ${now})
+        LIMIT 1
+      `;
+      if (row === undefined) return yield* Effect.fail(denied);
+      if (row.ruleId !== null && automationRuleId !== undefined && row.ruleId !== automationRuleId) {
+        return yield* Effect.fail(denied);
+      }
+      pinnedById.set(prePinned.disclosureId, prePinned);
+    }
+
+    for (const ref of input.sources) {
+      const source = yield* lookupFormalSource(ref.sourceId).pipe(
+        Effect.catchTags({ SchemaError: () => Effect.fail(denied) }),
+      );
+      if (source === undefined || source.revision !== ref.revision || source.deletedAt !== null) {
+        return yield* Effect.fail(denied);
+      }
+      if (source.owner.kind === "user_private") {
+        if (wideAudience || input.origin?.kind === "room_member") {
+          return yield* Effect.fail(denied);
+        }
+        const verified = yield* verifyLiveSourceDisclosureInTx({
+          targetBotId: input.binding.botId,
+          source,
+          ...(automationRuleId === undefined ? {} : { ruleId: automationRuleId }),
+          now: now as never,
+        });
+        if (verified.decision !== "allow") return yield* Effect.fail(denied);
+        if (input.origin !== null && input.origin.botId !== input.binding.botId) {
+          const originVerified = yield* verifyLiveSourceDisclosureInTx({
+            targetBotId: input.origin.botId,
+            source,
+            now: now as never,
+          });
+          if (originVerified.decision !== "allow") return yield* Effect.fail(denied);
+        }
+        const { disclosure } = verified;
+        pinnedById.set(disclosure.disclosureId, {
+          disclosureId: disclosure.disclosureId,
+          sourceId: disclosure.sourceId,
+          sourceRevision: disclosure.sourceRevision,
+          subscriptionId: disclosure.subscriptionId,
+          expiresAt: disclosure.expiresAt,
+          revision: disclosure.revision,
+        });
+        continue;
+      }
+      if (
+        source.owner.kind === "restricted_work" &&
+        wideAudience &&
+        (yield* hasPinnedWorkDisclosures(source.owner.workItemId))
+      ) {
+        return yield* Effect.fail(denied);
+      }
+      if (
+        (input.origin !== null &&
+          (yield* input.authorization.authorizeSourceRead(input.origin, source)).decision !==
+            "allow") ||
+        (yield* input.authorization.authorizeSourceRead(input.binding, source)).decision !== "allow"
+      ) {
+        return yield* Effect.fail(denied);
+      }
+    }
+    return [...pinnedById.values()];
+  },
+);

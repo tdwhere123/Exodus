@@ -228,8 +228,9 @@ const cancelPendingRoomEffect = Effect.fn("RoomDeliveryCommands.cancelPending")(
   const sql = yield* SqlClient.SqlClient;
   const now = DateTime.formatIso(yield* DateTime.now);
   const [cancelled] = yield* sql`
-    UPDATE orchestration_v2_effect_outbox SET status = 'cancelled', completed_at = ${now},
-      updated_at = ${now}, last_error = 'Room recipient delivery cancelled before dispatch.'
+    UPDATE orchestration_v2_effect_outbox SET status = 'cancelled', outcome_code = 'cancelled',
+      completed_at = ${now}, updated_at = ${now},
+      last_error = 'Room recipient delivery cancelled before dispatch.'
     WHERE status = 'pending' AND effect_type = 'exodus.native.dispatch' AND thread_id = ${delivery.threadId}
       AND json_extract(payload_json, '$.message.messageId') = ${roomNativeMessageId(delivery.commandId)}
     RETURNING effect_id

@@ -8,9 +8,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ProviderRuntimeRecoveryService } from "../../orchestration-v2/reactions/ProviderRuntimeRecoveryService.ts";
 import { LifecycleService } from "../lifecycle/lifecycleService.ts";
 import { RoomRecoveryService } from "../rooms/recovery/roomRecoveryService.ts";
-import { unknownNativeEffectReason } from "./nativeEffectRecovery.ts";
 import { reconcileObservationSubscriptionsOnStartup } from "./observationRecovery.ts";
-import { blockedUnknownEffectReason, StartupBarrierRegistry } from "./startupBarriers.ts";
+import { StartupBarrierRegistry } from "./startupBarriers.ts";
 import { reconcileWorkOnStartup } from "./workRecovery.ts";
 
 const phaseOrder = [
@@ -46,7 +45,7 @@ const recover = Effect.fnUntraced(function* (readyWork?: Effect.Effect<unknown>)
     SELECT
       (SELECT count(*) FROM orchestration_v2_effect_outbox effect
        WHERE effect.status = 'cancelled'
-         AND effect.last_error IN (${unknownNativeEffectReason}, ${blockedUnknownEffectReason})
+         AND effect.outcome_code = 'unknown_native_effect'
          AND NOT (effect.effect_type = 'exodus.native.dispatch' AND EXISTS (
            SELECT 1 FROM exodus_recipient_deliveries delivery
            JOIN exodus_execution_bindings binding ON binding.binding_id = delivery.binding_id

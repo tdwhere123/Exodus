@@ -248,8 +248,9 @@ export const cancelDeletionWorkInTx = Effect.fn("ExodusLifecycleStore.cancelDele
     `;
     yield* sql`
       UPDATE orchestration_v2_effect_outbox
-      SET status = 'cancelled', updated_at = ${now}, completed_at = ${now},
-          lease_owner = NULL, lease_expires_at = NULL, last_error = ${blockedEffectReason}
+      SET status = 'cancelled', outcome_code = 'cancelled', updated_at = ${now},
+          completed_at = ${now}, lease_owner = NULL, lease_expires_at = NULL,
+          last_error = ${blockedEffectReason}
       WHERE status = 'pending' AND attempt_count = 0 AND effect_type NOT IN ${sql.in(teardownEffects)}
         AND thread_id IN (
         SELECT thread_id FROM exodus_execution_bindings WHERE bot_id = ${botId}

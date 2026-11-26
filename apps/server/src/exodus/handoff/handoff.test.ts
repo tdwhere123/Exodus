@@ -380,3 +380,162 @@ it.effect(
       assert.equal(blocked.summaryDroppedReason, "project_grant_revoked");
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "surfaces distinct source_unavailable, source_unreadable, revision_mismatch, and digest_mismatch causes",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const authorization = yield* SourceAuthorization;
+      yield* seedMainBot();
+      yield* grantProject("grant-handoff-causes");
+      const target = {
+        ...mainCaller,
+        generation: 2,
+        bindingId: BindingId.make("handoff-causes-target"),
+        threadId: ThreadId.make("handoff-causes-thread"),
+      } as const;
+      yield* insertBinding(target);
+      const targetCaller = yield* authorization.readLiveCallerByThread(target.threadId);
+      const originCaller = yield* authorization.readLiveCallerByThread(mainCaller.threadId);
+      assert(targetCaller !== undefined && originCaller !== undefined);
+
+      const now = "2026-11-20T00:00:05.000Z";
+      const missingId = SourceId.make("handoff-missing");
+      const unavailableBodyId = SourceId.make("handoff-no-body");
+      const unreadableId = SourceId.make("handoff-unreadable");
+      const revDriftId = SourceId.make("handoff-rev-drift");
+      const digestDriftId = SourceId.make("handoff-digest-drift");
+
+      for (const item of [
+        {
+          id: unavailableBodyId,
+          msgId: "msg-missing-body",
+          revision: 1,
+          digest: mainMessageDigest("missing body"),
+        },
+        {
+          id: unreadableId,
+          msgId: "msg-unreadable-empty",
+          revision: 1,
+          digest: mainMessageDigest("empty"),
+        },
+        {
+          id: revDriftId,
+          msgId: "msg-rev-drift",
+          revision: 2,
+          digest: mainMessageDigest("revision two"),
+        },
+        {
+          id: digestDriftId,
+          msgId: "msg-digest-drift",
+          revision: 1,
+          digest: mainMessageDigest("original text"),
+        },
+      ]) {
+        yield* sql`
+          INSERT INTO exodus_source_refs (
+            source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+            author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
+          ) VALUES (
+            ${item.id}, 'bot_private', ${mainCaller.botId}, 'thread_message', ${mainCaller.threadId},
+            ${item.msgId}, 'bot', ${mainCaller.botId}, ${item.revision}, ${item.digest},
+            'committed', ${now}, NULL
+          )
+        `;
+      }
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_messages (
+          message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
+        ) VALUES
+          ('msg-unreadable-empty', ${mainCaller.threadId}, NULL, NULL, 'assistant', 0, ${now}, ${now}, '{"text":""}'),
+          ('msg-rev-drift', ${mainCaller.threadId}, NULL, NULL, 'assistant', 0, ${now}, ${now}, '{"text":"revision two"}'),
+          ('msg-digest-drift', ${mainCaller.threadId}, NULL, NULL, 'assistant', 0, ${now}, ${now}, '{"text":"mutated text"}')
+      `;
+
+      const selection = yield* selectSegmentHandoffInTx({
+        caller: targetCaller,
+        source: originCaller,
+        authorization,
+        includeRecent: false,
+        compactionId: null,
+        explicitSources: [
+          { sourceId: missingId, revision: Revision.make(1) },
+          { sourceId: unavailableBodyId, revision: Revision.make(1) },
+          { sourceId: unreadableId, revision: Revision.make(1) },
+          { sourceId: revDriftId, revision: Revision.make(1) },
+          { sourceId: digestDriftId, revision: Revision.make(1) },
+        ],
+      });
+
+      assert.deepEqual(
+        selection.excluded.map(({ source, reason }) => ({ sourceId: source.sourceId, reason })),
+        [
+          { sourceId: missingId, reason: "source_unavailable" },
+          { sourceId: unavailableBodyId, reason: "source_unavailable" },
+          { sourceId: unreadableId, reason: "source_unreadable" },
+          { sourceId: revDriftId, reason: "revision_mismatch" },
+          { sourceId: digestDriftId, reason: "digest_mismatch" },
+        ],
+      );
+
+      // prepareSegmentHandoffDelivery preserves source_unreadable and source_unavailable on planned refs.
+      const runId = RunId.make("run-handoff-causes");
+      const snapshotId = ExecutionSnapshotId.make("snap-handoff-causes");
+      yield* persistHandoffIntentInTx({
+        conversationId: mainCaller.conversationId,
+        sourceBindingId: originCaller.bindingId,
+        targetBindingId: targetCaller.bindingId,
+        reason: "manual",
+        selection: {
+          compaction: null,
+          summaryDroppedReason: null,
+          excluded: [],
+          plan: {
+            constituentSources: [],
+            references: [
+              {
+                sourceId: unavailableBodyId,
+                revision: Revision.make(1),
+                digest: mainMessageDigest("missing body"),
+                category: "explicit_reference",
+              },
+              {
+                sourceId: unreadableId,
+                revision: Revision.make(1),
+                digest: mainMessageDigest("empty"),
+                category: "explicit_reference",
+              },
+            ],
+          },
+        },
+        now,
+      });
+      yield* sql`
+        INSERT INTO exodus_execution_snapshots (snapshot_id, snapshot_json) VALUES (
+          ${snapshotId},
+          ${JSON.stringify({
+            snapshotId,
+            bindingId: targetCaller.bindingId,
+            bindingGeneration: targetCaller.generation,
+            t3ThreadId: targetCaller.threadId,
+            createdAt: "2026-11-20T00:00:06.000Z",
+          })}
+        )
+      `;
+      const delivered = yield* prepareSegmentHandoffDelivery(targetCaller, runId, {
+        snapshotId,
+        createdAt: "2026-11-20T00:00:06.000Z",
+      });
+      assert.deepEqual(
+        delivered.handoffs[0]?.excluded.map(({ source, reason }) => ({
+          sourceId: source.sourceId,
+          reason,
+        })),
+        [
+          { sourceId: unavailableBodyId, reason: "source_unavailable" },
+          { sourceId: unreadableId, reason: "source_unreadable" },
+        ],
+      );
+    }).pipe(Effect.provide(layer)),
+);

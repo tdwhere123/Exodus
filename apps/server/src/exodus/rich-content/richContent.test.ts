@@ -3,7 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import { expect, it } from "@effect/vitest";
-import { ProjectId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
+import { AuthOrchestrationReadScope, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
 import {
   BindingId,
   BotId,
@@ -14,6 +14,7 @@ import {
   RichComponentId,
   RichViewId,
   RoomId,
+  SourceId,
   SourceRevisionRef,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
@@ -1375,5 +1376,98 @@ it.effect(
         SELECT action_id AS actionId FROM exodus_ui_action_receipts WHERE action_id = ${actionId}
       `;
       expect(receipts).toEqual([]);
+    }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect(
+  "requires VerifiedHumanPrincipal for projectless callerless user_private replay and blocks Room anti-laundering",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedMainActor;
+      yield* seedRoomMember();
+      yield* grantProject("grant-room-rich");
+      const privId = SourceId.make("src-rich-user-private");
+      yield* sql`
+        INSERT INTO exodus_source_refs (
+          source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+          author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
+        ) VALUES (
+          ${privId}, 'user_private', 'user', 'environment_event', 'sub:rich', 'evt:rich',
+          'system', NULL, 1, 'digest-rich-priv', 'committed', ${timestamp}, NULL
+        )
+      `;
+      const excerptComp = {
+        kind: "excerpt" as const,
+        componentId: RichComponentId.make("excerpt-priv"),
+        sourceRef: { sourceId: privId, revision: 1 },
+        author: { kind: "user" as const },
+        snippet: "Private user observation excerpt",
+      };
+
+      const systemViewId = RichViewId.make("view-system-user-private");
+      yield* sql`
+        INSERT INTO exodus_ui_views (
+          view_id, author_kind, author_bot_id, origin_binding_id, conversation_id, room_id,
+          work_item_id, project_id, title, source_version, components_json, referenced_sources_json,
+          status, created_at, updated_at
+        ) VALUES (
+          ${systemViewId}, 'system', NULL, NULL, ${mainCaller.conversationId}, NULL, NULL, NULL,
+          'System Private View', 1, ${JSON.stringify([excerptComp])},
+          ${JSON.stringify([{ sourceId: privId, revision: 1 }])}, 'active', ${timestamp}, ${timestamp}
+        )
+      `;
+
+      const service = yield* RichContentService;
+      // Callerless & principal-less replay must NOT bypass user_private authorization.
+      const unauthReplay = yield* service.replayView({ viewId: systemViewId });
+      expect(unauthReplay.kind).toBe("ready");
+      if (unauthReplay.kind === "ready") {
+        expect(unauthReplay.view.components[0]).toMatchObject({
+          kind: "invalidated",
+          reason: "unauthorized",
+        });
+      }
+
+      // Authenticated human read principal accesses user_private component cleanly.
+      const humanPrincipal = SourceAuthorization.verifyHumanReadPrincipal({
+        sessionId: "sess-rich-human",
+        subject: "human-owner",
+        scopes: [AuthOrchestrationReadScope],
+      });
+      expect(humanPrincipal).toBeDefined();
+      const humanReplay = yield* service.replayView({
+        viewId: systemViewId,
+        principal: humanPrincipal!,
+      });
+      expect(humanReplay.kind).toBe("ready");
+      if (humanReplay.kind === "ready") {
+        expect(humanReplay.view.components[0]).toMatchObject({ kind: "excerpt" });
+      }
+
+      // Room views cannot launder user_private references even for human or Room caller.
+      const roomPrivViewId = RichViewId.make("view-room-user-private");
+      yield* sql`
+        INSERT INTO exodus_ui_views (
+          view_id, author_kind, author_bot_id, origin_binding_id, conversation_id, room_id,
+          work_item_id, project_id, title, source_version, components_json, referenced_sources_json,
+          status, created_at, updated_at
+        ) VALUES (
+          ${roomPrivViewId}, 'bot', ${botId}, ${roomCaller.bindingId}, ${roomCaller.conversationId}, ${roomId},
+          NULL, NULL, 'Room Launder Attempt', 1, ${JSON.stringify([excerptComp])},
+          ${JSON.stringify([{ sourceId: privId, revision: 1 }])}, 'active', ${timestamp}, ${timestamp}
+        )
+      `;
+      const roomReplay = yield* service.replayView({
+        viewId: roomPrivViewId,
+        caller: roomCaller,
+      });
+      expect(roomReplay.kind).toBe("ready");
+      if (roomReplay.kind === "ready") {
+        expect(roomReplay.view.components[0]).toMatchObject({
+          kind: "invalidated",
+          reason: "unauthorized",
+        });
+      }
     }).pipe(Effect.provide(dbServiceLayer)),
 );

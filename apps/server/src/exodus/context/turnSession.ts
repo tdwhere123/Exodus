@@ -1,6 +1,7 @@
 import { hasLeadingProviderCommand, withMessageSenderNote, type ThreadId } from "@exodus/contracts";
 import type { BotId, ExecutionSnapshot } from "@exodus/contracts/exodus";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -11,6 +12,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
 import { lookupFormalSource } from "../sources/SourceReader.ts";
 import { mainMessageDigest, mainMessageSourceId } from "../sources/mainMessageSources.ts";
+import { verifyWorkerSnapshotAccessInTx } from "../work/workResultPublication.ts";
+import { readWorkAttemptByChildThreadInTx, readWorkItemInTx } from "../work/workStore.ts";
 import { ContextAssembler } from "./ContextAssembler.ts";
 import type { ContextBudget, ContextReferenceMaterial } from "./contextMaterial.ts";
 import { persistContextEvidence, settlePreparedContextEvidence } from "./contextEvidence.ts";
@@ -104,6 +107,37 @@ const prepareBoundTurn = Effect.fn("ExodusTurnContext.prepareBoundTurn")(functio
   });
   if (authorized.decision !== "allow") {
     return yield* new ExodusTurnPrepareError({ reason: authorized.reason });
+  }
+  const nowIso = DateTime.formatIso(yield* DateTime.now);
+  if (caller.kind === "ephemeral_worker") {
+    const workerOk = yield* Effect.gen(function* () {
+      const attempt = yield* readWorkAttemptByChildThreadInTx(turn.threadId);
+      if (attempt === undefined) return false;
+      const workItem = yield* readWorkItemInTx(attempt.workItemId);
+      if (workItem === undefined) return false;
+      return yield* verifyWorkerSnapshotAccessInTx({ workItem, attempt, now: nowIso });
+    }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.orElseSucceed(() => false),
+    );
+    if (!workerOk) {
+      return yield* new ExodusTurnPrepareError({ reason: "source_scope_denied" });
+    }
+  } else if (snapshot.disclosures !== undefined && snapshot.disclosures.length > 0) {
+    for (const pinned of snapshot.disclosures) {
+      const [row] = yield* sql`
+        SELECT 1 FROM exodus_source_disclosure_grants
+        WHERE disclosure_id = ${pinned.disclosureId}
+          AND target_bot_id = ${caller.botId}
+          AND revision = ${pinned.revision}
+          AND revoked_at IS NULL
+          AND (expires_at IS NULL OR expires_at > ${nowIso})
+        LIMIT 1
+      `.pipe(Effect.orElseSucceed(() => []));
+      if (row === undefined) {
+        return yield* new ExodusTurnPrepareError({ reason: "source_scope_denied" });
+      }
+    }
   }
   const message = currentRequest(turn.message);
   const source =

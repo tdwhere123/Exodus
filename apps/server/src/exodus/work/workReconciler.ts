@@ -1,6 +1,6 @@
 import { EventId, RunId, ThreadId, type OrchestrationV2Run } from "@exodus/contracts";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
-import { type DomainProjectionChange, type WorkAttempt } from "@exodus/contracts/exodus";
+import { type DomainProjectionChange, type WorkAttempt, type WorkItem } from "@exodus/contracts/exodus";
 import type { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -23,7 +23,10 @@ import { awaitStartupRecovery } from "../recovery/startupBarriers.ts";
 import { DispatchExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import { workerContinuationSnapshotPrefix } from "../runtime/executionDispatch.ts";
 import { hasWorkerGrant, readWorkerOrigin } from "./workAdmission.ts";
-import { publishCompletedWorkResultInTx } from "./workResultPublication.ts";
+import {
+  publishCompletedWorkResultInTx,
+  verifyWorkerSnapshotAccessInTx,
+} from "./workResultPublication.ts";
 import { workerStopCommand } from "./workService.ts";
 import {
   attachAttemptRunIdInTx,
@@ -292,6 +295,107 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const isDetachedWorkerDispatchAuthorizedInTx = Effect.fn(
+    "WorkReconciler.isDetachedWorkerDispatchAuthorized",
+  )(function* (work: WorkItem) {
+    if (work.origin.conversationId !== null) return true;
+    if (work.origin.bindingId !== null) return false;
+    if (work.origin.initiator.kind === "automation") {
+      const [liveAuto] = yield* sql<{
+        readonly ruleStatus: string;
+        readonly subStatus: string;
+        readonly grantRevokedAt: string | null;
+      }>`
+        SELECT rule.status AS ruleStatus, sub.status AS subStatus, grant_row.revoked_at AS grantRevokedAt
+        FROM exodus_observation_deliveries AS del
+        JOIN exodus_observation_rules AS rule ON rule.rule_id = del.rule_id
+        JOIN exodus_observation_subscriptions AS sub ON sub.subscription_id = del.subscription_id
+        LEFT JOIN exodus_automation_grants AS grant_row ON grant_row.grant_id = rule.grant_id
+        WHERE del.delivery_id = ${work.origin.initiator.deliveryId}
+          AND rule.responsible_bot_id = ${work.responsibleBotId}
+        LIMIT 1
+      `;
+      return (
+        liveAuto !== undefined &&
+        liveAuto.ruleStatus === "active" &&
+        liveAuto.subStatus === "active" &&
+        liveAuto.grantRevokedAt === null
+      );
+    }
+    if (work.origin.initiator.kind === "workflow_step") {
+      const [step] = yield* sql`
+        SELECT 1 FROM workflow_steps AS step
+        JOIN workflow_runs AS run ON run.run_id = step.run_id
+        WHERE step.run_id = ${work.origin.initiator.runId}
+          AND step.name = ${work.origin.initiator.stepName}
+          AND step.status = 'running' AND run.ended_at IS NULL
+      `;
+      return step !== undefined;
+    }
+    return false;
+  });
+
+  const executeConfirmedWorkerDispatch = Effect.fn("WorkReconciler.executeConfirmedDispatch")(
+    function* (
+      effect: WorkerEffect,
+      attempt: WorkAttempt,
+      origin: Effect.Success<ReturnType<typeof readWorkerOrigin>> | null,
+      willRetry: boolean,
+    ) {
+      const run = Effect.gen(function* () {
+        if (attempt.parentRunId === null || origin === null) {
+          yield* dispatchNative(threads.dispatch, effect);
+        } else {
+          const { runs } = yield* threads.getThreadRecords(origin.threadId, ["runs"], {
+            runIds: [attempt.parentRunId],
+          });
+          const parentNodeId = runs[0]?.rootNodeId;
+          if (parentNodeId == null) {
+            return yield* failedDispatch(
+              attempt,
+              "failed",
+              "The Worker parent Run is no longer available.",
+            );
+          }
+          yield* threads
+            .dispatch({
+              type: "delegated_task.request",
+              commandId: workerDelegationCommandId(attempt.executionSnapshotId!),
+              parentThreadId: origin.threadId,
+              parentRunId: attempt.parentRunId,
+              parentNodeId,
+              projectId: effect.request.create!.projectId,
+              title: effect.request.create!.title,
+              task: effect.request.message.text,
+              modelSelection: effect.request.message.modelSelection!,
+              runtimeMode: effect.request.create!.runtimeMode,
+              interactionMode: "default",
+              createdBy: effect.request.message.createdBy,
+              creationSource: effect.request.message.creationSource,
+              completionWake: "never",
+            })
+            .pipe(Effect.provideService(DispatchExecutionSnapshot, attempt.executionSnapshotId!));
+        }
+        yield* settleConfirmed(attempt);
+      });
+      yield* run.pipe(
+        Effect.catch((cause) =>
+          Effect.gen(function* () {
+            if (yield* settleConfirmed(attempt)) return;
+            if (!willRetry) {
+              yield* failedDispatch(
+                attempt,
+                "unknown",
+                "Native Worker dispatch could not be confirmed.",
+              );
+            }
+            return yield* Effect.fail(cause);
+          }),
+        ),
+      );
+    },
+  );
+
   const dispatch = Effect.fn("WorkReconciler.dispatch")(function* (
     effect: WorkerEffect,
     willRetry: boolean,
@@ -328,22 +432,37 @@ const make = Effect.gen(function* () {
       );
     }
     if (work === undefined || work.currentAttemptId !== attempt.attemptId) return;
+    const nowIso = DateTime.formatIso(yield* DateTime.now);
     const [binding] = yield* sql`
       SELECT 1 FROM exodus_execution_bindings binding
       JOIN exodus_bots bot ON bot.bot_id = binding.bot_id
       WHERE binding.binding_id = ${attempt.bindingId} AND binding.status = 'valid'
         AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
     `;
-    const origin = yield* readWorkerOrigin(work.origin, { kind: "user" }).pipe(
+    const origin =
+      work.origin.conversationId === null
+        ? null
+        : yield* readWorkerOrigin(work.origin, { kind: "user" }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.catchTags({
+              target_invalidated: () => Effect.undefined,
+              permission_denied: () => Effect.undefined,
+            }),
+          );
+    const detachedAuthorized = yield* isDetachedWorkerDispatchAuthorizedInTx(work);
+    const snapshotAuthorized = yield* verifyWorkerSnapshotAccessInTx({
+      workItem: work,
+      attempt,
+      now: nowIso,
+    }).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.catchTags({
-        target_invalidated: () => Effect.undefined,
-        permission_denied: () => Effect.undefined,
-      }),
+      Effect.orElseSucceed(() => false),
     );
     if (
       binding === undefined ||
       origin === undefined ||
+      !detachedAuthorized ||
+      !snapshotAuthorized ||
       (work.projectId !== null &&
         !(yield* hasWorkerGrant(work.responsibleBotId, work.projectId).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
@@ -355,58 +474,7 @@ const make = Effect.gen(function* () {
         "Worker execution permission changed before dispatch.",
       );
     }
-
-    const run = Effect.gen(function* () {
-      if (attempt.parentRunId === null) {
-        yield* dispatchNative(threads.dispatch, effect);
-      } else {
-        const { runs } = yield* threads.getThreadRecords(origin.threadId, ["runs"], {
-          runIds: [attempt.parentRunId],
-        });
-        const parentNodeId = runs[0]?.rootNodeId;
-        if (parentNodeId == null) {
-          return yield* failedDispatch(
-            attempt,
-            "failed",
-            "The Worker parent Run is no longer available.",
-          );
-        }
-        yield* threads
-          .dispatch({
-            type: "delegated_task.request",
-            commandId: workerDelegationCommandId(attempt.executionSnapshotId!),
-            parentThreadId: origin.threadId,
-            parentRunId: attempt.parentRunId,
-            parentNodeId,
-            projectId: effect.request.create!.projectId,
-            title: effect.request.create!.title,
-            task: effect.request.message.text,
-            modelSelection: effect.request.message.modelSelection!,
-            runtimeMode: effect.request.create!.runtimeMode,
-            interactionMode: "default",
-            createdBy: effect.request.message.createdBy,
-            creationSource: effect.request.message.creationSource,
-            completionWake: "never",
-          })
-          .pipe(Effect.provideService(DispatchExecutionSnapshot, attempt.executionSnapshotId!));
-      }
-      yield* settleConfirmed(attempt);
-    });
-    yield* run.pipe(
-      Effect.catch((cause) =>
-        Effect.gen(function* () {
-          if (yield* settleConfirmed(attempt)) return;
-          if (!willRetry) {
-            yield* failedDispatch(
-              attempt,
-              "unknown",
-              "Native Worker dispatch could not be confirmed.",
-            );
-          }
-          return yield* Effect.fail(cause);
-        }),
-      ),
-    );
+    yield* executeConfirmedWorkerDispatch(effect, attempt, origin, willRetry);
   });
 
   const afterSequence = yield* events.latestApplicationSequence.pipe(Effect.orDie);

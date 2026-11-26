@@ -3,8 +3,9 @@ import {
   SourceId,
   SourcePageCursor,
   Revision,
-  type ExecutionCallerContext,
   type InternalFault,
+  type ObservationRuleId,
+  type SourceDisclosureId,
   type SourceReader,
   type SourceReadRequest,
 } from "@exodus/contracts/exodus";
@@ -123,15 +124,59 @@ type FormalBodyPage =
   | { readonly kind: "page"; readonly text: string; readonly hasMore: boolean }
   | { readonly kind: "not_found" | "revision_mismatch" | "deleted" };
 
-export const openSourceReader = Effect.fn("ExodusSourceReader.open")(function* (host: {
-  // Identity of a persisted binding. Live grant and binding status are re-read for every page.
-  readonly caller: ExecutionCallerContext;
+export type SourceReaderHost = {
   // The formal owner must read the specified revision and digest, or report why it cannot.
   readonly readBodyPage: (
     source: SourceRef,
     range: { readonly offset: number; readonly limit: number },
   ) => Effect.Effect<FormalBodyPage, InternalFault>;
-}) {
+  readonly ruleId?: ObservationRuleId;
+  readonly disclosureId?: SourceDisclosureId;
+} & (
+  | { readonly caller: SourceAuthorization.SourceReadPrincipal; readonly principal?: never }
+  | { readonly principal: SourceAuthorization.VerifiedHumanPrincipal; readonly caller?: never }
+);
+
+const authorizeSourceHost = Effect.fn("ExodusSourceReader.authorizeHost")(function* (
+  authorization: SourceAuthorization.SourceAuthorization["Service"],
+  host: SourceReaderHost,
+  source: SourceRef,
+) {
+  const options =
+    host.ruleId !== undefined || host.disclosureId !== undefined
+      ? {
+          ...(host.ruleId === undefined ? {} : { ruleId: host.ruleId }),
+          ...(host.disclosureId === undefined ? {} : { disclosureId: host.disclosureId }),
+        }
+      : undefined;
+  if (host.principal !== undefined) {
+    if (!SourceAuthorization.isVerifiedHumanPrincipal(host.principal)) {
+      return { decision: "deny", reason: "source_scope_denied" } as const;
+    }
+    if (authorization.authorizeHumanSourceRead !== undefined) {
+      return yield* authorization.authorizeHumanSourceRead(host.principal, source);
+    }
+    return authorization.authorizePrincipalSourceRead !== undefined
+      ? yield* authorization.authorizePrincipalSourceRead(host.principal, source, options)
+      : ({ decision: "deny", reason: "source_scope_denied" } as const);
+  }
+  if (SourceAuthorization.isVerifiedHumanPrincipal(host.caller)) {
+    if (authorization.authorizePrincipalSourceRead !== undefined) {
+      return yield* authorization.authorizePrincipalSourceRead(host.caller, source, options);
+    }
+    return authorization.authorizeHumanSourceRead !== undefined
+      ? yield* authorization.authorizeHumanSourceRead(host.caller, source)
+      : ({ decision: "deny", reason: "source_scope_denied" } as const);
+  }
+  if ((host.caller as { readonly kind?: string }).kind === "verified_human") {
+    return { decision: "deny", reason: "source_scope_denied" } as const;
+  }
+  return yield* authorization.authorizeSourceRead(host.caller, source, options);
+});
+
+export const openSourceReader = Effect.fn("ExodusSourceReader.open")(function* (
+  host: SourceReaderHost,
+) {
   const sql = yield* SqlClient.SqlClient;
   const authorization = yield* SourceAuthorization.SourceAuthorization;
   const resolve = Effect.fn("ExodusSourceReader.resolve")(function* (request: SourceReadRequest) {
@@ -140,7 +185,7 @@ export const openSourceReader = Effect.fn("ExodusSourceReader.open")(function* (
       Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
     );
     if (source === undefined) return { kind: "not_found" } as const;
-    const access = yield* authorization.authorizeSourceRead(host.caller, source);
+    const access = yield* authorizeSourceHost(authorization, host, source);
     if (access.decision !== "allow") return { kind: "unauthorized" } as const;
     if (source.deletedAt !== null) return { kind: "deleted" } as const;
     if (source.revision !== request.revision) return { kind: "revision_mismatch" } as const;
@@ -188,4 +233,17 @@ export const openSourceReader = Effect.fn("ExodusSourceReader.open")(function* (
     };
   });
   return { read } satisfies SourceReader;
+});
+
+export const openHumanSourceReader = Effect.fn("ExodusSourceReader.openHuman")(function* (host: {
+  readonly principal: SourceAuthorization.VerifiedHumanPrincipal;
+  readonly readBodyPage: (
+    source: SourceRef,
+    range: { readonly offset: number; readonly limit: number },
+  ) => Effect.Effect<FormalBodyPage, InternalFault>;
+}) {
+  return yield* openSourceReader({
+    principal: host.principal,
+    readBodyPage: host.readBodyPage,
+  });
 });

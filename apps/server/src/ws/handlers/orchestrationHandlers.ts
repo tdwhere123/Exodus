@@ -25,6 +25,7 @@ import * as Stream from "effect/Stream";
 
 import * as CheckpointDiffQuery from "../../checkpointing/CheckpointDiffQuery.ts";
 import * as ServerConfig from "../../config.ts";
+import type * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import { makeCommandDispatch } from "../../exodus/admission/CommandDispatch.ts";
 import { makeEvidenceQuery } from "../../exodus/evidence/EvidenceQuery.ts";
 import { PersonaDocuments } from "../../exodus/persona/PersonaDocuments.ts";
@@ -57,7 +58,7 @@ import * as ServerSettings from "../../settings/serverSettings.ts";
 import type { CoreWsRpcGroup } from "../rpcSessionSetup.ts";
 import { enrichProjectShells, subscribeOrchestrationV2Shell } from "../shellStreams.ts";
 import { subscribeOrchestrationV2Thread } from "../threadStreams.ts";
-import { makeExodusQueryHandlers } from "./exodusQueryHandlers.ts";
+import { makeExodusHumanCommandHandlers, makeExodusQueryHandlers } from "./exodusQueryHandlers.ts";
 
 type CoreWsRpc = RpcGroup.Rpcs<typeof CoreWsRpcGroup>;
 type OrchestrationRpcTag = Extract<
@@ -80,7 +81,9 @@ const resolveTimelineHandlers = Effect.fn("ws.handlers.timeline")(function* () {
   };
 });
 
-export const makeOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(function* () {
+export const makeOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(function* (
+  options?: { readonly currentSession?: EnvironmentAuth.AuthenticatedSession },
+) {
   const subscribeExodusProjection = yield* makeProjectionSubscription();
   const dispatchExodusCommand = yield* makeCommandDispatch();
   const evidenceQuery = yield* makeEvidenceQuery();
@@ -93,7 +96,8 @@ export const makeOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(
         }
       : yield* makePersonaQuery(personaDocuments);
   const timelineHandlers = yield* resolveTimelineHandlers();
-  const exodusQueryHandlers = yield* makeExodusQueryHandlers();
+  const exodusQueryHandlers = yield* makeExodusQueryHandlers(options);
+  const exodusCommandHandlers = yield* makeExodusHumanCommandHandlers(options);
 
   const sql = yield* SqlClient.SqlClient;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -168,6 +172,7 @@ export const makeOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(
     [EXODUS_PERSONA_QUERY_METHODS.history]: personaQuery.history,
     ...timelineHandlers,
     ...exodusQueryHandlers,
+    ...exodusCommandHandlers,
     [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command) =>
       Effect.annotateCurrentSpan({
         "orchestration_v2.command_id": command.commandId,

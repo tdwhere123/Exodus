@@ -2,8 +2,11 @@ import { assert, it } from "@effect/vitest";
 import {
   BotId,
   MessageId,
+  RequestId,
   Revision,
   RoomId,
+  SourceDisclosureId,
+  SourceId,
   WorkItemId,
   type SourceRef,
 } from "@exodus/contracts/exodus";
@@ -11,9 +14,11 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import {
+  botId,
   grantProject,
   insertBot,
   insertSource,
+  mainCaller,
   projectB,
   revokeProject,
   roomCaller,
@@ -21,6 +26,11 @@ import {
   seedMainBot,
   seedRoomMember,
 } from "../authorization/Authorization.testkit.ts";
+import {
+  createSourceDisclosureInTx,
+  revokeSourceDisclosureInTx,
+} from "../authorization/sourceDisclosureStore.ts";
+import { lookupFormalSource } from "../sources/SourceReader.ts";
 import { input, layer, persistProjectSource, projectSource } from "./ContextAssembler.testkit.ts";
 import { ContextAssembler } from "./ContextAssembler.ts";
 import type { ContextReferenceMaterial } from "./contextMaterial.ts";
@@ -428,4 +438,87 @@ it.effect("drops the whole summary on constituent deletion or digest drift", () 
     assert.notInclude(deleted.dynamicContext, request.references[0]!.text);
     assert.equal(deleted.evidence.excludedMaterials[0]?.reason, "deleted");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "enforces live user_private disclosure grants and blocks Room members from reading user_private sources",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* seedRoomMember();
+      yield* grantProject("grant-priv-ctx");
+      const sql = yield* SqlClient.SqlClient;
+      const { assemble } = yield* ContextAssembler;
+      const now = "2026-11-24T00:00:00.000Z";
+      yield* sql`
+        INSERT INTO exodus_rooms (
+          room_id, conversation_id, name, coordinator_bot_id, project_id, next_seq, revision,
+          created_at, updated_at
+        ) VALUES (${roomId}, ${roomCaller.conversationId}, 'Priv Room', ${botId}, NULL, 1, 1, ${now}, ${now})
+      `;
+      yield* sql`
+        INSERT INTO exodus_room_members (
+          room_id, bot_id, status, revision, joined_at, removed_at, updated_at
+        ) VALUES (${roomId}, ${botId}, 'active', 1, ${now}, NULL, ${now})
+      `;
+      const privId = SourceId.make("src-ctx-user-private");
+      yield* sql`
+        INSERT INTO exodus_source_refs (
+          source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+          author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
+        ) VALUES (
+          ${privId}, 'user_private', 'user', 'environment_event', 'sub:ctx-priv', 'evt:ctx-priv',
+          'system', NULL, 1, 'priv-digest', 'committed', ${now}, NULL
+        )
+      `;
+      yield* sql`
+        INSERT INTO exodus_command_receipts (
+          request_id, receipt_id, command_type, request_digest, payload_hash,
+          outcome_kind, outcome_json, attempt_id, native_commands_json, created_at
+        ) VALUES
+          ('req-ctx-disc-grant', 'rec-ctx-disc-grant', 'exodus.disclosure.grant', 'd1', 'p1', 'success', 'null', NULL, '[]', ${now}),
+          ('req-ctx-disc-revoke', 'rec-ctx-disc-revoke', 'exodus.disclosure.revoke', 'd2', 'p2', 'success', 'null', NULL, '[]', ${now})
+      `;
+      const privSource = (yield* lookupFormalSource(privId))!;
+      const text = "personal disclosed context";
+      const privRef: ReadonlyArray<ContextReferenceMaterial> = [
+        { category: "explicit_reference", source: privSource, text },
+      ];
+
+      const missing = yield* assemble({ ...input, caller: mainCaller, references: privRef });
+      assert(missing.kind === "prepared");
+      assert.equal(missing.dynamicContext, "");
+      assert.equal(missing.evidence.excludedMaterials[0]?.reason, "disclosure_missing");
+
+      const disclosureId = SourceDisclosureId.make("disc-ctx-1");
+      yield* sql.withTransaction(
+        createSourceDisclosureInTx({
+          disclosureId,
+          targetBotId: botId,
+          sourceId: privId,
+          sourceRevision: Revision.make(1),
+          commandRequestId: RequestId.make("req-ctx-disc-grant"),
+        }),
+      );
+      const allowed = yield* assemble({ ...input, caller: mainCaller, references: privRef });
+      assert(allowed.kind === "prepared");
+      assert.include(allowed.dynamicContext, text);
+
+      // Even with an active disclosure on botId, room_member callers cannot read user_private.
+      const roomBlocked = yield* assemble({ ...input, caller: roomCaller, references: privRef });
+      assert(roomBlocked.kind === "prepared");
+      assert.equal(roomBlocked.dynamicContext, "");
+      assert.equal(roomBlocked.evidence.excludedMaterials[0]?.reason, "source_scope_denied");
+
+      yield* sql.withTransaction(
+        revokeSourceDisclosureInTx({
+          disclosureId,
+          commandRequestId: RequestId.make("req-ctx-disc-revoke"),
+        }),
+      );
+      const revoked = yield* assemble({ ...input, caller: mainCaller, references: privRef });
+      assert(revoked.kind === "prepared");
+      assert.equal(revoked.dynamicContext, "");
+      assert.equal(revoked.evidence.excludedMaterials[0]?.reason, "disclosure_revoked");
+    }).pipe(Effect.provide(layer)),
 );

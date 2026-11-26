@@ -1,6 +1,13 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { MessageId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
+import {
+  AuthOrchestrationReadScope,
+  AuthSessionId,
+  MessageId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts";
 import {
   BindingId,
   BotId,
@@ -8,6 +15,7 @@ import {
   MessageId as RoomMessageId,
   Revision,
   SourceId,
+  WorkAttemptId,
   WorkItemId,
   type SourceOwner,
 } from "@exodus/contracts/exodus";
@@ -51,6 +59,11 @@ import {
   threadId,
   workerCaller,
 } from "./Authorization.testkit.ts";
+import {
+  createSourceDisclosureInTx,
+  revokeSourceDisclosureInTx,
+} from "./sourceDisclosureStore.ts";
+import { freezeExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import * as SourceAuthorization from "./SourceAuthorization.ts";
 
 const observedAt = "2026-11-20T00:00:00.000Z";
@@ -733,4 +746,237 @@ it.effect("keeps a Room Worker result with live members of its origin Room", () 
     yield* revokeProject("revoke-room-peer-project", { botId: member.botId });
     assert.deepEqual(yield* authorization.authorizeSourceRead(member, result), denied);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "authorizes user_private reads for verified human principals, active Bot disclosures, pinned Workers, and revokes dynamically",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* seedOtherBot();
+      yield* seedRoomMember();
+      yield* seedWorker();
+      const sql = yield* SqlClient.SqlClient;
+      yield* grantProject("user-private-grant-a");
+      yield* grantProject("user-private-grant-b", { botId: otherCaller.botId });
+      yield* sql`
+        INSERT INTO exodus_rooms (
+          room_id, conversation_id, name, coordinator_bot_id, project_id,
+          next_seq, revision, created_at, updated_at
+        ) VALUES (
+          ${roomId}, ${roomCaller.conversationId}, 'Room', ${botId}, ${projectA}, 1, 1,
+          '2026-11-20T00:00:00.000Z', '2026-11-20T00:00:00.000Z'
+        )
+      `;
+      yield* sql`
+        INSERT INTO exodus_room_members (
+          room_id, bot_id, role, status, joined_at
+        ) VALUES (${roomId}, ${botId}, 'coordinator', 'active', '2026-11-20T00:00:00.000Z')
+      `;
+      const userSource = {
+        sourceId: SourceId.make("source:user-private-1"),
+        revision: 1 as never,
+        owner: { kind: "user_private" },
+        locator: {
+          kind: "environment_event",
+          subscriptionId: "sub:user-private-1",
+          eventId: "evt:user-private-1",
+        },
+        digest: "digest-private",
+        author: { kind: "user" },
+        publicationStatus: "committed",
+        createdAt: "2026-11-20T00:00:00.000Z",
+        deletedAt: null,
+      } as const;
+      const extraUserSource = {
+        ...userSource,
+        sourceId: SourceId.make("source:user-private-2"),
+        locator: {
+          kind: "environment_event",
+          subscriptionId: "sub:user-private-2",
+          eventId: "evt:user-private-2",
+        },
+      } as const;
+      yield* sql`
+        INSERT INTO exodus_source_refs (
+          source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+          author_kind, author_bot_id, revision, digest, publication_status, created_at
+        ) VALUES
+          (${userSource.sourceId}, 'user_private', 'human', 'environment_event',
+           'sub:user-private-1', 'evt:user-private-1', 'user', NULL, 1, 'digest-private', 'committed',
+           '2026-11-20T00:00:00.000Z'),
+          (${extraUserSource.sourceId}, 'user_private', 'human', 'environment_event',
+           'sub:user-private-2', 'evt:user-private-2', 'user', NULL, 1, 'digest-private', 'committed',
+           '2026-11-20T00:00:00.000Z')
+      `;
+
+      const authorization = yield* SourceAuthorization.SourceAuthorization;
+      const allowed = { decision: "allow", subject: "exodus" } as const;
+      const denied = { decision: "deny", reason: "source_scope_denied" } as const;
+
+      const human = SourceAuthorization.verifyHumanReadPrincipal({
+        sessionId: AuthSessionId.make("human-session-1"),
+        subject: "local-human",
+        method: "browser-session-cookie",
+        scopes: [AuthOrchestrationReadScope],
+      });
+      assert.isDefined(human);
+      assert.deepEqual(yield* authorization.authorizeHumanSourceRead(human!, userSource), allowed);
+      assert.deepEqual(
+        yield* authorization.authorizePrincipalSourceRead(human!, userSource),
+        allowed,
+      );
+      const forgedHuman = {
+        kind: "verified_human",
+        sessionId: AuthSessionId.make("forged"),
+        subject: "forged",
+      } as unknown as SourceAuthorization.SourceReadPrincipal;
+      assert.deepEqual(
+        yield* authorization.authorizeHumanSourceRead(
+          forgedHuman as unknown as SourceAuthorization.VerifiedHumanPrincipal,
+          userSource,
+        ),
+        denied,
+      );
+      assert.deepEqual(
+        yield* authorization.authorizePrincipalSourceRead(forgedHuman, userSource),
+        denied,
+      );
+
+      // Without an active disclosure grant, Bot, Room, and Worker are all denied.
+      assert.deepEqual(yield* authorization.authorizeSourceRead(mainCaller, userSource), denied);
+      assert.deepEqual(yield* authorization.authorizeSourceRead(otherCaller, userSource), denied);
+      assert.deepEqual(yield* authorization.authorizeSourceRead(roomCaller, userSource), denied);
+      assert.deepEqual(yield* authorization.authorizeSourceRead(workerCaller, userSource), denied);
+
+      yield* sql`
+        INSERT INTO exodus_command_receipts (
+          request_id, receipt_id, command, request_digest, payload_hash,
+          outcome_json, created_at
+        ) VALUES
+          ('req:grant-user-priv', 'rcpt:1', 'exodus.disclosure.grant', 'd1', 'p1', '{"kind":"success","value":{}}', '2026-11-20T00:00:00.000Z'),
+          ('req:revoke-user-priv', 'rcpt:2', 'exodus.disclosure.revoke', 'd2', 'p2', '{"kind":"success","value":{}}', '2026-11-20T00:01:00.000Z')
+      `;
+      const grant1 = yield* createSourceDisclosureInTx({
+        targetBotId: botId,
+        sourceId: userSource.sourceId,
+        sourceRevision: userSource.revision,
+        commandRequestId: "req:grant-user-priv" as never,
+        now: "2026-11-20T00:00:00.000Z" as never,
+      });
+      const grant2 = yield* createSourceDisclosureInTx({
+        targetBotId: botId,
+        sourceId: extraUserSource.sourceId,
+        sourceRevision: extraUserSource.revision,
+        commandRequestId: "req:grant-user-priv" as never,
+        now: "2026-11-20T00:00:00.000Z" as never,
+      });
+
+      assert.deepEqual(yield* authorization.authorizeSourceRead(mainCaller, userSource), allowed);
+      assert.deepEqual(yield* authorization.authorizeSourceRead(otherCaller, userSource), denied);
+      assert.deepEqual(yield* authorization.authorizeSourceRead(roomCaller, userSource), denied);
+
+      // Freeze worker with ONLY grant1 pinned; grant2 must remain unreadable by that Worker.
+      const snapshotOk = yield* freezeExecutionSnapshot({
+        snapshotId: "snapshot:worker-pinned-disclosure" as never,
+        bindingId: workerCaller.bindingId,
+        bindingGeneration: workerCaller.generation,
+        conversationId: workerCaller.conversationId,
+        projectId: workerCaller.projectId,
+        t3ThreadId: workerCaller.threadId,
+        workspaceIdentity: {
+          cwdSource: "projectRoot",
+          cwd: "/workspace",
+          trackedRoots: ["/workspace"],
+          extraRoots: [],
+        },
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("pi:test"),
+          model: "anthropic/claude-sonnet-4-5",
+          effort: "off",
+        },
+        allowedToolIds: [],
+        toolPolicyRevision: 1 as never,
+        allowedSkillIds: [],
+        disclosures: [
+          {
+            disclosureId: grant1.disclosure.disclosureId,
+            sourceId: grant1.disclosure.sourceId,
+            sourceRevision: grant1.disclosure.sourceRevision,
+            subscriptionId: grant1.disclosure.subscriptionId,
+            expiresAt: grant1.disclosure.expiresAt,
+            revision: grant1.disclosure.revision,
+          },
+        ],
+        createdAt: "2026-11-20T00:00:00.000Z" as never,
+      }).pipe(Effect.provide(PersonaDocuments.layer.pipe(Layer.provide(ServerConfig.layerTest("/tmp", { prefix: "exodus-authz-" })))));
+      assert.isTrue(snapshotOk);
+
+      const { workItem } = yield* createWorkItemWithInitialAttemptInTx({
+        goal: "Summarize user-private source",
+        completionCondition: "Report summary",
+        title: null,
+        origin: {
+          conversationId: mainCaller.conversationId,
+          bindingId: mainCaller.bindingId,
+          messageId: null,
+          initiator: { kind: "user" },
+          audience: { kind: "bot_private", botId },
+        },
+        responsibleBotId: botId,
+        projectId: projectA,
+        attemptId: WorkAttemptId.make("attempt:user-priv-1"),
+        bindingId: workerCaller.bindingId,
+        childThreadId: workerCaller.threadId,
+        launchMode: "parent_run_delegation",
+        parentRunId: RunId.make("run:user-priv-parent"),
+        delegatedTaskId: null,
+        executionSnapshotId: "snapshot:worker-pinned-disclosure" as never,
+        now: "2026-11-20T00:00:00.000Z",
+      });
+      const restrictedResult = {
+        sourceId: SourceId.make("source:worker-private-result"),
+        revision: Revision.make(1),
+        owner: { kind: "restricted_work", workItemId: workItem.workItemId },
+        locator: {
+          kind: "work_artifact",
+          workItemId: workItem.workItemId,
+          artifactId: "result",
+        },
+        digest: "digest-res",
+        author: { kind: "bot", botId },
+        publicationStatus: "committed",
+        createdAt: "2026-11-20T00:00:00.000Z",
+        deletedAt: null,
+      } as const;
+
+      assert.deepEqual(yield* authorization.authorizeSourceRead(workerCaller, userSource), allowed);
+      assert.deepEqual(
+        yield* authorization.authorizeSourceRead(workerCaller, extraUserSource),
+        denied,
+      );
+      assert.deepEqual(
+        yield* authorization.authorizeSourceRead(mainCaller, restrictedResult),
+        allowed,
+      );
+      assert.deepEqual(
+        yield* authorization.authorizeSourceRead(otherCaller, restrictedResult),
+        denied,
+      );
+
+      // Revoking grant1 invalidates Main, Worker, and derived restricted_work reads immediately.
+      yield* revokeSourceDisclosureInTx({
+        disclosureId: grant1.disclosure.disclosureId,
+        commandRequestId: "req:revoke-user-priv" as never,
+        now: "2026-11-20T00:01:00.000Z" as never,
+      });
+      assert.deepEqual(yield* authorization.authorizeSourceRead(mainCaller, userSource), denied);
+      assert.deepEqual(yield* authorization.authorizeSourceRead(workerCaller, userSource), denied);
+      assert.deepEqual(
+        yield* authorization.authorizeSourceRead(mainCaller, restrictedResult),
+        denied,
+      );
+      // Unused grant2 remains isolated.
+      assert.deepEqual(yield* authorization.authorizeSourceRead(workerCaller, extraUserSource), denied);
+    }).pipe(Effect.provide(layer)),
 );

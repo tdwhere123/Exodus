@@ -4,7 +4,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Path from "effect/Path";
 
-import { HostResources, type ResourceSample } from "../resourceTelemetry/HostResources.ts";
+import {
+  HostResources,
+  toHostResourcesSnapshot,
+  type ResourceSample,
+} from "../resourceTelemetry/HostResources.ts";
 import {
   __testing,
   classifyAuthorizedOperation,
@@ -115,7 +119,7 @@ it.effect("fences a competing owner and a cancelled launch, and promotes the FIF
     assert.equal((yield* SubscriptionRef.get(first.snapshot)).reservedBytes, GiB);
   }).pipe(
     Effect.provideService(HostResources, {
-      read: Effect.succeed(sample),
+      read: Effect.succeed(toHostResourcesSnapshot(sample)),
       perception: {
         epoch: sample.epoch,
         latest: Effect.succeed(sample),
@@ -150,6 +154,24 @@ it.effect("quarantines a surviving prior scope until its empty drain is verified
     const initial = yield* SubscriptionRef.get(broker.snapshot);
     assert.equal(initial.reservedBytes, GiB);
     assert.equal(initial.operations[0]?.phase, "cleanup_unknown");
+    assert.deepEqual(
+      initial.notices.map(({ phase, reason }) => ({ phase, reason })),
+      [{ phase: "cleanup_unknown", reason: "unverified_drain" }],
+    );
+    assert.equal(
+      (
+        yield* broker.handle({
+          action: "finish",
+          workload: { kind: "shell" },
+          cwd: "/work",
+          operationId: initial.operations[0]!.operationId,
+          sessionId: "",
+          runId: "",
+          epoch: "prior",
+        })
+      ).status,
+      409,
+    );
     const request = {
       action: "reserve",
       workload: { kind: "shell" },
@@ -160,7 +182,23 @@ it.effect("quarantines a surviving prior scope until its empty drain is verified
     } as const;
     const wait = yield* broker.handle(request);
     assert.equal(wait.status, 202);
+    // Repeated failed re-drain keeps cleanup_unknown without duplicating notices.
+    assert.isTrue(yield* broker.reconcileStartup());
+    assert.equal(
+      (yield* SubscriptionRef.get(broker.snapshot)).notices.filter(
+        (n) => n.reason === "unverified_drain",
+      ).length,
+      1,
+    );
     evacuated = true;
+    // Startup reconciliation drains cleanup_unknown and immediately promotes waiting operations.
+    assert.isTrue(yield* broker.reconcileStartup());
+    const afterDrain = yield* SubscriptionRef.get(broker.snapshot);
+    assert.equal(afterDrain.operations[0]?.operationId, wait.operationId);
+    assert.equal(afterDrain.operations[0]?.phase, "reserved");
+    assert.isTrue(
+      afterDrain.notices.some((n) => n.phase === "reserved" && n.reason === "wait_recovered"),
+    );
     const admitted = yield* broker.handle({
       ...request,
       operationId: wait.operationId!,
@@ -170,7 +208,7 @@ it.effect("quarantines a surviving prior scope until its empty drain is verified
     assert.equal((yield* SubscriptionRef.get(broker.snapshot)).operations.length, 1);
   }).pipe(
     Effect.provideService(HostResources, {
-      read: Effect.succeed(sample),
+      read: Effect.succeed(toHostResourcesSnapshot(sample)),
       perception: {
         epoch: sample.epoch,
         latest: Effect.succeed(sample),

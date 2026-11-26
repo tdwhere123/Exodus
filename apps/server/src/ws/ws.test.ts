@@ -165,6 +165,13 @@ import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { projectIdentitiesDigest } from "../orchestration-v2/streams/ShellStream.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import { CommandAdmission } from "../exodus/admission/CommandAdmission.ts";
+import * as LifecycleService from "../exodus/lifecycle/lifecycleService.ts";
+import * as MilestoneDeepLink from "../exodus/notifications/milestoneDeepLink.ts";
+import { AutomationGrants } from "../exodus/observation/automationGrants.ts";
+import { ObservationQuery } from "../exodus/observation/observationQuery.ts";
+import { RichContentService } from "../exodus/rich-content/richContentService.ts";
+import { UsageAttribution } from "../exodus/usage/UsageAttribution.ts";
+import { PhysicalResourceAdmission } from "../process/resourceAdmission.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ExternalLauncher from "../process/externalLauncher.ts";
 import * as ProjectEnrichment from "../project/ProjectEnrichmentService.ts";
@@ -822,6 +829,13 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ModelManifest.ModelManifest)({}),
   Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({}),
   Layer.mock(CommandAdmission)({}),
+  Layer.mock(AutomationGrants)({}),
+  Layer.mock(LifecycleService.LifecycleService)({}),
+  Layer.mock(MilestoneDeepLink.MilestoneDeepLink)({}),
+  Layer.mock(ObservationQuery)({}),
+  Layer.mock(RichContentService)({}),
+  Layer.mock(UsageAttribution)({}),
+  Layer.mock(PhysicalResourceAdmission)({}),
   Layer.mock(Orchestrator.OrchestratorV2)({}),
   Layer.mock(OtlpEndpointCheck.OtlpEndpointCheck)({}),
   Layer.mock(PairingGrantStore.PairingGrantStore)({}),

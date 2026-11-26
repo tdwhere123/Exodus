@@ -84,6 +84,16 @@ const cleanupPrivateRecordsInTx = Effect.fn("ExodusLifecycle.cleanupPrivateRecor
       UPDATE exodus_source_refs SET deleted_at = ${now}, revision = revision + 1, metadata_json = NULL
       WHERE owner_kind = 'bot_private' AND owner_id = ${botId} AND deleted_at IS NULL
     `;
+  yield* sql`
+      UPDATE exodus_automation_grants
+      SET revoked_at = ${now}, revision = revision + 1, updated_at = ${now}
+      WHERE bot_id = ${botId} AND revoked_at IS NULL
+    `;
+  yield* sql`
+      UPDATE exodus_source_disclosure_grants
+      SET revoked_at = ${now}, revision = revision + 1, updated_at = ${now}
+      WHERE target_bot_id = ${botId} AND revoked_at IS NULL
+    `;
 });
 
 const realPathIfPresent = Effect.fn("ExodusLifecycle.realPathIfPresent")(function* (

@@ -272,10 +272,11 @@ it.effect("settles a timed-out native Room effect as unknown without resubmittin
       });
       assert.deepEqual(
         yield* sql`
-          SELECT status, attempt_count AS attempts FROM orchestration_v2_effect_outbox
+          SELECT status, outcome_code AS outcomeCode, attempt_count AS attempts
+          FROM orchestration_v2_effect_outbox
           WHERE json_extract(payload_json, '$.message.messageId') = ${row!.commandId}
         `,
-        [{ status: "succeeded", attempts: 1 }],
+        [{ status: "succeeded", outcomeCode: "succeeded", attempts: 1 }],
       );
     }).pipe(Effect.provide(recoveryLayer(directory)));
   }),
@@ -304,13 +305,13 @@ it.live("skips native dispatch when the claimed Room delivery belongs to a remov
       );
       assert.deepEqual(
         yield* sql`
-          SELECT delivery.status, effect.status AS effectStatus
+          SELECT delivery.status, effect.status AS effectStatus, effect.outcome_code AS outcomeCode
           FROM exodus_recipient_deliveries AS delivery
           JOIN orchestration_v2_effect_outbox AS effect
             ON json_extract(effect.payload_json, '$.message.messageId') = delivery.command_id
           WHERE delivery.recipient_bot_id = ${cedar}
         `,
-        [{ status: "cancelled", effectStatus: "succeeded" }],
+        [{ status: "cancelled", effectStatus: "succeeded", outcomeCode: "succeeded" }],
       );
     }).pipe(Effect.provide(recoveryLayer(directory)));
   }),

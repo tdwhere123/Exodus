@@ -205,8 +205,15 @@ const nativeReceipt = Effect.fn("RoomDeliveryTest.nativeReceipt")(function* (inp
 
 const effects = Effect.fn("RoomDeliveryTest.effects")(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ id: string; threadId: ThreadId; payload: string; status: string }>`
-    SELECT effect_id AS id, thread_id AS threadId, payload_json AS payload, status
+  const rows = yield* sql<{
+    id: string;
+    threadId: ThreadId;
+    payload: string;
+    status: string;
+    outcomeCode: string | null;
+  }>`
+    SELECT effect_id AS id, thread_id AS threadId, payload_json AS payload, status,
+           outcome_code AS outcomeCode
     FROM orchestration_v2_effect_outbox WHERE effect_type = 'exodus.native.dispatch' ORDER BY rowid
   `;
   const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(ExodusDispatchEffect));
@@ -225,8 +232,11 @@ it.effect("cancels only the pending effect for the target recipient", () =>
     assert.equal((yield* readRoomDelivery(first))?.status, "cancelled");
     assert.equal((yield* readRoomDelivery(second))?.status, "accepted");
     assert.deepEqual(
-      (yield* effects()).map(({ status }) => status),
-      ["cancelled", "pending"],
+      (yield* effects()).map(({ status, outcomeCode }) => ({ status, outcomeCode })),
+      [
+        { status: "cancelled", outcomeCode: "cancelled" },
+        { status: "pending", outcomeCode: null },
+      ],
     );
   }).pipe(Effect.provide(layer)),
 );
