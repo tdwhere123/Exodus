@@ -10,7 +10,7 @@ import {
   BotId,
   EntityVersion,
   ObservationCursor,
-  ObservationProjectionUpdate,
+  ObservationProjectionStreamItem,
   ObservationSubscription,
   ObservationSubscriptionId,
   ProjectionCursor,
@@ -39,7 +39,7 @@ import {
 const t0 = "2026-11-26T00:00:00.000Z";
 const t1 = "2026-11-26T00:01:00.000Z";
 
-const decodeUpdate = Schema.decodeUnknownSync(ObservationProjectionUpdate);
+const decodeItem = Schema.decodeUnknownSync(ObservationProjectionStreamItem);
 const decodeCursor = Schema.decodeUnknownSync(ProjectionCursor);
 const decodeSub = Schema.decodeUnknownSync(ObservationSubscription);
 const decodeObsCursor = Schema.decodeUnknownSync(ObservationCursor);
@@ -52,7 +52,7 @@ const socketClosed = new RpcClientError.RpcClientError({
 });
 
 type ObsStream = Stream.Stream<
-  ObservationProjectionUpdate,
+  ObservationProjectionStreamItem,
   RpcClientError.RpcClientError | EnvironmentAuthorizationError
 >;
 
@@ -107,11 +107,11 @@ describe("shared Exodus client-runtime subscriptions", () => {
       yield* Queue.offer(
         attempts,
         Stream.fromIterable([
-          decodeUpdate({
-            kind: "snapshot",
+          decodeItem({
+            kind: "snapshot", page: 0, last: true,
             snapshot: { cursor: decodeCursor({ streamId: "obs", sequence: 2 }), subscriptions: [sub] },
           }),
-          decodeUpdate({ kind: "synchronized", cursor: decodeCursor({ streamId: "obs", sequence: 2 }) }),
+          decodeItem({ kind: "synchronized", cursor: decodeCursor({ streamId: "obs", sequence: 2 }) }),
         ]).pipe(Stream.concat(Stream.fail(socketClosed))),
       );
 
@@ -119,8 +119,15 @@ describe("shared Exodus client-runtime subscriptions", () => {
       yield* Queue.offer(
         attempts,
         Stream.fromIterable([
-          decodeUpdate({ kind: "upsert_cursor", cursor: obsCursor }),
-          decodeUpdate({ kind: "snapshot_required", reason: "cursor_expired" }),
+          decodeItem({
+            kind: "delta",
+            delta: {
+              cursor: { streamId: "obs", sequence: 3 }, eventId: "cursor-advanced",
+              requestId: null, occurredAt: t1,
+              change: { kind: "upsert", entity: { entity: "cursor", value: obsCursor } },
+            },
+          }),
+          decodeItem({ kind: "snapshot_required", reason: "cursor_expired" }),
         ]),
       );
 
@@ -128,8 +135,8 @@ describe("shared Exodus client-runtime subscriptions", () => {
       yield* Queue.offer(
         attempts,
         Stream.fromIterable([
-          decodeUpdate({
-            kind: "snapshot",
+          decodeItem({
+            kind: "snapshot", page: 0, last: true,
             snapshot: { cursor: decodeCursor({ streamId: "obs", sequence: 5 }), subscriptions: [] },
           }),
         ]),
@@ -145,6 +152,7 @@ describe("shared Exodus client-runtime subscriptions", () => {
       expect(req2.after).toBeNull();
 
       expect(states[0]?.subscriptions[sub.subscriptionId]).toBeDefined();
+      expect(states[1]?.cursor?.sequence).toBe(3);
       expect(states[1]?.cursors[sub.subscriptionId]?.coverageMode).toBe("latest_snapshot");
       expect(states[2]?.resync).toEqual({ reason: "cursor_expired" });
       expect(states[3]?.resync).toBeNull();

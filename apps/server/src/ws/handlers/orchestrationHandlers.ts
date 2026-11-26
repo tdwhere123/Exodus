@@ -27,6 +27,7 @@ import * as CheckpointDiffQuery from "../../checkpointing/CheckpointDiffQuery.ts
 import * as ServerConfig from "../../config.ts";
 import type * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import { makeCommandDispatch } from "../../exodus/admission/CommandDispatch.ts";
+import { verifyHumanReadPrincipal } from "../../exodus/authorization/SourceAuthorization.ts";
 import { makeEvidenceQuery } from "../../exodus/evidence/EvidenceQuery.ts";
 import { PersonaDocuments } from "../../exodus/persona/PersonaDocuments.ts";
 import { makePersonaQuery } from "../../exodus/persona/PersonaQuery.ts";
@@ -85,7 +86,7 @@ export const makeOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(
   options?: { readonly currentSession?: EnvironmentAuth.AuthenticatedSession },
 ) {
   const subscribeExodusProjection = yield* makeProjectionSubscription();
-  const dispatchExodusCommand = yield* makeCommandDispatch();
+  const dispatchExodusCommand = yield* makeCommandDispatch(verifyHumanReadPrincipal(options?.currentSession));
   const evidenceQuery = yield* makeEvidenceQuery();
   const personaDocuments = Option.getOrUndefined(yield* Effect.serviceOption(PersonaDocuments));
   const personaQuery =

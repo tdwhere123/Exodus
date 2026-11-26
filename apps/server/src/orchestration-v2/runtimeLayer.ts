@@ -542,6 +542,8 @@ const layerScratchThreadPromotionProvided = ScratchThreadPromotion.layer.pipe(
 const layerStartupScheduler = Layer.effect(
   Scheduler.Scheduler,
   Effect.gen(function* () {
+    const admission = yield* PhysicalResourceAdmission.PhysicalResourceAdmission;
+    yield* admission.reconcileStartup();
     const scheduler = yield* Scheduler.Scheduler;
     return Scheduler.Scheduler.of({
       register: Effect.fn("Scheduler.registerAfterRecovery")(
@@ -550,7 +552,7 @@ const layerStartupScheduler = Layer.effect(
       ),
     });
   }),
-).pipe(Layer.provide(Scheduler.layer));
+).pipe(Layer.provide(Layer.merge(Scheduler.layer, layerPhysicalAdmission)));
 
 export const layerProduction = Layer.mergeAll(
   layerPhysicalAdmission,

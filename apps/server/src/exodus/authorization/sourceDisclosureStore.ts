@@ -253,7 +253,7 @@ export const createSourceDisclosureInTx = Effect.fn("SourceDisclosureStore.creat
   readonly expiresAt?: ObservationInstant | null;
   readonly commandRequestId: RequestId;
   readonly now?: ObservationInstant;
-}): Effect.Effect<
+}): Effect.fn.Return<
   {
     readonly disclosure: SourceDisclosureGrant;
     readonly changes: ReadonlyArray<never>;
@@ -323,7 +323,7 @@ export const revokeSourceDisclosureInTx = Effect.fn("SourceDisclosureStore.revok
   readonly commandRequestId: RequestId;
   readonly expectedRevision?: Revision | null;
   readonly now?: ObservationInstant;
-}): Effect.Effect<
+}): Effect.fn.Return<
   {
     readonly disclosure: SourceDisclosureGrant;
     readonly changed: boolean;
@@ -432,7 +432,7 @@ export const verifyLiveSourceDisclosureInTx = Effect.fn("SourceDisclosureStore.v
     readonly expectedRevision?: Revision;
     readonly requirePinnedMatch?: boolean;
     readonly now?: ObservationInstant;
-  }): Effect.Effect<DisclosureVerificationResult, SqlError, SqlClient.SqlClient> {
+  }): Effect.fn.Return<DisclosureVerificationResult, SqlError, SqlClient.SqlClient> {
     if (input.source.owner.kind !== "user_private") {
       return { decision: "deny", reason: "not_user_private" };
     }
@@ -534,7 +534,7 @@ export const dispatchHumanSourceDisclosureCommand = Effect.fn(
   "SourceDisclosureStore.dispatchHuman",
 )(function* (
   envelope: CommandEnvelope,
-): Effect.Effect<CommandReceipt, CommandError, CommandAdmission | SqlClient.SqlClient> {
+): Effect.fn.Return<CommandReceipt, CommandError, CommandAdmission | SqlClient.SqlClient> {
   const admission = yield* CommandAdmission;
   const receipt = yield* admission.admit(
     envelope,

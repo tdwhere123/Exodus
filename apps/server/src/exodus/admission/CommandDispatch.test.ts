@@ -1,9 +1,10 @@
-import { PositiveInt } from "@exodus/contracts";
+import { AuthOrchestrationReadScope, PositiveInt } from "@exodus/contracts";
 import { RequestId, RichViewActionCommand, type CommandEnvelope } from "@exodus/contracts/exodus";
 import { expect, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { verifyHumanReadPrincipal } from "../authorization/SourceAuthorization.ts";
 import { RichContentService } from "../rich-content/richContentService.ts";
 import { CommandAdmission } from "./CommandAdmission.ts";
 import { makeCommandDispatch } from "./CommandDispatch.ts";
@@ -33,11 +34,18 @@ it.effect("returns both versions when the command and rich action disagree", () 
 it.effect("preserves the stale view reason and the identity of a conflicting action", () =>
   Effect.gen(function* () {
     let stale = true;
-    const dispatch = yield* makeCommandDispatch().pipe(Effect.provide(
+    const principal = verifyHumanReadPrincipal({
+      sessionId: "verified-session", subject: "human", scopes: [AuthOrchestrationReadScope],
+    });
+    const dispatch = yield* makeCommandDispatch(principal).pipe(Effect.provide(
       Layer.mock(RichContentService)({
-        submitAction: ({ envelope }) => stale
-          ? Effect.fail({ _tag: "view_invalidated", viewId: envelope.viewId, reason: "view_deleted" } as const)
-          : Effect.fail({ _tag: "action_payload_conflict", actionId: envelope.actionId, viewId: envelope.viewId } as const),
+        submitAction: ({ envelope, principal: received }) => {
+          expect(received).toBeDefined();
+          expect(received).toBe(principal);
+          return stale
+            ? Effect.fail({ _tag: "view_invalidated", viewId: envelope.viewId, reason: "view_deleted" } as const)
+            : Effect.fail({ _tag: "action_payload_conflict", actionId: envelope.actionId, viewId: envelope.viewId } as const);
+        },
       }),
     ));
     expect(yield* Effect.flip(dispatch(action))).toMatchObject({

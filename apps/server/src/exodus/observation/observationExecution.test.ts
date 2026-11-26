@@ -5,7 +5,9 @@ import {
   ObservationSubscriptionId,
   RequestId,
   Revision,
+  SourceDisclosureId,
   ThinObservationWakeHeader,
+  WorkAttemptId,
   type CommandEnvelope,
 } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
@@ -22,13 +24,14 @@ import {
   revokeProject,
   seedMainBot,
 } from "../authorization/Authorization.testkit.ts";
+import { dispatchHumanSourceDisclosureCommand, GrantSourceDisclosureCommand } from "../authorization/sourceDisclosureStore.ts";
 import { AutomationGrants, layerAutomationGrants } from "./automationGrants.ts";
 import { makeObservationExecution } from "./observationExecution.ts";
 import { createRuleInTx, createSubscriptionInTx } from "./observationStore.ts";
 import { recordScheduledObservationInTx } from "./webhookObservation.ts";
 
 const grantId = AutomationGrantId.make("grant:observation");
-const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* () {
+const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* (ownerKind: "project" | "user_private" = "project") {
   yield* seedMainBot();
   yield* grantProject("grant-project-for-observation");
   const grants = yield* AutomationGrants;
@@ -43,7 +46,7 @@ const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* () {
       projectId: projectA,
       ceiling: {
         schemaVersion: 1,
-        sourceSelectors: [{ ownerKind: "project", projectId: projectA }],
+        sourceSelectors: [ownerKind === "project" ? { ownerKind, projectId: projectA } : { ownerKind }],
         triggers: ["webhook"],
         allowedActions: [{ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience }],
         allowedToolIds: [],
@@ -70,9 +73,9 @@ const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* () {
     targetKey: "webhook",
     credentialScopeKey: "project:observation",
     filterDigest: "all",
-    ownerKind: "project",
-    ownerId: projectA,
-    projectId: projectA,
+    ownerKind,
+    ownerId: ownerKind === "project" ? projectA : "user",
+    projectId: ownerKind === "project" ? projectA : null,
     exclusiveBotId: null,
     schedule: null,
     nextDueAt: null,
@@ -168,5 +171,50 @@ it.effect("keeps collecting while a rule is paused and refuses execution after a
       SELECT status FROM exodus_observation_deliveries WHERE rule_id = ${rule.ruleId} ORDER BY rowid
     `).toEqual([{ status: "withheld_rule_paused" }, { status: "denied_auth" }]);
     expect(yield* sql`SELECT event_id FROM exodus_observation_events`).toHaveLength(2);
+  }).pipe(Effect.provide(layerAutomationGrants.pipe(Layer.provideMerge(authorizationLayer)))),
+);
+
+it.effect.each(["subscription", "exact", "first_member_only"] as const)(
+  "checks every coalesced private member and seals its disclosure (%s)",
+  (scope) => Effect.gen(function* () {
+    const { sql, record, rule } = yield* fixture("user_private");
+    const first = yield* record("first");
+    if (scope !== "exact") yield* record("second");
+    const disclosureId = SourceDisclosureId.make("private-observation");
+    const granted = yield* dispatchHumanSourceDisclosureCommand({
+      command: GrantSourceDisclosureCommand,
+      requestId: RequestId.make("disclose-observation"),
+      expectedVersion: null,
+      payload: {
+        disclosureId, targetBotId: botId, ruleId: rule.ruleId,
+        ...(scope === "subscription" ? { subscriptionId: rule.subscriptionId }
+          : { sourceId: first.event.sourceRef.sourceId, sourceRevision: first.event.sourceRef.revision }),
+      },
+    });
+    expect(granted.outcome.kind).toBe("success");
+    yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE rule_id = ${rule.ruleId}`;
+    let calls = 0;
+    yield* makeObservationExecution({
+      work: {
+        startWorker: (envelope, actor) => Effect.gen(function* () {
+          calls++;
+          if (actor.kind !== "automation") return yield* Effect.die("Expected automation actor");
+          const { prompt } = envelope.payload as { prompt: string };
+          const header = Schema.decodeUnknownSync(Schema.fromJsonString(ThinObservationWakeHeader))(prompt);
+          expect(header.disclosureIds).toEqual([disclosureId]);
+          const authority = yield* sql.withTransaction(actor.authorize(WorkAttemptId.make("attempt"))).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie,
+          );
+          expect(authority.disclosures).toMatchObject([{ disclosureId, revision: 1 }]);
+          return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
+        }),
+      },
+    }).drain();
+    expect(calls).toBe(scope === "first_member_only" ? 0 : 1);
+    expect(yield* sql`
+      SELECT status, json_extract(sealed_action_json, '$.disclosures[0].revision') AS revision
+      FROM exodus_observation_deliveries WHERE rule_id = ${rule.ruleId}
+    `).toEqual([scope === "first_member_only" ? { status: "denied_auth", revision: null }
+      : { status: "admitted", revision: 1 }]);
   }).pipe(Effect.provide(layerAutomationGrants.pipe(Layer.provideMerge(authorizationLayer)))),
 );

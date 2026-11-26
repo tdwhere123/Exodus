@@ -203,6 +203,14 @@ const isScratchFolderOwnedByActiveProject = Effect.fn(
 
 const deferred = Symbol("project enumeration unavailable");
 
+const isolatedWorkerProjectPrefix = "exodus-isolated-worker:";
+
+export function isolatedWorkerAttemptId(projectId: ProjectId) {
+  return projectId.startsWith(isolatedWorkerProjectPrefix)
+    ? projectId.slice(isolatedWorkerProjectPrefix.length)
+    : undefined;
+}
+
 const resolveBusinessScope = Effect.fn("RuntimePolicyV2.resolveBusinessScope")(
   function* (
     input: BusinessProjectScopeInput,
@@ -256,6 +264,9 @@ const resolveBusinessScope = Effect.fn("RuntimePolicyV2.resolveBusinessScope")(
       }
     }
 
+    if (candidateProjectId !== undefined && isolatedWorkerAttemptId(candidateProjectId) !== undefined) {
+      return null;
+    }
     if (candidateProjectId !== undefined && input.isScratchProject !== undefined) {
       if (yield* input.isScratchProject(candidateProjectId)) return null;
     }
@@ -439,6 +450,13 @@ const resolveCwd = Effect.fn("RuntimePolicyV2.resolveCwd")(function* (
 ) {
   if (input.thread.worktreePath !== null) return input.thread.worktreePath;
   const { projectId } = input.thread;
+  if (isolatedWorkerAttemptId(projectId) !== undefined) {
+    return yield* new RuntimePolicyResolveError({
+      projectId,
+      providerInstanceId: input.modelSelection.instanceId,
+      cause: "Missing isolated worker cwd.",
+    });
+  }
   const providerInstanceId = input.modelSelection.instanceId;
   const project = yield* projects
     .get(projectId)
@@ -516,7 +534,8 @@ export const layerFromProjectStore: Layer.Layer<
             ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
           }),
           workspaceResolution: {
-            cwdSource: input.thread.worktreePath === null ? "projectRoot" : "worktreePath",
+            cwdSource: isolatedWorkerAttemptId(input.thread.projectId) !== undefined
+              ? "override" : input.thread.worktreePath === null ? "projectRoot" : "worktreePath",
             multiRootDegraded: projectless ? false : workspace === undefined,
           },
         } satisfies ResolvedRuntimePolicy;

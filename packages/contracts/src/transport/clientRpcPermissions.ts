@@ -5,6 +5,7 @@ import {
 } from "../source-control/git.ts";
 import {
   AuthAccessWriteScope,
+  AuthDiagnosticsReadScope,
   AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -17,6 +18,9 @@ import {
 } from "../identity/auth.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "../orchestration/v2/orchestrationV2.ts";
 import {
+  EXODUS_AUTOMATION_COMMAND_METHODS,
+  EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
+  EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -30,6 +34,8 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [EXODUS_WS_METHODS.subscribeProjection]: AuthOrchestrationReadScope,
+  [EXODUS_WS_METHODS.queryEvidence]: AuthDiagnosticsReadScope,
   [EXODUS_WS_METHODS.dispatchCommand]: AuthOrchestrationOperateScope,
   [EXODUS_PERSONA_QUERY_METHODS.current]: AuthOrchestrationReadScope,
   [EXODUS_PERSONA_QUERY_METHODS.history]: AuthOrchestrationReadScope,
@@ -40,6 +46,16 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [EXODUS_RICH_CONTENT_QUERY_METHODS.replay]: AuthOrchestrationReadScope,
   [EXODUS_OBSERVATION_QUERY_METHODS.snapshot]: AuthOrchestrationReadScope,
   [EXODUS_OBSERVATION_QUERY_METHODS.subscribe]: AuthOrchestrationReadScope,
+  [EXODUS_OBSERVATION_QUERY_METHODS.summary]: AuthOrchestrationReadScope,
+  [EXODUS_OBSERVATION_QUERY_METHODS.history]: AuthOrchestrationReadScope,
+  [EXODUS_AUTOMATION_COMMAND_METHODS.putGrant]: AuthOrchestrationOperateScope,
+  [EXODUS_AUTOMATION_COMMAND_METHODS.revokeGrant]: AuthOrchestrationOperateScope,
+  [EXODUS_AUTOMATION_COMMAND_METHODS.confirmProposal]: AuthOrchestrationOperateScope,
+  [EXODUS_AUTOMATION_COMMAND_METHODS.rejectProposal]: AuthOrchestrationOperateScope,
+  [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot]: AuthOrchestrationReadScope,
+  [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe]: AuthOrchestrationReadScope,
+  [EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.grant]: AuthOrchestrationOperateScope,
+  [EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.revoke]: AuthOrchestrationOperateScope,
   [EXODUS_USAGE_QUERY_METHODS.query]: AuthOrchestrationReadScope,
   [EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]: AuthOrchestrationReadScope,
   [EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob]: AuthOrchestrationReadScope,
@@ -120,6 +136,11 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
+const humanCommandMethods = new Set<string>([
+  ...Object.values(EXODUS_AUTOMATION_COMMAND_METHODS),
+  ...Object.values(EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS),
+]);
+
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 
@@ -127,6 +148,9 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (humanCommandMethods.has(method)) {
+    return [AuthOrchestrationOperateScope, AuthOrchestrationReadScope];
+  }
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);
     if (payload.mode === "worktree" && payload.threadId !== undefined)

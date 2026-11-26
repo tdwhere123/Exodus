@@ -2897,11 +2897,11 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
           WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${count})
           INSERT INTO orchestration_v2_effect_outbox (
             effect_id, command_id, thread_id, effect_type, payload_json, status,
-            available_at, created_at, updated_at, completed_at
+            available_at, created_at, updated_at, completed_at, outcome_code
           )
           SELECT ${prefix} || i, 'command:prune', 'thread:prune', 'terminal.cleanup',
             '{"type":"terminal.cleanup"}', ${status}, ${createdAt}, ${createdAt}, ${createdAt},
-            ${completedAt}
+            ${completedAt}, ${status === "pending" || status === "running" ? null : status}
           FROM n
         `;
       };
@@ -2959,10 +2959,11 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       const rows = yield* sql<{
         readonly effect_id: string;
         readonly status: string;
+        readonly outcome_code: string | null;
         readonly lease_owner: string | null;
         readonly last_error: string | null;
       }>`
-        SELECT effect_id, status, lease_owner, last_error
+        SELECT effect_id, status, outcome_code, lease_owner, last_error
         FROM orchestration_v2_effect_outbox
         ORDER BY effect_id
       `;
@@ -2970,12 +2971,14 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
         {
           effect_id: "effect:foundation-undecodable:a",
           status: "failed",
+          outcome_code: "unreadable",
           lease_owner: null,
           last_error: "This server build cannot decode the future-effect.kind effect.",
         },
         {
           effect_id: "effect:foundation-undecodable:b",
           status: "running",
+          outcome_code: null,
           lease_owner: workerId,
           last_error: null,
         },
@@ -2998,10 +3001,10 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
         const timestamp = DateTime.formatIso(now);
         yield* sql`
         INSERT INTO orchestration_v2_effect_outbox
-          (effect_id, command_id, thread_id, effect_type, payload_json, status, available_at, created_at, updated_at, completed_at)
+          (effect_id, command_id, thread_id, effect_type, payload_json, status, available_at, created_at, updated_at, completed_at, outcome_code)
         VALUES ('effect:retained-recovery', 'command:retained-recovery', 'thread:retained-recovery',
           'provider-runtime.continue', '{"type":"provider-runtime.continue","sourceRunId":"run:retained-source","processLossCount":3}',
-          'succeeded', ${old}, ${old}, ${old}, ${old})
+          'succeeded', ${old}, ${old}, ${old}, ${old}, 'succeeded')
       `;
         yield* sql`
         INSERT INTO orchestration_v2_projection_runs

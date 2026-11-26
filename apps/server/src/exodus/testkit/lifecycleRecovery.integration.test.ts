@@ -459,10 +459,10 @@ it.live(
           `,
           ).toEqual([{ deleted: 1 }]);
           const cleanupEffect = sql`
-            SELECT status FROM orchestration_v2_effect_outbox
+            SELECT status, outcome_code FROM orchestration_v2_effect_outbox
             WHERE thread_id = ${active.threadId} AND effect_type = 'scheduled-tasks.cleanup'
           `;
-          expect(yield* cleanupEffect).toEqual([{ status: "pending" }]);
+          expect(yield* cleanupEffect).toEqual([{ status: "pending", outcome_code: null }]);
           expect(
             yield* sql`SELECT task_id FROM scheduled_tasks WHERE thread_id = ${active.threadId}`,
           ).toEqual([{ task_id: "owned-schedule" }]);
@@ -478,7 +478,7 @@ it.live(
           expect(
             (yield* listDeletionStepsForJobInTx(failed.jobId)).map(({ attempts }) => attempts),
           ).toEqual([1, 1, 1, 2, 2, 1, 1, 1]);
-          expect(yield* cleanupEffect).toEqual([{ status: "pending" }]);
+          expect(yield* cleanupEffect).toEqual([{ status: "pending", outcome_code: null }]);
           expect(
             yield* sql`SELECT task_id FROM scheduled_tasks WHERE thread_id = ${active.threadId}`,
           ).toEqual([]);
@@ -707,7 +707,7 @@ const seedInterruptedWork = Effect.fn("LifecycleRecoveryFixture.seedInterruptedW
     })).outcome.kind,
   ).toBe("success");
   yield* sql`
-    UPDATE orchestration_v2_effect_outbox SET status = 'failed', last_error = ${nativeRejectionPrefix}
+    UPDATE orchestration_v2_effect_outbox SET status = 'failed', outcome_code = 'failed', last_error = ${nativeRejectionPrefix}
     WHERE thread_id = ${failed.childThreadId} AND effect_type = 'exodus.native.dispatch'
   `;
   return { cancelled, failed };
@@ -783,7 +783,7 @@ it.live(
           )).outcome.kind,
         ).toBe("success");
         yield* sql`UPDATE orchestration_v2_effect_outbox
-        SET status = 'pending', completed_at = NULL, last_error = NULL WHERE thread_id = ${blocked.threadId}`;
+        SET status = 'pending', outcome_code = NULL, completed_at = NULL, last_error = NULL WHERE thread_id = ${blocked.threadId}`;
 
         const now = yield* DateTime.now;
         const beforeBoot = DateTime.formatIso(DateTime.subtract(now, { minutes: 2 }));
@@ -857,8 +857,8 @@ it.live(
         expect(pi.endpoint.requests).toHaveLength(0);
         expect(yield* readCursorInTx(defaultSchedule.subscriptionId)).toBeUndefined();
         expect(
-          yield* sql`SELECT status FROM orchestration_v2_effect_outbox WHERE thread_id = ${blocked.threadId}`,
-        ).toEqual([{ status: "pending" }]);
+          yield* sql`SELECT status, outcome_code FROM orchestration_v2_effect_outbox WHERE thread_id = ${blocked.threadId}`,
+        ).toEqual([{ status: "pending", outcome_code: null }]);
 
         const report = yield* Effect.flatMap(Recovery.ExodusRecoveryService, (service) =>
           service.recoverOnStartup(),
@@ -866,6 +866,9 @@ it.live(
         expect(report.barriers.archivedBotIds.has(archived.botId)).toBe(true);
         expect(report.barriers.cancelledEffects).toBeGreaterThan(0);
         expect(report.unknownEffectsHeld).toBe(1);
+        expect(yield* sql`
+          SELECT status, outcome_code FROM orchestration_v2_effect_outbox WHERE effect_id = 'native-unproven'
+        `).toEqual([{ status: "cancelled", outcome_code: "unknown_native_effect" }]);
         expect(report.observationRecovery.cursorCounts).toEqual([
           { coverageMode: "full_catchup", count: 1 },
           { coverageMode: "history_gap", count: 1 },

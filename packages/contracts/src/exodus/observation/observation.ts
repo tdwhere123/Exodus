@@ -235,6 +235,7 @@ export const ObservationRule = Schema.Struct({
 export type ObservationRule = typeof ObservationRule.Type;
 
 export const SealedObservationDisclosure = Schema.Struct({
+  revision: Schema.optionalKey(Revision),
   disclosureId: SourceDisclosureId,
   sourceId: Schema.NullOr(SourceId),
   sourceRevision: Schema.NullOr(Revision),

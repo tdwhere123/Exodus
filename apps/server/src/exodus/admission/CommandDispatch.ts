@@ -31,6 +31,7 @@ import { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
 import { projectGrantCommandHandlers } from "../authorization/ProjectGrants.ts";
+import type { VerifiedHumanPrincipal } from "../authorization/SourceAuthorization.ts";
 import { makeBotCommandHandlers } from "../bots/botCommands.ts";
 import { chapterCommandHandlers } from "../chapters/chapterService.ts";
 import { ForkService } from "../fork/forkService.ts";
@@ -222,7 +223,7 @@ const interruptRemovedMemberWithRuntime = Effect.fn(
   ).pipe(Effect.mapError(() => ({ _tag: "internal_fault" }) as const));
 });
 
-export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(function* () {
+export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(function* (principal?: VerifiedHumanPrincipal) {
   const handlers = yield* CommandHandlers;
   const admission = yield* CommandAdmission;
   const adapter = Option.getOrUndefined(yield* Effect.serviceOption(ExodusRuntimeAdapter));
@@ -272,6 +273,7 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
         .submitAction({
           envelope: payload.envelope,
           ...(payload.caller === undefined ? {} : { caller: payload.caller }),
+          ...(payload.caller === undefined && principal !== undefined ? { principal } : {}),
         })
         .pipe(Effect.mapError(mapRichViewActionError(envelope.requestId)));
       return {

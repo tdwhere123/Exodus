@@ -33,11 +33,6 @@ import {
   WS_METHODS,
   WsRpcGroup,
 } from "@exodus/contracts";
-import {
-  EXODUS_PERSONA_QUERY_METHODS,
-  EXODUS_TIMELINE_QUERY_METHODS,
-  EXODUS_WS_METHODS,
-} from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
@@ -48,13 +43,6 @@ type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 
 export const RPC_REQUIRED_SCOPES = {
   ...CLIENT_GUARDED_RPC_SCOPES,
-  [EXODUS_WS_METHODS.subscribeProjection]: AuthOrchestrationReadScope,
-  [EXODUS_WS_METHODS.queryEvidence]: AuthDiagnosticsReadScope,
-  [EXODUS_PERSONA_QUERY_METHODS.current]: AuthOrchestrationReadScope,
-  [EXODUS_PERSONA_QUERY_METHODS.history]: AuthOrchestrationReadScope,
-  [EXODUS_TIMELINE_QUERY_METHODS.ruler]: AuthOrchestrationReadScope,
-  [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: AuthOrchestrationReadScope,
-  [EXODUS_TIMELINE_QUERY_METHODS.search]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.getTurnDiff]: AuthOrchestrationReadScope,

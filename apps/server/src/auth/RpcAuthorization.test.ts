@@ -19,6 +19,7 @@ import {
   AuthSourceControlWriteScope,
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
+  clientRpcRequiredScopes,
   CommandId,
   MessageId,
   ORCHESTRATION_V2_WS_METHODS,
@@ -27,6 +28,9 @@ import {
   WsRpcGroup,
 } from "@exodus/contracts";
 import {
+  EXODUS_AUTOMATION_COMMAND_METHODS,
+  EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
+  EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -67,8 +71,18 @@ describe("RPC authorization scopes", () => {
       AuthOrchestrationReadScope,
     );
     for (const method of [
+      ...Object.values(EXODUS_AUTOMATION_COMMAND_METHODS),
+      ...Object.values(EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS),
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
+      expect(clientRpcRequiredScopes(method, undefined)).toEqual([
+        AuthOrchestrationOperateScope, AuthOrchestrationReadScope,
+      ]);
+    }
+    for (const method of [
       ...Object.values(EXODUS_RICH_CONTENT_QUERY_METHODS),
       ...Object.values(EXODUS_OBSERVATION_QUERY_METHODS),
+      ...Object.values(EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS),
       ...Object.values(EXODUS_USAGE_QUERY_METHODS),
       ...Object.values(EXODUS_LIFECYCLE_QUERY_METHODS),
       ...Object.values(EXODUS_MILESTONE_DEEP_LINK_METHODS),

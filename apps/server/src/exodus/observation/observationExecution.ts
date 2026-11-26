@@ -9,6 +9,10 @@ import {
   ThinObservationWakeHeader,
   WorkStartWorkerCommand,
   type CommandError,
+  type BotId,
+  type SealedObservationDisclosure,
+  type Revision,
+  type SourceDisclosureId,
   type ObservationDelivery,
   type ObservationEvent,
   type ObservationRule,
@@ -24,6 +28,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
 import type { Workflows } from "../../workflows/Workflows.ts";
+import { verifyLiveSourceDisclosureInTx } from "../authorization/sourceDisclosureStore.ts";
+import { lookupFormalSource } from "../sources/SourceReader.ts";
 import { canonicalJsonDigest } from "../persistence/CommandReceipts.ts";
 import type { WorkService } from "../work/workService.ts";
 import { automationScopeInTx, evaluateAutomationGrant, listAutomationGrantsInTx } from "./automationGrants.ts";
@@ -150,7 +156,7 @@ export const authorizeObservationRuleTarget = Effect.fn("ObservationExecution.au
     item.grantId === rule.grantId && item.revision === rule.grantRevision,
   );
   if (grant === undefined) return;
-  const scope = yield* automationScopeInTx(subscription, botId, projectId);
+  const scope = yield* automationScopeInTx(subscription, botId, projectId, rule.ruleId);
   if (!Object.values(evaluateAutomationGrant({ ...scope, subscription, rule, grant })).every(Boolean))
     return;
   return { botId, projectId, grant };
@@ -176,6 +182,123 @@ function admissionRefusal(error: CommandError): Refusal {
       return refused("failed", `Worker admission failed (${error._tag})`);
   }
 }
+
+const readClaimMembers = Effect.fn("ObservationExecution.readClaimMembers")(function* (
+  delivery: ObservationDelivery,
+  subscription: ObservationSubscription,
+  rule: ObservationRule,
+  botId: BotId,
+  expiries: Readonly<Record<string, number | null>>,
+  now: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const disclosures = new Map<SourceDisclosureId, SealedObservationDisclosure & { readonly revision: Revision }>();
+  const wakeDisclosures = new Set<SourceDisclosureId>();
+  const members = [];
+  let sourceUnavailable = false;
+  for (const eventId of delivery.eventIds) {
+    if (!Object.hasOwn(expiries, eventId))
+      return refused("failed", "The occurrence has incomplete member expiry data");
+    const expiry = expiries[eventId];
+    if (expiry === undefined) return refused("failed", "The occurrence has invalid member expiry data");
+    if (expiry !== null && expiry <= now) continue;
+    const [member] = yield* sql`
+      SELECT event.event_id AS eventId, event.source_id AS sourceId,
+        event.source_revision AS revision, event.summary_title AS summaryTitle,
+        event.occurred_at AS occurredAt
+      FROM exodus_observation_events AS event
+      JOIN exodus_source_refs AS source ON source.source_id = event.source_id
+      WHERE event.event_id = ${eventId} AND event.subscription_id = ${delivery.subscriptionId}
+        AND source.revision = event.source_revision AND source.deleted_at IS NULL
+        AND source.owner_kind = ${subscription.ownerKind} AND source.owner_id = ${subscription.ownerId}
+        AND (${rule.resumeAfterSequence} IS NULL OR EXISTS (
+          SELECT 1 FROM orchestration_events
+          WHERE aggregate_kind = 'exodus_observation' AND sequence > ${rule.resumeAfterSequence}
+            AND json_extract(payload_json, '$.entity.entity') = 'event'
+            AND json_extract(payload_json, '$.entity.value.eventId') = event.event_id
+        ))
+    `;
+    if (member === undefined) {
+      if (subscription.ownerKind === "user_private")
+        return refused("denied_auth", "The occurrence contains an unavailable private source");
+      sourceUnavailable = true;
+      continue;
+    }
+    const decoded = yield* decodeMember({
+      ...member, sourceRef: { sourceId: member.sourceId, revision: member.revision },
+    });
+    if (subscription.ownerKind === "user_private") {
+      const source = yield* lookupFormalSource(decoded.sourceRef.sourceId);
+      if (source?.revision !== decoded.sourceRef.revision ||
+          source.locator.kind !== "environment_event" ||
+          source.locator.subscriptionId !== subscription.subscriptionId || source.locator.eventId !== eventId)
+        return refused("denied_auth", "The occurrence private source has changed");
+      const verified = yield* verifyLiveSourceDisclosureInTx({
+        source, targetBotId: botId, ruleId: rule.ruleId,
+      });
+      if (verified.decision !== "allow")
+        return refused("denied_auth", "The occurrence lacks a live disclosure for its target");
+      const { disclosureId, revision, sourceId, sourceRevision, subscriptionId, expiresAt } = verified.disclosure;
+      disclosures.set(disclosureId, {
+        disclosureId, revision, sourceId, sourceRevision, subscriptionId, expiresAt,
+      });
+      if (members.length < THIN_OBSERVATION_WAKE_MAX_REFS) wakeDisclosures.add(disclosureId);
+    }
+    members.push({ ...decoded, expiresAt: expiry });
+  }
+  const last = members.at(-1);
+  if (last === undefined) return sourceUnavailable
+    ? refused("denied_auth", "The occurrence has no live authorized source revision")
+    : refused("expired", "No unexpired occurrence members remain");
+  return { kind: "authorized", members, last, disclosures: [...disclosures.values()],
+    wakeDisclosures: [...wakeDisclosures] } as const;
+});
+
+const readCausalFanOut = Effect.fn("ObservationExecution.readCausalFanOut")(function* (causalRootId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const broadcastEdgePrefix = "automation/broadcast/";
+  const broadcastEdgeSuffix = "/parent";
+  const broadcastEdgePattern = `${broadcastEdgePrefix}*${broadcastEdgeSuffix}`;
+  const [workflowTables] = yield* sql<{ count: number }>`
+    SELECT count(*) AS count FROM sqlite_schema
+    WHERE type = 'table' AND name IN ('workflow_runs', 'workflow_marks')
+  `;
+  const [fanOut] =
+    (workflowTables?.count ?? 0) === 2
+      ? yield* sql<{ count: number }>`
+          WITH RECURSIVE roots(execution_ref) AS (
+            SELECT CASE WHEN channel = 'deterministic_execution' THEN execution_ref END
+            FROM exodus_observation_deliveries
+            WHERE claim_generation IS NOT NULL
+              AND json_extract(sealed_action_json, '$.causalRootId') = ${causalRootId}
+          ), edges(child_id, parent_id) AS (
+            SELECT run_id, parent_run_id FROM workflow_runs WHERE parent_run_id IS NOT NULL
+            UNION ALL
+            SELECT run_id, substr(
+              name,
+              ${broadcastEdgePrefix.length + 1},
+              length(name) - ${broadcastEdgePrefix.length + broadcastEdgeSuffix.length}
+            )
+            FROM workflow_marks WHERE name GLOB ${broadcastEdgePattern}
+          ), descendants(run_id) AS (
+            SELECT execution_ref FROM roots WHERE execution_ref IS NOT NULL
+            UNION
+            SELECT edges.child_id FROM edges JOIN descendants ON edges.parent_id = descendants.run_id
+          )
+          SELECT (
+            (SELECT count(*) FROM roots) +
+            (SELECT count(*) FROM descendants WHERE run_id NOT IN (
+              SELECT execution_ref FROM roots WHERE execution_ref IS NOT NULL
+            ))
+          ) AS count
+        `
+      : yield* sql<{ count: number }>`
+          SELECT count(*) AS count FROM exodus_observation_deliveries
+          WHERE claim_generation IS NOT NULL
+            AND json_extract(sealed_action_json, '$.causalRootId') = ${causalRootId}
+        `;
+  return fanOut?.count ?? 0;
+});
 
 const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (deliveryId: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -241,96 +364,21 @@ const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (deliver
       quota.inFlight >= ceiling.maxConcurrency))
     return refused("suppressed_quota", "The Automation cadence or run quota is exhausted");
 
-  const members = [];
-  let sourceUnavailable = false;
-  for (const eventId of delivery.eventIds) {
-    if (!Object.hasOwn(bucket.value.expiries, eventId))
-      return refused("failed", "The occurrence has incomplete member expiry data");
-    const expiry = bucket.value.expiries[eventId];
-    if (expiry === undefined) return refused("failed", "The occurrence has invalid member expiry data");
-    if (expiry !== null && expiry <= now) continue;
-    const [member] = yield* sql`
-      SELECT event.event_id AS eventId, event.source_id AS sourceId,
-        event.source_revision AS revision, event.summary_title AS summaryTitle,
-        event.occurred_at AS occurredAt
-      FROM exodus_observation_events AS event
-      JOIN exodus_source_refs AS source ON source.source_id = event.source_id
-      WHERE event.event_id = ${eventId} AND event.subscription_id = ${delivery.subscriptionId}
-        AND source.revision = event.source_revision AND source.deleted_at IS NULL
-        AND source.owner_kind = ${subscription.ownerKind} AND source.owner_id = ${subscription.ownerId}
-        AND (${rule.resumeAfterSequence} IS NULL OR EXISTS (
-          SELECT 1 FROM orchestration_events
-          WHERE aggregate_kind = 'exodus_observation' AND sequence > ${rule.resumeAfterSequence}
-            AND json_extract(payload_json, '$.entity.entity') = 'event'
-            AND json_extract(payload_json, '$.entity.value.eventId') = event.event_id
-        ))
-    `;
-    if (member === undefined) {
-      sourceUnavailable = true;
-      continue;
-    }
-    const decoded = yield* decodeMember({
-      ...member, sourceRef: { sourceId: member.sourceId, revision: member.revision },
-    });
-    members.push({ ...decoded, expiresAt: expiry });
-  }
-  const last = members.at(-1);
-  if (last === undefined) return sourceUnavailable
-    ? refused("denied_auth", "The occurrence has no live authorized source revision")
-    : refused("expired", "No unexpired occurrence members remain");
+  const authorized = yield* readClaimMembers(delivery, subscription, rule, target.botId, bucket.value.expiries, now);
+  if (authorized.kind === "refused") return authorized;
+  const { members, last, disclosures, wakeDisclosures } = authorized;
   const sealedAction = {
     schemaVersion: 1,
     targetKind: rule.executorKind,
     causalRootId: delivery.eventIds[0] ?? delivery.deliveryId,
     causalParentId: null,
     causalDepth: NonNegativeInt.make(0),
-    disclosures: [],
+    disclosures,
     members,
     action: rule.action,
     target: { botId: target.botId, projectId: target.projectId, workflowName: rule.workflowName },
   } satisfies SealedObservationAction & Record<string, unknown>;
-  const broadcastEdgePrefix = "automation/broadcast/";
-  const broadcastEdgeSuffix = "/parent";
-  const broadcastEdgePattern = `${broadcastEdgePrefix}*${broadcastEdgeSuffix}`;
-  const [workflowTables] = yield* sql<{ count: number }>`
-    SELECT count(*) AS count FROM sqlite_schema
-    WHERE type = 'table' AND name IN ('workflow_runs', 'workflow_marks')
-  `;
-  const [fanOut] =
-    (workflowTables?.count ?? 0) === 2
-      ? yield* sql<{ count: number }>`
-          WITH RECURSIVE roots(execution_ref) AS (
-            SELECT CASE WHEN channel = 'deterministic_execution' THEN execution_ref END
-            FROM exodus_observation_deliveries
-            WHERE claim_generation IS NOT NULL
-              AND json_extract(sealed_action_json, '$.causalRootId') = ${sealedAction.causalRootId}
-          ), edges(child_id, parent_id) AS (
-            SELECT run_id, parent_run_id FROM workflow_runs WHERE parent_run_id IS NOT NULL
-            UNION ALL
-            SELECT run_id, substr(
-              name,
-              ${broadcastEdgePrefix.length + 1},
-              length(name) - ${broadcastEdgePrefix.length + broadcastEdgeSuffix.length}
-            )
-            FROM workflow_marks WHERE name GLOB ${broadcastEdgePattern}
-          ), descendants(run_id) AS (
-            SELECT execution_ref FROM roots WHERE execution_ref IS NOT NULL
-            UNION
-            SELECT edges.child_id FROM edges JOIN descendants ON edges.parent_id = descendants.run_id
-          )
-          SELECT (
-            (SELECT count(*) FROM roots) +
-            (SELECT count(*) FROM descendants WHERE run_id NOT IN (
-              SELECT execution_ref FROM roots WHERE execution_ref IS NOT NULL
-            ))
-          ) AS count
-        `
-      : yield* sql<{ count: number }>`
-          SELECT count(*) AS count FROM exodus_observation_deliveries
-          WHERE claim_generation IS NOT NULL
-            AND json_extract(sealed_action_json, '$.causalRootId') = ${sealedAction.causalRootId}
-        `;
-  if ((fanOut?.count ?? 0) >= ceiling.maxFanOut)
+  if ((yield* readCausalFanOut(sealedAction.causalRootId)) >= ceiling.maxFanOut)
     return refused("suppressed_quota", "The occurrence fan-out limit is exhausted");
   const cursor = yield* readCursorInTx(delivery.subscriptionId);
   const refs = members.slice(0, THIN_OBSERVATION_WAKE_MAX_REFS);
@@ -342,7 +390,7 @@ const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (deliver
     causalDepth: sealedAction.causalDepth,
     eventIds: refs.map((member) => member.eventId),
     sourceRefs: refs.map((member) => member.sourceRef),
-    disclosureIds: [],
+    disclosureIds: wakeDisclosures,
     summaryTitle: last.summaryTitle,
     coverageMode: bucket.value.offline ? "history_gap" : cursor?.coverageMode ?? "history_gap",
     occurredAt: last.occurredAt,
@@ -390,7 +438,7 @@ const claimInTx = Effect.fn("ObservationExecution.claim")(function* (
       runtimeCeiling: live.target.grant.ceiling.runtimeCeiling,
     },
     runtimeCeiling: live.target.grant.ceiling.runtimeCeiling,
-    disclosures: [],
+    disclosures: fields.disclosures,
   };
 });
 

@@ -22,7 +22,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../config.ts";
-import { ExecutionSnapshot, ExecutionSnapshotId } from "@exodus/contracts/exodus";
+import { BindingId, ExecutionSnapshot, ExecutionSnapshotId } from "@exodus/contracts/exodus";
 import { seedMainBot } from "../../exodus/authorization/Authorization.testkit.ts";
 import {
   resolveExecutionWorkspace,
@@ -328,6 +328,32 @@ const layerFolderFailure = layerRuntimePolicy(
 it.layer(Layer.mergeAll(layerFolderFailure, layerPiRegistry, NodeServices.layer))(
   "frozen execution under workspace fallback",
   (it) => {
+    it.effect("starts a projectless worker only in the isolated workspace for its own attempt", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const cwd = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+        const thread = {
+          ...makeThread({ now: yield* DateTime.now, worktreePath: cwd }),
+          projectId: ProjectId.make("exodus-isolated-worker:attempt"),
+        };
+        const snapshot = {
+          ...frozenSnapshot,
+          bindingId: BindingId.make("worker-attempt"),
+          projectId: null,
+          workspaceIdentity: { cwdSource: "override" as const, cwd, trackedRoots: [], extraRoots: [] },
+        };
+        const scratchProbe = () => Effect.die("Isolated workers have no scratch project");
+        const started = yield* validateExecutionStart(snapshot, thread, scratchProbe);
+        assert.deepEqual(started.workspaceIdentity, snapshot.workspaceIdentity);
+        const other = { ...thread, projectId: ProjectId.make("exodus-isolated-worker:other") };
+        assert.equal((yield* Effect.flip(validateExecutionStart(snapshot, other, scratchProbe))).reason,
+          "thread_mismatch");
+        const missingCwd = { ...thread, worktreePath: null };
+        assert.equal((yield* Effect.flip(validateExecutionStart(snapshot, missingCwd, scratchProbe))).reason,
+          "workspace_unavailable");
+      }),
+    );
+
     it.effect("reports a failed multi-root query even when the single-directory cwd matches", () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;

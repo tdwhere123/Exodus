@@ -25,11 +25,11 @@ import {
 } from "../state/runtime.ts";
 import { createExodusDispatchCommand } from "./command.ts";
 import {
-  applyObservationProjectionUpdate,
+  applyObservationProjectionStreamItem,
   emptyObservationProjectionState,
   observationProjectionSubscribeRequest,
   type ObservationProjectionState,
-  type ObservationProjectionUpdate,
+  type ObservationProjectionStreamItem,
 } from "./observation/state.ts";
 import { subscribeDomainProjection } from "./projectionSubscription.ts";
 
@@ -43,10 +43,10 @@ function observationFollower(filter?: {
   let retries = 0;
   return {
     request: () => observationProjectionSubscribeRequest(current, filter),
-    apply: <E, R>(stream: Stream.Stream<ObservationProjectionUpdate, E, R>) =>
+    apply: <E, R>(stream: Stream.Stream<ObservationProjectionStreamItem, E, R>) =>
       stream.pipe(
         Stream.map((update) => {
-          const next = applyObservationProjectionUpdate(current, update);
+          const next = applyObservationProjectionStreamItem(current, update);
           if (next.cursor !== current.cursor || update.kind === "snapshot") {
             retries = 0;
           }
@@ -72,7 +72,7 @@ const visibleObservationStates = <E, R>(
 export function followObservationProjection<E, R>(
   open: (
     request: ReturnType<typeof observationProjectionSubscribeRequest>,
-  ) => Stream.Stream<ObservationProjectionUpdate, E, R>,
+  ) => Stream.Stream<ObservationProjectionStreamItem, E, R>,
   filter?: {
     readonly subscriptionId?: ObservationSubscriptionId;
     readonly botId?: BotId;

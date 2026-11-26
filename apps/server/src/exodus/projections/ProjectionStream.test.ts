@@ -9,6 +9,9 @@ import {
 } from "@exodus/contracts";
 import {
   EntityVersion,
+  EXODUS_AUTOMATION_COMMAND_METHODS,
+  EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
+  EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -216,6 +219,16 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
       [EXODUS_OBSERVATION_QUERY_METHODS.snapshot]: unavailable,
       [EXODUS_OBSERVATION_QUERY_METHODS.subscribe]: () =>
         Stream.fail({ _tag: "internal_fault" as const }),
+      [EXODUS_OBSERVATION_QUERY_METHODS.summary]: unavailable,
+      [EXODUS_OBSERVATION_QUERY_METHODS.history]: unavailable,
+      [EXODUS_AUTOMATION_COMMAND_METHODS.putGrant]: unavailable,
+      [EXODUS_AUTOMATION_COMMAND_METHODS.revokeGrant]: unavailable,
+      [EXODUS_AUTOMATION_COMMAND_METHODS.confirmProposal]: unavailable,
+      [EXODUS_AUTOMATION_COMMAND_METHODS.rejectProposal]: unavailable,
+      [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot]: unavailable,
+      [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe]: () => Stream.fail({ _tag: "internal_fault" as const }),
+      [EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.grant]: unavailable,
+      [EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.revoke]: unavailable,
       [EXODUS_USAGE_QUERY_METHODS.query]: unavailable,
       [EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]: unavailable,
       [EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob]: unavailable,

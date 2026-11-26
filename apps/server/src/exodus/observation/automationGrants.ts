@@ -21,6 +21,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { listActiveSourceDisclosuresInTx } from "../authorization/sourceDisclosureStore.ts";
 import { CommandAdmission } from "../admission/CommandAdmission.ts";
 import { canonicalJsonDigest } from "../persistence/CommandReceipts.ts";
 import { workerToolPolicy } from "../work/workAdmission.ts";
@@ -77,7 +78,11 @@ export function evaluateAutomationGrant(input: {
     }
   };
   const source =
-    input.liveSourceRead && ceiling.sourceSelectors.some((selector) => {
+    input.liveSourceRead &&
+    (subscription.ownerKind !== "user_private" ||
+      action.audience.kind === "user_private" || action.audience.kind === "restricted_work" ||
+      (action.audience.kind === "bot_private" && action.audience.botId === grant.botId)) &&
+    ceiling.sourceSelectors.some((selector) => {
       if (selector.ownerKind !== subscription.ownerKind ||
           (selector.sourceKind !== undefined && selector.sourceKind !== subscription.sourceKind))
         return false;
@@ -111,10 +116,35 @@ export function evaluateAutomationGrant(input: {
   return { source, project, tools, execution, cadence };
 }
 
+const hasPrivateObservationRead = Effect.fn("AutomationGrants.hasPrivateObservationRead")(function* (
+  subscriptionId: ObservationSubscriptionId,
+  targetBotId: BotId,
+  ruleId?: ObservationRuleId,
+) {
+  const grants = (yield* listActiveSourceDisclosuresInTx({ targetBotId }))
+    .filter((grant) => grant.ruleId === null || grant.ruleId === ruleId);
+  if (grants.some((grant) => grant.subscriptionId === subscriptionId)) return true;
+  const exact = grants.flatMap((grant) =>
+    grant.sourceId === null ? [] : [[grant.sourceId, grant.sourceRevision]],
+  );
+  if (exact.length === 0) return false;
+  const sql = yield* SqlClient.SqlClient;
+  const [match] = yield* sql`
+    SELECT 1 FROM json_each(${JSON.stringify(exact)}) selector
+    JOIN exodus_source_refs source ON source.source_id = json_extract(selector.value, '$[0]')
+      AND source.revision = json_extract(selector.value, '$[1]')
+    WHERE source.native_kind = 'environment_event' AND source.native_scope_id = ${subscriptionId}
+      AND source.owner_kind = 'user_private' AND source.deleted_at IS NULL
+    LIMIT 1
+  `;
+  return match !== undefined;
+});
+
 export const automationScopeInTx = Effect.fn("AutomationGrants.readScope")(function* (
   subscription: ObservationSubscription,
   botId: BotId,
   projectId: ProjectId | null,
+  ruleId?: ObservationRuleId,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [bot] = yield* sql`
@@ -129,7 +159,9 @@ export const automationScopeInTx = Effect.fn("AutomationGrants.readScope")(funct
   const liveSourceRead = bot !== undefined &&
     (subscription.exclusiveBotId === null || subscription.exclusiveBotId === botId) &&
     ((subscription.ownerKind === "project" && subscription.ownerId === projectId && projectGranted) ||
-      (subscription.ownerKind === "bot_private" && subscription.ownerId === botId));
+      (subscription.ownerKind === "bot_private" && subscription.ownerId === botId) ||
+      (subscription.ownerKind === "user_private" &&
+        (yield* hasPrivateObservationRead(subscription.subscriptionId, botId, ruleId))));
   return {
     projectGranted,
     liveSourceRead,
@@ -244,7 +276,7 @@ const make = Effect.gen(function* () {
               AND grant_id = ${grant.grantId}
           `;
           if (pausedPeer !== undefined) return yield* Effect.fail(denied);
-          const scope = yield* automationScopeInTx(sub, rule.responsibleBotId, rule.targetProjectId);
+          const scope = yield* automationScopeInTx(sub, rule.responsibleBotId, rule.targetProjectId, rule.ruleId);
           if (!Object.values(evaluateAutomationGrant({ ...scope, subscription: sub, rule: candidate, grant })).every(Boolean))
             return yield* Effect.fail(denied);
           const updated: ObservationRule = {

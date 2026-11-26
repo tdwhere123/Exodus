@@ -4,6 +4,9 @@ import * as Schema from "effect/Schema";
 
 import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "../content/assets.ts";
 import {
+  EXODUS_AUTOMATION_COMMAND_METHODS,
+  EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
+  EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -92,6 +95,9 @@ describe("WebSocket RPC contracts", () => {
 
   it("registers every declared WebSocket RPC method in WsRpcGroup", () => {
     const expectedMethods = [
+      ...Object.values(EXODUS_AUTOMATION_COMMAND_METHODS),
+      ...Object.values(EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS),
+      ...Object.values(EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS),
       ...Object.values(WS_METHODS),
       ...Object.values(ORCHESTRATION_V2_WS_METHODS),
       ...Object.values(EXODUS_WS_METHODS),

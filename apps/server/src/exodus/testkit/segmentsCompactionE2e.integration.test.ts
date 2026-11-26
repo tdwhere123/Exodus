@@ -17,13 +17,7 @@ import {
 import {
   ChapterCreateMarkCommand,
   type CommandEnvelope,
-  EXODUS_LIFECYCLE_QUERY_METHODS,
-  EXODUS_MILESTONE_DEEP_LINK_METHODS,
-  EXODUS_OBSERVATION_QUERY_METHODS,
-  EXODUS_PERSONA_QUERY_METHODS,
-  EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_TIMELINE_QUERY_METHODS,
-  EXODUS_USAGE_QUERY_METHODS,
   EXODUS_WS_METHODS,
   ExodusRpcGroup,
   GrantBotProjectCommand,
@@ -39,6 +33,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
+import type * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -54,6 +49,7 @@ import * as ProjectionStore from "../../orchestration-v2/projection/ProjectionSt
 import * as IdleCompactionService from "../../orchestration-v2/reactions/IdleCompactionService.ts";
 import * as ThreadSearch from "../../orchestration-v2/streams/ThreadSearch.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
+import { HostResources } from "../../resourceTelemetry/HostResources.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import { makeOrchestrationHandlers } from "../../ws/handlers/orchestrationHandlers.ts";
 import * as BotService from "../bots/BotService.ts";
@@ -122,29 +118,8 @@ const waitForCompletedRun = Effect.fn("SegmentsCompactionE2e.waitForCompletedRun
 const makeRpcClient = Effect.fn("SegmentsCompactionE2e.makeRpcClient")(function* () {
   const handlers = yield* makeOrchestrationHandlers();
   const group = ExodusRpcGroup.middleware(RpcScopeAuthorization);
-  const layer = group.toLayer({
-    [EXODUS_WS_METHODS.subscribeProjection]: handlers[EXODUS_WS_METHODS.subscribeProjection],
-    [EXODUS_WS_METHODS.dispatchCommand]: handlers[EXODUS_WS_METHODS.dispatchCommand],
-    [EXODUS_WS_METHODS.queryEvidence]: handlers[EXODUS_WS_METHODS.queryEvidence],
-    [EXODUS_PERSONA_QUERY_METHODS.current]: handlers[EXODUS_PERSONA_QUERY_METHODS.current],
-    [EXODUS_PERSONA_QUERY_METHODS.history]: handlers[EXODUS_PERSONA_QUERY_METHODS.history],
-    [EXODUS_TIMELINE_QUERY_METHODS.ruler]: handlers[EXODUS_TIMELINE_QUERY_METHODS.ruler],
-    [EXODUS_TIMELINE_QUERY_METHODS.windowAround]:
-      handlers[EXODUS_TIMELINE_QUERY_METHODS.windowAround],
-    [EXODUS_TIMELINE_QUERY_METHODS.search]: handlers[EXODUS_TIMELINE_QUERY_METHODS.search],
-    [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: handlers[EXODUS_RICH_CONTENT_QUERY_METHODS.list],
-    [EXODUS_RICH_CONTENT_QUERY_METHODS.replay]: handlers[EXODUS_RICH_CONTENT_QUERY_METHODS.replay],
-    [EXODUS_OBSERVATION_QUERY_METHODS.snapshot]:
-      handlers[EXODUS_OBSERVATION_QUERY_METHODS.snapshot],
-    [EXODUS_OBSERVATION_QUERY_METHODS.subscribe]:
-      handlers[EXODUS_OBSERVATION_QUERY_METHODS.subscribe],
-    [EXODUS_USAGE_QUERY_METHODS.query]: handlers[EXODUS_USAGE_QUERY_METHODS.query],
-    [EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]:
-      handlers[EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact],
-    [EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob]:
-      handlers[EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob],
-    [EXODUS_MILESTONE_DEEP_LINK_METHODS.open]: handlers[EXODUS_MILESTONE_DEEP_LINK_METHODS.open],
-  });
+  const exodusHandlers: Pick<typeof handlers, RpcGroup.Rpcs<typeof group>["_tag"]> = handlers;
+  const layer = group.toLayer(exodusHandlers);
   return yield* RpcTest.makeClient(group).pipe(
     Effect.provide(
       Layer.merge(
@@ -162,6 +137,7 @@ const makeRuntimeTestLayer = (pi: Effect.Success<ReturnType<typeof makePiTestHar
     ServerSettings.layerTest({
       providerInstances: { [pi.instanceId]: { driver: "pi", enabled: true } },
     }),
+    Layer.mock(HostResources)({}),
     Layer.mock(ThreadSearch.ThreadSearch)({}),
     Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
     Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({}),
