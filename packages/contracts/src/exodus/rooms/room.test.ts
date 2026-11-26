@@ -23,6 +23,7 @@ import {
   RoomSetProjectCommand,
   RoomStopMemberRunCommand,
   RoomUserCommands,
+  SendRoomMessagePayload,
   extractMentionedBotIds,
 } from "@exodus/contracts/exodus";
 
@@ -34,6 +35,36 @@ const decodeMessage = Schema.decodeUnknownSync(RoomMessage);
 const decodeMention = Schema.decodeUnknownSync(RoomMention);
 const decodeDelivery = Schema.decodeUnknownSync(RecipientDelivery);
 const decodeCreatePayload = Schema.decodeUnknownSync(CreateRoomPayload);
+
+it("decodes explicit held-queue choices for individual Room bindings", () => {
+  const send = {
+    roomId: "room-1",
+    text: "Continue the discussion",
+    heldQueueDispositions: [
+      {
+        botId: "bot-1",
+        bindingId: "binding-1",
+        action: "resume_then_send",
+        expectedPauseVersion: 2,
+      },
+      { botId: "bot-2", bindingId: "binding-2", action: "clear_and_send", expectedPauseVersion: 4 },
+    ],
+  } as const;
+  expectRoundTrip(SendRoomMessagePayload, send);
+  const decode = Schema.decodeUnknownSync(SendRoomMessagePayload);
+  expect(() =>
+    decode({
+      ...send,
+      heldQueueDispositions: [send.heldQueueDispositions[0], send.heldQueueDispositions[0]],
+    }),
+  ).toThrow();
+  expect(() =>
+    decode({
+      ...send,
+      heldQueueDispositions: [{ ...send.heldQueueDispositions[0], expectedPauseVersion: 0 }],
+    }),
+  ).toThrow();
+});
 
 function expectRoundTrip<S extends Schema.Constraint>(
   schema: S & { readonly DecodingServices: never; readonly EncodingServices: never },

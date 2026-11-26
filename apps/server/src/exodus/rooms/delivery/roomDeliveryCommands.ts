@@ -1,9 +1,9 @@
 import {
   CommandId,
   NonNegativeInt,
+  OrchestrationV2Command,
   PositiveInt,
   type RunAttemptId,
-  type RunId,
   type ThreadId,
 } from "@exodus/contracts";
 import {
@@ -25,6 +25,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ThreadManagementService } from "../../../orchestration-v2/threads/ThreadManagementService.ts";
+import { EVENT_LOG_PRUNED_THROUGH } from "../../../persistence/OrchestrationEventStore.ts";
 import { CommandAdmission } from "../../admission/CommandAdmission.ts";
 import {
   admitRoomMessage,
@@ -167,6 +168,7 @@ const commitRetry = Effect.fn("RoomDeliveryCommands.commitRetry")(function* (
     now,
     requestId: envelope.requestId,
     inputs: delivery.frozenInput.inputs,
+    queueControl: { kind: "retry", frozen: delivery.frozenInput.queueControl },
     message: {
       sourceId: delivery.sourceId,
       revision: delivery.messageRevision,
@@ -191,6 +193,8 @@ const commitRetry = Effect.fn("RoomDeliveryCommands.commitRetry")(function* (
 const retryRoomDelivery = Effect.fn("RoomDeliveryCommands.retry")(function* (
   envelope: CommandEnvelope,
 ) {
+  const replay = yield* readRoomCommandReplay(envelope);
+  if (replay !== undefined) return replay;
   const payload = yield* decodeRetry(envelope.payload).pipe(
     Effect.mapError(() => invalidRoomTarget),
   );
@@ -233,38 +237,63 @@ const cancelPendingRoomEffect = Effect.fn("RoomDeliveryCommands.cancelPending")(
   if (cancelled === undefined) return yield* Effect.fail(invalidRoomTarget);
 });
 
-const nativeControlWasCommitted = Effect.fn("RoomDeliveryCommands.controlWasCommitted")(function* (
-  commandId: CommandId,
-  commandType: "queued-run.cancel" | "run.interrupt",
-  threadId: ThreadId,
-  runId: RunId,
-) {
+type NativeRoomControl = Extract<
+  OrchestrationV2Command,
+  { readonly type: "queued-run.cancel" | "run.interrupt" }
+>;
+const decodeControl = Schema.decodeUnknownEffect(OrchestrationV2Command);
+
+const nativeControlOutcome = Effect.fn("RoomDeliveryCommands.nativeControlOutcome")(function* ({
+  commandId,
+  type,
+  threadId,
+  runId,
+}: NativeRoomControl) {
   const sql = yield* SqlClient.SqlClient;
-  const [receipt] = yield* sql<{ matches: number }>`
-    SELECT (
-      receipt.aggregate_kind = 'thread' AND receipt.aggregate_id = ${threadId}
-      AND receipt.command_type = ${commandType} AND receipt.status = 'accepted'
-      AND EXISTS (
+  const [receipt] = yield* sql<{ outcome: "accepted" | "rejected" | "unknown" }>`
+    SELECT CASE
+      WHEN receipt.aggregate_kind <> 'thread' OR receipt.aggregate_id <> ${threadId}
+        OR receipt.command_type <> ${type} OR receipt.status <> 'accepted'
+        THEN 'rejected'
+      WHEN EXISTS (
         SELECT 1 FROM orchestration_events AS event
         WHERE event.command_id = receipt.command_id AND event.aggregate_kind = 'thread'
           AND event.stream_id = ${threadId} AND event.application_event_version = 2
           AND json_extract(event.metadata_json, '$.runId') = ${runId}
-      )
-    ) AS matches FROM orchestration_command_receipts AS receipt WHERE receipt.command_id = ${commandId}
+      ) THEN 'accepted'
+      WHEN receipt.result_sequence <= (
+        SELECT last_sequence FROM orchestration_v2_projection_metadata
+        WHERE projection_name = ${EVENT_LOG_PRUNED_THROUGH}
+      ) THEN 'unknown'
+      ELSE 'rejected'
+    END AS outcome FROM orchestration_command_receipts AS receipt WHERE receipt.command_id = ${commandId}
   `;
-  if (receipt === undefined) return false;
-  if (receipt.matches !== 1) return yield* Effect.fail(invalidRoomTarget);
-  return true;
+  return receipt?.outcome;
 });
 
-const cancelNativeRoomRun = Effect.fn("RoomDeliveryCommands.cancelNative")(function* (
-  envelope: CommandEnvelope,
-  delivery: StoredRoomDelivery,
+const dispatchReservedControl = Effect.fn("RoomDeliveryCommands.dispatchReserved")(function* (
+  threads: ThreadManagementService["Service"],
+  command: NativeRoomControl,
 ) {
+  const recorded = yield* nativeControlOutcome(command);
+  if (recorded !== undefined) return recorded;
+  yield* threads.dispatch(command).pipe(Effect.ignore);
+  return yield* nativeControlOutcome(command);
+});
+
+function reserveControl(intent: NativeRoomControl & Schema.JsonObject) {
+  return { intent, nativeCommands: [{ commandId: intent.commandId, messageId: null }] };
+}
+
+const prepareNativeCancel = Effect.fn("RoomDeliveryCommands.prepareNativeCancel")(function* (
+  envelope: CommandEnvelope,
+  payload: CancelRoomDeliveryPayload,
+) {
+  const delivery = yield* requireDelivery(envelope, payload);
   const { nativeRunId: runId, nativeThreadId: threadId } = delivery;
-  if (runId === null || threadId === null) return yield* Effect.fail(invalidRoomTarget);
-  const commandId = CommandId.make(`room-control:${envelope.requestId}`);
-  if (yield* nativeControlWasCommitted(commandId, "queued-run.cancel", threadId, runId)) return;
+  if (delivery.status !== "native_accepted" || runId === null || threadId === null) {
+    return yield* Effect.fail(invalidRoomTarget);
+  }
   const sql = yield* SqlClient.SqlClient;
   const [queued] = yield* sql<{ revision: number }>`
     SELECT COALESCE(json_extract(payload_json, '$.queueRevision'), 0) AS revision
@@ -272,53 +301,93 @@ const cancelNativeRoomRun = Effect.fn("RoomDeliveryCommands.cancelNative")(funct
       AND status = 'queued' AND json_type(payload_json, '$.startedAt') = 'null'
   `;
   if (queued === undefined) return yield* Effect.fail(invalidRoomTarget);
-  const threads = yield* ThreadManagementService;
-  yield* threads
-    .dispatch({
-      type: "queued-run.cancel",
-      commandId,
-      threadId,
-      runId,
-      expectedRevision: NonNegativeInt.make(queued.revision),
-    })
-    .pipe(Effect.mapError(() => invalidRoomTarget));
-  if (!(yield* nativeControlWasCommitted(commandId, "queued-run.cancel", threadId, runId))) {
+  return reserveControl({
+    type: "queued-run.cancel",
+    commandId: CommandId.make(`server:exodus:room-control:${envelope.requestId}`),
+    threadId,
+    runId,
+    expectedRevision: NonNegativeInt.make(queued.revision),
+  });
+});
+
+const commitNativeCancel = Effect.fn("RoomDeliveryCommands.commitNativeCancel")(function* (
+  payload: CancelRoomDeliveryPayload,
+  command: Extract<NativeRoomControl, { type: "queued-run.cancel" }>,
+) {
+  const delivery = yield* readRoomDelivery(payload);
+  if (
+    delivery === undefined ||
+    delivery.nativeThreadId !== command.threadId ||
+    delivery.nativeRunId !== command.runId
+  ) {
     return yield* Effect.fail(invalidRoomTarget);
   }
+  if (delivery.status === "cancelled") return { ...deliveryWrite(delivery), changes: [] };
+  if (delivery.status !== "native_accepted") return yield* Effect.fail(invalidRoomTarget);
+  const updated = yield* updateRoomDeliveryStatus(delivery, "cancelled");
+  if (updated === undefined) return yield* Effect.fail(invalidRoomTarget);
+  return deliveryWrite(updated);
+});
+
+const commitPendingCancel = Effect.fn("RoomDeliveryCommands.commitPendingCancel")(function* (
+  envelope: CommandEnvelope,
+  payload: CancelRoomDeliveryPayload,
+) {
+  const delivery = yield* requireDelivery(envelope, payload);
+  if (delivery.status !== "accepted") return yield* Effect.fail(invalidRoomTarget);
+  yield* cancelPendingRoomEffect(delivery);
+  const updated = yield* updateRoomDeliveryStatus(delivery, "cancelled");
+  if (updated === undefined) return yield* Effect.fail(invalidRoomTarget);
+  return deliveryWrite(updated);
 });
 
 const cancelRoomDelivery = Effect.fn("RoomDeliveryCommands.cancel")(function* (
   envelope: CommandEnvelope,
 ) {
+  const replay = yield* readRoomCommandReplay(envelope);
+  if (
+    replay !== undefined &&
+    (replay.outcome.kind !== "error" || replay.outcome.error._tag !== "unknown_outcome")
+  ) {
+    return replay;
+  }
   const payload = yield* decodeCancel(envelope.payload).pipe(
     Effect.mapError(() => invalidRoomTarget),
   );
-  const initial = yield* requireDelivery(envelope, payload);
-  if (initial.status === "native_accepted") yield* cancelNativeRoomRun(envelope, initial);
   const admission = yield* CommandAdmission;
-  return yield* admission.admit(
+  if (replay === undefined) {
+    const delivery = yield* requireDelivery(envelope, payload);
+    if (delivery.status !== "native_accepted") {
+      return yield* admission.admit(envelope, commitPendingCancel(envelope, payload));
+    }
+  }
+  const { admitWithNativeControl } = admission;
+  if (admitWithNativeControl === undefined) {
+    return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
+  }
+  const threads = yield* ThreadManagementService;
+  return yield* admitWithNativeControl(
     envelope,
-    Effect.gen(function* () {
-      const delivery = yield* requireDelivery(envelope, payload);
-      if (delivery.commandId !== initial.commandId || delivery.status !== initial.status) {
-        return yield* Effect.fail(invalidRoomTarget);
-      }
-      if (delivery.status === "accepted") yield* cancelPendingRoomEffect(delivery);
-      else if (delivery.status !== "native_accepted") return yield* Effect.fail(invalidRoomTarget);
-      const updated = yield* updateRoomDeliveryStatus(delivery, "cancelled");
-      if (updated === undefined) return yield* Effect.fail(invalidRoomTarget);
-      return deliveryWrite(updated);
+    prepareNativeCancel(envelope, payload),
+    Effect.fn("RoomDeliveryCommands.executeCancel")(function* (intent) {
+      const command = yield* decodeControl(intent).pipe(
+        Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
+      );
+      if (command.type !== "queued-run.cancel")
+        return yield* Effect.fail({ _tag: "internal_fault" } as const);
+      const outcome = yield* dispatchReservedControl(threads, command);
+      if (outcome === undefined || outcome === "unknown") return undefined;
+      return outcome === "accepted"
+        ? commitNativeCancel(payload, command)
+        : Effect.fail(invalidRoomTarget);
     }),
   );
 });
 
-const stopRoomMemberRun = Effect.fn("RoomDeliveryCommands.stop")(function* (
+const prepareNativeStop = Effect.fn("RoomDeliveryCommands.prepareNativeStop")(function* (
   envelope: CommandEnvelope,
+  payload: StopRoomMemberRunPayload,
 ) {
-  const payload = yield* decodeStop(envelope.payload).pipe(
-    Effect.mapError(() => invalidRoomTarget),
-  );
-  if (envelope.expectedVersion !== null) return yield* Effect.fail(invalidRoomTarget);
   const sql = yield* SqlClient.SqlClient;
   const [target] = yield* sql<{
     threadId: ThreadId;
@@ -334,39 +403,65 @@ const stopRoomMemberRun = Effect.fn("RoomDeliveryCommands.stop")(function* (
       AND binding.kind = 'room_member' AND binding.bot_id = ${payload.botId}
   `;
   if (target === undefined) return yield* Effect.fail(invalidRoomTarget);
-  const commandId = CommandId.make(`room-control:${envelope.requestId}`);
   const { threadId, activeAttemptId } = target;
   const { runId, expectedVersion, reason } = payload;
-  if (!(yield* nativeControlWasCommitted(commandId, "run.interrupt", threadId, runId))) {
-    if (
-      !["preparing", "starting", "running", "waiting"].includes(target.status) ||
-      activeAttemptId === null ||
-      (expectedVersion !== undefined && expectedVersion !== activeAttemptId)
-    ) {
-      return yield* Effect.fail(invalidRoomTarget);
-    }
-    const threads = yield* ThreadManagementService;
-    yield* threads
-      .dispatch({
-        type: "run.interrupt",
-        commandId,
-        threadId,
-        runId,
-        expectedVersion: activeAttemptId,
-        ...(reason === undefined ? {} : { reason }),
-      })
-      .pipe(Effect.mapError(() => invalidRoomTarget));
-    if (!(yield* nativeControlWasCommitted(commandId, "run.interrupt", threadId, runId))) {
-      return yield* Effect.fail(invalidRoomTarget);
-    }
+  if (
+    !["preparing", "starting", "running", "waiting"].includes(target.status) ||
+    activeAttemptId === null ||
+    (expectedVersion !== undefined && expectedVersion !== activeAttemptId)
+  ) {
+    return yield* Effect.fail(invalidRoomTarget);
   }
-  const admission = yield* CommandAdmission;
-  return yield* admission.admit(
+  return reserveControl({
+    type: "run.interrupt",
+    commandId: CommandId.make(`server:exodus:room-control:${envelope.requestId}`),
+    threadId,
+    runId,
+    expectedVersion: activeAttemptId,
+    ...(reason === undefined ? {} : { reason }),
+  });
+});
+
+const stopRoomMemberRun = Effect.fn("RoomDeliveryCommands.stop")(function* (
+  envelope: CommandEnvelope,
+) {
+  const replay = yield* readRoomCommandReplay(envelope);
+  if (
+    replay !== undefined &&
+    (replay.outcome.kind !== "error" || replay.outcome.error._tag !== "unknown_outcome")
+  ) {
+    return replay;
+  }
+  const payload = yield* decodeStop(envelope.payload).pipe(
+    Effect.mapError(() => invalidRoomTarget),
+  );
+  if (envelope.expectedVersion !== null) return yield* Effect.fail(invalidRoomTarget);
+  const { admitWithNativeControl } = yield* CommandAdmission;
+  if (admitWithNativeControl === undefined) {
+    return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
+  }
+  const threads = yield* ThreadManagementService;
+  return yield* admitWithNativeControl(
     envelope,
-    Effect.succeed({
-      value: { roomId: payload.roomId, botId: payload.botId, threadId, runId },
-      changes: [],
-      effects: [],
+    prepareNativeStop(envelope, payload),
+    Effect.fn("RoomDeliveryCommands.executeStop")(function* (intent) {
+      const command = yield* decodeControl(intent).pipe(
+        Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
+      );
+      if (command.type !== "run.interrupt")
+        return yield* Effect.fail({ _tag: "internal_fault" } as const);
+      const outcome = yield* dispatchReservedControl(threads, command);
+      if (outcome === undefined || outcome === "unknown") return undefined;
+      if (outcome === "rejected") return Effect.fail(invalidRoomTarget);
+      return Effect.succeed({
+        value: {
+          roomId: payload.roomId,
+          botId: payload.botId,
+          threadId: command.threadId,
+          runId: command.runId,
+        },
+        changes: [],
+      });
     }),
   );
 });
@@ -386,8 +481,6 @@ export const roomDeliveryCommandHandlers = new Map(
   [...handlers].map(([command, handler]) => [
     command,
     Effect.fn("RoomDeliveryCommands.dispatch")(function* (envelope: CommandEnvelope) {
-      const replay = yield* readRoomCommandReplay(envelope);
-      if (replay !== undefined) return replay;
       return yield* handler(envelope);
     }),
   ]),

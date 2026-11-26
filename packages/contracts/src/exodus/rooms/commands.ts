@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { ChatAttachment } from "../../content/chatAttachment.ts";
 import { OrchestrationMessageContext } from "../../content/composerContext.ts";
+import { OrchestrationV2HeldQueueDisposition } from "../../orchestration/v2/v2ThreadRecords.ts";
 import {
   ProjectId,
   RunAttemptId,
@@ -122,6 +123,22 @@ export const SendRoomMessagePayload = Schema.Struct({
   replyToMessageId: Schema.optionalKey(Schema.NullOr(MessageId)),
   attachments: Schema.optionalKey(Schema.Array(ChatAttachment)),
   composerContext: Schema.optionalKey(OrchestrationMessageContext),
+  heldQueueDispositions: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        botId: BotId,
+        bindingId: BindingId,
+        ...OrchestrationV2HeldQueueDisposition.fields,
+      }),
+    ).check(
+      Schema.makeFilter(
+        (choices) =>
+          new Set(choices.map(({ botId, bindingId }) => JSON.stringify([botId, bindingId])))
+            .size === choices.length,
+        { message: "Use one held-queue disposition per Room recipient binding." },
+      ),
+    ),
+  ),
 });
 export type SendRoomMessagePayload = typeof SendRoomMessagePayload.Type;
 

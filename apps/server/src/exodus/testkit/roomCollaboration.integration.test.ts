@@ -878,16 +878,33 @@ it.live(
             .queuePause?.hold,
         ).toBeTruthy();
 
-        yield* dispatch({
+        const mixedSend = yield* dispatch({
           command: RoomSendMessageCommand,
-          requestId: RequestId.make("orchid-while-birch-paused"),
+          requestId: RequestId.make("room-send-while-birch-paused"),
           expectedVersion: null,
           payload: {
             roomId: room.roomId,
             text: "Only Orchid should run",
-            mentions: [{ kind: "bot", botId: orchid }],
+            mentions: [
+              { kind: "bot", botId: orchid },
+              { kind: "bot", botId: birch },
+            ],
           },
         });
+        if (mixedSend.outcome.kind !== "success")
+          return yield* Effect.die(new Error("Expected Room send to be admitted"));
+        const mixedDeliveries = (
+          mixedSend.outcome.value as { deliveries: readonly RecipientDelivery[] }
+        ).deliveries;
+        const pausedDelivery = mixedDeliveries.find(
+          (delivery) => delivery.recipientBotId === birch,
+        )!;
+        yield* waitForExodusCondition(
+          "Birch delivery rejected while its old queue remains held",
+          readRoomDelivery(pausedDelivery).pipe(
+            Effect.map((delivery) => (delivery?.status === "rejected" ? delivery : undefined)),
+          ),
+        );
         yield* waitForExodusCondition(
           "Orchid finished while Birch stayed paused",
           listRoomTimelineMessages({ roomId: room.roomId }).pipe(
@@ -904,6 +921,7 @@ it.live(
           stoppable.nativeSource!.threadId,
         );
         expect(pausedBirch.thread.queuePause?.hold).toBeTruthy();
+        expect(pausedBirch.thread.queuePause?.version).toBeDefined();
         expect(pausedBirch.runs.find((run) => run.id === heldRun.id)?.status).toBe("queued");
         expect(pi.endpoint.requests).toHaveLength(requestsAtPause + 1);
 
@@ -916,6 +934,14 @@ it.live(
             roomId: room.roomId,
             text: "@Birch start restricted analysis worker",
             mentions: [{ kind: "bot", botId: birch }],
+            heldQueueDispositions: [
+              {
+                botId: birch,
+                bindingId: pausedDelivery.bindingId,
+                action: "resume_then_send",
+                expectedPauseVersion: pausedBirch.thread.queuePause!.version,
+              },
+            ],
           },
         } satisfies CommandEnvelope);
         expect(workerOriginSend.outcome.kind).toBe("success");

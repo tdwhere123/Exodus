@@ -35,6 +35,7 @@ import {
   type ExecutionSnapshotAdmission,
 } from "../runtime/executionSnapshots.ts";
 import { executionDispatchSelection } from "../runtime/executionStart.ts";
+import { makeReservedCommandAdmission } from "./requestReservation.ts";
 
 type AdmissionWrite = {
   readonly value: Schema.Json;
@@ -110,6 +111,9 @@ export class CommandAdmission extends Context.Service<
       envelope: CommandEnvelope,
       write: Effect.Effect<AdmissionWrite, PreconditionError | SqlError, SqlClient.SqlClient>,
     ) => Effect.Effect<CommandReceipt, CommandError>;
+    readonly admitWithNativeControl?: Effect.Success<
+      ReturnType<typeof makeReservedCommandAdmission>
+    >;
   }
 >()("@exodus/server/exodus/admission/CommandAdmission") {}
 
@@ -214,7 +218,8 @@ const make = Effect.gen(function* () {
       );
     },
   );
-  return CommandAdmission.of({ admit });
+  const admitWithNativeControl = yield* makeReservedCommandAdmission(sql, events);
+  return CommandAdmission.of({ admit, admitWithNativeControl });
 });
 
 export const layer = Layer.effect(CommandAdmission, make);

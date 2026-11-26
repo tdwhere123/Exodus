@@ -51,6 +51,11 @@ const MessageInputs = Schema.Struct({
   attachments: SendRoomMessagePayload.fields.attachments,
   composerContext: SendRoomMessagePayload.fields.composerContext,
 });
+const RecipientQueueDisposition = SendRoomMessagePayload.fields.heldQueueDispositions.schema.value;
+const FrozenRoomQueueControl = Schema.Struct({
+  observedPauseVersion: Schema.NullOr(PositiveInt),
+  disposition: Schema.NullOr(RecipientQueueDisposition),
+});
 export const StoredRoomDeliveryInput = Schema.Struct({
   ...RecipientDeliveryFrozenInput.fields,
   dispatchRequestId: RequestId,
@@ -58,6 +63,7 @@ export const StoredRoomDeliveryInput = Schema.Struct({
   memberRevision: Revision,
   coordinatorBotId: BotId,
   inputs: MessageInputs,
+  queueControl: Schema.optionalKey(FrozenRoomQueueControl),
 });
 export type StoredRoomDeliveryInput = typeof StoredRoomDeliveryInput.Type;
 const encodeStoredDelivery = Schema.encodeEffect(Schema.fromJsonString(StoredRoomDeliveryInput));
@@ -80,6 +86,7 @@ export function publicRoomDeliveryInput(
     memberRevision: _member,
     coordinatorBotId: _coordinator,
     inputs: _inputs,
+    queueControl: _queueControl,
     ...frozen
   } = input;
   return frozen;
@@ -149,14 +156,42 @@ export const prepareRoomDeliveryWrite = Effect.fn("RoomAdmission.prepareDelivery
     readonly requestId: CommandEnvelope["requestId"];
     readonly inputs: typeof MessageInputs.Type;
     readonly now: Room["updatedAt"];
+    readonly queueControl:
+      | {
+          readonly kind: "send";
+          readonly choices: ReadonlyArray<typeof RecipientQueueDisposition.Type>;
+        }
+      | { readonly kind: "retry"; readonly frozen: StoredRoomDeliveryInput["queueControl"] };
   }) {
     const { room, prepared, message, commandId, now } = input;
     const { target, modelSelection, workspaceIdentity, allowedSkillIds } = prepared;
     const sql = yield* SqlClient.SqlClient;
-    const [confirmed] = yield* sql`
-    SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id = ${target.threadId}
+    const [confirmed] = yield* sql<{ pauseVersion: number | null; held: number }>`
+    SELECT json_extract(payload_json, '$.queuePause.version') AS pauseVersion,
+      json_type(payload_json, '$.queuePause.hold') = 'object' AS held
+    FROM orchestration_v2_projection_threads WHERE thread_id = ${target.threadId}
       AND deleted_at IS NULL
   `;
+    const observedPauseVersion =
+      confirmed?.pauseVersion == null ? null : PositiveInt.make(confirmed.pauseVersion);
+    const matchesRecipient = (choice: typeof RecipientQueueDisposition.Type) =>
+      choice.botId === target.bot.botId && choice.bindingId === target.bindingId;
+    const queueControl =
+      input.queueControl.kind === "send"
+        ? {
+            observedPauseVersion,
+            disposition: input.queueControl.choices.find(matchesRecipient) ?? null,
+          }
+        : input.queueControl.frozen;
+    const choice = queueControl?.disposition;
+    const heldQueueDisposition =
+      confirmed?.held === 1 &&
+      choice != null &&
+      matchesRecipient(choice) &&
+      choice.expectedPauseVersion === queueControl?.observedPauseVersion &&
+      choice.expectedPauseVersion === observedPauseVersion
+        ? { action: choice.action, expectedPauseVersion: choice.expectedPauseVersion }
+        : undefined;
     const snapshotId = ExecutionSnapshotId.make(`snapshot:${commandId}`);
     const sources = [{ sourceId: message.sourceId, revision: message.revision }];
     const frozenInput: StoredRoomDeliveryInput = {
@@ -170,6 +205,7 @@ export const prepareRoomDeliveryWrite = Effect.fn("RoomAdmission.prepareDelivery
       memberRevision: target.memberRevision,
       coordinatorBotId: room.coordinatorBotId,
       inputs: input.inputs,
+      ...(queueControl === undefined ? {} : { queueControl }),
     };
     const model = executionDispatchSelection(modelSelection);
     const effect: RoomDispatch = {
@@ -201,6 +237,7 @@ export const prepareRoomDeliveryWrite = Effect.fn("RoomAdmission.prepareDelivery
             ? {}
             : { context: input.inputs.composerContext }),
           dispatchMode: { type: "queue_after_active" },
+          ...(heldQueueDisposition === undefined ? {} : { heldQueueDisposition }),
           createdBy: "user",
           creationSource: "web",
         },
@@ -306,7 +343,7 @@ const admitRecipient = Effect.fn("RoomAdmission.admitRecipient")(function* (
   message: RoomMessage,
   prepared: PreparedRoomMember,
   requestId: CommandEnvelope["requestId"],
-  { attachments, composerContext }: SendRoomMessagePayload,
+  { attachments, composerContext, heldQueueDispositions }: SendRoomMessagePayload,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { bot, bindingId, generation } = prepared.target;
@@ -321,6 +358,7 @@ const admitRecipient = Effect.fn("RoomAdmission.admitRecipient")(function* (
     commandId,
     requestId,
     now,
+    queueControl: { kind: "send", choices: heldQueueDispositions ?? [] },
     inputs: {
       ...(attachments === undefined ? {} : { attachments }),
       ...(composerContext === undefined ? {} : { composerContext }),

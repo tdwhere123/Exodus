@@ -1,7 +1,11 @@
 import { assert, it } from "@effect/vitest";
-import { MessageId, RunId } from "@exodus/contracts";
-import { Revision } from "@exodus/contracts/exodus";
-import type { CommandId } from "@exodus/contracts";
+import { CommandId, MessageId, PositiveInt, RunId, type ThreadId } from "@exodus/contracts";
+import {
+  RequestId,
+  Revision,
+  RoomStopMemberRunCommand,
+  type SendRoomMessagePayload,
+} from "@exodus/contracts/exodus";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -9,17 +13,21 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { startEffectWorkerWithRelay } from "../../../host/startup/serverRuntimeStartup.ts";
+import { OrchestratorV2 } from "../../../orchestration-v2/commands/Orchestrator.ts";
 import { EffectOutboxV2 } from "../../../orchestration-v2/journal/EffectOutbox.ts";
 import { OrchestrationEventStore } from "../../../persistence/OrchestrationEventStore.ts";
 import * as SourceAuthorization from "../../authorization/SourceAuthorization.ts";
+import { ExodusDispatchEffect } from "../../effects/DispatchEffect.ts";
 import { LifecycleService } from "../../lifecycle/lifecycleService.ts";
 import * as ExodusRecovery from "../../recovery/exodusRecoveryService.ts";
 import * as StartupBarriers from "../../recovery/startupBarriers.ts";
 import { admitRoomMessage } from "../admission/roomAdmission.ts";
-import { readRoomDelivery } from "../delivery/roomDeliveryControl.ts";
+import { roomDeliveryCommandHandlers } from "../delivery/roomDeliveryCommands.ts";
+import { dispatchRoomDelivery, readRoomDelivery } from "../delivery/roomDeliveryControl.ts";
 import { removeRoomMemberInTx } from "../crud/roomStore.ts";
 import * as RoomEventObserver from "../runtime/roomEventObserver.ts";
 import {
@@ -37,6 +45,84 @@ import {
   runRoomEffect,
   seedRoom,
 } from "./roomRecovery.testkit.ts";
+
+const decodeRoomEffect = Schema.decodeUnknownEffect(Schema.fromJsonString(ExodusDispatchEffect));
+
+it.live("clears a held Room queue only with the matching explicit pause version", () =>
+  Effect.gen(function* () {
+    const directory = yield* makeRecoveryDirectory;
+    yield* Effect.gen(function* () {
+      const roomId = yield* seedRoom();
+      const sql = yield* SqlClient.SqlClient;
+      const native = yield* OrchestratorV2;
+      const send = Effect.fn("RoomRecoveryTest.sendToCedar")(function* (
+        text: string,
+        choices?: SendRoomMessagePayload["heldQueueDispositions"],
+      ) {
+        const requestId = RequestId.make(text);
+        const receipt = yield* admitRoomMessage({
+          ...roomSend(roomId),
+          requestId,
+          payload: {
+            roomId,
+            text,
+            mentions: [{ kind: "bot", botId: cedar }],
+            ...(choices === undefined ? {} : { heldQueueDispositions: choices }),
+          },
+        });
+        assert.equal(receipt.outcome.kind, "success");
+        const [effect] = yield* sql<{ id: string; threadId: ThreadId; payload: string }>`
+          SELECT effect_id AS id, thread_id AS threadId, payload_json AS payload
+          FROM orchestration_v2_effect_outbox WHERE effect_id = ${receipt.receiptId + ":0"}
+        `;
+        const request = yield* decodeRoomEffect(effect!.payload);
+        yield* dispatchRoomDelivery({ ...effect!, request }, native.dispatch, "5 seconds");
+        return (yield* readRoomDelivery({ commandId: CommandId.make(request.message.messageId) }))!;
+      });
+      const active = yield* send("Active Room turn");
+      const queued = yield* send("Old queued Room turn");
+      const stop = roomDeliveryCommandHandlers.get(RoomStopMemberRunCommand)!;
+      assert.equal(
+        (yield* stop({
+          command: RoomStopMemberRunCommand,
+          requestId: RequestId.make("stop-cedar"),
+          expectedVersion: null,
+          payload: { roomId, botId: cedar, runId: active.nativeRunId! },
+        })).outcome.kind,
+        "success",
+      );
+      const paused = yield* native.getThreadProjection(active.threadId);
+      const version = paused.thread.queuePause!.version;
+      assert.equal(paused.runs.find((run) => run.id === queued.nativeRunId)?.status, "queued");
+      const choice = {
+        botId: cedar,
+        bindingId: active.bindingId,
+        action: "clear_and_send",
+        expectedPauseVersion: version,
+      } as const;
+      const stale = yield* send("Stale Room queue choice", [
+        {
+          ...choice,
+          expectedPauseVersion: PositiveInt.make(version + 1),
+        },
+      ]);
+      assert.equal(stale.status, "rejected");
+      assert.deepEqual(
+        (yield* native.getThreadProjection(active.threadId)).thread.queuePause,
+        paused.thread.queuePause,
+      );
+      const cleared = yield* send("Clear and send to Room", [choice]);
+      assert.equal(cleared.status, "native_accepted");
+      assert.deepEqual(cleared.frozenInput.queueControl, {
+        observedPauseVersion: version,
+        disposition: choice,
+      });
+      const after = yield* native.getThreadProjection(active.threadId);
+      assert.isNull(after.thread.queuePause?.hold);
+      assert.equal(after.runs.find((run) => run.id === queued.nativeRunId)?.status, "cancelled");
+    }).pipe(Effect.provide(recoveryLayer(directory)));
+  }),
+);
 
 it.live("resumes a lost lease before the dispatch fence and cancels the archived recipient", () =>
   Effect.gen(function* () {
@@ -292,7 +378,7 @@ it.live("runtime startup reconciles a durable native acceptance before the worke
 );
 
 it.live(
-  "publishes each native assistant block after observer downtime in Room sequence order",
+  "publishes native assistant blocks in projection order after the clock moves backward",
   () =>
     Effect.gen(function* () {
       const directory = yield* makeRecoveryDirectory;
@@ -308,11 +394,18 @@ it.live(
         const blocks = [
           "First complete block",
           "Second complete block",
-          "Block committed while offline",
+          "First block committed while offline",
+          "Second block committed while offline",
         ];
-        const now = delivery.updatedAt;
+        const timestamps = [
+          delivery.updatedAt,
+          delivery.updatedAt,
+          "2026-11-26T00:00:20Z",
+          "2026-11-26T00:00:00Z",
+        ];
         for (const [index, text] of blocks.entries()) {
           const nativeMessageId = MessageId.make(`assistant-block-${index}`);
+          const timestamp = timestamps[index]!;
           if (index < 2) {
             const begun = yield* beginRoomReply({
               roomId,
@@ -330,7 +423,7 @@ it.live(
           INSERT INTO orchestration_v2_projection_messages
             (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
           VALUES (${nativeMessageId}, ${delivery.threadId}, ${delivery.nativeRunId}, 'assistant', 0,
-            ${now}, ${now}, json_object('text', ${text}))
+            ${timestamp}, ${timestamp}, json_object('text', ${text}))
         `;
         }
         yield* sql`
@@ -357,7 +450,7 @@ it.live(
         );
         assert.deepEqual(
           history.items.slice(1).map(({ message }) => message.seq),
-          [2, 3, 4],
+          [2, 3, 4, 5],
         );
       }).pipe(Effect.provide(recoveryLayer(directory)));
     }),
