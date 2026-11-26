@@ -1,20 +1,19 @@
-import {
-  PI_DRIVER_KIND,
-  type ProjectId,
-  type ServerProvider,
-  type ServerProviderSkill,
-} from "@exodus/contracts";
+import type { ProjectId, ServerProvider } from "@exodus/contracts";
 import {
   AvailableSkillEntry,
   BotSkillConfig,
-  deriveBotSkillId,
   type BotId,
-  type BotSkillScope,
   type BotSkillToggle,
   type CommandEnvelope,
   type DomainProjectionChange,
   type SkillId,
 } from "@exodus/contracts/exodus";
+import {
+  discoveredSkillsFromProviders as sharedDiscoveredSkillsFromProviders,
+  resolveBotSkills as sharedResolveBotSkills,
+  type DiscoveredBotSkill,
+  type ResolvedBotSkills,
+} from "@exodus/shared/exodusSkills";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -22,22 +21,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { requireActiveBot, requireExpectedVersion } from "../admission/CommandPreconditions.ts";
 
-export interface DiscoveredBotSkill {
-  readonly skillId?: SkillId;
-  readonly name: string;
-  readonly scope: BotSkillScope;
-  readonly projectId: ProjectId | null;
-  readonly path: string;
-  readonly description?: string;
-  readonly displayName?: string;
-  readonly shortDescription?: string;
-  readonly providerEnabled?: boolean;
-}
-
-export interface ResolvedBotSkills {
-  readonly entries: ReadonlyArray<AvailableSkillEntry>;
-  readonly allowedSkillIds: ReadonlyArray<SkillId>;
-}
+export type { DiscoveredBotSkill, ResolvedBotSkills };
 
 const decodeSkillConfig = Schema.decodeUnknownEffect(BotSkillConfig);
 const decodeAvailableSkill = Schema.decodeUnknownSync(AvailableSkillEntry);
@@ -62,136 +46,24 @@ const toBotSkillConfig = (row: {
     updatedAt: row.updatedAt,
   }).pipe(Effect.orDie);
 
-function classifyProviderSkillScope(
-  rawScope: string | undefined,
-  targetProjectId: ProjectId | null,
-): BotSkillScope {
-  if (targetProjectId === null) return "pi_global";
-  const normalized = rawScope?.trim().toLowerCase();
-  if (normalized === "project" || normalized === "workspace" || normalized === "local") {
-    return "project";
-  }
-  return "pi_global";
-}
-
-function mapProviderSkill(
-  skill: ServerProviderSkill,
-  targetProjectId: ProjectId | null,
-): DiscoveredBotSkill {
-  const scope = classifyProviderSkillScope(skill.scope, targetProjectId);
-  return {
-    name: skill.name,
-    scope,
-    projectId: scope === "project" ? targetProjectId : null,
-    path: skill.path,
-    providerEnabled: skill.enabled,
-    ...(skill.description === undefined ? {} : { description: skill.description }),
-    ...(skill.displayName === undefined ? {} : { displayName: skill.displayName }),
-    ...(skill.shortDescription === undefined ? {} : { shortDescription: skill.shortDescription }),
-  };
-}
-
 export function discoveredSkillsFromProviders(
   providers: ReadonlyArray<ServerProvider>,
   targetProjectId: ProjectId | null,
   cwd?: string | null,
 ): ReadonlyArray<DiscoveredBotSkill> {
-  const discovered: Array<DiscoveredBotSkill> = [];
-  for (const provider of providers) {
-    if (
-      provider.driver !== PI_DRIVER_KIND ||
-      !provider.enabled ||
-      !provider.installed ||
-      provider.availability === "unavailable"
-    ) {
-      continue;
-    }
-    const rawSkills =
-      targetProjectId !== null && cwd
-        ? (provider.workspaceSnapshots?.find((snapshot) => snapshot.cwd === cwd)?.skills ??
-          provider.skills)
-        : provider.skills;
-    for (const skill of rawSkills) {
-      discovered.push(mapProviderSkill(skill, targetProjectId));
-    }
-  }
-  return discovered;
+  return sharedDiscoveredSkillsFromProviders(providers, targetProjectId, cwd);
 }
 
-/**
- * Resolves Pi same-name collision precedence FIRST (project-local overrides user-local while
- * preserving Pi discovery order within each tier), THEN intersects winners with Bot user config.
- * Disabling a winning project skill leaves its shadowed global sibling disabled/unexposed.
- */
 export function resolveBotSkills(input: {
   readonly discovered: ReadonlyArray<DiscoveredBotSkill>;
   readonly configs: ReadonlyArray<Pick<BotSkillConfig, "skillId" | "enabled">>;
   readonly targetProjectId: ProjectId | null;
 }): ResolvedBotSkills {
-  const inScope = input.discovered
-    .filter((skill) =>
-      skill.scope === "pi_global"
-        ? skill.projectId === null
-        : input.targetProjectId !== null && skill.projectId === input.targetProjectId,
-    )
-    .map((skill, index) => ({
-      ...skill,
-      index,
-      skillId:
-        skill.skillId ??
-        deriveBotSkillId({
-          scope: skill.scope,
-          projectId: skill.projectId,
-          path: skill.path,
-        }),
-    }));
-
-  const winnersByName = new Map<string, (typeof inScope)[number]>();
-  for (const candidate of inScope) {
-    const current = winnersByName.get(candidate.name);
-    if (current === undefined || (current.scope === "pi_global" && candidate.scope === "project")) {
-      winnersByName.set(candidate.name, candidate);
-    }
-  }
-
-  const enabledById = new Map(input.configs.map((config) => [config.skillId, config.enabled]));
-  const entries: Array<AvailableSkillEntry> = [];
-  const allowedSkillIds: Array<SkillId> = [];
-
-  for (const item of inScope) {
-    const winner = winnersByName.get(item.name)!;
-    const isWinner = winner.index === item.index;
-    const enabled = enabledById.get(item.skillId) ?? true;
-    const providerEnabled = item.providerEnabled ?? true;
-    const effective = isWinner && providerEnabled && enabled;
-    entries.push(
-      decodeAvailableSkill({
-        skillId: item.skillId,
-        name: item.name,
-        scope: item.scope,
-        projectId: item.projectId,
-        path: item.path,
-        ...(item.description === undefined ? {} : { description: item.description }),
-        ...(item.displayName === undefined ? {} : { displayName: item.displayName }),
-        ...(item.shortDescription === undefined ? {} : { shortDescription: item.shortDescription }),
-        providerEnabled,
-        enabled,
-        effective,
-        shadowedBy: isWinner
-          ? null
-          : {
-              skillId: winner.skillId,
-              name: winner.name,
-              scope: winner.scope,
-              projectId: winner.projectId,
-              path: winner.path,
-            },
-      }),
-    );
-    if (effective) allowedSkillIds.push(item.skillId);
-  }
-
-  return { entries, allowedSkillIds };
+  const resolved = sharedResolveBotSkills(input);
+  return {
+    entries: resolved.entries.map((entry) => decodeAvailableSkill(entry)),
+    allowedSkillIds: resolved.allowedSkillIds,
+  };
 }
 
 export const readBotSkillConfigs = Effect.fn("ExodusBotSkills.readConfigs")(function* (

@@ -9,8 +9,13 @@ import {
 } from "@exodus/contracts";
 import {
   EntityVersion,
+  EXODUS_LIFECYCLE_QUERY_METHODS,
+  EXODUS_MILESTONE_DEEP_LINK_METHODS,
+  EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_PERSONA_QUERY_METHODS,
+  EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_TIMELINE_QUERY_METHODS,
+  EXODUS_USAGE_QUERY_METHODS,
   EXODUS_WS_METHODS,
   ExodusRpcGroup,
   ProjectionCursor,
@@ -206,6 +211,15 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
       [EXODUS_TIMELINE_QUERY_METHODS.ruler]: unavailable,
       [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: unavailable,
       [EXODUS_TIMELINE_QUERY_METHODS.search]: unavailable,
+      [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: unavailable,
+      [EXODUS_RICH_CONTENT_QUERY_METHODS.replay]: unavailable,
+      [EXODUS_OBSERVATION_QUERY_METHODS.snapshot]: unavailable,
+      [EXODUS_OBSERVATION_QUERY_METHODS.subscribe]: () =>
+        Stream.fail({ _tag: "internal_fault" as const }),
+      [EXODUS_USAGE_QUERY_METHODS.query]: unavailable,
+      [EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]: unavailable,
+      [EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob]: unavailable,
+      [EXODUS_MILESTONE_DEEP_LINK_METHODS.open]: unavailable,
     });
     const readOnly = yield* RpcTest.makeClient(group).pipe(
       Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),

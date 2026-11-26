@@ -26,7 +26,7 @@ import { ManagedProjectFolders } from "../../../project/ManagedProjectFolders.ts
 import { ProviderInstanceRegistry } from "../../../provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../provider/registry/ProviderRegistry.ts";
 import { admissionLayer } from "../../admission/Admission.testkit.ts";
-import { makeCommandDispatch } from "../../admission/CommandDispatch.ts";
+import { layerRoomDeliveryDispatch, makeCommandDispatch } from "../../admission/CommandDispatch.ts";
 import * as PersonaFixture from "../../persona/Persona.testkit.ts";
 import { createRoomInTx } from "../crud/roomStore.ts";
 import { roomDeliveryCommandHandlers } from "../delivery/roomDeliveryCommands.ts";
@@ -309,9 +309,10 @@ it.effect("rejects an inactive coordinator before writing a receipt or allocatin
   Effect.gen(function* () {
     const { sql, envelope, folders } = yield* seed();
     yield* sql`UPDATE exodus_bots SET lifecycle = 'archived' WHERE bot_id = ${first}`;
-    const dispatch = yield* makeCommandDispatch().pipe(
-      Effect.provideService(ManagedProjectFolders, folders),
+    const roomDispatchLayer = layerRoomDeliveryDispatch.pipe(
+      Layer.provide(Layer.succeed(ManagedProjectFolders, folders)),
     );
+    const dispatch = yield* makeCommandDispatch().pipe(Effect.provide(roomDispatchLayer));
     const failure = yield* Effect.flip(
       dispatch({ ...envelope, payload: { ...envelope.payload, mentions: [] } }),
     );
@@ -322,6 +323,17 @@ it.effect("rejects an inactive coordinator before writing a receipt or allocatin
         botId: first,
         reason: "coordinator_not_active",
       },
+    });
+    const partialDispatch = yield* makeCommandDispatch();
+    const unconfiguredFailure = yield* Effect.flip(
+      partialDispatch({
+        ...envelope,
+        requestId: RequestId.make("partial-room-dispatch"),
+        payload: { ...envelope.payload, mentions: [] },
+      }),
+    );
+    assert.deepEqual(yield* encodeCommandError(unconfiguredFailure), {
+      _tag: "configuration_unavailable",
     });
     assert.deepEqual(yield* sql`SELECT next_seq AS seq FROM exodus_rooms`, [{ seq: 1 }]);
     assert.deepEqual(yield* sql`SELECT COUNT(*) AS count FROM exodus_command_receipts`, [

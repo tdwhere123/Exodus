@@ -23,10 +23,13 @@ export {
   type BotBatchCreateCardView,
 } from "./bots/selectors.ts";
 export {
+  createLifecycleQueryInvoker,
   makeArchiveBotEnvelope,
   makePermanentDeleteBotEnvelope,
   makeRestoreBotEnvelope,
   makeResumeDeletionCleanupEnvelope,
+  type LifecycleQueryRpcFailure,
+  type LifecycleQueryTransport,
 } from "./lifecycle/envelopes.ts";
 export {
   applyBotArchiveImpact,
@@ -174,16 +177,20 @@ export {
 } from "./fork/envelopes.ts";
 export { selectForkById, selectForkEffectiveModel, selectForksByOrigin } from "./fork/selectors.ts";
 export {
+  createRichContentQueryInvoker,
   makeChoiceSubmitEnvelope,
   makeCollapseComponentEnvelope,
   makeContinueWithSelectionEnvelope,
   makeFilterTableEnvelope,
   makeFormSubmitEnvelope,
   makeOpenArtifactPreviewEnvelope,
+  makeRichViewCommandEnvelope,
   makeSortTableEnvelope,
   makeZoomComponentEnvelope,
   routeRichViewAction,
   type RichActionDispatchRoute,
+  type RichContentQueryRpcFailure,
+  type RichContentQueryTransport,
 } from "./rich-content/envelopes.ts";
 export {
   INITIAL_RICH_CONTENT_LOCAL_UI_STATE,
@@ -204,11 +211,14 @@ export {
 } from "./rich-content/selectors.ts";
 export {
   applyObservationProjectionUpdate,
+  createObservationQueryInvoker,
   emptyObservationProjectionState,
   foldObservationProjectionUpdates,
   type ObservationProjectionSnapshot,
   type ObservationProjectionState,
   type ObservationProjectionUpdate,
+  type ObservationQueryRpcFailure,
+  type ObservationQueryTransport,
 } from "./observation/state.ts";
 export {
   classifyObservationRuleLifecycle,
@@ -238,9 +248,12 @@ export {
 } from "./observation/selectors.ts";
 export {
   buildObservationNotificationFeed,
+  createMilestoneDeepLinkInvoker,
   selectCorrelatedEventsForTarget,
   selectCorrelationsForEvent,
   selectRecentObservationEvents,
+  type MilestoneDeepLinkRpcFailure,
+  type MilestoneDeepLinkTransport,
   type ObservationCorrelationHintView,
   type ObservationNotificationDeepLink,
   type ObservationNotificationFeedItem,
@@ -248,6 +261,7 @@ export {
 export {
   aggregateAttributedUsage,
   buildUsageProjectionState,
+  createUsageQueryInvoker,
   deriveRunUsageFromTurns,
   emptyUsageProjectionState,
   isBotAttributedUsageEntry,
@@ -274,4 +288,6 @@ export {
   type UsageBindingKind,
   type UsageCompleteness,
   type UsageProjectionState,
+  type UsageQueryRpcFailure,
+  type UsageQueryTransport,
 } from "./usage/selectors.ts";

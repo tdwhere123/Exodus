@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, ProjectId } from "../../identity/baseSchemas.ts";
-import { AuthorizationDenyReason } from "../authorization.ts";
+import { ExecutionCallerContext } from "../authorization.ts";
 import { InternalFault } from "../command.ts";
 import { BindingId, BotId, ConversationId, EntityVersion, RoomId, WorkItemId } from "../ids.ts";
 import { SourceRevisionRef } from "../sources.ts";
@@ -13,12 +13,23 @@ import {
   RichComponentId,
   RichUiComponent,
   RichUiPersistedComponent,
+  RichViewActionCommand,
   RichViewId,
+  RichViewInvalidActionReason,
+  RichViewInvalidationReason,
+  RichViewPermissionDenyReason,
   SafeRichComponentId,
   SafeRichNonEmptyText,
   SafeRichString,
   strictRichStruct,
 } from "./schemas.ts";
+
+export {
+  RichViewActionCommand,
+  RichViewInvalidActionReason,
+  RichViewInvalidationReason,
+  RichViewPermissionDenyReason,
+};
 
 export const RichViewAuthor = Schema.Union([
   strictRichStruct({
@@ -209,18 +220,11 @@ export const RichViewActionReceipt = strictRichStruct({
 });
 export type RichViewActionReceipt = typeof RichViewActionReceipt.Type;
 
-export const RichViewInvalidationReason = Schema.Literals([
-  "view_missing",
-  "view_deleted",
-  "view_invalidated",
-  "author_bot_inactive",
-  "author_bot_deleted",
-  "room_membership_denied",
-  "project_grant_revoked",
-  "binding_invalidated",
-  "conversation_unreachable",
-]);
-export type RichViewInvalidationReason = typeof RichViewInvalidationReason.Type;
+export const RichViewActionCommandPayload = strictRichStruct({
+  envelope: RichViewServerActionEnvelope,
+  caller: Schema.optionalKey(ExecutionCallerContext),
+});
+export type RichViewActionCommandPayload = typeof RichViewActionCommandPayload.Type;
 
 export const RichViewReplayResult = Schema.Union([
   Schema.Struct({
@@ -239,12 +243,25 @@ export const RichViewReplayResult = Schema.Union([
 ]);
 export type RichViewReplayResult = typeof RichViewReplayResult.Type;
 
-export const RichViewPermissionDenyReason = Schema.Union([
-  AuthorizationDenyReason,
-  Schema.Literal("conversation_unreachable"),
-  Schema.Literal("work_item_unavailable"),
-]);
-export type RichViewPermissionDenyReason = typeof RichViewPermissionDenyReason.Type;
+export const RichContentListRequest = Schema.Struct({
+  conversationId: ConversationId,
+  caller: Schema.optionalKey(ExecutionCallerContext),
+});
+export type RichContentListRequest = typeof RichContentListRequest.Type;
+
+export const RichContentListResponse = Schema.Struct({
+  views: Schema.Array(RichReplayedView),
+});
+export type RichContentListResponse = typeof RichContentListResponse.Type;
+
+export const RichContentReplayRequest = Schema.Struct({
+  viewId: RichViewId,
+  caller: Schema.optionalKey(ExecutionCallerContext),
+});
+export type RichContentReplayRequest = typeof RichContentReplayRequest.Type;
+
+export const RichContentReplayResponse = RichViewReplayResult;
+export type RichContentReplayResponse = typeof RichContentReplayResponse.Type;
 
 export const RichViewActionError = Schema.Union([
   Schema.TaggedStruct("view_invalidated", {
@@ -271,12 +288,7 @@ export const RichViewActionError = Schema.Union([
   Schema.TaggedStruct("invalid_action", {
     viewId: RichViewId,
     componentId: RichComponentId,
-    reason: Schema.Literals([
-      "component_not_found",
-      "component_not_interactive",
-      "invalid_selection",
-      "invalid_form_values",
-    ]),
+    reason: RichViewInvalidActionReason,
   }),
   InternalFault,
 ]);

@@ -12,8 +12,10 @@ import * as PersonaLoader from "../exodus/context/personaLoader.ts";
 import * as ForkService from "../exodus/fork/forkService.ts";
 import * as MainService from "../exodus/main/MainService.ts";
 import * as LifecycleService from "../exodus/lifecycle/lifecycleService.ts";
+import * as MilestoneDeepLink from "../exodus/notifications/milestoneDeepLink.ts";
 import { awaitStartupRecovery } from "../exodus/recovery/startupBarriers.ts";
 import { ObservationExecutionAdmission } from "../exodus/observation/observationExecution.ts";
+import * as ObservationQuery from "../exodus/observation/observationQuery.ts";
 import * as PersonaDocuments from "../exodus/persona/PersonaDocuments.ts";
 import * as UsageAttribution from "../exodus/usage/UsageAttribution.ts";
 import * as ExodusRuntimeAdapter from "../exodus/runtime/ExodusRuntimeAdapter.ts";
@@ -453,6 +455,8 @@ const layerExodusMain = MainService.layer.pipe(
       layerWorkService,
       layerForkService,
       layerLifecycleService,
+      layerRoomDeliveryDispatch,
+      RichContentService.layer,
     ),
   ),
 );
@@ -466,7 +470,7 @@ const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
   // Layers memoize by reference, so these are the links Settings and agents use.
   Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
 );
-const layerObservationExecutionAdmission = Layer.effect(
+export const layerObservationExecutionAdmission = Layer.effect(
   ObservationExecutionAdmission,
   Effect.gen(function* () {
     const main = yield* MainService.MainService;
@@ -528,6 +532,9 @@ export const layerProduction = Layer.mergeAll(
   layerExodusMain,
   BotService.layer.pipe(Layer.provide(layerPersonaDocuments)),
   RichContentService.layer,
+  MilestoneDeepLink.layer,
+  ObservationQuery.layer,
+  layerObservationExecutionAdmission,
   WorktreeBranchSync.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
   ),

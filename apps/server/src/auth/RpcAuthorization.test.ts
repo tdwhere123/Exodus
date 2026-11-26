@@ -26,7 +26,15 @@ import {
   WS_METHODS,
   WsRpcGroup,
 } from "@exodus/contracts";
-import { EXODUS_PERSONA_QUERY_METHODS, EXODUS_WS_METHODS } from "@exodus/contracts/exodus";
+import {
+  EXODUS_LIFECYCLE_QUERY_METHODS,
+  EXODUS_MILESTONE_DEEP_LINK_METHODS,
+  EXODUS_OBSERVATION_QUERY_METHODS,
+  EXODUS_PERSONA_QUERY_METHODS,
+  EXODUS_RICH_CONTENT_QUERY_METHODS,
+  EXODUS_USAGE_QUERY_METHODS,
+  EXODUS_WS_METHODS,
+} from "@exodus/contracts/exodus";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -58,6 +66,15 @@ describe("RPC authorization scopes", () => {
     expect(requiredScopeForRpcMethod(EXODUS_PERSONA_QUERY_METHODS.history)).toBe(
       AuthOrchestrationReadScope,
     );
+    for (const method of [
+      ...Object.values(EXODUS_RICH_CONTENT_QUERY_METHODS),
+      ...Object.values(EXODUS_OBSERVATION_QUERY_METHODS),
+      ...Object.values(EXODUS_USAGE_QUERY_METHODS),
+      ...Object.values(EXODUS_LIFECYCLE_QUERY_METHODS),
+      ...Object.values(EXODUS_MILESTONE_DEEP_LINK_METHODS),
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);
+    }
   });
 
   it("keeps webhook delivery logs, which hold request bodies, behind operate scope", () => {

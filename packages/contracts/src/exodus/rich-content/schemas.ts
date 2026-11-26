@@ -2,21 +2,25 @@ import * as Schema from "effect/Schema";
 
 import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "../../identity/baseSchemas.ts";
 import { SourceAuthor, SourceResourceMetadata, SourceRevisionRef } from "../sources.ts";
+import {
+  RichActionId,
+  RichComponentId,
+  RichViewActionCommand,
+  RichViewId,
+  RichViewInvalidActionReason,
+  RichViewInvalidationReason,
+  RichViewPermissionDenyReason,
+} from "./identifiers.ts";
 
-export const RichViewId = TrimmedNonEmptyString.check(Schema.isMaxLength(256)).pipe(
-  Schema.brand("ExodusRichViewId"),
-);
-export type RichViewId = typeof RichViewId.Type;
-
-export const RichActionId = TrimmedNonEmptyString.check(Schema.isMaxLength(256)).pipe(
-  Schema.brand("ExodusRichActionId"),
-);
-export type RichActionId = typeof RichActionId.Type;
-
-export const RichComponentId = TrimmedNonEmptyString.check(Schema.isMaxLength(128)).pipe(
-  Schema.brand("ExodusRichComponentId"),
-);
-export type RichComponentId = typeof RichComponentId.Type;
+export {
+  RichActionId,
+  RichComponentId,
+  RichViewActionCommand,
+  RichViewId,
+  RichViewInvalidActionReason,
+  RichViewInvalidationReason,
+  RichViewPermissionDenyReason,
+};
 
 export const RICH_UI_VIEW_MAX_COMPONENTS = 24;
 export const RICH_UI_VIEW_MAX_BYTES = 262_144;

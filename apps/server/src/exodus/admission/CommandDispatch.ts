@@ -4,7 +4,13 @@ import {
   type CommandReceipt,
   ForkUserCommands,
   LifecycleUserCommands,
+  ReceiptId,
   RemoveRoomMemberResult,
+  type RequestId,
+  RichViewActionCommand,
+  RichViewActionCommandPayload,
+  type RichViewActionError,
+  RichViewActionReceipt,
   RoomRemoveMemberCommand,
   WorkUserCommands,
 } from "@exodus/contracts/exodus";
@@ -32,6 +38,7 @@ import { LifecycleService } from "../lifecycle/lifecycleService.ts";
 import { mainCommandHandlers } from "../main/mainCommands.ts";
 import { makePersonaCommandHandlers } from "../persona/PersonaCommands.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
+import { RichContentService } from "../rich-content/richContentService.ts";
 import { roomCrudCommandHandlers } from "../rooms/crud/roomCrudCommands.ts";
 import { dispatchStopForRemovedMember } from "../rooms/crud/roomCrudService.ts";
 import { roomDeliveryCommandHandlers } from "../rooms/delivery/roomDeliveryCommands.ts";
@@ -46,6 +53,62 @@ const forkCommands = new Set<string>(ForkUserCommands);
 const lifecycleCommands = new Set<string>(LifecycleUserCommands);
 const workCommands = new Set<string>(WorkUserCommands);
 const decodeRemovedRoomMember = Schema.decodeUnknownEffect(RemoveRoomMemberResult);
+const decodeRichViewActionPayload = Schema.decodeUnknownEffect(RichViewActionCommandPayload);
+const encodeRichViewActionReceipt = Schema.encodeSync(RichViewActionReceipt);
+
+const mapRichViewActionError =
+  (requestId: RequestId) =>
+  (error: RichViewActionError): CommandError => {
+    switch (error._tag) {
+      case "version_conflict":
+        return {
+          _tag: "version_conflict",
+          expectedVersion: error.expectedVersion,
+          actualVersion: error.actualVersion,
+        };
+      case "view_invalidated":
+        return {
+          _tag: "target_invalidated",
+          detail: {
+            _tag: "rich_view_invalidated",
+            viewId: error.viewId,
+            reason: error.reason,
+          },
+        };
+      case "permission_denied":
+        return {
+          _tag: "permission_denied",
+          detail: {
+            _tag: "rich_view_permission_denied",
+            viewId: error.viewId,
+            reason: error.reason,
+          },
+        };
+      case "duplicate_action":
+      case "action_payload_conflict":
+        return {
+          _tag: "request_conflict",
+          requestId,
+          detail: {
+            _tag: "rich_view_action_conflict",
+            actionId: error.actionId,
+            viewId: error.viewId,
+          },
+        };
+      case "invalid_action":
+        return {
+          _tag: "configuration_unavailable",
+          detail: {
+            _tag: "rich_view_invalid_action",
+            viewId: error.viewId,
+            componentId: error.componentId,
+            reason: error.reason,
+          },
+        };
+      case "internal_fault":
+        return error;
+    }
+  };
 
 type CommandHandler = (
   envelope: CommandEnvelope,
@@ -63,34 +126,6 @@ export class RoomDeliveryDispatch extends Context.Service<
   }
 >()("@exodus/server/exodus/admission/CommandDispatch/RoomDeliveryDispatch") {}
 
-const buildRoomDeliveryRuntime = (deps: {
-  readonly admission: CommandAdmission["Service"];
-  readonly sql: SqlClient.SqlClient;
-  readonly threads: ThreadManagementService["Service"];
-  readonly managedFolders: ManagedProjectFolders["Service"];
-  readonly projectStore: ProjectStoreV2["Service"];
-  readonly runtimePolicy: RuntimePolicyV2["Service"];
-  readonly providerInstances: ProviderInstanceRegistry["Service"];
-  readonly providerRegistry: ProviderRegistry["Service"];
-  readonly fileSystem: FileSystem.FileSystem;
-  readonly path: Path.Path;
-}) =>
-  Layer.mergeAll(
-    Layer.succeed(CommandAdmission, deps.admission),
-    Layer.succeed(SqlClient.SqlClient, deps.sql),
-    Layer.succeed(ThreadManagementService, deps.threads),
-    Layer.succeed(ManagedProjectFolders, deps.managedFolders),
-    Layer.succeed(ProjectStoreV2, deps.projectStore),
-    Layer.succeed(RuntimePolicyV2, deps.runtimePolicy),
-    Layer.succeed(ProviderInstanceRegistry, deps.providerInstances),
-    Layer.succeed(ProviderRegistry, deps.providerRegistry),
-    Layer.succeed(FileSystem.FileSystem, deps.fileSystem),
-    Layer.succeed(Path.Path, deps.path),
-  );
-
-type RoomDeliveryHandler =
-  typeof roomDeliveryCommandHandlers extends ReadonlyMap<string, infer H> ? H : never;
-
 const mapRoomDispatchError = (
   error: CommandError | RoomRoutingError | { readonly _tag: "SqlError" },
 ): CommandError => {
@@ -107,18 +142,18 @@ const mapRoomDispatchError = (
 export const layerRoomDeliveryDispatch = Layer.effect(
   RoomDeliveryDispatch,
   Effect.gen(function* () {
-    const runtime = buildRoomDeliveryRuntime({
-      admission: yield* CommandAdmission,
-      sql: yield* SqlClient.SqlClient,
-      threads: yield* ThreadManagementService,
-      managedFolders: yield* ManagedProjectFolders,
-      projectStore: yield* ProjectStoreV2,
-      runtimePolicy: yield* RuntimePolicyV2,
-      providerInstances: yield* ProviderInstanceRegistry,
-      providerRegistry: yield* ProviderRegistry,
-      fileSystem: yield* FileSystem.FileSystem,
-      path: yield* Path.Path,
-    });
+    const runtime = Layer.mergeAll(
+      Layer.succeed(CommandAdmission, yield* CommandAdmission),
+      Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(ThreadManagementService, yield* ThreadManagementService),
+      Layer.succeed(ManagedProjectFolders, yield* ManagedProjectFolders),
+      Layer.succeed(ProjectStoreV2, yield* ProjectStoreV2),
+      Layer.succeed(RuntimePolicyV2, yield* RuntimePolicyV2),
+      Layer.succeed(ProviderInstanceRegistry, yield* ProviderInstanceRegistry),
+      Layer.succeed(ProviderRegistry, yield* ProviderRegistry),
+      Layer.succeed(FileSystem.FileSystem, yield* FileSystem.FileSystem),
+      Layer.succeed(Path.Path, yield* Path.Path),
+    );
     return RoomDeliveryDispatch.of({
       dispatch: Effect.fn("ExodusCommandDispatch.roomDelivery")(function* (
         envelope: CommandEnvelope,
@@ -151,79 +186,23 @@ export const layerCommandHandlers = Layer.effect(
   }),
 );
 
-const captureRoomRuntimeServices = Effect.gen(function* () {
-  return {
-    sql: Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient)),
-    events: Option.getOrUndefined(yield* Effect.serviceOption(OrchestrationEventStore)),
-    threads: Option.getOrUndefined(yield* Effect.serviceOption(ThreadManagementService)),
-    managedFolders: Option.getOrUndefined(yield* Effect.serviceOption(ManagedProjectFolders)),
-    projectStore: Option.getOrUndefined(yield* Effect.serviceOption(ProjectStoreV2)),
-    runtimePolicy: Option.getOrUndefined(yield* Effect.serviceOption(RuntimePolicyV2)),
-    providerInstances: Option.getOrUndefined(yield* Effect.serviceOption(ProviderInstanceRegistry)),
-    providerRegistry: Option.getOrUndefined(yield* Effect.serviceOption(ProviderRegistry)),
-    fileSystem: Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem)),
-    path: Option.getOrUndefined(yield* Effect.serviceOption(Path.Path)),
-  };
-});
-
-type CapturedRoomRuntime = Effect.Success<typeof captureRoomRuntimeServices>;
-
-const dispatchRoomDeliveryWithRuntime = (
-  admission: CommandAdmission["Service"],
-  roomRuntime: CapturedRoomRuntime,
-  handler: RoomDeliveryHandler,
-  envelope: CommandEnvelope,
-): Effect.Effect<CommandReceipt, CommandError> => {
-  const {
-    sql,
-    threads,
-    managedFolders,
-    projectStore,
-    runtimePolicy,
-    providerInstances,
-    providerRegistry,
-    fileSystem,
-    path,
-  } = roomRuntime;
-  if (
-    sql === undefined ||
-    threads === undefined ||
-    managedFolders === undefined ||
-    projectStore === undefined ||
-    runtimePolicy === undefined ||
-    providerInstances === undefined ||
-    providerRegistry === undefined ||
-    fileSystem === undefined ||
-    path === undefined
-  ) {
-    return Effect.fail({ _tag: "configuration_unavailable" } as const);
-  }
-  const runtime = buildRoomDeliveryRuntime({
-    admission,
-    sql,
-    threads,
-    managedFolders,
-    projectStore,
-    runtimePolicy,
-    providerInstances,
-    providerRegistry,
-    fileSystem,
-    path,
-  });
-  return handler(envelope).pipe(Effect.provide(runtime), Effect.mapError(mapRoomDispatchError));
-};
+interface RemovalCleanupServices {
+  readonly sql: SqlClient.SqlClient | undefined;
+  readonly events: OrchestrationEventStore["Service"] | undefined;
+  readonly threads: ThreadManagementService["Service"] | undefined;
+}
 
 const interruptRemovedMemberWithRuntime = Effect.fn(
   "ExodusCommandDispatch.interruptRemovedRoomMember",
 )(function* (
-  roomRuntime: CapturedRoomRuntime,
+  cleanupServices: RemovalCleanupServices,
   receipt: CommandReceipt & { outcome: { kind: "success" } },
 ) {
   const result = yield* decodeRemovedRoomMember(receipt.outcome.value).pipe(
     Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
   );
   if (result.invalidatedBindingIds.length === 0) return;
-  const { threads, events, sql } = roomRuntime;
+  const { threads, events, sql } = cleanupServices;
   if (sql === undefined) return yield* Effect.fail({ _tag: "internal_fault" } as const);
   const cleanup = interruptRemovedMemberReplies({
     roomId: result.room.roomId,
@@ -249,8 +228,13 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
   const fork = Option.getOrUndefined(yield* Effect.serviceOption(ForkService));
   const lifecycle = Option.getOrUndefined(yield* Effect.serviceOption(LifecycleService));
   const roomDelivery = Option.getOrUndefined(yield* Effect.serviceOption(RoomDeliveryDispatch));
+  const richContent = Option.getOrUndefined(yield* Effect.serviceOption(RichContentService));
   const dispatchSegment = yield* makeSegmentDispatch();
-  const roomRuntime = yield* captureRoomRuntimeServices;
+  const removalCleanup: RemovalCleanupServices = {
+    sql: Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient)),
+    events: Option.getOrUndefined(yield* Effect.serviceOption(OrchestrationEventStore)),
+    threads: Option.getOrUndefined(yield* Effect.serviceOption(ThreadManagementService)),
+  };
 
   return Effect.fn("ExodusCommandDispatch.dispatch")(function* (envelope: CommandEnvelope) {
     if (lifecycleCommands.has(envelope.command)) {
@@ -269,17 +253,39 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
     if (isSegmentCommand(envelope.command)) {
       return yield* dispatchSegment(envelope);
     }
-    const roomDeliveryHandler = roomDeliveryCommandHandlers.get(envelope.command);
-    if (roomDeliveryHandler !== undefined) {
-      if (roomDelivery !== undefined) {
-        return yield* roomDelivery.dispatch(envelope);
+    if (envelope.command === RichViewActionCommand) {
+      if (richContent === undefined) {
+        return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
       }
-      return yield* dispatchRoomDeliveryWithRuntime(
-        admission,
-        roomRuntime,
-        roomDeliveryHandler,
-        envelope,
+      const payload = yield* decodeRichViewActionPayload(envelope.payload).pipe(
+        Effect.mapError(() => ({ _tag: "configuration_unavailable" }) as const),
       );
+      if (
+        envelope.expectedVersion !== null &&
+        envelope.expectedVersion !== payload.envelope.sourceVersion
+      ) {
+        return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
+      }
+      const actionReceipt = yield* richContent
+        .submitAction({
+          envelope: payload.envelope,
+          ...(payload.caller === undefined ? {} : { caller: payload.caller }),
+        })
+        .pipe(Effect.mapError(mapRichViewActionError(envelope.requestId)));
+      return {
+        requestId: envelope.requestId,
+        receiptId: ReceiptId.make(actionReceipt.actionId),
+        outcome: {
+          kind: "success",
+          value: encodeRichViewActionReceipt(actionReceipt) as CommandEnvelope["payload"],
+        },
+        createdAt: actionReceipt.acceptedAt,
+      } satisfies CommandReceipt;
+    }
+    if (roomDeliveryCommandHandlers.has(envelope.command)) {
+      return yield* roomDelivery === undefined
+        ? Effect.fail({ _tag: "configuration_unavailable" } as const)
+        : roomDelivery.dispatch(envelope);
     }
     const handler = handlers.get(envelope.command);
     if (handler !== undefined) {
@@ -288,7 +294,7 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
         Effect.suspend(() => handler(envelope)),
       );
       if (envelope.command === RoomRemoveMemberCommand && receipt.outcome.kind === "success") {
-        yield* interruptRemovedMemberWithRuntime(roomRuntime, {
+        yield* interruptRemovedMemberWithRuntime(removalCleanup, {
           ...receipt,
           outcome: receipt.outcome,
         });

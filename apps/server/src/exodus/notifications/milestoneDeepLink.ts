@@ -1,9 +1,11 @@
 import { ProjectId, type ThreadId } from "@exodus/contracts";
 import {
-  type AuthorizationDenyReason,
   BindingId,
   BotId,
   ConversationId,
+  type DeepLinkResolution,
+  type DeepLinkRoute,
+  type DeepLinkTarget,
   ExecutionCallerContext,
   type InternalFault,
   RoomId,
@@ -23,27 +25,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
 import { lookupFormalSource } from "../sources/SourceReader.ts";
 
-export type DeepLinkTarget =
-  | { readonly kind: "thread"; readonly threadId: ThreadId }
-  | { readonly kind: "conversation"; readonly conversationId: ConversationId }
-  | { readonly kind: "room"; readonly roomId: RoomId }
-  | { readonly kind: "workItem"; readonly workItemId: WorkItemId }
-  | { readonly kind: "source"; readonly sourceId: SourceId };
-
-export interface DeepLinkRoute {
-  readonly conversationId?: ConversationId;
-  readonly threadId?: ThreadId;
-  readonly roomId?: RoomId;
-  readonly workItemId?: WorkItemId;
-  readonly sourceId?: SourceId;
-  readonly botId?: BotId;
-  readonly bindingId?: BindingId;
-  readonly projectId?: ProjectId | null;
-}
-
-export type DeepLinkResolution =
-  | { readonly status: "allowed"; readonly route: DeepLinkRoute }
-  | { readonly status: "denied"; readonly reason: AuthorizationDenyReason | "not_found" };
+export type { DeepLinkResolution, DeepLinkRoute, DeepLinkTarget };
 
 const decodeCaller = Schema.decodeUnknownEffect(ExecutionCallerContext);
 const decodeAudience = Schema.decodeUnknownOption(Schema.fromJsonString(SourceOwner));
@@ -176,6 +158,9 @@ const make = Effect.gen(function* () {
     `;
     if (row === undefined) return deny("not_found");
     if (row.conversationId !== caller.conversationId) return deny("cross_conversation_denied");
+    if (row.botId !== caller.botId || row.lifecycle !== "active") {
+      return deny("source_scope_denied");
+    }
     const grant = yield* authorizeGrant(
       caller.botId,
       row.projectId === null ? null : ProjectId.make(row.projectId),

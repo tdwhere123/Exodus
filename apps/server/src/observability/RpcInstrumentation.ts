@@ -1,7 +1,12 @@
 import { ORCHESTRATION_V2_WS_METHODS, WS_METHODS, type WsRpcGroup } from "@exodus/contracts";
 import {
+  EXODUS_LIFECYCLE_QUERY_METHODS,
+  EXODUS_MILESTONE_DEEP_LINK_METHODS,
+  EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_PERSONA_QUERY_METHODS,
+  EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_TIMELINE_QUERY_METHODS,
+  EXODUS_USAGE_QUERY_METHODS,
   EXODUS_WS_METHODS,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
@@ -25,6 +30,14 @@ const RPC_AGGREGATES = {
   [EXODUS_TIMELINE_QUERY_METHODS.ruler]: "exodus",
   [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: "exodus",
   [EXODUS_TIMELINE_QUERY_METHODS.search]: "exodus",
+  [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: "exodus",
+  [EXODUS_RICH_CONTENT_QUERY_METHODS.replay]: "exodus",
+  [EXODUS_OBSERVATION_QUERY_METHODS.snapshot]: "exodus",
+  [EXODUS_OBSERVATION_QUERY_METHODS.subscribe]: "exodus",
+  [EXODUS_USAGE_QUERY_METHODS.query]: "exodus",
+  [EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]: "exodus",
+  [EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob]: "exodus",
+  [EXODUS_MILESTONE_DEEP_LINK_METHODS.open]: "exodus",
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: "orchestrationV2",
   [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: "orchestration",
   [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: "orchestration",

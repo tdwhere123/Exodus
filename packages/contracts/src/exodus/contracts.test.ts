@@ -149,10 +149,44 @@ describe("Exodus contracts", () => {
 
     const errors = [
       { _tag: "configuration_unavailable" },
+      {
+        _tag: "configuration_unavailable",
+        detail: {
+          _tag: "rich_view_invalid_action",
+          viewId: "view-1",
+          componentId: "comp-1",
+          reason: "invalid_selection",
+        },
+      },
       { _tag: "target_invalidated" },
+      {
+        _tag: "target_invalidated",
+        detail: {
+          _tag: "rich_view_invalidated",
+          viewId: "view-1",
+          reason: "view_invalidated",
+        },
+      },
       { _tag: "version_conflict", expectedVersion: 1, actualVersion: 2 },
       { _tag: "request_conflict", requestId: "request-1" },
+      {
+        _tag: "request_conflict",
+        requestId: "request-1",
+        detail: {
+          _tag: "rich_view_action_conflict",
+          actionId: "action-1",
+          viewId: "view-1",
+        },
+      },
       { _tag: "permission_denied" },
+      {
+        _tag: "permission_denied",
+        detail: {
+          _tag: "rich_view_permission_denied",
+          viewId: "view-1",
+          reason: "source_scope_denied",
+        },
+      },
       { _tag: "unknown_outcome", requestId: "request-1" },
       { _tag: "internal_fault" },
     ] as const;

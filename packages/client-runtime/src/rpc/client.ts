@@ -16,7 +16,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   WS_METHODS,
 } from "@exodus/contracts";
-import { EXODUS_WS_METHODS } from "@exodus/contracts/exodus";
+import { EXODUS_OBSERVATION_QUERY_METHODS, EXODUS_WS_METHODS } from "@exodus/contracts/exodus";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -61,6 +61,7 @@ type RpcMethod<TTag extends EnvironmentRpcTag> = WsRpcProtocolClient[TTag];
 
 export type EnvironmentSubscriptionRpcTag =
   | typeof EXODUS_WS_METHODS.subscribeProjection
+  | typeof EXODUS_OBSERVATION_QUERY_METHODS.subscribe
   | typeof WS_METHODS.providerAuthSubscribe
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeShell
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeThread

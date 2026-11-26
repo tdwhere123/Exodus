@@ -179,3 +179,41 @@ export const LifecycleCommand = Schema.Union([
   }),
 ]);
 export type LifecycleCommand = typeof LifecycleCommand.Type;
+
+export const BotArchiveImpactRequest = Schema.Struct({
+  botId: BotId,
+});
+export type BotArchiveImpactRequest = typeof BotArchiveImpactRequest.Type;
+
+export const BotDeletionJobProgress = Schema.Struct({
+  job: BotDeletionJob,
+  steps: Schema.Array(BotDeletionStep),
+});
+export type BotDeletionJobProgress = typeof BotDeletionJobProgress.Type;
+
+export const BotDeletionJobQueryRequest = Schema.Union([
+  Schema.Struct({ botId: BotId }),
+  Schema.Struct({ jobId: BotDeletionJobId }),
+]);
+export type BotDeletionJobQueryRequest = typeof BotDeletionJobQueryRequest.Type;
+
+export const BotDeletionJobQueryResponse = Schema.Struct({
+  progress: Schema.NullOr(BotDeletionJobProgress),
+});
+export type BotDeletionJobQueryResponse = typeof BotDeletionJobQueryResponse.Type;
+
+export const LifecycleArchiveImpactError = Schema.Union([
+  Schema.TaggedStruct("target_invalidated", {
+    botId: BotId,
+    reason: Schema.Literals([
+      "bot_not_found",
+      "bot_not_active",
+      "bot_not_archived",
+      "deletion_barrier_active",
+      "invalid_main_successor",
+      "deletion_job_not_found",
+    ]),
+  }),
+  Schema.TaggedStruct("internal_fault", {}),
+]);
+export type LifecycleArchiveImpactError = typeof LifecycleArchiveImpactError.Type;

@@ -57,6 +57,7 @@ import * as ServerSettings from "../../settings/serverSettings.ts";
 import type { CoreWsRpcGroup } from "../rpcSessionSetup.ts";
 import { enrichProjectShells, subscribeOrchestrationV2Shell } from "../shellStreams.ts";
 import { subscribeOrchestrationV2Thread } from "../threadStreams.ts";
+import { makeExodusQueryHandlers } from "./exodusQueryHandlers.ts";
 
 type CoreWsRpc = RpcGroup.Rpcs<typeof CoreWsRpcGroup>;
 type OrchestrationRpcTag = Extract<
@@ -92,6 +93,7 @@ export const makeOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(
         }
       : yield* makePersonaQuery(personaDocuments);
   const timelineHandlers = yield* resolveTimelineHandlers();
+  const exodusQueryHandlers = yield* makeExodusQueryHandlers();
 
   const sql = yield* SqlClient.SqlClient;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -165,6 +167,7 @@ export const makeOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(
     [EXODUS_PERSONA_QUERY_METHODS.current]: personaQuery.current,
     [EXODUS_PERSONA_QUERY_METHODS.history]: personaQuery.history,
     ...timelineHandlers,
+    ...exodusQueryHandlers,
     [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command) =>
       Effect.annotateCurrentSpan({
         "orchestration_v2.command_id": command.commandId,

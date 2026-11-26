@@ -2,6 +2,7 @@ import { EventId } from "@exodus/contracts";
 import {
   BotDeletionJob,
   type BotDeletionJobId,
+  type BotDeletionJobProgress,
   BotDeletionStep,
   type BotId,
   BotPermanentDeleteCommand,
@@ -15,6 +16,7 @@ import {
   type CommandReceipt,
 } from "@exodus/contracts/exodus";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -77,6 +79,9 @@ export class LifecycleService extends Context.Service<
     readonly inspectArchiveImpact: (
       botId: BotId,
     ) => Effect.Effect<BotArchiveImpact, BotLifecycleError | SqlError>;
+    readonly getDeletionJobProgress: (
+      target: { readonly botId: BotId } | { readonly jobId: BotDeletionJobId },
+    ) => Effect.Effect<BotDeletionJobProgress | null, SqlError>;
     readonly dispatch: (envelope: CommandEnvelope) => Effect.Effect<CommandReceipt, CommandError>;
     readonly runDeletionJob: (
       jobId: BotDeletionJobId,
@@ -280,10 +285,28 @@ const make = Effect.gen(function* () {
     return receipt;
   });
 
+  const getDeletionJobProgress = Effect.fn("LifecycleService.getDeletionJobProgress")(function* (
+    target: { readonly botId: BotId } | { readonly jobId: BotDeletionJobId },
+  ) {
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const job = yield* readDeletionJobInTx(target);
+          if (job === undefined) return null;
+          return {
+            job,
+            steps: yield* listDeletionStepsForJobInTx(job.jobId),
+          } satisfies BotDeletionJobProgress;
+        }),
+      )
+      .pipe(NodeSqliteClient.readOnly, provideSql);
+  });
+
   return LifecycleService.of({
     inspectArchiveImpact: Effect.fn("LifecycleService.inspectArchiveImpact")((botId) =>
       inspectArchiveImpactInTx(botId).pipe(provideSql),
     ),
+    getDeletionJobProgress,
     dispatch,
     runDeletionJob,
     resumeIncompleteDeletionJobs,
