@@ -1,0 +1,17 @@
+# Replace @EXODUS_CHECKOUT@ and @NODE_BIN_DIR@ with absolute Linux paths.
+# Install as ~/.config/systemd/user/exodus-server.service.
+[Unit]
+Description=Exodus standalone web server
+After=network.target
+
+[Service]
+Type=simple
+Environment="PATH=@NODE_BIN_DIR@:/usr/local/bin:/usr/bin:/bin"
+Environment="EXODUS_HOME=%h/.exodus"
+Environment="EXODUS_PORT=3783"
+Environment="EXODUS_HOST=127.0.0.1"
+ExecStart="@EXODUS_CHECKOUT@/scripts/exodus/start-exodus-wsl2.sh"
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
