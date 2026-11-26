@@ -24,7 +24,7 @@ import {
 
 import * as HostProcess from "@exodus/shared/HostProcess";
 
-import * as ProcessRunner from "../process/processRunner.ts";
+import * as ProcessRunner from "../host/process/processRunner.ts";
 import { isExactServiceVersion, parseServiceState, SERVICE_STATE_FILE } from "./serviceProtocol.ts";
 
 const PINNED_RUNTIME_DIR = "runtime";

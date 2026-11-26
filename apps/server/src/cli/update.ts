@@ -41,7 +41,7 @@ import {
   SERVICE_LAUNCHER_PROTOCOL,
 } from "../cloud/serviceProtocol.ts";
 import { runStagedServicePreflight } from "../cloud/servicePreflight.ts";
-import * as ProcessRunner from "../process/processRunner.ts";
+import * as ProcessRunner from "../host/process/processRunner.ts";
 import {
   isProcessAlive,
   readPersistedServerRuntimeState,

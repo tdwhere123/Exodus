@@ -28,7 +28,7 @@ import {
   readPublishedThemes,
   readThemeFileGuarded,
 } from "../settings/environmentTheme.ts";
-import { expandHomePath, resolveBaseDir } from "../process/os-jank.ts";
+import { expandHomePath, resolveBaseDir } from "../host/process/os-jank.ts";
 import {
   isProcessAlive,
   readPersistedServerRuntimeState,

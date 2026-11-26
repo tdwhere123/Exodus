@@ -32,7 +32,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } fr
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
-import { resolveBaseDir } from "../process/os-jank.ts";
+import { resolveBaseDir } from "../host/process/os-jank.ts";
 import {
   type PersistedServerRuntimeState,
   isProcessAlive,

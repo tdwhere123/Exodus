@@ -15,7 +15,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { FetchHttpClient, HttpClient } from "effect/http";
 
-import * as ProcessRunner from "../process/processRunner.ts";
+import * as ProcessRunner from "../host/process/processRunner.ts";
 
 const NPM_LAUNCHER_PACKAGE = "@exodus/cli";
 const Version = Schema.String.check(Schema.isPattern(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/));

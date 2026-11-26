@@ -13,7 +13,7 @@ import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
-import * as ProcessRunner from "../process/processRunner.ts";
+import * as ProcessRunner from "../host/process/processRunner.ts";
 import * as ServerOwnership from "../host/service/serverOwnership.ts";
 import {
   clearPersistedServerRuntimeState,

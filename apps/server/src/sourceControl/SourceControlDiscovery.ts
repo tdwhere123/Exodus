@@ -11,7 +11,7 @@ import * as Option from "effect/Option";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
-import { refreshPathFromLoginShell } from "../process/os-jank.ts";
+import { refreshPathFromLoginShell } from "../host/process/os-jank.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import {
   detailFromCause,

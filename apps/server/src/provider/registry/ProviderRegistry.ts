@@ -33,7 +33,7 @@ import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLa
 import * as ModelManifest from "../catalog/ModelManifest.ts";
 import { applyProviderCompatibility } from "../installation/providerCompatibility.ts";
 import * as ServerConfig from "../../config.ts";
-import { refreshPathFromLoginShell, refreshWindowsPath } from "../../process/os-jank.ts";
+import { refreshPathFromLoginShell, refreshWindowsPath } from "../../host/process/os-jank.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import {

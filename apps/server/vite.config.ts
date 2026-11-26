@@ -8,7 +8,7 @@ import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version.ts";
 import rootPackageJson from "../../package.json" with { type: "json" };
 import packageJson from "./package.json" with { type: "json" };
-import { WeightedShardSequencer } from "./src/testUtils/weightedShardSequencer.ts";
+import { WeightedShardSequencer } from "./test/testUtils/weightedShardSequencer.ts";
 
 // NSIS install time tracks file count, not bytes.
 import {
@@ -172,8 +172,8 @@ export default mergeConfig(
       fileParallelism: false,
       sequence: { sequencer: WeightedShardSequencer },
       setupFiles: [
-        "./src/testUtils/gitConfig.setup.ts",
-        "./src/testUtils/managedServiceEnv.setup.ts",
+        "./test/testUtils/gitConfig.setup.ts",
+        "./test/testUtils/managedServiceEnv.setup.ts",
       ],
       hookTimeout: 120_000,
       testTimeout: 120_000,

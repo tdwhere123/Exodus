@@ -12,7 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { PhysicalResourceAdmission } from "../../process/resourceAdmission.ts";
+import { PhysicalResourceAdmission } from "../../host/process/resourceAdmission.ts";
 import { readExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import { parseBearerToken } from "../../auth/EnvironmentAuth.ts";
 import type { McpThreadCaller } from "../../mcp/McpInvocationContext.ts";

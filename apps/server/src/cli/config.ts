@@ -25,7 +25,7 @@ import * as CliError from "effect/cli/CliError";
 import { readBootstrapEnvelope } from "../host/startup/bootstrap.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
-import { expandHomePath, resolveBaseDir } from "../process/os-jank.ts";
+import { expandHomePath, resolveBaseDir } from "../host/process/os-jank.ts";
 import {
   isProcessAlive,
   readPersistedServerRuntimeState,

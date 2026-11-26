@@ -1,0 +1,483 @@
+import { assert, it } from "@effect/vitest";
+import {
+  CommandId,
+  MessageId as NativeMessageId,
+  PI_DRIVER_KIND,
+  ProjectId,
+  RunId,
+  type ThreadId,
+} from "@exodus/contracts";
+import type { ProviderAdapterV2 } from "@exodus/provider-core/server/ProviderAdapter";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  BindingId,
+  BotId,
+  DeliveryId,
+  MessageId,
+  RequestId,
+  RoomCancelDeliveryCommand,
+  RoomRetryDeliveryCommand,
+  RoomStopMemberRunCommand,
+  SourceId,
+} from "@exodus/contracts/exodus";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Sqlite from "../../../../src/persistence/Sqlite.ts";
+import { OrchestratorV2 } from "../../../../src/orchestration-v2/commands/Orchestrator.ts";
+import { ProjectStoreV2 } from "../../../../src/orchestration-v2/projects/ProjectStore.ts";
+import { RuntimePolicyV2 } from "../../../../src/orchestration-v2/projects/RuntimePolicy.ts";
+import { layerFromAdapters } from "../../../../src/orchestration-v2/sessions/ProviderAdapterRegistry.ts";
+import { layerWithRegistry } from "../../../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import { PiProviderCapabilitiesV2 } from "../../../orchestration-v2/testkit/testProviderCapabilities.ts";
+import { ThreadManagementService } from "../../../../src/orchestration-v2/threads/ThreadManagementService.ts";
+import { ManagedProjectFolders } from "../../../../src/project/ManagedProjectFolders.ts";
+import { ProviderInstanceRegistry } from "../../../../src/provider/registry/ProviderInstanceRegistry.ts";
+import { ProviderRegistry } from "../../../../src/provider/registry/ProviderRegistry.ts";
+import { admissionLayer } from "../../admission/Admission.testkit.ts";
+import { CommandAdmission } from "../../../../src/exodus/admission/CommandAdmission.ts";
+import { createRoomInTx } from "../../../../src/exodus/rooms/crud/roomStore.ts";
+import { roomDeliveryCommandId, roomNativeMessageId } from "../../../../src/exodus/rooms/admission/roomAdmission.ts";
+import { roomDeliveryCommandHandlers } from "../../../../src/exodus/rooms/delivery/roomDeliveryCommands.ts";
+import { dispatchRoomDelivery, readRoomDelivery } from "../../../../src/exodus/rooms/delivery/roomDeliveryControl.ts";
+import {
+  ExodusDispatchEffect,
+  isRoomDeliveryMessage,
+  nativeCommandReferences,
+} from "../../../../src/exodus/effects/DispatchEffect.ts";
+import { ProviderInstanceId, ThreadId as NativeThreadId } from "@exodus/contracts";
+import * as Schema from "effect/Schema";
+
+const a = BotId.make("delivery-a");
+const b = BotId.make("delivery-b");
+const pi = ProviderInstanceId.make("pi");
+const when = "2026-11-26T00:00:00.000Z";
+const requestId = RequestId.make("delivery-fixture");
+const sourceId = SourceId.make("room-source");
+const messageId = MessageId.make("room-message");
+const layer = Layer.mergeAll(
+  admissionLayer,
+  Layer.mock(ThreadManagementService)({}),
+  Layer.mock(ProjectStoreV2)({}),
+  Layer.mock(RuntimePolicyV2)({}),
+  Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/tmp" }),
+  Layer.mock(ProviderInstanceRegistry)({}),
+  Layer.mock(ProviderRegistry)({}),
+).pipe(Layer.provideMerge(Sqlite.layerMemory), Layer.provideMerge(NodeServices.layer));
+const nativeLayer = Layer.merge(
+  layer,
+  layerWithRegistry(
+    { name: "room-member-controls" },
+    layerFromAdapters([
+      {
+        instanceId: pi,
+        driver: PI_DRIVER_KIND,
+        getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
+        planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+        openSession: () => Effect.die("Room queue control must not open a provider session"),
+      } as ProviderAdapterV2["Service"],
+    ]),
+    { databaseLayer: Sqlite.layerMemory, runEffectWorker: false },
+  ),
+);
+
+const seed = Effect.fn("RoomDeliveryTest.seed")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO exodus_bots (bot_id, name, identity_color, lifecycle, version, created_at, updated_at)
+    VALUES (${a}, 'A', 'green', 'active', 1, ${when}, ${when}),
+      (${b}, 'B', 'blue', 'active', 1, ${when}, ${when})
+  `;
+  const {
+    result: { room },
+  } = yield* sql.withTransaction(
+    createRoomInTx({
+      name: "Delivery Room",
+      coordinatorBotId: a,
+      memberBotIds: [b],
+    }),
+  );
+  const command = (type: string, extra: Record<string, string>) => ({
+    command: type,
+    requestId: RequestId.make(type),
+    expectedVersion: null,
+    payload: { roomId: room.roomId, ...extra },
+  });
+  const fixture = [a, b].map((botId) => {
+    const deliveryId = DeliveryId.make(`delivery:${botId}`);
+    const commandId = roomDeliveryCommandId(deliveryId, 0);
+    return {
+      botId,
+      deliveryId,
+      commandId,
+      roomId: room.roomId,
+      threadId: NativeThreadId.make(`thread:${botId}`),
+      bindingId: BindingId.make(`binding:${botId}`),
+      request: {
+        type: "exodus.native.dispatch",
+        create: null,
+        message: {
+          type: "message.dispatch",
+          messageId: roomNativeMessageId(commandId),
+          text: "Shared message",
+          dispatchMode: { type: "queue_after_active" },
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+        },
+      } satisfies ExodusDispatchEffect,
+    };
+  });
+  const admission = yield* CommandAdmission;
+  yield* admission.admit(
+    {
+      requestId,
+      command: "fixture.delivery",
+      expectedVersion: null,
+      payload: null,
+    },
+    Effect.gen(function* () {
+      yield* sql`
+      INSERT INTO exodus_source_refs (source_id, owner_kind, owner_id, native_kind, native_scope_id,
+        native_id, author_kind, revision, digest, publication_status, created_at)
+      VALUES (${sourceId}, 'room', ${room.roomId}, 'room_message', ${room.roomId},
+        ${messageId}, 'user', 1, 'digest', 'committed', ${when})
+    `;
+      yield* sql`
+      INSERT INTO exodus_room_messages (message_id, room_id, seq, source_id, author_kind,
+        revision, publication_status, body_text, created_at, updated_at)
+      VALUES (${messageId}, ${room.roomId}, 1, ${sourceId}, 'user', 1, 'committed', 'Shared message',
+        ${when}, ${when})
+    `;
+      for (const recipient of fixture) {
+        const { botId, deliveryId, commandId, threadId, bindingId } = recipient;
+        yield* sql`
+        INSERT INTO exodus_execution_bindings (binding_id, conversation_id, bot_id, kind, generation,
+          cwd, thread_id, status, version, created_at, updated_at)
+        VALUES (${bindingId}, ${room.conversationId}, ${botId}, 'room_member', 1,
+          '/tmp/room-fixture', ${threadId}, 'valid', 1, ${when}, ${when})
+      `;
+        yield* sql`
+        INSERT INTO exodus_recipient_deliveries (delivery_id, room_id, message_id, message_revision,
+          recipient_bot_id, binding_id, binding_generation, command_id, frozen_input_json,
+          status, version, created_at, updated_at)
+        VALUES (${deliveryId}, ${room.roomId}, ${messageId}, 1, ${botId}, ${bindingId}, 1, ${commandId},
+          json_object('bindingGeneration', 1, 'dispatchRequestId', ${requestId},
+            'roomRevision', 1, 'memberRevision', 1, 'coordinatorBotId', ${a},
+            'modelSelection', json_object('instanceId', ${pi}, 'model', 'fixture/model', 'effort', 'medium'),
+            'sources', json_array(json_object('sourceId', ${sourceId}, 'revision', 1)),
+            'inputs', json_object(),
+            'queueControl', json_object('observedPauseVersion', NULL, 'disposition', NULL)),
+          'accepted', 1, ${when}, ${when})
+      `;
+      }
+      return { value: null, changes: [], effects: fixture };
+    }),
+  );
+  return { sql, command, first: fixture[0]!, second: fixture[1]! };
+});
+
+const runFor = (threadId: ThreadId) => RunId.make(`run:${threadId}`);
+const nativeReceipt = Effect.fn("RoomDeliveryTest.nativeReceipt")(function* (input: {
+  commandId: CommandId;
+  threadId: ThreadId;
+  messageId: string;
+  accepted: boolean;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const { commandId, threadId, messageId, accepted } = input;
+  yield* sql`
+    INSERT INTO orchestration_command_receipts
+      (command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, error, command_type)
+    VALUES (${commandId}, 'thread', ${threadId}, ${when}, 0, ${accepted ? "accepted" : "rejected"},
+      ${accepted ? null : "Fixture rejection"}, 'message.dispatch')
+  `;
+  if (accepted) {
+    yield* sql`
+      INSERT INTO orchestration_events
+        (event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at, command_id,
+          actor_kind, payload_json, metadata_json, application_event_version)
+      VALUES (${commandId}, 'thread', ${threadId}, 1, 'run.created', ${when}, ${commandId}, 'user',
+        json_object('id', ${runFor(threadId)}, 'userMessageId', ${messageId}), '{}', 2)
+    `;
+  }
+});
+
+const effects = Effect.fn("RoomDeliveryTest.effects")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{
+    id: string;
+    threadId: ThreadId;
+    payload: string;
+    status: string;
+    outcomeCode: string | null;
+  }>`
+    SELECT effect_id AS id, thread_id AS threadId, payload_json AS payload, status,
+           outcome_code AS outcomeCode
+    FROM orchestration_v2_effect_outbox WHERE effect_type = 'exodus.native.dispatch' ORDER BY rowid
+  `;
+  const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(ExodusDispatchEffect));
+  return yield* Effect.forEach(rows, (row) =>
+    decode(row.payload).pipe(Effect.map((request) => ({ ...row, request }))),
+  );
+});
+
+it.effect("cancels only the pending effect for the target recipient", () =>
+  Effect.gen(function* () {
+    const { first, second, command } = yield* seed();
+    const result = yield* roomDeliveryCommandHandlers.get(RoomCancelDeliveryCommand)!(
+      command(RoomCancelDeliveryCommand, { deliveryId: first.deliveryId }),
+    );
+    assert.equal(result.outcome.kind, "success");
+    assert.equal((yield* readRoomDelivery(first))?.status, "cancelled");
+    assert.equal((yield* readRoomDelivery(second))?.status, "accepted");
+    assert.deepEqual(
+      (yield* effects()).map(({ status, outcomeCode }) => ({ status, outcomeCode })),
+      [
+        { status: "cancelled", outcomeCode: "cancelled" },
+        { status: "pending", outcomeCode: null },
+      ],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("surfaces native acceptance and rejection independently", () =>
+  Effect.gen(function* () {
+    const { first, second } = yield* seed();
+    const native = Effect.fn("RoomDeliveryTest.dispatch")(function* (
+      command: Parameters<Parameters<typeof dispatchRoomDelivery>[1]>[0],
+    ) {
+      if (command.type !== "message.dispatch") return;
+      assert.isTrue(isRoomDeliveryMessage(command.messageId));
+      const accepted = command.threadId === first.threadId;
+      yield* nativeReceipt({ ...command, accepted });
+      if (!accepted) return yield* Effect.fail("Fixture rejection");
+    });
+    for (const effect of yield* effects())
+      yield* dispatchRoomDelivery(effect, native, "30 seconds");
+    assert.equal((yield* readRoomDelivery(first))?.status, "native_accepted");
+    assert.equal((yield* readRoomDelivery(second))?.status, "rejected");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("repairs an unknown delivery from the native receipt without a duplicate dispatch", () =>
+  Effect.gen(function* () {
+    const { sql, first, command } = yield* seed();
+    const [effect] = yield* effects();
+    const [reference] = nativeCommandReferences(effect!);
+    yield* sql`UPDATE exodus_recipient_deliveries SET status = 'unknown' WHERE delivery_id = ${first.deliveryId}`;
+    const retry = roomDeliveryCommandHandlers.get(RoomRetryDeliveryCommand)!;
+    const request = command(RoomRetryDeliveryCommand, { deliveryId: first.deliveryId });
+    const unknown = yield* Effect.flip(retry(request));
+    assert.equal(unknown._tag, "unknown_outcome");
+    yield* nativeReceipt({
+      commandId: reference!.commandId,
+      threadId: first.threadId,
+      messageId: reference!.messageId!,
+      accepted: true,
+    });
+    const receipt = yield* retry(request);
+    assert.equal(receipt.outcome.kind, "success");
+    const repaired = yield* readRoomDelivery(first);
+    assert.equal(repaired?.status, "native_accepted");
+    assert.equal(repaired?.nativeRunId, runFor(first.threadId));
+    assert.equal(repaired?.retryCount, 0);
+    assert.lengthOf(yield* effects(), 2);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("reconciles a rejected delivery to its durably accepted native run", () =>
+  Effect.gen(function* () {
+    const { sql, first, command } = yield* seed();
+    const [effect] = yield* effects();
+    const [reference] = nativeCommandReferences(effect!);
+    yield* nativeReceipt({
+      commandId: reference!.commandId,
+      threadId: first.threadId,
+      messageId: reference!.messageId!,
+      accepted: true,
+    });
+    yield* sql`UPDATE exodus_recipient_deliveries SET status = 'rejected' WHERE delivery_id = ${first.deliveryId}`;
+    const receipt = yield* roomDeliveryCommandHandlers.get(RoomRetryDeliveryCommand)!(
+      command(RoomRetryDeliveryCommand, { deliveryId: first.deliveryId }),
+    );
+    assert.equal(receipt.outcome.kind, "success");
+    assert.include(yield* readRoomDelivery(first), {
+      status: "native_accepted",
+      commandId: first.commandId,
+      nativeRunId: runFor(first.threadId),
+      retryCount: 0,
+    });
+    assert.lengthOf(yield* effects(), 2);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("rejects a stop request naming another member's active run", () =>
+  Effect.gen(function* () {
+    const { sql, first, second, command } = yield* seed();
+    const runId = runFor(second.threadId);
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_runs
+        (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+      VALUES (${runId}, ${second.threadId}, 1, 'pi', 'running', ${when},
+        json_object('activeAttemptId', 'active-attempt'))
+    `;
+    const stop = roomDeliveryCommandHandlers.get(RoomStopMemberRunCommand)!;
+    const wrong = yield* Effect.flip(stop(command(RoomStopMemberRunCommand, { botId: a, runId })));
+    assert.equal(wrong._tag, "target_invalidated");
+    assert.equal((yield* readRoomDelivery(first))?.status, "accepted");
+    assert.equal((yield* readRoomDelivery(second))?.status, "accepted");
+  }).pipe(Effect.provide(layer)),
+);
+
+const startRecipient = Effect.fn("RoomDeliveryTest.startRecipient")(function* ({
+  threadId,
+  request,
+}: Effect.Success<ReturnType<typeof seed>>["first"]) {
+  const native = yield* OrchestratorV2;
+  const modelSelection = { instanceId: pi, model: "fixture/model" };
+  yield* native.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make(`create:${threadId}`),
+    threadId,
+    title: threadId,
+    projectId: ProjectId.make("room-fixture"),
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
+  });
+  const messageId = NativeMessageId.make(`active:${threadId}`);
+  yield* native.dispatch({
+    ...request.message,
+    commandId: CommandId.make(`start:${threadId}`),
+    threadId,
+    messageId,
+    modelSelection,
+    dispatchMode: { type: "start_immediately" },
+  });
+  const projection = yield* native.getThreadProjection(threadId);
+  return projection.runs.find((run) => run.userMessageId === messageId)!;
+});
+
+it.effect("reserves Room control requests before native effects and reconciles replay", () =>
+  Effect.gen(function* () {
+    const { sql, first, second, command } = yield* seed();
+    const admission = yield* CommandAdmission;
+    const native = yield* OrchestratorV2;
+    const running = yield* startRecipient(first);
+    yield* startRecipient(second);
+    for (const effect of yield* effects())
+      yield* dispatchRoomDelivery(effect, native.dispatch, "30 seconds");
+    const firstBefore = yield* native.getThreadProjection(first.threadId);
+    const secondBefore = yield* native.getThreadProjection(second.threadId);
+    const queued = firstBefore.runs.find(
+      (run) => run.userMessageId === first.request.message.messageId,
+    )!;
+    assert.equal(queued.status, "queued");
+    const stopRequest = command(RoomStopMemberRunCommand, { botId: a, runId: running.id });
+    const cancelRequest = command(RoomCancelDeliveryCommand, { deliveryId: first.deliveryId });
+    const dispatched: string[] = [];
+    const dependencies = Layer.mock(ThreadManagementService)({
+      dispatch: Effect.fn("RoomDeliveryTest.dispatchControl")(function* (
+        nativeCommand: Parameters<typeof native.dispatch>[0],
+      ) {
+        const request = nativeCommand.type === "run.interrupt" ? stopRequest : cancelRequest;
+        // Race another command at the last boundary before the native mutation.
+        const conflict = yield* admission
+          .admit(
+            { ...request, command: "fixture.conflict" },
+            Effect.die("A different fingerprint may not enter its write"),
+          )
+          .pipe(Effect.flip, Effect.orDie);
+        assert.deepEqual(conflict, { _tag: "request_conflict", requestId: request.requestId });
+        const [nativeReceipt] = yield* sql`
+          SELECT 1 FROM orchestration_command_receipts WHERE command_id = ${nativeCommand.commandId}
+        `.pipe(Effect.orDie);
+        assert.isUndefined(nativeReceipt);
+        dispatched.push(nativeCommand.type);
+        return yield* native.dispatch(nativeCommand);
+      }),
+    });
+    const stop = roomDeliveryCommandHandlers.get(RoomStopMemberRunCommand)!;
+    const receipt = yield* stop(stopRequest).pipe(Effect.provide(dependencies));
+    assert.equal(receipt.outcome.kind, "success");
+    assert.equal(
+      (yield* native.getThreadProjection(first.threadId)).thread.queuePause?.hold?.reason,
+      "user_stop",
+    );
+    assert.deepEqual(yield* stop(stopRequest).pipe(Effect.provide(dependencies)), receipt);
+    const cancel = roomDeliveryCommandHandlers.get(RoomCancelDeliveryCommand)!;
+    yield* sql`
+      CREATE TRIGGER fail_room_control_finalization
+      BEFORE UPDATE OF outcome_json ON exodus_command_receipts
+      WHEN json_type(OLD.outcome_json, '$.nativeControlIntent') = 'object'
+      BEGIN SELECT RAISE(ABORT, 'simulated receipt finalization failure'); END;
+    `;
+    const failed = yield* cancel(cancelRequest).pipe(Effect.provide(dependencies), Effect.flip);
+    assert.equal(failed._tag, "internal_fault");
+    assert.equal((yield* readRoomDelivery(first))?.status, "native_accepted");
+    const [pending] = yield* sql<{ receiptId: string }>`
+      SELECT receipt_id AS receiptId FROM exodus_command_receipts
+      WHERE request_id = ${cancelRequest.requestId}
+        AND json_extract(outcome_json, '$.error._tag') = 'unknown_outcome'
+    `;
+    assert.isDefined(pending);
+    yield* sql`DROP TRIGGER fail_room_control_finalization`;
+    const cancelled = yield* cancel(cancelRequest).pipe(Effect.provide(dependencies));
+    assert.equal(cancelled.outcome.kind, "success");
+    assert.equal(cancelled.receiptId, pending!.receiptId);
+    assert.deepEqual(yield* cancel(cancelRequest).pipe(Effect.provide(dependencies)), cancelled);
+    assert.deepEqual(dispatched, ["run.interrupt", "queued-run.cancel"]);
+    const firstAfter = yield* native.getThreadProjection(first.threadId);
+    assert.equal(firstAfter.runs.find((run) => run.id === queued.id)?.status, "cancelled");
+    assert.deepEqual(yield* native.getThreadProjection(second.threadId), secondBefore);
+    assert.equal((yield* readRoomDelivery(first))?.status, "cancelled");
+    assert.equal((yield* readRoomDelivery(second))?.status, "native_accepted");
+  }).pipe(Effect.provide(nativeLayer)),
+);
+
+it.effect("keeps a hold established after a Room delivery was admitted", () =>
+  Effect.gen(function* () {
+    const { first, second, command } = yield* seed();
+    const native = yield* OrchestratorV2;
+    const active = yield* startRecipient(first);
+    yield* startRecipient(second);
+    yield* native.dispatch({
+      ...first.request.message,
+      commandId: CommandId.make("prior-queued-message"),
+      messageId: NativeMessageId.make("prior-queued-message"),
+      threadId: first.threadId,
+      modelSelection: { instanceId: pi, model: "fixture/model" },
+    });
+    const stop = roomDeliveryCommandHandlers.get(RoomStopMemberRunCommand)!;
+    const receipt = yield* stop(
+      command(RoomStopMemberRunCommand, { botId: a, runId: active.id }),
+    ).pipe(Effect.provide(Layer.mock(ThreadManagementService)({ dispatch: native.dispatch })));
+    assert.equal(receipt.outcome.kind, "success");
+    const paused = yield* native.getThreadProjection(first.threadId);
+    assert.isNotNull(paused.thread.queuePause?.hold);
+    assert.deepEqual((yield* readRoomDelivery(first))?.frozenInput.queueControl, {
+      observedPauseVersion: null,
+      disposition: null,
+    });
+
+    for (const effect of yield* effects())
+      yield* dispatchRoomDelivery(effect, native.dispatch, "30 seconds");
+
+    const after = yield* native.getThreadProjection(first.threadId);
+    assert.deepEqual(after.thread.queuePause, paused.thread.queuePause);
+    assert.equal(
+      after.runs.find((run) => run.userMessageId === "prior-queued-message")?.status,
+      "queued",
+    );
+    assert.isUndefined(
+      after.runs.find((run) => run.userMessageId === first.request.message.messageId),
+    );
+    assert.equal((yield* readRoomDelivery(first))?.status, "rejected");
+    assert.equal((yield* readRoomDelivery(second))?.status, "native_accepted");
+  }).pipe(Effect.provide(nativeLayer)),
+);

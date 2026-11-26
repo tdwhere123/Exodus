@@ -29,7 +29,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { buildConnectAuthorizeRequestUrl } from "@exodus/shared/connectAuth";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import * as ExternalLauncher from "../process/externalLauncher.ts";
+import * as ExternalLauncher from "../host/process/externalLauncher.ts";
 import {
   cloudCliOAuthConfig,
   hostedAppUrlConfig,

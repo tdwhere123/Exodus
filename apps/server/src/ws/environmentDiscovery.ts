@@ -11,7 +11,7 @@ import * as Stream from "effect/Stream";
 
 import type * as DirectEndpoints from "../environment/DirectEndpoints.ts";
 import type * as RemoteOpenTargets from "../environment/RemoteOpenTargets.ts";
-import type * as ExternalLauncher from "../process/externalLauncher.ts";
+import type * as ExternalLauncher from "../host/process/externalLauncher.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 

@@ -17,7 +17,7 @@ import * as Stream from "effect/Stream";
 import * as HostProcess from "@exodus/shared/HostProcess";
 
 import * as ServerConfig from "../config.ts";
-import { expandHomePath } from "../process/os-jank.ts";
+import { expandHomePath } from "../host/process/os-jank.ts";
 import type { SpeechModel } from "./model.ts";
 
 type ModelFile = Pick<SpeechModel, "id" | "filename" | "revision" | "size" | "sha256">;

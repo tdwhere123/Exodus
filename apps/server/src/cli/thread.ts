@@ -31,8 +31,8 @@ import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import { mcpToolSession, type McpToolSession } from "../mcp/McpToolSession.ts";
-import { expandHomePath } from "../process/os-jank.ts";
-import * as ProcessRunner from "../process/processRunner.ts";
+import { expandHomePath } from "../host/process/os-jank.ts";
+import * as ProcessRunner from "../host/process/processRunner.ts";
 import { readLiveServerRuntimeState } from "../host/startup/serverRuntimeState.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 
