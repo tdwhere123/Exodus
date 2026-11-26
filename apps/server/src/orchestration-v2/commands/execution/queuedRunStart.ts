@@ -25,15 +25,17 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
 import type { ServerSettingsService } from "../../../settings/serverSettings.ts";
-import { isActiveRun } from "../../policy/CommandPolicy.ts";
 import { contextBoundaryOrdinal } from "../../policy/messages/contextBoundary.ts";
 import { isBufferedProviderNotification } from "../../policy/NotificationMailbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
 import type { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
 import {
+  bindingQueueBarrier,
+  queuedRunCandidates,
+} from "../../policy/QueuedRunExecutability.ts";
+import {
   followsCurrentConversation,
-  queuedRunModelSelection,
   queuedRunsInDeliveryOrder,
 } from "../../policy/QueuedRunOrder.ts";
 import { emitCommandEvent } from "../context.ts";
@@ -48,16 +50,14 @@ import {
 import {
   mapDispatchError,
   mapProjectionError,
-  OrchestratorDispatchError,
   type OrchestratorProjectionError,
 } from "../errors.ts";
 import {
   currentPullRequestWatchWake,
   isStalePullRequestWatchWake,
 } from "../thread/pullRequestLinks.ts";
-import { queuedRunCancellationEvents, worktreeSetupPending } from "./queueMutations.ts";
+import { queuedRunCancellationEvents } from "./queueMutations.ts";
 import { sessionHasBackgroundWork } from "../thread/threadMetadata.ts";
-import { usageLimitHoldsQueue } from "../thread/threadOrganization.ts";
 import type { makeQueuedRunRecovery, WriteQueueEvents } from "./queuedRunRecovery.ts";
 
 interface QueuedRunTargets {
@@ -81,62 +81,18 @@ function matchesQueuedRunTarget(runId: RunId, targets: QueuedRunTargets = {}): b
   );
 }
 
-function nextQueuedRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages"> &
-    Partial<Pick<OrchestrationV2ThreadProjection, "thread" | "turnItems" | "providerSessions">>,
-  targets?: QueuedRunTargets,
-  now?: DateTime.Utc,
-): OrchestrationV2Run | undefined {
-  const { thread, turnItems, providerSessions } = projection;
-  const full =
-    thread !== undefined && turnItems !== undefined && providerSessions !== undefined
-      ? {
-          thread,
-          runs: projection.runs,
-          messages: projection.messages,
-          turnItems,
-          providerSessions,
-        }
-      : undefined;
-  const head = queuedRunsInDeliveryOrder(projection).find(
-    (run) =>
-      run.queueHeld !== true &&
-      (full === undefined || !usageLimitHoldsThreadFollowingRun(full, run, now)),
-  );
-  return head !== undefined && matchesQueuedRunTarget(head.id, targets) ? head : undefined;
-}
-
-/** A thread-following wake sitting on a usage-limited provider cannot start until the thread moves. */
-export function usageLimitHoldsThreadFollowingRun(
-  projection: Pick<
-    OrchestrationV2ThreadProjection,
-    "thread" | "runs" | "messages" | "turnItems" | "providerSessions"
-  >,
-  run: OrchestrationV2Run,
-  now?: DateTime.Utc,
-): boolean {
-  const message = projection.messages.find((entry) => entry.id === run.userMessageId);
-  return (
-    followsCurrentConversation(message) &&
-    usageLimitHoldsQueue(projection, queuedRunModelSelection(projection, run).instanceId, now)
-  );
-}
-
 function queueHoldEvents(
-  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+  runs: ReadonlyArray<OrchestrationV2Run>,
   now: DateTime.Utc,
-  unheldWakes: ReadonlyArray<OrchestrationV2Run> = [],
 ): ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">> {
-  return projection.runs
-    .filter((run) => run.status === "queued" && !unheldWakes.some((wake) => wake.id === run.id))
-    .map((run) => ({
-      type: "run.updated",
-      threadId: projection.thread.id,
-      runId: run.id,
-      providerInstanceId: run.providerInstanceId,
-      occurredAt: now,
-      payload: { ...run, queueHeld: true },
-    }));
+  return runs.map((run) => ({
+    type: "run.updated",
+    threadId: run.threadId,
+    runId: run.id,
+    providerInstanceId: run.providerInstanceId,
+    occurredAt: now,
+    payload: { ...run, queueHeld: true },
+  }));
 }
 
 export function makeQueuedRunStart({
@@ -189,14 +145,16 @@ export function makeQueuedRunStart({
   const failQueuedRunStart = Effect.fn("Orchestrator.failQueuedRunStart")(function* (
     threadId: ThreadId,
     cause: unknown,
-    targets?: QueuedRunTargets,
+    runId: RunId,
   ) {
     const projection = yield* projectionStore.getThreadRecords(
       threadId,
       ["runs", "nodes", "attempts", "providerThreads", "turnItems", "messages", "providerSessions"],
       { turnItemTypes: ["user_message"], messageRoles: ["user"] },
     );
-    const queuedRun = nextQueuedRun(projection, targets);
+    const queuedRun = projection.runs.find(
+      (run) => run.id === runId && run.status === "queued",
+    );
     if (queuedRun === undefined) return;
     // A steer that fell back to the queue keeps its user item, hidden while the
     // run is queued. Republish it before the failure so clients whose bounded
@@ -304,8 +262,7 @@ export function makeQueuedRunStart({
       (yield* projectionStore
         .getThreadRecords(threadId, ["subagents"], { subagentIds: source.taskIds })
         .pipe(mapProjectionError(threadId))).subagents[0];
-    // An unknown task gives no evidence the question is obsolete.
-    if (task === undefined) return false;
+    if (task === undefined) return undefined;
     const childThreadId = task.childThreadId;
     if (
       childThreadId === null ||
@@ -323,38 +280,6 @@ export function makeQueuedRunStart({
     );
   });
 
-  const findStaleQuestionWakes = Effect.fn("Orchestrator.findStaleQuestionWakes")(function* (
-    projection: OrchestrationV2ThreadProjection,
-    options: QueueStartOptions | undefined,
-  ) {
-    const stale = new Set<RunId>();
-    for (const run of projection.runs) {
-      if (
-        run.status !== "queued" ||
-        !matchesQueuedRunTarget(run.id, options) ||
-        (options?.replayingReceipt === true && run.queueHeld === true)
-      )
-        continue;
-      const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
-      if (
-        message === undefined ||
-        !(yield* isStaleQuestionWake(projection, message.id, message.notification).pipe(
-          // A child thread read must not fail the parent's unrelated next queued run.
-          Effect.catchTags({
-            OrchestratorProjectionError: (cause) =>
-              Effect.logWarning("Failed to check a queued task question wake", {
-                runId: run.id,
-                cause,
-              }).pipe(Effect.as(false)),
-          }),
-        ))
-      )
-        continue;
-      stale.add(run.id);
-    }
-    return stale;
-  });
-
   const writeQueueWakeEvents = Effect.fn("Orchestrator.writeQueueWakeEvents")(function* (
     projection: OrchestrationV2ThreadProjection,
     staleWakes: ReadonlySet<RunId>,
@@ -369,7 +294,7 @@ export function makeQueuedRunStart({
     yield* writeSystemEvents(events);
   });
 
-  const readQueuedRunClaim = Effect.fn("Orchestrator.readQueuedRunClaim")(function* (
+  function readQueuedRunClaim(
     projection: OrchestrationV2ThreadProjection,
     queuedRun: OrchestrationV2Run,
     queuedMessage: OrchestrationV2ConversationMessage | undefined,
@@ -377,26 +302,20 @@ export function makeQueuedRunStart({
     const threadId = projection.thread.id;
     // Move queued ordinals after runs that started while they waited to preserve transcript and checkpoint order.
     // Started runs have prompts; cancelled queued messages do not.
-    const newerRunIds = projection.runs
-      .filter((run) => run.status !== "queued" && run.ordinal > queuedRun.ordinal)
-      .map((run) => run.id);
-    const startedAhead =
-      newerRunIds.length > 0 &&
-      (yield* projectionStore.getThreadRecords(threadId, ["turnItems"], {
-        turnItemTypes: ["user_message", "notification"],
-        turnItemRunIds: newerRunIds,
-      })).turnItems.length > 0;
+    const startedAhead = projection.runs.some(
+      (run) =>
+        run.ordinal > queuedRun.ordinal &&
+        run.status !== "queued" &&
+        (run.startedAt !== null ||
+          (run.status !== "cancelled" && run.status !== "rolled_back")),
+    );
     const ordinal = startedAhead ? nextRunOrdinal(projection) : queuedRun.ordinal;
     const commandId = CommandId.make(`command:system:start-queued:${queuedRun.id}`);
     const rootNodeId = queuedRun.rootNodeId;
     const attemptId = queuedRun.activeAttemptId;
     const providerThreadId = queuedRun.providerThreadId;
     if (rootNodeId === null || attemptId === null || providerThreadId === null) {
-      return yield* new OrchestratorDispatchError({
-        commandId,
-        commandType: "message.dispatch",
-        cause: `Queued run ${queuedRun.id} is missing execution identity.`,
-      });
+      return;
     }
 
     const rootNode = projection.nodes.find((candidate) => candidate.id === rootNodeId);
@@ -422,11 +341,7 @@ export function makeQueuedRunStart({
       storedProviderThread === undefined ||
       (rootNode.checkpointScopeId !== null && storedCheckpointScope === undefined)
     ) {
-      return yield* new OrchestratorDispatchError({
-        commandId,
-        commandType: "message.dispatch",
-        cause: `Queued run ${queuedRun.id} is missing projection state.`,
-      });
+      return;
     }
 
     return {
@@ -439,7 +354,7 @@ export function makeQueuedRunStart({
       storedCheckpointScope,
       queuedMessage,
     };
-  });
+  }
 
   const planQueuedProviderSwitch = Effect.fn("Orchestrator.planQueuedProviderSwitch")(function* (
     projection: OrchestrationV2ThreadProjection,
@@ -484,7 +399,7 @@ export function makeQueuedRunStart({
   const planQueuedProvider = Effect.fn("Orchestrator.planQueuedProvider")(function* (
     projection: OrchestrationV2ThreadProjection,
     queuedRun: OrchestrationV2Run,
-    claim: Effect.Success<ReturnType<typeof readQueuedRunClaim>>,
+    claim: NonNullable<ReturnType<typeof readQueuedRunClaim>>,
     now: DateTime.Utc,
   ) {
     const { commandId, ordinal, storedProviderThread, queuedMessage } = claim;
@@ -594,27 +509,22 @@ export function makeQueuedRunStart({
   const startEligibleQueuedRun = Effect.fn("Orchestrator.startEligibleQueuedRun")(
     function* (
       projection: OrchestrationV2ThreadProjection,
-      storedQueuedRun: OrchestrationV2Run,
-      modelSelection: ModelSelection,
+      queuedRun: OrchestrationV2Run,
       endedRunId: RunId | undefined,
       replayingReceipt: boolean,
       staleWakes: ReadonlySet<RunId>,
     ) {
       const threadId = projection.thread.id;
-      const queuedRun = {
-        ...storedQueuedRun,
-        modelSelection,
-        providerInstanceId: modelSelection.instanceId,
-      };
       const currentWake = currentPullRequestWatchWake(projection, queuedRun);
       const queuedMessage =
         currentWake ??
         projection.messages.find((message) => message.id === queuedRun.userMessageId);
-      const claim = yield* readQueuedRunClaim(projection, queuedRun, queuedMessage);
+      const claim = readQueuedRunClaim(projection, queuedRun, queuedMessage);
+      if (claim === undefined) return;
       const now = yield* DateTime.now;
       const providerPlan = yield* planQueuedProvider(projection, queuedRun, claim, now);
       if (providerPlan === undefined) {
-        if (!replayingReceipt) yield* writeSystemEvents(queueHoldEvents(projection, now));
+        if (!replayingReceipt) yield* writeSystemEvents(queueHoldEvents([queuedRun], now));
         return;
       }
       // Publish wake changes only once the candidate has passed the start checks.
@@ -629,7 +539,7 @@ export function makeQueuedRunStart({
               threadId,
               runId: queuedRun.id,
               nodeId: claim.rootNode.id,
-              providerInstanceId: storedQueuedRun.providerInstanceId,
+              providerInstanceId: queuedRun.providerInstanceId,
               occurredAt: now,
               payload: { ...currentWake, updatedAt: now },
             },
@@ -639,7 +549,7 @@ export function makeQueuedRunStart({
     (effect, projection, run) =>
       effect.pipe(
         Effect.catch((cause) =>
-          failQueuedRunStart(projection.thread.id, cause, { queuedRunId: run.id }),
+          failQueuedRunStart(projection.thread.id, cause, run.id),
         ),
       ),
   );
@@ -648,41 +558,55 @@ export function makeQueuedRunStart({
     function* (threadId: ThreadId, options?: QueueStartOptions) {
       if (!(yield* projectionStore.canStartQueuedRun(threadId))) return;
       const projection = yield* readCommandProjection(threadId);
-      if (
-        projection.thread.archivedAt !== null ||
-        projection.thread.deletedAt !== null ||
-        projection.runs.some(isActiveRun)
-      )
-        return;
+      if (bindingQueueBarrier(projection) !== undefined) return;
 
       const now = yield* DateTime.now;
-      const firstRun = nextQueuedRun(projection, options, now);
-      if (firstRun === undefined) return;
-      const scoped = options?.queuedRunId !== undefined || options?.allowedRunIds !== undefined;
-      if (scoped && worktreeSetupPending(projection)) return;
+      const limitTime = options?.userStarted ? undefined : now;
       const replayingReceipt = options?.replayingReceipt === true;
-      if (
-        replayingReceipt &&
-        usageLimitHoldsQueue(
-          projection,
-          queuedRunModelSelection(projection, firstRun).instanceId,
-          options?.userStarted ? undefined : now,
-        )
-      ) {
-        return;
-      }
+      const firstReplayTarget = replayingReceipt
+        ? queuedRunsInDeliveryOrder(projection).find(
+            (run) => run.queueHeld !== true && matchesQueuedRunTarget(run.id, options),
+          )
+        : undefined;
 
       // Discover stale wakes without writing: skipping one can expose a different provider.
-      const staleWakes = yield* findStaleQuestionWakes(projection, options);
-      let remaining = projection.runs.filter((run) => !staleWakes.has(run.id));
-      let candidate = nextQueuedRun({ ...projection, runs: remaining }, options, now);
-      while (candidate !== undefined && isStalePullRequestWatchWake(projection, candidate)) {
-        staleWakes.add(candidate.id);
-        remaining = remaining.filter((run) => !staleWakes.has(run.id));
-        candidate = nextQueuedRun({ ...projection, runs: remaining }, options, now);
+      const staleWakes = new Set<RunId>();
+      let run: OrchestrationV2Run | undefined;
+      for (const candidate of queuedRunCandidates(projection, limitTime)) {
+        if (!candidate.executable || !matchesQueuedRunTarget(candidate.run.id, options)) break;
+        // A replay cannot substitute a later row for a rate-limited accepted target.
+        if (replayingReceipt && staleWakes.size === 0 && candidate.run.id !== firstReplayTarget?.id) {
+          break;
+        }
+        const message = projection.messages.find(
+          (entry) => entry.id === candidate.run.userMessageId,
+        );
+        if (message === undefined) break;
+        const questionStale = yield* isStaleQuestionWake(
+          projection,
+          message.id,
+          message.notification,
+        ).pipe(
+          Effect.catchTags({
+            OrchestratorProjectionError: (cause) =>
+              Effect.logWarning("Failed to check a queued task question wake", {
+                runId: candidate.run.id,
+                cause,
+              }).pipe(Effect.as(undefined)),
+          }),
+        );
+        if (questionStale === undefined) break;
+        if (questionStale || isStalePullRequestWatchWake(projection, candidate.run)) {
+          staleWakes.add(candidate.run.id);
+          continue;
+        }
+        run = candidate.run;
+        break;
       }
-      if (candidate === undefined && replayingReceipt) return;
-      const run = candidate ?? firstRun;
+      if (run === undefined) {
+        if (!replayingReceipt) yield* writeQueueWakeEvents(projection, staleWakes, now);
+        return;
+      }
       const latest = latestExecutedRun(projection.runs);
       const endedRunId = options?.latestRunEnded === true ? latest?.id : options?.endedRunId;
       const failedRunId =
@@ -693,19 +617,10 @@ export function makeQueuedRunStart({
         latest !== null && latest.id === failedRunId
           ? latestRootProviderFailure(latest, projection.turnItems)?.class
           : undefined;
-      const worktreeMissing =
-        latest !== null &&
-        latest.id === endedRunId &&
-        latest.startedAt === null &&
-        latest.workspacePreparation?.type === "worktree" &&
-        projection.thread.worktreePath === null;
       const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
       const projectProviders =
         settings.projectSettingsOverrides[projection.thread.projectId]?.providerInstances;
-      const modelSelection = queuedRunModelSelection(projection, run);
-      const providerId = modelSelection.instanceId;
-      if (usageLimitHoldsQueue(projection, providerId, options?.userStarted ? undefined : now))
-        return;
+      const providerId = run.modelSelection.instanceId;
       const machineInstance = Object.hasOwn(settings.providerInstances, providerId)
         ? settings.providerInstances[providerId]
         : undefined;
@@ -714,58 +629,53 @@ export function makeQueuedRunStart({
         (machineInstance === undefined || resolveProviderInstanceEnabled(machineInstance));
       const providerFailed =
         failureClass !== undefined &&
+        failureClass !== "usage_limit" &&
         failureClass !== "validation_error" &&
         latest?.providerInstanceId === providerId;
-      if (worktreeMissing || !providerEnabled || providerFailed) {
+      if (!providerEnabled || providerFailed) {
         if (replayingReceipt) return;
         // A buffered wake prompts nothing: it replays output the CLI already produced.
-        const wakes =
-          worktreeMissing || !providerEnabled
-            ? []
-            : remaining.filter((candidate) => {
-                const message = projection.messages.find(
-                  (entry) => entry.id === candidate.userMessageId,
-                );
-                return (
-                  candidate.status === "queued" &&
-                  candidate.queueHeld !== true &&
-                  message !== undefined &&
-                  isBufferedProviderNotification(message)
-                );
-              });
-        yield* writeSystemEvents(queueHoldEvents(projection, now, wakes));
-        return wakes.length > 0;
+        const held = queuedRunsInDeliveryOrder(projection).filter((candidate) => {
+          if (
+            candidate.providerInstanceId !== providerId ||
+            candidate.queueHeld === true ||
+            staleWakes.has(candidate.id)
+          ) {
+            return false;
+          }
+          const message = projection.messages.find((entry) => entry.id === candidate.userMessageId);
+          return !providerEnabled || message === undefined || !isBufferedProviderNotification(message);
+        });
+        if (held.length > 0) {
+          yield* writeQueueWakeEvents(projection, staleWakes, now);
+          yield* writeSystemEvents(queueHoldEvents(held, now));
+          return true;
+        }
       }
 
-      if (candidate === undefined) {
-        yield* writeQueueWakeEvents(projection, staleWakes, now);
-        return;
-      }
       yield* startEligibleQueuedRun(
         projection,
-        candidate,
-        modelSelection,
+        run,
         endedRunId,
         replayingReceipt,
         staleWakes,
       );
     },
-    (effect, threadId, options?) =>
-      effect.pipe(Effect.catch((cause) => failQueuedRunStart(threadId, cause, options))),
   );
 
-  // A provider failure hold leaves buffered wakes unheld, so a second pass starts the first one.
-  const startNextQueuedRun = (threadId: ThreadId, options?: QueueStartOptions) =>
-    startNextQueuedRunOnce(threadId, options).pipe(
-      Effect.flatMap((wakeLeftUnheld) =>
-        wakeLeftUnheld === true
-          ? startNextQueuedRunOnce(threadId, {
-              queuedRunId: options?.queuedRunId,
-              allowedRunIds: options?.allowedRunIds,
-            })
-          : Effect.void,
-      ),
-    );
+  const startNextQueuedRun = Effect.fn("Orchestrator.drainQueueHead")(function* (
+    threadId: ThreadId,
+    options?: QueueStartOptions,
+  ) {
+    let newlyHeld = yield* startNextQueuedRunOnce(threadId, options);
+    while (newlyHeld === true) {
+      newlyHeld = yield* startNextQueuedRunOnce(threadId, {
+        queuedRunId: options?.queuedRunId,
+        allowedRunIds: options?.allowedRunIds,
+        ...(options?.userStarted === true ? { userStarted: true } : {}),
+      });
+    }
+  });
 
   return { emitQueuedRunCancellation, isStaleQuestionWake, startNextQueuedRun };
 }

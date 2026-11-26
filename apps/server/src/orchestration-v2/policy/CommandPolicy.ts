@@ -289,6 +289,9 @@ function resolveDeliveryIntent(
     return { type: "steer_active", targetRunId: activeRun.id };
   }
   if (deliveryIntent === "restart") {
+    if (activeRun.status === "preparing" || activeRun.status === "starting") {
+      return { type: "queue_after_active" };
+    }
     return { type: "restart_active", targetRunId: activeRun.id };
   }
   // A run can be active before its provider turn starts or after it finishes.

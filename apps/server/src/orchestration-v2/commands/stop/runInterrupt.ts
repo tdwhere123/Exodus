@@ -587,6 +587,19 @@ export function makeRunInterruptCommands({
       stopThreadBackground,
     );
     const now = yield* DateTime.now;
+    const recovery = projection.thread.limitRecovery;
+    if (recovery?.autoResume === true) {
+      yield* emitCommandEvent(idAllocator, events, command)({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        occurredAt: now,
+        payload: {
+          ...projection.thread,
+          limitRecovery: { ...recovery, autoResume: false, snooze: false, requestId: command.commandId },
+          updatedAt: now,
+        },
+      });
+    }
     yield* emitCommandEvent(
       idAllocator,
       events,

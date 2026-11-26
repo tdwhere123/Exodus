@@ -318,6 +318,7 @@ export function shouldFlushQueueBeforeMessageDispatch(
     command.type === "message.dispatch" &&
     command.heldQueueDisposition === undefined &&
     command.restartContinuationOfRunId === undefined &&
+    command.usageLimitContinuationOfRunId === undefined &&
     command.steerFollowUpOfRunId === undefined &&
     (command.dispatchMode.type === "start_immediately" ||
       command.dispatchMode.type === "queue_after_active" ||
@@ -328,6 +329,7 @@ export function shouldFlushQueueBeforeMessageDispatch(
 function allowsEmptyCommandEvents(command: OrchestrationV2ServerCommand): boolean {
   return (
     isUnobservedAcknowledgement(command) ||
+    (command.type === "message.dispatch" && command.usageLimitContinuationOfRunId !== undefined) ||
     command.type === "thread.background-work.settle" ||
     // A stale visit changes no read state.
     command.type === "thread.visit" ||
@@ -512,7 +514,12 @@ export function planPostCommitFollowUps(
       ? command.parentThreadId
       : undefined;
   const advanceQueueAfterSteerFollowUpThreadId =
-    command.type === "message.dispatch" && command.steerFollowUpOfRunId !== undefined
+    command.type === "message.dispatch" &&
+    (command.steerFollowUpOfRunId !== undefined ||
+      (command.usageLimitContinuationOfRunId !== undefined &&
+        storedEvents.some(
+          ({ event }) => event.type === "run.created" && event.payload.status === "queued",
+        )))
       ? command.threadId
       : undefined;
 

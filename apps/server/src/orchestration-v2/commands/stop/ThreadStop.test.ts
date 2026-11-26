@@ -16,6 +16,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts";
+import { BindingId, ConversationId, RoomId } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -29,6 +30,7 @@ import * as EventStore from "../../journal/EventStore.ts";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
+import * as BindingFixture from "../../../exodus/authorization/Authorization.testkit.ts";
 import * as ServerSettings from "../../../settings/serverSettings.ts";
 import { CodexProviderCapabilitiesV2 } from "../../testkit/testProviderCapabilities.ts";
 import * as CommandReceiptStore from "../../journal/CommandReceiptStore.ts";
@@ -791,6 +793,46 @@ it.effect(
       });
       assert.lengthOf(again.storedEvents, 0);
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  ["bot_main", "main"],
+  ["room_member", "room"],
+  ["bot_fork", "fork"],
+  ["ephemeral_worker", "main"],
+] as const)("thread.stop preserves collection for a %s binding", ([kind, conversationKind]) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = ThreadId.make(`thread:watch-binding:${kind}`);
+    const conversationId = ConversationId.make(`conversation:watch-binding:${kind}`);
+    yield* createWatchingThread(threadId, 23);
+    yield* send(threadId, "active", "start_immediately");
+    yield* BindingFixture.insertBot(BindingFixture.botId);
+    yield* BindingFixture.insertConversation(
+      conversationId,
+      conversationKind,
+      conversationKind === "room" ? null : BindingFixture.botId,
+      conversationKind === "room" ? RoomId.make("room:watch-binding") : null,
+    );
+    yield* BindingFixture.insertBinding({
+      bindingId: BindingId.make(`binding:watch:${kind}`),
+      conversationId,
+      kind,
+      botId: BindingFixture.botId,
+      projectId: null,
+      threadId,
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make(`stop-binding:${kind}`),
+      threadId,
+    });
+    assert.deepEqual(yield* threadState(threadId), { runs: ["interrupted"], watched: [23] });
+    assert.equal(
+      (yield* orchestrator.getThreadProjection(threadId)).thread.queuePause?.hold?.reason,
+      "user_stop",
+    );
+  }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect.each([false, true])(

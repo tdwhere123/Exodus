@@ -30,6 +30,11 @@ import type {
 } from "../../projection/ProjectionStore.ts";
 import { queuedRunsInDeliveryOrder } from "../../policy/QueuedRunOrder.ts";
 import {
+  limitingProviderRun,
+  pendingUnreadSteer,
+  unresolvedWorktreeRun,
+} from "../../policy/QueuedRunExecutability.ts";
+import {
   type CommandDispatchContext,
   emitCommandEvent,
   loadCommandProjection,
@@ -39,7 +44,6 @@ import {
   OrchestratorDispatchError,
   type OrchestratorV2Error,
 } from "../errors.ts";
-import { usageLimitHoldsQueue } from "../thread/threadOrganization.ts";
 
 type PromoteToSteer = Extract<
   OrchestrationV2Command,
@@ -71,14 +75,19 @@ type UserStopDispositionCommand = Extract<
 
 const requireResolvableUserStopPause = Effect.fn("Orchestrator.requireResolvableUserStopPause")(
   function* (command: UserStopDispositionCommand, pause: OrchestrationV2QueuePause | undefined) {
+    const expectedVersion =
+      command.type === "message.dispatch"
+        ? command.heldQueueDisposition?.expectedPauseVersion
+        : "expectedPauseVersion" in command
+          ? command.expectedPauseVersion
+          : undefined;
     if (
-      pause?.hold != null &&
-      command.type === "message.dispatch" &&
-      command.heldQueueDisposition?.expectedPauseVersion !== pause.version
+      (command.type === "message.dispatch" || expectedVersion !== undefined) &&
+      expectedVersion !== pause?.version
     ) {
       return yield* reject(
         command,
-        "The user-stop pause has changed. Review the current queue before sending.",
+        "The user-stop pause has changed. Review the current queue before proceeding.",
       );
     }
     if (
@@ -91,7 +100,7 @@ const requireResolvableUserStopPause = Effect.fn("Orchestrator.requireResolvable
         "The user-stop pause is unavailable or awaiting steer reconciliation.",
       );
     }
-    return pause;
+    return { ...pause, hold: pause.hold };
   },
 );
 
@@ -105,24 +114,6 @@ function requireQueuedRevision(
   return run?.status === "queued" && (run.queueRevision ?? 0) === revision
     ? Effect.succeed(run)
     : Effect.fail(reject(command, `Queued item ${runId} revision or status conflict.`));
-}
-
-/**
- * Failed worktree setup keeps the queue held so queued messages cannot start in the project checkout.
- * A run that started had its worktree, so ending it later is not a failed setup.
- */
-export function worktreeSetupPending(
-  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
-): boolean {
-  return (
-    projection.thread.worktreePath === null &&
-    projection.runs.some(
-      (run) =>
-        (run.status === "failed" || run.status === "interrupted") &&
-        run.startedAt === null &&
-        run.workspacePreparation?.type === "worktree",
-    )
-  );
 }
 
 export function withoutPreparationResult(
@@ -443,6 +434,34 @@ export function makeQueueMutationCommands({
   ) {
     const pause = yield* requireResolvableUserStopPause(command, projection.thread.queuePause);
     const now = yield* DateTime.now;
+    const reconciledSteerIds = new Set<OrchestrationV2TurnItem["id"]>();
+    const { hold } = pause;
+    if (hold.steerClear.status === "reconciled" || clear) {
+      const { turnItems } = yield* projectionStore.getThreadRecords(command.threadId, ["turnItems"], {
+        turnItemTypes: ["user_message"],
+        turnItemRunIds: [hold.runId],
+        turnItemStatuses: ["pending"],
+      }).pipe(mapDispatchError(command));
+      const unconsumed = new Set(hold.steerClear.messageIds);
+      for (const item of turnItems) {
+        if (item.type !== "user_message" || !pendingUnreadSteer(item)) continue;
+        const consumed = hold.steerClear.status === "reconciled" && !unconsumed.has(item.messageId);
+        if (!consumed && !clear) continue;
+        yield* emit(events, command)({
+          type: "turn-item.updated",
+          threadId: command.threadId,
+          runId: hold.runId,
+          occurredAt: now,
+          payload: {
+            ...item,
+            status: consumed ? "completed" : "interrupted",
+            completedAt: now,
+            updatedAt: now,
+          },
+        });
+        reconciledSteerIds.add(item.id);
+      }
+    }
     const cancelledRuns = new Set<RunId>();
     if (clear) {
       for (const run of queuedRunsInDeliveryOrder(projection)) {
@@ -481,7 +500,7 @@ export function makeQueueMutationCommands({
               .map((run) => run.id),
           }),
     });
-    return { queuePause, cancelledRuns };
+    return { queuePause, cancelledRuns, reconciledSteerIds };
   });
 
   const dispatchQueueDisposition = Effect.fn("Orchestrator.dispatchQueueDisposition")(function* (
@@ -523,8 +542,13 @@ export function makeQueueMutationCommands({
         cause: `Thread ${command.threadId} is not active.`,
       });
     }
-    if (command.type === "queue.clear") {
-      yield* releaseUserStopPause(command, events, projection, true);
+    if (
+      command.type === "queue.clear" ||
+      (command.type === "queue.resume" &&
+        (projection.thread.queuePause?.hold != null ||
+          ("expectedPauseVersion" in command && command.expectedPauseVersion !== undefined)))
+    ) {
+      yield* releaseUserStopPause(command, events, projection, command.type === "queue.clear");
       return;
     }
     const userPaused = projection.thread.queuePause?.hold != null;
@@ -549,12 +573,13 @@ export function makeQueueMutationCommands({
       }
     }
     if (
-      usageLimitHoldsQueue(
+      limitingProviderRun(
         projection,
         nextRun === undefined
           ? projection.thread.providerInstanceId
           : queuedRunModelSelection(projection, nextRun).instanceId,
-      )
+        undefined,
+      ) !== undefined
     ) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -562,16 +587,12 @@ export function makeQueueMutationCommands({
         cause: "Continue the limited thread before resuming its queue.",
       });
     }
-    if (worktreeSetupPending(projection)) {
+    if (unresolvedWorktreeRun(projection) !== undefined) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
         cause: "Retry worktree setup or choose a workspace before resuming the queue.",
       });
-    }
-    if (command.type === "queue.resume" && userPaused) {
-      yield* releaseUserStopPause(command, events, projection, false);
-      return;
     }
     const now = yield* DateTime.now;
     const acceptedRuns = command.type === "queued-run.start" ? queued.slice(0, 1) : queued;

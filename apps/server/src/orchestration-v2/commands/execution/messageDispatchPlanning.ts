@@ -1,8 +1,6 @@
 import {
   followsCurrentConversation,
   queueTailModelSelection,
-  queuedRunModelSelection,
-  queuedRunsInDeliveryOrder,
 } from "../../policy/QueuedRunOrder.ts";
 import {
   latestProviderTurnForAttempt,
@@ -11,7 +9,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type RunId,
 } from "@exodus/contracts";
-import { latestExecutedRun } from "@exodus/shared/orchestrationV2ThreadError";
+import type * as DateTime from "effect/DateTime";
 
 import {
   isActiveRun,
@@ -19,9 +17,12 @@ import {
   resolveMessageDispatchIntent,
 } from "../../policy/CommandPolicy.ts";
 import { isBufferedProviderNotification } from "../../policy/NotificationMailbox.ts";
-import { usageLimitHoldsQueue } from "../thread/threadOrganization.ts";
-import { worktreeSetupPending } from "./queueMutations.ts";
-import { usageLimitHoldsThreadFollowingRun } from "./queuedRunStart.ts";
+import {
+  bindingQueueBarrier,
+  limitingProviderRun,
+  queuedRunCandidates,
+  unresolvedWorktreeRun,
+} from "../../policy/QueuedRunExecutability.ts";
 
 export type MessageDispatchCommand = Extract<
   OrchestrationV2Command,
@@ -75,6 +76,7 @@ export function planMessageQueue({
   delegatedCompletion,
   steerWhenReadyRunId,
   stopsActiveRun,
+  now,
 }: {
   readonly projection: Pick<
     OrchestrationV2ThreadProjection,
@@ -85,40 +87,29 @@ export function planMessageQueue({
   readonly delegatedCompletion: OrchestrationV2ConversationMessage["delegatedCompletion"];
   readonly steerWhenReadyRunId: RunId | undefined;
   readonly stopsActiveRun: boolean;
+  readonly now: DateTime.Utc;
 }) {
   const activeRun = projection.runs.find(isActiveRun);
-  // Messages after failed or stopped worktree setup must wait for a worktree,
-  // rather than start in the project checkout.
-  const latestRun = latestExecutedRun(projection.runs);
-  const worktreeMissingRun =
-    activeRun === undefined &&
-    (dispatchMode.type === "queue_after_active" || dispatchMode.type === "start_immediately") &&
-    (latestRun?.status === "failed" || latestRun?.status === "interrupted") &&
-    latestRun.startedAt === null &&
-    latestRun.workspacePreparation?.type === "worktree" &&
-    projection.thread.worktreePath === null
-      ? latestRun
-      : undefined;
+  const barrier = bindingQueueBarrier(projection);
+  const worktreeMissingRun = unresolvedWorktreeRun(projection);
   // A steer whose run already ended still keeps its place in the queue.
   const steerFollowUpSource =
     command.steerFollowUpOfRunId === undefined
       ? undefined
       : projection.runs.find((run) => run.id === command.steerFollowUpOfRunId);
-  const incomingInstanceId = command.modelSelection?.instanceId;
-  const canBypassUsageLimitedWakes =
-    command.createdBy === "user" &&
-    incomingInstanceId !== undefined &&
-    !usageLimitHoldsQueue(projection, incomingInstanceId);
+  const limitedRun =
+    command.manualContinuationOfRunId === undefined &&
+    command.usageLimitContinuationOfRunId === undefined
+      ? limitingProviderRun(
+          projection,
+          (command.modelSelection ?? projection.thread.modelSelection).instanceId,
+          now,
+        )
+      : undefined;
+  const head = barrier === undefined ? queuedRunCandidates(projection, now).next() : undefined;
   const queueBehindRun =
-    activeRun ??
-    worktreeMissingRun ??
     steerFollowUpSource ??
-    queuedRunsInDeliveryOrder(projection).find(
-      (run) =>
-        !canBypassUsageLimitedWakes ||
-        incomingInstanceId === queuedRunModelSelection(projection, run).instanceId ||
-        !usageLimitHoldsThreadFollowingRun(projection, run),
-    );
+    (head === undefined ? barrier?.run : head.done ? limitedRun : head.value.run);
   const startsOrQueuesRun =
     dispatchMode.type === "defer_start" ||
     dispatchMode.type === "start_immediately" ||
@@ -128,7 +119,7 @@ export function planMessageQueue({
   // restart command that stops the active run goes first, so nothing queued applies before it.
   // Buffered provider wakes drain output their own provider already produced.
   const incomingMessage = { ...command, delegatedCompletion };
-  // A message that names no model runs on the thread's pick when it starts, not a copy from now.
+  // Unpinned deliveries can follow the current context with their admitted model.
   const followsThreadSelection =
     command.modelSelection === undefined &&
     (command.scheduledTaskId !== undefined ||
@@ -148,7 +139,6 @@ export function planMessageQueue({
     !isBufferedProviderNotification(incomingMessage)
       ? queueTailModelSelection(projection)
       : undefined;
-  const worktreeSetupUnresolved = worktreeSetupPending(projection);
   return {
     activeRun,
     worktreeMissingRun,
@@ -156,6 +146,7 @@ export function planMessageQueue({
     queueBehindRun: shouldQueue ? queueBehindRun : undefined,
     followsThreadSelection,
     queuedModelSelection,
-    worktreeSetupUnresolved,
+    barrier,
+    worktreeSetupUnresolved: worktreeMissingRun !== undefined,
   };
 }
