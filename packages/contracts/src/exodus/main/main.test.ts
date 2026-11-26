@@ -19,8 +19,14 @@ import {
   findCurrentMainBinding,
   MainBindingView,
   MainCancelQueuedItemPayload,
+  MainClearQueueCommand,
+  MainClearQueuePayload,
+  MainClearQueueResult,
   MainEditQueuedItemPayload,
   MainPromoteQueuedItemToSteerPayload,
+  MainResumeQueueCommand,
+  MainResumeQueuePayload,
+  MainResumeQueueResult,
   MainSendPayload,
   MainSendResult,
   MainStopRunPayload,
@@ -52,7 +58,33 @@ describe("main contracts", () => {
 
   it("round-trips main send, queue, stop, and updateModel payloads and results", () => {
     expect(MainUserCommands).toContain("main.send");
+    expect(MainUserCommands).toContain(MainResumeQueueCommand);
+    expect(MainUserCommands).toContain(MainClearQueueCommand);
     expect(MainUserCommands).toContain("main.updateModel");
+    expectRoundTrip(MainResumeQueuePayload, {
+      botId,
+      expectedPauseVersion: decodePositive(2),
+    });
+    expectRoundTrip(MainResumeQueueResult, {
+      botId,
+      conversationId,
+      bindingId,
+      threadId,
+      pauseVersion: decodePositive(3),
+      resumedRunIds: [RunId.make("run-2")],
+    });
+    expectRoundTrip(MainClearQueuePayload, {
+      botId,
+      expectedPauseVersion: decodePositive(3),
+    });
+    expectRoundTrip(MainClearQueueResult, {
+      botId,
+      conversationId,
+      bindingId,
+      threadId,
+      pauseVersion: decodePositive(4),
+      cancelledRunIds: [RunId.make("run-2"), RunId.make("run-3")],
+    });
     expectRoundTrip(MainSendPayload, {
       botId,
       text: "hello main",

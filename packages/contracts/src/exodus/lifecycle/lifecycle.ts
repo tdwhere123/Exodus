@@ -2,8 +2,15 @@ import * as Schema from "effect/Schema";
 
 import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "../../identity/baseSchemas.ts";
 import { Bot } from "../domain.ts";
-import { BotId, DeliveryId, EntityVersion, RoomId, WorkItemId } from "../ids.ts";
-import { ObservationRuleId, ObservationSubscriptionId } from "../observation/observation.ts";
+import {
+  BotId,
+  DeliveryId,
+  EntityVersion,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+  RoomId,
+  WorkItemId,
+} from "../ids.ts";
 
 export const BotArchiveCommand = "bot.archive";
 export const BotRestoreCommand = "bot.restore";

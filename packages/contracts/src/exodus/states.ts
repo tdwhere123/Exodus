@@ -3,7 +3,6 @@ import * as Schema from "effect/Schema";
 import { RunId, ThreadId } from "../identity/baseSchemas.ts";
 import { TurnTokenUsage } from "../providers/providerRuntime.ts";
 import { CommandError } from "./command.ts";
-import { PiModelSelection } from "./domain.ts";
 import { RequestId } from "./ids.ts";
 
 const ReportedTurnTokenUsage = TurnTokenUsage.pipe(
@@ -37,12 +36,3 @@ export const SendState = Schema.Union([
   }),
 ]);
 export type SendState = typeof SendState.Type;
-
-export const ModelReadiness = Schema.Union([
-  Schema.Struct({ status: Schema.Literal("ready"), model: PiModelSelection }),
-  Schema.Struct({
-    status: Schema.Literal("not_ready"),
-    reason: Schema.Literals(["unconfigured", "unavailable"]),
-  }),
-]);
-export type ModelReadiness = typeof ModelReadiness.Type;

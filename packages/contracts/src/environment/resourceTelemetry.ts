@@ -6,14 +6,139 @@ import { DesktopUpdateChannelSchema, DesktopUpdateStateSchema } from "./desktopU
 
 export const RESOURCE_MONITOR_PROTOCOL_VERSION = 3 as const;
 
+export const ResourceSampleFreshnessStatus = Schema.Literals(["fresh", "stale", "unknown"]);
+export type ResourceSampleFreshnessStatus = typeof ResourceSampleFreshnessStatus.Type;
+
+export const ResourceSampleFreshness = Schema.Struct({
+  status: ResourceSampleFreshnessStatus,
+  maxStalenessMs: PositiveInt,
+});
+export type ResourceSampleFreshness = typeof ResourceSampleFreshness.Type;
+
+export const ResourceMeasurementScope = Schema.Struct({
+  containment: Schema.Literals(["cgroup_and_host", "host_only", "unknown"]),
+  cgroupPath: Schema.NullOr(TrimmedNonEmptyString),
+  memoryDomain: Schema.Literals(["cgroup_clamped_host", "host_mem_available", "unknown"]),
+});
+export type ResourceMeasurementScope = typeof ResourceMeasurementScope.Type;
+
+export const ResourceMetricProvenance = Schema.Literals([
+  "cgroup_v2",
+  "proc_meminfo",
+  "os_sysinfo",
+  "unknown",
+]);
+export type ResourceMetricProvenance = typeof ResourceMetricProvenance.Type;
+
+export const HostResourceProvenance = Schema.Struct({
+  cpuUtilization: ResourceMetricProvenance,
+  cpuCount: ResourceMetricProvenance,
+  availableMemoryBytes: ResourceMetricProvenance,
+  totalMemoryBytes: ResourceMetricProvenance,
+  cgroupHeadroom: ResourceMetricProvenance,
+});
+export type HostResourceProvenance = typeof HostResourceProvenance.Type;
+
 export const HostResourcesSnapshot = Schema.Struct({
+  epoch: TrimmedNonEmptyString,
+  revision: NonNegativeInt,
   sampledAt: NonNegativeInt,
+  freshness: ResourceSampleFreshness,
+  measurementScope: ResourceMeasurementScope,
+  provenance: HostResourceProvenance,
   cpuUtilization: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
   cpuCount: NonNegativeInt,
   availableMemoryBytes: NonNegativeInt,
   totalMemoryBytes: NonNegativeInt,
+  limitingHeadroomBytes: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+  swapFreeBytes: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+  cpuQuotaPercent: Schema.optionalKey(
+    Schema.NullOr(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))),
+  ),
 });
 export type HostResourcesSnapshot = typeof HostResourcesSnapshot.Type;
+
+export const PhysicalResourceOperationPhase = Schema.Literals([
+  "waiting",
+  "reserved",
+  "launching",
+  "running",
+  "draining",
+  "completed",
+  "failed",
+  "cancelled",
+  "cleanup_unknown",
+]);
+export type PhysicalResourceOperationPhase = typeof PhysicalResourceOperationPhase.Type;
+
+export const PhysicalResourceOperationWaitReason = Schema.Literals([
+  "slot_busy",
+  "memory_headroom",
+  "fresh_sample_pending",
+  "workspace_conflict",
+  "cgroup_unverified",
+]);
+export type PhysicalResourceOperationWaitReason = typeof PhysicalResourceOperationWaitReason.Type;
+
+export const PhysicalResourceContainmentLevel = Schema.Literals([
+  "cgroup",
+  "host_cooperative",
+  "uncontained",
+  "unknown",
+]);
+export type PhysicalResourceContainmentLevel = typeof PhysicalResourceContainmentLevel.Type;
+
+export const PhysicalResourceOperationProjection = Schema.Struct({
+  operationId: TrimmedNonEmptyString,
+  phase: PhysicalResourceOperationPhase,
+  waitReason: Schema.NullOr(PhysicalResourceOperationWaitReason),
+  requestedBytes: NonNegativeInt,
+  availableBytes: Schema.NullOr(NonNegativeInt),
+  reservedBytes: NonNegativeInt,
+  queuePosition: Schema.NullOr(NonNegativeInt),
+  epoch: TrimmedNonEmptyString,
+  revision: NonNegativeInt,
+  containmentLevel: PhysicalResourceContainmentLevel,
+  executionRef: Schema.NullOr(
+    Schema.Struct({
+      threadId: Schema.optionalKey(TrimmedNonEmptyString),
+      runId: Schema.optionalKey(TrimmedNonEmptyString),
+      workItemId: Schema.optionalKey(TrimmedNonEmptyString),
+      attemptId: Schema.optionalKey(TrimmedNonEmptyString),
+    }),
+  ),
+  updatedAt: NonNegativeInt,
+}).check(
+  Schema.makeFilter(
+    ({ phase, waitReason }) => (phase === "waiting" ? waitReason !== null : waitReason === null),
+    { expected: "waitReason to be present iff phase is waiting" },
+  ),
+);
+export type PhysicalResourceOperationProjection = typeof PhysicalResourceOperationProjection.Type;
+
+export const PHYSICAL_RESOURCE_NOTICE_MAX_RETENTION_COUNT = 256 as const;
+export const PHYSICAL_RESOURCE_NOTICE_RETENTION_MS = 48 * 60 * 60 * 1000;
+
+export const PhysicalResourceOperationalNoticeKind = Schema.Literals([
+  "pressure_threshold",
+  "oom_confirmed",
+  "wait_entered",
+  "wait_recovered",
+  "cleanup_unknown_quarantined",
+  "workspace_conflict",
+]);
+export type PhysicalResourceOperationalNoticeKind = typeof PhysicalResourceOperationalNoticeKind.Type;
+
+export const PhysicalResourceOperationalNotice = Schema.Struct({
+  noticeId: TrimmedNonEmptyString,
+  kind: PhysicalResourceOperationalNoticeKind,
+  epoch: TrimmedNonEmptyString,
+  revision: NonNegativeInt,
+  operationId: Schema.NullOr(TrimmedNonEmptyString),
+  summary: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  occurredAt: Schema.DateTimeUtc,
+});
+export type PhysicalResourceOperationalNotice = typeof PhysicalResourceOperationalNotice.Type;
 
 export const ResourceTelemetryIoSemantics = Schema.Literals([
   "storage",

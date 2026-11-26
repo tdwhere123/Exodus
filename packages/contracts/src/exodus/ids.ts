@@ -26,6 +26,34 @@ export const RequestId = TrimmedNonEmptyString.pipe(Schema.brand("ExodusRequestI
 export type RequestId = typeof RequestId.Type;
 export const ReceiptId = TrimmedNonEmptyString.pipe(Schema.brand("ExodusReceiptId"));
 export type ReceiptId = typeof ReceiptId.Type;
+export const ObservationSubscriptionId = TrimmedNonEmptyString.pipe(
+  Schema.brand("ExodusObservationSubscriptionId"),
+);
+export type ObservationSubscriptionId = typeof ObservationSubscriptionId.Type;
+export const ObservationEventId = TrimmedNonEmptyString.pipe(
+  Schema.brand("ExodusObservationEventId"),
+);
+export type ObservationEventId = typeof ObservationEventId.Type;
+export const ObservationRuleId = TrimmedNonEmptyString.pipe(
+  Schema.brand("ExodusObservationRuleId"),
+);
+export type ObservationRuleId = typeof ObservationRuleId.Type;
+export const ObservationDeliveryId = TrimmedNonEmptyString.pipe(
+  Schema.brand("ExodusObservationDeliveryId"),
+);
+export type ObservationDeliveryId = typeof ObservationDeliveryId.Type;
+export const ObservationCorrelationId = TrimmedNonEmptyString.pipe(
+  Schema.brand("ExodusObservationCorrelationId"),
+);
+export type ObservationCorrelationId = typeof ObservationCorrelationId.Type;
+export const AutomationGrantId = TrimmedNonEmptyString.pipe(
+  Schema.brand("ExodusAutomationGrantId"),
+);
+export type AutomationGrantId = typeof AutomationGrantId.Type;
+export const SourceDisclosureId = TrimmedNonEmptyString.pipe(
+  Schema.brand("ExodusSourceDisclosureId"),
+);
+export type SourceDisclosureId = typeof SourceDisclosureId.Type;
 
 export const EntityVersion = PositiveInt.pipe(Schema.brand("ExodusEntityVersion"));
 export type EntityVersion = typeof EntityVersion.Type;

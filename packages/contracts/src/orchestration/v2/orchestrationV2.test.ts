@@ -13,6 +13,14 @@ import {
   TrimmedNonEmptyString,
 } from "../../index.ts";
 import {
+  HostResourcesSnapshot,
+  PhysicalResourceOperationalNotice,
+  PhysicalResourceOperationProjection,
+} from "../../environment/resourceTelemetry.ts";
+import {
+  CommandReceiptResultProof,
+  CommandReceiptResultProofJson,
+  EffectOutboxOutcomeCode,
   latestProviderTurnForAttempt,
   OrchestrationV2CheckpointFileSummary,
   OrchestrationV2Command,
@@ -57,6 +65,13 @@ const decodeOrchestrationV2ProviderThread = Schema.decodeUnknownSync(Orchestrati
 const decodeOrchestrationV2ProviderCapabilities = Schema.decodeUnknownSync(
   OrchestrationV2ProviderCapabilities,
 );
+const decodeReceiptProof = Schema.decodeUnknownSync(CommandReceiptResultProof);
+const decodeReceiptProofJson = Schema.decodeUnknownSync(CommandReceiptResultProofJson);
+const encodeReceiptProofJson = Schema.encodeSync(CommandReceiptResultProofJson);
+const decodeOutcomeCode = Schema.decodeUnknownSync(EffectOutboxOutcomeCode);
+const decodeHostResources = Schema.decodeUnknownSync(HostResourcesSnapshot);
+const decodePhysicalOp = Schema.decodeUnknownSync(PhysicalResourceOperationProjection);
+const decodePhysicalNotice = Schema.decodeUnknownSync(PhysicalResourceOperationalNotice);
 
 describe("orchestration V2 contracts", () => {
   it("decodes thread event types from a newer server as skippable items", () => {
@@ -924,5 +939,114 @@ describe("command and event union assembly", () => {
     });
     const encoded = encodeEventJson(event);
     expect(decodeEventJson(encoded)).toEqual(event);
+  });
+
+  it("validates command receipt proof, outbox outcome codes, queue pause versions, and resource telemetry", () => {
+    expect(
+      Exit.isSuccess(
+        decodeCommand({
+          type: "queue.resume",
+          commandId: "cmd-resume-1",
+          threadId: "thread-1",
+          expectedPauseVersion: 2,
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      Exit.isSuccess(
+        decodeCommand({
+          type: "queue.clear",
+          commandId: "cmd-clear-1",
+          threadId: "thread-1",
+          expectedPauseVersion: 2,
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      Exit.isFailure(
+        decodeCommand({
+          type: "queue.resume",
+          commandId: "cmd-resume-bad",
+          threadId: "thread-1",
+          expectedPauseVersion: 0,
+        }),
+      ),
+    ).toBe(true);
+
+    const proof = decodeReceiptProof({
+      schemaVersion: 1,
+      commandType: "queue.resume",
+      target: { kind: "thread", threadId: "thread-1" },
+      outcome: { kind: "resumed", resumedRunIds: ["run-1"] },
+      queueVersion: 3,
+      pauseVersion: 2,
+      affectedRunIds: ["run-1"],
+    });
+    expect(decodeReceiptProofJson(encodeReceiptProofJson(proof))).toEqual(proof);
+
+    for (const code of [
+      "succeeded",
+      "denied",
+      "failed",
+      "cancelled",
+      "unreadable",
+      "unknown_native_effect",
+    ] as const) {
+      expect(decodeOutcomeCode(code)).toBe(code);
+    }
+    expect(() => decodeOutcomeCode("bogus")).toThrow();
+
+    const resources = decodeHostResources({
+      epoch: "epoch-1",
+      revision: 1,
+      sampledAt: 1_760_000_000_000,
+      freshness: { status: "fresh", maxStalenessMs: 5000 },
+      measurementScope: {
+        containment: "cgroup_and_host",
+        cgroupPath: "/user.slice",
+        memoryDomain: "cgroup_clamped_host",
+      },
+      provenance: {
+        cpuUtilization: "os_sysinfo",
+        cpuCount: "os_sysinfo",
+        availableMemoryBytes: "cgroup_v2",
+        totalMemoryBytes: "proc_meminfo",
+        cgroupHeadroom: "cgroup_v2",
+      },
+      cpuUtilization: 0.25,
+      cpuCount: 8,
+      availableMemoryBytes: 4_000_000_000,
+      totalMemoryBytes: 8_000_000_000,
+      limitingHeadroomBytes: 3_500_000_000,
+    });
+    expect(resources.epoch).toBe("epoch-1");
+
+    const waitingOp = decodePhysicalOp({
+      operationId: "op-1",
+      phase: "waiting",
+      waitReason: "memory_headroom",
+      requestedBytes: 2_000_000_000,
+      availableBytes: 1_500_000_000,
+      reservedBytes: 0,
+      queuePosition: 0,
+      epoch: "epoch-1",
+      revision: 1,
+      containmentLevel: "cgroup",
+      executionRef: { threadId: "thread-1", runId: "run-1" },
+      updatedAt: 1_760_000_000_000,
+    });
+    expect(waitingOp.phase).toBe("waiting");
+    expect(() => decodePhysicalOp({ ...waitingOp, waitReason: null })).toThrow();
+
+    const notice = decodePhysicalNotice({
+      noticeId: "notice-1",
+      kind: "wait_entered",
+      epoch: "epoch-1",
+      revision: 2,
+      operationId: "op-1",
+      summary: "Heavy verification operation queued for memory headroom.",
+      occurredAt: now,
+    });
+    expect(notice.kind).toBe("wait_entered");
   });
 });

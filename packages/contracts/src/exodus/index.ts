@@ -22,6 +22,7 @@ export * from "./command.ts";
 export * from "./projection.ts";
 export * from "./evidence.ts";
 export * from "./sources.ts";
+export * from "./observation/grants.ts";
 export * from "./observation/observation.ts";
 export * from "./experience.ts";
 export * from "./execution.ts";

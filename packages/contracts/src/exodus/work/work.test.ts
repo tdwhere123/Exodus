@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   AnswerWorkRuntimeRequestPayload,
   DomainProjectionStreamItem,
+  ObservationDeliveryId,
   StartWorkerPayload,
   WorkAnswerRuntimeRequestCommand,
   WorkAttempt,
@@ -14,6 +15,7 @@ import {
   WorkItem,
   WorkMarkUiDeliveredCommand,
   WorkMarkUserViewedCommand,
+  WorkOrigin,
   WorkRetryCommand,
   WorkStartWorkerCommand,
   WorkUserCommands,
@@ -24,6 +26,7 @@ const timestamp = "2026-11-26T00:00:00.000Z";
 
 const decodeWorkItem = Schema.decodeUnknownSync(WorkItem);
 const decodeWorkItemSync = Schema.decodeSync(WorkItem);
+const decodeWorkOrigin = Schema.decodeUnknownSync(WorkOrigin);
 const decodeAttempt = Schema.decodeUnknownSync(WorkAttempt);
 const decodeAttemptSync = Schema.decodeSync(WorkAttempt);
 const decodeDelivery = Schema.decodeUnknownSync(WorkDeliveryProjection);
@@ -317,5 +320,55 @@ describe("Exodus Work contracts", () => {
         },
       },
     });
+  });
+
+  it("supports detached automation and workflow_step WorkOrigin variants and nullable detached deliveries", () => {
+    const automationOrigin = {
+      conversationId: null,
+      bindingId: null,
+      messageId: null,
+      initiator: { kind: "automation", deliveryId: ObservationDeliveryId.make("obs-del-1") },
+      audience: { kind: "restricted_work", workItemId: "work-auto" },
+    } as const;
+    const workflowOrigin = {
+      conversationId: null,
+      bindingId: null,
+      messageId: null,
+      initiator: { kind: "workflow_step", runId: "wf-run-1", stepName: "build" },
+      audience: { kind: "user_private" },
+    } as const;
+    expectRoundTrip(WorkOrigin, automationOrigin);
+    expectRoundTrip(WorkOrigin, workflowOrigin);
+    expect(() =>
+      decodeWorkOrigin({ ...automationOrigin, conversationId: "conv-main", bindingId: "bind-main" }),
+    ).toThrow();
+    expect(() =>
+      decodeWorkOrigin({ ...baseWorkItem.origin, conversationId: null, bindingId: null }),
+    ).toThrow();
+
+    const detachedDelivery = {
+      ...baseDelivery,
+      deliveryId: "delivery-detached",
+      workItemId: "work-auto",
+      targetConversationId: null,
+      targetBindingId: null,
+    } as const;
+    expectRoundTrip(WorkDeliveryProjection, detachedDelivery);
+    expect(() => decodeDelivery({ ...detachedDelivery, targetBindingId: "bind-main" })).toThrow();
+
+    const detachedItem = decodeWorkItemSync({
+      ...baseWorkItem,
+      workItemId: "work-auto",
+      origin: automationOrigin,
+      status: "completed",
+    });
+    const detachedRow = deriveWorkDelegationRowL1({
+      workItem: detachedItem,
+      latestDelivery: decodeDeliverySync(detachedDelivery),
+      hasPendingHumanRequest: false,
+    });
+    expectRoundTrip(WorkDelegationRowL1, detachedRow);
+    expect(detachedRow.originConversationId).toBeNull();
+    expect(detachedRow.originBindingId).toBeNull();
   });
 });

@@ -95,7 +95,7 @@ export type Conversation = typeof Conversation.Type;
 
 const bindingFields = {
   bindingId: BindingId,
-  conversationId: ConversationId,
+  conversationId: Schema.NullOr(ConversationId),
   botId: BotId,
   kind: Schema.Literals(["bot_main", "room_member", "bot_fork", "ephemeral_worker"]),
   generation: PositiveInt,
@@ -106,6 +106,12 @@ const bindingFields = {
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 };
+
+const requireConversationForNonWorker = Schema.makeFilter(
+  ({ kind, conversationId }: { readonly kind: string; readonly conversationId: ConversationId | null }) =>
+    kind === "ephemeral_worker" || conversationId !== null,
+  { expected: "a conversationId for non-worker bindings" },
+);
 
 const bindingDetails = {
   cwd: TrimmedNonEmptyString,
@@ -119,13 +125,13 @@ export const ExecutionBinding = Schema.Union([
     ...bindingDetails,
     status: Schema.Literal("valid"),
     invalidationReason: Schema.Null,
-  }),
+  }).check(requireConversationForNonWorker),
   Schema.Struct({
     ...bindingFields,
     ...bindingDetails,
     status: Schema.Literal("invalidated"),
     invalidationReason: TrimmedNonEmptyString,
-  }),
+  }).check(requireConversationForNonWorker),
 ]);
 export type ExecutionBinding = typeof ExecutionBinding.Type;
 
@@ -133,7 +139,7 @@ export const ExecutionBindingProjection = Schema.Struct({
   ...bindingFields,
   status: Schema.Literals(["valid", "invalidated"]),
   invalidationReason: Schema.NullOr(TrimmedNonEmptyString),
-});
+}).check(requireConversationForNonWorker);
 export type ExecutionBindingProjection = typeof ExecutionBindingProjection.Type;
 
 export const CurrentBindingScope = Schema.Union([

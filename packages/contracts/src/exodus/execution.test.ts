@@ -2,13 +2,16 @@ import * as Schema from "effect/Schema";
 import { expect, it } from "vite-plus/test";
 
 import {
+  ActualExecutionAdoption,
   ExecutionSnapshot,
   ExplicitPiModelSelection,
   StartValidationFailure,
 } from "./execution.ts";
 
-const decodeSnapshot = Schema.decodeSync(ExecutionSnapshot);
+const decodeSnapshot = Schema.decodeUnknownSync(ExecutionSnapshot);
 const encodeSnapshot = Schema.encodeSync(ExecutionSnapshot);
+const decodeAdoption = Schema.decodeUnknownSync(ActualExecutionAdoption);
+const encodeAdoption = Schema.encodeSync(ActualExecutionAdoption);
 const decodeExplicitSelection = Schema.decodeUnknownSync(ExplicitPiModelSelection);
 const decodeStartFailure = Schema.decodeSync(StartValidationFailure);
 const encodeStartFailure = Schema.encodeSync(StartValidationFailure);
@@ -63,4 +66,114 @@ it("round-trips a structured start failure", () => {
     reason: "multi_root_degraded",
   } as const;
   expect(encodeStartFailure(decodeStartFailure(input))).toEqual(input);
+});
+
+it("validates detached worker snapshots and per-field adoption provenance", () => {
+  const detachedSnapshot = {
+    snapshotId: "snapshot-worker",
+    bindingId: "binding-worker",
+    bindingGeneration: 1,
+    conversationId: null,
+    projectId: null,
+    t3ThreadId: "thread-worker",
+    workspaceIdentity: {
+      cwd: "/scratch",
+      cwdSource: "override",
+      trackedRoots: [],
+      extraRoots: [],
+    },
+    modelSelection: { instanceId: "pi-local", model: "local/model", effort: "low" },
+    allowedToolIds: ["read_file"],
+    toolPolicyRevision: 2,
+    allowedSkillIds: [],
+    personaVersionRefs: {
+      publicBaselineVersion: 1,
+      aboutMeVersion: null,
+      selfAgreementVersion: null,
+      selfHabitsVersion: null,
+    },
+    origin: { kind: "automation", deliveryId: "obs-del-1" },
+    disclosures: [
+      {
+        disclosureId: "disc-1",
+        sourceId: "src-1",
+        sourceRevision: 1,
+        subscriptionId: null,
+        expiresAt: null,
+        revision: 1,
+      },
+    ],
+    sourceDependencies: [{ sourceId: "src-1", revision: 1 }],
+    automationGrant: {
+      grantId: "grant-1",
+      grantRevision: 1,
+      actionVersion: 1,
+      causalRootId: "root-1",
+      causalParentId: null,
+      causalDepth: 0,
+      runtimeCeiling: { maxRuntimeMode: "auto-accept-edits" },
+    },
+    toolCeilingRevision: 2,
+    runtimeCeiling: { maxRuntimeMode: "auto-accept-edits", allowNetwork: false },
+    audience: { kind: "restricted_work", workItemId: "work-1" },
+    createdAt: "2025-03-04T00:00:00.000Z",
+  } as const;
+  expect(encodeSnapshot(decodeSnapshot(detachedSnapshot))).toEqual(detachedSnapshot);
+  expect(() => decodeSnapshot({ ...detachedSnapshot, origin: null })).toThrow();
+  expect(() => decodeSnapshot({ ...detachedSnapshot, audience: null })).toThrow();
+  expect(() =>
+    decodeSnapshot({
+      ...detachedSnapshot,
+      disclosures: [
+        {
+          disclosureId: "disc-bad",
+          sourceId: "src-1",
+          sourceRevision: 1,
+          subscriptionId: "sub-1",
+          expiresAt: null,
+          revision: 1,
+        },
+      ],
+    }),
+  ).toThrow();
+
+  const adoption = {
+    snapshotId: "snapshot-worker",
+    runId: "run-1",
+    observedAt: "2025-03-04T00:00:00.000Z",
+    modelSelection: { instanceId: "pi-local", model: "local/model", effort: "low" },
+    workspaceIdentity: {
+      cwd: "/scratch",
+      cwdSource: "override",
+      trackedRoots: [],
+      extraRoots: [],
+    },
+    multiRootDegraded: false,
+    toolPolicyRevision: 2,
+    skillIds: [],
+    runtimeContainment: "cgroup",
+    provenance: {
+      modelSelection: "provider_observed",
+      workspaceIdentity: "resolved",
+      multiRootDegraded: "host_enforced",
+      toolPolicyRevision: "requested",
+      skills: "provider_observed",
+      runtimeContainment: "host_enforced",
+    },
+    discrepancies: [],
+  } as const;
+  expect(encodeAdoption(decodeAdoption(adoption))).toEqual(adoption);
+  expect(() =>
+    decodeAdoption({
+      ...adoption,
+      skillIds: null,
+      provenance: { ...adoption.provenance, skills: "provider_observed" },
+    }),
+  ).toThrow();
+  expect(() =>
+    decodeAdoption({
+      ...adoption,
+      provenance: { ...adoption.provenance, runtimeContainment: "unknown" },
+    }),
+  ).toThrow();
 });

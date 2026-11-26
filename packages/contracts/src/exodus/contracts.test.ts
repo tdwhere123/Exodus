@@ -4,6 +4,7 @@ import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 import type { MessageId as NativeMessageId } from "../identity/baseSchemas.ts";
 import {
   AnchorId,
+  AutomationGrantId,
   BindingId,
   Bot,
   BotId,
@@ -17,12 +18,15 @@ import {
   EvidenceQueryRequest,
   EvidenceQueryResponse,
   ExecutionBinding,
+  ExecutionBindingProjection,
   ExperienceResult,
   MessageId,
+  ObservationDeliveryId,
   ReceiptId,
   RecipientDelivery,
   RequestId,
   RoomId,
+  SourceDisclosureId,
   SourceId,
   SourceReadRequest,
   SourceReadResult,
@@ -48,10 +52,14 @@ const decodeIds = [
   AnchorId,
   RequestId,
   ReceiptId,
+  ObservationDeliveryId,
+  AutomationGrantId,
+  SourceDisclosureId,
 ].map((schema) => Schema.decodeUnknownSync(schema));
 const decodeBot = Schema.decodeUnknownSync(Bot);
 const decodeConversation = Schema.decodeUnknownSync(Conversation);
 const decodeBinding = Schema.decodeUnknownSync(ExecutionBinding);
+const decodeBindingProjection = Schema.decodeUnknownSync(ExecutionBindingProjection);
 const decodeCommand = Schema.decodeUnknownSync(CommandEnvelope);
 const decodeCommandError = Schema.decodeUnknownSync(CommandError);
 const decodeStreamItem = Schema.decodeUnknownSync(DomainProjectionStreamItem);
@@ -134,6 +142,15 @@ describe("Exodus contracts", () => {
     } as const;
     expectRoundTrip(ExecutionBinding, binding);
     expect(() => decodeBinding({ ...binding, status: "invalidated" })).toThrow();
+    expect(() => decodeBinding({ ...binding, conversationId: null })).toThrow();
+    expect(() =>
+      decodeBindingProjection({ ...binding, kind: "bot_main", conversationId: null }),
+    ).toThrow();
+    expectRoundTrip(ExecutionBinding, {
+      ...binding,
+      kind: "ephemeral_worker",
+      conversationId: null,
+    });
   });
 
   it("round-trips version preconditions and all command errors", () => {

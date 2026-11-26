@@ -23,6 +23,8 @@ import ExodusSourceExtensions from "./Migrations/009_ExodusSourceExtensions.ts";
 import ExodusObservation from "./Migrations/010_ExodusObservation.ts";
 import ExodusRichContent from "./Migrations/011_ExodusRichContent.ts";
 import ExodusLifecycleAndCleanup from "./Migrations/012_ExodusLifecycleAndCleanup.ts";
+import ExodusAutomationGrantsAndDisclosure from "./Migrations/013_ExodusAutomationGrantsAndDisclosure.ts";
+import EngineReceiptProofAndOutboxOutcome from "./Migrations/014_EngineReceiptProofAndOutboxOutcome.ts";
 
 const migrationEntries = [
   [1, "EngineBaseline", EngineBaseline],
@@ -37,6 +39,8 @@ const migrationEntries = [
   [10, "ExodusObservation", ExodusObservation],
   [11, "ExodusRichContent", ExodusRichContent],
   [12, "ExodusLifecycleAndCleanup", ExodusLifecycleAndCleanup],
+  [13, "ExodusAutomationGrantsAndDisclosure", ExodusAutomationGrantsAndDisclosure],
+  [14, "EngineReceiptProofAndOutboxOutcome", EngineReceiptProofAndOutboxOutcome],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -159,7 +163,11 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
     }
     const apply = migrate({ loader: Migrator.fromRecord({ [`${id}_${name}`]: migration }) });
     const step =
-      migration === ExodusSourceExtensions ? migrateWithSourceTableRebuild(apply) : apply;
+      migration === ExodusSourceExtensions ||
+      migration === ExodusAutomationGrantsAndDisclosure ||
+      migration === EngineReceiptProofAndOutboxOutcome
+        ? migrateWithSourceTableRebuild(apply)
+        : apply;
     executed.push(...(yield* step));
   }
   yield* Effect.log(DATABASE_MIGRATIONS_FINISHED_MESSAGE).pipe(

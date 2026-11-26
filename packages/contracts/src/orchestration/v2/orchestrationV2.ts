@@ -158,6 +158,11 @@ export {
 } from "./v2Events.ts";
 
 export {
+  CommandReceiptProofTarget,
+  CommandReceiptResultProof,
+  CommandReceiptResultProofJson,
+  CommandReceiptResultProofOutcome,
+  EffectOutboxOutcomeCode,
   OrchestrationV2DispatchCommandError,
   OrchestrationV2DispatchCommandResult,
   OrchestrationV2ForceStopThreadError,

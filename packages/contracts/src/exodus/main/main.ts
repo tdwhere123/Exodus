@@ -28,6 +28,8 @@ export const MainStopRunCommand = "main.stopRun";
 export const MainEditQueuedItemCommand = "main.editQueuedItem";
 export const MainCancelQueuedItemCommand = "main.cancelQueuedItem";
 export const MainPromoteQueuedItemToSteerCommand = "main.promoteQueuedItemToSteer";
+export const MainResumeQueueCommand = "main.resumeQueue";
+export const MainClearQueueCommand = "main.clearQueue";
 export const MainUpdateModelCommand = "main.updateModel";
 
 export const MainUserCommands = [
@@ -36,6 +38,8 @@ export const MainUserCommands = [
   MainEditQueuedItemCommand,
   MainCancelQueuedItemCommand,
   MainPromoteQueuedItemToSteerCommand,
+  MainResumeQueueCommand,
+  MainClearQueueCommand,
   MainUpdateModelCommand,
 ] as const;
 
@@ -115,6 +119,38 @@ export const MainQueueMutationResult = Schema.Struct({
 });
 export type MainQueueMutationResult = typeof MainQueueMutationResult.Type;
 
+export const MainResumeQueuePayload = Schema.Struct({
+  botId: BotId,
+  expectedPauseVersion: PositiveInt,
+});
+export type MainResumeQueuePayload = typeof MainResumeQueuePayload.Type;
+
+export const MainResumeQueueResult = Schema.Struct({
+  botId: BotId,
+  conversationId: ConversationId,
+  bindingId: BindingId,
+  threadId: ThreadId,
+  pauseVersion: PositiveInt,
+  resumedRunIds: Schema.Array(RunId),
+});
+export type MainResumeQueueResult = typeof MainResumeQueueResult.Type;
+
+export const MainClearQueuePayload = Schema.Struct({
+  botId: BotId,
+  expectedPauseVersion: PositiveInt,
+});
+export type MainClearQueuePayload = typeof MainClearQueuePayload.Type;
+
+export const MainClearQueueResult = Schema.Struct({
+  botId: BotId,
+  conversationId: ConversationId,
+  bindingId: BindingId,
+  threadId: ThreadId,
+  pauseVersion: PositiveInt,
+  cancelledRunIds: Schema.Array(RunId),
+});
+export type MainClearQueueResult = typeof MainClearQueueResult.Type;
+
 export const MainUpdateModelPayload = Schema.Struct({
   botId: BotId,
   defaultModel: PiModelSelection,
@@ -163,18 +199,21 @@ export function selectMainConversation(
 }
 
 export function toMainBindingView(
-  binding: Pick<
-    ExecutionBindingProjection,
-    | "botId"
-    | "conversationId"
-    | "bindingId"
-    | "generation"
-    | "threadId"
-    | "projectId"
-    | "status"
-    | "invalidationReason"
-    | "version"
-  >,
+  binding: Omit<
+    Pick<
+      ExecutionBindingProjection,
+      | "botId"
+      | "conversationId"
+      | "bindingId"
+      | "generation"
+      | "threadId"
+      | "projectId"
+      | "status"
+      | "invalidationReason"
+      | "version"
+    >,
+    "conversationId"
+  > & { readonly conversationId: ConversationId },
   isInternalScratchProject?: (projectId: ProjectId) => boolean,
 ): MainBindingView {
   const projectId =
@@ -212,7 +251,10 @@ export function findCurrentMainBinding(
   );
   return binding === undefined
     ? null
-    : toMainBindingView({ ...binding, version: pointer.version }, isInternalScratchProject);
+    : toMainBindingView(
+        { ...binding, conversationId, version: pointer.version },
+        isInternalScratchProject,
+      );
 }
 
 export function selectMainBindingFromSnapshot(

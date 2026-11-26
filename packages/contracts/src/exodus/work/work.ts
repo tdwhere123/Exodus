@@ -24,6 +24,7 @@ import {
   DeliveryId,
   EntityVersion,
   MessageId,
+  ObservationDeliveryId,
   WorkAttemptId,
   WorkItemId,
 } from "../ids.ts";
@@ -88,17 +89,53 @@ export type WorkDeliveryKind = typeof WorkDeliveryKind.Type;
 export const WorkOriginInitiator = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("user") }),
   Schema.Struct({ kind: Schema.Literal("bot"), botId: BotId }),
+  Schema.Struct({ kind: Schema.Literal("automation"), deliveryId: ObservationDeliveryId }),
+  Schema.Struct({
+    kind: Schema.Literal("workflow_step"),
+    runId: TrimmedNonEmptyString,
+    stepName: TrimmedNonEmptyString,
+  }),
 ]);
 export type WorkOriginInitiator = typeof WorkOriginInitiator.Type;
 
-export const WorkOrigin = Schema.Struct({
-  conversationId: ConversationId,
-  bindingId: BindingId,
-  // A task explicitly handed off from an idle conversation may lack an origin message.
-  messageId: Schema.NullOr(MessageId),
-  initiator: WorkOriginInitiator,
-  audience: SourceOwner,
-});
+export const WorkOrigin = Schema.Union([
+  Schema.Struct({
+    conversationId: ConversationId,
+    bindingId: BindingId,
+    // A task explicitly handed off from an idle conversation may lack an origin message.
+    messageId: Schema.NullOr(MessageId),
+    initiator: Schema.Struct({ kind: Schema.Literal("user") }),
+    audience: SourceOwner,
+  }),
+  Schema.Struct({
+    conversationId: ConversationId,
+    bindingId: BindingId,
+    messageId: Schema.NullOr(MessageId),
+    initiator: Schema.Struct({ kind: Schema.Literal("bot"), botId: BotId }),
+    audience: SourceOwner,
+  }),
+  Schema.Struct({
+    conversationId: Schema.Null,
+    bindingId: Schema.Null,
+    messageId: Schema.Null,
+    initiator: Schema.Struct({
+      kind: Schema.Literal("automation"),
+      deliveryId: ObservationDeliveryId,
+    }),
+    audience: SourceOwner,
+  }),
+  Schema.Struct({
+    conversationId: Schema.Null,
+    bindingId: Schema.Null,
+    messageId: Schema.Null,
+    initiator: Schema.Struct({
+      kind: Schema.Literal("workflow_step"),
+      runId: TrimmedNonEmptyString,
+      stepName: TrimmedNonEmptyString,
+    }),
+    audience: SourceOwner,
+  }),
+]);
 export type WorkOrigin = typeof WorkOrigin.Type;
 
 const workItemFields = {
@@ -173,8 +210,8 @@ export const WorkDeliveryProjection = Schema.Struct({
   deliveryId: DeliveryId,
   workItemId: WorkItemId,
   attemptId: WorkAttemptId,
-  targetConversationId: ConversationId,
-  targetBindingId: BindingId,
+  targetConversationId: Schema.NullOr(ConversationId),
+  targetBindingId: Schema.NullOr(BindingId),
   kind: WorkDeliveryKind,
   result: Schema.NullOr(SourceRevisionRef),
   publishedAt: IsoDateTime,
@@ -186,8 +223,10 @@ export const WorkDeliveryProjection = Schema.Struct({
   version: EntityVersion,
 }).check(
   Schema.makeFilter(
-    (delivery) => (delivery.observedByRunId !== null) === (delivery.observedAt !== null),
-    { expected: "observedByRunId and observedAt to be paired non-null or both null" },
+    (delivery) =>
+      (delivery.targetConversationId !== null) === (delivery.targetBindingId !== null) &&
+      (delivery.observedByRunId !== null) === (delivery.observedAt !== null),
+    { expected: "target binding pair and parent observation timestamps to stay paired" },
   ),
 );
 export type WorkDeliveryProjection = typeof WorkDeliveryProjection.Type;
@@ -199,8 +238,8 @@ export const WorkDelegationRowL1 = Schema.Struct({
   workItemId: WorkItemId,
   currentAttemptId: Schema.NullOr(WorkAttemptId),
   responsibleBotId: BotId,
-  originConversationId: ConversationId,
-  originBindingId: BindingId,
+  originConversationId: Schema.NullOr(ConversationId),
+  originBindingId: Schema.NullOr(BindingId),
   originMessageId: Schema.NullOr(MessageId),
   title: TrimmedNonEmptyString,
   goal: TrimmedNonEmptyString,
@@ -217,9 +256,12 @@ export const WorkDelegationRowL1 = Schema.Struct({
   hasPendingHumanRequest: Schema.Boolean,
   version: EntityVersion,
 }).check(
-  Schema.makeFilter((row) => (row.waitingReason !== null) === (row.status === "waiting"), {
-    expected: "waitingReason to be present iff status is waiting",
-  }),
+  Schema.makeFilter(
+    (row) =>
+      (row.originConversationId !== null) === (row.originBindingId !== null) &&
+      (row.waitingReason !== null) === (row.status === "waiting"),
+    { expected: "paired origin handles and waitingReason iff status is waiting" },
+  ),
 );
 export type WorkDelegationRowL1 = typeof WorkDelegationRowL1.Type;
 

@@ -11,6 +11,7 @@ import {
   NonNegativeInt,
   PlanId,
   PositiveInt,
+  ProjectId,
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
@@ -156,6 +157,7 @@ export const OrchestrationV2ExecutionCommandMembers = [
     type: Schema.Literal("queue.resume"),
     commandId: CommandId,
     threadId: ThreadId,
+    expectedPauseVersion: Schema.optionalKey(PositiveInt),
   }),
   Schema.Struct({
     type: Schema.Literal("queued-run.start"),
@@ -167,6 +169,7 @@ export const OrchestrationV2ExecutionCommandMembers = [
     type: Schema.Literal("queue.clear"),
     commandId: CommandId,
     threadId: ThreadId,
+    expectedPauseVersion: Schema.optionalKey(PositiveInt),
   }),
   Schema.Struct({
     type: Schema.Literal("queued-run.cancel"),
@@ -361,3 +364,43 @@ export class OrchestrationV2ForceStopThreadError extends Schema.TaggedError<Orch
       : "Failed to force stop the agent.";
   }
 }
+
+export const EffectOutboxOutcomeCode = Schema.Literals([
+  "succeeded",
+  "denied",
+  "failed",
+  "cancelled",
+  "unreadable",
+  "unknown_native_effect",
+]);
+export type EffectOutboxOutcomeCode = typeof EffectOutboxOutcomeCode.Type;
+
+export const CommandReceiptProofTarget = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("thread"), threadId: ThreadId }),
+  Schema.Struct({ kind: Schema.Literal("project"), projectId: ProjectId }),
+]);
+export type CommandReceiptProofTarget = typeof CommandReceiptProofTarget.Type;
+
+export const CommandReceiptResultProofOutcome = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("accepted"),
+    detail: Schema.optionalKey(TrimmedNonEmptyString),
+  }),
+  Schema.Struct({ kind: Schema.Literal("resumed"), resumedRunIds: Schema.Array(RunId) }),
+  Schema.Struct({ kind: Schema.Literal("cleared"), cancelledRunIds: Schema.Array(RunId) }),
+  Schema.Struct({ kind: Schema.Literal("rejected"), error: Schema.String }),
+]);
+export type CommandReceiptResultProofOutcome = typeof CommandReceiptResultProofOutcome.Type;
+
+export const CommandReceiptResultProof = Schema.Struct({
+  schemaVersion: Schema.Literal(1),
+  commandType: TrimmedNonEmptyString,
+  target: CommandReceiptProofTarget,
+  outcome: CommandReceiptResultProofOutcome,
+  queueVersion: Schema.NullOr(NonNegativeInt),
+  pauseVersion: Schema.NullOr(PositiveInt),
+  affectedRunIds: Schema.Array(RunId),
+});
+export type CommandReceiptResultProof = typeof CommandReceiptResultProof.Type;
+
+export const CommandReceiptResultProofJson = Schema.fromJsonString(CommandReceiptResultProof);
