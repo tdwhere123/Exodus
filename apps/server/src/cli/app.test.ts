@@ -42,7 +42,13 @@ const liveProcess = Effect.acquireRelease(
 
 const acquireOwnership = (baseDir: string) =>
   acquireServerOwnership(NodePath.join(baseDir, "userdata", "server-runtime.json")).pipe(
-    Effect.provide(Layer.mergeAll(ProcessRunner.layer, NodeCrypto.layer, NodeServices.layer)),
+    Effect.provide(
+      Layer.mergeAll(
+        ProcessRunner.layer.pipe(Layer.provide(NodeServices.layer)),
+        NodeCrypto.layer,
+        NodeServices.layer,
+      ),
+    ),
     Effect.provideService(HostProcess.HomeDirectory, baseDir),
     Effect.provideService(HostProcess.Environment, {}),
   );
@@ -237,7 +243,7 @@ describe("t3 server command safety", () => {
             expect.arrayContaining(["server-runtime.json", "server-owner.sqlite"]),
           );
         }
-      }),
+      }).pipe(Effect.provide(NodeServices.layer)),
     ),
   );
 });

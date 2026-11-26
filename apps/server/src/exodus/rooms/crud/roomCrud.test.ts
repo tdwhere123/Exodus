@@ -1,3 +1,4 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
 import { ProjectId, ThreadId } from "@exodus/contracts";
 import {
@@ -551,7 +552,7 @@ it.effect(
           Layer.mergeAll(
             ProjectStore.layer,
             Layer.mock(ThreadManagementService)({}),
-            Layer.mock(ManagedProjectFolders)({}),
+            Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/tmp/projects" }),
             Layer.mock(RuntimePolicyV2)({}),
             Layer.mock(ProviderInstanceRegistry)({}),
             Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([]) }),
@@ -559,7 +560,9 @@ it.effect(
         ),
       );
       const handlersLayer = Layer.mergeAll(
-        layerCommandHandlers.pipe(Layer.provide(PersonaFixture.layer)),
+        layerCommandHandlers.pipe(
+          Layer.provide(PersonaFixture.layer.pipe(Layer.provide(NodeServices.layer))),
+        ),
         roomDispatchLayer,
       );
       const dispatch = yield* makeCommandDispatch().pipe(Effect.provide(handlersLayer));
@@ -582,5 +585,5 @@ it.effect(
         ),
       );
       assert.equal(missingDelivery._tag, "configuration_unavailable");
-    }).pipe(Effect.provide(testLayer)),
+    }).pipe(Effect.provide(Layer.merge(testLayer, NodeServices.layer))),
 );

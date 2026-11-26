@@ -1,17 +1,10 @@
-import type { EnvironmentAuthorizationError } from "@exodus/contracts";
 import {
   type CommandEnvelope,
   type EntityVersion,
-  EXODUS_RICH_CONTENT_QUERY_METHODS,
   type ExecutionCallerContext,
-  type InternalFault,
   type RichActionId,
   type RichArtifactPreviewMode,
   type RichComponentId,
-  type RichContentListRequest,
-  type RichContentListResponse,
-  type RichContentReplayRequest,
-  type RichContentReplayResponse,
   type RichFormFieldValue,
   RichViewActionCommand,
   RichViewActionCommandPayload,
@@ -21,7 +14,6 @@ import {
   RichViewServerActionEnvelope,
   type SourceRevisionRef,
 } from "@exodus/contracts/exodus";
-import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { makeCommandEnvelope } from "../command.ts";
@@ -215,22 +207,4 @@ export function makeRichViewCommandEnvelope(input: {
     command: RichViewActionCommand,
     payload: payload as unknown as CommandEnvelope["payload"],
   });
-}
-
-export type RichContentQueryRpcFailure = EnvironmentAuthorizationError | InternalFault;
-
-export interface RichContentQueryTransport<E = RichContentQueryRpcFailure> {
-  readonly list: (request: RichContentListRequest) => Effect.Effect<RichContentListResponse, E>;
-  readonly replay: (
-    request: RichContentReplayRequest,
-  ) => Effect.Effect<RichContentReplayResponse, E>;
-}
-
-export function createRichContentQueryInvoker<E = RichContentQueryRpcFailure>(
-  request: <Req, Res>(method: string, payload: Req) => Effect.Effect<Res, E>,
-): RichContentQueryTransport<E> {
-  return {
-    list: (payload) => request(EXODUS_RICH_CONTENT_QUERY_METHODS.list, payload),
-    replay: (payload) => request(EXODUS_RICH_CONTENT_QUERY_METHODS.replay, payload),
-  };
 }

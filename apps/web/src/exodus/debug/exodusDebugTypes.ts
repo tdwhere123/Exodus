@@ -8,7 +8,6 @@ import type {
 } from "@exodus/client-runtime/exodus";
 import type { EnvironmentId, OrchestrationV2RunStatus, ProjectId, RunId } from "@exodus/contracts";
 import type {
-  BindingId,
   Bot,
   BotId,
   CommandReceipt,

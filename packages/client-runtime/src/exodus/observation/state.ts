@@ -1,20 +1,13 @@
-import type { EnvironmentAuthorizationError } from "@exodus/contracts";
-import {
-  EXODUS_OBSERVATION_QUERY_METHODS,
-  type InternalFault,
-  type ObservationCorrelation,
-  type ObservationCursor,
-  type ObservationDelivery,
-  type ObservationEvent,
-  type ObservationProjectionSnapshot,
-  type ObservationProjectionUpdate,
-  type ObservationRule,
-  type ObservationSnapshotRequest,
-  type ObservationSubscribeRequest,
-  type ObservationSubscription,
+import type {
+  ObservationCorrelation,
+  ObservationCursor,
+  ObservationDelivery,
+  ObservationEvent,
+  ObservationProjectionSnapshot,
+  ObservationProjectionUpdate,
+  ObservationRule,
+  ObservationSubscription,
 } from "@exodus/contracts/exodus";
-import type * as Effect from "effect/Effect";
-import type * as Stream from "effect/Stream";
 
 export type { ObservationProjectionSnapshot, ObservationProjectionUpdate };
 
@@ -27,29 +20,6 @@ export interface ObservationProjectionState {
   readonly deliveries: Readonly<Record<string, ObservationDelivery>>;
   /** Highest applied entity version or tombstone per entity key so stale updates cannot regress state. */
   readonly watermarks: Readonly<Record<string, number>>;
-}
-
-export type ObservationQueryRpcFailure = EnvironmentAuthorizationError | InternalFault;
-
-export interface ObservationQueryTransport<E = ObservationQueryRpcFailure> {
-  readonly snapshot: (
-    request?: ObservationSnapshotRequest,
-  ) => Effect.Effect<ObservationProjectionSnapshot, E>;
-  readonly subscribe: (
-    request?: ObservationSubscribeRequest,
-  ) => Stream.Stream<ObservationProjectionUpdate, E>;
-}
-
-export function createObservationQueryInvoker<E = ObservationQueryRpcFailure>(transport: {
-  readonly request: <Req, Res>(method: string, payload: Req) => Effect.Effect<Res, E>;
-  readonly subscribe: <Req, Res>(method: string, payload: Req) => Stream.Stream<Res, E>;
-}): ObservationQueryTransport<E> {
-  return {
-    snapshot: (request = {}) =>
-      transport.request(EXODUS_OBSERVATION_QUERY_METHODS.snapshot, request),
-    subscribe: (request = {}) =>
-      transport.subscribe(EXODUS_OBSERVATION_QUERY_METHODS.subscribe, request),
-  };
 }
 
 export const emptyObservationProjectionState: ObservationProjectionState = {

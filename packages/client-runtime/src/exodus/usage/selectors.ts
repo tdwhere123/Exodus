@@ -1,13 +1,5 @@
-import type { EnvironmentAuthorizationError, ProviderInstanceId, RunId } from "@exodus/contracts";
-import {
-  type AttributedUsageQueryRequest,
-  type AttributedUsageQueryResponse,
-  type BotId,
-  EXODUS_USAGE_QUERY_METHODS,
-  type InternalFault,
-  type WorkAttemptId,
-} from "@exodus/contracts/exodus";
-import type * as Effect from "effect/Effect";
+import type { ProviderInstanceId, RunId } from "@exodus/contracts";
+import type { BotId, WorkAttemptId } from "@exodus/contracts/exodus";
 import {
   aggregateAttributedUsage,
   attributedUsageBucketKey,
@@ -148,20 +140,4 @@ export function selectProviderInstanceUsageSummary(
   providerInstanceId: ProviderInstanceId,
 ): AttributedUsageSummary {
   return aggregateAttributedUsage(records, { providerInstanceId }).rollup;
-}
-
-export type UsageQueryRpcFailure = EnvironmentAuthorizationError | InternalFault;
-
-export interface UsageQueryTransport<E = UsageQueryRpcFailure> {
-  readonly query: (
-    request?: AttributedUsageQueryRequest,
-  ) => Effect.Effect<AttributedUsageQueryResponse, E>;
-}
-
-export function createUsageQueryInvoker<E = UsageQueryRpcFailure>(
-  request: <Req, Res>(method: string, payload: Req) => Effect.Effect<Res, E>,
-): UsageQueryTransport<E> {
-  return {
-    query: (payload = {}) => request(EXODUS_USAGE_QUERY_METHODS.query, payload),
-  };
 }

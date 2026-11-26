@@ -48,6 +48,7 @@ import {
   type BotId,
   type CommandEnvelope,
   type CommandReceipt,
+  type ConversationId,
   type EntityVersion,
   type EvidenceQueryRequest,
   type ObservationCoverageMode,
@@ -93,7 +94,7 @@ export const exodusObservationSubscriptionAtom = createEnvironmentRpcSubscriptio
           () => emptyObservationProjectionState,
           (state, update) => {
             const next = foldObservationProjectionUpdates([update], state);
-            return [next, next];
+            return [next, [next]] as const;
           },
         ),
       ),
@@ -268,7 +269,9 @@ export function buildDebugRuntimeTelemetry(input: {
   readonly selectedRoomId: RoomId | null;
   readonly selectedProjectId: ProjectId | null;
   readonly scratchProjectIds?: ReadonlySet<ProjectId>;
-  readonly threadShells?: ReadonlyArray<Pick<EnvironmentThreadShell, "id" | "latestRun" | "runtime">>;
+  readonly threadShells?: ReadonlyArray<
+    Pick<EnvironmentThreadShell, "id" | "latestRun" | "runtime">
+  >;
   readonly lastReceipt?: DebugCommandReceiptSummary | null;
 }): DebugRuntimeTelemetry {
   const { projection, selectedBotId, selectedRoomId, selectedProjectId } = input;
@@ -311,12 +314,15 @@ export function buildDebugRuntimeTelemetry(input: {
     mainBinding === null || input.threadShells === undefined
       ? null
       : (input.threadShells.find((shell) => shell.id === mainBinding.threadId) ?? null);
-  const activeThreadRunId = threadShell?.runtime?.activeRunId ?? threadShell?.latestRun?.runId ?? null;
-  const activeThreadRunStatus = threadShell?.runtime?.status ?? threadShell?.latestRun?.status ?? null;
+  const activeThreadRunId =
+    threadShell?.runtime?.activeRunId ?? threadShell?.latestRun?.runId ?? null;
+  const activeThreadRunStatus =
+    threadShell?.runtime?.status ?? threadShell?.latestRun?.status ?? null;
   const latestCompletedRunId =
     threadShell?.latestRun?.status === "completed" ? threadShell.latestRun.runId : null;
 
-  const room = selectedRoomId === null ? null : (selectRoomById(projection, selectedRoomId) ?? null);
+  const room =
+    selectedRoomId === null ? null : (selectRoomById(projection, selectedRoomId) ?? null);
   const roomDetail =
     room === null
       ? null
@@ -357,7 +363,9 @@ export function buildStartWorkerDebugEnvelope(input: {
   readonly projectId: ProjectId | null;
   readonly worker: TriggerWorkerInput;
   readonly requestId?: string;
-}): { readonly ok: true; readonly envelope: CommandEnvelope } | { readonly ok: false; readonly error: string } {
+}):
+  | { readonly ok: true; readonly envelope: CommandEnvelope }
+  | { readonly ok: false; readonly error: string } {
   const goal = input.worker.goal.trim();
   const completionCondition = input.worker.completionCondition.trim();
   const prompt = input.worker.prompt.trim();
@@ -391,7 +399,9 @@ export function buildForkDebugEnvelope(input: {
   readonly targetProjectId: ProjectId | null;
   readonly fork: TriggerForkInput;
   readonly requestId?: string;
-}): { readonly ok: true; readonly envelope: CommandEnvelope } | { readonly ok: false; readonly error: string } {
+}):
+  | { readonly ok: true; readonly envelope: CommandEnvelope }
+  | { readonly ok: false; readonly error: string } {
   const requestId = RequestId.make(input.requestId ?? randomUUID());
   const trimmedTitle = input.fork.title.trim();
   if (input.fork.mode === "native_fork") {

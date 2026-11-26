@@ -35,6 +35,7 @@ import {
   RichViewActionCommand,
   RichViewId,
 } from "@exodus/contracts/exodus";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -44,6 +45,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as RpcAuthorization from "../../auth/RpcAuthorization.ts";
+import * as EventSink from "../../orchestration-v2/commit/EventSink.ts";
+import * as NativeEvents from "../../orchestration-v2/journal/EventStore.ts";
+import * as ProjectionStore from "../../orchestration-v2/projection/ProjectionStore.ts";
 import * as OrchestrationEventStore from "../../persistence/OrchestrationEventStore.ts";
 import { makeCommandDispatch } from "../../exodus/admission/CommandDispatch.ts";
 import {
@@ -60,7 +64,7 @@ import {
   threadId,
   insertBinding,
 } from "../../exodus/authorization/Authorization.testkit.ts";
-import { LifecycleService } from "../../exodus/lifecycle/lifecycleService.ts";
+import * as LifecycleService from "../../exodus/lifecycle/lifecycleService.ts";
 import { insertDeletionJobInTx } from "../../exodus/lifecycle/lifecycleStore.ts";
 import * as MilestoneDeepLink from "../../exodus/notifications/milestoneDeepLink.ts";
 import * as ObservationQuery from "../../exodus/observation/observationQuery.ts";
@@ -100,12 +104,18 @@ const makeRichViewActionCommandEnvelope = (input: {
   },
 });
 
+const nativeLayer = EventSink.layer.pipe(
+  Layer.provideMerge(Layer.merge(NativeEvents.layer, ProjectionStore.layer)),
+);
+
 const serviceLayer = Layer.mergeAll(
   RichContentService.layer,
   ObservationQuery.layer,
   UsageAttribution.layer,
   MilestoneDeepLink.layer,
-  LifecycleService.layer.pipe(Layer.provide(RichContentService.layer)),
+  LifecycleService.layer.pipe(
+    Layer.provide(Layer.mergeAll(RichContentService.layer, nativeLayer, IdAllocator.layer)),
+  ),
 ).pipe(Layer.provideMerge(personaRuntimeLayer));
 
 const buildRpcClients = Effect.fn("ExodusQueryHandlersTest.clients")(function* () {
@@ -185,7 +195,7 @@ it.effect(
       const viewId = RichViewId.make("view-rpc-1");
       yield* richContent.createView({
         viewId,
-        author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
+        author: { kind: "system", originBindingId: mainCaller.bindingId },
         conversationId: mainCaller.conversationId,
         projectId: projectA,
         title: "Review Choice",
@@ -205,21 +215,29 @@ it.effect(
       const { none, readOnly, operator } = yield* buildRpcClients();
 
       // Unscoped calls fail authorization cleanly across all 8 new RPCs.
-      for (const effect of [
+      const expectUnauthorized = <A, E extends { readonly _tag: string }, R>(
+        effect: Effect.Effect<A, E, R>,
+      ) =>
+        effect.pipe(
+          Effect.flip,
+          Effect.map((denied) => {
+            expect(denied._tag).toBe("EnvironmentAuthorizationError");
+          }),
+        );
+      yield* expectUnauthorized(
         none[EXODUS_RICH_CONTENT_QUERY_METHODS.list]({ conversationId: mainCaller.conversationId }),
-        none[EXODUS_RICH_CONTENT_QUERY_METHODS.replay]({ viewId }),
-        none[EXODUS_OBSERVATION_QUERY_METHODS.snapshot]({}),
-        none[EXODUS_USAGE_QUERY_METHODS.query]({}),
-        none[EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]({ botId }),
-        none[EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob]({ botId }),
+      );
+      yield* expectUnauthorized(none[EXODUS_RICH_CONTENT_QUERY_METHODS.replay]({ viewId }));
+      yield* expectUnauthorized(none[EXODUS_OBSERVATION_QUERY_METHODS.snapshot]({}));
+      yield* expectUnauthorized(none[EXODUS_USAGE_QUERY_METHODS.query]({}));
+      yield* expectUnauthorized(none[EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]({ botId }));
+      yield* expectUnauthorized(none[EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob]({ botId }));
+      yield* expectUnauthorized(
         none[EXODUS_MILESTONE_DEEP_LINK_METHODS.open]({
           target: { kind: "thread", threadId },
           caller: mainCaller,
         }),
-      ]) {
-        const denied = yield* effect.pipe(Effect.flip);
-        expect(denied._tag).toBe("EnvironmentAuthorizationError");
-      }
+      );
 
       // richContent.list + richContent.replay
       const listed = yield* readOnly[EXODUS_RICH_CONTENT_QUERY_METHODS.list]({
@@ -425,7 +443,6 @@ it.effect(
       `;
       const usageRes = yield* readOnly[EXODUS_USAGE_QUERY_METHODS.query]({
         botId,
-        attemptId: undefined,
       });
       expect(usageRes.rollup).toMatchObject({
         completeness: "complete",
@@ -507,8 +524,9 @@ it.effect(
           expectedVersion: null,
         },
       }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-      yield* Effect.flatMap(OrchestrationEventStore.OrchestrationEventStore, (events) =>
-        events.notifyExodusCommitted,
+      yield* Effect.flatMap(
+        OrchestrationEventStore.OrchestrationEventStore,
+        (events) => events.notifyExodusCommitted,
       );
       const obsUpdates = Array.from(yield* Fiber.join(obsFiber));
       expect(obsUpdates[0]?.kind).toBe("snapshot");
@@ -534,9 +552,13 @@ it.effect(
 
       const jobId = BotDeletionJobId.make("job:rpc-1");
       yield* sql.withTransaction(insertDeletionJobInTx(jobId, otherBotId, now));
-      const jobRes = yield* readOnly[EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob]({ botId: otherBotId });
+      const jobRes = yield* readOnly[EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob]({
+        botId: otherBotId,
+      });
       expect(jobRes.progress?.job.jobId).toBe(jobId);
-      expect(jobRes.progress?.steps.map((step) => step.stepKind)).toEqual([...BotDeletionStepKinds]);
+      expect(jobRes.progress?.steps.map((step) => step.stepKind)).toEqual([
+        ...BotDeletionStepKinds,
+      ]);
       assert.isTrue(MessageId.make("m1") !== undefined && RequestId.make("r1") !== undefined);
     }).pipe(Effect.provide(serviceLayer)),
 );

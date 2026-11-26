@@ -251,7 +251,6 @@ it.effect.each(["segment.switchProject", "segment.restore"] as const)(
         [{ target_binding_id: replacement.binding.bindingId }],
       );
     }).pipe(
-      Effect.provide(layerWithManagedFolders(scratchFolders)),
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.merge(layerWithManagedFolders(scratchFolders), NodeServices.layer)),
     ),
 );

@@ -361,9 +361,12 @@ const make = Effect.gen(function* () {
             const waitForCommit =
               commits === undefined
                 ? Effect.sleep("250 millis")
-                : Effect.raceFirst(
-                    PubSub.take(commits).pipe(Effect.asVoid),
-                    Effect.sleep("250 millis"),
+                : PubSub.take(commits).pipe(
+                    Effect.asVoid,
+                    Effect.timeoutOrElse({
+                      duration: "250 millis",
+                      orElse: () => Effect.void,
+                    }),
                   );
             yield* waitForCommit;
             const next = yield* snapshot(request);

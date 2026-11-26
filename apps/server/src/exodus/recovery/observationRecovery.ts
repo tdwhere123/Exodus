@@ -4,6 +4,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import { authorizeObservationRuleTarget } from "../observation/observationExecution.ts";
 import {
@@ -151,26 +152,9 @@ const recoverPendingWakes = Effect.fn("ObservationRecovery.recoverPendingWakes")
 
 const collapseEligibleWakeGroup = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
-  settle: (
-    deliveryId: ObservationDeliveryId,
-    status: "dispatched" | "suppressed_offline" | "denied_auth",
-    reason: string | null,
-    executionRef?: string | null,
-  ) => Effect.Effect<void, SqlError>,
-  wake: {
-    readonly deliveryId: ObservationDeliveryId;
-    readonly eventIds: string;
-    readonly sourceRefs: string;
-    readonly expiresAt: number | null;
-    readonly dueAt: number | null;
-  },
-  collapsed: ReadonlyArray<{
-    readonly deliveryId: ObservationDeliveryId;
-    readonly eventIds: string;
-    readonly sourceRefs: string;
-    readonly expiresAt: number | null;
-    readonly dueAt: number | null;
-  }>,
+  settle: (deliveryId: string, status: string, reason: string) => Effect.Effect<unknown, SqlError>,
+  wake: PendingWake,
+  collapsed: ReadonlyArray<PendingWake>,
 ) {
   const group = [wake, ...collapsed];
   const eventBuckets = yield* encodeBuckets(group.map(({ eventIds }) => eventIds));

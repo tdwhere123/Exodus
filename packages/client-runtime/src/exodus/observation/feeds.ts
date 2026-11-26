@@ -1,22 +1,17 @@
-import type { EnvironmentAuthorizationError, ProjectId } from "@exodus/contracts";
-import {
-  EXODUS_MILESTONE_DEEP_LINK_METHODS,
-  type DeepLinkResolution,
-  type InternalFault,
-  type MilestoneDeepLinkOpenRequest,
-  type ObservationCorrelation,
-  type ObservationCorrelationId,
-  type ObservationCoverageMode,
-  type ObservationDelivery,
-  type ObservationDeliveryId,
-  type ObservationEvent,
-  type ObservationEventId,
-  type ObservationSubscription,
-  type ObservationSubscriptionId,
-  type SourceId,
-  type SourceRevisionRef,
+import type { ProjectId } from "@exodus/contracts";
+import type {
+  ObservationCorrelation,
+  ObservationCorrelationId,
+  ObservationCoverageMode,
+  ObservationDelivery,
+  ObservationDeliveryId,
+  ObservationEvent,
+  ObservationEventId,
+  ObservationSubscription,
+  ObservationSubscriptionId,
+  SourceId,
+  SourceRevisionRef,
 } from "@exodus/contracts/exodus";
-import type * as Effect from "effect/Effect";
 
 import {
   isBotlessSubscription,
@@ -259,20 +254,4 @@ export function buildObservationNotificationFeed(
       right.deliveryId.localeCompare(left.deliveryId),
   );
   return options?.limit !== undefined ? items.slice(0, Math.max(0, options.limit)) : items;
-}
-
-export type MilestoneDeepLinkRpcFailure = EnvironmentAuthorizationError | InternalFault;
-
-export interface MilestoneDeepLinkTransport<E = MilestoneDeepLinkRpcFailure> {
-  readonly open: (
-    request: MilestoneDeepLinkOpenRequest,
-  ) => Effect.Effect<DeepLinkResolution, E>;
-}
-
-export function createMilestoneDeepLinkInvoker<E = MilestoneDeepLinkRpcFailure>(
-  request: <Req, Res>(method: string, payload: Req) => Effect.Effect<Res, E>,
-): MilestoneDeepLinkTransport<E> {
-  return {
-    open: (payload) => request(EXODUS_MILESTONE_DEEP_LINK_METHODS.open, payload),
-  };
 }

@@ -565,7 +565,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const subscription = yield* createSubscriptionInTx(
+      const created = yield* createSubscriptionInTx(
         subscription("pull-request-watches:recovery", {
           sourceKind: "pull_request",
           targetKey: "pull-request-watches",
@@ -581,7 +581,7 @@ it.effect(
             delivery_id, subscription_id, rule_id, channel, coalesce_key, event_ids_json,
             source_refs_json, status, reason, created_at, updated_at
           ) VALUES (
-            ${deliveryId}, ${subscription.subscriptionId}, NULL, 'bot_wake', ${deliveryId},
+            ${deliveryId}, ${created.subscriptionId}, NULL, 'bot_wake', ${deliveryId},
             '[]', '[]', 'unknown', 'Native admission outcome is unsettled', ${at}, ${at}
           )
         `;
