@@ -150,7 +150,10 @@ function main(args: readonly string[]): void {
   }
   if (!NodeProcess.execve) throw new Error("The launcher requires Node with POSIX execve support.");
 
-  const environment = { ...NodeProcess.env, ...config.environment };
+  const environment: Record<string, string | undefined> = {
+    ...NodeProcess.env,
+    ...config.environment,
+  };
   for (const name of config.unsetEnvironment) delete environment[name];
   NodeProcess.execve(NodeProcess.execPath, config.command, environment);
 }

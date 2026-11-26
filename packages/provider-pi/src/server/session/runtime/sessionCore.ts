@@ -23,6 +23,7 @@ import { PiSteerQueue } from "../../execution/steerQueue.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
+import type { PiSettings } from "../../../settings.ts";
 import { type PiRpcConnection, type PiRpcRecord } from "../../protocol/rpc.ts";
 import { preparePiSessionConnection } from "../../session/connection.ts";
 import { INITIAL_PI_SESSION_TREE_CURSOR, type PiTurnTreeRefs } from "../../session/sessionTree.ts";

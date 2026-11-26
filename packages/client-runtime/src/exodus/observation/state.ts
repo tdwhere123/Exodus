@@ -3,18 +3,15 @@ import {
   EXODUS_OBSERVATION_QUERY_METHODS,
   type InternalFault,
   type ObservationCorrelation,
-  type ObservationCorrelationId,
   type ObservationCursor,
   type ObservationDelivery,
   type ObservationEvent,
   type ObservationProjectionSnapshot,
   type ObservationProjectionUpdate,
   type ObservationRule,
-  type ObservationRuleId,
   type ObservationSnapshotRequest,
   type ObservationSubscribeRequest,
   type ObservationSubscription,
-  type ObservationSubscriptionId,
 } from "@exodus/contracts/exodus";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
@@ -48,7 +45,8 @@ export function createObservationQueryInvoker<E = ObservationQueryRpcFailure>(tr
   readonly subscribe: <Req, Res>(method: string, payload: Req) => Stream.Stream<Res, E>;
 }): ObservationQueryTransport<E> {
   return {
-    snapshot: (request = {}) => transport.request(EXODUS_OBSERVATION_QUERY_METHODS.snapshot, request),
+    snapshot: (request = {}) =>
+      transport.request(EXODUS_OBSERVATION_QUERY_METHODS.snapshot, request),
     subscribe: (request = {}) =>
       transport.subscribe(EXODUS_OBSERVATION_QUERY_METHODS.subscribe, request),
   };

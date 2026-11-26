@@ -1,4 +1,9 @@
-import { queuedRunsInDeliveryOrder } from "../../policy/QueuedRunOrder.ts";
+import {
+  followsCurrentConversation,
+  queueTailModelSelection,
+  queuedRunModelSelection,
+  queuedRunsInDeliveryOrder,
+} from "../../policy/QueuedRunOrder.ts";
 import {
   latestProviderTurnForAttempt,
   type OrchestrationV2Command,
@@ -16,12 +21,7 @@ import {
 import { isBufferedProviderNotification } from "../../policy/NotificationMailbox.ts";
 import { usageLimitHoldsQueue } from "../thread/threadOrganization.ts";
 import { worktreeSetupPending } from "./queueMutations.ts";
-import {
-  followsCurrentConversation,
-  queueTailModelSelection,
-  queuedRunModelSelection,
-  usageLimitHoldsThreadFollowingRun,
-} from "./queuedRunStart.ts";
+import { usageLimitHoldsThreadFollowingRun } from "./queuedRunStart.ts";
 
 export type MessageDispatchCommand = Extract<
   OrchestrationV2Command,

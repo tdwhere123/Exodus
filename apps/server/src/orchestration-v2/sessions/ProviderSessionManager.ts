@@ -1805,9 +1805,8 @@ export const layerWithOptions = (
                   !Pool.isEntryIdleEvictable(latestEntry) ||
                   latestEntry.idleGeneration !== input.generation ||
                   latestEntry.runtime !== probedRuntime
-                ) {
+                )
                   return [false, latest] as const;
-                }
                 return [true, new Map(latest).set(key, { ...latestEntry, pinnedSinceMs })] as const;
               });
               if (!shouldContinuePin) return;

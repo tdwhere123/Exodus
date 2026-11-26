@@ -9,7 +9,7 @@ import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";
 import * as NodeSqlite from "node:sqlite";
-import * as NodeTimers from "node:timers/promises";
+import * as NodeTimersPromises from "node:timers/promises";
 
 import { isMissingPath, protectedHomeNames, resolveLauncherConfig } from "./launcherConfig.ts";
 
@@ -33,11 +33,16 @@ export function snapshotDecoy(root: string) {
   };
 
   const rootState = NodeFS.lstatSync(root, { throwIfNoEntry: false });
-  const entries = rootState?.isDirectory() ? NodeFS.readdirSync(root, { recursive: true }) : [];
+  const entries = rootState?.isDirectory()
+    ? NodeFS.readdirSync(root, { recursive: true, encoding: "utf8" })
+    : [];
   return new Map([".", ...entries.sort()].map((path) => [path, snapshot(path)] as const));
 }
 
-export function diffDecoy(before: ReturnType<typeof snapshotDecoy>, after: typeof before): string[] {
+export function diffDecoy(
+  before: ReturnType<typeof snapshotDecoy>,
+  after: typeof before,
+): string[] {
   const paths = new Set([...before.keys(), ...after.keys()]);
   return [...paths].filter((path) => {
     const previous = before.get(path);
@@ -156,7 +161,19 @@ function startTracedServer(env: NodeJS.ProcessEnv, cwd: string, tracePath: strin
   // -D keeps the tracee as the direct child and preserves its PID across both exec calls.
   const child = NodeChildProcess.spawn(
     STRACE,
-    ["-D", "-f", "-y", "-s", "4096", "-e", "trace=%file,getdents64", "-o", tracePath, "--", LAUNCHER],
+    [
+      "-D",
+      "-f",
+      "-y",
+      "-s",
+      "4096",
+      "-e",
+      "trace=%file,getdents64",
+      "-o",
+      tracePath,
+      "--",
+      LAUNCHER,
+    ],
     { cwd, env, stdio: ["ignore", "ignore", "pipe"] },
   );
   let stderr = "";
@@ -219,7 +236,11 @@ async function waitForReadiness(
           "ownerId" in runtime,
         "Invalid Exodus runtime metadata.",
       );
-      NodeAssert.equal(runtime.pid, child.pid, "The runtime record must belong to the spawned child.");
+      NodeAssert.equal(
+        runtime.pid,
+        child.pid,
+        "The runtime record must belong to the spawned child.",
+      );
       NodeAssert.equal(runtime.port, port, "The runtime record must use the reserved Exodus port.");
       NodeAssert.ok(
         typeof runtime.ownerId === "string" && runtime.ownerId.length > 0,
@@ -227,9 +248,11 @@ async function waitForReadiness(
       );
       if (await requestReadiness(port, deadline)) return;
     }
-    await NodeTimers.setTimeout(100, undefined, { signal: deadline }).catch((error: unknown) => {
-      if (!deadline.aborted) throw error;
-    });
+    await NodeTimersPromises.setTimeout(100, undefined, { signal: deadline }).catch(
+      (error: unknown) => {
+        if (!deadline.aborted) throw error;
+      },
+    );
   }
   signal.throwIfAborted();
   throw new Error(`Exodus readiness timed out. ${server.diagnostics()}`);
@@ -240,7 +263,7 @@ async function waitForClose(server: ReturnType<typeof startTracedServer>, ms: nu
   try {
     return await Promise.race([
       server.closed,
-      NodeTimers.setTimeout(ms, undefined, { signal: timer.signal }),
+      NodeTimersPromises.setTimeout(ms, undefined, { signal: timer.signal }),
     ]);
   } finally {
     timer.abort();
@@ -297,7 +320,9 @@ async function verifyWithSentinel(home: string, sentinelPort: number, signal: Ab
       protectedPath.test(JSON.stringify(path)) ||
       protectedPath.test(JSON.stringify(NodeFS.realpathSync.native(path)))
     ) {
-      throw new Error("Run from a built checkout with Node and server files outside protected homes.");
+      throw new Error(
+        "Run from a built checkout with Node and server files outside protected homes.",
+      );
     }
   }
   const tracePath = NodePath.join(exodusHome, "coexistence.strace");

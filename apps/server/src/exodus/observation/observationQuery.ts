@@ -85,7 +85,7 @@ function diffEntityList<T extends object>(
   return updates;
 }
 
-export function diffObservationSnapshots(
+function diffObservationSnapshots(
   previous: ObservationProjectionSnapshot,
   next: ObservationProjectionSnapshot,
 ): ReadonlyArray<ObservationProjectionUpdate> {
@@ -319,7 +319,12 @@ const make = Effect.gen(function* () {
             ORDER BY created_at ASC, correlation_id ASC
           `;
     const correlations = yield* Effect.forEach(correlationRows, (row) => decodeCorrelation(row));
-    const { rules, deliveries } = yield* readRulesAndDeliveriesInTx(sql, subIds, hasFilter, request);
+    const { rules, deliveries } = yield* readRulesAndDeliveriesInTx(
+      sql,
+      subIds,
+      hasFilter,
+      request,
+    );
 
     return {
       subscriptions,
@@ -334,16 +339,18 @@ const make = Effect.gen(function* () {
   const snapshot = Effect.fn("ObservationQuery.snapshot")((request?: ObservationSnapshotRequest) =>
     sql
       .withTransaction(readSnapshotInTx(request))
-      .pipe(Effect.provideService(SqlClient.SqlClient, sql), NodeSqliteClient.readOnly, Effect.catch(asFault)),
+      .pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        NodeSqliteClient.readOnly,
+        Effect.catch(asFault),
+      ),
   );
 
   const subscribe = (request?: ObservationSubscribeRequest) =>
     Stream.unwrap(
       Effect.gen(function* () {
         const commits =
-          eventStore === undefined
-            ? undefined
-            : (yield* eventStore.subscribeExodusCommits).commits;
+          eventStore === undefined ? undefined : (yield* eventStore.subscribeExodusCommits).commits;
         const initial = yield* snapshot(request);
         const initialUpdate: ObservationProjectionUpdate = {
           kind: "snapshot",

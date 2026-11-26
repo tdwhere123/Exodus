@@ -262,7 +262,7 @@ export function rollupAttributedUsageCountsBuckets(
   );
 }
 
-export function matchesBotUsageFilter(
+function matchesBotUsageFilter(
   entry: AttributedUsageEntry,
   filter: UsageAttributionFilter,
 ): boolean {

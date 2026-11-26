@@ -61,7 +61,8 @@ import { mapDispatchError, OrchestratorDispatchError, type OrchestratorV2Error }
 import { makeMessageDispatchCommands } from "./execution/messageDispatch.ts";
 import { FRESH_CONTEXT_DETACH_REASON, makeQueuedRunContext } from "./execution/queuedRunContext.ts";
 import { makeQueuedRunRecovery } from "./execution/queuedRunRecovery.ts";
-import { makeQueuedRunStart, queuedRunModelSelection } from "./execution/queuedRunStart.ts";
+import { queuedRunModelSelection } from "../policy/QueuedRunOrder.ts";
+import { makeQueuedRunStart } from "./execution/queuedRunStart.ts";
 import { makeSteerDispatch } from "./execution/steerDispatch.ts";
 import { makePreparedRunCommands } from "./execution/preparedRuns.ts";
 import { makePullRequestLinkCommands } from "./thread/pullRequestLinks.ts";

@@ -127,6 +127,64 @@ function watchSyncCommand(
   };
 }
 
+const recordPullRequestWatchFactsInTx = Effect.fnUntraced(function* (input: {
+  readonly subscriptionId: ObservationSubscriptionId;
+  readonly projectId: ProjectId;
+  readonly now: string;
+  readonly updates: ReadonlyArray<{
+    readonly key: ThreadPullRequestKey;
+    readonly eventKey: string;
+    readonly payload: Schema.Json;
+  }>;
+}) {
+  const { subscriptionId, projectId, now, updates } = input;
+  const subscription =
+    (yield* readSubscriptionInTx(subscriptionId)) ??
+    (yield* createSubscriptionInTx({
+      subscriptionId,
+      sourceKind: "pull_request",
+      targetKey: "pull-request-watches",
+      credentialScopeKey: pullRequestReadScopeKey({ projectId }),
+      filterDigest: pullRequestReadFilterKey({ operation: "activity" }),
+      ownerKind: "project",
+      ownerId: projectId,
+      projectId,
+      exclusiveBotId: null,
+      schedule: null,
+      nextDueAt: null,
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    }));
+  const events: ObservationEvent[] = [];
+  for (const update of updates) {
+    const cursor = yield* readCursorInTx(subscriptionId);
+    const result = yield* recordObservationFactInTx({
+      subscriptionId,
+      expectedSubscriptionVersion: subscription.version,
+      dedupeKey: update.eventKey,
+      occurredAt: now,
+      receivedAt: now,
+      relayReceivedAt: null,
+      summaryTitle: `Pull request #${update.key.number} changed`,
+      payload: { pullRequest: threadPullRequestKeyOf(update.key), update: update.payload },
+      createdAt: now,
+      cursor: {
+        expectedVersion: cursor?.version ?? null,
+        cursorValue: now,
+        coverageMode: "latest_snapshot",
+        coveredFromAt: now,
+        coveredThroughAt: now,
+        gapReason: null,
+        lastSyncAt: now,
+      },
+      notificationView: true,
+    });
+    events.push(result.event);
+  }
+  return events;
+});
+
 const deliverPullRequestWatchUpdate = Effect.fn("PullRequestWatchDelivery.deliver")(
   function* (input: {
     readonly binding: WatchBinding;
@@ -150,57 +208,17 @@ const deliverPullRequestWatchUpdate = Effect.fn("PullRequestWatchDelivery.delive
     const sql = yield* SqlClient.SqlClient;
     const now = DateTime.formatIso(yield* DateTime.now);
     const projectId = input.projectId;
-    const credentialScopeKey = pullRequestReadScopeKey({ projectId });
-    const filterDigest = pullRequestReadFilterKey({ operation: "activity" });
     // Watches in one project use the same host scope and can share one batch of source references.
     const subscriptionId = ObservationSubscriptionId.make(`pull-request-watches:${projectId}`);
     const deliveryId = ObservationDeliveryId.make(input.commandId);
     const claim = yield* sql.withTransaction(
       Effect.gen(function* () {
-        const subscription =
-          (yield* readSubscriptionInTx(subscriptionId)) ??
-          (yield* createSubscriptionInTx({
-            subscriptionId,
-            sourceKind: "pull_request",
-            targetKey: "pull-request-watches",
-            credentialScopeKey,
-            filterDigest,
-            ownerKind: "project",
-            ownerId: projectId,
-            projectId,
-            exclusiveBotId: null,
-            schedule: null,
-            nextDueAt: null,
-            status: "active",
-            createdAt: now,
-            updatedAt: now,
-          }));
-        const events: ObservationEvent[] = [];
-        for (const update of input.updates) {
-          const cursor = yield* readCursorInTx(subscriptionId);
-          const result = yield* recordObservationFactInTx({
-            subscriptionId,
-            expectedSubscriptionVersion: subscription.version,
-            dedupeKey: update.eventKey,
-            occurredAt: now,
-            receivedAt: now,
-            relayReceivedAt: null,
-            summaryTitle: `Pull request #${update.key.number} changed`,
-            payload: { pullRequest: threadPullRequestKeyOf(update.key), update: update.payload },
-            createdAt: now,
-            cursor: {
-              expectedVersion: cursor?.version ?? null,
-              cursorValue: now,
-              coverageMode: "latest_snapshot",
-              coveredFromAt: now,
-              coveredThroughAt: now,
-              gapReason: null,
-              lastSyncAt: now,
-            },
-            notificationView: true,
-          });
-          events.push(result.event);
-        }
+        const events = yield* recordPullRequestWatchFactsInTx({
+          subscriptionId,
+          projectId,
+          now,
+          updates: input.updates,
+        });
         if (input.wakeAdmission !== "main") return;
         const live = yield* readPullRequestWatchBinding(sql, input.threadId);
         const binding = yield* readCurrentMainBindingInTx(input.binding.conversationId);

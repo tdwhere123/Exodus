@@ -2,7 +2,6 @@ import {
   CommandId,
   type MessageId,
   type ModelSelection,
-  type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
@@ -31,7 +30,11 @@ import { isBufferedProviderNotification } from "../../policy/NotificationMailbox
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
 import type { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
-import { queuedRunsInDeliveryOrder } from "../../policy/QueuedRunOrder.ts";
+import {
+  followsCurrentConversation,
+  queuedRunModelSelection,
+  queuedRunsInDeliveryOrder,
+} from "../../policy/QueuedRunOrder.ts";
 import { emitCommandEvent } from "../context.ts";
 import {
   dispatchProviderThread,
@@ -84,57 +87,22 @@ function nextQueuedRun(
   now?: DateTime.Utc,
 ): OrchestrationV2Run | undefined {
   const { thread, turnItems, providerSessions } = projection;
-  const head = queuedRunsInDeliveryOrder(projection).find((run) => {
-    if (run.queueHeld === true) return false;
-    return (
-      thread === undefined ||
-      turnItems === undefined ||
-      providerSessions === undefined ||
-      !usageLimitHoldsThreadFollowingRun(
-        {
+  const full =
+    thread !== undefined && turnItems !== undefined && providerSessions !== undefined
+      ? {
           thread,
           runs: projection.runs,
           messages: projection.messages,
           turnItems,
           providerSessions,
-        },
-        run,
-        now,
-      )
-    );
-  });
-  return head !== undefined && matchesQueuedRunTarget(head.id, targets) ? head : undefined;
-}
-
-// Delegated completions, monitor notifications and queued messages that name no model never choose a
-// model, so a queued one runs on the thread's current pick rather than the one frozen at queue time.
-export function followsCurrentConversation(
-  message:
-    | Pick<
-        OrchestrationV2ConversationMessage,
-        | "createdBy"
-        | "creationSource"
-        | "notification"
-        | "delegatedCompletion"
-        | "followsThreadSelection"
-      >
-    | undefined,
-): boolean {
-  return (
-    message?.delegatedCompletion !== undefined ||
-    message?.followsThreadSelection === true ||
-    (message?.notification?.source.kind === "monitor" && !isBufferedProviderNotification(message))
+        }
+      : undefined;
+  const head = queuedRunsInDeliveryOrder(projection).find(
+    (run) =>
+      run.queueHeld !== true &&
+      (full === undefined || !usageLimitHoldsThreadFollowingRun(full, run, now)),
   );
-}
-
-export function queuedRunModelSelection(
-  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "messages">,
-  run: OrchestrationV2Run,
-): ModelSelection {
-  const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
-  return followsCurrentConversation(message)
-    ? projection.thread.modelSelection
-    : run.modelSelection;
+  return head !== undefined && matchesQueuedRunTarget(head.id, targets) ? head : undefined;
 }
 
 /** A thread-following wake sitting on a usage-limited provider cannot start until the thread moves. */
@@ -146,24 +114,10 @@ export function usageLimitHoldsThreadFollowingRun(
   run: OrchestrationV2Run,
   now?: DateTime.Utc,
 ): boolean {
+  const message = projection.messages.find((entry) => entry.id === run.userMessageId);
   return (
-    followsCurrentConversation(
-      projection.messages.find((message) => message.id === run.userMessageId),
-    ) && usageLimitHoldsQueue(projection, queuedRunModelSelection(projection, run).instanceId, now)
-  );
-}
-
-/** The selection the thread will be on once every queued run has started. */
-export function queueTailModelSelection(
-  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,
-): ModelSelection {
-  return (
-    queuedRunsInDeliveryOrder(projection).findLast(
-      (run) =>
-        !followsCurrentConversation(
-          projection.messages.find((message) => message.id === run.userMessageId),
-        ),
-    )?.modelSelection ?? projection.thread.modelSelection
+    followsCurrentConversation(message) &&
+    usageLimitHoldsQueue(projection, queuedRunModelSelection(projection, run).instanceId, now)
   );
 }
 

@@ -144,38 +144,64 @@ const recoverPendingWakes = Effect.fn("ObservationRecovery.recoverPendingWakes")
   }
   for (const [wake, ...collapsed] of eligible.values()) {
     if (wake === undefined) continue;
-    const group = [wake, ...collapsed];
-    const eventBuckets = yield* encodeBuckets(group.map(({ eventIds }) => eventIds));
-    const sourceBuckets = yield* encodeBuckets(group.map(({ sourceRefs }) => sourceRefs));
-    let expiresAt = wake.expiresAt!;
-    let dueAt = wake.dueAt!;
-    for (const item of collapsed) {
-      expiresAt = Math.min(expiresAt, item.expiresAt!);
-      dueAt = Math.max(dueAt, item.dueAt!);
-    }
-    yield* sql`
-      UPDATE exodus_observation_deliveries
-      SET event_ids_json = (
-        SELECT json_group_array(value) FROM (
-          SELECT DISTINCT item.value FROM json_each(${eventBuckets}) bucket
-          JOIN json_each(bucket.value) item
-          JOIN exodus_observation_events event ON event.event_id = item.value
-          ORDER BY event.occurred_at, event.event_id
-        )
-      ), source_refs_json = (
-        SELECT json_group_array(json(value)) FROM (
-          SELECT DISTINCT item.value FROM json_each(${sourceBuckets}) bucket, json_each(bucket.value) item
-          ORDER BY bucket.key, item.key
-        )
-      ), coalesce_key = json_set(coalesce_key, '$.offline', 1, '$.expiresAt', ${expiresAt}, '$.dueAt', ${dueAt})
-      WHERE delivery_id = ${wake.deliveryId}
-    `;
-    for (const duplicate of collapsed) {
-      yield* settle(duplicate.deliveryId, "suppressed_offline", "Collapsed into the startup wake");
-      suppressedOffline++;
-    }
+    suppressedOffline += yield* collapseEligibleWakeGroup(sql, settle, wake, collapsed);
   }
   return { suppressedOffline, deniedAuth, settledReceipts, eligibleWakes: eligible.size };
+});
+
+const collapseEligibleWakeGroup = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  settle: (
+    deliveryId: ObservationDeliveryId,
+    status: "dispatched" | "suppressed_offline" | "denied_auth",
+    reason: string | null,
+    executionRef?: string | null,
+  ) => Effect.Effect<void, SqlError>,
+  wake: {
+    readonly deliveryId: ObservationDeliveryId;
+    readonly eventIds: string;
+    readonly sourceRefs: string;
+    readonly expiresAt: number | null;
+    readonly dueAt: number | null;
+  },
+  collapsed: ReadonlyArray<{
+    readonly deliveryId: ObservationDeliveryId;
+    readonly eventIds: string;
+    readonly sourceRefs: string;
+    readonly expiresAt: number | null;
+    readonly dueAt: number | null;
+  }>,
+) {
+  const group = [wake, ...collapsed];
+  const eventBuckets = yield* encodeBuckets(group.map(({ eventIds }) => eventIds));
+  const sourceBuckets = yield* encodeBuckets(group.map(({ sourceRefs }) => sourceRefs));
+  let expiresAt = wake.expiresAt!;
+  let dueAt = wake.dueAt!;
+  for (const item of collapsed) {
+    expiresAt = Math.min(expiresAt, item.expiresAt!);
+    dueAt = Math.max(dueAt, item.dueAt!);
+  }
+  yield* sql`
+    UPDATE exodus_observation_deliveries
+    SET event_ids_json = (
+      SELECT json_group_array(value) FROM (
+        SELECT DISTINCT item.value FROM json_each(${eventBuckets}) bucket
+        JOIN json_each(bucket.value) item
+        JOIN exodus_observation_events event ON event.event_id = item.value
+        ORDER BY event.occurred_at, event.event_id
+      )
+    ), source_refs_json = (
+      SELECT json_group_array(json(value)) FROM (
+        SELECT DISTINCT item.value FROM json_each(${sourceBuckets}) bucket, json_each(bucket.value) item
+        ORDER BY bucket.key, item.key
+      )
+    ), coalesce_key = json_set(coalesce_key, '$.offline', 1, '$.expiresAt', ${expiresAt}, '$.dueAt', ${dueAt})
+    WHERE delivery_id = ${wake.deliveryId}
+  `;
+  for (const duplicate of collapsed) {
+    yield* settle(duplicate.deliveryId, "suppressed_offline", "Collapsed into the startup wake");
+  }
+  return collapsed.length;
 });
 
 export const reconcileObservationSubscriptionsOnStartup = Effect.fn(

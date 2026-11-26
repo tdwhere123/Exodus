@@ -8,7 +8,7 @@ export interface BotModelReadinessOptions {
   readonly fallbackReadiness?: BotModelReadiness;
 }
 
-export function isProviderReadyForBots(provider: ServerProvider): boolean {
+function isProviderReadyForBots(provider: ServerProvider): boolean {
   return (
     provider.driver === PI_DRIVER_KIND &&
     provider.enabled &&
@@ -20,7 +20,7 @@ export function isProviderReadyForBots(provider: ServerProvider): boolean {
   );
 }
 
-export function resolveProviderModelsForCwd(
+function resolveProviderModelsForCwd(
   provider: ServerProvider,
   cwd: string | null | undefined,
 ): ReadonlyArray<ServerProviderModel> {
@@ -29,10 +29,7 @@ export function resolveProviderModelsForCwd(
   return workspace?.models ?? provider.models;
 }
 
-export function isModelEffortSupported(
-  model: ServerProviderModel,
-  effort: string | null,
-): boolean {
+function isModelEffortSupported(model: ServerProviderModel, effort: string | null): boolean {
   if (effort === null) return true;
   const descriptors = model.capabilities?.optionDescriptors;
   if (descriptors === undefined || descriptors.length === 0) return true;
