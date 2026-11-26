@@ -153,7 +153,14 @@ const make = Effect.gen(function* () {
         (actor.kind === "bot" &&
           (payload.origin.initiator.kind !== "bot" ||
             payload.origin.initiator.botId !== actor.caller.botId ||
-            payload.responsibleBotId !== actor.caller.botId))
+            payload.responsibleBotId !== actor.caller.botId)) ||
+        (actor.kind === "automation" &&
+          (payload.origin.initiator.kind !== "automation" ||
+            payload.origin.initiator.deliveryId !== actor.deliveryId)) ||
+        (actor.kind === "workflow_step" &&
+          (payload.origin.initiator.kind !== "workflow_step" ||
+            payload.origin.initiator.runId !== actor.runId ||
+            payload.origin.initiator.stepName !== actor.stepName))
       )
         return yield* Effect.fail({ _tag: "permission_denied" } as const);
       const replay = yield* resolveReceipt(envelope);
@@ -293,6 +300,9 @@ const make = Effect.gen(function* () {
             Effect.mapError(() => internalFault),
           );
           if (item === undefined) return yield* Effect.fail(invalidated);
+          if (item.origin.conversationId === null) {
+            return yield* Effect.fail({ _tag: "permission_denied" } as const);
+          }
           const previous =
             item.currentAttemptId === null
               ? undefined

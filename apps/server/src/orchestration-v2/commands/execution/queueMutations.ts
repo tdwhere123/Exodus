@@ -81,10 +81,7 @@ const requireResolvableUserStopPause = Effect.fn("Orchestrator.requireResolvable
         : "expectedPauseVersion" in command
           ? command.expectedPauseVersion
           : undefined;
-    if (
-      (command.type === "message.dispatch" || expectedVersion !== undefined) &&
-      expectedVersion !== pause?.version
-    ) {
+    if (expectedVersion === undefined || expectedVersion !== pause?.version) {
       return yield* reject(
         command,
         "The user-stop pause has changed. Review the current queue before proceeding.",
@@ -542,35 +539,26 @@ export function makeQueueMutationCommands({
         cause: `Thread ${command.threadId} is not active.`,
       });
     }
-    if (
-      command.type === "queue.clear" ||
-      (command.type === "queue.resume" &&
-        (projection.thread.queuePause?.hold != null ||
-          ("expectedPauseVersion" in command && command.expectedPauseVersion !== undefined)))
-    ) {
+    if (command.type === "queue.clear" || command.type === "queue.resume") {
       yield* releaseUserStopPause(command, events, projection, command.type === "queue.clear");
       return;
     }
     const userPaused = projection.thread.queuePause?.hold != null;
     const queued = queuedRunsInDeliveryOrder(projection);
     const nextRun = queued[0];
-    if (command.type === "queued-run.start") {
-      const message = projection.messages.find(
-        (candidate) => candidate.id === nextRun?.userMessageId,
+    const message = projection.messages.find((candidate) => candidate.id === nextRun?.userMessageId);
+    if (
+      userPaused ||
+      nextRun === undefined || nextRun.id !== command.runId ||
+      message === undefined ||
+      message.delegatedCompletion !== undefined ||
+      message.notification !== undefined ||
+      projection.runs.some(isActiveRun)
+    ) {
+      return yield* reject(
+        command,
+        "Only the first queued user message can start in an unpaused, idle thread.",
       );
-      if (
-        userPaused ||
-        nextRun?.id !== command.runId ||
-        message === undefined ||
-        message.delegatedCompletion !== undefined ||
-        message.notification !== undefined ||
-        projection.runs.some(isActiveRun)
-      ) {
-        return yield* reject(
-          command,
-          "Only the first queued user message can start in an unpaused, idle thread.",
-        );
-      }
     }
     if (
       limitingProviderRun(
@@ -595,32 +583,15 @@ export function makeQueueMutationCommands({
       });
     }
     const now = yield* DateTime.now;
-    const acceptedRuns = command.type === "queued-run.start" ? queued.slice(0, 1) : queued;
-    for (const run of acceptedRuns) {
-      yield* emit(
-        events,
-        command,
-      )({
-        type: "run.updated",
-        threadId: command.threadId,
-        runId: run.id,
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-        ...(command.type === "queued-run.start" ? { queuedRunStartTarget: true as const } : {}),
-        payload: { ...run, queueHeld: false },
-      });
-    }
-    if (acceptedRuns.length === 0) {
-      yield* emit(
-        events,
-        command,
-      )({
-        type: "thread.metadata-updated",
-        threadId: command.threadId,
-        occurredAt: now,
-        payload: projection.thread,
-      });
-    }
+    yield* emit(events, command)({
+      type: "run.updated",
+      threadId: command.threadId,
+      runId: nextRun.id,
+      providerInstanceId: nextRun.providerInstanceId,
+      occurredAt: now,
+      queuedRunStartTarget: true,
+      payload: { ...nextRun, queueHeld: false },
+    });
   });
 
   return {

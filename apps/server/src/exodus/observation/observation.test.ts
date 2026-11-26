@@ -220,6 +220,47 @@ it.effect("records the latest known occurrence in snapshot-only recovery", () =>
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
+it.effect("retains the history gap after a later snapshot advances the cursor", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const sub = yield* createSubscriptionInTx(subscription("coverage-history"));
+    const gap = yield* upsertCursorInTx({
+      subscriptionId: sub.subscriptionId,
+      expectedSubscriptionVersion: sub.version,
+      expectedVersion: null,
+      cursorValue: firstDue,
+      coverageMode: "history_gap",
+      coveredFromAt: firstDue,
+      coveredThroughAt: firstDue,
+      gapReason: "Source history was unavailable",
+      lastSyncAt: firstDue,
+    });
+    yield* upsertCursorInTx({
+      subscriptionId: sub.subscriptionId,
+      expectedSubscriptionVersion: sub.version,
+      expectedVersion: gap.version,
+      cursorValue: secondDue,
+      coverageMode: "latest_snapshot",
+      coveredFromAt: secondDue,
+      coveredThroughAt: secondDue,
+      gapReason: null,
+      lastSyncAt: secondDue,
+    });
+    assert.deepEqual(yield* sql`
+      SELECT cursor_version, coverage_mode FROM exodus_observation_coverage_intervals
+      WHERE subscription_id = ${sub.subscriptionId} ORDER BY cursor_version
+    `, [
+      { cursor_version: 1, coverage_mode: "history_gap" },
+      { cursor_version: 2, coverage_mode: "latest_snapshot" },
+    ]);
+    assert.lengthOf(yield* sql`
+      SELECT event_id FROM orchestration_events
+      WHERE aggregate_kind = 'exodus_observation'
+        AND json_extract(payload_json, '$.entity.entity') = 'coverage_interval'
+    `, 2);
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
 it.effect("rebuilds an idle due hint from SQLite and invalidates it after an earlier write", () =>
   Effect.gen(function* () {
     const { queries, trace } = traceSqlRouting();
@@ -262,6 +303,14 @@ it.effect("publishes once per dedupe key and rolls back the source when the curs
         deliveryId: ObservationDeliveryId.make("duplicate-notification"),
         subscriptionId: sub.subscriptionId,
         ruleId: null,
+        ruleVersion: null,
+        grantId: null,
+        grantRevision: null,
+        sealedAction: null,
+        timingGeneration: null,
+        dueMonoMs: null,
+        claimGeneration: null,
+        claimedMonoMs: null,
         channel: "notification_view",
         coalesceKey: input.dedupeKey,
         eventIds: [recorded.event.eventId],

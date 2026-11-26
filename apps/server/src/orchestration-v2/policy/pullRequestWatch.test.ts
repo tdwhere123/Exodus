@@ -260,7 +260,7 @@ describe("evaluatePullRequestWatch", () => {
     assert.deepEqual(baseline.changes, [{ kind: "remarks", remarks: [comments[1]!] }]);
     assert.isTrue(baseline.next.passed);
     assert.isTrue(baseline.next.conflicting);
-    assert.equal(baseline.next.wakes, 1);
+    assert.equal(baseline.next.wakes, 0);
     assert.deepEqual(evaluatePullRequestWatch(baseline.next, green, comments).changes, []);
   });
 
@@ -840,7 +840,7 @@ describe("evaluatePullRequestWatch", () => {
     assert.deepEqual(again.next.remarkIds, [first.id, "late"]);
   });
 
-  it("reports edits after the watermark once and counts them toward the wake limit", () => {
+  it("advances the remark watermark without spending an unadmitted wake", () => {
     const old = remark("greptile[bot]", "2026-10-02T11:00:00Z");
     const watching = watch({
       headSha: "aaaaaaaaaa",
@@ -853,7 +853,8 @@ describe("evaluatePullRequestWatch", () => {
     assert.deepEqual(report.changes, [{ kind: "remarks", remarks: [edited] }]);
     assert.equal(report.next.remarksThrough, edited.editedAt);
     assert.deepEqual(report.next.remarkIds, [old.id]);
-    assert.isTrue(report.exhausted);
+    assert.isFalse(report.exhausted);
+    assert.equal(report.next.wakes, watching.wakes);
     assert.deepEqual(evaluatePullRequestWatch(report.next, detail(), [edited]).changes, []);
     const late = { ...edited, id: "late" };
     assert.deepEqual(evaluatePullRequestWatch(report.next, detail(), [edited, late]).changes, [
@@ -1092,13 +1093,15 @@ describe("evaluatePullRequestWatch", () => {
     assert.equal(result.next.wakes, 0);
   });
 
-  it("stops after the wake limit unless the head moves", () => {
+  it("collects remarks at the wake limit and resets the budget on a new head", () => {
     const comments = [remark("reviewer", "2026-10-02T12:10:00Z")];
-    const tired = watch({ headSha: "aaaaaaaaaa", wakes: PULL_REQUEST_WATCH_WAKE_LIMIT - 1 });
-    assert.isTrue(evaluatePullRequestWatch(tired, detail(), comments).exhausted);
+    const tired = watch({ headSha: "aaaaaaaaaa", wakes: PULL_REQUEST_WATCH_WAKE_LIMIT });
+    const collected = evaluatePullRequestWatch(tired, detail(), comments);
+    assert.isTrue(collected.exhausted);
+    assert.isTrue(collected.changes.some(({ kind }) => kind === "remarks"));
     const pushed = evaluatePullRequestWatch(tired, detail({ headSha: "cccccccccc" }), comments);
     assert.isFalse(pushed.exhausted);
-    assert.equal(pushed.next.wakes, 1);
+    assert.equal(pushed.next.wakes, 0);
   });
 
   const anHourLater = (

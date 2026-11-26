@@ -13,7 +13,7 @@ import {
   SecretRef,
   ThreadId,
 } from "@exodus/contracts";
-import { ExecutionSnapshotId, ObservationRuleId } from "@exodus/contracts/exodus";
+import { ObservationRuleId } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -1144,7 +1144,7 @@ it.effect.each([1, 71])("records the actual cursor coverage for %i due task occu
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
-it.effect("dispatches due scheduled bot wakes immediately without waiting for a drain", () =>
+it.effect("records a due Automation occurrence whose execution grant is missing", () =>
   Effect.gen(function* () {
     yield* seedMainBot();
     yield* grantProject("grant-scheduled-wake");
@@ -1161,16 +1161,10 @@ it.effect("dispatches due scheduled bot wakes immediately without waiting for a 
     const layer = ScheduledTaskService.layer.pipe(
       Layer.provide(
         Layer.succeed(ObservationExecutionAdmission, {
-          main: {
-            send: () =>
-              Ref.update(sends, (count) => count + 1).pipe(
-                Effect.as({
-                  result: {
-                    snapshotId: ExecutionSnapshotId.make("snapshot:scheduled-wake"),
-                    threadId: mainCaller.threadId,
-                  },
-                }),
-              ),
+          work: {
+            startWorker: () => Ref.update(sends, (count) => count + 1).pipe(
+              Effect.andThen(Effect.die("A grantless rule must never admit a Worker")),
+            ),
           },
         }),
       ),
@@ -1236,11 +1230,23 @@ it.effect("dispatches due scheduled bot wakes immediately without waiting for a 
       yield* createRuleInTx({
         ruleId: ObservationRuleId.make(subscription.subscriptionId),
         subscriptionId: subscription.subscriptionId,
-        executorKind: "bot_conversation",
+        executorKind: "bot_worker",
         responsibleBotId: botId,
-        targetConversationId: mainCaller.conversationId,
         targetProjectId: projectA,
         workflowName: null,
+        creatorKind: "user",
+        grantId: null,
+        grantRevision: null,
+        action: {
+          schemaVersion: 1,
+          executorKind: "bot_worker",
+          subject: "Inspect due work",
+          params: {},
+          toolIds: [],
+          audience: { kind: "bot_private", botId },
+        },
+        pendingProposal: null,
+        resumeAfterSequence: null,
         coalesceWindowMs: 0,
         offlineCatchupEnabled: false,
         maxWakesPerWindow: 10,
@@ -1251,13 +1257,13 @@ it.effect("dispatches due scheduled bot wakes immediately without waiting for a 
       });
       yield* TestClock.adjust("1 minute");
       yield* Ref.get(poll).pipe(Effect.flatten);
-      assert.equal(yield* Ref.get(sends), 1);
+      assert.equal(yield* Ref.get(sends), 0);
       assert.deepEqual(
         yield* sql<{ status: string }>`
           SELECT status FROM exodus_observation_deliveries
-          WHERE subscription_id = ${subscriptionId} AND channel = 'bot_wake'
+          WHERE subscription_id = ${subscriptionId} AND channel = 'worker_execution'
         `,
-        [{ status: "admitted" }],
+        [{ status: "denied_auth" }],
       );
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(authorizationLayer)),

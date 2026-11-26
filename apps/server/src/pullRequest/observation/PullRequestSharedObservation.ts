@@ -501,7 +501,7 @@ export const makePullRequestSharedObservation = Effect.fn("PullRequestSharedObse
           });
         }
         const report = evaluatePullRequestWatch(observer.baseline, detail, remarks, observedAtMs);
-        observer.baseline = { ...report.next, wakes: observer.baseline.wakes };
+        observer.baseline = report.next;
         if (report.changes.length === 0) return null;
         return yield* commitWatchObservationFact(hub, {
           detailKey: observer.detailKey,

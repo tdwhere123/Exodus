@@ -42,8 +42,6 @@ import {
   PullRequestProviderError,
 } from "@exodus/source-control-core/server/PullRequestProvider";
 import * as SourceAuthorization from "../../exodus/authorization/SourceAuthorization.ts";
-import { MainService } from "../../exodus/main/MainService.ts";
-import { ObservationExecutionAdmission } from "../../exodus/observation/observationExecution.ts";
 import * as PullRequestService from "../../pullRequest/PullRequestService.ts";
 import {
   pullRequestSharedReadKey,
@@ -173,8 +171,6 @@ export const make = Effect.gen(function* () {
     yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization),
   );
   const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
-  const admission = yield* ObservationExecutionAdmission;
-  const main = Option.getOrUndefined(yield* Effect.serviceOption(MainService)) ?? admission.main;
   const bootedAt = yield* Clock.currentTimeMillis;
   const lives = new Map<string, WatchLife>();
   const minutes = (ms: number) => Math.max(0, Math.round(ms / 60_000));
@@ -360,7 +356,6 @@ export const make = Effect.gen(function* () {
       dispatch: engine.dispatch,
       authorization,
       sql,
-      main,
       onSuppressed: observation.recordWakeSuppression,
     });
     yield* Effect.forEach(
@@ -671,8 +666,7 @@ export const make = Effect.gen(function* () {
       detail,
       observedAtIso: nowIso,
       changes: report.changes,
-      watchBaseline: { ...report.next, wakes: target.watch.wakes },
-      ...(report.exhausted ? { terminalReason: "comment-limit" as const } : {}),
+      watchBaseline: report.next,
       observers: [],
     });
     const wake = () => ({
@@ -688,8 +682,8 @@ export const make = Effect.gen(function* () {
     yield* hold({
       groupKey: group.key,
       target,
-      next: report.exhausted ? null : report.next,
-      ...(report.exhausted ? { endedWatch: report.next, reason: "comment-limit" } : {}),
+      next: report.next,
+      commentOnly: report.changes.every((change) => change.kind === "remarks"),
       payload: {
         state: detail.state,
         headSha: report.next.headSha,
@@ -709,7 +703,7 @@ export const make = Effect.gen(function* () {
             : [],
         ),
       },
-      wake,
+      ...(report.exhausted ? {} : { wake }),
     });
   });
 

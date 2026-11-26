@@ -1,4 +1,4 @@
-import { makeAcceptedQueueStart } from "./Orchestrator.queueReceipts.ts";
+import { makeAcceptedQueueStart, queueResultProof } from "./Orchestrator.queueReceipts.ts";
 import { validateSteerClearReceipt } from "./steerClear.ts";
 import {
   CommandId,
@@ -29,6 +29,12 @@ import * as SourceAuthorization from "../../exodus/authorization/SourceAuthoriza
 import { prepareExecutionDispatch } from "../../exodus/runtime/executionDispatch.ts";
 import { DispatchExecutionSnapshot } from "../../exodus/runtime/executionSnapshots.ts";
 import { withCommandMetrics } from "../../observability/Metrics.ts";
+import { AcceptedCommandSettlement } from "../../persistence/OrchestrationCommandReceipts.ts";
+import {
+  PullRequestWatchFactBatch,
+  writePullRequestWatchFactsInTx,
+} from "../../pullRequest/observation/pullRequestWatchDelivery.ts";
+import { threadPullRequestKeyOf } from "../../sourceControl/threadPullRequests.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as TaskFolderStore from "../../workspace/TaskFolderStore.ts";
 import { CheckpointServiceV2 } from "../checkpoints/CheckpointService.ts";
@@ -147,7 +153,8 @@ const provideDispatchContext =
   ) =>
   <A, E>(dispatch: Effect.Effect<A, E>) => {
     const withSnapshot = Effect.provideService(dispatch, DispatchExecutionSnapshot, snapshotId);
-    return (command.type === "thread.pull-request-watch.sync" || command.type === "thread.stop") &&
+    return (command.type === "thread.pull-request-watch.sync" ||
+      command.type === "thread.pull-request.watch" || command.type === "thread.stop") &&
       Option.isSome(sql)
       ? Effect.provideService(withSnapshot, SqlClient.SqlClient, sql.value)
       : withSnapshot;
@@ -325,7 +332,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     }
 
-    const plan = yield* dispatchOnce(command, sideChatIds).pipe(
+    let plan = yield* dispatchOnce(command, sideChatIds).pipe(
       provideDispatchContext(command, executionSql, execution.snapshotId),
       Effect.flatMap((planned) =>
         validateDispatchPlan(command, planned, { protectedSteer: execution.protectedSteer }),
@@ -403,6 +410,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             occurredAt: cancelledTask.updatedAt,
             payload: cancelledTask,
           }).pipe(mapDispatchError(command));
+    const watchFacts = yield* PullRequestWatchFactBatch;
+    const watchItems = command.type === "thread.pull-request-watch.sync" &&
+      watchFacts?.commandId === command.commandId ? watchFacts.items : undefined;
+    if (watchItems !== undefined && command.type === "thread.pull-request-watch.sync" &&
+        plan.events.some((event) => event.type === "message.updated" &&
+          event.payload.id === command.wake?.messageId)) {
+      const commentKeys = new Set(watchItems.filter((item) => item.commentOnly)
+        .map((item) => threadPullRequestKeyOf(item.target.link)));
+      plan = {
+        ...plan,
+        events: plan.events.map((event) => {
+          if (event.type !== "thread.pull-request-link-updated" ||
+              event.payload.watch === undefined ||
+              !commentKeys.has(threadPullRequestKeyOf(event.payload))) return event;
+          const watch = { ...event.payload.watch, wakes: event.payload.watch.wakes + 1 };
+          return { ...event, payload: { ...event.payload, watch } };
+        }),
+      };
+    }
+    const proof = queueResultProof(command, plan.events);
     const committed = yield* eventSink
       .commitCommand(
         buildCommandCommitInput({
@@ -413,7 +440,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cancelledTaskEvent,
         }),
       )
-      .pipe(mapDispatchError(command));
+      .pipe(
+        Effect.provideService(AcceptedCommandSettlement, {
+          commandId: command.commandId,
+          proof,
+          writeFactInTx: watchItems === undefined
+            ? undefined
+            : writePullRequestWatchFactsInTx(plan.events, watchItems),
+        }),
+        mapDispatchError(command),
+      );
 
     const startsQueue =
       command.type === "queued-run.start" ||
@@ -424,7 +460,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     yield* validateThreadCommandReceipt(command, committed.receipt);
     if (startsQueue) {
-      yield* startAcceptedQueue(command, committed.receipt, committed.storedEvents);
+      yield* startAcceptedQueue(
+        command,
+        proof === undefined ? committed.receipt : { ...committed.receipt, resultProof: proof },
+        committed.storedEvents,
+      );
     }
     const followUps = planPostCommitFollowUps(command, committed.storedEvents);
     if (followUps.offerDelegatedDeliveriesThreadId !== undefined) {

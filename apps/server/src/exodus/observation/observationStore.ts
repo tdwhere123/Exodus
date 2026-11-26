@@ -2,6 +2,8 @@
 import * as NodeCrypto from "node:crypto";
 import {
   BotId,
+  AutomationRuleAction,
+  AutomationRuleProposal,
   EntityVersion,
   ObservationCorrelation,
   ObservationCursor,
@@ -9,22 +11,27 @@ import {
   ObservationDeliveryId,
   ObservationEvent,
   ObservationEventId,
+  ObservationProjectionChange,
   ObservationRule,
   ObservationSubscription,
   Revision,
   RoomId,
+  SealedObservationAction,
   SourceId,
   type ObservationSubscriptionId,
   type SourceOwner,
+  type RequestId,
 } from "@exodus/contracts/exodus";
-import { ProjectId } from "@exodus/contracts";
+import { NonNegativeInt, ProjectId } from "@exodus/contracts";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { createFormalSource } from "../sources/sourceStore.ts";
+import { OrchestrationEventStore } from "../../persistence/OrchestrationEventStore.ts";
 
 class ObservationWriteConflict extends Schema.TaggedError<ObservationWriteConflict>()(
   "ObservationWriteConflict",
@@ -54,6 +61,36 @@ const encodeSourceRefs = Schema.encodeEffect(
 );
 const encodePayload = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
 const decodePayload = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
+const RuleActionJson = Schema.fromJsonString(AutomationRuleAction);
+const ProposalJson = Schema.fromJsonString(AutomationRuleProposal);
+const SealedActionJson = Schema.fromJsonString(SealedObservationAction);
+const encodeChange = Schema.encodeEffect(Schema.fromJsonString(ObservationProjectionChange));
+
+export const appendObservationChangeInTx = Effect.fn("ObservationStore.appendChange")(function* (
+  change: ObservationProjectionChange,
+  occurredAt: string,
+  requestId: RequestId | null = null,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const payload = yield* encodeChange(change);
+  yield* sql`
+    INSERT INTO orchestration_events (
+      event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at,
+      command_id, actor_kind, payload_json, metadata_json, application_event_version
+    )
+    VALUES (
+      ${uuidV4Unsafe()}, 'exodus_observation', 'exodus_observation',
+      coalesce((SELECT max(stream_version) + 1 FROM orchestration_events
+        WHERE aggregate_kind = 'exodus_observation' AND stream_id = 'exodus_observation'), 0),
+      'exodus.observation.changed', ${occurredAt}, ${requestId}, 'server', ${payload}, '{}', 2
+    )
+  `;
+});
+
+export const notifyObservationCommitted = Effect.gen(function* () {
+  const events = yield* Effect.serviceOption(OrchestrationEventStore);
+  if (Option.isSome(events)) yield* events.value.notifyExodusCommitted;
+});
 
 function subscriptionColumns(sql: SqlClient.SqlClient) {
   return sql`subscription_id AS subscriptionId, source_kind AS sourceKind, target_key AS targetKey,
@@ -94,6 +131,10 @@ export const createSubscriptionInTx = Effect.fn("ObservationStore.createSubscrip
       ${sub.version}, ${sub.createdAt}, ${sub.updatedAt}
     )
   `;
+  yield* appendObservationChangeInTx(
+    { kind: "upsert", entity: { entity: "subscription", value: sub } },
+    sub.updatedAt,
+  );
   return sub;
 });
 
@@ -123,7 +164,13 @@ export const updateSubscriptionStatusInTx = Effect.fn("ObservationStore.updateSu
         AND status <> 'deleted'
       RETURNING version
     `;
-    return updated === undefined ? undefined : EntityVersion.make(updated.version);
+    if (updated === undefined) return;
+    const sub = yield* readSubscriptionInTx(input.subscriptionId);
+    if (sub !== undefined) yield* appendObservationChangeInTx(
+      { kind: "upsert", entity: { entity: "subscription", value: sub } },
+      updatedAt,
+    );
+    return EntityVersion.make(updated.version);
   },
 );
 
@@ -182,8 +229,38 @@ export const upsertCursorInTx = Effect.fn("ObservationStore.upsertCursor")(funct
         RETURNING version
       `;
   if (rows.length === 0) return yield* new ObservationWriteConflict({ subscriptionId });
+  const interval = {
+    subscriptionId,
+    cursorVersion: Revision.make(cursor.version),
+    intervalOrdinal: NonNegativeInt.make(0),
+    coverageMode,
+    coveredFromAt,
+    coveredThroughAt,
+    gapReason,
+    createdAt: lastSyncAt,
+  };
+  yield* sql`
+    INSERT INTO exodus_observation_coverage_intervals (
+      subscription_id, cursor_version, interval_ordinal, coverage_mode,
+      covered_from_at, covered_through_at, gap_reason, created_at
+    )
+    VALUES (
+      ${subscriptionId}, ${cursor.version}, 0, ${coverageMode},
+      ${coveredFromAt}, ${coveredThroughAt}, ${gapReason}, ${lastSyncAt}
+    )
+  `;
+  yield* appendObservationChangeInTx(
+    { kind: "upsert", entity: { entity: "cursor", value: cursor } },
+    lastSyncAt,
+  );
+  yield* appendObservationChangeInTx(
+    { kind: "upsert", entity: { entity: "coverage_interval", value: interval } },
+    lastSyncAt,
+  );
   return cursor;
-});
+}, (effect) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(effect)),
+);
 
 interface DueKey {
   readonly nextDueAt: string;
@@ -340,6 +417,10 @@ export const recordObservationFactInTx = Effect.fn("ObservationStore.recordFact"
         subscriptionId,
         expectedSubscriptionVersion: subscription.version,
       });
+      yield* appendObservationChangeInTx(
+        { kind: "upsert", entity: { entity: "event", value: event } },
+        event.createdAt,
+      );
       if (input.notificationView) yield* recordNotificationViewInTx(event);
       return { kind: "recorded", event, cursor } as const;
     }),
@@ -356,6 +437,10 @@ export const recordCorrelationInTx = Effect.fn("ObservationStore.recordCorrelati
     VALUES (${edge.correlationId}, ${edge.eventId}, ${edge.targetKind}, ${edge.targetId}, ${edge.createdAt})
     ON CONFLICT(event_id, target_kind, target_id) DO NOTHING RETURNING correlation_id
   `;
+  if (rows.length > 0) yield* appendObservationChangeInTx(
+    { kind: "upsert", entity: { entity: "correlation", value: edge } },
+    edge.createdAt,
+  );
   return rows.length > 0;
 });
 
@@ -364,18 +449,26 @@ export const createRuleInTx = Effect.fn("ObservationStore.createRule")(function*
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rule = yield* decodeRule({ ...input, version: 1 });
+  const action = yield* Schema.encodeEffect(RuleActionJson)(rule.action);
+  const proposal = yield* Schema.encodeEffect(Schema.NullOr(ProposalJson))(rule.pendingProposal);
   yield* sql`
     INSERT INTO exodus_observation_rules (
-      rule_id, subscription_id, executor_kind, responsible_bot_id, target_conversation_id,
+      rule_id, subscription_id, executor_kind, responsible_bot_id, creator_kind, grant_id,
+      grant_revision, action_json, pending_proposal_json, resume_after_sequence,
       target_project_id, workflow_name, coalesce_window_ms, offline_catchup_enabled,
       max_wakes_per_window, quota_window_ms, status, version, created_at, updated_at
     ) VALUES (
       ${rule.ruleId}, ${rule.subscriptionId}, ${rule.executorKind}, ${rule.responsibleBotId},
-      ${rule.targetConversationId}, ${rule.targetProjectId}, ${rule.workflowName}, ${rule.coalesceWindowMs},
+      ${rule.creatorKind}, ${rule.grantId}, ${rule.grantRevision}, ${action}, ${proposal}, ${rule.resumeAfterSequence},
+      ${rule.targetProjectId}, ${rule.workflowName}, ${rule.coalesceWindowMs},
       ${Number(rule.offlineCatchupEnabled)}, ${rule.maxWakesPerWindow}, ${rule.quotaWindowMs},
       ${rule.status}, ${rule.version}, ${rule.createdAt}, ${rule.updatedAt}
     )
   `;
+  yield* appendObservationChangeInTx(
+    { kind: "upsert", entity: { entity: "rule", value: rule } },
+    rule.updatedAt,
+  );
   return rule;
 });
 
@@ -385,7 +478,9 @@ export const listObservationRulesInTx = Effect.fn("ObservationStore.listRules")(
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql`
     SELECT rule_id AS ruleId, subscription_id AS subscriptionId, executor_kind AS executorKind,
-      responsible_bot_id AS responsibleBotId, target_conversation_id AS targetConversationId,
+      responsible_bot_id AS responsibleBotId, creator_kind AS creatorKind,
+      grant_id AS grantId, grant_revision AS grantRevision, action_json AS actionJson,
+      pending_proposal_json AS pendingProposalJson, resume_after_sequence AS resumeAfterSequence,
       target_project_id AS targetProjectId, workflow_name AS workflowName,
       coalesce_window_ms AS coalesceWindowMs, offline_catchup_enabled AS offlineCatchupEnabled,
       max_wakes_per_window AS maxWakesPerWindow, quota_window_ms AS quotaWindowMs,
@@ -393,8 +488,15 @@ export const listObservationRulesInTx = Effect.fn("ObservationStore.listRules")(
     FROM exodus_observation_rules WHERE subscription_id = ${subscriptionId}
     ORDER BY rule_id
   `.pipe(NodeSqliteClient.readOnly);
-  return yield* Effect.forEach(rows, (row) =>
-    decodeRule({ ...row, offlineCatchupEnabled: row.offlineCatchupEnabled === 1 }),
+  return yield* Effect.forEach(rows, ({ actionJson, pendingProposalJson, ...row }) =>
+    Effect.gen(function* () {
+      return yield* decodeRule({
+        ...row,
+        action: yield* Schema.decodeUnknownEffect(RuleActionJson)(actionJson),
+        pendingProposal: yield* Schema.decodeUnknownEffect(Schema.NullOr(ProposalJson))(pendingProposalJson),
+        offlineCatchupEnabled: row.offlineCatchupEnabled === 1,
+      });
+    }),
   );
 });
 
@@ -405,17 +507,59 @@ export const recordDeliveryInTx = Effect.fn("ObservationStore.recordDelivery")(f
   const delivery = yield* decodeDelivery(input);
   const eventIds = yield* encodeEventIds(delivery.eventIds);
   const sourceRefs = yield* encodeSourceRefs(delivery.sourceRefs);
+  const sealedAction = yield* Schema.encodeEffect(Schema.NullOr(SealedActionJson))(delivery.sealedAction);
   const rows = yield* sql`
     INSERT INTO exodus_observation_deliveries (
-      delivery_id, subscription_id, rule_id, channel, coalesce_key, event_ids_json,
+      delivery_id, subscription_id, rule_id, rule_version, channel, grant_id, grant_revision,
+      coalesce_key, event_ids_json, sealed_action_json, timing_generation, due_mono_ms,
+      claim_generation, claimed_mono_ms,
       source_refs_json, status, execution_ref, reason, created_at, updated_at
     ) VALUES (
-      ${delivery.deliveryId}, ${delivery.subscriptionId}, ${delivery.ruleId}, ${delivery.channel},
-      ${delivery.coalesceKey}, ${eventIds}, ${sourceRefs},
+      ${delivery.deliveryId}, ${delivery.subscriptionId}, ${delivery.ruleId}, ${delivery.ruleVersion},
+      ${delivery.channel}, ${delivery.grantId}, ${delivery.grantRevision}, ${delivery.coalesceKey},
+      ${eventIds}, ${sealedAction}, ${delivery.timingGeneration}, ${delivery.dueMonoMs},
+      ${delivery.claimGeneration}, ${delivery.claimedMonoMs}, ${sourceRefs},
       ${delivery.status}, ${delivery.executionRef}, ${delivery.reason}, ${delivery.createdAt}, ${delivery.updatedAt}
     ) ON CONFLICT(subscription_id, channel, coalesce_key) DO NOTHING RETURNING delivery_id
   `;
+  if (rows.length > 0) yield* appendObservationChangeInTx(
+    { kind: "upsert", entity: { entity: "delivery", value: delivery } },
+    delivery.updatedAt,
+  );
   return rows.length > 0;
+});
+
+const DeliveryRow = Schema.Struct({
+  ...ObservationDelivery.fields,
+  eventIds: Schema.fromJsonString(ObservationDelivery.fields.eventIds),
+  sourceRefs: Schema.fromJsonString(ObservationDelivery.fields.sourceRefs),
+  sealedAction: Schema.NullOr(SealedActionJson),
+}).pipe(Schema.decodeTo(ObservationDelivery));
+
+export const readObservationDeliveryInTx = Effect.fn("ObservationStore.readDelivery")(function* (
+  deliveryId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql`
+    SELECT delivery_id AS deliveryId, subscription_id AS subscriptionId, rule_id AS ruleId,
+      rule_version AS ruleVersion, channel, grant_id AS grantId, grant_revision AS grantRevision,
+      coalesce_key AS coalesceKey, event_ids_json AS eventIds, source_refs_json AS sourceRefs,
+      sealed_action_json AS sealedAction, timing_generation AS timingGeneration,
+      due_mono_ms AS dueMonoMs, claim_generation AS claimGeneration, claimed_mono_ms AS claimedMonoMs,
+      status, execution_ref AS executionRef, reason, created_at AS createdAt, updated_at AS updatedAt
+    FROM exodus_observation_deliveries WHERE delivery_id = ${deliveryId}
+  `;
+  return row === undefined ? undefined : yield* Schema.decodeUnknownEffect(DeliveryRow)(row);
+});
+
+export const appendObservationDeliveryInTx = Effect.fn("ObservationStore.appendDelivery")(function* (
+  deliveryId: string,
+) {
+  const value = yield* readObservationDeliveryInTx(deliveryId);
+  if (value !== undefined) yield* appendObservationChangeInTx(
+    { kind: "upsert", entity: { entity: "delivery", value } },
+    value.updatedAt,
+  );
 });
 
 export const advanceScheduledSubscriptionInTx = Effect.fn("ObservationStore.advanceSchedule")(
@@ -436,6 +580,11 @@ export const advanceScheduledSubscriptionInTx = Effect.fn("ObservationStore.adva
     `;
     if (rows.length === 0)
       return yield* new ObservationWriteConflict({ subscriptionId: current.subscriptionId });
+    const sub = yield* readSubscriptionInTx(current.subscriptionId);
+    if (sub !== undefined) yield* appendObservationChangeInTx(
+      { kind: "upsert", entity: { entity: "subscription", value: sub } },
+      updatedAt,
+    );
   },
 );
 
@@ -446,11 +595,19 @@ const recordNotificationViewInTx = Effect.fn("ObservationStore.recordNotificatio
     deliveryId: ObservationDeliveryId.make(NodeCrypto.randomUUID()),
     subscriptionId: event.subscriptionId,
     ruleId: null,
+    ruleVersion: null,
+    grantId: null,
+    grantRevision: null,
+    sealedAction: null,
+    timingGeneration: null,
+    dueMonoMs: null,
+    claimGeneration: null,
+    claimedMonoMs: null,
     channel: "notification_view",
     coalesceKey: event.dedupeKey,
     eventIds: [event.eventId],
     sourceRefs: [event.sourceRef],
-    status: "pending",
+    status: "delivered",
     executionRef: null,
     reason: null,
     createdAt: event.createdAt,

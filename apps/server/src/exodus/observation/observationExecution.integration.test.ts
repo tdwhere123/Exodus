@@ -17,7 +17,6 @@ import * as EffectWorker from "../../orchestration-v2/effects/EffectWorker.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
 import { makeCommandDispatch } from "../admission/CommandDispatch.ts";
 import { BotService } from "../bots/BotService.ts";
-import { MainService } from "../main/MainService.ts";
 import { productionPiLayer } from "../testkit/executionRuntime.testkit.ts";
 import { makePiTestHarness, piTestServices } from "../testkit/piTestHarness.ts";
 import { WorkService } from "../work/workService.ts";
@@ -25,19 +24,12 @@ import { makeObservationExecution } from "./observationExecution.ts";
 import { createRuleInTx, createSubscriptionInTx } from "./observationStore.ts";
 import { recordScheduledObservationInTx } from "./webhookObservation.ts";
 
-const serialize = (body: unknown) => JSON.stringify(body);
-
-it.live("admits a thin observation through Main and its native Pi send barrier", () =>
+it.live("retains webhook facts without dispatching to a Bot whose execution grant is absent", () =>
   Effect.gen(function* () {
-    const receivedRequest = Promise.withResolvers<void>();
     const pi = yield* makePiTestHarness({
       replies: [
         {
           chunks: [{ text: "Observed." }],
-          beforeReply: () => {
-            receivedRequest.resolve();
-            return receivedRequest.promise;
-          },
         },
       ],
     });
@@ -45,10 +37,8 @@ it.live("admits a thin observation through Main and its native Pi send barrier",
     expect((yield* pi.instance.snapshot.getSnapshot).status).toBe("ready");
     yield* Effect.gen(function* () {
       yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
-      const main = yield* MainService;
       const work = yield* WorkService;
       const execution = makeObservationExecution({
-        main,
         work,
       });
       const bots = yield* BotService;
@@ -137,11 +127,23 @@ it.live("admits a thin observation through Main and its native Pi send barrier",
       yield* createRuleInTx({
         ruleId: ObservationRuleId.make("observation-pi-rule"),
         subscriptionId,
-        executorKind: "bot_conversation",
+        executorKind: "bot_worker",
         responsibleBotId: bot.botId,
-        targetConversationId: mainConversation.conversationId,
         targetProjectId: projectId,
         workflowName: null,
+        creatorKind: "user",
+        grantId: null,
+        grantRevision: null,
+        action: {
+          schemaVersion: 1,
+          executorKind: "bot_worker",
+          subject: "Inspect webhook changes",
+          params: {},
+          toolIds: [],
+          audience: { kind: "bot_private", botId: bot.botId },
+        },
+        pendingProposal: null,
+        resumeAfterSequence: null,
         coalesceWindowMs: 0,
         offlineCatchupEnabled: false,
         maxWakesPerWindow: 10,
@@ -164,26 +166,22 @@ it.live("admits a thin observation through Main and its native Pi send barrier",
             group: "all",
           }),
         );
-      const first = yield* record("first");
+      yield* record("first");
       yield* execution.drain();
       expect(
         yield* sql`
-        SELECT status, reason FROM exodus_observation_deliveries WHERE channel = 'bot_wake'
+        SELECT status FROM exodus_observation_deliveries WHERE channel = 'worker_execution'
       `,
-      ).toEqual([{ status: "admitted", reason: null }]);
-      yield* Effect.promise(() => receivedRequest.promise).pipe(Effect.timeout("20 seconds"));
-      expect(pi.endpoint.requestCount).toBe(1);
-      const request = serialize(pi.endpoint.requests[0]?.body);
-      expect(request).toContain(first.event.sourceRef.sourceId);
-      expect(request).toContain(first.event.eventId);
-      expect(request).not.toContain(sentinel);
+      ).toEqual([{ status: "denied_auth" }]);
+      expect(pi.endpoint.requestCount).toBe(0);
       expect((yield* changeGrant(RevokeBotProjectCommand)).outcome.kind).toBe("success");
       yield* record("revoked");
       yield* execution.drain();
-      expect(pi.endpoint.requestCount).toBe(1);
+      expect(pi.endpoint.requestCount).toBe(0);
       expect(
-        yield* sql`SELECT status FROM exodus_observation_deliveries WHERE channel = 'bot_wake' ORDER BY rowid`,
-      ).toEqual([{ status: "admitted" }, { status: "denied_auth" }]);
+        yield* sql`SELECT status FROM exodus_observation_deliveries WHERE channel = 'worker_execution' ORDER BY rowid`,
+      ).toEqual([{ status: "denied_auth" }, { status: "denied_auth" }]);
+      expect(yield* sql`SELECT event_id FROM exodus_observation_events`).toHaveLength(2);
     }).pipe(Effect.provide(productionPiLayer(pi)));
   }).pipe(Effect.provide(piTestServices)),
 );

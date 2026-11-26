@@ -27,6 +27,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import { DurableDeferred, WorkflowEngine } from "effect/workflow";
 
+import { AuthorizedObservationWorkflow } from "../exodus/observation/observationExecution.ts";
 import { checkOutput, rejectionText } from "../orchestration-v2/policy/messages/runOutput.ts";
 import { isMissedFixedTimeRun } from "../scheduledTasks/Schedule.ts";
 import { constantTimeEquals } from "../scheduledTasks/webhookVerification.ts";
@@ -184,14 +185,72 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     yield* send(wait, value);
   });
 
-  const start = Effect.fn("Workflows.start")(function* (
-    ...[name, input, options, admit]: [
-      ...Parameters<Workflows["Service"]["start"]>,
-      ((runId: string) => ReturnType<typeof observations.admitDelivery>)?,
-    ]
+  const automationAncestry = Effect.fn("WorkflowEngine.automationAncestry")(function* (parent: string) {
+    return yield* sql<{
+      workflow: string;
+      depth: number | bigint;
+      rootRunId: string;
+      deliveryId: string | null;
+      idempotencyKey: string;
+    }>`
+      WITH RECURSIVE lineage(run_id, workflow, parent_run_id, idempotency_key, depth) AS (
+        SELECT run_id, workflow, parent_run_id, idempotency_key, 1 FROM workflow_runs WHERE run_id = ${parent}
+        UNION ALL
+        SELECT run.run_id, run.workflow, run.parent_run_id, run.idempotency_key, lineage.depth + 1
+        FROM workflow_runs AS run JOIN lineage ON run.run_id = lineage.parent_run_id
+        WHERE lineage.depth < 32
+      )
+      SELECT lineage.workflow, lineage.depth, lineage.run_id AS rootRunId, lineage.idempotency_key AS idempotencyKey,
+        delivery.delivery_id AS deliveryId
+      FROM lineage LEFT JOIN exodus_observation_deliveries AS delivery
+        ON delivery.channel = 'deterministic_execution' AND delivery.execution_ref = lineage.run_id
+      ORDER BY lineage.depth DESC
+    `;
+  });
+
+  const checkChildStartInTx = Effect.fn("WorkflowEngine.checkChildStart")(function* (
+    parent: string,
+    definition: WorkflowDefinition,
   ) {
+    const ancestry = yield* automationAncestry(parent);
+    const root = ancestry[0];
+    const refused = new WorkflowInputError({ problem: "The workflow child exceeds its causal authority." });
+    if (root === undefined || Number(root.depth) >= 32 ||
+        ancestry.some((ancestor) => ancestor.workflow === definition.name))
+      return yield* refused;
+    if (root.deliveryId === null) {
+      if (root.idempotencyKey.startsWith("observation:")) return yield* refused;
+      return;
+    }
+    const [allowed] = yield* sql`
+      WITH RECURSIVE descendants(run_id) AS (
+        SELECT ${root.rootRunId}
+        UNION
+        SELECT run.run_id FROM workflow_runs AS run JOIN descendants AS parent ON run.parent_run_id = parent.run_id
+      )
+      SELECT 1 FROM exodus_observation_deliveries AS delivery
+      JOIN exodus_automation_grants AS grant ON grant.grant_id = delivery.grant_id
+      WHERE delivery.delivery_id = ${root.deliveryId}
+        AND grant.revoked_at IS NULL AND grant.revision = delivery.grant_revision
+        AND json_extract(delivery.sealed_action_json, '$.causalDepth') + ${Number(root.depth)}
+          <= json_extract(grant.ceiling_json, '$.maxDepth')
+        AND (SELECT count(*) FROM descendants) < json_extract(grant.ceiling_json, '$.maxFanOut')
+        AND EXISTS (SELECT 1 FROM json_each(grant.ceiling_json, '$.allowedActions') AS action
+          WHERE json_extract(action.value, '$.executorKind') = 'deterministic_workflow'
+            AND json_extract(action.value, '$.workflowName') = ${definition.name}
+            AND json_extract(action.value, '$.workflowVersion') = ${definition.version})
+    `;
+    if (allowed === undefined || definition.agent !== undefined) return yield* refused;
+  });
+
+  const start = Effect.fn("Workflows.start")(function* (
+    ...[name, input, options]: Parameters<Workflows["Service"]["start"]>
+  ) {
+    const authorization = yield* AuthorizedObservationWorkflow;
+    const admit = authorization?.name === name && authorization.version === options.version &&
+      authorization.key === options.idempotencyKey ? authorization.claimInTx : undefined;
     const admitting = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
-      (admit === undefined ? effect : sql.withTransaction(effect)).pipe(
+      (admit === undefined && options.parent === undefined ? effect : sql.withTransaction(effect)).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.provideService(SqlClient.SafeIntegers, false),
         Effect.mapError(observationError),
@@ -210,6 +269,16 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
       });
     }
     const [definition, engine] = found;
+    if (definition.agent?.target.kind === "main") {
+      return yield* new WorkflowInputError({
+        problem: `Migration required for workflow ${name}@${definition.version}, agent steps. Select an authorized Worker target.`,
+      });
+    }
+    if (admit !== undefined && definition.agent !== undefined) {
+      return yield* new WorkflowInputError({
+        problem: `Workflow ${name}@${definition.version} is assigned to a Bot and cannot run as a deterministic action.`,
+      });
+    }
     // A key is one run of the workflow: the engine's own id also counts the version, so a
     // start after a new version would otherwise begin the same work again.
     const checkParent = Effect.fnUntraced(function* (earlier: WorkflowStore.RunRow) {
@@ -266,6 +335,10 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     const runId = yield* engine.executionId(payload);
     const holder = yield* admitting(
       Effect.gen(function* () {
+        const previous = yield* store.runByKey(name, options.idempotencyKey);
+        if (previous === undefined && options.parent !== undefined) {
+          yield* checkChildStartInTx(options.parent.runId, definition);
+        }
         yield* store.runStarted({
           runId,
           workflow: definition.name,
@@ -555,7 +628,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
         (yield* random.uuidV4());
       const idempotencyKey = `hook:${hook.hookId}:${key}`;
       const now = DateTime.formatIso(yield* DateTime.now);
-      const event = yield* observations
+      yield* observations
         .record(
           hook.workflow,
           hook.trigger,
@@ -577,7 +650,6 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
           hook.workflow,
           delivery.request,
           { idempotencyKey },
-          event === undefined ? undefined : (runId) => observations.admitDelivery(event, runId),
         ),
       );
     },
@@ -592,6 +664,13 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     const engine = byTag.get(row.engine_tag);
     if (engine === undefined) {
       return yield* new WorkflowNotRegisteredError({ workflow: row.engine_tag });
+    }
+    if (definitionByTag.get(row.engine_tag)?.agent?.target.kind === "main") {
+      const steps = yield* store.steps(runId);
+      const step = steps.find((candidate) => candidate.kind === "agent" && candidate.status !== "completed");
+      return yield* new WorkflowInputError({
+        problem: `Migration required for workflow ${row.workflow}@${row.version}, step ${step?.name ?? "agent assignment"}. Select an authorized Worker target.`,
+      });
     }
     if (row.ended_at !== null) return;
     resuming.add(runId);
@@ -634,6 +713,22 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     const engine = byTag.get(row.engine_tag);
     if (engine === undefined) return;
     const result = yield* withEngine(engine.poll(row.run_id));
+    if (Option.isNone(result) && row.status === "running" && row.input_json !== null &&
+        row.idempotency_key.startsWith("observation:")) {
+      const deliveryId = row.idempotency_key.slice("observation:".length);
+      const [admitted] = yield* sql`
+        SELECT 1 FROM exodus_observation_deliveries
+        WHERE delivery_id = ${deliveryId} AND channel = 'deterministic_execution'
+          AND status = 'admitted' AND execution_ref = ${row.run_id}
+      `.pipe(Effect.orDie);
+      if (admitted !== undefined) {
+        yield* withEngine(engine.execute({
+          idempotencyKey: row.idempotency_key,
+          input: WorkflowStore.jsonValue(row.input_json),
+        }, { discard: true }));
+      }
+      return;
+    }
     if (Option.isNone(result) || result.value._tag !== "Suspended") return;
     if (result.value.failed !== true) return;
     const cause = result.value.cause;
@@ -856,7 +951,12 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
   const signalAll = Effect.fn("WorkflowEngine.signalAll")(function* (
     address: { readonly channel: string; readonly workflow?: string | undefined },
     value: Schema.Json,
+    senderRunId: string,
   ) {
+    const ancestry = yield* automationAncestry(senderRunId).pipe(Effect.option);
+    if (Option.isNone(ancestry) || ancestry.value.length === 0 ||
+        ancestry.value.some((run) => run.deliveryId !== null ||
+          run.idempotencyKey.startsWith("observation:"))) return 0;
     const valueJson = WorkflowStore.jsonText(value);
     let woken = 0;
     for (const wait of yield* store.waitsOn(address.channel, address.workflow)) {

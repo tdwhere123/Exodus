@@ -430,16 +430,47 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     if (task === undefined) {
       return yield* failure("task_not_found", `Scheduled task ${scheduledTaskId} was not found.`);
     }
-    const owner = yield* ExodusMcpAccess.authorizeScheduledTask(
-      scope,
-      task,
-      scheduledTasks.readObservation,
-    );
+    const owner = yield* authorizeSchedule(scope, task);
+    if (owner !== undefined) return { task, owner };
     for (const modes of yield* scheduledTaskRunModes(task)) {
       yield* resolveRuntimeMode(limits.runtimeMode, modes.runtimeMode);
       yield* resolveInteractionMode(limits.interactionMode, modes.interactionMode);
     }
     return { task, owner };
+  });
+
+  const requireNativeScheduleThread = Effect.fn("OrchestratorMcpService.requireNativeScheduleThread")(
+    function* (scope: McpInvocationScope, threadId: ThreadId | undefined, projectId: ProjectId) {
+      const decision = threadId === undefined ? undefined
+        : yield* ExodusMcpAccess.authorizeTarget(scope, { threadId, projectId });
+      if (decision?.decision !== "allow" || decision.subject !== "native") {
+        return yield* failure("capability_denied", "This schedule mode requires a verified native coding thread.");
+      }
+    },
+  );
+
+  const authorizeSchedule = Effect.fn("OrchestratorMcpService.authorizeSchedule")(function* (
+    scope: McpInvocationScope,
+    task: ScheduledTask,
+  ) {
+    const owner = yield* ExodusMcpAccess.readScheduledTaskCaller(scope);
+    yield* ExodusMcpAccess.authorizeTarget(scope, { projectId: task.projectId });
+    const observation = yield* (scheduledTasks.readObservation?.(task).pipe(
+      orchestrationFailure("Could not read schedule ownership"),
+    ) ?? Effect.succeed(undefined));
+    if (owner === undefined && observation === undefined) {
+      if (task.threadId !== null || scheduledTaskThreadMode(task) === "fresh_session") {
+        yield* requireNativeScheduleThread(scope, scope.thread?.threadId, task.projectId);
+        if (task.threadId !== null)
+          yield* requireNativeScheduleThread(scope, task.threadId, task.projectId);
+      }
+      return;
+    }
+    if (owner === undefined || observation?.subscription.exclusiveBotId !== owner.botId ||
+        observation.subscription.status !== "active" || observation.subscription.projectId !== task.projectId) {
+      return yield* failure("capability_denied", "The caller does not own this Automation schedule.");
+    }
+    return owner;
   });
 
   const scheduleTask = Effect.fn("OrchestratorMcpService.scheduleTask")(function* (
@@ -449,8 +480,8 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     const owner = yield* ExodusMcpAccess.readScheduledTaskCaller(scope);
     const { parent, limits } = yield* callerContext.loadCaller(scope, ["runs"]);
     const projectId = yield* callerContext.resolveProjectTarget(parent, input.projectId);
-    const bindToCurrentThread =
-      input.bindToCurrentThread ?? (parent !== undefined && parent.thread.projectId === projectId);
+    const bindToCurrentThread = owner === undefined &&
+      (input.bindToCurrentThread ?? (parent !== undefined && parent.thread.projectId === projectId));
     yield* callerContext.assertLiveCallerForOtherProject(scope, parent, projectId);
     yield* ExodusMcpAccess.authorizeTarget(scope, { projectId });
     const project = yield* deps.requireProject(projectId);
@@ -458,17 +489,17 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     const threadId = bindToCurrentThread && parent !== undefined ? parent.thread.id : null;
     if (
       owner !== undefined &&
-      (owner.kind !== "bot_main" ||
-        owner.projectId !== projectId ||
-        threadId !== owner.threadId ||
-        input.freshSession === true)
+      (owner.projectId !== projectId ||
+        input.bindToCurrentThread !== undefined ||
+        input.freshSession !== undefined)
     ) {
       return yield* failure(
         "capability_denied",
-        "Bot schedules must bind to the caller's current project conversation.",
+        "Bot schedules use Automation Workers in the caller's authorized project.",
       );
     }
-    if (threadId !== null) yield* ExodusMcpAccess.authorizeTarget(scope, { threadId, projectId });
+    if (threadId !== null || input.freshSession === true)
+      yield* requireNativeScheduleThread(scope, parent?.thread.id, projectId);
     const modelSelection =
       parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
     // Never end on a lone high surrogate, which renders as a broken character.
@@ -508,7 +539,9 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     const { task } = yield* scheduledTasks
       .upsert(upsertInput, undefined, owner)
       .pipe(orchestrationFailure("Could not schedule task"));
-    return yield* summarizeScheduledTask(scope, parent, limits, task);
+    return owner === undefined
+      ? yield* summarizeScheduledTask(scope, parent, limits, task)
+      : scheduledTaskSummary(task, false);
   });
 
   const listScheduledTasks = Effect.fn("OrchestratorMcpService.listScheduledTasks")(function* (
@@ -530,7 +563,7 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
         (input.scheduledTaskId === undefined || task.id === input.scheduledTaskId),
     );
     const visible = yield* Effect.filter(matching, (task) =>
-      ExodusMcpAccess.authorizeScheduledTask(scope, task, scheduledTasks.readObservation).pipe(
+      authorizeSchedule(scope, task).pipe(
         Effect.as(true),
         Effect.catchIf(
           (error) => error.code === "capability_denied" && input.scheduledTaskId === undefined,
@@ -566,21 +599,24 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
         "To move this task to a new thread with fresh sessions, first unbind it with bindToCurrentThread: false, then set freshSession: true in a second call.",
       );
     }
-    const threadId =
-      input.bindToCurrentThread === undefined
+    const threadId = owner !== undefined ? null
+      : input.bindToCurrentThread === undefined
         ? existing.threadId
         : input.bindToCurrentThread && parent !== undefined
           ? parent.thread.id
           : null;
-    if (owner !== undefined && (threadId !== owner.threadId || input.freshSession === true)) {
+    if (owner !== undefined &&
+        (input.bindToCurrentThread !== undefined || input.freshSession !== undefined)) {
       return yield* failure(
         "capability_denied",
-        "A Bot schedule must keep its authorized conversation.",
+        "Bot schedules cannot bind or reset a native conversation.",
       );
     }
     if (threadId !== null && threadId !== existing.threadId) {
-      yield* ExodusMcpAccess.authorizeTarget(scope, { threadId, projectId: existing.projectId });
+      yield* requireNativeScheduleThread(scope, threadId, existing.projectId);
     }
+    if (input.freshSession === true)
+      yield* requireNativeScheduleThread(scope, scope.thread?.threadId, existing.projectId);
     // Reset the workspace only when the binding flips, so unbinding cannot leave runs in the shared checkout.
     const workspaceStrategy =
       (threadId === null) === (existing.threadId === null)
@@ -596,8 +632,8 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
       schedule: input.schedule ?? existing.schedule,
       projectId: existing.projectId,
       threadId,
-      threadMode:
-        input.freshSession === undefined && input.bindToCurrentThread === undefined
+      threadMode: owner !== undefined ? "new_thread"
+        : input.freshSession === undefined && input.bindToCurrentThread === undefined
           ? existingMode
           : (input.freshSession ??
               (input.bindToCurrentThread !== false && existingMode === "fresh_session"))

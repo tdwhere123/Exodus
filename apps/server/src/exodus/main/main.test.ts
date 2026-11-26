@@ -915,10 +915,15 @@ describe("main runtime unit and control contracts", () => {
           const controls = makeMainControlHandlers({
             sql: Option.some(sql),
             admission: {
-              admit: (envelope, write) =>
-                crashBeforeMainReceipt
-                  ? Effect.die(new Error("Simulated process crash before Main receipt commit"))
-                  : baseAdmission.admit(envelope, write),
+              admit: baseAdmission.admit,
+              admitWithNativeControl: (envelope, prepare, execute) =>
+                baseAdmission.admitWithNativeControl!(envelope, prepare, (intent) =>
+                  execute(intent).pipe(
+                    Effect.tap(() => crashBeforeMainReceipt
+                      ? Effect.die(new Error("Simulated crash before settling the reserved Main receipt"))
+                      : Effect.void),
+                  ),
+                ),
             },
             threadManagement: Option.some(threadManagement),
           });
@@ -970,7 +975,7 @@ describe("main runtime unit and control contracts", () => {
             ),
           ).toBe(true);
 
-          // Native projection updated and native receipts committed, while Main receipts are still missing.
+          // Native mutations committed while the Main request reservations remain unresolved.
           const afterCrashProjection = yield* orchestrator.getThreadProjection(threadId);
           expect(
             afterCrashProjection.runs.find((run) => run.id === editRun.id)?.queueRevision,
@@ -982,8 +987,10 @@ describe("main runtime unit and control contracts", () => {
             "cancelled",
           );
           expect(
-            yield* sql`SELECT request_id FROM exodus_command_receipts WHERE request_id IN ('req-crash-edit', 'req-crash-cancel', 'req-crash-promote')`,
-          ).toEqual([]);
+            yield* sql`SELECT request_id FROM exodus_command_receipts
+              WHERE request_id IN ('req-crash-edit', 'req-crash-cancel', 'req-crash-promote')
+                AND json_extract(outcome_json, '$.error._tag') = 'unknown_outcome'`,
+          ).toHaveLength(3);
 
           // 2. Mismatched payload replay with the same requestId must fail with request_conflict.
           crashBeforeMainReceipt = false;

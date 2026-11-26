@@ -14,6 +14,12 @@ import {
   type MainBindingView,
   type MainHeldQueueDisposition,
   type MainQueueMutationResult,
+  MainClearQueueCommand,
+  type MainClearQueuePayload,
+  type MainClearQueueResult,
+  MainResumeQueueCommand,
+  type MainResumeQueuePayload,
+  type MainResumeQueueResult,
   type MainSendResult,
   type MainStopRunResult,
   MainUpdateModelCommand,
@@ -58,6 +64,10 @@ export class MainService extends Context.Service<
   {
     readonly getState: (botId: BotId) => Effect.Effect<MainStateView | null, CommandError>;
     readonly dispatch: (envelope: CommandEnvelope) => Effect.Effect<CommandReceipt, CommandError>;
+    readonly resumeQueue: (input: MainResumeQueuePayload & { readonly requestId?: RequestId }) =>
+      Effect.Effect<{ readonly receipt: CommandReceipt; readonly result: MainResumeQueueResult }, MainCommandError>;
+    readonly clearQueue: (input: MainClearQueuePayload & { readonly requestId?: RequestId }) =>
+      Effect.Effect<{ readonly receipt: CommandReceipt; readonly result: MainClearQueueResult }, MainCommandError>;
     readonly send: (input: {
       readonly requestId?: RequestId;
       readonly expectedVersion?: number | null;
@@ -316,6 +326,18 @@ const make = Effect.gen(function* () {
     editQueuedItem,
     cancelQueuedItem,
     promoteQueuedItemToSteer,
+    resumeQueue: ({ requestId, ...payload }) => runtime.resumeMainQueue({
+      requestId: makeRequestId(requestId),
+      expectedVersion: null,
+      command: MainResumeQueueCommand,
+      payload,
+    }),
+    clearQueue: ({ requestId, ...payload }) => runtime.clearMainQueue({
+      requestId: makeRequestId(requestId),
+      expectedVersion: null,
+      command: MainClearQueueCommand,
+      payload,
+    }),
     updateModel,
   });
 });

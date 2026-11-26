@@ -2,6 +2,7 @@ import {
   type CommandId,
   type MessageId,
   type OrchestrationV2ServerCommand,
+  type OrchestrationV2DomainEvent,
   type ProjectId,
   type ThreadId,
   type ThreadPullRequestKey,
@@ -9,28 +10,21 @@ import {
   type ThreadPullRequestWatch,
 } from "@exodus/contracts";
 import {
-  ObservationDeliveryId,
   type ObservationEvent,
   ObservationSubscriptionId,
 } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
-import * as Cause from "effect/Cause";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { SourceAuthorization } from "../../exodus/authorization/SourceAuthorization.ts";
-import { readCurrentMainBindingInTx } from "../../exodus/main/mainStore.ts";
-import {
-  admitObservationMain,
-  encodeObservationWake,
-  type ObservationExecutionAdmission,
-} from "../../exodus/observation/observationExecution.ts";
 import {
   createSubscriptionInTx,
   readCursorInTx,
   readSubscriptionInTx,
-  recordDeliveryInTx,
+  notifyObservationCommitted,
   recordObservationFactInTx,
 } from "../../exodus/observation/observationStore.ts";
 import type { OrchestratorV2Shape } from "../../orchestration-v2/commands/Orchestrator.ts";
@@ -49,8 +43,6 @@ import {
   type PullRequestWakeSuppression,
 } from "./PullRequestWakeAuthorization.ts";
 
-type WatchBinding = NonNullable<Effect.Success<ReturnType<typeof readPullRequestWatchBinding>>>;
-type MainAdmission = (typeof ObservationExecutionAdmission.Service)["main"];
 type NativeWake = PullRequestWatchWake & { readonly includesRemarks?: boolean };
 
 export interface PullRequestWatchNotice {
@@ -63,6 +55,7 @@ export interface PullRequestWatchNotice {
   readonly endedWatch?: ThreadPullRequestWatch;
   readonly wake?: () => NativeWake;
   readonly payload: Schema.Json;
+  readonly commentOnly?: boolean;
 }
 
 export const pullRequestWatchSyncEntry = ({
@@ -183,94 +176,38 @@ const recordPullRequestWatchFactsInTx = Effect.fnUntraced(function* (input: {
     events.push(result.event);
   }
   return events;
-});
+})
+export class PullRequestWatchFactBatch extends Context.Reference<{
+  readonly commandId: CommandId;
+  readonly items: readonly PullRequestWatchNotice[];
+} | undefined>("@exodus/server/pullRequest/PullRequestWatchFactBatch", {
+  defaultValue: () => undefined,
+}) {}
 
-const deliverPullRequestWatchUpdate = Effect.fn("PullRequestWatchDelivery.deliver")(
-  function* (input: {
-    readonly binding: WatchBinding;
-    readonly threadId: ThreadId;
-    readonly projectId: ProjectId;
-    readonly commandId: string;
-    readonly updates: ReadonlyArray<{
-      readonly key: ThreadPullRequestKey;
-      readonly eventKey: string;
-      readonly payload: Schema.Json;
-    }>;
-    readonly main: MainAdmission;
-    readonly suppressionReason: string | null;
-    readonly wakeAdmission: "main" | "none";
-  }) {
-    if (
-      (input.binding.projectId !== null && input.binding.projectId !== input.projectId) ||
-      input.updates.length === 0
-    )
-      return;
-    const sql = yield* SqlClient.SqlClient;
+export const writePullRequestWatchFactsInTx = Effect.fn("PullRequestWatchDelivery.recordFacts")(
+  function* (
+    events: readonly OrchestrationV2DomainEvent[],
+    items: readonly PullRequestWatchNotice[],
+  ) {
+    const first = items[0];
+    if (first === undefined) return;
+    const { projectId } = first.target.thread;
     const now = DateTime.formatIso(yield* DateTime.now);
-    const projectId = input.projectId;
-    // Watches in one project use the same host scope and can share one batch of source references.
-    const subscriptionId = ObservationSubscriptionId.make(`pull-request-watches:${projectId}`);
-    const deliveryId = ObservationDeliveryId.make(input.commandId);
-    const claim = yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const events = yield* recordPullRequestWatchFactsInTx({
-          subscriptionId,
-          projectId,
-          now,
-          updates: input.updates,
-        });
-        if (input.wakeAdmission !== "main") return;
-        const live = yield* readPullRequestWatchBinding(sql, input.threadId);
-        const binding = yield* readCurrentMainBindingInTx(input.binding.conversationId);
-        const authorizedMain =
-          live !== undefined &&
-          live.status === "valid" &&
-          live.kind === "bot_main" &&
-          live.bindingId === input.binding.bindingId &&
-          live.botId === input.binding.botId &&
-          (live.projectId === null || live.projectId === projectId) &&
-          binding !== undefined &&
-          binding.status === "valid" &&
-          binding.bindingId === live.bindingId &&
-          binding.botId === live.botId &&
-          binding.threadId === input.threadId;
-        const reason =
-          input.suppressionReason ??
-          (!authorizedMain
-            ? "The watched thread is no longer the authorized Main binding"
-            : input.main === undefined
-              ? "Main admission is unavailable"
-              : null);
-        const eventIds = events.map(({ eventId }) => eventId);
-        const sourceRefs = events.map(({ sourceRef }) => sourceRef);
-        const inserted = yield* recordDeliveryInTx({
-          deliveryId,
-          subscriptionId,
-          ruleId: null,
-          channel: "bot_wake",
-          coalesceKey: deliveryId,
-          eventIds,
-          sourceRefs,
-          status: reason === null ? "unknown" : "denied_auth",
-          executionRef: null,
-          reason: reason ?? "Native admission outcome is unsettled",
-          createdAt: now,
-          updatedAt: now,
-        });
-        if (!inserted || reason !== null || binding === undefined) return;
-        const text = yield* encodeObservationWake({
-          subscriptionId,
-          eventIds,
-          sourceRefs,
-          summaryTitle: "Pull request watch updates",
-          coverageMode: "latest_snapshot",
-          occurredAt: now,
-        });
-        return { binding, text };
-      }),
-    );
-    if (claim === undefined || input.main === undefined) return;
-    return yield* admitObservationMain(input.main, deliveryId, claim.binding, claim.text);
+    const updates = items.flatMap(({ target, payload }) => {
+      const key = normalizeThreadPullRequestKey(target.link);
+      const recorded = events.find(
+        (event) => event.type === "thread.pull-request-link-updated" &&
+          threadPullRequestKeyOf(event.payload) === threadPullRequestKeyOf(key),
+      );
+      return recorded === undefined ? [] : [{ key, payload, eventKey: recorded.id }];
+    });
+    if (updates.length === 0) return;
+    yield* recordPullRequestWatchFactsInTx({
+      subscriptionId: ObservationSubscriptionId.make(`pull-request-watches:${projectId}`),
+      projectId,
+      now,
+      updates,
+    });
   },
 );
 
@@ -282,7 +219,6 @@ export const dispatchPullRequestWatchBatch = Effect.fn("PullRequestWatchDelivery
     readonly dispatch: OrchestratorV2Shape["dispatch"];
     readonly sql: SqlClient.SqlClient | undefined;
     readonly authorization: SourceAuthorization["Service"] | undefined;
-    readonly main: MainAdmission;
     readonly onSuppressed: (suppression: PullRequestWakeSuppression) => Effect.Effect<void>;
   }) {
     const { items, commandId, sql, authorization } = input;
@@ -290,8 +226,7 @@ export const dispatchPullRequestWatchBatch = Effect.fn("PullRequestWatchDelivery
     const { id: threadId, projectId } = first.target.thread;
     const binding =
       sql === undefined ? undefined : yield* readPullRequestWatchBinding(sql, threadId);
-    const wantsWake = first.wake !== undefined;
-    const decision = wantsWake
+    const decision = sql !== undefined && binding === undefined && first.wake !== undefined
       ? yield* verifyAndRecordWakeAuthorization({
           threadId,
           projectId,
@@ -301,10 +236,15 @@ export const dispatchPullRequestWatchBatch = Effect.fn("PullRequestWatchDelivery
           onSuppressed: input.onSuppressed,
         })
       : undefined;
-    const includeNativeWake =
-      wantsWake && decision?.allowed === true && binding?.kind !== "bot_main";
-    const command = watchSyncCommand(items, includeNativeWake, commandId, input.messageId);
-    const dispatch = input.dispatch(command);
+    const command = watchSyncCommand(
+      items,
+      decision?.allowed === true && decision.subject === "native",
+      commandId,
+      input.messageId,
+    );
+    const dispatch = input.dispatch(command).pipe(
+      Effect.provideService(PullRequestWatchFactBatch, { commandId, items }),
+    );
     const withAuth =
       authorization === undefined
         ? dispatch
@@ -312,45 +252,9 @@ export const dispatchPullRequestWatchBatch = Effect.fn("PullRequestWatchDelivery
     const { storedEvents } = yield* sql === undefined
       ? withAuth
       : Effect.provideService(withAuth, SqlClient.SqlClient, sql);
-    if (sql === undefined || binding === undefined) return command.wake !== undefined;
-
-    const updates = items.flatMap(({ target, payload }) => {
-      const key = normalizeThreadPullRequestKey(target.link);
-      const committed = storedEvents.find(
-        ({ event }) =>
-          event.type === "thread.pull-request-link-updated" &&
-          threadPullRequestKeyOf(event.payload) === threadPullRequestKeyOf(key),
-      );
-      return committed === undefined ? [] : [{ key, payload, eventKey: committed.event.id }];
-    });
-    const suppressionReason = !wantsWake
-      ? null
-      : decision === undefined
-        ? "Wake authorization was not evaluated"
-        : !decision.allowed
-          ? decision.reason
-          : decision.subject === "exodus" || includeNativeWake
-            ? null
-            : "The watch binding changed";
-    // The baseline has committed. A delivery fault must not trigger the split-command retry.
-    const admitted = yield* deliverPullRequestWatchUpdate({
-      binding,
-      threadId,
-      projectId,
-      commandId,
-      updates,
-      main: input.main,
-      suppressionReason,
-      wakeAdmission: wantsWake && binding.kind === "bot_main" ? "main" : "none",
-    }).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.provideService(SqlClient.SafeIntegers, false),
-      Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.interrupt
-          : Effect.logWarning("pull request watch delivery failed", { threadId, cause }),
-      ),
+    yield* notifyObservationCommitted;
+    return storedEvents.some(
+      ({ event }) => event.type === "message.updated" && event.payload.id === input.messageId,
     );
-    return command.wake !== undefined || admitted != null;
   },
 );
