@@ -332,10 +332,10 @@ const layerBase: Layer.Layer<
 
     // The outer writer owns the lane through rollback or through commit and publication.
     const publishLane = yield* Semaphore.make(1);
-    const commitThenPublishNow = <A, E, R>(
+    const commitThenPublishNow = Effect.fn("commitThenPublishNow")(function* <A, E, R>(
       transaction: Effect.Effect<A, E, R>,
       publish: (committed: A) => Effect.Effect<void>,
-    ) => Effect.gen(function* () {
+    ) {
       if (Option.isSome(yield* Effect.serviceOption(sql.transactionService))) {
         return yield* new EventSinkWriteError({
           eventCount: 0,
@@ -1105,11 +1105,11 @@ const layerBase: Layer.Layer<
     });
 
     // Waits only for queued provider snapshots of `threadIds`, the threads this write touches.
-    const commitThenPublish = <A, E, R>(
+    const commitThenPublish = Effect.fn("commitThenPublish")(function* <A, E, R>(
       threadIds: ReadonlyArray<ThreadId>,
       transaction: Effect.Effect<A, E, R>,
       publish: (committed: A) => Effect.Effect<void>,
-    ) => Effect.gen(function* () {
+    ) {
       const batch = yield* CurrentProviderBatch;
       if (batch !== undefined) {
         return yield* batch.writes.withPermit(withBatchSavepoint(batch, transaction.pipe(

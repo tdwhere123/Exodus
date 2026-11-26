@@ -122,7 +122,7 @@ const make = Effect.gen(function* () {
           authorization,
           item,
         );
-      }),
+      }).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) })),
     );
   });
   const runtime = yield* Effect.context<Effect.Services<ReturnType<typeof runPreflight>>>();
@@ -264,7 +264,9 @@ const make = Effect.gen(function* () {
           const receipt = yield* admission.admit(
             envelope,
             Effect.gen(function* () {
-              const result = yield* cancelWorkItemInTx(payload);
+              const result = yield* cancelWorkItemInTx(payload).pipe(
+                Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) }),
+              );
               const { changes, unstartedAttempts, ...value } = result;
               const bindingIds = new Set(unstartedAttempts.map((attempt) => attempt.bindingId));
               if (value.cancelledAttempt !== null) bindingIds.add(value.cancelledAttempt.bindingId);

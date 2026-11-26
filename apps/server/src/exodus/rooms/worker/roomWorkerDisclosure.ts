@@ -271,7 +271,7 @@ const discloseRoomWorkerResultInTx = Effect.fn("RoomWorkerDisclosure.discloseInT
   input: DiscloseRoomWorkerInput,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const workItem = yield* readWorkItemInTx(input.workItemId);
+  const workItem = yield* readWorkItemInTx(input.workItemId).pipe(Effect.catchTags({ SchemaError: Effect.die }));
   if (workItem === undefined) {
     return restrictedDisclosure("work_item_not_found", null, input.workItemId);
   }

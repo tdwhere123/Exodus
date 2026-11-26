@@ -56,13 +56,17 @@ export function recordThreadTouch(touches: Map<ThreadId, string>, threadId: Thre
   if (previous === undefined || previous < updatedAt) touches.set(threadId, updatedAt);
 }
 
+const encodeThreadTouches = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+);
+
 // Runs per projected event or once per batch; the projection or batch commit span traces it.
 export const writeThreadTouches = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
   touches: ReadonlyMap<ThreadId, string>,
 ) {
   if (touches.size === 0) return;
-  const updates = JSON.stringify(Object.fromEntries(touches));
+  const updates = yield* encodeThreadTouches(Object.fromEntries(touches)).pipe(Effect.orDie);
   yield* sql`
     UPDATE orchestration_v2_projection_threads AS thread
     SET updated_at = touch.value,

@@ -19,10 +19,12 @@ import {
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
+import { decodeSnapshotDisclosurePins } from "../authorization/sourceDisclosureStore.ts";
 import { lookupFormalSource } from "../sources/SourceReader.ts";
 import {
   type LiveBindingState,
@@ -122,12 +124,8 @@ const hasRestrictedWorkPinnedDisclosures = Effect.fn(
     LIMIT 1
   `;
   if (row?.snapshotJson == null) return false;
-  try {
-    const parsed = JSON.parse(row.snapshotJson) as { disclosures?: ReadonlyArray<unknown> };
-    return Array.isArray(parsed.disclosures) && parsed.disclosures.length > 0;
-  } catch {
-    return true;
-  }
+  const snapshot = yield* Effect.option(decodeSnapshotDisclosurePins(row.snapshotJson));
+  return Option.isNone(snapshot) || (snapshot.value.disclosures?.length ?? 0) > 0;
 });
 
 const verifyWorkDisclosuresForBotInTx = Effect.fn(
@@ -146,13 +144,9 @@ const verifyWorkDisclosuresForBotInTx = Effect.fn(
     LIMIT 1
   `;
   if (row?.snapshotJson == null) return true;
-  let parsed: { disclosures?: ReadonlyArray<{ disclosureId: string; revision: number }> };
-  try {
-    parsed = JSON.parse(row.snapshotJson) as typeof parsed;
-  } catch {
-    return false;
-  }
-  const disclosures = parsed.disclosures ?? [];
+  const snapshot = yield* Effect.option(decodeSnapshotDisclosurePins(row.snapshotJson));
+  if (Option.isNone(snapshot)) return false;
+  const disclosures = snapshot.value.disclosures ?? [];
   if (disclosures.length === 0) return true;
   if (row.responsibleBotId !== readerBotId) return false;
   const now = DateTime.formatIso(yield* DateTime.now);
@@ -274,6 +268,7 @@ export const evaluateReplayComponent = Effect.fn("RichContentService.evaluateRep
     if (callerState === undefined) {
       if (
         principal === undefined ||
+        sourceAuth.authorizeHumanSourceRead === undefined ||
         !SourceAuthorization.isVerifiedHumanPrincipal(principal)
       ) {
         return invalidate("unauthorized");

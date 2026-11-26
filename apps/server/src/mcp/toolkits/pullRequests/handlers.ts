@@ -1,6 +1,5 @@
 import {
   CommandId,
-  GitManagerError,
   type PullRequestActivity,
   type PullRequestRef,
   type PullRequestReviewCommentDraft,
@@ -1069,7 +1068,7 @@ const make = Effect.gen(function* () {
             private: input.private,
           })
           .pipe(Effect.mapError((error) =>
-            error instanceof GitManagerError && error.completedSteps !== undefined
+            error._tag === "GitManagerError" && error.completedSteps !== undefined
               ? new PullRequestForgeError({
                   ...mutationOutcome(error.pullRequest ?? {}, error.completedSteps, error.message),
                   cause: error,

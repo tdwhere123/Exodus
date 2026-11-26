@@ -65,6 +65,17 @@ export const controlReadError = (threadId: ThreadId) => (cause: unknown) =>
     ? cause
     : new ProjectionStoreReadError({ threadId, cause });
 
+const selectThread = (sql: SqlClient.SqlClient, threadId: ThreadId) =>
+  sql<PayloadRow>`
+      SELECT payload_json FROM orchestration_v2_projection_threads
+      WHERE thread_id = ${threadId}
+    `.pipe(
+    Effect.flatMap((rows) =>
+      rows[0] === undefined ? Effect.succeed(null) : decodeThreadPayload(rows[0].payload_json),
+    ),
+    Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
+  );
+
 export function makeControlQueries(deps: {
   readonly sql: SqlClient.SqlClient;
   readonly liveNodesIndex: Statement.Fragment;
@@ -422,24 +433,13 @@ export function makeControlQueries(deps: {
       ),
   );
 
-  const selectThread = (threadId: ThreadId) =>
-    sql<PayloadRow>`
-        SELECT payload_json FROM orchestration_v2_projection_threads
-        WHERE thread_id = ${threadId}
-      `.pipe(
-      Effect.flatMap((rows) =>
-        rows[0] === undefined ? Effect.succeed(null) : decodeThreadPayload(rows[0].payload_json),
-      ),
-      Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
-    );
-
   const getThread = Effect.fn("ProjectionStore.getThread")(function* (threadId: ThreadId) {
-    const thread = yield* selectThread(threadId);
+    const thread = yield* selectThread(sql, threadId);
     if (thread === null) return yield* new ProjectionStoreThreadNotFoundError({ threadId });
     return thread;
   });
 
-  const findThread = Effect.fn("ProjectionStore.findThread")(selectThread);
+  const findThread = Effect.fn("ProjectionStore.findThread")((threadId: ThreadId) => selectThread(sql, threadId));
 
   const findThreadLineage = Effect.fn("ProjectionStore.findThreadLineage")(
     function* (threadId: ThreadId) {

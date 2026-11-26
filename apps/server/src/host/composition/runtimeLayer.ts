@@ -137,12 +137,17 @@ export const layerEventSink = EventSink.layerFromStores.pipe(
       ThreadViewers.layer,
       Layer.succeed(EventSinkTransactionParticipants, {
         onEventApplied: updateMainUserMessageSource,
-        onCommandExecutionAssociate: (sql, execution) =>
+        onCommandExecutionAssociate: Effect.fn(
+          "EventSinkTransactionParticipants.onCommandExecutionAssociate",
+        )((sql, execution) =>
           associateExecutionRun(execution).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-        onProjectPromoted: (sql, threadId, commandId, acceptedAt) =>
-          invalidatePromotedScratchBindings(threadId, commandId, acceptedAt).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          ),
+        ),
+        onProjectPromoted: Effect.fn("EventSinkTransactionParticipants.onProjectPromoted")(
+          (sql, threadId, commandId, acceptedAt) =>
+            invalidatePromotedScratchBindings(threadId, commandId, acceptedAt).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            ),
+        ),
       }),
     ),
   ),
@@ -164,7 +169,9 @@ export const layerSourceAuthorization = Layer.effect(
     const service = yield* SourceAuthorization.SourceAuthorization;
     return SourceAuthorization.SourceAuthorization.of({
       ...service,
-      readAuthorizedToolIds: (credential) => fenceScheduledTaskTools(service, credential),
+      readAuthorizedToolIds: Effect.fn("SourceAuthorization.readAuthorizedToolIds")((credential) =>
+        fenceScheduledTaskTools(service, credential),
+      ),
     });
   }),
 ).pipe(

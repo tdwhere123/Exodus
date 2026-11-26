@@ -123,7 +123,7 @@ const readThreadMessageBodyPage = Effect.fn("SegmentHandoff.readThreadMessagePag
   sql: SqlClient.SqlClient,
   source: SourceRef,
   range: { readonly offset: number; readonly limit: number },
-): Effect.Effect<VerifiedBodyPage> {
+): Effect.fn.Return<VerifiedBodyPage> {
   if (source.locator.kind !== "thread_message" || source.publicationStatus !== "committed") {
     return { kind: "not_found" } as const;
   }
@@ -167,7 +167,7 @@ const readRoomMessageBodyPage = Effect.fn("SegmentHandoff.readRoomMessagePage")(
   sql: SqlClient.SqlClient,
   source: SourceRef,
   range: { readonly offset: number; readonly limit: number },
-): Effect.Effect<VerifiedBodyPage> {
+): Effect.fn.Return<VerifiedBodyPage> {
   if (source.locator.kind !== "room_message" || source.publicationStatus !== "committed") {
     return { kind: "not_found" } as const;
   }
@@ -211,7 +211,7 @@ const readProjectFileBodyPage = Effect.fn("SegmentHandoff.readProjectFilePage")(
   pathOpt: Option.Option<Path.Path>,
   source: SourceRef,
   range: { readonly offset: number; readonly limit: number },
-): Effect.Effect<VerifiedBodyPage> {
+): Effect.fn.Return<VerifiedBodyPage> {
   if (source.locator.kind !== "project_file" || source.publicationStatus !== "committed") {
     return { kind: "not_found" } as const;
   }
@@ -262,7 +262,7 @@ const readFormalSourceBodyPage = Effect.fn("SegmentHandoff.readFormalBodyPage")(
   pathOpt: Option.Option<Path.Path>,
   source: SourceRef,
   range: { readonly offset: number; readonly limit: number },
-): Effect.Effect<VerifiedBodyPage> {
+): Effect.fn.Return<VerifiedBodyPage> {
   if (source.publicationStatus !== "committed") return { kind: "not_found" } as const;
   switch (source.locator.kind) {
     case "thread_message":

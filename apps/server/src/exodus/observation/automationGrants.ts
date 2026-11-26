@@ -3,6 +3,7 @@ import {
   AutomationGrant,
   AutomationGrantCeiling,
   AutomationGrantId,
+  AutomationRuleAction,
   AutomationRuleProposal,
   BotId,
   EntityVersion,
@@ -36,6 +37,10 @@ const CeilingJson = Schema.fromJsonString(AutomationGrantCeiling);
 const GrantRow = Schema.Struct({ ...AutomationGrant.fields, ceiling: CeilingJson });
 const decodeGrant = Schema.decodeUnknownEffect(GrantRow);
 const encodeCeiling = Schema.encodeEffect(CeilingJson);
+const encodeAction = Schema.encodeEffect(Schema.fromJsonString(AutomationRuleAction));
+const encodeExactSelectors = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Array(Schema.Tuple([Schema.String, Schema.NullOr(Schema.Number)]))),
+);
 const denied = { _tag: "permission_denied" } as const;
 const invalidated = { _tag: "target_invalidated" } as const;
 
@@ -51,7 +56,7 @@ export const listAutomationGrantsInTx = Effect.fn("AutomationGrants.list")(funct
     FROM exodus_automation_grants WHERE bot_id = ${botId} AND project_id IS ${projectId}
     ORDER BY grant_id
   `;
-  return yield* Effect.forEach(rows, decodeGrant);
+  return yield* Effect.forEach(rows, (row) => decodeGrant(row));
 });
 
 export function evaluateAutomationGrant(input: {
@@ -125,12 +130,13 @@ const hasPrivateObservationRead = Effect.fn("AutomationGrants.hasPrivateObservat
     .filter((grant) => grant.ruleId === null || grant.ruleId === ruleId);
   if (grants.some((grant) => grant.subscriptionId === subscriptionId)) return true;
   const exact = grants.flatMap((grant) =>
-    grant.sourceId === null ? [] : [[grant.sourceId, grant.sourceRevision]],
+    grant.sourceId === null ? [] : [[grant.sourceId, grant.sourceRevision] as const],
   );
   if (exact.length === 0) return false;
   const sql = yield* SqlClient.SqlClient;
+  const selectors = yield* encodeExactSelectors(exact).pipe(Effect.orDie);
   const [match] = yield* sql`
-    SELECT 1 FROM json_each(${JSON.stringify(exact)}) selector
+    SELECT 1 FROM json_each(${selectors}) selector
     JOIN exodus_source_refs source ON source.source_id = json_extract(selector.value, '$[0]')
       AND source.revision = json_extract(selector.value, '$[1]')
     WHERE source.native_kind = 'environment_event' AND source.native_scope_id = ${subscriptionId}
@@ -194,6 +200,72 @@ const RulePause = Schema.Struct({
   paused: Schema.Boolean,
 });
 
+const confirmProposalInTx = Effect.fn("AutomationGrants.confirmProposal")(function* (
+  envelope: CommandEnvelope,
+  now: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const input = yield* Schema.decodeUnknownEffect(RuleConfirmation)(envelope.payload)
+    .pipe(Effect.mapError(() => invalidated));
+  const sub = yield* readSubscriptionInTx(input.subscriptionId).pipe(
+    Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }),
+  );
+  const rules = yield* listObservationRulesInTx(input.subscriptionId).pipe(
+    Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }),
+  );
+  const rule = rules.find((candidate) => candidate.ruleId === input.ruleId);
+  const proposal = rule?.pendingProposal;
+  if (sub?.status !== "active" || rule?.responsibleBotId == null ||
+      rule.status === "revoked" || rule.status === "unbound" || proposal == null ||
+      rule.version !== envelope.expectedVersion ||
+      proposal.expectedRuleVersion !== rule.version ||
+      (proposal.expectedGrantRevision !== null &&
+        proposal.expectedGrantRevision !== input.expectedGrantRevision) ||
+      proposal.requestId !== input.proposalRequestId ||
+      proposal.proposalDigest !== input.proposalDigest ||
+      canonicalJsonDigest(proposal.proposedAction) !== proposal.proposalDigest) {
+    return yield* Effect.fail(invalidated);
+  }
+  const grants = yield* listAutomationGrantsInTx(rule.responsibleBotId, rule.targetProjectId)
+    .pipe(Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }));
+  const grant = grants.find((item) => item.grantId === input.grantId);
+  if (grant === undefined || grant.revision !== input.expectedGrantRevision ||
+      proposal.proposedAction.executorKind !== rule.executorKind)
+    return yield* Effect.fail(invalidated);
+  const candidate = { ...rule, action: proposal.proposedAction };
+  const [pausedPeer] = yield* sql`
+    SELECT 1 FROM exodus_observation_rules
+    WHERE responsible_bot_id = ${rule.responsibleBotId} AND target_project_id IS ${rule.targetProjectId}
+      AND rule_id <> ${rule.ruleId} AND status = 'paused'
+      AND grant_id = ${grant.grantId}
+  `;
+  if (pausedPeer !== undefined) return yield* Effect.fail(denied);
+  const scope = yield* automationScopeInTx(sub, rule.responsibleBotId, rule.targetProjectId, rule.ruleId);
+  if (!Object.values(evaluateAutomationGrant({ ...scope, subscription: sub, rule: candidate, grant })).every(Boolean))
+    return yield* Effect.fail(denied);
+  const updated: ObservationRule = {
+    ...candidate,
+    grantId: grant.grantId,
+    grantRevision: grant.revision,
+    pendingProposal: null,
+    status: rule.status === "paused" ? "paused" : "active",
+    version: EntityVersion.make(rule.version + 1),
+    updatedAt: now,
+  };
+  const action = yield* encodeAction(updated.action).pipe(Effect.mapError(() => invalidated));
+  yield* sql`
+    UPDATE exodus_observation_rules
+    SET action_json = ${action}, grant_id = ${grant.grantId},
+      grant_revision = ${grant.revision}, pending_proposal_json = NULL,
+      status = ${updated.status}, version = ${updated.version}, updated_at = ${now}
+    WHERE rule_id = ${rule.ruleId} AND version = ${rule.version}
+  `;
+  yield* appendObservationChangeInTx(
+    { kind: "upsert", entity: { entity: "rule", value: updated } }, now, envelope.requestId,
+  ).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }));
+  return { value: { ruleId: rule.ruleId, version: updated.version }, changes: [], effects: [] };
+});
+
 const make = Effect.gen(function* () {
   const admission = yield* CommandAdmission;
   return {
@@ -219,7 +291,7 @@ const make = Effect.gen(function* () {
                 grant.revision === rule.grantRevision && grant.revokedAt === null))
               return yield* Effect.fail(denied);
           }
-          const [cursor] = yield* sql<{ sequence: NonNegativeInt }>`
+          const [cursor] = yield* sql<{ sequence: typeof NonNegativeInt.Type }>`
             SELECT coalesce(max(sequence), 0) AS sequence FROM orchestration_events
             WHERE aggregate_kind = 'exodus_observation'
           `;
@@ -241,65 +313,7 @@ const make = Effect.gen(function* () {
           return { value: { ruleId: rule.ruleId, version: next.version }, changes: [], effects: [] };
         }
         if (envelope.command === "automation.confirmProposal") {
-          const input = yield* Schema.decodeUnknownEffect(RuleConfirmation)(envelope.payload)
-            .pipe(Effect.mapError(() => invalidated));
-          const sub = yield* readSubscriptionInTx(input.subscriptionId).pipe(
-            Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }),
-          );
-          const rules = yield* listObservationRulesInTx(input.subscriptionId).pipe(
-            Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }),
-          );
-          const rule = rules.find((candidate) => candidate.ruleId === input.ruleId);
-          const proposal = rule?.pendingProposal;
-          if (sub?.status !== "active" || rule?.responsibleBotId == null ||
-              rule.status === "revoked" || rule.status === "unbound" || proposal == null ||
-              rule.version !== envelope.expectedVersion ||
-              proposal.expectedRuleVersion !== rule.version ||
-              (proposal.expectedGrantRevision !== null &&
-                proposal.expectedGrantRevision !== input.expectedGrantRevision) ||
-              proposal.requestId !== input.proposalRequestId ||
-              proposal.proposalDigest !== input.proposalDigest ||
-              canonicalJsonDigest(proposal.proposedAction) !== proposal.proposalDigest) {
-            return yield* Effect.fail(invalidated);
-          }
-          const grants = yield* listAutomationGrantsInTx(rule.responsibleBotId, rule.targetProjectId)
-            .pipe(Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }));
-          const grant = grants.find((item) => item.grantId === input.grantId);
-          if (grant === undefined || grant.revision !== input.expectedGrantRevision ||
-              proposal.proposedAction.executorKind !== rule.executorKind)
-            return yield* Effect.fail(invalidated);
-          const candidate = { ...rule, action: proposal.proposedAction };
-          const [pausedPeer] = yield* sql`
-            SELECT 1 FROM exodus_observation_rules
-            WHERE responsible_bot_id = ${rule.responsibleBotId} AND target_project_id IS ${rule.targetProjectId}
-              AND rule_id <> ${rule.ruleId} AND status = 'paused'
-              AND grant_id = ${grant.grantId}
-          `;
-          if (pausedPeer !== undefined) return yield* Effect.fail(denied);
-          const scope = yield* automationScopeInTx(sub, rule.responsibleBotId, rule.targetProjectId, rule.ruleId);
-          if (!Object.values(evaluateAutomationGrant({ ...scope, subscription: sub, rule: candidate, grant })).every(Boolean))
-            return yield* Effect.fail(denied);
-          const updated: ObservationRule = {
-            ...candidate,
-            grantId: grant.grantId,
-            grantRevision: grant.revision,
-            pendingProposal: null,
-            status: rule.status === "paused" ? "paused" : "active",
-            version: EntityVersion.make(rule.version + 1),
-            updatedAt: now,
-          };
-          const action = JSON.stringify(updated.action);
-          yield* sql`
-            UPDATE exodus_observation_rules
-            SET action_json = ${action}, grant_id = ${grant.grantId},
-              grant_revision = ${grant.revision}, pending_proposal_json = NULL,
-              status = ${updated.status}, version = ${updated.version}, updated_at = ${now}
-            WHERE rule_id = ${rule.ruleId} AND version = ${rule.version}
-          `;
-          yield* appendObservationChangeInTx(
-            { kind: "upsert", entity: { entity: "rule", value: updated } }, now, envelope.requestId,
-          ).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }));
-          return { value: { ruleId: rule.ruleId, version: updated.version }, changes: [], effects: [] };
+          return yield* confirmProposalInTx(envelope, now);
         }
         if (envelope.command !== "automation.putGrant" && envelope.command !== "automation.revokeGrant")
           return yield* Effect.fail(invalidated);
@@ -349,6 +363,6 @@ const make = Effect.gen(function* () {
 export class AutomationGrants extends Context.Service<
   AutomationGrants,
   Effect.Success<typeof make>
->()("@exodus/server/exodus/observation/AutomationGrants") {}
+>()("@exodus/server/exodus/observation/automationGrants") {}
 
 export const layerAutomationGrants = Layer.effect(AutomationGrants, make);

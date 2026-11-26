@@ -78,7 +78,7 @@ function keyForEntity(entity: ObservationProjectionEntity): ObservationProjectio
   }
 }
 
-function versionForEntity(entity: ObservationProjectionEntity): PositiveInt {
+function versionForEntity(entity: ObservationProjectionEntity): typeof PositiveInt.Type {
   switch (entity.entity) {
     case "subscription":
     case "cursor":
@@ -191,11 +191,11 @@ export class ScopedStreamTracker {
   removeKey(
     key: ObservationProjectionKey,
     explicitVersion?: number,
-  ): ReadonlyArray<{ readonly key: ObservationProjectionKey; readonly version: PositiveInt }> {
+  ): ReadonlyArray<{ readonly key: ObservationProjectionKey; readonly version: typeof PositiveInt.Type }> {
     const mapKey = entityKeyFromEntityOrKey(key);
     const existing = this.entities.get(mapKey);
     if (existing === undefined) return [];
-    const removed: Array<{ readonly key: ObservationProjectionKey; readonly version: PositiveInt }> = [
+    const removed: Array<{ readonly key: ObservationProjectionKey; readonly version: typeof PositiveInt.Type }> = [
       {
         key,
         version: PositiveInt.make(Math.max(existing.version + 1, explicitVersion ?? 1)),
@@ -229,7 +229,7 @@ export class ScopedStreamTracker {
         readonly action: "emit_removes";
         readonly removals: ReadonlyArray<{
           readonly key: ObservationProjectionKey;
-          readonly version: PositiveInt;
+          readonly version: typeof PositiveInt.Type;
         }>;
       }
     | { readonly action: "skip" } {

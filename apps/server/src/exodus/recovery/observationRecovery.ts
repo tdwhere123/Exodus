@@ -441,9 +441,10 @@ const recoverPendingWakes = Effect.fn("ObservationRecovery.recoverPendingWakes")
     executionRef: string | null = null,
   ) =>
     settlePendingWakeRow(sql, startedAt, deliveryId, status, reason, executionRef).pipe(
-      Effect.tap((updated) => {
+      Effect.tap((updated) => Effect.sync(() => {
         if (updated) changedDeliveries = true;
-      }),
+      })),
+      Effect.provideService(SqlClient.SqlClient, sql),
       Effect.asVoid,
     );
 

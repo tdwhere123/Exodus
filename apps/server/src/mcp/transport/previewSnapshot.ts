@@ -256,6 +256,17 @@ const previewSnapshotFailure = Effect.fn("previewSnapshotFailure")(function <E>(
   }).pipe(Effect.as(result));
 });
 
+type CapturedSnapshot = SnapshotMetadata & {
+  readonly url: string;
+  readonly screenshot: {
+    readonly mimeType?: "image/png";
+    readonly data?: string;
+    readonly width: number;
+    readonly height: number;
+  };
+  readonly fullScreenshot?: { readonly data: string };
+};
+
 export const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot")(
   function* () {
     const server = yield* McpServer.McpServer;
@@ -292,27 +303,16 @@ export const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewS
           return built.handle("preview_snapshot", payload).pipe(
             Stream.unwrap,
             Stream.run(Sink.last()),
-            Effect.flatMap((result) => Option.isSome(result)
-              ? Effect.succeed(result.value)
-              : Effect.fail(new OrchestratorMcpFailure({
-                  code: "orchestration_error",
-                  message: "Preview snapshot returned no result.",
-                }))),
+            Effect.flatMap(Effect.fromOption(() => new OrchestratorMcpFailure({
+              code: "orchestration_error",
+              message: "Preview snapshot returned no result.",
+            }))),
             Effect.provideService(PreviewAutomationBroker.PreviewAutomationBroker, broker),
             Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
             Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
             Effect.flatMap(({ encodedResult }) =>
               Effect.gen(function* () {
-                const snapshot = encodedResult as SnapshotMetadata & {
-                  readonly url: string;
-                  readonly screenshot: {
-                    readonly mimeType?: "image/png";
-                    readonly data?: string;
-                    readonly width: number;
-                    readonly height: number;
-                  };
-                  readonly fullScreenshot?: { readonly data: string };
-                };
+                const snapshot = encodedResult as CapturedSnapshot;
                 const { screenshot, fullScreenshot, ...page } = snapshot;
                 const includeImage = payload?.includeImage === true;
                 const needsPixels = payload?.save === true || includeImage;

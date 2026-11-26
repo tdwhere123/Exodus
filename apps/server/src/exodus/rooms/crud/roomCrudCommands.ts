@@ -70,7 +70,7 @@ const encodeRemoveMemberResult = Schema.encodeEffect(RemoveRoomMemberResult);
 function mapRoomStoreError(error: RoomStoreError | SqlError): PreconditionError | SqlError {
   switch (error._tag) {
     case "SqlError":
-      return error.reason.cause instanceof RoomRowIntegrityError ? internalFault : error;
+      return Schema.is(RoomRowIntegrityError)(error.reason.cause) ? internalFault : error;
     case "version_conflict":
       return {
         _tag: "version_conflict",

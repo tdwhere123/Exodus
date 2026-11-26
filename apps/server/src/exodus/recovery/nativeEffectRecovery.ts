@@ -3,9 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
-import {
-  RECONCILE_BEFORE_RETRY_EFFECT_TYPES,
-} from "../../orchestration-v2/journal/EffectOutbox.ts";
+import { RECONCILE_BEFORE_RETRY_EFFECT_TYPES } from "../../orchestration-v2/journal/effectRequests.ts";
 import {
   ExodusDispatchEffect,
   ExodusWorkerAnswerEffect,

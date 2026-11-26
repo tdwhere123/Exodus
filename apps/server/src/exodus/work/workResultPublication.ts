@@ -15,6 +15,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 import { type SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import { verifyLiveSourceDisclosureInTx } from "../authorization/sourceDisclosureStore.ts";
 import { readExecutionSnapshot } from "../runtime/executionSnapshots.ts";
@@ -91,12 +92,13 @@ const verifyWorkDependencyDisclosuresLive = Effect.fn(
   readerBotId: BotId,
   now: string,
   visited = new Set<string>(),
-): Effect.Effect<boolean, import("effect/sql/SqlError").SqlError, SqlClient.SqlClient> {
+): Effect.fn.Return<boolean, SqlError, SqlClient.SqlClient> {
   if (visited.has(workItemId)) return false;
   visited.add(workItemId);
   const work = yield* readWorkItemInTx(workItemId).pipe(
-    Effect.catchTags({ SchemaError: () => Effect.undefined }),
+    Effect.catchTags({ SchemaError: () => Effect.succeed(null) }),
   );
+  if (work === null) return false;
   if (work === undefined || work.currentAttemptId === null) return true;
   const sql = yield* SqlClient.SqlClient;
   const [attempt] = yield* sql<{ readonly executionSnapshotId: string | null }>`

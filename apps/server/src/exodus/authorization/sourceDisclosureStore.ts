@@ -5,7 +5,7 @@ import {
   type CommandError,
   type CommandReceipt,
   type ExecutionCallerContext,
-  type ExecutionDisclosureRef,
+  ExecutionDisclosureRef,
   EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS,
   ObservationRuleId,
   ObservationSubscriptionId,
@@ -68,6 +68,17 @@ function BotIdSchema() {
 function ObservationInstantSchema() {
   return SourceDisclosureGrant.fields.createdAt;
 }
+
+export const decodeSnapshotDisclosurePins = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({
+    disclosures: Schema.optionalKey(Schema.Array(
+      Schema.Struct({
+        disclosureId: ExecutionDisclosureRef.fields.disclosureId,
+        revision: ExecutionDisclosureRef.fields.revision,
+      }),
+    )),
+  })),
+);
 
 const decodeDisclosureGrant = Schema.decodeUnknownEffect(SourceDisclosureGrant);
 const decodeGrantPayload = Schema.decodeUnknownEffect(GrantSourceDisclosurePayload);
@@ -609,7 +620,7 @@ const readWorkerPinnedDisclosuresInTx = Effect.fn("SourceDisclosureStore.readWor
     `;
     if (row === undefined || row.snapshotId === null) return undefined;
     return yield* readExecutionSnapshot({ snapshotId: row.snapshotId as never }).pipe(
-      Effect.catchTags({ SchemaError: () => Effect.succeed(undefined) }),
+      Effect.catchTags({ SchemaError: () => Effect.undefined }),
     );
   },
 );
@@ -679,7 +690,7 @@ export const verifyWorkItemDisclosuresLiveInTx = Effect.fn(
   if (attempt?.executionSnapshotId == null) return true;
   const snapshot = yield* readExecutionSnapshot({
     snapshotId: attempt.executionSnapshotId as never,
-  }).pipe(Effect.catchTags({ SchemaError: () => Effect.succeed(undefined) }));
+  }).pipe(Effect.catchTags({ SchemaError: () => Effect.undefined }));
   const disclosures = snapshot?.disclosures;
   if (disclosures === undefined || disclosures.length === 0) return true;
 

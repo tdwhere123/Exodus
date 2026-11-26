@@ -73,7 +73,7 @@ import { HostResources } from "../../resourceTelemetry/HostResources.ts";
 export class VerifiedHostWsSession extends Context.Service<
   VerifiedHostWsSession,
   EnvironmentAuth.AuthenticatedSession
->()("@exodus/server/ws/VerifiedHostWsSession") {}
+>()("@exodus/server/ws/handlers/exodusQueryHandlers/VerifiedHostWsSession") {}
 
 export interface PhysicalResourceAdmissionProjectionSnapshot {
   readonly hostResources: HostResourcesSnapshot;
@@ -445,7 +445,7 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
           ? {}
           : { providerInstanceId: input.providerInstanceId }),
       };
-      return usageAttribution.query(filter).pipe(Effect.catch(asInternalFault));
+      return usageAttribution.queryAttributedUsage(filter).pipe(Effect.catch(asInternalFault));
     },
     [EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]: (input) =>
       lifecycle
@@ -453,7 +453,7 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
         .pipe(Effect.mapError(toLifecycleArchiveImpactError)),
     [EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob]: (input) =>
       lifecycle
-        .getDeletionJobProgress({ botId: input.botId })
+        .getDeletionJobProgress(input)
         .pipe(Effect.map((progress) => ({ progress })), Effect.catch(asInternalFault)),
     [EXODUS_MILESTONE_DEEP_LINK_METHODS.open]: (input) =>
       Effect.gen(function* () {
@@ -637,11 +637,10 @@ export const makeExodusHumanCommandHandlers = Effect.fn("ws.handlers.exodusComma
         Effect.provideService(SqlClient.SqlClient, sql),
       );
 
-    const requireHumanOperator = () =>
-      Effect.gen(function* () {
+    const requireHumanOperator = Effect.fn("requireHumanOperator")(function* () {
         const session = yield* resolveSession(deps);
         if (!hasVerifiedHumanOperateSession(session)) {
-          return yield* Effect.fail(rpcAuthorizationError(AuthOrchestrationOperateScope));
+          return yield* rpcAuthorizationError(AuthOrchestrationOperateScope);
         }
         return session;
       });

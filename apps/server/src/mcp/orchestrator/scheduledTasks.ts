@@ -313,6 +313,50 @@ const makeRequestSecret = (
   return requestSecret;
 };
 
+const refExists = (gitDriver: ScheduledTasksDependencies["gitDriver"], cwd: string, revision: string) =>
+  gitDriver.resolveCommit({ cwd, revision }).pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
+
+const resolveScheduledTaskBaseRef = Effect.fn(
+  "OrchestratorMcpService.resolveScheduledTaskBaseRef",
+)(function* (gitDriver: ScheduledTasksDependencies["gitDriver"], cwd: string) {
+  const remoteName = yield* gitDriver
+    .resolvePrimaryRemoteName(cwd)
+    .pipe(Effect.orElseSucceed(() => null));
+  const conventional = ["main", "master"];
+  if (remoteName !== null) {
+    const remoteDefault = yield* gitDriver
+      .resolveDefaultBranchName(cwd, remoteName)
+      .pipe(Effect.orElseSucceed(() => null));
+    // Fetch does not update a recorded HEAD, so it can outlive the branch it names.
+    for (const branch of remoteDefault === null
+      ? conventional
+      : [remoteDefault, ...conventional]) {
+      // Launch resolves a bare name through a local branch's upstream, or else assumes `origin`.
+      if (yield* refExists(gitDriver, cwd, `refs/remotes/${remoteName}/${branch}`)) {
+        return `${remoteName}/${branch}`;
+      }
+    }
+  }
+  // Local-only repositories, or a remote with neither a usable HEAD nor a conventional branch.
+  for (const branch of conventional) {
+    if (yield* refExists(gitDriver, cwd, `refs/heads/${branch}`)) return branch;
+  }
+  return "main";
+});
+
+const requireNativeScheduleThread = Effect.fn("OrchestratorMcpService.requireNativeScheduleThread")(
+  function* (scope: McpInvocationScope, threadId: ThreadId | undefined, projectId: ProjectId) {
+    const decision = threadId === undefined ? undefined
+      : yield* ExodusMcpAccess.authorizeTarget(scope, { threadId, projectId });
+    if (decision?.decision !== "allow" || decision.subject !== "native") {
+      return yield* failure("capability_denied", "This schedule mode requires a verified native coding thread.");
+    }
+  },
+);
+
 export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
   const { threadManagement, callerContext, scheduledTasks, gitDriver } = deps;
 
@@ -333,40 +377,6 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     return selection;
   });
 
-  const refExists = (cwd: string, revision: string) =>
-    gitDriver.resolveCommit({ cwd, revision }).pipe(
-      Effect.as(true),
-      Effect.orElseSucceed(() => false),
-    );
-
-  const resolveScheduledTaskBaseRef = Effect.fn(
-    "OrchestratorMcpService.resolveScheduledTaskBaseRef",
-  )(function* (cwd: string) {
-    const remoteName = yield* gitDriver
-      .resolvePrimaryRemoteName(cwd)
-      .pipe(Effect.orElseSucceed(() => null));
-    const conventional = ["main", "master"];
-    if (remoteName !== null) {
-      const remoteDefault = yield* gitDriver
-        .resolveDefaultBranchName(cwd, remoteName)
-        .pipe(Effect.orElseSucceed(() => null));
-      // Fetch does not update a recorded HEAD, so it can outlive the branch it names.
-      for (const branch of remoteDefault === null
-        ? conventional
-        : [remoteDefault, ...conventional]) {
-        // Launch resolves a bare name through a local branch's upstream, or else assumes `origin`.
-        if (yield* refExists(cwd, `refs/remotes/${remoteName}/${branch}`)) {
-          return `${remoteName}/${branch}`;
-        }
-      }
-    }
-    // Local-only repositories, or a remote with neither a usable HEAD nor a conventional branch.
-    for (const branch of conventional) {
-      if (yield* refExists(cwd, `refs/heads/${branch}`)) return branch;
-    }
-    return "main";
-  });
-
   const scheduledTaskWorkspaceStrategy = Effect.fn(
     "OrchestratorMcpService.scheduledTaskWorkspaceStrategy",
   )(function* (boundToThread: boolean, projectId: ProjectId) {
@@ -374,7 +384,7 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     const { workspaceRoot } = yield* deps.requireProject(projectId);
     return {
       type: "worktree" as const,
-      baseRef: yield* resolveScheduledTaskBaseRef(workspaceRoot),
+      baseRef: yield* resolveScheduledTaskBaseRef(gitDriver, workspaceRoot),
       startFromOrigin: true,
     };
   });
@@ -439,16 +449,6 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     return { task, owner };
   });
 
-  const requireNativeScheduleThread = Effect.fn("OrchestratorMcpService.requireNativeScheduleThread")(
-    function* (scope: McpInvocationScope, threadId: ThreadId | undefined, projectId: ProjectId) {
-      const decision = threadId === undefined ? undefined
-        : yield* ExodusMcpAccess.authorizeTarget(scope, { threadId, projectId });
-      if (decision?.decision !== "allow" || decision.subject !== "native") {
-        return yield* failure("capability_denied", "This schedule mode requires a verified native coding thread.");
-      }
-    },
-  );
-
   const authorizeSchedule = Effect.fn("OrchestratorMcpService.authorizeSchedule")(function* (
     scope: McpInvocationScope,
     task: ScheduledTask,
@@ -457,7 +457,7 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     yield* ExodusMcpAccess.authorizeTarget(scope, { projectId: task.projectId });
     const observation = yield* (scheduledTasks.readObservation?.(task).pipe(
       orchestrationFailure("Could not read schedule ownership"),
-    ) ?? Effect.succeed(undefined));
+    ) ?? Effect.undefined);
     if (owner === undefined && observation === undefined) {
       if (task.threadId !== null || scheduledTaskThreadMode(task) === "fresh_session") {
         yield* requireNativeScheduleThread(scope, scope.thread?.threadId, task.projectId);

@@ -33,6 +33,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { executionCallerConversationId } from "../authorization/SourceAuthorization.ts";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
 import { ServerConfig } from "../../config.ts";
@@ -213,11 +214,9 @@ const prepareIsolatedWorkerWorkspace = Effect.fn("WorkerAdmission.prepareIsolate
       : `${baseStateDir}/exodus-isolated-workers/${attemptId}`;
     const cwd = Option.isSome(fsOpt)
       ? yield* Effect.gen(function* () {
-          yield* fsOpt.value
-            .makeDirectory(rawIsolatedCwd, { recursive: true })
-            .pipe(Effect.mapError(() => unavailable));
-          return yield* fsOpt.value.realPath(rawIsolatedCwd).pipe(Effect.mapError(() => unavailable));
-        })
+          yield* fsOpt.value.makeDirectory(rawIsolatedCwd, { recursive: true });
+          return yield* fsOpt.value.realPath(rawIsolatedCwd);
+        }).pipe(Effect.mapError(() => unavailable))
       : rawIsolatedCwd;
     const readiness = evaluateBotModelReadiness(
       { ...bot, defaultModel: payloadModelSelection ?? bot.defaultModel },
@@ -570,6 +569,20 @@ const commitAdmittedWorkerAttemptInTx = Effect.fn("WorkerAdmission.commitAdmitte
       executionSnapshotId: snapshot.snapshotId,
       now: input.now,
     };
+    let workOrigin = payload.origin;
+    if (retry === undefined && origin !== null && workOrigin.conversationId !== null) {
+      const linkedOrigin = {
+        conversationId: workOrigin.conversationId,
+        bindingId: origin.bindingId,
+        messageId:
+          workOrigin.messageId ??
+          (parent?.messageId == null ? null : OriginMessageId.make(parent.messageId)),
+        audience: input.resolvedAudience,
+      };
+      workOrigin = actor.kind === "bot"
+        ? { ...linkedOrigin, initiator: { kind: "bot", botId: origin.botId } }
+        : { ...linkedOrigin, initiator: { kind: "user" } };
+    }
     const accepted =
       retry === undefined
         ? yield* createWorkItemWithInitialAttemptInTx({
@@ -579,22 +592,7 @@ const commitAdmittedWorkerAttemptInTx = Effect.fn("WorkerAdmission.commitAdmitte
             title: payload.title ?? null,
             responsibleBotId: payload.responsibleBotId,
             projectId: payload.projectId,
-            origin:
-              origin === null || payload.origin.conversationId === null
-                ? payload.origin
-                : {
-                    conversationId: payload.origin.conversationId,
-                    bindingId: origin.bindingId,
-                    messageId:
-                      payload.origin.messageId ??
-                      (parent?.messageId == null ? null : OriginMessageId.make(parent.messageId)),
-                    initiator:
-                      actor.kind === "bot" ? { kind: "bot", botId: origin.botId } : { kind: "user" },
-                    audience:
-                      origin.roomId === null
-                        ? { kind: "bot_private", botId: origin.botId }
-                        : { kind: "room", roomId: origin.roomId },
-                  },
+            origin: workOrigin,
           })
         : yield* appendRetryAttemptInTx({
             ...attemptInput,
@@ -701,7 +699,7 @@ export const admitWorkerAttempt = Effect.fn("WorkerAdmission.admitAttempt")(func
     origin,
     binding: {
       bindingId: binding.bindingId,
-      conversationId: binding.conversationId,
+      conversationId: executionCallerConversationId(binding.bindingId, binding.conversationId),
       botId: binding.botId,
       kind: binding.kind,
       generation: binding.generation,

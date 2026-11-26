@@ -583,7 +583,7 @@ export function makeQueueMutationCommands({
       });
     }
     const now = yield* DateTime.now;
-    yield* emit(events, command)({
+    yield* emit(events, command)<Extract<OrchestrationV2DomainEvent, { type: "run.updated" }>>({
       type: "run.updated",
       threadId: command.threadId,
       runId: nextRun.id,

@@ -139,6 +139,10 @@ type CallerRow = {
   readonly deletionBarrierAt: string | null;
 };
 
+export function executionCallerConversationId(bindingId: string, conversationId: string | null) {
+  return ConversationId.make(conversationId ?? `detached:${bindingId}`);
+}
+
 const loadLiveCaller = Effect.fn("ExodusSourceAuthorization.loadLiveCaller")(function* (
   rows: ReadonlyArray<CallerRow>,
 ) {
@@ -148,8 +152,7 @@ const loadLiveCaller = Effect.fn("ExodusSourceAuthorization.loadLiveCaller")(fun
   if (conversationId === null && row.kind !== "ephemeral_worker") {
     return undefined;
   }
-  const normalizedConversationId =
-    conversationId ?? ConversationId.make(`detached:${row.bindingId}`);
+  const normalizedConversationId = executionCallerConversationId(row.bindingId, conversationId);
   return {
     caller: yield* decodeCaller({ ...rest, conversationId: normalizedConversationId }).pipe(
       Effect.orDie,
@@ -181,7 +184,7 @@ const loadLiveCallerByBinding = (bindingId: BindingId) => loadLiveCallerWhere({ 
 const loadLiveCallerByThread = (threadId: ThreadId) => loadLiveCallerWhere({ threadId });
 
 type CallerCheck =
-  | { readonly ok: true; readonly caller: ExecutionCallerContext }
+  | ({ readonly ok: true } & Pick<LiveCaller, "caller" | "hasConversation">)
   | { readonly ok: false; readonly decision: AuthorizationDecision };
 
 const requireLiveCaller = (
@@ -202,7 +205,7 @@ const requireLiveCaller = (
     return { ok: false, decision: deny("binding_invalidated") };
   }
   if (live.lifecycle !== "active") return { ok: false, decision: deny("bot_not_active") };
-  return { ok: true, caller: live.caller };
+  return { ok: true, caller: live.caller, hasConversation: live.hasConversation };
 };
 
 const authorizeGrant = Effect.fn("ExodusSourceAuthorization.authorizeGrant")(function* (
@@ -713,12 +716,12 @@ export class SourceAuthorization extends Context.Service<
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const { isScratchProject } = yield* ManagedProjectFolders.ManagedProjectFolders;
-  const run = <A>(effect: Effect.Effect<A, SqlError | InternalFault, SqlClient.SqlClient>) =>
+  const run = <A>(effect: Effect.Effect<A, SqlError | Schema.SchemaError | InternalFault, SqlClient.SqlClient>) =>
     sql
       .withTransaction(effect)
       .pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.catchTags({ SqlError: asFault }),
+        Effect.catchTags({ SqlError: asFault, SchemaError: asFault }),
       );
   return SourceAuthorization.of({
     isWorkerThread: Effect.fn("SourceAuthorization.isWorkerThread")((threadId) =>

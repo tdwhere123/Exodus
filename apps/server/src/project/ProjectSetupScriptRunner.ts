@@ -81,6 +81,8 @@ export interface ProjectSetupScriptRunnerInput {
   };
 }
 
+const encodeShellPath = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
+
 export class ProjectSetupScriptOperationError extends Schema.TaggedError<ProjectSetupScriptOperationError>()(
   "ProjectSetupScriptOperationError",
   {
@@ -628,7 +630,7 @@ export const make = Effect.gen(function* () {
           : completionShell === "fish"
             ? `/bin/sh '${file.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`
             : completionShell === "nushell"
-              ? `^/bin/sh ${JSON.stringify(file)}`
+              ? `^/bin/sh ${yield* encodeShellPath(file).pipe(Effect.orDie)}`
               : `/bin/sh ${quotePosix(file)}`;
         yield* write(wrapCommandForCompletion(command, completionShell, completionSentinel(completionToken)));
         yield* launch.confirm();
