@@ -334,15 +334,13 @@ it.effect(
         }),
       );
 
-      // richContent.list + richContent.replay
+      // richContent.list + richContent.replay derive human principal exclusively from session
       const listed = yield* readOnly[EXODUS_RICH_CONTENT_QUERY_METHODS.list]({
         conversationId: mainCaller.conversationId,
-        caller: mainCaller,
       });
       expect(listed.views.map((view) => view.viewId)).toEqual([viewId]);
       const replayed = yield* readOnly[EXODUS_RICH_CONTENT_QUERY_METHODS.replay]({
         viewId,
-        caller: mainCaller,
       });
       expect(replayed.kind).toBe("ready");
       expect(
@@ -362,7 +360,6 @@ it.effect(
         sourceVersion: 1,
         componentId: choiceComponentId,
         selectedOptionIds: ["opt-a"],
-        caller: mainCaller,
       });
       const deniedWrite = yield* readOnly[EXODUS_WS_METHODS.dispatchCommand](cmdEnv).pipe(
         Effect.flip,
@@ -386,7 +383,6 @@ it.effect(
           sourceVersion: 1,
           componentId: choiceComponentId,
           selectedOptionIds: ["opt-b"],
-          caller: mainCaller,
         }),
       ).pipe(Effect.flip);
       expect(conflictError).toMatchObject({
@@ -403,7 +399,6 @@ it.effect(
           sourceVersion: 99,
           componentId: choiceComponentId,
           selectedOptionIds: ["opt-a"],
-          caller: mainCaller,
         }),
       ).pipe(Effect.flip);
       expect(versionConflict).toMatchObject({
@@ -412,8 +407,8 @@ it.effect(
         actualVersion: 99,
       });
 
-      // Unauthorized caller -> permission_denied with rich_view_permission_denied detail
-      const deniedCaller = yield* operator[EXODUS_WS_METHODS.dispatchCommand](
+      // Forged caller field on public WS command payload is rejected by strict schema validation
+      const forgedCallerErr = yield* operator[EXODUS_WS_METHODS.dispatchCommand](
         makeRichViewActionCommandEnvelope({
           requestId: "req-rich-perm-denied",
           actionId: "act-rpc-perm",
@@ -424,10 +419,7 @@ it.effect(
           caller: otherCaller,
         }),
       ).pipe(Effect.flip);
-      expect(deniedCaller).toMatchObject({
-        _tag: "permission_denied",
-        detail: { _tag: "rich_view_permission_denied", viewId },
-      });
+      expect(forgedCallerErr._tag).toBe("configuration_unavailable");
 
       // Invalid action option -> configuration_unavailable with rich_view_invalid_action detail
       const invalidAction = yield* operator[EXODUS_WS_METHODS.dispatchCommand](
@@ -438,7 +430,6 @@ it.effect(
           sourceVersion: 1,
           componentId: choiceComponentId,
           selectedOptionIds: ["does-not-exist"],
-          caller: mainCaller,
         }),
       ).pipe(Effect.flip);
       expect(invalidAction).toMatchObject({
@@ -461,7 +452,6 @@ it.effect(
           sourceVersion: 1,
           componentId: choiceComponentId,
           selectedOptionIds: ["opt-a"],
-          caller: mainCaller,
         }),
       ).pipe(Effect.flip);
       expect(invalidatedErr).toMatchObject({

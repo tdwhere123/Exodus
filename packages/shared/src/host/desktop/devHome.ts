@@ -37,8 +37,10 @@ export const canonicalStatePath = Effect.fn("devHome.canonicalStatePath")(functi
   );
 });
 
+export const PROTECTED_STATE_DIR_NAMES = [".t3", ".pi", ".codex", ".claude"] as const;
+
 export function protectedStateRoots(path: Pick<Path.Path, "resolve">, home: string): string[] {
-  return [".t3", ".pi", ".codex", ".claude"].map((directory) => path.resolve(home, directory));
+  return PROTECTED_STATE_DIR_NAMES.map((directory) => path.resolve(home, directory));
 }
 
 export const isProtectedStatePath = Effect.fn("devHome.isProtectedStatePath")(

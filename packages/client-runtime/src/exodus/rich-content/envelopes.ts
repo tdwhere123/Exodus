@@ -1,7 +1,6 @@
 import {
   type CommandEnvelope,
   type EntityVersion,
-  type ExecutionCallerContext,
   type RichActionId,
   type RichArtifactPreviewMode,
   type RichComponentId,
@@ -194,12 +193,10 @@ export function routeRichViewAction(
 export function makeRichViewCommandEnvelope(input: {
   readonly requestId: string;
   readonly envelope: RichViewServerActionEnvelope;
-  readonly caller?: ExecutionCallerContext;
   readonly expectedVersion?: EntityVersion | null;
 }): CommandEnvelope {
   const payload = decodeRichViewCommandPayload({
     envelope: decodeServerActionEnvelope(input.envelope),
-    ...(input.caller === undefined ? {} : { caller: input.caller }),
   });
   return makeCommandEnvelope({
     requestId: input.requestId,

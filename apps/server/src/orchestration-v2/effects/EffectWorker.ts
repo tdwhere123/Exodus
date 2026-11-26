@@ -41,6 +41,7 @@ import {
 import { makeRoomDeliveryDispatcher } from "../../exodus/rooms/delivery/roomDeliveryControl.ts";
 import { RuntimeRequestActor } from "../commands/thread/runtimeRequests.ts";
 import { WorkReconciler } from "../../exodus/work/workReconciler.ts";
+import { ReturnUnreadSteer } from "../../exodus/runtime/executionDispatch.ts";
 import { reconcileInterruptedSteers } from "./EffectWorkerSteerClear.ts";
 
 const isProviderTurnControlError = Schema.is(ProviderTurnControlService.ProviderTurnControlError);
@@ -399,25 +400,22 @@ export const layerExecutor = Layer.effect(
                     const message = projection.messages.find((item) => item.id === messageId);
                     const run = projection.runs.find((item) => item.id === message?.runId);
                     if (message === undefined || run === undefined) return yield* error;
-                    // Notifications must be queued messages.
-                    const queued =
-                      message.delegatedCompletion !== undefined ||
-                      message.notification !== undefined ||
-                      error.steerDeclined === true;
                     // Reuse message ids and receipts so retries cannot duplicate messages or follow-ups.
+                    // Always queue after active with ReturnUnreadSteer so protected Exodus threads derive
+                    // and authorize their frozen follow-up snapshot from the steered run.
                     yield* threads
                       .dispatch({
                         type: "message.dispatch",
                         commandId: CommandId.make(`command:steer-follow-up:${effect.id}`),
                         threadId: effect.threadId,
                         messageId: message.id,
-                        ...(error.steerDeclined ? { steerFollowUpOfRunId: run.id } : {}),
+                        steerFollowUpOfRunId: run.id,
                         text: message.text,
                         ...(message.context ? { context: message.context } : {}),
                         attachments: message.attachments,
                         modelSelection: run.modelSelection,
                         dispatchMode: {
-                          type: queued ? "queue_after_active" : "start_immediately",
+                          type: "queue_after_active",
                         },
                         createdBy: message.createdBy,
                         creationSource: message.creationSource,
@@ -438,6 +436,10 @@ export const layerExecutor = Layer.effect(
                           : { linkedSender: message.linkedSender }),
                       })
                       .pipe(
+                        Effect.provideService(ReturnUnreadSteer, {
+                          runId: run.id,
+                          interruptCommandId: undefined,
+                        }),
                         // A disabled instance cannot retry this completed turn; its result stands.
                         Effect.catchTags({
                           ThreadManagementProviderInstanceDisabledError: (disabledError) =>

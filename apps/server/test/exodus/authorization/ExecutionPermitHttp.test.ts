@@ -1,6 +1,7 @@
 // @effect-diagnostics globalFetchInEffect:off -- exercise real loopback status mapping.
 import { expect, it } from "@effect/vitest";
-import { ProviderInstanceId, RunId } from "@exodus/contracts";
+import { MessageId, ProviderInstanceId, RunId } from "@exodus/contracts";
+import { ExecutionSnapshotId, RequestId, Revision, SourceId } from "@exodus/contracts/exodus";
 import { EXECUTION_BOOTSTRAP_PATH } from "@exodus/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -8,8 +9,17 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { makeExecutionHttp, seedExecutionRun } from "../testkit/executionHttpTestkit.ts";
 import { layer } from "../testkit/personaRuntime.testkit.ts";
-import { grantProject, seedMainBot } from "./Authorization.testkit.ts";
+import { botId, grantProject, seedMainBot, threadId } from "./Authorization.testkit.ts";
 import { SourceAuthorization } from "../../../src/exodus/authorization/SourceAuthorization.ts";
+import {
+  createSourceDisclosureInTx,
+  revokeSourceDisclosureInTx,
+} from "../../../src/exodus/authorization/sourceDisclosureStore.ts";
+import {
+  persistContextEvidence,
+  readContextEvidence,
+} from "../../../src/exodus/context/contextEvidence.ts";
+import { createFormalSource } from "../../../src/exodus/sources/sourceStore.ts";
 
 it.live("distinguishes live authorization faults and evidence write faults from refusal", () =>
   Effect.gen(function* () {
@@ -64,4 +74,112 @@ it.live("distinguishes live authorization faults and evidence write faults from 
     yield* sql`ALTER TABLE exodus_context_evidence RENAME TO hidden_evidence`;
     expect((yield* post(credential.barrierEndpoint, send)).status).toBe(500);
   }).pipe(Effect.provide(layer)),
+);
+
+it.live(
+  "denies the send permit when an explicitly disclosed source is revoked after context assembly",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* grantProject("permit-revoked-disclosure");
+      const sql = yield* SqlClient.SqlClient;
+      const runId = RunId.make("run:permit-revoked-disclosure");
+      const instanceId = ProviderInstanceId.make("pi");
+      yield* seedExecutionRun({
+        runId,
+        ordinal: 1,
+        cwd: "/workspace",
+        modelSelection: { instanceId, model: "local/fixture", effort: "off" },
+      });
+      const [snapshotRow] = yield* sql<{ readonly snapshotId: string }>`
+        SELECT snapshot_id AS snapshotId FROM exodus_execution_snapshots WHERE run_id = ${runId}
+      `;
+      const snapshotId = ExecutionSnapshotId.make(snapshotRow!.snapshotId);
+      const sourceId = SourceId.make("source:permit-user-private");
+      const at = "2026-11-26T00:00:00.000Z";
+      yield* createFormalSource({
+        sourceId,
+        revision: Revision.make(1),
+        owner: { kind: "user_private" },
+        locator: {
+          kind: "thread_message",
+          threadId,
+          messageId: MessageId.make("message:permit-user-private"),
+        },
+        digest: "digest-permit-private",
+        author: { kind: "user" },
+        publicationStatus: "committed",
+        createdAt: at,
+      });
+      const grantReq = RequestId.make("req-permit-disclose");
+      const revokeReq = RequestId.make("req-permit-revoke");
+      yield* sql`
+        INSERT INTO exodus_command_receipts (
+          request_id, receipt_id, command, request_digest, payload_hash, outcome_json, created_at
+        ) VALUES
+          (${grantReq}, 'rcpt-permit-1', 'exodus.disclosure.grant', 'd1', 'p1', '{"kind":"success","value":{}}', ${at}),
+          (${revokeReq}, 'rcpt-permit-2', 'exodus.disclosure.revoke', 'd2', 'p2', '{"kind":"success","value":{}}', '2026-11-26T00:01:00.000Z')
+      `;
+      const { disclosure } = yield* createSourceDisclosureInTx({
+        targetBotId: botId,
+        sourceId,
+        sourceRevision: Revision.make(1),
+        commandRequestId: grantReq,
+        now: at,
+      });
+      const http = yield* makeExecutionHttp(Layer.empty);
+      const { config } = yield* http.issue(runId, instanceId);
+      const credential = config.execution!;
+      const assemblyId = "22345678-1234-4234-8234-123456789abc";
+      const delivery = yield* credential.armContext!("prefix", assemblyId);
+      const caller = (yield* http.registry.resolveBarrier!(credential.barrierToken))!.thread;
+      yield* http.registry.acknowledgeExecutionContext!(caller, delivery!);
+      yield* persistContextEvidence(runId, snapshotId, {
+        assemblyId,
+        status: "prepared",
+        personaVersionRefs: {
+          publicBaselineVersion: null,
+          aboutMeVersion: null,
+          selfAgreementVersion: null,
+          selfHabitsVersion: null,
+        },
+        stableSectionStatus: [],
+        selectedSources: [
+          {
+            sourceId,
+            revision: Revision.make(1),
+            category: "explicit_reference",
+            charCount: 32,
+          },
+        ],
+        excludedMaterials: [],
+        budgetSummary: {
+          totalBudget: 1000,
+          reservedOutputBudget: 200,
+          stableChars: 0,
+          currentRequestChars: 10,
+          dynamicChars: 32,
+          remainingDynamicBudget: 758,
+        },
+      });
+      yield* revokeSourceDisclosureInTx({
+        disclosureId: disclosure.disclosureId,
+        commandRequestId: revokeReq,
+        now: "2026-11-26T00:01:00.000Z",
+      });
+      const response = yield* Effect.promise(() =>
+        fetch(credential.barrierEndpoint, {
+          method: "POST",
+          headers: {
+            authorization: "Bearer " + credential.barrierToken,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ phase: "send", assemblyIds: [assemblyId] }),
+        }),
+      );
+      expect(response.status).toBe(403);
+      const evidence = yield* readContextEvidence(runId);
+      expect(evidence).toHaveLength(1);
+      expect(evidence[0]?.status).toBe("prepared");
+    }).pipe(Effect.provide(layer)),
 );

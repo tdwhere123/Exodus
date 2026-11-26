@@ -50,7 +50,7 @@ function entityKeyFromEntityOrKey(
   }
 }
 
-function keyForEntity(entity: ObservationProjectionEntity): ObservationProjectionKey {
+export function keyForEntity(entity: ObservationProjectionEntity): ObservationProjectionKey {
   switch (entity.entity) {
     case "subscription":
       return { entity: "subscription", subscriptionId: entity.value.subscriptionId };
@@ -78,7 +78,7 @@ function keyForEntity(entity: ObservationProjectionEntity): ObservationProjectio
   }
 }
 
-function versionForEntity(entity: ObservationProjectionEntity): typeof PositiveInt.Type {
+export function versionForEntity(entity: ObservationProjectionEntity): typeof PositiveInt.Type {
   switch (entity.entity) {
     case "subscription":
     case "cursor":
@@ -95,13 +95,20 @@ function versionForEntity(entity: ObservationProjectionEntity): typeof PositiveI
 export class ScopedStreamTracker {
   private readonly entities = new Map<
     string,
-    { readonly key: ObservationProjectionKey; readonly version: number; readonly subscriptionId?: string }
+    {
+      readonly key: ObservationProjectionKey;
+      readonly version: number;
+      readonly subscriptionId?: string;
+    }
   >();
   private readonly subOwnerKinds = new Map<string, ObservationSubscription["ownerKind"]>();
   private readonly eventSubIds = new Map<string, string>();
   private readonly activeSubIds = new Set<string>();
   private readonly ruleOwners = new Map<string, string | null>();
-  private readonly disclosureTargets = new Map<string, { readonly botId: string; readonly subId: string | null }>();
+  private readonly disclosureTargets = new Map<
+    string,
+    { readonly botId: string; readonly subId: string | null }
+  >();
   private readonly automationGrantBots = new Map<string, string>();
 
   seedSnapshot(snapshot: ObservationProjectionSnapshot): void {
@@ -185,17 +192,27 @@ export class ScopedStreamTracker {
         });
         break;
     }
-    this.entities.set(mapKey, { key: k, version, ...(subscriptionId === undefined ? {} : { subscriptionId }) });
+    this.entities.set(mapKey, {
+      key: k,
+      version,
+      ...(subscriptionId === undefined ? {} : { subscriptionId }),
+    });
   }
 
   removeKey(
     key: ObservationProjectionKey,
     explicitVersion?: number,
-  ): ReadonlyArray<{ readonly key: ObservationProjectionKey; readonly version: typeof PositiveInt.Type }> {
+  ): ReadonlyArray<{
+    readonly key: ObservationProjectionKey;
+    readonly version: typeof PositiveInt.Type;
+  }> {
     const mapKey = entityKeyFromEntityOrKey(key);
     const existing = this.entities.get(mapKey);
     if (existing === undefined) return [];
-    const removed: Array<{ readonly key: ObservationProjectionKey; readonly version: typeof PositiveInt.Type }> = [
+    const removed: Array<{
+      readonly key: ObservationProjectionKey;
+      readonly version: typeof PositiveInt.Type;
+    }> = [
       {
         key,
         version: PositiveInt.make(Math.max(existing.version + 1, explicitVersion ?? 1)),
@@ -239,7 +256,10 @@ export class ScopedStreamTracker {
         entity.entity === "event"
           ? {
               entity: "event",
-              value: redactPrivateEvent(entity.value, this.subOwnerKinds.get(entity.value.subscriptionId)),
+              value: redactPrivateEvent(
+                entity.value,
+                this.subOwnerKinds.get(entity.value.subscriptionId),
+              ),
             }
           : entity;
       this.record(sanitized);
@@ -324,5 +344,46 @@ export function isEntityInSubscriberScope(
       }
       return true;
     }
+  }
+}
+
+export function isTerminalRemovalInCatchUpScope(
+  entity: ObservationProjectionEntity,
+  request: ObservationSubscribeRequest,
+  nowIso: ObservationInstant,
+): boolean {
+  const { subscriptionId: filterSubId, botId: filterBotId } = request;
+  switch (entity.entity) {
+    case "subscription": {
+      const sub = entity.value;
+      if (sub.status !== "deleted" && sub.status !== "revoked") return false;
+      if (filterSubId !== undefined && sub.subscriptionId !== filterSubId) return false;
+      if (filterBotId === undefined) return true;
+      return (
+        sub.exclusiveBotId === null ||
+        sub.exclusiveBotId === filterBotId ||
+        (sub.ownerKind === "bot_private" && sub.ownerId === filterBotId)
+      );
+    }
+    case "rule": {
+      const rule = entity.value;
+      if (rule.status !== "revoked") return false;
+      if (filterSubId !== undefined && rule.subscriptionId !== filterSubId) return false;
+      return filterBotId === undefined || rule.responsibleBotId === filterBotId;
+    }
+    case "automation_grant": {
+      const grant = entity.value;
+      if (grant.revokedAt === null) return false;
+      return filterBotId === undefined || grant.botId === filterBotId;
+    }
+    case "disclosure_grant": {
+      const disclosure = entity.value;
+      const expired = disclosure.expiresAt !== null && disclosure.expiresAt <= nowIso;
+      if (disclosure.revokedAt === null && !expired) return false;
+      if (filterBotId !== undefined && disclosure.targetBotId !== filterBotId) return false;
+      return filterSubId === undefined || disclosure.subscriptionId === filterSubId;
+    }
+    default:
+      return false;
   }
 }

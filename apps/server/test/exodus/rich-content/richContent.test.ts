@@ -3,7 +3,13 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import { expect, it } from "@effect/vitest";
-import { AuthOrchestrationReadScope, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
+import {
+  AuthOrchestrationReadScope,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts";
 import {
   BindingId,
   BotId,
@@ -57,7 +63,10 @@ import { noPersonaVersions } from "../../../src/exodus/context/stableContext.ts"
 import { PersonaDocuments } from "../../../src/exodus/persona/PersonaDocuments.ts";
 import { canonicalJsonDigest } from "../../../src/exodus/persistence/CommandReceipts.ts";
 import { seedExecutionRun } from "../testkit/executionHttpTestkit.ts";
-import { ExodusUiToolName, RichContentService } from "../../../src/exodus/rich-content/richContentService.ts";
+import {
+  ExodusUiToolName,
+  RichContentService,
+} from "../../../src/exodus/rich-content/richContentService.ts";
 import { computePayloadDigest } from "../../../src/exodus/rich-content/richContentStore.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
@@ -1197,6 +1206,7 @@ it.effect(
       yield* service.createView({
         viewId: projectTableViewId,
         credential,
+        title: "Sensitive Project Plan",
         components: [sampleTable],
       });
       expect((yield* service.replayView({ viewId: projectTableViewId })).kind).toBe("ready");
@@ -1209,6 +1219,7 @@ it.effect(
       const listedAfterRevoke = yield* service.listConversationViews(mainCaller.conversationId);
       const replayedProjectView = listedAfterRevoke.find((v) => v.viewId === projectTableViewId);
       expect(replayedProjectView?.status).toBe("invalidated");
+      expect(replayedProjectView?.title).toBeNull();
       expect(replayedProjectView?.components).toEqual([]);
 
       // Room inline table invalidates in BOTH replayView and listConversationViews when Room member is removed (P1 #5).

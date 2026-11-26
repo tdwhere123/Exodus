@@ -43,10 +43,7 @@ export interface RichViewAccessPrincipal {
   readonly principal?: SourceAuthorization.VerifiedHumanPrincipal;
 }
 
-function callersMatch(
-  left: ExecutionCallerContext,
-  right: ExecutionCallerContext,
-): boolean {
+function callersMatch(left: ExecutionCallerContext, right: ExecutionCallerContext): boolean {
   return (
     left.bindingId === right.bindingId &&
     left.conversationId === right.conversationId &&
@@ -128,14 +125,13 @@ const hasRestrictedWorkPinnedDisclosures = Effect.fn(
   return Option.isNone(snapshot) || (snapshot.value.disclosures?.length ?? 0) > 0;
 });
 
-const verifyWorkDisclosuresForBotInTx = Effect.fn(
-  "RichContentService.verifyWorkDisclosuresForBot",
-)(function* (workItemId: string, readerBotId: BotId) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{
-    readonly responsibleBotId: string;
-    readonly snapshotJson: string | null;
-  }>`
+const verifyWorkDisclosuresForBotInTx = Effect.fn("RichContentService.verifyWorkDisclosuresForBot")(
+  function* (workItemId: string, readerBotId: BotId) {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{
+      readonly responsibleBotId: string;
+      readonly snapshotJson: string | null;
+    }>`
     SELECT wi.responsible_bot_id AS responsibleBotId, snap.snapshot_json AS snapshotJson
     FROM exodus_work_items AS wi
     JOIN exodus_work_attempts AS att ON att.attempt_id = wi.current_attempt_id
@@ -143,15 +139,15 @@ const verifyWorkDisclosuresForBotInTx = Effect.fn(
     WHERE wi.work_item_id = ${workItemId}
     LIMIT 1
   `;
-  if (row?.snapshotJson == null) return true;
-  const snapshot = yield* Effect.option(decodeSnapshotDisclosurePins(row.snapshotJson));
-  if (Option.isNone(snapshot)) return false;
-  const disclosures = snapshot.value.disclosures ?? [];
-  if (disclosures.length === 0) return true;
-  if (row.responsibleBotId !== readerBotId) return false;
-  const now = DateTime.formatIso(yield* DateTime.now);
-  for (const pinned of disclosures) {
-    const [active] = yield* sql`
+    if (row?.snapshotJson == null) return true;
+    const snapshot = yield* Effect.option(decodeSnapshotDisclosurePins(row.snapshotJson));
+    if (Option.isNone(snapshot)) return false;
+    const disclosures = snapshot.value.disclosures ?? [];
+    if (disclosures.length === 0) return true;
+    if (row.responsibleBotId !== readerBotId) return false;
+    const now = DateTime.formatIso(yield* DateTime.now);
+    for (const pinned of disclosures) {
+      const [active] = yield* sql`
       SELECT 1 FROM exodus_source_disclosure_grants
       WHERE disclosure_id = ${pinned.disclosureId}
         AND target_bot_id = ${readerBotId}
@@ -160,10 +156,11 @@ const verifyWorkDisclosuresForBotInTx = Effect.fn(
         AND (expires_at IS NULL OR expires_at > ${now})
       LIMIT 1
     `;
-    if (active === undefined) return false;
-  }
-  return true;
-});
+      if (active === undefined) return false;
+    }
+    return true;
+  },
+);
 
 const resolveVerifiedCallerState = Effect.fn("RichContentService.resolveVerifiedCallerState")(
   function* (
@@ -220,81 +217,79 @@ const resolveVerifiedCallerState = Effect.fn("RichContentService.resolveVerified
   },
 );
 
-const evaluateReplayComponent = Effect.fn("RichContentService.evaluateReplayComponent")(
-  function* (
-    component: RichUiComponent,
-    view: Pick<RichViewRecord, "author" | "roomId" | "projectId" | "workItemId">,
-    callerState: LiveBindingState | undefined,
-    sourceAuth: Context.Service.Shape<typeof SourceAuthorization.SourceAuthorization>,
-    principal?: SourceAuthorization.VerifiedHumanPrincipal,
-  ) {
-    if (component.kind !== "excerpt" && component.kind !== "artifact_preview") {
-      return component;
-    }
-    const invalidate = (
-      reason: RichUiInvalidatedComponent["reason"],
-    ): RichUiInvalidatedComponent => ({
-      kind: "invalidated",
-      componentId: component.componentId,
-      originalKind: component.kind,
-      sourceRef: component.sourceRef,
-      reason,
-    });
-
-    const source = yield* lookupFormalSource(component.sourceRef.sourceId);
-    if (source === undefined) return invalidate("not_found");
-    if (source.deletedAt !== null) return invalidate("deleted");
-    if (source.revision !== component.sourceRef.revision) return invalidate("revision_mismatch");
-    if (view.roomId !== null && view.author.kind === "bot") {
-      if (!(yield* isRoomMemberActive(view.roomId, view.author.botId))) {
-        return invalidate("unauthorized");
-      }
-    }
-    if (
-      view.roomId !== null &&
-      (source.owner.kind === "user_private" ||
-        (source.owner.kind === "restricted_work" &&
-          (yield* hasRestrictedWorkPinnedDisclosures(source.owner.workItemId))))
-    ) {
-      return invalidate("unauthorized");
-    }
-    if (
-      view.workItemId !== null &&
-      view.author.kind === "bot" &&
-      !(yield* verifyWorkDisclosuresForBotInTx(view.workItemId, view.author.botId))
-    ) {
-      return invalidate("unauthorized");
-    }
-    if (callerState === undefined) {
-      if (
-        principal === undefined ||
-        sourceAuth.authorizeHumanSourceRead === undefined ||
-        !SourceAuthorization.isVerifiedHumanPrincipal(principal)
-      ) {
-        return invalidate("unauthorized");
-      }
-      const humanDecision = yield* sourceAuth.authorizeHumanSourceRead(principal, source);
-      return humanDecision.decision === "allow" ? component : invalidate("unauthorized");
-    }
-    if (callerState.status !== "valid") {
-      const targetProjectId =
-        source.owner.kind === "project" ? source.owner.projectId : view.projectId;
-      const reason = yield* resolveInvalidBindingDenyReason(callerState, targetProjectId);
-      return invalidate(
-        reason === "project_grant_revoked" ? "project_grant_revoked" : "unauthorized",
-      );
-    }
-    const decision = yield* sourceAuth.authorizeSourceRead(callerState.caller, source);
-    if (decision.decision === "deny") {
-      return invalidate(
-        decision.reason === "project_grant_revoked" || decision.reason === "project_grant_missing"
-          ? "project_grant_revoked"
-          : "unauthorized",
-      );
-    }
+const evaluateReplayComponent = Effect.fn("RichContentService.evaluateReplayComponent")(function* (
+  component: RichUiComponent,
+  view: Pick<RichViewRecord, "author" | "roomId" | "projectId" | "workItemId">,
+  callerState: LiveBindingState | undefined,
+  sourceAuth: Context.Service.Shape<typeof SourceAuthorization.SourceAuthorization>,
+  principal?: SourceAuthorization.VerifiedHumanPrincipal,
+) {
+  if (component.kind !== "excerpt" && component.kind !== "artifact_preview") {
     return component;
-  },
-);
+  }
+  const invalidate = (
+    reason: RichUiInvalidatedComponent["reason"],
+  ): RichUiInvalidatedComponent => ({
+    kind: "invalidated",
+    componentId: component.componentId,
+    originalKind: component.kind,
+    sourceRef: component.sourceRef,
+    reason,
+  });
+
+  const source = yield* lookupFormalSource(component.sourceRef.sourceId);
+  if (source === undefined) return invalidate("not_found");
+  if (source.deletedAt !== null) return invalidate("deleted");
+  if (source.revision !== component.sourceRef.revision) return invalidate("revision_mismatch");
+  if (view.roomId !== null && view.author.kind === "bot") {
+    if (!(yield* isRoomMemberActive(view.roomId, view.author.botId))) {
+      return invalidate("unauthorized");
+    }
+  }
+  if (
+    view.roomId !== null &&
+    (source.owner.kind === "user_private" ||
+      (source.owner.kind === "restricted_work" &&
+        (yield* hasRestrictedWorkPinnedDisclosures(source.owner.workItemId))))
+  ) {
+    return invalidate("unauthorized");
+  }
+  if (
+    view.workItemId !== null &&
+    view.author.kind === "bot" &&
+    !(yield* verifyWorkDisclosuresForBotInTx(view.workItemId, view.author.botId))
+  ) {
+    return invalidate("unauthorized");
+  }
+  if (callerState === undefined) {
+    if (
+      principal === undefined ||
+      sourceAuth.authorizeHumanSourceRead === undefined ||
+      !SourceAuthorization.isVerifiedHumanPrincipal(principal)
+    ) {
+      return invalidate("unauthorized");
+    }
+    const humanDecision = yield* sourceAuth.authorizeHumanSourceRead(principal, source);
+    return humanDecision.decision === "allow" ? component : invalidate("unauthorized");
+  }
+  if (callerState.status !== "valid") {
+    const targetProjectId =
+      source.owner.kind === "project" ? source.owner.projectId : view.projectId;
+    const reason = yield* resolveInvalidBindingDenyReason(callerState, targetProjectId);
+    return invalidate(
+      reason === "project_grant_revoked" ? "project_grant_revoked" : "unauthorized",
+    );
+  }
+  const decision = yield* sourceAuth.authorizeSourceRead(callerState.caller, source);
+  if (decision.decision === "deny") {
+    return invalidate(
+      decision.reason === "project_grant_revoked" || decision.reason === "project_grant_missing"
+        ? "project_grant_revoked"
+        : "unauthorized",
+    );
+  }
+  return component;
+});
 
 export const verifyComponentsOnWrite = Effect.fn("RichContentService.verifyComponentsOnWrite")(
   function* (
@@ -308,7 +303,9 @@ export const verifyComponentsOnWrite = Effect.fn("RichContentService.verifyCompo
         : yield* readCallerFromBinding(viewContext.author.originBindingId);
     const verified: Array<RichUiPersistedComponent> = [];
     for (const component of components) {
-      verified.push(yield* evaluateReplayComponent(component, viewContext, callerState, sourceAuth));
+      verified.push(
+        yield* evaluateReplayComponent(component, viewContext, callerState, sourceAuth),
+      );
     }
     return verified;
   },
@@ -443,6 +440,7 @@ export const evaluateLiveView = Effect.fn("RichContentService.evaluateLiveView")
 export function listViewInvalidatedFallback(view: RichViewRecord): RichReplayedView {
   return decodeReplayedView({
     ...view,
+    title: null,
     status: "invalidated",
     components: [],
     referencedSources: [],

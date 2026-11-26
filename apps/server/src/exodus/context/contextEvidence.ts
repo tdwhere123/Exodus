@@ -1,14 +1,17 @@
 import type { RunId } from "@exodus/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import type {
-  ExecutionSnapshotId,
+import {
   HandoffId,
-  AuthorizationDenyReason,
-  PersonaVersionRefs,
-  SourceRevisionRef,
+  Revision,
+  SourceId,
+  type ExecutionSnapshotId,
+  type AuthorizationDenyReason,
+  type PersonaVersionRefs,
+  type SourceRevisionRef,
 } from "@exodus/contracts/exodus";
 
 import type { ContextReferenceMaterial } from "./contextMaterial.ts";
@@ -84,6 +87,42 @@ export interface ContextAssemblyEvidence<
 
 const EvidenceJson = Schema.fromJsonString(Schema.Unknown);
 const encodeEvidence = Schema.encodeEffect(EvidenceJson);
+const PreparedEvidenceSelection = Schema.fromJsonString(
+  Schema.Struct({
+    selectedSources: Schema.Array(
+      Schema.Struct({
+        sourceId: SourceId,
+        revision: Revision,
+        handoffId: Schema.optionalKey(HandoffId),
+      }),
+    ),
+  }),
+);
+const decodePreparedEvidenceSelection = Schema.decodeUnknownOption(PreparedEvidenceSelection);
+
+export const readPreparedSelectedSources = Effect.fn(
+  "ContextAssemblyEvidence.readPreparedSelectedSources",
+)(function* (runId: RunId, assemblyIds: readonly string[]) {
+  if (assemblyIds.length === 0) return { ok: true as const, sources: [] };
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ readonly evidence_json: string }>`
+    SELECT evidence_json FROM exodus_context_evidence
+    WHERE run_id = ${runId} AND status = 'prepared' AND assembly_id IN ${sql.in(assemblyIds)}
+  `;
+  const sources: Array<{
+    readonly sourceId: SourceId;
+    readonly revision: Revision;
+    readonly handoffId?: HandoffId;
+  }> = [];
+  for (const row of rows) {
+    const decoded = decodePreparedEvidenceSelection(row.evidence_json);
+    if (Option.isNone(decoded)) return { ok: false as const };
+    for (const item of decoded.value.selectedSources) {
+      sources.push(item);
+    }
+  }
+  return { ok: true as const, sources };
+});
 
 export const persistContextEvidence = Effect.fn("ContextAssemblyEvidence.persist")(function* (
   runId: RunId,

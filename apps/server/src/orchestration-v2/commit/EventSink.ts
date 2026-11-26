@@ -830,7 +830,8 @@ const layerBase: Layer.Layer<
                   acceptedAt: input.acceptedAt,
                   resultSequence: yield* eventStore.latestSequence({ threadId: input.threadId }),
                   status: "rejected",
-                  error: "Cannot fork a missing or deleted thread.", resultProof: null,
+                  error: "Cannot fork a missing or deleted thread.",
+                  resultProof: null,
                 };
                 yield* commandReceipts.upsert(receipt);
                 return {
@@ -867,7 +868,12 @@ const layerBase: Layer.Layer<
           const outcomes = yield* applyStoredEvents(storedEvents);
           const bindingChanges =
             input.commandType === "thread.project.adopt-folder"
-              ? yield* participants.onProjectPromoted(sql, input.threadId, input.commandId, input.acceptedAt)
+              ? yield* participants.onProjectPromoted(
+                  sql,
+                  input.threadId,
+                  input.commandId,
+                  input.acceptedAt,
+                )
               : [];
           if (bindingChanges.length > 0) yield* eventStore.appendExodusEvents(bindingChanges);
           yield* effectOutbox.enqueue(input.effects);
@@ -878,7 +884,7 @@ const layerBase: Layer.Layer<
             acceptedAt: input.acceptedAt,
             resultSequence: sequence,
             status: "accepted",
-            error: null, resultProof: null,
+            error: null,
           };
           yield* commandReceipts.upsert(receipt);
           const cancelledEffectIds =
@@ -930,7 +936,8 @@ const layerBase: Layer.Layer<
             acceptedAt: input.rejectedAt,
             resultSequence: sequence,
             status: "rejected",
-            error: input.error, resultProof: null,
+            error: input.error,
+            resultProof: null,
           };
           const inserted = yield* commandReceipts.insertIfAbsent(receipt);
           if (inserted) {
@@ -1088,21 +1095,26 @@ const layerBase: Layer.Layer<
     const withBatchSavepoint = <A, E, R>(
       batch: ProviderBatchPublication,
       work: Effect.Effect<A, E, R>,
-    ) => Effect.suspend(() => {
-      const publicationCount = batch.publish.length;
-      const eventCount = batch.eventCount;
-      const projectedSequence = batch.projectedSequence;
-      const threadTouches = new Map(batch.projection.threadTouches);
-      return sql.withTransaction(work).pipe(Effect.onError(() => Effect.sync(() => {
-        batch.publish.length = publicationCount;
-        batch.eventCount = eventCount;
-        batch.projectedSequence = projectedSequence;
-        batch.projection.nodeReads.clear();
-        batch.projection.threadTouches.clear();
-        for (const [threadId, updatedAt] of threadTouches)
-          batch.projection.threadTouches.set(threadId, updatedAt);
-      })));
-    });
+    ) =>
+      Effect.suspend(() => {
+        const publicationCount = batch.publish.length;
+        const eventCount = batch.eventCount;
+        const projectedSequence = batch.projectedSequence;
+        const threadTouches = new Map(batch.projection.threadTouches);
+        return sql.withTransaction(work).pipe(
+          Effect.onError(() =>
+            Effect.sync(() => {
+              batch.publish.length = publicationCount;
+              batch.eventCount = eventCount;
+              batch.projectedSequence = projectedSequence;
+              batch.projection.nodeReads.clear();
+              batch.projection.threadTouches.clear();
+              for (const [threadId, updatedAt] of threadTouches)
+                batch.projection.threadTouches.set(threadId, updatedAt);
+            }),
+          ),
+        );
+      });
 
     // Waits only for queued provider snapshots of `threadIds`, the threads this write touches.
     const commitThenPublish = Effect.fn("commitThenPublish")(function* <A, E, R>(
@@ -1112,9 +1124,18 @@ const layerBase: Layer.Layer<
     ) {
       const batch = yield* CurrentProviderBatch;
       if (batch !== undefined) {
-        return yield* batch.writes.withPermit(withBatchSavepoint(batch, transaction.pipe(
-          Effect.tap((committed) => Effect.sync(() => { batch.publish.push(publish(committed)); })),
-        )));
+        return yield* batch.writes.withPermit(
+          withBatchSavepoint(
+            batch,
+            transaction.pipe(
+              Effect.tap((committed) =>
+                Effect.sync(() => {
+                  batch.publish.push(publish(committed));
+                }),
+              ),
+            ),
+          ),
+        );
       }
       const commit = commitThenPublishNow(transaction, publish);
       return yield* Option.isSome(yield* Effect.serviceOption(sql.transactionService))
@@ -1127,17 +1148,31 @@ const layerBase: Layer.Layer<
     )(function* <A, E, R>(effect: Effect.Effect<A, E, R>) {
       const current = yield* CurrentProviderBatch;
       if (current !== undefined) {
-        return yield* current.writes.withPermit(Effect.suspend(() => {
-          const nested = { ...current, writes: Semaphore.makeUnsafe(1) };
-          return withBatchSavepoint(current, effect.pipe(
-            Effect.provideService(CurrentProviderBatch, nested),
-            Effect.tap(() => Effect.sync(() => {
-              current.eventCount = nested.eventCount;
-              current.projectedSequence = nested.projectedSequence;
-            })),
-          ));
-        })).pipe(Effect.mapError((cause) =>
-          SqlError.isSqlError(cause) ? new EventSinkWriteError({ eventCount: 0, cause }) : cause));
+        return yield* current.writes
+          .withPermit(
+            Effect.suspend(() => {
+              const nested = { ...current, writes: Semaphore.makeUnsafe(1) };
+              return withBatchSavepoint(
+                current,
+                effect.pipe(
+                  Effect.provideService(CurrentProviderBatch, nested),
+                  Effect.tap(() =>
+                    Effect.sync(() => {
+                      current.eventCount = nested.eventCount;
+                      current.projectedSequence = nested.projectedSequence;
+                    }),
+                  ),
+                ),
+              );
+            }),
+          )
+          .pipe(
+            Effect.mapError((cause) =>
+              SqlError.isSqlError(cause)
+                ? new EventSinkWriteError({ eventCount: 0, cause })
+                : cause,
+            ),
+          );
       }
       const batch: ProviderBatchPublication = {
         publish: [],
@@ -1203,7 +1238,9 @@ const layerBase: Layer.Layer<
         work: Effect.Effect<void, ProviderCommitBatch.CommitBatchError>,
       ) {
         const batch = yield* CurrentProviderBatch;
-        return yield* (batch === undefined ? sql.withTransaction(work) : withBatchSavepoint(batch, work)).pipe(
+        return yield* (
+          batch === undefined ? sql.withTransaction(work) : withBatchSavepoint(batch, work)
+        ).pipe(
           Effect.mapError((cause) =>
             ProviderCommitBatch.isCommitBatchError(cause)
               ? cause
@@ -1214,107 +1251,45 @@ const layerBase: Layer.Layer<
       threadViewers.isViewed,
     );
 
+    const mapWriteError = (eventCount: number, commandId?: CommandId) =>
+      Effect.mapError(
+        (cause: unknown) =>
+          new EventSinkWriteError({
+            eventCount,
+            ...(commandId === undefined ? {} : { commandId }),
+            cause,
+          }),
+      );
+
     return EventSinkV2.of({
       consumeProviderEvents: coordinator.consume,
       withProviderBatch,
       write: (input) =>
         writeEffect({ ...input, effects: [] }).pipe(
-          Effect.mapError(
-            (cause) =>
-              new EventSinkWriteError({
-                eventCount: input.events.length,
-                ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
-                cause,
-              }),
-          ),
+          mapWriteError(input.events.length, input.commandId),
         ),
       writeWithEffects: (input) =>
-        writeEffect(input).pipe(
-          Effect.mapError(
-            (cause) =>
-              new EventSinkWriteError({
-                eventCount: input.events.length,
-                ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
-                cause,
-              }),
-          ),
-        ),
+        writeEffect(input).pipe(mapWriteError(input.events.length, input.commandId)),
       writeIfRunCurrent: (input) =>
-        writeIfRunCurrentEffect(input).pipe(
-          Effect.mapError(
-            (cause) =>
-              new EventSinkWriteError({
-                eventCount: input.events.length,
-                ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
-                cause,
-              }),
-          ),
-        ),
+        writeIfRunCurrentEffect(input).pipe(mapWriteError(input.events.length, input.commandId)),
       writeIfProviderThreadOwner: (input) =>
         writeIfProviderThreadOwnerEffect(input).pipe(
-          Effect.mapError(
-            (cause) =>
-              new EventSinkWriteError({
-                eventCount: input.events.length,
-                ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
-                cause,
-              }),
-          ),
+          mapWriteError(input.events.length, input.commandId),
         ),
       writeIfProviderThreadUnchanged: (input) =>
-        writeIfProviderThreadUnchangedEffect(input).pipe(
-          Effect.mapError(
-            (cause) => new EventSinkWriteError({ eventCount: input.events.length, cause }),
-          ),
-        ),
+        writeIfProviderThreadUnchangedEffect(input).pipe(mapWriteError(input.events.length)),
       writeIfTurnItemUnchanged: (input) =>
-        writeIfTurnItemUnchangedEffect(input).pipe(
-          Effect.mapError(
-            (cause) => new EventSinkWriteError({ eventCount: input.events.length, cause }),
-          ),
-        ),
+        writeIfTurnItemUnchangedEffect(input).pipe(mapWriteError(input.events.length)),
       writeIfSubagentUnchanged: (input) =>
-        writeIfSubagentUnchangedEffect(input).pipe(
-          Effect.mapError(
-            (cause) => new EventSinkWriteError({ eventCount: input.events.length, cause }),
-          ),
-        ),
+        writeIfSubagentUnchangedEffect(input).pipe(mapWriteError(input.events.length)),
       commitCommand: (input) =>
-        commitCommandEffect(input).pipe(
-          Effect.mapError(
-            (cause) =>
-              new EventSinkWriteError({
-                commandId: input.commandId,
-                eventCount: input.events.length,
-                cause,
-              }),
-          ),
-        ),
+        commitCommandEffect(input).pipe(mapWriteError(input.events.length, input.commandId)),
       commitRejectedCommand: (input) =>
-        commitRejectedCommandEffect(input).pipe(
-          Effect.mapError(
-            (cause) =>
-              new EventSinkWriteError({
-                commandId: input.commandId,
-                eventCount: 0,
-                cause,
-              }),
-          ),
-        ),
+        commitRejectedCommandEffect(input).pipe(mapWriteError(0, input.commandId)),
       commitProjectCommand: (input) =>
-        commitProjectCommandEffect(input).pipe(
-          Effect.mapError(
-            (cause) =>
-              new EventSinkWriteError({ commandId: input.commandId, eventCount: 1, cause }),
-          ),
-        ),
+        commitProjectCommandEffect(input).pipe(mapWriteError(1, input.commandId)),
       commitRejectedProjectCommand: (input) =>
-        commitRejectedProjectCommandEffect(input).pipe(
-          Effect.mapError(
-            (cause) =>
-              new EventSinkWriteError({ commandId: input.commandId, eventCount: 0, cause }),
-          ),
-        ),
+        commitRejectedProjectCommandEffect(input).pipe(mapWriteError(0, input.commandId)),
       stream: (input) =>
         stream(input).pipe(
           Stream.mapError(

@@ -1,7 +1,7 @@
 /** Inherited by jobs to keep them attributed to the thread that launched them. */
 export const AGENT_THREAD_ENV = "EXODUS_THREAD_ID";
 
-const HOST_ENV_PREFIXES = [
+export const SUBPROCESS_HOST_ENV_PREFIXES: ReadonlyArray<string> = [
   "EXODUS",
   ["T3CODE"].join(""),
   ["T3", "MCP"].join("_"),
@@ -16,7 +16,7 @@ const HOST_ENV_PREFIXES = [
   ["T3", "NATIVE", "CLIENT"].join("_"),
   ["VITE", "T3CODE"].join("_"),
 ];
-const LEGACY_EXACT_KEYS = [
+export const SUBPROCESS_LEGACY_EXACT_KEYS: ReadonlyArray<string> = [
   ["T3", "PROJECT", "ROOT"].join("_"),
   ["T3", "SSH", "AUTH", "SECRET"].join("_"),
   ["T3", "UNINSTALL", "RUNTIME"].join("_"),
@@ -25,7 +25,7 @@ const LEGACY_EXACT_KEYS = [
 ];
 
 // Include credentials recognized by the pinned Pi provider catalog, including SDK auth fallbacks.
-const MODEL_ENV_KEYS = new Set([
+export const SUBPROCESS_MODEL_ENV_KEYS: ReadonlySet<string> = new Set([
   "OPENAI_API_KEY",
   "OPENAI_ADMIN_KEY",
   "OPENAI_ORG_ID",
@@ -127,8 +127,8 @@ export function scrubSubprocessEnvironment(environment: NodeJS.ProcessEnv): Node
     Object.entries(environment).filter(([key]) => {
       const upper = key.toUpperCase();
       return (
-        !LEGACY_EXACT_KEYS.includes(upper) &&
-        !HOST_ENV_PREFIXES.some((prefix) => upper.startsWith(`${prefix}_`))
+        !SUBPROCESS_LEGACY_EXACT_KEYS.includes(upper) &&
+        !SUBPROCESS_HOST_ENV_PREFIXES.some((prefix) => upper.startsWith(`${prefix}_`))
       );
     }),
   );
@@ -139,7 +139,7 @@ export function scrubNonModelSubprocessEnvironment(
 ): NodeJS.ProcessEnv {
   return Object.fromEntries(
     Object.entries(scrubSubprocessEnvironment(environment)).filter(
-      ([key]) => !MODEL_ENV_KEYS.has(key.toUpperCase()),
+      ([key]) => !SUBPROCESS_MODEL_ENV_KEYS.has(key.toUpperCase()),
     ),
   );
 }

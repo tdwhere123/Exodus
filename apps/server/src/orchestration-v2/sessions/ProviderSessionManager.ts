@@ -512,7 +512,9 @@ export const layerWithOptions = (
       const maxIdlePinMs = Math.max(0, options.maxIdlePinMs ?? DEFAULT_MAX_IDLE_PIN_MS);
       let idleSeq = 0;
       const nextIdleSeq = () => ++idleSeq;
-      const skippedCompactionRuns = new Map<ThreadId, RunId | null>();
+      const skippedCompactionRuns = yield* Ref.make<ReadonlyMap<ThreadId, RunId | null>>(new Map());
+      const clearSkippedCompaction = (threadIds: Iterable<ThreadId>) =>
+        Ref.update(skippedCompactionRuns, (c) => Pool.withoutSkippedCompaction(c, threadIds));
       const reclaimSemaphore = yield* Semaphore.make(1);
       const readHostMemory = Option.isNone(hostResources)
         ? Effect.succeed(null)
@@ -1075,10 +1077,9 @@ export const layerWithOptions = (
               if (after === undefined || after.scope !== before.scope) {
                 executed.push(item);
                 if (item.skipOptionalCompaction) {
-                  Pool.recordSkippedCompaction(
-                    skippedCompactionRuns,
-                    before.attachedThreadIds,
-                    before.execution?.runId ?? null,
+                  const runId = before.execution?.runId ?? null;
+                  yield* Ref.update(skippedCompactionRuns, (c) =>
+                    Pool.withSkippedCompaction(c, before.attachedThreadIds, runId),
                   );
                 }
               }
@@ -1091,13 +1092,9 @@ export const layerWithOptions = (
         providerSessionId: ProviderSessionId,
         update: (entry: LiveSessionEntry) => LiveSessionEntry,
       ) =>
-        Ref.update(sessions, (current) => {
-          const key = sessionKey(providerSessionId);
-          const entry = current.get(key);
-          if (entry === undefined) return current;
-          const next = update(entry);
-          return next === entry ? current : new Map(current).set(key, next);
-        });
+        Ref.update(sessions, (current) =>
+          Pool.updateMapEntry(current, sessionKey(providerSessionId), update),
+        );
 
       const releaseIfStillIdle = Effect.fn("ProviderSessionManager.releaseIfStillIdle")(
         function* (input: {
@@ -1106,13 +1103,8 @@ export const layerWithOptions = (
         }): Effect.fn.Return<void> {
           const key = sessionKey(input.providerSessionId);
           const entry = (yield* Ref.get(sessions)).get(key);
-          if (
-            entry === undefined ||
-            !Pool.isEntryIdleEvictable(entry) ||
-            entry.idleGeneration !== input.generation
-          ) {
+          if (!Pool.isEntryIdleEvictable(entry) || entry?.idleGeneration !== input.generation)
             return;
-          }
           const entryTimeoutMs = Pool.resolveEntryIdleTimeout(entry, idlePoolPolicy);
           // Capture runtime identity before yielding; replacements can reuse the session id.
           const probedRuntime = entry.runtime;
@@ -1431,7 +1423,7 @@ export const layerWithOptions = (
               ] as const;
             });
             if (marked === undefined) return false;
-            if (threadId !== undefined) skippedCompactionRuns.delete(threadId);
+            if (threadId !== undefined) yield* clearSkippedCompaction([threadId]);
             yield* cancelIdleFiber(marked.idleFiber);
             return true;
           }),
@@ -2556,7 +2548,11 @@ export const layerWithOptions = (
       )(function* (candidate) {
         const { appThreadId: threadId, providerSessionId } = candidate.providerThread;
         if (
-          Pool.shouldSkipMemoryCompaction(skippedCompactionRuns, threadId, candidate.settledRunId)
+          Pool.shouldSkipMemoryCompaction(
+            yield* Ref.get(skippedCompactionRuns),
+            threadId,
+            candidate.settledRunId,
+          )
         ) {
           return {
             status: "skipped",
@@ -2583,7 +2579,7 @@ export const layerWithOptions = (
         const entry = (yield* Ref.get(sessions)).get(sessionKey(input.providerSessionId));
         if (entry === undefined) return;
         if (input.compactionPending === true) {
-          for (const threadId of entry.attachedThreadIds) skippedCompactionRuns.delete(threadId);
+          yield* clearSkippedCompaction(entry.attachedThreadIds);
         }
         yield* updateSessionEntry(input.providerSessionId, (c) =>
           Pool.applyCompactionStatePatch(c, input),
@@ -2626,7 +2622,7 @@ export const layerWithOptions = (
               ),
             );
           }
-          skippedCompactionRuns.delete(input.threadId);
+          yield* clearSkippedCompaction([input.threadId]);
           yield* touchActivity(input.providerSessionId);
           yield* reclaimIdleSessions({ preserveProviderSessionId: input.providerSessionId });
           return existing.exposedRuntime;
@@ -2830,7 +2826,7 @@ export const layerWithOptions = (
               );
               yield* startEventPump(entry, sessionClosed);
               yield* scheduleIdleRelease(input.providerSessionId);
-              skippedCompactionRuns.delete(input.threadId);
+              yield* clearSkippedCompaction([input.threadId]);
               yield* reclaimIdleSessions({ preserveProviderSessionId: input.providerSessionId });
               return exposedRuntime;
             }),

@@ -1,7 +1,6 @@
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, ProjectId } from "../../identity/baseSchemas.ts";
-import { ExecutionCallerContext } from "../authorization.ts";
 import { InternalFault } from "../command.ts";
 import { BindingId, BotId, ConversationId, EntityVersion, RoomId, WorkItemId } from "../ids.ts";
 import { SourceRevisionRef } from "../sources.ts";
@@ -222,7 +221,6 @@ export type RichViewActionReceipt = typeof RichViewActionReceipt.Type;
 
 export const RichViewActionCommandPayload = strictRichStruct({
   envelope: RichViewServerActionEnvelope,
-  caller: Schema.optionalKey(ExecutionCallerContext),
 });
 export type RichViewActionCommandPayload = typeof RichViewActionCommandPayload.Type;
 
@@ -243,9 +241,8 @@ export const RichViewReplayResult = Schema.Union([
 ]);
 export type RichViewReplayResult = typeof RichViewReplayResult.Type;
 
-export const RichContentListRequest = Schema.Struct({
+export const RichContentListRequest = strictRichStruct({
   conversationId: ConversationId,
-  caller: Schema.optionalKey(ExecutionCallerContext),
 });
 export type RichContentListRequest = typeof RichContentListRequest.Type;
 
@@ -254,9 +251,8 @@ export const RichContentListResponse = Schema.Struct({
 });
 export type RichContentListResponse = typeof RichContentListResponse.Type;
 
-export const RichContentReplayRequest = Schema.Struct({
+export const RichContentReplayRequest = strictRichStruct({
   viewId: RichViewId,
-  caller: Schema.optionalKey(ExecutionCallerContext),
 });
 export type RichContentReplayRequest = typeof RichContentReplayRequest.Type;
 

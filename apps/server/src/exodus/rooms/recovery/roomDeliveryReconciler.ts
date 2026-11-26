@@ -35,6 +35,7 @@ const readRoomEffect = Effect.fn("RoomDeliveryReconciler.readEffect")(function* 
     SELECT effect_id AS id, status FROM orchestration_v2_effect_outbox
     WHERE command_id = ${admissionEffectCommandId(receipt.receiptId)}
       AND thread_id = ${delivery.threadId} AND effect_type = 'exodus.native.dispatch'
+      AND json_valid(payload_json) = 1
       AND json_extract(payload_json, '$.message.messageId') = ${roomNativeMessageId(delivery.commandId)}
       AND json_extract(payload_json, '$.snapshotId') = ${delivery.frozenInput.executionSnapshotId}
   `;
@@ -198,7 +199,10 @@ export const reconcileRoomDeliveries = Effect.fn("RoomDeliveryReconciler.reconci
       SELECT delivery.command_id AS commandId
       FROM orchestration_v2_effect_outbox AS effect
       JOIN exodus_recipient_deliveries AS delivery
-        ON delivery.command_id = json_extract(effect.payload_json, '$.message.messageId')
+        ON delivery.command_id = CASE
+          WHEN json_valid(effect.payload_json)
+          THEN json_extract(effect.payload_json, '$.message.messageId')
+        END
       WHERE effect.effect_type = 'exodus.native.dispatch' AND effect.status IN ('pending', 'running')
         AND delivery.status = 'native_accepted' ${roomFilter}
     `;

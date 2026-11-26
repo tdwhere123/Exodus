@@ -359,6 +359,40 @@ export function recordSkippedCompaction(
   }
 }
 
+export function withSkippedCompaction(
+  current: ReadonlyMap<ThreadId, RunId | null>,
+  threadIds: Iterable<ThreadId>,
+  runId: RunId | null,
+): ReadonlyMap<ThreadId, RunId | null> {
+  const next = new Map(current);
+  recordSkippedCompaction(next, threadIds, runId);
+  return next;
+}
+
+export function withoutSkippedCompaction(
+  current: ReadonlyMap<ThreadId, RunId | null>,
+  threadIds: Iterable<ThreadId>,
+): ReadonlyMap<ThreadId, RunId | null> {
+  let next: Map<ThreadId, RunId | null> | undefined;
+  for (const id of threadIds) {
+    if (!current.has(id)) continue;
+    next ??= new Map(current);
+    next.delete(id);
+  }
+  return next ?? current;
+}
+
+export function updateMapEntry<K, V>(
+  current: ReadonlyMap<K, V>,
+  key: K,
+  update: (entry: V) => V,
+): ReadonlyMap<K, V> {
+  const entry = current.get(key);
+  if (entry === undefined) return current;
+  const next = update(entry);
+  return next === entry ? current : new Map(current).set(key, next);
+}
+
 export function isEntryIdleEvictable(
   entry:
     | { readonly busyTurns: { readonly size: number }; readonly compactionInFlight: boolean }

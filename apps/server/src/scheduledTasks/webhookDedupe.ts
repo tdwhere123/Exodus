@@ -1,6 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Keys need a deterministic digest, not random bytes.
 import * as NodeCrypto from "node:crypto";
-import { ScheduledTask, ScheduledTaskError } from "@exodus/contracts";
+import { ScheduledTask, ScheduledTaskError, type ScheduledTaskId } from "@exodus/contracts";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -91,6 +92,140 @@ export const acceptWebhookDedupe = Effect.fn("ScheduledTaskService.acceptWebhook
   return "pending" as const;
 });
 
+export const claimRelayDeliveryInTx = Effect.fn("ScheduledTaskService.claimRelayDelivery")(
+  function* (input: {
+    readonly relayDeliveryId: string | undefined;
+    readonly taskId: ScheduledTask["id"];
+    readonly nowIso: string;
+    readonly cutoffIso: string;
+  }) {
+    if (input.relayDeliveryId === undefined) return "claimed" as const;
+    const sql = yield* SqlClient.SqlClient;
+    const claimed = yield* sql<{ relay_delivery_id: string }>`
+      INSERT INTO scheduled_task_webhook_relay_deliveries (relay_delivery_id, task_id, seen_at)
+      VALUES (${input.relayDeliveryId}, ${input.taskId}, ${input.nowIso})
+      ON CONFLICT (relay_delivery_id) DO NOTHING
+      RETURNING relay_delivery_id
+    `.pipe(
+      Effect.mapError(
+        (cause) =>
+          new ScheduledTaskError({
+            taskId: input.taskId,
+            message: "Could not record webhook delivery.",
+            cause,
+          }),
+      ),
+    );
+    if (claimed.length === 0) return "duplicate" as const;
+    yield* sql`
+      DELETE FROM scheduled_task_webhook_relay_deliveries WHERE seen_at < ${input.cutoffIso}
+    `.pipe(Effect.ignore);
+    return "claimed" as const;
+  },
+);
+
+export const releaseRelayDeliveryInTx = Effect.fn("ScheduledTaskService.releaseRelayDelivery")(
+  function* (relayDeliveryId: string | undefined) {
+    if (relayDeliveryId === undefined) return;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      DELETE FROM scheduled_task_webhook_relay_deliveries
+      WHERE relay_delivery_id = ${relayDeliveryId}
+    `;
+  },
+);
+
+const IMMEDIATE_WEBHOOK_COALESCE_PREFIX = "immediate:";
+
+export interface ImmediateWebhookQueueState {
+  readonly counts: ReadonlyMap<string, number>;
+  readonly active: ReadonlySet<string>;
+}
+
+export const emptyImmediateWebhookQueueState: ImmediateWebhookQueueState = {
+  counts: new Map(),
+  active: new Set(),
+};
+
+export function addImmediateWebhookQueueEntry(
+  state: ImmediateWebhookQueueState,
+  queueKey: string,
+  deliveryId: string,
+): ImmediateWebhookQueueState {
+  return {
+    counts: new Map(state.counts).set(queueKey, (state.counts.get(queueKey) ?? 0) + 1),
+    active: new Set(state.active).add(deliveryId),
+  };
+}
+
+export function removeImmediateWebhookQueueEntry(
+  state: ImmediateWebhookQueueState,
+  queueKey: string,
+  deliveryId: string,
+): ImmediateWebhookQueueState {
+  const counts = new Map(state.counts);
+  const count = (counts.get(queueKey) ?? 1) - 1;
+  if (count <= 0) counts.delete(queueKey);
+  else counts.set(queueKey, count);
+  const active = new Set(state.active);
+  active.delete(deliveryId);
+  return { counts, active };
+}
+
+export const deleteImmediatePendingInTx = Effect.fn("ScheduledTaskService.deleteImmediatePending")(
+  function* (deliveryId: string) {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`DELETE FROM scheduled_task_webhook_pending
+    WHERE delivery_id = ${deliveryId} AND coalesce_key LIKE 'immediate:%'`;
+  },
+);
+
+export const releaseFailedWebhookDeliveryInTx = Effect.fn(
+  "ScheduledTaskService.releaseFailedDelivery",
+)(function* (deliveryId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* releaseWebhookReplay(deliveryId);
+  yield* sql`DELETE FROM scheduled_task_webhook_relay_deliveries WHERE relay_delivery_id IN (
+    SELECT substr(value, ${"delivery:relay:".length + 1}) FROM scheduled_task_webhook_pending, json_each(delivery_ids_json)
+    WHERE delivery_id = ${deliveryId} AND value LIKE 'delivery:relay:%'
+  )`;
+  if (deliveryId.startsWith("delivery:relay:"))
+    yield* sql`DELETE FROM scheduled_task_webhook_relay_deliveries WHERE relay_delivery_id = ${deliveryId.slice("delivery:relay:".length)}`;
+  yield* deleteImmediatePendingInTx(deliveryId);
+});
+
+export const countQueuedPendingWebhooks = Effect.fn("ScheduledTaskService.countQueuedPending")(
+  function* (taskId: ScheduledTask["id"], activeImmediate: ReadonlySet<string>) {
+    const sql = yield* SqlClient.SqlClient;
+    const active = [...activeImmediate];
+    const [row] = yield* sql<{ count: number }>`
+    SELECT COUNT(*) AS count FROM scheduled_task_webhook_pending
+    WHERE task_id = ${taskId} AND state IN ('pending', 'dispatching', 'running')
+      ${active.length === 0 ? sql`` : sql`AND delivery_id NOT IN ${sql.in(active)}`}
+  `;
+    return row?.count ?? 0;
+  },
+);
+
+export const enqueueImmediateWebhookPending = Effect.fn(
+  "ScheduledTaskService.enqueueImmediateWebhookPending",
+)(function* (task: ScheduledTask, request: WebhookRequest, deliveryId: string, now: number) {
+  const sql = yield* SqlClient.SqlClient;
+  const requestJson = yield* encodePendingRequest({
+    method: request.method,
+    path: request.path,
+    query: request.query,
+    headers: request.headers,
+    bodyText: request.bodyText,
+  });
+  yield* sql`INSERT INTO scheduled_task_webhook_pending (
+    delivery_id, task_id, coalesce_key, due_at, task_json, request_json, delivery_ids_json
+  ) VALUES (
+    ${deliveryId}, ${task.id}, ${`${IMMEDIATE_WEBHOOK_COALESCE_PREFIX}${deliveryId}`}, ${now},
+    ${yield* encodePendingTask(task)}, ${requestJson}, json_array(${deliveryId})
+  )`;
+});
+
 export const acceptImmediateWebhookDedupe = Effect.fn(
   "ScheduledTaskService.acceptImmediateWebhookDedupe",
 )(function* (
@@ -111,8 +246,8 @@ export const acceptImmediateWebhookDedupe = Effect.fn(
 });
 
 const PendingTaskJson = Schema.fromJsonString(ScheduledTask);
-export const encodePendingTask = Schema.encodeEffect(PendingTaskJson);
-export const decodePendingTask = Schema.decodeUnknownEffect(PendingTaskJson);
+const encodePendingTask = Schema.encodeEffect(PendingTaskJson);
+const decodePendingTask = Schema.decodeUnknownEffect(PendingTaskJson);
 const PendingRequestJson = Schema.fromJsonString(
   Schema.Struct({
     method: Schema.String,
@@ -123,6 +258,53 @@ const PendingRequestJson = Schema.fromJsonString(
   }),
 );
 const encodePendingRequest = Schema.encodeEffect(PendingRequestJson);
-export const decodePendingRequest = Schema.decodeUnknownEffect(PendingRequestJson);
+const decodePendingRequest = Schema.decodeUnknownEffect(PendingRequestJson);
+export const preparePendingWebhookEntry = Effect.fn(
+  "ScheduledTaskService.preparePendingWebhookEntry",
+)(function* <E>(input: {
+  readonly taskId: ScheduledTaskId;
+  readonly entry: {
+    readonly delivery_id: string;
+    readonly coalesce_key: string;
+    readonly task_json: string;
+    readonly request_json: string;
+    readonly state: string;
+  };
+  readonly findTask: (taskId: ScheduledTaskId) => Effect.Effect<ScheduledTask | null, E>;
+  readonly randomFrameId: Effect.Effect<string, E>;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const snapshot = yield* decodePendingTask(input.entry.task_json);
+  if (input.entry.coalesce_key.startsWith(IMMEDIATE_WEBHOOK_COALESCE_PREFIX)) {
+    const [logged] = yield* sql<{ readonly rendered_prompt: string | null }>`
+      SELECT rendered_prompt FROM scheduled_task_webhook_deliveries
+      WHERE delivery_id = ${input.entry.delivery_id}
+    `.pipe(NodeSqliteClient.readOnly);
+    if (logged?.rendered_prompt != null) {
+      return {
+        task: snapshot,
+        taskJson: null,
+        rendered: { prompt: logged.rendered_prompt, missing: [] as string[] },
+        alreadyRendered: true,
+      };
+    }
+  }
+  // A running row was already sent, so recovery keeps the prompt it was sent with.
+  const current = input.entry.state === "dispatching" ? yield* input.findTask(input.taskId) : null;
+  // The snapshot keeps the identity runTask checks; the prompt is the one saved now.
+  const task =
+    current?.createdAt === snapshot.createdAt && current.prompt !== snapshot.prompt
+      ? { ...snapshot, prompt: current.prompt }
+      : snapshot;
+  const request = yield* decodePendingRequest(input.entry.request_json);
+  const frameId = yield* input.randomFrameId;
+  return {
+    task,
+    taskJson: task === snapshot ? null : yield* encodePendingTask(task),
+    rendered: renderWebhookPrompt(task.prompt, request, frameId),
+    alreadyRendered: false,
+  };
+});
+
 export const dedupeError = (cause: unknown) =>
   new ScheduledTaskError({ message: "Could not persist webhook dedupe state.", cause });

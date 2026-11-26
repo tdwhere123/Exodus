@@ -24,7 +24,13 @@ import * as Stream from "effect/Stream";
 import type { OrchestrationEventStoreError } from "../../persistence/Errors.ts";
 import { OrchestrationEventStore } from "../../persistence/OrchestrationEventStore.ts";
 import { readSubscriptionsInTx, readSnapshotInTx } from "./observationProjectionRows.ts";
-import { ScopedStreamTracker, isEntityInSubscriberScope } from "./observationSubscriberScope.ts";
+import {
+  ScopedStreamTracker,
+  isEntityInSubscriberScope,
+  isTerminalRemovalInCatchUpScope,
+  keyForEntity,
+  versionForEntity,
+} from "./observationSubscriberScope.ts";
 
 const OBSERVATION_PROJECTION_AGGREGATE_KIND = "exodus_observation" as const;
 export const OBSERVATION_PROJECTION_STREAM_ID = "exodus_observation" as const;
@@ -63,8 +69,17 @@ export const appendObservationEventsInTx = Effect.fn("ObservationQuery.appendEve
   sql: SqlClient.SqlClient,
   events: ReadonlyArray<ObservationProjectionStoredEvent>,
 ) {
+  if (events.length === 0) return;
+  const [current] = yield* sql<{ readonly maxVersion: number | null }>`
+    SELECT MAX(stream_version) AS maxVersion
+    FROM orchestration_events
+    WHERE aggregate_kind = ${OBSERVATION_PROJECTION_AGGREGATE_KIND}
+      AND stream_id = ${OBSERVATION_PROJECTION_STREAM_ID}
+  `;
+  let nextVersion = (current?.maxVersion ?? -1) + 1;
   for (const event of events) {
     const payload = yield* encodeStoredChange(event.change);
+    const streamVersion = nextVersion++;
     yield* sql`
       INSERT INTO orchestration_events (
         event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at,
@@ -72,11 +87,7 @@ export const appendObservationEventsInTx = Effect.fn("ObservationQuery.appendEve
       )
       VALUES (
         ${event.eventId}, ${OBSERVATION_PROJECTION_AGGREGATE_KIND}, ${OBSERVATION_PROJECTION_STREAM_ID},
-        COALESCE((
-          SELECT MAX(stream_version) + 1 FROM orchestration_events
-          WHERE aggregate_kind = ${OBSERVATION_PROJECTION_AGGREGATE_KIND}
-            AND stream_id = ${OBSERVATION_PROJECTION_STREAM_ID}
-        ), 0),
+        ${streamVersion},
         ${OBSERVATION_PROJECTION_EVENT_TYPE}, ${event.occurredAt}, ${event.requestId},
         'server', ${payload}, '{}', 2
       )
@@ -245,6 +256,7 @@ export const makeProjectionStream = Effect.gen(function* () {
     tracker: ScopedStreamTracker,
     visibleSubIdsForBot: ReadonlySet<string>,
     nowIso: ObservationInstant,
+    isCatchUpReplay: boolean,
   ) {
     const cursor = makeCursor(row.sequence);
     const toDelta = (change: ObservationProjectionChange): ObservationProjectionStreamItem => ({
@@ -259,15 +271,18 @@ export const makeProjectionStream = Effect.gen(function* () {
     });
 
     if (row.change.kind === "remove") {
+      const removed = tracker.removeKey(row.change.key, row.change.version);
       const removals =
-        request.subscriptionId === undefined && request.botId === undefined
-          ? tracker.has(row.change.key)
-            ? tracker.removeKey(row.change.key, row.change.version)
-            : [{ key: row.change.key, version: row.change.version }]
-          : tracker.removeKey(row.change.key, row.change.version);
-      return removals.map(({ key, version }) =>
-        toDelta({ kind: "remove", key, version }),
-      );
+        removed.length > 0
+          ? removed
+          : (request.subscriptionId === undefined && request.botId === undefined) ||
+              (isCatchUpReplay &&
+                (request.subscriptionId === undefined ||
+                  ("subscriptionId" in row.change.key &&
+                    row.change.key.subscriptionId === request.subscriptionId)))
+            ? [{ key: row.change.key, version: row.change.version }]
+            : [];
+      return removals.map(({ key, version }) => toDelta({ kind: "remove", key, version }));
     }
 
     const entity = row.change.entity;
@@ -289,13 +304,22 @@ export const makeProjectionStream = Effect.gen(function* () {
       nowIso,
     );
     const applied = tracker.applyUpsert(entity, inScope);
-    if (applied.action === "skip") return [] as ReadonlyArray<ObservationProjectionStreamItem>;
+    if (applied.action === "skip") {
+      if (isCatchUpReplay && isTerminalRemovalInCatchUpScope(entity, request, nowIso)) {
+        return [
+          toDelta({
+            kind: "remove",
+            key: keyForEntity(entity),
+            version: versionForEntity(entity),
+          }),
+        ];
+      }
+      return [] as ReadonlyArray<ObservationProjectionStreamItem>;
+    }
     if (applied.action === "emit_upsert") {
       return [toDelta({ kind: "upsert", entity: applied.entity })];
     }
-    return applied.removals.map(({ key, version }) =>
-      toDelta({ kind: "remove", key, version }),
-    );
+    return applied.removals.map(({ key, version }) => toDelta({ kind: "remove", key, version }));
   });
 
   const makeReplayTail = (
@@ -333,7 +357,14 @@ export const makeProjectionStream = Effect.gen(function* () {
                 const visibleSubIds = new Set(visibleSubs.map((s) => s.subscriptionId));
                 const items: Array<ObservationProjectionStreamItem> = [];
                 for (const row of page.rows) {
-                  const projected = yield* projectReplayedRow(row, request, tracker, visibleSubIds, nowIso);
+                  const projected = yield* projectReplayedRow(
+                    row,
+                    request,
+                    tracker,
+                    visibleSubIds,
+                    nowIso,
+                    replayHead !== null,
+                  );
                   items.push(...projected);
                 }
                 return {
@@ -367,16 +398,16 @@ export const makeProjectionStream = Effect.gen(function* () {
       );
   };
 
-  const subscribeStream = (
-    request: ObservationSubscribeRequest = {},
-  ) =>
+  const subscribeStream = (request: ObservationSubscribeRequest = {}) =>
     Stream.unwrap(
       Effect.gen(function* () {
         // Subscribe before reading SQLite bounds so no commit notification is missed across snapshot boundary.
         const { commits } = yield* eventStore.subscribeExodusCommits;
         const tracker = new ScopedStreamTracker();
         const filterRequest: ObservationSnapshotRequest = {
-          ...(request.subscriptionId === undefined ? {} : { subscriptionId: request.subscriptionId }),
+          ...(request.subscriptionId === undefined
+            ? {}
+            : { subscriptionId: request.subscriptionId }),
           ...(request.botId === undefined ? {} : { botId: request.botId }),
         };
 

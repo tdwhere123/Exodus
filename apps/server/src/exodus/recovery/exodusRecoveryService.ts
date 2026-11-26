@@ -50,7 +50,10 @@ const recover = Effect.fnUntraced(function* (readyWork?: Effect.Effect<unknown>)
            SELECT 1 FROM exodus_recipient_deliveries delivery
            JOIN exodus_execution_bindings binding ON binding.binding_id = delivery.binding_id
            WHERE delivery.status = 'unknown' AND binding.thread_id = effect.thread_id
-             AND delivery.command_id = json_extract(effect.payload_json, '$.message.messageId')
+             AND delivery.command_id = CASE
+               WHEN json_valid(effect.payload_json)
+               THEN json_extract(effect.payload_json, '$.message.messageId')
+             END
          )))
       + (SELECT count(*) FROM exodus_recipient_deliveries WHERE status = 'unknown') AS count
   `;
@@ -96,9 +99,10 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const context = yield* Effect.context<Effect.Services<Recovery>>();
     return ExodusRecoveryService.of({
-      recoverOnStartup: Effect.fn("ExodusRecoveryService.recoverOnStartup")((
-        readyWork?: Effect.Effect<unknown>,
-      ) => recover(readyWork).pipe(Effect.provideContext(context))),
+      recoverOnStartup: Effect.fn("ExodusRecoveryService.recoverOnStartup")(
+        (readyWork?: Effect.Effect<unknown>) =>
+          recover(readyWork).pipe(Effect.provideContext(context)),
+      ),
     });
   }),
 );

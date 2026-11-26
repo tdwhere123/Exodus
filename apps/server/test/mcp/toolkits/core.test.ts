@@ -1129,6 +1129,7 @@ it.effect.each([
         Layer.provide(
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({
             list: () => Effect.succeed({ tasks }),
+            readObservation: () => Effect.undefined,
             runNow: () => Effect.fail(error),
           }),
         ),
@@ -1169,6 +1170,7 @@ it.effect("run_scheduled_task_now reports why a started run failed to dispatch",
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({
             list: () =>
               Effect.succeed({ tasks: [scheduledTask("task-full-access", "full-access")] }),
+            readObservation: () => Effect.undefined,
             runNow: () =>
               Effect.succeed({
                 threadId: null,

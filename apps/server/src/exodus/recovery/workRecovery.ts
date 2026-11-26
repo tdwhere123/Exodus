@@ -151,6 +151,7 @@ export const reconcileWorkOnStartup = Effect.fn("WorkStartupRecovery.reconcile")
     LEFT JOIN orchestration_v2_effect_outbox effect ON effect.effect_id = (
       SELECT candidate.effect_id FROM orchestration_v2_effect_outbox candidate
       WHERE candidate.thread_id = attempt.child_thread_id AND candidate.effect_type = 'exodus.native.dispatch'
+        AND json_valid(candidate.payload_json) = 1
         AND json_extract(candidate.payload_json, '$.message.worker.attemptId') = attempt.attempt_id
       ORDER BY candidate.rowid DESC LIMIT 1
     )

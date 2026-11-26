@@ -1,9 +1,4 @@
-import {
-  CommandId,
-  EffectOutboxOutcomeCode,
-  RunId,
-  ThreadId,
-} from "@exodus/contracts";
+import { CommandId, EffectOutboxOutcomeCode, RunId, ThreadId } from "@exodus/contracts";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
@@ -397,7 +392,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             WHERE thread_id = ${threadId}
               AND status IN ('pending', 'running')
               AND effect_type IN ${sql.in(effectTypes)}
-              ${runId === undefined ? sql`` : sql`AND json_extract(payload_json, '$.runId') = ${runId}`}
+              ${runId === undefined ? sql`` : sql`AND json_valid(payload_json) = 1 AND json_extract(payload_json, '$.runId') = ${runId}`}
             RETURNING effect_id
           `;
           return rows.map(({ effect_id }) => effect_id);
@@ -612,6 +607,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                   SELECT 1 FROM orchestration_v2_projection_runs AS recovery_run
                   WHERE recovery_run.thread_id = orchestration_v2_effect_outbox.thread_id
                     AND recovery_run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+                    AND json_valid(orchestration_v2_effect_outbox.payload_json) = 1
                     AND json_extract(recovery_run.payload_json, '$.restartContinuationOfRunId') =
                       json_extract(orchestration_v2_effect_outbox.payload_json, '$.sourceRunId')
                 )

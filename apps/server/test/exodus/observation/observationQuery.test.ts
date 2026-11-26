@@ -123,7 +123,14 @@ const insertBaseFixtures = Effect.gen(function* () {
         schemaVersion: 1,
         sourceSelectors: [{ ownerKind: "project", projectId: projectA }],
         triggers: ["pull_request"],
-        allowedActions: [{ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience: { kind: "project", projectId: projectA } }],
+        allowedActions: [
+          {
+            schemaVersion: 1,
+            executorKind: "bot_worker",
+            toolIds: [],
+            audience: { kind: "project", projectId: projectA },
+          },
+        ],
         allowedToolIds: [],
         runtimeCeiling: { maxRuntimeMode: "approval-required", allowNetwork: false },
         allowedAudiences: [{ kind: "project", projectId: projectA }],
@@ -203,7 +210,11 @@ it.effect(
       const query = yield* ObservationQuery.ObservationQuery;
 
       const full = yield* query.snapshot();
-      expect(full.subscriptions?.map((s) => s.subscriptionId)).toEqual([subBotB, subProject, subPrivate]);
+      expect(full.subscriptions?.map((s) => s.subscriptionId)).toEqual([
+        subBotB,
+        subProject,
+        subPrivate,
+      ]);
       expect(full.coverageIntervals).toHaveLength(1);
       expect(full.coverageIntervals?.[0]?.coverageMode).toBe("history_gap");
       expect(full.automationGrants?.map((g) => g.grantId)).toEqual([grantA]);
@@ -469,6 +480,37 @@ it.effect(
       );
       expect(removedGrantItem).toBeDefined();
 
+      // Reconnecting from a cursor before revocation still emits remove deltas (not dropped by head seeding)
+      const reconnected = Array.from(
+        yield* query
+          .subscribeStream({
+            after: ProjectionCursor.make({
+              streamId: ObservationQuery.OBSERVATION_PROJECTION_STREAM_ID,
+              sequence: 3,
+            }),
+          })
+          .pipe(
+            Stream.takeUntil((item) => item.kind === "synchronized"),
+            Stream.runCollect,
+          ),
+      );
+      expect(
+        reconnected.some(
+          (item) =>
+            item.kind === "delta" &&
+            item.delta.change.kind === "remove" &&
+            item.delta.change.key.entity === "automation_grant",
+        ),
+      ).toBe(true);
+      expect(
+        reconnected.some(
+          (item) =>
+            item.kind === "delta" &&
+            item.delta.change.kind === "remove" &&
+            item.delta.change.key.entity === "subscription",
+        ),
+      ).toBe(true);
+
       // Resume from expired cursor -> snapshot_required(cursor_expired) and stream_changed
       const wrongStream = Array.from(
         yield* query
@@ -512,6 +554,10 @@ it.effect(
         return yield* Effect.die("Expected event history pages");
       }
       expect(page2.items[0]?.eventId).not.toBe(page1.items[0]?.eventId);
-      assert.isTrue(newRule.ruleId !== undefined && newDelivery.deliveryId !== undefined && newDisclosure.disclosureId !== undefined);
+      assert.isTrue(
+        newRule.ruleId !== undefined &&
+          newDelivery.deliveryId !== undefined &&
+          newDisclosure.disclosureId !== undefined,
+      );
     }).pipe(Effect.provide(testLayer)),
 );

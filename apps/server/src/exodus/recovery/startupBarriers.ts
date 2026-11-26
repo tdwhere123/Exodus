@@ -151,7 +151,10 @@ const readBarriers = Effect.fn("StartupBarrierRegistry.read")(function* (
       ${blockedThread(sql, sql`effect.thread_id`)}
       OR (effect.effect_type = 'exodus.native.dispatch' AND EXISTS (
         SELECT 1 FROM exodus_recipient_deliveries delivery
-        WHERE delivery.command_id = json_extract(effect.payload_json, '$.message.messageId')
+        WHERE delivery.command_id = CASE
+            WHEN json_valid(effect.payload_json)
+            THEN json_extract(effect.payload_json, '$.message.messageId')
+          END
           AND delivery.status = 'cancelled'
       ))
     )

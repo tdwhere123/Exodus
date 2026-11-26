@@ -67,11 +67,17 @@ import {
   readCursorInTx,
 } from "../../../src/exodus/observation/observationStore.ts";
 import { recordScheduledObservationInTx } from "../../../src/exodus/observation/webhookObservation.ts";
-import { fingerprintRequest, insertReceipt } from "../../../src/exodus/persistence/CommandReceipts.ts";
+import {
+  fingerprintRequest,
+  insertReceipt,
+} from "../../../src/exodus/persistence/CommandReceipts.ts";
 import { RoomRecoveryService } from "../../../src/exodus/rooms/recovery/roomRecoveryService.ts";
 import * as RoomRecovery from "../../../src/exodus/rooms/recovery/roomRecoveryService.ts";
 import { LifecycleService } from "../../../src/exodus/lifecycle/lifecycleService.ts";
-import { associateExecutionRun, freezeExecutionSnapshot } from "../../../src/exodus/runtime/executionSnapshots.ts";
+import {
+  associateExecutionRun,
+  freezeExecutionSnapshot,
+} from "../../../src/exodus/runtime/executionSnapshots.ts";
 import * as WorkReconciler from "../../../src/exodus/work/workReconciler.ts";
 import {
   attachAttemptRunIdInTx,
@@ -626,7 +632,10 @@ it.effect("settles an unknown observation wake from a durable receipt or executi
       origin: {
         conversationId: null,
         bindingId: null,
-        initiator: { kind: "automation", deliveryId: ObservationDeliveryId.make(restoredDelivery.id) },
+        initiator: {
+          kind: "automation",
+          deliveryId: ObservationDeliveryId.make(restoredDelivery.id),
+        },
         audience: { kind: "bot_private", botId },
         messageId: null,
       },
@@ -656,12 +665,8 @@ it.effect("settles an unknown observation wake from a durable receipt or executi
       [admitted, unproven, { id: restoredDelivery.id }]
         .map((row) => ({
           id: row.id,
-          status:
-            row.id === unproven.id
-              ? "unknown"
-              : "admitted",
-          executionRef:
-            row.id === restoredDelivery.id ? seededWork.attempt.attemptId : null,
+          status: row.id === unproven.id ? "unknown" : "admitted",
+          executionRef: row.id === restoredDelivery.id ? seededWork.attempt.attemptId : null,
         }))
         .sort((l, r) => (l.id < r.id ? -1 : l.id > r.id ? 1 : 0)),
     );
@@ -1072,4 +1077,34 @@ it.effect.each([
       isArchivedLateResult: input.cancelled,
     });
   }).pipe(Effect.provide(services)),
+);
+
+it.effect(
+  "ignores corrupt non-JSON outbox payloads during startup recovery instead of aborting",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+      INSERT INTO orchestration_v2_effect_outbox (
+        effect_id, command_id, thread_id, effect_type, payload_json, status,
+        attempt_count, available_at, created_at, updated_at
+      ) VALUES (
+        'effect:corrupt-json', 'cmd:corrupt-json', 'thread:corrupt-json', 'provider-turn.start',
+        '{corrupt-json', 'pending', 0, ${at}, ${at}, ${at}
+      )
+    `;
+      const report = yield* Effect.flatMap(Recovery.ExodusRecoveryService, (recovery) =>
+        recovery.recoverOnStartup(),
+      ).pipe(
+        Effect.provide(
+          Recovery.layer.pipe(Layer.provide(Layer.merge(RoomRecovery.layer, noDeletionJobs))),
+        ),
+      );
+      assert.deepEqual(report.phaseOrder, [
+        "barriers",
+        "provider_and_observation",
+        "domain_reconciliation",
+        "ready_for_dispatch",
+      ]);
+    }).pipe(Effect.provide(services)),
 );

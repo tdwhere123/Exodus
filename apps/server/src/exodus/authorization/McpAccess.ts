@@ -143,6 +143,17 @@ export const authorizeScheduledTask = Effect.fn("ExodusMcpAccess.authorizeSchedu
     const caller = yield* readScheduledTaskCaller(scope);
     yield* authorizeTarget(scope, { projectId: task.projectId });
     if (caller === undefined) {
+      if (readObservation !== undefined) {
+        const observation = yield* readObservation(task).pipe(Effect.mapError(() => lookupFailed));
+        if (
+          observation !== undefined &&
+          (observation.subscription.exclusiveBotId !== null ||
+            observation.subscription.ownerKind === "bot_private" ||
+            observation.rules.some((rule) => rule.executorKind === "bot_worker"))
+        ) {
+          return yield* denied("scheduled_task_owner");
+        }
+      }
       if (task.threadId !== null) {
         yield* authorizeTarget(scope, { projectId: task.projectId, threadId: task.threadId });
       }
@@ -199,8 +210,9 @@ export const requireNativeScheduleThread = Effect.fn("ExodusMcpAccess.requireNat
         projectId,
       });
       if (
-        decision !== undefined &&
-        (decision.decision !== "allow" || decision.subject !== "native")
+        decision === undefined ||
+        decision.decision !== "allow" ||
+        decision.subject !== "native"
       ) {
         return yield* denyNativeSchedule();
       }
@@ -209,15 +221,21 @@ export const requireNativeScheduleThread = Effect.fn("ExodusMcpAccess.requireNat
     if (scope.client === undefined) return yield* denyNativeSchedule();
     if (threadId === undefined) return;
     const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
-    if (sql !== undefined) {
-      const [binding] = yield* sql`
-        SELECT 1 FROM exodus_execution_bindings WHERE thread_id = ${threadId} LIMIT 1
-      `.pipe(
-        NodeSqliteClient.readOnly,
-        Effect.mapError(() => lookupFailed),
-      );
-      if (binding !== undefined) return yield* denyNativeSchedule();
-    }
+    if (sql === undefined) return yield* denyNativeSchedule();
+    const [nativeThread] = yield* sql`
+      SELECT 1 FROM orchestration_v2_projection_threads AS thread
+      WHERE thread.thread_id = ${threadId}
+        AND thread.deleted_at IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM exodus_execution_bindings AS binding
+          WHERE binding.thread_id = thread.thread_id
+        )
+      LIMIT 1
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError(() => lookupFailed),
+    );
+    if (nativeThread === undefined) return yield* denyNativeSchedule();
   },
 );
 

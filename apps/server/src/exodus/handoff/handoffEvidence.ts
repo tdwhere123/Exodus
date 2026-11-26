@@ -41,6 +41,31 @@ const decodePlan = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Array(Schema.Struct({ plan: Schema.optionalKey(StoredPlan) }))),
 );
 
+export const readHandoffConstituentsById = Effect.fn("SegmentHandoff.readConstituentsById")(
+  function* (handoffId: HandoffId) {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{
+      readonly included: string;
+      readonly excluded: string;
+      readonly droppedMixedSummary: number;
+    }>`
+      SELECT included_sources_json AS included, excluded_sources_json AS excluded,
+             dropped_mixed_summary AS droppedMixedSummary
+      FROM exodus_handoff_evidence
+      WHERE handoff_id = ${handoffId}
+      LIMIT 1
+    `;
+    if (row === undefined) return undefined;
+    const plan =
+      Option.getOrUndefined(decodePlan(row.included))?.[0]?.plan ??
+      Option.getOrUndefined(decodePlan(row.excluded))?.[0]?.plan;
+    return {
+      droppedMixedSummary: row.droppedMixedSummary !== 0,
+      constituentSources: plan?.constituentSources ?? [],
+    };
+  },
+);
+
 // Public evidence decodes the source fields. The retained plan pins what a retry must recheck.
 function encodeEvidence<T extends SourceRevisionRef | HandoffExcludedSource>(
   sources: ReadonlyArray<T>,

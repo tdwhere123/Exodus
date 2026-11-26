@@ -426,12 +426,12 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
     [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: Effect.fn("ws.handlers.exodusQuery.richContentList")(
       function* (input) {
         const principal = verifyHumanReadPrincipal(yield* resolveSession(deps));
-        if (input.caller === undefined && principal === undefined) {
+        if (principal === undefined) {
           return { views: [] };
         }
         return yield* richContent.listViews({
-          ...input,
-          ...(input.caller === undefined && principal !== undefined ? { principal } : {}),
+          conversationId: input.conversationId,
+          principal,
         });
       },
     ),
@@ -439,7 +439,7 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
       "ws.handlers.exodusQuery.richContentReplay",
     )(function* (input) {
       const principal = verifyHumanReadPrincipal(yield* resolveSession(deps));
-      if (input.caller === undefined && principal === undefined) {
+      if (principal === undefined) {
         return {
           kind: "invalidated",
           viewId: input.viewId,
@@ -447,8 +447,8 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
         } as const;
       }
       return yield* richContent.replayView({
-        ...input,
-        ...(input.caller === undefined && principal !== undefined ? { principal } : {}),
+        viewId: input.viewId,
+        principal,
       });
     }),
     [EXODUS_OBSERVATION_QUERY_METHODS.snapshot]: (input) =>

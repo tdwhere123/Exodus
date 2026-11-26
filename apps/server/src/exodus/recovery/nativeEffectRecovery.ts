@@ -36,7 +36,10 @@ const reconcileNativeEffectsInTx = Effect.fn("NativeEffectRecovery.reconcileNati
       AND NOT (effect_type = 'exodus.native.dispatch' AND EXISTS (
         SELECT 1 FROM exodus_recipient_deliveries delivery
         JOIN exodus_execution_bindings binding ON binding.binding_id = delivery.binding_id
-        WHERE delivery.command_id = json_extract(effect.payload_json, '$.message.messageId')
+        WHERE delivery.command_id = CASE
+            WHEN json_valid(effect.payload_json)
+            THEN json_extract(effect.payload_json, '$.message.messageId')
+          END
           AND binding.thread_id = effect.thread_id
           AND delivery.status NOT IN ('cancelled', 'rejected')
       ))
@@ -91,11 +94,7 @@ const reconcileNativeEffectsInTx = Effect.fn("NativeEffectRecovery.reconcileNati
           ? nativeRejectionPrefix
           : `${nativeRejectionPrefix} ${receipt.error}`
         : unknownNativeEffectReason;
-    const outcomeCode = accepted
-      ? "succeeded"
-      : rejected
-        ? "failed"
-        : "unknown_native_effect";
+    const outcomeCode = accepted ? "succeeded" : rejected ? "failed" : "unknown_native_effect";
     yield* sql`
       UPDATE orchestration_v2_effect_outbox
       SET status = ${accepted ? "succeeded" : rejected ? "failed" : "cancelled"},
@@ -131,7 +130,10 @@ export const reconcileEffectsAfterProcessLoss = Effect.fn("NativeEffectRecovery.
             ${blockedRestartThread(sql, sql`effect.thread_id`)})
           OR (effect_type = 'exodus.worker.answer' AND effect.attempt_count = 0 AND EXISTS (
             SELECT 1 FROM orchestration_v2_projection_runtime_requests request
-            WHERE request.runtime_request_id = json_extract(effect.payload_json, '$.requestId')
+            WHERE request.runtime_request_id = CASE
+                WHEN json_valid(effect.payload_json)
+                THEN json_extract(effect.payload_json, '$.requestId')
+              END
               AND request.thread_id = effect.thread_id AND request.status <> 'pending'
           ))
         )

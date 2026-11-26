@@ -826,10 +826,7 @@ it.effect(
         return yield* Effect.die("Expected verified human source authorization");
       }
       assert.deepEqual(yield* authorizeHumanSourceRead(human, userSource), allowed);
-      assert.deepEqual(
-        yield* authorizePrincipalSourceRead(human, userSource),
-        allowed,
-      );
+      assert.deepEqual(yield* authorizePrincipalSourceRead(human, userSource), allowed);
       const forgedHuman = {
         kind: "verified_human",
         sessionId: AuthSessionId.make("forged"),
@@ -842,10 +839,7 @@ it.effect(
         ),
         denied,
       );
-      assert.deepEqual(
-        yield* authorizePrincipalSourceRead(forgedHuman, userSource),
-        denied,
-      );
+      assert.deepEqual(yield* authorizePrincipalSourceRead(forgedHuman, userSource), denied);
 
       // Without an active disclosure grant, Bot, Room, and Worker are all denied.
       assert.deepEqual(yield* authorization.authorizeSourceRead(mainCaller, userSource), denied);
@@ -916,7 +910,13 @@ it.effect(
           },
         ],
         createdAt: observedAt,
-      }).pipe(Effect.provide(PersonaDocuments.layer.pipe(Layer.provide(ServerConfig.layerTest("/tmp", { prefix: "exodus-authz-" })))));
+      }).pipe(
+        Effect.provide(
+          PersonaDocuments.layer.pipe(
+            Layer.provide(ServerConfig.layerTest("/tmp", { prefix: "exodus-authz-" })),
+          ),
+        ),
+      );
       assert.isTrue(snapshotOk);
 
       const { workItem } = yield* createWorkItemWithInitialAttemptInTx({
@@ -984,6 +984,61 @@ it.effect(
         denied,
       );
       // Unused grant2 remains isolated.
-      assert.deepEqual(yield* authorization.authorizeSourceRead(workerCaller, extraUserSource), denied);
+      assert.deepEqual(
+        yield* authorization.authorizeSourceRead(workerCaller, extraUserSource),
+        denied,
+      );
     }).pipe(Effect.provide(Layer.merge(layer, NodeServices.layer))),
+);
+
+it.effect(
+  "fails closed for an ephemeral worker when its execution snapshot is missing instead of falling through to bot disclosures",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* seedWorker();
+      const observedAt = "2026-11-20T00:00:00.000Z";
+      const userSource = {
+        sourceId: SourceId.make("source:worker-missing-snapshot"),
+        revision: Revision.make(1),
+        owner: { kind: "user_private" as const },
+        locator: {
+          kind: "thread_message" as const,
+          threadId,
+          messageId: MessageId.make("message:worker-missing-snapshot"),
+        },
+        digest: "digest-worker-missing-snap",
+        author: { kind: "user" as const },
+        publicationStatus: "committed" as const,
+        createdAt: observedAt,
+        deletedAt: null,
+      };
+      const sql = yield* SqlClient.SqlClient;
+      const grantReq = RequestId.make("req-worker-missing-snap-disclose");
+      yield* sql`
+        INSERT INTO exodus_command_receipts (
+          request_id, receipt_id, command, request_digest, payload_hash, outcome_json, created_at
+        ) VALUES (
+          ${grantReq}, 'rcpt-worker-missing-snap', 'exodus.disclosure.grant', 'dm', 'pm',
+          '{"kind":"success","value":{}}', ${observedAt}
+        )
+      `;
+      yield* createFormalSource(userSource);
+      yield* createSourceDisclosureInTx({
+        targetBotId: botId,
+        sourceId: userSource.sourceId,
+        sourceRevision: userSource.revision,
+        commandRequestId: grantReq,
+        now: observedAt,
+      });
+      const authorization = yield* SourceAuthorization.SourceAuthorization;
+      assert.deepEqual(yield* authorization.authorizeSourceRead(mainCaller, userSource), {
+        decision: "allow",
+        subject: "exodus",
+      });
+      assert.deepEqual(yield* authorization.authorizeSourceRead(workerCaller, userSource), {
+        decision: "deny",
+        reason: "source_scope_denied",
+      });
+    }).pipe(Effect.provide(layer)),
 );

@@ -1,7 +1,15 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ScheduledTask, ScheduledTaskError, ThreadId } from "@exodus/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ScheduledTask,
+  ScheduledTaskError,
+  ThreadId,
+} from "@exodus/contracts";
 import { AutomationGrantId, RequestId, ToolId } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -21,9 +29,20 @@ import * as RemoteDelegation from "../../../src/peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "../../../src/mcp/McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "../../../src/mcp/OrchestratorMcpService.ts";
-import { AutomationGrants, layerAutomationGrants } from "../../../src/exodus/observation/automationGrants.ts";
-import { bindScheduledTaskOwnerInTx, readScheduledTaskObservation } from "../../../src/exodus/observation/scheduledTaskObservation.ts";
-import { authorizeScheduledTask, fenceScheduledTaskTools, readScheduledTaskCaller } from "../../../src/exodus/authorization/McpAccess.ts";
+import {
+  AutomationGrants,
+  layerAutomationGrants,
+} from "../../../src/exodus/observation/automationGrants.ts";
+import {
+  bindScheduledTaskOwnerInTx,
+  readScheduledTaskObservation,
+} from "../../../src/exodus/observation/scheduledTaskObservation.ts";
+import {
+  authorizeScheduledTask,
+  fenceScheduledTaskTools,
+  readScheduledTaskCaller,
+  requireNativeScheduleThread,
+} from "../../../src/exodus/authorization/McpAccess.ts";
 import { SourceAuthorization } from "../../../src/exodus/authorization/SourceAuthorization.ts";
 import {
   botId,
@@ -154,32 +173,56 @@ it.effect("authorizes a detached schedule for its Bot and rejects a revoked Auto
     const audience = { kind: "bot_private", botId };
     const grants = yield* AutomationGrants;
     const granted = yield* grants.dispatchHuman({
-      command: "automation.putGrant", requestId: RequestId.make("grant-detached-task"),
+      command: "automation.putGrant",
+      requestId: RequestId.make("grant-detached-task"),
       expectedVersion: null,
       payload: {
-        grantId, botId, projectId: projectA,
+        grantId,
+        botId,
+        projectId: projectA,
         ceiling: {
           schemaVersion: 1,
           sourceSelectors: [{ ownerKind: "project", projectId: projectA }],
           triggers: ["schedule"],
           allowedActions: [{ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience }],
-          allowedToolIds: [], allowedAudiences: [audience],
+          allowedToolIds: [],
+          allowedAudiences: [audience],
           runtimeCeiling: { maxRuntimeMode: "approval-required" },
-          minIntervalMs: 60_000, quotaWindowMs: 60_000, maxRunsPerWindow: 1,
-          maxCostUnitsPerWindow: null, maxConcurrency: 1, maxDepth: 0, maxFanOut: 1,
-          allowWebhook: false, allowOfflineCatchup: false,
+          minIntervalMs: 60_000,
+          quotaWindowMs: 60_000,
+          maxRunsPerWindow: 1,
+          maxCostUnitsPerWindow: null,
+          maxConcurrency: 1,
+          maxDepth: 0,
+          maxFanOut: 1,
+          allowWebhook: false,
+          allowOfflineCatchup: false,
         },
       },
     });
     assert.equal(granted.outcome.kind, "success");
     const at = "2026-11-26T00:00:00.000Z";
     const detached = decodeScheduledTask({
-      id: "task:detached", title: "Check build", prompt: "Read the last build status", enabled: true,
-      schedule: { type: "interval", everyMs: 60_000 }, projectId: projectA, threadId: null,
-      workspaceStrategy: { type: "root" }, modelSelection: { instanceId, model: "local" },
-      runtimeMode: "approval-required", interactionMode: "default",
-      createdBy: "agent", creationSource: "mcp", createdAt: at, updatedAt: at,
-      nextRunAt: null, lastRunAt: null, lastRunStatus: "never", lastRunError: null, runCount: 0,
+      id: "task:detached",
+      title: "Check build",
+      prompt: "Read the last build status",
+      enabled: true,
+      schedule: { type: "interval", everyMs: 60_000 },
+      projectId: projectA,
+      threadId: null,
+      workspaceStrategy: { type: "root" },
+      modelSelection: { instanceId, model: "local" },
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      createdBy: "agent",
+      creationSource: "mcp",
+      createdAt: at,
+      updatedAt: at,
+      nextRunAt: null,
+      lastRunAt: null,
+      lastRunStatus: "never",
+      lastRunError: null,
+      runCount: 0,
     });
     yield* sql.withTransaction(bindScheduledTaskOwnerInTx(detached, roomCaller));
     const authorization = yield* SourceAuthorization;
@@ -188,10 +231,12 @@ it.effect("authorizes a detached schedule for its Bot and rejects a revoked Auto
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.mapError((cause) => new ScheduledTaskError({ message: "Lookup failed", cause })),
       ),
-    ).pipe(Effect.provideService(SourceAuthorization, {
-      ...authorization,
-      authorizeExecution: () => Effect.succeed({ decision: "allow", subject: "exodus" }),
-    }));
+    ).pipe(
+      Effect.provideService(SourceAuthorization, {
+        ...authorization,
+        authorizeExecution: () => Effect.succeed({ decision: "allow", subject: "exodus" }),
+      }),
+    );
     assert.equal((yield* authorize)?.botId, botId);
     yield* sql`UPDATE exodus_automation_grants SET revoked_at = ${at}, revision = revision + 1 WHERE grant_id = ${grantId}`;
     assert.equal((yield* authorize.pipe(Effect.flip)).code, "capability_denied");
@@ -290,4 +335,111 @@ it.effect("leaves native T3 callers unconstrained when the authorization service
       [threadId, nativeThreadId, otherThreadId, projectBThreadId],
     );
   }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("blocks native MCP callers from operating on Bot-owned Automation schedules", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seedMainBot();
+    yield* seedRoomMember();
+    yield* grantProject("grant-native-schedule-deny");
+    const grantId = AutomationGrantId.make("native-deny-grant");
+    const audience = { kind: "bot_private", botId };
+    const grants = yield* AutomationGrants;
+    const granted = yield* grants.dispatchHuman({
+      command: "automation.putGrant",
+      requestId: RequestId.make("req-native-schedule-deny"),
+      expectedVersion: null,
+      payload: {
+        grantId,
+        botId,
+        projectId: projectA,
+        ceiling: {
+          schemaVersion: 1,
+          sourceSelectors: [{ ownerKind: "project", projectId: projectA }],
+          triggers: ["schedule"],
+          allowedActions: [{ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience }],
+          allowedToolIds: [],
+          allowedAudiences: [audience],
+          runtimeCeiling: { maxRuntimeMode: "approval-required" },
+          minIntervalMs: 60_000,
+          quotaWindowMs: 60_000,
+          maxRunsPerWindow: 1,
+          maxCostUnitsPerWindow: null,
+          maxConcurrency: 1,
+          maxDepth: 0,
+          maxFanOut: 1,
+          allowWebhook: false,
+          allowOfflineCatchup: false,
+        },
+      },
+    });
+    assert.equal(granted.outcome.kind, "success");
+    const at = "2026-11-26T00:00:00.000Z";
+    const botOwnedTask = decodeScheduledTask({
+      id: "task:bot-owned-native-deny",
+      title: "Bot automation",
+      prompt: "Inspect status",
+      enabled: true,
+      schedule: { type: "interval", everyMs: 60_000 },
+      projectId: projectA,
+      threadId: null,
+      workspaceStrategy: { type: "root" },
+      modelSelection: { instanceId, model: "local" },
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      createdBy: "agent",
+      creationSource: "mcp",
+      createdAt: at,
+      updatedAt: at,
+      nextRunAt: null,
+      lastRunAt: null,
+      lastRunStatus: "never",
+      lastRunError: null,
+      runCount: 0,
+    });
+    yield* sql.withTransaction(bindScheduledTaskOwnerInTx(botOwnedTask, roomCaller));
+    const denied = yield* authorizeScheduledTask(nativeClient, botOwnedTask, (task) =>
+      readScheduledTaskObservation(task).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError((cause) => new ScheduledTaskError({ message: "Lookup failed", cause })),
+      ),
+    ).pipe(Effect.flip);
+    assert.equal(denied.code, "capability_denied");
+  }).pipe(Effect.provide(layerAutomationGrants.pipe(Layer.provideMerge(authorizationLayer)))),
+);
+
+it.effect(
+  "fails closed in requireNativeScheduleThread without services or confirmed native thread",
+  () =>
+    Effect.gen(function* () {
+      const noServices = yield* requireNativeScheduleThread(
+        nativeClient,
+        nativeThreadId,
+        projectA,
+      ).pipe(Effect.flip);
+      assert.equal(noServices.code, "capability_denied");
+
+      const checked = yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const missingRow = yield* requireNativeScheduleThread(
+          nativeClient,
+          nativeThreadId,
+          projectA,
+        ).pipe(Effect.flip);
+        assert.equal(missingRow.code, "capability_denied");
+
+        yield* sql`
+        INSERT INTO orchestration_v2_projection_threads (
+          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+          created_at, updated_at, payload_json
+        ) VALUES (
+          ${nativeThreadId}, ${projectA}, 'Native', 'pi', 'full-access', 'default',
+          '2026-11-26T00:00:00.000Z', '2026-11-26T00:00:00.000Z', '{}'
+        )
+      `;
+        yield* requireNativeScheduleThread(nativeClient, nativeThreadId, projectA);
+      }).pipe(Effect.provide(authorizationLayer));
+      assert.isUndefined(checked);
+    }),
 );

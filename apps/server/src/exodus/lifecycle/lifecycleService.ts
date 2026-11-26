@@ -151,6 +151,7 @@ const make = Effect.gen(function* () {
         return;
       case "cleanup_observation_rules":
         yield* cleanupBotObservationsOnDeleteInTx(job.botId).pipe(provideSql);
+        yield* events.notifyExodusCommitted;
         return;
       case "cleanup_rich_content": {
         const config = yield* checkedAttachmentConfig();

@@ -17,7 +17,12 @@ import { readExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import { parseBearerToken } from "../../auth/EnvironmentAuth.ts";
 import type { McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
-import { settlePreparedContextEvidence } from "../context/contextEvidence.ts";
+import {
+  readPreparedSelectedSources,
+  settlePreparedContextEvidence,
+} from "../context/contextEvidence.ts";
+import { hasUnsafeHandoffReplay, readHandoffConstituentsById } from "../handoff/handoffEvidence.ts";
+import { lookupFormalSource } from "../sources/SourceReader.ts";
 import * as SourceAuthorization from "./SourceAuthorization.ts";
 
 const checkProviderCredential = Effect.fn("ExodusExecutionPermit.authorizeCredential")(function* (
@@ -145,6 +150,74 @@ const bootstrap = Effect.fn("ExodusExecutionPermit.bootstrap")(function* () {
     : forbidden;
 });
 
+const reauthorizePreparedSendSources = Effect.fn("ExodusExecutionPermit.reauthorizePreparedSend")(
+  function* (
+    authorization: Option.Option<SourceAuthorization.SourceAuthorization["Service"]>,
+    caller: McpThreadCaller,
+    run: NonNullable<McpThreadCaller["execution"]>,
+    assemblyIds: readonly string[],
+  ) {
+    const prepared = yield* readPreparedSelectedSources(run.runId, assemblyIds);
+    if (!prepared.ok) return false;
+    if (prepared.sources.length === 0) return true;
+    if (Option.isNone(authorization)) return false;
+    const liveCaller = yield* authorization.value
+      .readLiveCallerByThread(caller.threadId)
+      .pipe(Effect.orElseSucceed(() => undefined));
+    if (
+      liveCaller === undefined ||
+      liveCaller.bindingId !== run.bindingId ||
+      liveCaller.generation !== run.bindingGeneration
+    ) {
+      return false;
+    }
+    const verifiedSources = new Set<string>();
+    const verifySource = Effect.fn("ExodusExecutionPermit.verifySource")(function* (
+      sourceId: (typeof prepared.sources)[number]["sourceId"],
+      revision: (typeof prepared.sources)[number]["revision"],
+    ) {
+      const key = `${sourceId}\u0000${revision}`;
+      if (verifiedSources.has(key)) return true;
+      const source = yield* lookupFormalSource(sourceId).pipe(
+        Effect.orElseSucceed(() => undefined),
+      );
+      if (source === undefined || source.deletedAt !== null || source.revision !== revision) {
+        return false;
+      }
+      const decision = yield* authorization.value
+        .authorizeSourceRead(liveCaller, source)
+        .pipe(Effect.orElseSucceed(() => ({ decision: "deny" as const })));
+      if (decision.decision !== "allow") return false;
+      verifiedSources.add(key);
+      return true;
+    });
+    const checkedHandoffs = new Set<string>();
+    for (const selected of prepared.sources) {
+      if (!(yield* verifySource(selected.sourceId, selected.revision))) return false;
+      const handoffId = selected.handoffId;
+      if (handoffId !== undefined && !checkedHandoffs.has(handoffId)) {
+        checkedHandoffs.add(handoffId);
+        const constituents = yield* readHandoffConstituentsById(handoffId).pipe(
+          Effect.orElseSucceed(() => undefined),
+        );
+        if (constituents === undefined) return false;
+        if (!constituents.droppedMixedSummary) {
+          for (const item of constituents.constituentSources) {
+            if (!(yield* verifySource(item.sourceId, item.revision))) return false;
+          }
+        }
+      }
+    }
+    if (checkedHandoffs.size > 0) {
+      const unsafe = yield* hasUnsafeHandoffReplay(run.bindingId).pipe(
+        Effect.orElseSucceed(() => true),
+      );
+      if (unsafe) return false;
+    }
+    return true;
+  },
+);
+
 const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
   const run = yield* resolveRun("barrier");
   const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
@@ -196,6 +269,16 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
       .withTransaction(
         Effect.gen(function* () {
           if (!(yield* checkProviderCredential(run.authorization, run.caller))) return false;
+          if (
+            !(yield* reauthorizePreparedSendSources(
+              run.authorization,
+              run.caller,
+              run.execution,
+              assemblyIds,
+            ))
+          ) {
+            return false;
+          }
           yield* settlePreparedContextEvidence(run.execution.runId, "submitted", assemblyIds);
           return true;
         }),

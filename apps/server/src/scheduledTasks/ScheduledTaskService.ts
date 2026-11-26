@@ -79,11 +79,18 @@ import { renderWebhookPrompt, type WebhookRequest } from "./webhookTemplate.ts";
 import {
   acceptWebhookDedupe,
   acceptImmediateWebhookDedupe,
+  addImmediateWebhookQueueEntry,
   releaseWebhookReplay,
-  decodePendingTask,
-  encodePendingTask,
-  decodePendingRequest,
+  countQueuedPendingWebhooks,
+  deleteImmediatePendingInTx,
+  emptyImmediateWebhookQueueState,
+  claimRelayDeliveryInTx,
   dedupeError,
+  enqueueImmediateWebhookPending,
+  preparePendingWebhookEntry,
+  releaseFailedWebhookDeliveryInTx,
+  releaseRelayDeliveryInTx,
+  removeImmediateWebhookQueueEntry,
 } from "./webhookDedupe.ts";
 import { describeFailedWebhookFilter, findFailedWebhookFilter } from "./webhookFilter.ts";
 import { constantTimeEquals, verifyWebhookSignature } from "./webhookVerification.ts";
@@ -280,8 +287,6 @@ export const layer = Layer.effect(
     const webhookPermits = yield* Ref.make<ReadonlyMap<ScheduledTaskId, Semaphore.Semaphore>>(
       new Map(),
     );
-    // Include creation time so late deliveries cannot decrement a recreated task's count.
-    const webhookQueued = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
     const webhookRateWindows = yield* Ref.make<ReadonlyMap<ScheduledTaskId, RateWindow>>(new Map());
     const webhookRejectedRateWindows = yield* Ref.make<ReadonlyMap<ScheduledTaskId, RateWindow>>(
       new Map(),
@@ -290,6 +295,7 @@ export const layer = Layer.effect(
       ReadonlyMap<ScheduledTaskId, ReadonlyArray<number>>
     >(new Map());
     const pendingInFlight = yield* Ref.make<ReadonlySet<string>>(new Set());
+    const immediateQueue = yield* Ref.make(emptyImmediateWebhookQueueState);
     const webhookFilteredLogWindows = yield* Ref.make<
       ReadonlyMap<ScheduledTaskId, ReadonlyArray<number>>
     >(new Map());
@@ -585,8 +591,13 @@ export const layer = Layer.effect(
               .withTransaction(
                 Effect.gen(function* () {
                   yield* reserve;
-                  // Recovery must distinguish this delivery from other windows waiting on the same task.
-                  yield* sql`UPDATE scheduled_task_webhook_pending SET state = 'running' WHERE delivery_id = ${webhook.deliveryId}`;
+                  // Coalesced windows stay pending-running until completion; immediate deliveries
+                  // hand off durability to scheduled_tasks.last_run_status = 'running'.
+                  yield* deleteImmediatePendingInTx(webhook.deliveryId).pipe(
+                    Effect.provideService(SqlClient.SqlClient, sql),
+                  );
+                  yield* sql`UPDATE scheduled_task_webhook_pending SET state = 'running'
+                    WHERE delivery_id = ${webhook.deliveryId} AND coalesce_key NOT LIKE 'immediate:%'`;
                 }),
               )
               .pipe(
@@ -1183,36 +1194,49 @@ export const layer = Layer.effect(
     const setEnabled: ScheduledTaskService["Service"]["setEnabled"] = Effect.fn(
       "ScheduledTaskService.setEnabled",
     )(function* (input) {
-      const existing = yield* loadTask(input.id);
-      if (existing.enabled === input.enabled) return { task: existing };
-      const now = yield* localNow;
-      yield* requireFutureOnce(
-        { enabled: input.enabled, schedule: existing.schedule },
-        now,
-        input.id,
-      );
-      const next = nextRunAt({ enabled: input.enabled, schedule: existing.schedule }, now);
-      // RETURNING so a task deleted between the load and this UPDATE is a
-      // visible not-found error, not a false success.
-      const updated = yield* sql<{ task_id: string }>`
-          UPDATE scheduled_tasks
-          SET enabled = ${input.enabled ? 1 : 0},
-              next_run_at = ${next},
-              updated_at = ${iso(now)}
-          WHERE task_id = ${input.id}
-          RETURNING task_id
-        `.pipe(
-        Effect.mapError((cause) =>
-          taskError("Could not update schedule task.", { taskId: input.id, cause }),
-        ),
-      );
-      if (updated.length === 0) {
-        return yield* taskError("Schedule task not found.", { taskId: input.id });
-      }
-      yield* notifyChanged;
-      return {
-        task: { ...existing, enabled: input.enabled, nextRunAt: next, updatedAt: iso(now) },
-      };
+      const origin = yield* readWebhookOrigin;
+      const result = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const [existingRow] = yield* getRows(input.id);
+            if (existingRow === undefined) {
+              return yield* taskError("Schedule task not found.", { taskId: input.id });
+            }
+            const existing = yield* decodeRow(existingRow, origin);
+            if (existing.enabled === input.enabled) return { task: existing, changed: false };
+            const now = yield* localNow;
+            yield* requireFutureOnce(
+              { enabled: input.enabled, schedule: existing.schedule },
+              now,
+              input.id,
+            );
+            const next = nextRunAt({ enabled: input.enabled, schedule: existing.schedule }, now);
+            const [updated] = yield* sql<ScheduledTaskRow>`
+              UPDATE scheduled_tasks
+              SET enabled = ${input.enabled ? 1 : 0},
+                  next_run_at = ${next},
+                  updated_at = ${iso(now)}
+              WHERE task_id = ${input.id}
+              RETURNING ${taskScanColumns(sql)}
+            `.pipe(
+              Effect.mapError((cause) =>
+                taskError("Could not update schedule task.", { taskId: input.id, cause }),
+              ),
+            );
+            if (updated === undefined) {
+              return yield* taskError("Schedule task not found.", { taskId: input.id });
+            }
+            return { task: yield* decodeRow(updated, origin), changed: true };
+          }),
+        )
+        .pipe(
+          Effect.catchTags({
+            SqlError: (cause) =>
+              taskError("Could not update schedule task.", { taskId: input.id, cause }),
+          }),
+        );
+      if (result.changed) yield* notifyChanged;
+      return { task: result.task };
     });
 
     const forgetWebhookTask = (id: ScheduledTaskId) =>
@@ -1446,20 +1470,14 @@ export const layer = Layer.effect(
       });
     });
 
-    const releaseFailedDelivery = Effect.fn("ScheduledTaskService.releaseFailedDelivery")(
-      function* (deliveryId: string) {
-        yield* releaseReplay(deliveryId);
-        yield* sql`DELETE FROM scheduled_task_webhook_relay_deliveries WHERE relay_delivery_id IN (
-          SELECT substr(value, ${"delivery:relay:".length + 1}) FROM scheduled_task_webhook_pending, json_each(delivery_ids_json)
-          WHERE delivery_id = ${deliveryId} AND value LIKE 'delivery:relay:%'
-        )`.pipe(Effect.mapError(dedupeError));
-        if (deliveryId.startsWith("delivery:relay:"))
-          yield* sql`DELETE FROM scheduled_task_webhook_relay_deliveries WHERE relay_delivery_id = ${deliveryId.slice("delivery:relay:".length)}`.pipe(
-            Effect.mapError(dedupeError),
-          );
-      },
-      (effect) => sql.withTransaction(effect).pipe(Effect.mapError(dedupeError)),
-    );
+    const releaseFailedDelivery = (deliveryId: string) =>
+      sql
+        .withTransaction(
+          releaseFailedWebhookDeliveryInTx(deliveryId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ),
+        )
+        .pipe(Effect.mapError(dedupeError));
 
     const runWebhookDelivery = Effect.fn("ScheduledTaskService.runWebhookDelivery")(function* (
       task: ScheduledTask,
@@ -1614,46 +1632,19 @@ export const layer = Layer.effect(
               )}`
           : `delivery:relay:${request.relayDeliveryId}`,
       );
-      // Claimed in its own table, kept longer than the relay holds a request,
-      // because the delivery log is trimmed. A rate-limited delivery stays
-      // held on the relay, so it must give up its claim or the next pass
-      // would treat it as already delivered.
-      let claimAcquired = false;
-      const releaseClaim = <A>(result: A) =>
-        !claimAcquired || request.relayDeliveryId === undefined
-          ? Effect.succeed(result)
-          : sql`
-                DELETE FROM scheduled_task_webhook_relay_deliveries
-                WHERE relay_delivery_id = ${request.relayDeliveryId}
-              `.pipe(Effect.ignore, Effect.as(result));
-      // From the claim until the run is forked nothing may interrupt: a
-      // request dropped in between (the relay hangs up after its timeout)
-      // would leave a claimed delivery that never runs, or a queue slot that
-      // is never released.
+      // Relay dedupe claims commit only inside durable admission or terminal
+      // disposition transactions so process loss never strands an unclaimed delivery.
+      const claimRelayInTx = claimRelayDeliveryInTx({
+        relayDeliveryId: request.relayDeliveryId,
+        taskId: task.id,
+        nowIso: iso(now),
+        cutoffIso: iso(DateTime.subtract(now, { hours: 48 })),
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      const releaseRelayInTx = releaseRelayDeliveryInTx(request.relayDeliveryId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
       return yield* Effect.uninterruptible(
         Effect.gen(function* () {
-          if (request.relayDeliveryId !== undefined) {
-            const claimed = yield* sql<{ relay_delivery_id: string }>`
-                INSERT INTO scheduled_task_webhook_relay_deliveries
-                  (relay_delivery_id, task_id, seen_at)
-                VALUES (${request.relayDeliveryId}, ${task.id}, ${iso(now)})
-                ON CONFLICT (relay_delivery_id) DO NOTHING
-                RETURNING relay_delivery_id
-              `.pipe(
-              Effect.mapError((cause) =>
-                taskError("Could not record webhook delivery.", { taskId: task.id, cause }),
-              ),
-            );
-            if (claimed.length === 0) {
-              yield* observe("duplicate");
-              return { _tag: "accepted" as const, deliveryId, outcome: "duplicate" as const };
-            }
-            claimAcquired = true;
-            yield* sql`
-                DELETE FROM scheduled_task_webhook_relay_deliveries
-                WHERE seen_at < ${iso(DateTime.subtract(now, { hours: 48 }))}
-              `.pipe(Effect.ignore);
-          }
           const log = (
             outcome: ScheduledTaskWebhookDeliveryOutcome,
             details: {
@@ -1674,6 +1665,32 @@ export const layer = Layer.effect(
               renderedPrompt: details.renderedPrompt ?? null,
               ...(details.error === undefined ? {} : { error: details.error }),
             });
+          // Enclosing triggerWebhook already owns the span.
+          const commitTerminalDisposition = Effect.fnUntraced(function* <
+            Tag extends "disabled" | "rejected_signature" | "expired",
+          >(tag: Tag, details: Parameters<typeof log>[1] = {}) {
+            const result = yield* sql
+              .withTransaction(
+                Effect.gen(function* () {
+                  if ((yield* claimRelayInTx) === "duplicate") return "duplicate" as const;
+                  yield* log(tag, details);
+                  return tag;
+                }),
+              )
+              .pipe(
+                Effect.mapError((cause) =>
+                  isScheduledTaskError(cause)
+                    ? cause
+                    : taskError("Could not record webhook delivery.", { taskId: task.id, cause }),
+                ),
+              );
+            if (result === "duplicate") {
+              yield* observe("duplicate");
+              return { _tag: "accepted" as const, deliveryId, outcome: "duplicate" as const };
+            }
+            yield* observe(tag);
+            return { _tag: tag };
+          });
 
           // Reject floods before signature work or rejection-log writes; valid
           // deliveries give this reservation back once validation succeeds.
@@ -1687,13 +1704,9 @@ export const layer = Layer.effect(
           if (rejectionSlot !== "allowed") {
             if (rejectionSlot === "first_rejected") yield* log("rate_limited");
             yield* observe("rate_limited");
-            return yield* releaseClaim({ _tag: "rate_limited", outcome: "rate_limited" } as const);
+            return { _tag: "rate_limited", outcome: "rate_limited" } as const;
           }
-          if (!task.enabled) {
-            yield* log("disabled");
-            yield* observe("disabled");
-            return { _tag: "disabled" as const };
-          }
+          if (!task.enabled) return yield* commitTerminalDisposition("disabled");
           const signature = schedule.signature;
           if (signature !== null) {
             const verified =
@@ -1704,11 +1717,7 @@ export const layer = Layer.effect(
                 headers: request.headers,
                 body: request.body,
               }).pipe(Effect.provideService(Mac.Mac, mac)));
-            if (!verified) {
-              yield* log("rejected_signature");
-              yield* observe("rejected_signature");
-              return { _tag: "rejected_signature" as const };
-            }
+            if (!verified) return yield* commitTerminalDisposition("rejected_signature");
           }
           const maxAgeMinutes = schedule.maxDeliveryAgeMinutes ?? null;
           if (
@@ -1716,9 +1725,9 @@ export const layer = Layer.effect(
             DateTime.toEpochMillis(now) - DateTime.toEpochMillis(receivedAt) >
               maxAgeMinutes * 60_000
           ) {
-            yield* log("expired", { signatureVerified: signature !== null });
-            yield* observe("expired");
-            return { _tag: "expired" as const };
+            return yield* commitTerminalDisposition("expired", {
+              signatureVerified: signature !== null,
+            });
           }
 
           const refundRejectionSlot = Ref.update(webhookRejectedRateWindows, (windows) => {
@@ -1740,11 +1749,11 @@ export const layer = Layer.effect(
             }
             yield* refundRejectionSlot;
             yield* observe("filtered");
-            return yield* releaseClaim({
+            return {
               _tag: "accepted" as const,
               deliveryId,
               outcome: "filtered" as const,
-            });
+            };
           }
 
           const protectedTarget =
@@ -1757,14 +1766,17 @@ export const layer = Layer.effect(
             const outcome = yield* sql
               .withTransaction(
                 Effect.gen(function* () {
+                  if ((yield* claimRelayInTx) === "duplicate") return "relay_duplicate" as const;
                   const [live] = yield* getRows(task.id);
                   if (
                     live === undefined ||
                     live.webhook_token !== row.webhook_token ||
                     live.webhook_secret !== row.webhook_secret ||
                     live.schedule_json !== row.schedule_json
-                  )
+                  ) {
+                    yield* releaseRelayInTx;
                     return "disabled" as const;
+                  }
                   const isOffline =
                     request.receivedAt !== undefined &&
                     DateTime.toEpochMillis(receivedAt) < DateTime.toEpochMillis(startupTime);
@@ -1792,14 +1804,19 @@ export const layer = Layer.effect(
                   return outcome;
                 }),
               )
-              .pipe(Effect.mapError(dedupeError));
+              .pipe(
+                Effect.mapError((cause) =>
+                  isScheduledTaskError(cause) ? cause : dedupeError(cause),
+                ),
+              );
+            if (outcome === "relay_duplicate") {
+              yield* observe("duplicate");
+              return { _tag: "accepted" as const, deliveryId, outcome: "duplicate" as const };
+            }
             if (outcome === "accepted" && Option.isSome(observationEvents))
               yield* observationEvents.value.notifyExodusCommitted;
             yield* observe(outcome);
-            if (outcome === "disabled") {
-              return yield* releaseClaim({ _tag: "disabled" } as const);
-            }
-            claimAcquired = false;
+            if (outcome === "disabled") return { _tag: "disabled" } as const;
             return { _tag: "accepted" as const, deliveryId, outcome };
           }
 
@@ -1812,21 +1829,18 @@ export const layer = Layer.effect(
             if ((yield* takeRateSlot(task.id, DateTime.toEpochMillis(now))) === "first_rejected")
               yield* log("rate_limited");
             yield* observe("rate_limited");
-            return yield* releaseClaim({ _tag: "rate_limited", outcome: "rate_limited" } as const);
+            return { _tag: "rate_limited", outcome: "rate_limited" } as const;
           }
           const reserve = takeRateSlot(task.id, DateTime.toEpochMillis(now)).pipe(
             Effect.flatMap((slot) => (slot === "allowed" ? Effect.void : Effect.fail(slot))),
           );
           const queueKey = `${task.id}\u0000${task.createdAt}`;
           const checkCapacity = Effect.gen(function* () {
-            const [row] = yield* sql<{
-              count: number;
-            }>`SELECT COUNT(*) AS count FROM scheduled_task_webhook_pending
-              WHERE task_id = ${task.id} AND state IN ('pending', 'dispatching', 'running')`;
-            if (
-              (row?.count ?? 0) + ((yield* Ref.get(webhookQueued)).get(queueKey) ?? 0) >=
-              WEBHOOK_MAX_QUEUED_PER_TASK
-            )
+            const state = yield* Ref.get(immediateQueue);
+            const pendingCount = yield* countQueuedPendingWebhooks(task.id, state.active).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            );
+            if (pendingCount + (state.counts.get(queueKey) ?? 0) >= WEBHOOK_MAX_QUEUED_PER_TASK)
               return yield* Effect.fail("queue_full" as const);
           }).pipe(
             Effect.mapError((cause) => (cause === "queue_full" ? cause : dedupeError(cause))),
@@ -1850,6 +1864,7 @@ export const layer = Layer.effect(
               ? "run"
               : yield* admit(
                   Effect.gen(function* () {
+                    if ((yield* claimRelayInTx) === "duplicate") return "relay_duplicate" as const;
                     const outcome = yield* acceptWebhookDedupe(
                       task,
                       request,
@@ -1860,6 +1875,7 @@ export const layer = Layer.effect(
                       checkCapacity,
                       (ownerId) => replaceDeliveryRequest(ownerId, request),
                     ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+                    if (outcome === "run" || outcome === "duplicate") yield* releaseRelayInTx;
                     if (
                       outcome === "pending" ||
                       outcome === "coalesced" ||
@@ -1876,7 +1892,7 @@ export const layer = Layer.effect(
             yield* refundRejectionSlot;
             if (deduped.log) yield* log("rate_limited");
             yield* observe(deduped.outcome);
-            return yield* releaseClaim({ _tag: "rate_limited", outcome: deduped.outcome } as const);
+            return { _tag: "rate_limited", outcome: deduped.outcome } as const;
           }
           if (deduped !== "run") {
             if (deduped !== "coalesced" && deduped !== "coalesced_unlogged")
@@ -1886,11 +1902,10 @@ export const layer = Layer.effect(
                 ? "accepted"
                 : deduped === "coalesced_unlogged"
                   ? "coalesced"
-                  : deduped;
+                  : deduped === "relay_duplicate"
+                    ? "duplicate"
+                    : deduped;
             yield* observe(outcome);
-            if (deduped === "duplicate")
-              return yield* releaseClaim({ _tag: "accepted", deliveryId, outcome } as const);
-            claimAcquired = false;
             return { _tag: "accepted", deliveryId, outcome } as const;
           }
           const frameId = yield* random.randomBytes(6).pipe(
@@ -1909,96 +1924,83 @@ export const layer = Layer.effect(
             });
             yield* releaseReplay(deliveryId);
             yield* observe("prompt_too_long");
-            return yield* releaseClaim({
+            return {
               _tag: "accepted" as const,
               deliveryId,
               outcome: "prompt_too_long" as const,
-            });
+            };
           }
-          // Bound the deliveries one task holds, so steady traffic to a stuck
-          // task cannot pile up parked fibers.
           yield* refundRejectionSlot;
+          const nowMs = DateTime.toEpochMillis(now);
           let queueReserved = false;
           const release = Effect.suspend(() => {
             if (!queueReserved) return Effect.void;
             queueReserved = false;
-            return Ref.update(webhookQueued, (counts) => {
-              const next = new Map(counts);
-              const count = (next.get(queueKey) ?? 1) - 1;
-              if (count <= 0) next.delete(queueKey);
-              else next.set(queueKey, count);
-              return next;
-            });
+            return Ref.update(immediateQueue, (state) =>
+              removeImmediateWebhookQueueEntry(state, queueKey, deliveryId),
+            );
           });
-          // Serialize immediate reservations with persisted window admission.
           const reserveImmediate = Effect.gen(function* () {
             yield* checkCapacity;
             yield* reserve;
-            yield* Ref.update(webhookQueued, (counts) =>
-              new Map(counts).set(queueKey, (counts.get(queueKey) ?? 0) + 1),
+            yield* Ref.update(immediateQueue, (state) =>
+              addImmediateWebhookQueueEntry(state, queueKey, deliveryId),
             );
             queueReserved = true;
           });
+          // Commit relay claim, replay key, durable pending row, and delivery log atomically.
           const admitted = yield* admit(
             Effect.gen(function* () {
+              if ((yield* claimRelayInTx) === "duplicate") return "relay_duplicate" as const;
               const outcome = yield* acceptImmediateWebhookDedupe(
                 task,
                 request,
                 deliveryId,
-                DateTime.toEpochMillis(now),
+                nowMs,
                 reserveImmediate,
               ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
               if (outcome === "duplicate") {
-                if (yield* takeDedupeLogSlot(task.id, DateTime.toEpochMillis(now)))
+                yield* releaseRelayInTx;
+                if (yield* takeDedupeLogSlot(task.id, nowMs))
                   yield* log("duplicate", { signatureVerified: signature !== null });
-              } else
-                yield* log("accepted", {
-                  signatureVerified: signature !== null,
-                  missing: rendered.missing,
-                  renderedPrompt: rendered.prompt,
-                });
-              return outcome;
+                return "duplicate" as const;
+              }
+              yield* enqueueImmediateWebhookPending(task, request, deliveryId, nowMs).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              );
+              yield* log("accepted", {
+                signatureVerified: signature !== null,
+                missing: rendered.missing,
+                renderedPrompt: rendered.prompt,
+              });
+              return "accepted" as const;
             }),
           ).pipe(Effect.onError(() => release));
           if (typeof admitted !== "string") {
             yield* release;
             if (admitted.log) yield* log("rate_limited");
             yield* observe(admitted.outcome);
-            return yield* releaseClaim({
-              _tag: "rate_limited",
-              outcome: admitted.outcome,
-            } as const);
+            return { _tag: "rate_limited", outcome: admitted.outcome } as const;
           }
-          if (admitted === "duplicate") {
+          if (admitted === "duplicate" || admitted === "relay_duplicate") {
             yield* release;
             yield* observe("duplicate");
-            return yield* releaseClaim({
-              _tag: "accepted",
-              deliveryId,
-              outcome: "duplicate",
-            } as const);
+            return { _tag: "accepted", deliveryId, outcome: "duplicate" } as const;
           }
           yield* observe("accepted");
           const permit = yield* webhookPermit(task.id);
+          const cleanupImmediate = deleteImmediatePendingInTx(deliveryId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.ignore,
+            Effect.andThen(release),
+          );
           yield* runWebhookDelivery(task, deliveryId, rendered.prompt).pipe(
             permit.withPermits(1),
-            Effect.ensuring(release),
+            Effect.ensuring(cleanupImmediate),
             Effect.forkIn(serviceScope),
           );
-          // Dispatch owns the accepted delivery now; retries must keep its claim.
-          claimAcquired = false;
           return { _tag: "accepted" as const, deliveryId, outcome: "accepted" as const };
-        }).pipe(
-          Effect.onError(() =>
-            Effect.all([
-              releaseClaim(undefined),
-              (request.relayDeliveryId === undefined || claimAcquired
-                ? releaseReplay(deliveryId)
-                : Effect.void
-              ).pipe(Effect.ignore),
-            ]),
-          ),
-        ),
+        }),
       );
     });
 
@@ -2006,14 +2008,21 @@ export const layer = Layer.effect(
       const now = DateTime.toEpochMillis(yield* localNow);
       if (yield* pendingWebhooks.isIdle(now)) return;
       const readVersion = yield* pendingWebhooks.version;
-      yield* sql`UPDATE scheduled_task_webhook_pending SET state = 'dispatching' WHERE state = 'pending' AND due_at <= ${now}`;
+      const activeImmediate = [...(yield* Ref.get(immediateQueue)).active];
+      const excludeActive =
+        activeImmediate.length === 0
+          ? sql``
+          : sql`AND delivery_id NOT IN ${sql.in(activeImmediate)}`;
+      yield* sql`UPDATE scheduled_task_webhook_pending SET state = 'dispatching'
+        WHERE state = 'pending' AND due_at <= ${now} ${excludeActive}`;
       const tasks = yield* sql<{ task_id: ScheduledTaskId }>`
-        SELECT DISTINCT task_id FROM scheduled_task_webhook_pending WHERE state IN ('dispatching', 'running', 'completed', 'failed')
+        SELECT DISTINCT task_id FROM scheduled_task_webhook_pending
+        WHERE state IN ('dispatching', 'running', 'completed', 'failed') ${excludeActive}
       `.pipe(NodeSqliteClient.readOnly);
       // Workers can leave rows behind to retry, so keep polling while any are claimed.
       if (tasks.length === 0) {
         const [next] = yield* sql<{ due_at: number | null }>`
-          SELECT MIN(due_at) AS due_at FROM scheduled_task_webhook_pending WHERE state = 'pending'
+          SELECT MIN(due_at) AS due_at FROM scheduled_task_webhook_pending WHERE state = 'pending' ${excludeActive}
         `.pipe(NodeSqliteClient.readOnly);
         yield* pendingWebhooks.record(readVersion, next?.due_at ?? Infinity, now);
       }
@@ -2024,14 +2033,18 @@ export const layer = Layer.effect(
           // Other tasks remain independent and ticks never reload an active task's payloads.
           const dispatch = Effect.gen(function* () {
             while (true) {
+              const activeNow = [...(yield* Ref.get(immediateQueue)).active];
               const [entry] = yield* sql<{
                 delivery_id: string;
+                coalesce_key: string;
                 task_json: string;
                 request_json: string;
                 state: string;
               }>`
-              SELECT delivery_id, task_json, request_json, state FROM scheduled_task_webhook_pending
-              WHERE task_id = ${taskId} AND state IN ('dispatching', 'running', 'completed', 'failed') ORDER BY due_at, rowid LIMIT 1
+              SELECT delivery_id, coalesce_key, task_json, request_json, state FROM scheduled_task_webhook_pending
+              WHERE task_id = ${taskId} AND state IN ('dispatching', 'running', 'completed', 'failed')
+                ${activeNow.length === 0 ? sql`` : sql`AND delivery_id NOT IN ${sql.in(activeNow)}`}
+              ORDER BY due_at, rowid LIMIT 1
             `.pipe(NodeSqliteClient.readOnly);
               if (entry === undefined) return;
               const remove = sql`DELETE FROM scheduled_task_webhook_pending WHERE delivery_id = ${entry.delivery_id}`;
@@ -2043,23 +2056,14 @@ export const layer = Layer.effect(
                 yield* remove;
                 continue;
               }
-              const prepared = yield* Effect.gen(function* () {
-                // A running row was already sent, so recovery keeps the prompt it was sent with.
-                const current = entry.state === "dispatching" ? yield* findTask(taskId) : null;
-                const snapshot = yield* decodePendingTask(entry.task_json);
-                // The snapshot keeps the identity runTask checks; the prompt is the one saved now.
-                const task =
-                  current?.createdAt === snapshot.createdAt && current.prompt !== snapshot.prompt
-                    ? { ...snapshot, prompt: current.prompt }
-                    : snapshot;
-                const request = yield* decodePendingRequest(entry.request_json);
-                const frameId = Buffer.from(yield* random.randomBytes(6)).toString("hex");
-                return {
-                  task,
-                  taskJson: task === snapshot ? null : yield* encodePendingTask(task),
-                  rendered: renderWebhookPrompt(task.prompt, request, frameId),
-                };
-              }).pipe(Effect.exit);
+              const prepared = yield* preparePendingWebhookEntry({
+                taskId,
+                entry,
+                findTask,
+                randomFrameId: random
+                  .randomBytes(6)
+                  .pipe(Effect.map((bytes) => Buffer.from(bytes).toString("hex"))),
+              }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.exit);
               if (Exit.isFailure(prepared)) {
                 if (Cause.hasInterruptsOnly(prepared.cause))
                   return yield* Effect.failCause(prepared.cause);
@@ -2071,14 +2075,14 @@ export const layer = Layer.effect(
                 yield* remove;
                 continue;
               }
-              const { task, taskJson, rendered } = prepared.value;
+              const { task, taskJson, rendered, alreadyRendered } = prepared.value;
               if (rendered.prompt.trim().length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS) {
                 yield* markDeliveryFailed(entry.delivery_id, PROMPT_TOO_LONG);
                 yield* releaseFailedDelivery(entry.delivery_id);
               } else {
                 if (taskJson !== null)
                   yield* sql`UPDATE scheduled_task_webhook_pending SET task_json = ${taskJson} WHERE delivery_id = ${entry.delivery_id}`;
-                yield* markDeliveryRendered(entry.delivery_id, rendered);
+                if (!alreadyRendered) yield* markDeliveryRendered(entry.delivery_id, rendered);
                 if (!(yield* runWebhookDelivery(task, entry.delivery_id, rendered.prompt))) return;
               }
               yield* remove;

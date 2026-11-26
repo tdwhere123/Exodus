@@ -166,10 +166,11 @@ export const updateSubscriptionStatusInTx = Effect.fn("ObservationStore.updateSu
     `;
     if (updated === undefined) return;
     const sub = yield* readSubscriptionInTx(input.subscriptionId);
-    if (sub !== undefined) yield* appendObservationChangeInTx(
-      { kind: "upsert", entity: { entity: "subscription", value: sub } },
-      updatedAt,
-    );
+    if (sub !== undefined)
+      yield* appendObservationChangeInTx(
+        { kind: "upsert", entity: { entity: "subscription", value: sub } },
+        updatedAt,
+      );
     return EntityVersion.make(updated.version);
   },
 );
@@ -433,7 +434,9 @@ export const recordObservationFactsInTx = Effect.fn("ObservationStore.recordFact
   inputs: ReadonlyArray<ObservationFactInput>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql.withTransaction(Effect.forEach(inputs, writeObservationFact, { concurrency: 1 }));
+  return yield* sql.withTransaction(
+    Effect.forEach(inputs, writeObservationFact, { concurrency: 1 }),
+  );
 });
 
 export const recordObservationFactInTx = Effect.fn("ObservationStore.recordFact")(function* (
@@ -453,10 +456,11 @@ export const recordCorrelationInTx = Effect.fn("ObservationStore.recordCorrelati
     VALUES (${edge.correlationId}, ${edge.eventId}, ${edge.targetKind}, ${edge.targetId}, ${edge.createdAt})
     ON CONFLICT(event_id, target_kind, target_id) DO NOTHING RETURNING correlation_id
   `;
-  if (rows.length > 0) yield* appendObservationChangeInTx(
-    { kind: "upsert", entity: { entity: "correlation", value: edge } },
-    edge.createdAt,
-  );
+  if (rows.length > 0)
+    yield* appendObservationChangeInTx(
+      { kind: "upsert", entity: { entity: "correlation", value: edge } },
+      edge.createdAt,
+    );
   return rows.length > 0;
 });
 
@@ -493,6 +497,31 @@ export const createRuleInTx = Effect.fn("ObservationStore.createRule")(function*
     rule.updatedAt,
   );
   return rule;
+});
+
+export const readObservationRuleInTx = Effect.fn("ObservationStore.readRule")(function* (
+  ruleId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql`
+    SELECT rule_id AS ruleId, subscription_id AS subscriptionId, executor_kind AS executorKind,
+      responsible_bot_id AS responsibleBotId, creator_kind AS creatorKind,
+      grant_id AS grantId, grant_revision AS grantRevision, action_json AS actionJson,
+      pending_proposal_json AS pendingProposalJson, resume_after_sequence AS resumeAfterSequence,
+      target_project_id AS targetProjectId, workflow_name AS workflowName,
+      coalesce_window_ms AS coalesceWindowMs, offline_catchup_enabled AS offlineCatchupEnabled,
+      max_wakes_per_window AS maxWakesPerWindow, quota_window_ms AS quotaWindowMs,
+      status, version, created_at AS createdAt, updated_at AS updatedAt
+    FROM exodus_observation_rules WHERE rule_id = ${ruleId}
+  `;
+  if (row === undefined) return undefined;
+  const { actionJson, pendingProposalJson, ...rest } = row;
+  return yield* decodeRule({
+    ...rest,
+    action: yield* decodeRuleAction(actionJson),
+    pendingProposal: yield* decodeNullableProposal(pendingProposalJson),
+    offlineCatchupEnabled: rest.offlineCatchupEnabled === 1,
+  });
 });
 
 export const listObservationRulesInTx = Effect.fn("ObservationStore.listRules")(function* (
@@ -545,10 +574,11 @@ export const recordDeliveryInTx = Effect.fn("ObservationStore.recordDelivery")(f
       ${delivery.status}, ${delivery.executionRef}, ${delivery.reason}, ${delivery.createdAt}, ${delivery.updatedAt}
     ) ON CONFLICT(subscription_id, channel, coalesce_key) DO NOTHING RETURNING delivery_id
   `;
-  if (rows.length > 0) yield* appendObservationChangeInTx(
-    { kind: "upsert", entity: { entity: "delivery", value: delivery } },
-    delivery.updatedAt,
-  );
+  if (rows.length > 0)
+    yield* appendObservationChangeInTx(
+      { kind: "upsert", entity: { entity: "delivery", value: delivery } },
+      delivery.updatedAt,
+    );
   return rows.length > 0;
 });
 
@@ -577,15 +607,16 @@ export const readObservationDeliveryInTx = Effect.fn("ObservationStore.readDeliv
   return row === undefined ? undefined : yield* decodeDeliveryRow(row);
 });
 
-export const appendObservationDeliveryInTx = Effect.fn("ObservationStore.appendDelivery")(function* (
-  deliveryId: string,
-) {
-  const value = yield* readObservationDeliveryInTx(deliveryId);
-  if (value !== undefined) yield* appendObservationChangeInTx(
-    { kind: "upsert", entity: { entity: "delivery", value } },
-    value.updatedAt,
-  );
-});
+export const appendObservationDeliveryInTx = Effect.fn("ObservationStore.appendDelivery")(
+  function* (deliveryId: string) {
+    const value = yield* readObservationDeliveryInTx(deliveryId);
+    if (value !== undefined)
+      yield* appendObservationChangeInTx(
+        { kind: "upsert", entity: { entity: "delivery", value } },
+        value.updatedAt,
+      );
+  },
+);
 
 export const advanceScheduledSubscriptionInTx = Effect.fn("ObservationStore.advanceSchedule")(
   function* (
@@ -606,10 +637,11 @@ export const advanceScheduledSubscriptionInTx = Effect.fn("ObservationStore.adva
     if (rows.length === 0)
       return yield* new ObservationWriteConflict({ subscriptionId: current.subscriptionId });
     const sub = yield* readSubscriptionInTx(current.subscriptionId);
-    if (sub !== undefined) yield* appendObservationChangeInTx(
-      { kind: "upsert", entity: { entity: "subscription", value: sub } },
-      updatedAt,
-    );
+    if (sub !== undefined)
+      yield* appendObservationChangeInTx(
+        { kind: "upsert", entity: { entity: "subscription", value: sub } },
+        updatedAt,
+      );
   },
 );
 

@@ -3,6 +3,7 @@ import {
   CheckpointId,
   CheckpointScopeId,
   CommandId,
+  MessageId,
   NodeId,
   ProjectId,
   ProviderInstanceId,
@@ -44,6 +45,7 @@ import * as RuntimeRequestService from "../../../src/orchestration-v2/execution/
 import * as ThreadTitleRegenerationService from "../../../src/orchestration-v2/reactions/ThreadTitleRegenerationService.ts";
 import * as ThreadManagementService from "../../../src/orchestration-v2/threads/ThreadManagementService.ts";
 import * as ServerSettings from "../../../src/settings/serverSettings.ts";
+import { ReturnUnreadSteer } from "../../../src/exodus/runtime/executionDispatch.ts";
 
 const threadId = ThreadId.make("thread:effect-worker-restart");
 const oldSessionId = ProviderSessionId.make("provider-session:effect-worker-restart:old");
@@ -93,6 +95,7 @@ function layerExecutorFor(input: {
   readonly threads?: Partial<ThreadManagementService.ThreadManagementService["Service"]>;
   readonly continueAfterRestart?: boolean;
   readonly interrupt?: ProviderTurnControlService.ProviderTurnControlServiceV2Shape["interrupt"];
+  readonly steer?: ProviderTurnControlService.ProviderTurnControlServiceV2Shape["steer"];
   readonly rollback?: CheckpointRollbackService.CheckpointRollbackServiceV2Shape["execute"];
   readonly respond?: RuntimeRequestService.RuntimeRequestServiceV2["Service"]["respond"];
 }) {
@@ -102,7 +105,7 @@ function layerExecutorFor(input: {
       ProviderTurnControlService.ProviderTurnControlServiceV2,
       ProviderTurnControlService.ProviderTurnControlServiceV2.of({
         interrupt: input.interrupt ?? (() => Effect.void),
-        steer: () => Effect.void,
+        steer: input.steer ?? (() => Effect.void),
         applyModelSelection: () => Effect.void,
         applyThreadTitle: () => Effect.void,
         interruptAndAwaitTerminal: (request) =>
@@ -859,5 +862,100 @@ it.effect.each([3, 4])(
         yield* Ref.get(events),
         processLossCount > 3 ? ["recover-child"] : ["dispatch", "recover-child"],
       );
+    }),
+);
+
+it.effect.each(["turnCompleted", "steerDeclined"] as const)(
+  "queues steer fallback after active with ReturnUnreadSteer and steerFollowUpOfRunId on %s",
+  (failureKind) =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      const instanceId = ProviderInstanceId.make("pi");
+      const messageId = MessageId.make(`msg:steer-fallback:${failureKind}`);
+      const events = yield* Ref.make<ReadonlyArray<string>>([]);
+      const captured = yield* Ref.make<{
+        readonly command?: unknown;
+        readonly unreadSteer?:
+          | { readonly runId: RunId; readonly interruptCommandId: CommandId | undefined }
+          | undefined;
+      }>({});
+      const layer = layerExecutorFor({
+        events,
+        steer: () =>
+          Effect.fail(
+            new ProviderTurnControlService.ProviderTurnControlError({
+              threadId,
+              operation: "steer",
+              providerTurnId,
+              ...(failureKind === "turnCompleted"
+                ? { turnCompleted: true }
+                : { steerDeclined: true }),
+              cause: failureKind,
+            }),
+          ),
+        threads: {
+          getThreadRecords: () =>
+            Effect.succeed({
+              thread: {
+                id: threadId,
+                projectId: ProjectId.make("project:steer-fallback"),
+                providerInstanceId: instanceId,
+              },
+              runs: [
+                {
+                  id: runId,
+                  providerInstanceId: instanceId,
+                  modelSelection: { instanceId, model: "local/fixture" },
+                  status: "running",
+                  ordinal: 1,
+                },
+              ],
+              messages: [
+                {
+                  id: messageId,
+                  threadId,
+                  runId,
+                  role: "user",
+                  text: "Follow up on protected thread",
+                  attachments: [],
+                  createdBy: "user",
+                  creationSource: "web",
+                },
+              ],
+            } as unknown as OrchestrationV2ThreadProjection),
+          dispatch: (command) =>
+            Effect.gen(function* () {
+              const unreadSteer = yield* Effect.serviceOption(ReturnUnreadSteer);
+              yield* Ref.set(captured, {
+                command,
+                unreadSteer: Option.getOrUndefined(unreadSteer),
+              });
+              return { sequence: 1, storedEvents: [] } as never;
+            }),
+        },
+      });
+      yield* Effect.gen(function* () {
+        const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
+        yield* executor.execute({
+          ...restartEffect(now, { type: "detach" }),
+          id: `effect:steer:${failureKind}`,
+          request: {
+            type: "provider-turn.steer",
+            providerSessionId: oldSessionId,
+            providerThreadId,
+            providerTurnId,
+            messageId,
+          },
+        });
+      }).pipe(Effect.provide(layer));
+      const observed = yield* Ref.get(captured);
+      assert.deepEqual(observed.unreadSteer, { runId, interruptCommandId: undefined });
+      assert.deepInclude(observed.command as Record<string, unknown>, {
+        type: "message.dispatch",
+        threadId,
+        messageId,
+        steerFollowUpOfRunId: runId,
+        dispatchMode: { type: "queue_after_active" },
+      });
     }),
 );

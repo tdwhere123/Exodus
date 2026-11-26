@@ -57,10 +57,16 @@ import * as Persona from "../../../src/exodus/persona/PersonaDocuments.ts";
 import { personaRootFromStateDir } from "../../../src/exodus/persona/PersonaFiles.ts";
 import { RichContentService } from "../../../src/exodus/rich-content/richContentService.ts";
 import { createRoomInTx } from "../../../src/exodus/rooms/crud/roomStore.ts";
-import { associateExecutionRun, freezeExecutionSnapshot } from "../../../src/exodus/runtime/executionSnapshots.ts";
+import {
+  associateExecutionRun,
+  freezeExecutionSnapshot,
+} from "../../../src/exodus/runtime/executionSnapshots.ts";
 import { createFormalSource } from "../../../src/exodus/sources/sourceStore.ts";
 import { LifecycleService, layer } from "../../../src/exodus/lifecycle/lifecycleService.ts";
-import { listDeletionStepsForJobInTx, readDeletionJobInTx } from "../../../src/exodus/lifecycle/lifecycleStore.ts";
+import {
+  listDeletionStepsForJobInTx,
+  readDeletionJobInTx,
+} from "../../../src/exodus/lifecycle/lifecycleStore.ts";
 import { establishDeletionBarrierInTx } from "../../../src/exodus/lifecycle/permanentDeletion.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
@@ -831,4 +837,53 @@ it.effect("clears the sole Main Bot and returns the same durable job on repeat d
     assert.deepStrictEqual(again.changes, []);
     assert.isFalse((yield* readBotById(botId))?.isMain);
   }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "completes permanent Bot deletion when the Bot owns a retained revoked observation rule",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const lifecycle = yield* LifecycleService;
+      const { result } = yield* createBotInTx(
+        { name: "RevokedRuleBot", identityColor: "amber" },
+        undefined,
+      );
+      const botId = result.bot.botId;
+      const main = yield* seedBinding({
+        botId,
+        conversationId: result.mainConversation.conversationId,
+        kind: "bot_main",
+        name: "revoked-rule-main",
+        cwd: "/tmp",
+      });
+      const sharedSub = yield* seedObservation("shared-revoked-rule-sub", main, false);
+      yield* seedRule("retained-revoked-rule", sharedSub, main);
+      // Attach a settled delivery so cleanup retains the rule row rather than hard-deleting it.
+      yield* sql`
+      INSERT INTO exodus_observation_deliveries (
+        delivery_id, subscription_id, rule_id, rule_version, channel, coalesce_key,
+        event_ids_json, source_refs_json, status, created_at, updated_at
+      ) VALUES (
+        'del-retained-revoked-rule', ${sharedSub}, 'retained-revoked-rule', 1, 'worker_execution',
+        'k-retained', '[]', '[]', 'admitted', ${timestamp}, ${timestamp}
+      )
+    `;
+      yield* sql`
+      UPDATE exodus_observation_rules
+      SET status = 'revoked', updated_at = ${timestamp}
+      WHERE rule_id = 'retained-revoked-rule'
+    `;
+      const response = yield* lifecycle.dispatch(
+        envelope("delete-with-revoked-rule", BotPermanentDeleteCommand, { botId }),
+      );
+      assert.equal(response.outcome.kind, "success");
+      const job = yield* readDeletionJobInTx({ botId });
+      assert.equal(job?.status, "completed", job?.lastError ?? undefined);
+      assert.deepStrictEqual(
+        yield* sql`SELECT rule_id AS id, status FROM exodus_observation_rules WHERE rule_id = 'retained-revoked-rule'`,
+        [{ id: "retained-revoked-rule", status: "revoked" }],
+      );
+      assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+    }).pipe(Effect.provide(testLayer)),
 );

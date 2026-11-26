@@ -33,6 +33,7 @@ export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
 export const PI_EXODUS_MCP_EXTENSION_SOURCE = `\
 import { createBashToolDefinition, stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeChild from "node:child_process";
 import * as NodeOS from "node:os";

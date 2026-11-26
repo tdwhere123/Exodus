@@ -997,7 +997,7 @@
       "apps/server/src/orchestration-v2/commit/ProviderEventIngestor.ts#normalize": 258,
       "apps/server/src/orchestration-v2/continuity/ContextHandoffDelivery.ts#orchestrationV2.deliverContextHandoffs": 131,
       "apps/server/src/orchestration-v2/continuity/ContextHandoffService.ts#orchestrationV2.ContextHandoffService.layer": 206,
-      "apps/server/src/orchestration-v2/effects/EffectWorker.ts#OrchestrationEffectExecutorV2.execute": 571,
+      "apps/server/src/orchestration-v2/effects/EffectWorker.ts#OrchestrationEffectExecutorV2.execute": 558,
       "apps/server/src/orchestration-v2/effects/EffectWorker.ts#layerWithOptions": 247,
       "apps/server/src/orchestration-v2/execution/ProviderTurnStartService.ts#ProviderTurnStartService.startWithHandoffs": 143,
       "apps/server/src/orchestration-v2/execution/ProviderTurnStartService.ts#orchestrationV2.providerTurnStart.start": 1588,

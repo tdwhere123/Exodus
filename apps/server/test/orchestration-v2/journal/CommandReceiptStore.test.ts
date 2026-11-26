@@ -55,9 +55,7 @@ it.effect("persists and decodes structured result proofs while reading legacy nu
       }),
     );
 
-    const loaded = Option.getOrUndefined(
-      yield* store.getByCommandId(CommandId.make("cmd-resume")),
-    );
+    const loaded = Option.getOrUndefined(yield* store.getByCommandId(CommandId.make("cmd-resume")));
     assert.deepEqual(loaded?.resultProof, resumeProof);
 
     // Upsert with a new project receipt proof round-trips cleanly.
@@ -97,5 +95,20 @@ it.effect("persists and decodes structured result proofs while reading legacy nu
       yield* store.getByCommandId(CommandId.make("cmd-legacy-null")),
     );
     assert.equal(legacy?.resultProof, null);
+
+    // Accepted upsert omitting resultProof preserves an existing proof written in the same transaction.
+    yield* store.upsert({
+      commandId: CommandId.make("cmd-resume"),
+      threadId: ThreadId.make("th-1"),
+      commandType: "queue.resume",
+      acceptedAt,
+      resultSequence: 10,
+      status: "accepted",
+      error: null,
+    });
+    const preserved = Option.getOrUndefined(
+      yield* store.getByCommandId(CommandId.make("cmd-resume")),
+    );
+    assert.deepEqual(preserved?.resultProof, resumeProof);
   }).pipe(Effect.provide(testLayer)),
 );

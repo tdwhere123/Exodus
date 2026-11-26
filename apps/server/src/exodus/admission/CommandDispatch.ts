@@ -53,7 +53,9 @@ const forkCommands = new Set<string>(ForkUserCommands);
 const lifecycleCommands = new Set<string>(LifecycleUserCommands);
 const workCommands = new Set<string>(WorkUserCommands);
 const decodeRemovedRoomMember = Schema.decodeUnknownEffect(RemoveRoomMemberResult);
-const decodeRichViewActionPayload = Schema.decodeUnknownEffect(RichViewActionCommandPayload);
+const decodeRichViewActionPayload = Schema.decodeUnknownEffect(RichViewActionCommandPayload, {
+  onExcessProperty: "error",
+});
 const encodeRichViewActionReceipt = Schema.encodeSync(RichViewActionReceipt);
 
 const mapRichViewActionError =
@@ -114,8 +116,10 @@ type Admission = Effect.Effect<CommandReceipt, CommandError>;
 type CommandHandler = ((
   envelope: CommandEnvelope,
 ) => Parameters<CommandAdmission["Service"]["admit"]>[1]) & {
-  readonly prepare?: (envelope: CommandEnvelope, use: Admission) =>
-    Effect.Effect<CommandReceipt, CommandError, SqlClient.SqlClient>;
+  readonly prepare?: (
+    envelope: CommandEnvelope,
+    use: Admission,
+  ) => Effect.Effect<CommandReceipt, CommandError, SqlClient.SqlClient>;
 };
 
 export class CommandHandlers extends Context.Reference<ReadonlyMap<string, CommandHandler>>(
@@ -223,7 +227,9 @@ const interruptRemovedMemberWithRuntime = Effect.fn(
   ).pipe(Effect.mapError(() => ({ _tag: "internal_fault" }) as const));
 });
 
-export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(function* (principal?: VerifiedHumanPrincipal) {
+export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(function* (
+  principal?: VerifiedHumanPrincipal,
+) {
   const handlers = yield* CommandHandlers;
   const admission = yield* CommandAdmission;
   const adapter = Option.getOrUndefined(yield* Effect.serviceOption(ExodusRuntimeAdapter));
@@ -267,13 +273,16 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
         envelope.expectedVersion !== null &&
         envelope.expectedVersion !== payload.envelope.sourceVersion
       ) {
-        return yield* Effect.fail({ _tag: "version_conflict", expectedVersion: envelope.expectedVersion, actualVersion: payload.envelope.sourceVersion } as const);
+        return yield* Effect.fail({
+          _tag: "version_conflict",
+          expectedVersion: envelope.expectedVersion,
+          actualVersion: payload.envelope.sourceVersion,
+        } as const);
       }
       const actionReceipt = yield* richContent
         .submitAction({
           envelope: payload.envelope,
-          ...(payload.caller === undefined ? {} : { caller: payload.caller }),
-          ...(payload.caller === undefined && principal !== undefined ? { principal } : {}),
+          ...(principal === undefined ? {} : { principal }),
         })
         .pipe(Effect.mapError(mapRichViewActionError(envelope.requestId)));
       return {

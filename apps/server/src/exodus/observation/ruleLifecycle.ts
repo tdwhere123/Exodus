@@ -1,8 +1,21 @@
-import type { BotId, ObservationRuleId, ObservationSubscriptionId } from "@exodus/contracts/exodus";
+import { PositiveInt } from "@exodus/contracts";
+import type {
+  BotId,
+  ObservationDeliveryId,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+} from "@exodus/contracts/exodus";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+
+import {
+  appendObservationChangeInTx,
+  readObservationDeliveryInTx,
+  readObservationRuleInTx,
+  readSubscriptionInTx,
+} from "./observationStore.ts";
 
 export const listBotObservationDependenciesInTx = Effect.fn(
   "ObservationRuleLifecycle.listDependencies",
@@ -26,17 +39,19 @@ export const pauseBotObservationRulesInTx = Effect.fn("ObservationRuleLifecycle.
   const now = DateTime.formatIso(yield* DateTime.now);
   yield* sql.withTransaction(
     Effect.gen(function* () {
-      yield* sql`
+      const pausedSubs = yield* sql<{ readonly subscriptionId: ObservationSubscriptionId }>`
           UPDATE exodus_observation_subscriptions
           SET status = 'paused', updated_at = ${now}, version = version + 1
           WHERE exclusive_bot_id = ${botId} AND status = 'active'
+          RETURNING subscription_id AS subscriptionId
         `;
-      yield* sql`
+      const pausedRules = yield* sql<{ readonly ruleId: ObservationRuleId }>`
           UPDATE exodus_observation_rules
           SET status = 'paused', updated_at = ${now}, version = version + 1
           WHERE responsible_bot_id = ${botId} AND status = 'active'
+          RETURNING rule_id AS ruleId
         `;
-      yield* sql`
+      const deniedDeliveries = yield* sql<{ readonly deliveryId: ObservationDeliveryId }>`
           UPDATE exodus_observation_deliveries
           SET status = 'denied_auth', reason = 'Bot archived', updated_at = ${now}
           WHERE status = 'pending' AND rule_id IN (
@@ -46,7 +61,35 @@ export const pauseBotObservationRulesInTx = Effect.fn("ObservationRuleLifecycle.
             JOIN exodus_observation_subscriptions AS sub USING (subscription_id)
             WHERE sub.exclusive_bot_id = ${botId}
           )
+          RETURNING delivery_id AS deliveryId
         `;
+      for (const { subscriptionId } of pausedSubs) {
+        const sub = yield* readSubscriptionInTx(subscriptionId).pipe(Effect.orDie);
+        if (sub !== undefined) {
+          yield* appendObservationChangeInTx(
+            { kind: "upsert", entity: { entity: "subscription", value: sub } },
+            now,
+          ).pipe(Effect.orDie);
+        }
+      }
+      for (const { ruleId } of pausedRules) {
+        const rule = yield* readObservationRuleInTx(ruleId).pipe(Effect.orDie);
+        if (rule !== undefined) {
+          yield* appendObservationChangeInTx(
+            { kind: "upsert", entity: { entity: "rule", value: rule } },
+            now,
+          ).pipe(Effect.orDie);
+        }
+      }
+      for (const { deliveryId } of deniedDeliveries) {
+        const delivery = yield* readObservationDeliveryInTx(deliveryId).pipe(Effect.orDie);
+        if (delivery !== undefined) {
+          yield* appendObservationChangeInTx(
+            { kind: "upsert", entity: { entity: "delivery", value: delivery } },
+            now,
+          ).pipe(Effect.orDie);
+        }
+      }
     }),
   );
 });
@@ -62,21 +105,26 @@ export const cleanupBotObservationsOnDeleteInTx = Effect.fn("ObservationRuleLife
           JOIN exodus_observation_subscriptions AS sub USING (subscription_id)
           WHERE rule.responsible_bot_id = ${botId} OR sub.exclusive_bot_id = ${botId}
         `;
-        yield* sql`
+        const deletedDeliveries = yield* sql<{ readonly deliveryId: ObservationDeliveryId }>`
           DELETE FROM exodus_observation_deliveries
           WHERE status = 'pending' AND rule_id IN (${ownedRules})
             AND NOT EXISTS (
               SELECT 1 FROM exodus_work_items AS work
               WHERE work.origin_delivery_id = exodus_observation_deliveries.delivery_id
             )
+          RETURNING delivery_id AS deliveryId
         `;
-        yield* sql`
+        const deniedDeliveries = yield* sql<{ readonly deliveryId: ObservationDeliveryId }>`
           UPDATE exodus_observation_deliveries
           SET status = 'denied_auth', reason = 'Bot permanently deleted', updated_at = ${now}
           WHERE status = 'pending' AND rule_id IN (${ownedRules})
+          RETURNING delivery_id AS deliveryId
         `;
         // Keep settled execution accounting and disclosed rules addressable by original rule ID.
-        yield* sql`
+        const deletedRules = yield* sql<{
+          readonly ruleId: ObservationRuleId;
+          readonly version: number;
+        }>`
           DELETE FROM exodus_observation_rules
           WHERE rule_id IN (${ownedRules})
             AND NOT EXISTS (
@@ -87,19 +135,70 @@ export const cleanupBotObservationsOnDeleteInTx = Effect.fn("ObservationRuleLife
               SELECT 1 FROM exodus_source_disclosure_grants AS disclosure
               WHERE disclosure.rule_id = exodus_observation_rules.rule_id
             )
+          RETURNING rule_id AS ruleId, version
         `;
-        yield* sql`
+        // Terminal revoked rules remain immutable under exodus_observation_rules_preserve_invariants.
+        const unboundRules = yield* sql<{ readonly ruleId: ObservationRuleId }>`
           UPDATE exodus_observation_rules
           SET status = 'unbound', pending_proposal_json = NULL, grant_id = NULL,
               grant_revision = NULL, updated_at = ${now}, version = version + 1
-          WHERE rule_id IN (${ownedRules}) AND status <> 'unbound'
+          WHERE rule_id IN (${ownedRules}) AND status NOT IN ('unbound', 'revoked')
+          RETURNING rule_id AS ruleId
         `;
-        yield* sql`
+        const deletedSubs = yield* sql<{ readonly subscriptionId: ObservationSubscriptionId }>`
           UPDATE exodus_observation_subscriptions
           SET status = 'deleted', exclusive_bot_id = NULL, next_due_at = NULL,
               updated_at = ${now}, version = version + 1
           WHERE exclusive_bot_id = ${botId}
+          RETURNING subscription_id AS subscriptionId
         `;
+        for (const { deliveryId } of deletedDeliveries) {
+          yield* appendObservationChangeInTx(
+            {
+              kind: "remove",
+              key: { entity: "delivery", deliveryId },
+              version: PositiveInt.make(1),
+            },
+            now,
+          ).pipe(Effect.orDie);
+        }
+        for (const { deliveryId } of deniedDeliveries) {
+          const delivery = yield* readObservationDeliveryInTx(deliveryId).pipe(Effect.orDie);
+          if (delivery !== undefined) {
+            yield* appendObservationChangeInTx(
+              { kind: "upsert", entity: { entity: "delivery", value: delivery } },
+              now,
+            ).pipe(Effect.orDie);
+          }
+        }
+        for (const { ruleId, version } of deletedRules) {
+          yield* appendObservationChangeInTx(
+            {
+              kind: "remove",
+              key: { entity: "rule", ruleId },
+              version: PositiveInt.make(version + 1),
+            },
+            now,
+          ).pipe(Effect.orDie);
+        }
+        for (const { ruleId } of unboundRules) {
+          const rule = yield* readObservationRuleInTx(ruleId).pipe(Effect.orDie);
+          if (rule !== undefined) {
+            yield* appendObservationChangeInTx(
+              { kind: "upsert", entity: { entity: "rule", value: rule } },
+              now,
+            ).pipe(Effect.orDie);
+          }
+        }
+        for (const { subscriptionId } of deletedSubs) {
+          const sub = yield* readSubscriptionInTx(subscriptionId).pipe(Effect.orDie);
+          if (sub !== undefined) {
+            yield* appendObservationChangeInTx(
+              { kind: "upsert", entity: { entity: "subscription", value: sub } },
+              now,
+            ).pipe(Effect.orDie);
+          }
+        }
       }),
     );
   },

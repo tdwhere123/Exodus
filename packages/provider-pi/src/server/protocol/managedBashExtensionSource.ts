@@ -1,6 +1,107 @@
+import { PROTECTED_STATE_DIR_NAMES } from "@exodus/shared/devHome";
+import {
+  SUBPROCESS_HOST_ENV_PREFIXES,
+  SUBPROCESS_LEGACY_EXACT_KEYS,
+  SUBPROCESS_MODEL_ENV_KEYS,
+} from "@exodus/shared/host/env";
+
 /** Managed bash tool registration and cgroup bootstrap snippet injected into the Pi MCP extension. */
-export const MANAGED_BASH_EXTENSION_SOURCE = String.raw`  if (requiresGuard) {
-    pi.on("user_bash", () => ({
+export const MANAGED_BASH_EXTENSION_SOURCE =
+  `  if (requiresGuard) {
+    const MANAGED_BASH_SCRUB_PREFIXES = ${JSON.stringify(SUBPROCESS_HOST_ENV_PREFIXES)};
+    const MANAGED_BASH_SCRUB_EXACT = new Set(${JSON.stringify(SUBPROCESS_LEGACY_EXACT_KEYS)});
+    const MANAGED_BASH_MODEL_KEYS = new Set(${JSON.stringify([...SUBPROCESS_MODEL_ENV_KEYS])});
+    const MANAGED_BASH_PROTECTED_HOMES = ${JSON.stringify(PROTECTED_STATE_DIR_NAMES)};
+    const scrubManagedBashEnv = (sourceEnv: Record<string, string | undefined>) => {
+      const next: Record<string, string> = {};
+      for (const [key, value] of Object.entries(sourceEnv)) {
+        if (value === undefined) continue;
+        const upper = key.toUpperCase();
+        if (
+          upper === "BASH_ENV" ||
+          upper === "ENV" ||
+          MANAGED_BASH_SCRUB_EXACT.has(upper) ||
+          MANAGED_BASH_MODEL_KEYS.has(upper) ||
+          MANAGED_BASH_SCRUB_PREFIXES.some((prefix) => upper.startsWith(prefix + "_"))
+        ) {
+          continue;
+        }
+        next[key] = value;
+      }
+      return next;
+    };
+    const buildProtectedHomeMaskArgs = (childHome: string | undefined) => {
+      const roots = new Set<string>();
+      for (const raw of [NodeOS.homedir(), process.env.HOME, childHome]) {
+        if (typeof raw === "string" && raw.trim().length > 0 && NodePath.isAbsolute(raw)) {
+          roots.add(NodePath.resolve(raw));
+        }
+      }
+      const masked = new Set<string>();
+      const args: string[] = [];
+      const addDirMask = (target: string) => {
+        if (target === "/" || masked.has(target)) return;
+        masked.add(target);
+        args.push("--perms", "0000", "--tmpfs", target);
+      };
+      const addFileMask = (target: string) => {
+        if (target === "/" || masked.has(target)) return;
+        masked.add(target);
+        args.push("--ro-bind", "/dev/null", target);
+      };
+      for (const homeRoot of roots) {
+        let homeExists = false;
+        try {
+          homeExists = NodeFS.statSync(homeRoot).isDirectory();
+        } catch {
+          homeExists = false;
+        }
+        if (!homeExists) continue;
+        for (const dirName of MANAGED_BASH_PROTECTED_HOMES) {
+          const candidate = NodePath.resolve(homeRoot, dirName);
+          let stat: ReturnType<typeof NodeFS.lstatSync> | undefined;
+          try {
+            stat = NodeFS.lstatSync(candidate);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
+              throw new Error("Could not inspect protected host path: " + candidate);
+            }
+          }
+          if (stat === undefined) {
+            addDirMask(candidate);
+            continue;
+          }
+          if (stat.isSymbolicLink()) {
+            let realTarget: string | undefined;
+            try {
+              realTarget = NodeFS.realpathSync(candidate);
+            } catch {
+              realTarget = undefined;
+            }
+            if (realTarget !== undefined) {
+              const targetStat = NodeFS.statSync(realTarget);
+              if (targetStat.isDirectory()) addDirMask(realTarget);
+              else addFileMask(realTarget);
+            }
+            continue;
+          }
+          if (stat.isDirectory()) {
+            addDirMask(candidate);
+            try {
+              const realTarget = NodeFS.realpathSync(candidate);
+              if (realTarget !== candidate) addDirMask(realTarget);
+            } catch {
+              // Candidate itself is already masked above.
+            }
+          } else {
+            addFileMask(candidate);
+          }
+        }
+      }
+      return args;
+    };
+` +
+  String.raw`    pi.on("user_bash", () => ({
       result: { output: "Unmanaged RPC bash is disabled for protected executions.",
         exitCode: 1, cancelled: false, truncated: false },
     }));
@@ -37,15 +138,15 @@ export const MANAGED_BASH_EXTENSION_SOURCE = String.raw`  if (requiresGuard) {
               signal.throwIfAborted();
               // The bootstrap receives only fixed shell code. No payload starts until the host
               // verifies kernel membership and the effective memory.max for this exact PID.
-              const script = 'printf "%s" "$$" > "$1/cgroup.procs" || exit 125; ' +
+              const script = 'dir="$1"; cmd="$2"; shift 2; ' +
+                'printf "%s" "$$" > "$dir/cgroup.procs" || exit 125; ' +
                 'printf R >&3; exec 3>&-; IFS= read -r gate && [ "$gate" = go ] || exit 125; ' +
                 'exec /usr/bin/bwrap --die-with-parent --unshare-user --disable-userns --unshare-pid ' +
                 '--unshare-cgroup --cap-drop ALL --bind / / --dev-bind /dev /dev --proc /proc ' +
-                '--ro-bind /sys /sys --ro-bind /sys/fs/cgroup /sys/fs/cgroup -- /bin/bash -c "$2" </dev/null';
-              const env = { ...(options.env ?? process.env) };
-              delete env.BASH_ENV;
-              delete env.ENV;
-              child = NodeChild.spawn("/bin/sh", ["-c", script, "exodus-bash", launch.directory, command], {
+                '--ro-bind /sys /sys --ro-bind /sys/fs/cgroup /sys/fs/cgroup "$@" -- /bin/bash -c "$cmd" </dev/null';
+              const env = scrubManagedBashEnv(options.env ?? process.env);
+              const maskArgs = buildProtectedHomeMaskArgs(env.HOME);
+              child = NodeChild.spawn("/bin/sh", ["-c", script, "exodus-bash", launch.directory, command, ...maskArgs], {
                 cwd, env, stdio: ["pipe", "pipe", "pipe", "pipe"], signal, killSignal: "SIGKILL",
               });
               const running = child;

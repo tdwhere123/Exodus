@@ -80,7 +80,10 @@ interface RunInterruptDeps {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly providerSessions: Pick<ProviderSessionManagerV2["Service"], "get">;
   readonly commandPolicy: Pick<CommandPolicyV2["Service"], "ensureInterrupt">;
-  readonly background: Pick<ReturnType<typeof makeBackgroundSettle>, "settleInterruptedRun">;
+  readonly background: Pick<
+    ReturnType<typeof makeBackgroundSettle>,
+    "settleInterruptedRun" | "settleBackgroundWork"
+  >;
   readonly writeAppOwnedTask: (input: {
     readonly command: Extract<
       OrchestrationV2ServerCommand,
@@ -103,25 +106,119 @@ const disarmRecoveryForInterrupt = Effect.fn("Orchestrator.disarmRecoveryForInte
 ) {
   const recovery = thread.limitRecovery;
   if (recovery?.autoResume === true) {
-    yield* emitCommandEvent(idAllocator, events, command)({
+    yield* emitCommandEvent(
+      idAllocator,
+      events,
+      command,
+    )({
       type: "thread.metadata-updated",
       threadId: command.threadId,
       occurredAt: now,
       payload: {
         ...thread,
-        limitRecovery: { ...recovery, autoResume: false, snooze: false, requestId: command.commandId },
+        limitRecovery: {
+          ...recovery,
+          autoResume: false,
+          snooze: false,
+          requestId: command.commandId,
+        },
         updatedAt: now,
       },
     });
   }
 });
 
+const makeInterruptRequestTurnItem = (input: {
+  readonly idAllocator: RunInterruptDeps["idAllocator"];
+  readonly command: Extract<OrchestrationV2Command, { type: "run.interrupt" }>;
+  readonly runId: OrchestrationV2ThreadProjection["runs"][number]["id"];
+  readonly rootNodeId: OrchestrationV2ExecutionNode["id"];
+  readonly providerThreadId: OrchestrationV2ThreadProjection["providerThreads"][number]["id"];
+  readonly providerTurnId: OrchestrationV2ThreadProjection["providerTurns"][number]["id"] | null;
+  readonly ordinal: number;
+  readonly now: DateTime.Utc;
+}): OrchestrationV2TurnItem => ({
+  id: input.idAllocator.derive.runSignalTurnItem({
+    runId: input.runId,
+    signal: "interrupt-request",
+  }),
+  threadId: input.command.threadId,
+  runId: input.runId,
+  nodeId: input.rootNodeId,
+  providerThreadId: input.providerThreadId,
+  providerTurnId: input.providerTurnId,
+  nativeItemRef: null,
+  parentItemId: null,
+  ordinal: input.ordinal,
+  status: "completed",
+  title: "Interrupt requested",
+  startedAt: input.now,
+  completedAt: input.now,
+  updatedAt: input.now,
+  type: "run_interrupt_request",
+  message: input.command.reason ?? USER_STOP_REASON,
+});
+
+const settleMissingSessionInterrupt = Effect.fn("Orchestrator.settleMissingSessionInterrupt")(
+  function* (input: {
+    readonly idAllocator: RunInterruptDeps["idAllocator"];
+    readonly background: RunInterruptDeps["background"];
+    readonly command: Extract<OrchestrationV2Command, { type: "run.interrupt" }>;
+    readonly projection: Parameters<
+      RunInterruptDeps["background"]["settleInterruptedRun"]
+    >[0]["projection"];
+    readonly run: OrchestrationV2ThreadProjection["runs"][number];
+    readonly rootNodeId: OrchestrationV2ExecutionNode["id"];
+    readonly providerThreadId: OrchestrationV2ThreadProjection["providerThreads"][number]["id"];
+    readonly providerTurn: Parameters<
+      RunInterruptDeps["background"]["settleInterruptedRun"]
+    >[0]["providerTurn"];
+    readonly interruptRequestItem: OrchestrationV2TurnItem;
+    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>;
+    readonly stopThreadBackground: boolean;
+    readonly now: DateTime.Utc;
+  }) {
+    yield* emitCommandEvent(
+      input.idAllocator,
+      input.events,
+      input.command,
+    )({
+      type: "turn-item.updated",
+      threadId: input.command.threadId,
+      runId: input.run.id,
+      nodeId: input.rootNodeId,
+      providerInstanceId: input.run.providerInstanceId,
+      occurredAt: input.now,
+      payload: input.interruptRequestItem,
+    });
+    yield* input.background.settleInterruptedRun({
+      command: input.command,
+      projection: input.projection,
+      providerTurn: input.providerTurn,
+      events: input.events,
+      effects: input.effects,
+      now: input.now,
+    });
+    if (input.stopThreadBackground && input.run.status !== "running") {
+      yield* input.background.settleBackgroundWork({
+        command: input.command,
+        events: input.events,
+        projection: input.projection,
+        stoppedProviderThreadId: input.providerThreadId,
+        throughRunOrdinal: input.run.ordinal,
+        now: input.now,
+      });
+    }
+  },
+);
+
 export function makeRunInterruptCommands({
   idAllocator,
   projectionStore,
   providerSessions,
   commandPolicy,
-  background: { settleInterruptedRun },
+  background,
   writeAppOwnedTask,
 }: RunInterruptDeps) {
   const dispatchSubagentStop = Effect.fn("Orchestrator.dispatchSubagentStop")(function* (
@@ -330,27 +427,16 @@ export function makeRunInterruptCommands({
     }
     const now = yield* DateTime.now;
     const emitEvent = emitCommandEvent(idAllocator, events, command);
-    const interruptRequestItem: OrchestrationV2TurnItem = {
-      id: idAllocator.derive.runSignalTurnItem({
-        runId: run.id,
-        signal: "interrupt-request",
-      }),
-      threadId: command.threadId,
+    const interruptRequestItem = makeInterruptRequestTurnItem({
+      idAllocator,
+      command,
       runId: run.id,
-      nodeId: rootNode.id,
+      rootNodeId: rootNode.id,
       providerThreadId: providerThread.id,
       providerTurnId: providerTurn?.id ?? null,
-      nativeItemRef: null,
-      parentItemId: null,
       ordinal: yield* nextTurnItemOrdinalForProjection(projectionStore, projection),
-      status: "completed",
-      title: "Interrupt requested",
-      startedAt: now,
-      completedAt: now,
-      updatedAt: now,
-      type: "run_interrupt_request",
-      message: command.reason ?? USER_STOP_REASON,
-    };
+      now,
+    });
 
     if (
       providerTurn === undefined &&
@@ -529,16 +615,21 @@ export function makeRunInterruptCommands({
             ),
           );
     if (Option.isNone(sessionOption)) {
-      yield* emitEvent({
-        type: "turn-item.updated",
-        threadId: command.threadId,
-        runId: run.id,
-        nodeId: rootNode.id,
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-        payload: interruptRequestItem,
+      yield* settleMissingSessionInterrupt({
+        idAllocator,
+        background,
+        command,
+        projection,
+        run,
+        rootNodeId: rootNode.id,
+        providerThreadId: providerThread.id,
+        providerTurn,
+        interruptRequestItem,
+        events,
+        effects,
+        stopThreadBackground,
+        now,
       });
-      yield* settleInterruptedRun({ command, projection, providerTurn, events, effects, now });
       return undefined;
     }
     if (providerThread.providerSessionId === null) {

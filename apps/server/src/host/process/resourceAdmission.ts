@@ -195,8 +195,7 @@ async function lockPhysicalDomain() {
     await NodeFSP.stat("/sys/fs/cgroup/cgroup.type");
     return null;
   } catch (cause) {
-    if (!(cause instanceof Error) || !("code" in cause) || cause.code !== "ENOENT")
-      throw cause;
+    if (!(cause instanceof Error) || !("code" in cause) || cause.code !== "ENOENT") throw cause;
   }
   const fd = await NodeFSP.open("/sys/fs/cgroup", "r");
   try {
@@ -220,13 +219,17 @@ interface DomainLock {
   close(): Promise<void>;
 }
 
-const encodeAdmissionNotice = Schema.encodeEffect(Schema.fromJsonString(Schema.Struct({
-  sequence: Schema.Number,
-  runId: Schema.String,
-  operationId: Schema.String,
-  phase: Schema.String,
-  reason: Schema.String,
-})));
+const encodeAdmissionNotice = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      sequence: Schema.Number,
+      runId: Schema.String,
+      operationId: Schema.String,
+      phase: Schema.String,
+      reason: Schema.String,
+    }),
+  ),
+);
 
 const recordOperationalNotices = Effect.fn("PhysicalResourceAdmission.observeNotices")(function* (
   epoch: string,
@@ -405,9 +408,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       const domain = agentWorkloadDomain(Number(uid));
       const entries = yield* fs
         .readDirectory(domain)
-        .pipe(
-          Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])),
-        );
+        .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])));
       for (const entry of entries) {
         if (!operationGroupName.test(entry)) {
           if ((yield* fs.stat(domain + "/" + entry)).type === "Directory") return false;
@@ -551,7 +552,10 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       (sample.freshness === "stale" ||
         sample.memoryDomains.some((domain) => domain.headroomBytes === null))
     ) {
-      sample = yield* host.refresh;
+      sample = yield* host.refresh.pipe(
+        Effect.timeoutOption("1 second"),
+        Effect.map(Option.getOrElse(() => sample)),
+      );
     }
     return yield* guard.withPermits(1)(
       Effect.gen(function* () {

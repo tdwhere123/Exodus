@@ -1,5 +1,6 @@
 import { ProjectId } from "@exodus/contracts";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -10,7 +11,11 @@ import * as Schema from "effect/Schema";
 import type { ExecutionSnapshot, SkillId } from "@exodus/contracts/exodus";
 
 import type { DiscoveredBotSkill } from "../bots/botSkills.ts";
-import { discoveredSkillsFromProviders, resolveBotSkills } from "../bots/botSkills.ts";
+import {
+  discoveredSkillsFromProviders,
+  readBotSkillCatalog,
+  resolveBotSkills,
+} from "../bots/botSkills.ts";
 import type { ProviderInstanceRegistry } from "../../provider/registry/ProviderInstanceRegistry.ts";
 
 export class ExecutionSkillDiscoveryError extends Schema.TaggedError<
@@ -88,13 +93,32 @@ export const discoverExecutionSkills = Effect.fn("ExodusExecution.discoverSkills
 ) {
   if (instance?.driverKind !== "pi" || !instance.enabled) return [];
   const machine = yield* instance.snapshot.getSnapshot;
-  const global = discoveredSkillsFromProviders([machine], null).filter(
-    (skill) => skill.scope === "pi_global",
-  );
+  const nowMs = yield* Clock.currentTimeMillis;
+  const globalCatalog = readBotSkillCatalog(machine, null, null, nowMs);
+  if (globalCatalog.freshness === "unloaded" || globalCatalog.freshness === "load_failed") {
+    return yield* new ExecutionSkillDiscoveryError({
+      cwd,
+      projectId,
+      cause: `Global Pi skill catalog is ${globalCatalog.freshness}.`,
+    });
+  }
+  const global = globalCatalog.discovered.filter((skill) => skill.scope === "pi_global");
   if (projectId === null) return global;
   if (instance.snapshotForCwd === undefined) {
-    const discovered = discoveredSkillsFromProviders([machine], projectId, cwd);
-    return [...new Map([...global, ...discovered].map((skill) => [skill.path, skill])).values()];
+    if (machine.workspaceSnapshots === undefined) return global;
+    const projectCatalog = readBotSkillCatalog(machine, projectId, cwd, nowMs);
+    if (projectCatalog.freshness === "unloaded" || projectCatalog.freshness === "load_failed") {
+      return yield* new ExecutionSkillDiscoveryError({
+        cwd,
+        projectId,
+        cause: `Workspace Pi skill catalog is ${projectCatalog.freshness}.`,
+      });
+    }
+    return [
+      ...new Map(
+        [...global, ...projectCatalog.discovered].map((skill) => [skill.path, skill]),
+      ).values(),
+    ];
   }
   const workspace = yield* instance.snapshotForCwd(cwd).pipe(
     Effect.tapError((cause) => Effect.logWarning("Pi workspace skill discovery failed", cause)),
