@@ -384,7 +384,6 @@ export function makeQueuedRunContext({
       );
     }
     return {
-      handoff,
       activeHandoff: handoff,
       coveredRuns,
       providerThread,

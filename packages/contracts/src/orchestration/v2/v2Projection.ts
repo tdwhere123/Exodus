@@ -59,7 +59,6 @@ import {
   OrchestrationV2LimitRecovery,
   OrchestrationV2LinkOrigin,
   OrchestrationV2RunStatus,
-  OrchestrationV2ThreadHistoryOrigin,
   OrchestrationV2WorkflowOrigin,
 } from "./v2Primitives.ts";
 import {
@@ -175,7 +174,6 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   queuePause: OrchestrationV2AppThread.fields.queuePause,
   pausedQueuedCount: Schema.optionalKey(NonNegativeInt),
   activeProviderThreadId: Schema.NullOr(ProviderThreadId),
-  historyOrigin: Schema.optional(OrchestrationV2ThreadHistoryOrigin),
   linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
