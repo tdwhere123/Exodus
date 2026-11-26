@@ -5,6 +5,7 @@ import { assert, it } from "@effect/vitest";
 import { AgentScope } from "@exodus/shared/AgentScope";
 import {
   EnvironmentId,
+  type HostResourcesSnapshot,
   MessageId,
   type ModelSelection,
   type OrchestrationV2AppThread,
@@ -19,11 +20,12 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ProviderSessionId,
+  ProviderSessionId,
   RunId,
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts";
+import { BindingId } from "@exodus/contracts/exodus";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -41,14 +43,17 @@ import { HttpServer } from "effect/http";
 
 import { ProviderWorkspaceMissingError } from "../../provider/registry/Errors.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
+import * as SourceAuthorization from "../../exodus/authorization/SourceAuthorization.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as McpProviderSession from "@exodus/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
+import * as HostResources from "../../resourceTelemetry/HostResources.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import {
   CodexProviderCapabilitiesV2,
+  PiProviderCapabilitiesV2,
   normalizeCodexThreadLoadModelSelection,
 } from "../testkit/testProviderCapabilities.ts";
 import * as EffectOutbox from "../journal/EffectOutbox.ts";
@@ -258,11 +263,13 @@ function makeProviderSession(input: {
   readonly providerSessionId: ProviderSessionId;
   readonly now: DateTime.Utc;
   readonly capabilities?: OrchestrationV2ProviderCapabilities;
+  readonly driver?: ProviderDriverKind;
+  readonly instanceId?: ProviderInstanceId;
 }): OrchestrationV2ProviderSession {
   return {
     id: input.providerSessionId,
-    driver: CODEX_DRIVER,
-    providerInstanceId: modelSelection.instanceId,
+    driver: input.driver ?? CODEX_DRIVER,
+    providerInstanceId: input.instanceId ?? modelSelection.instanceId,
     status: "ready",
     cwd: process.cwd(),
     model: "gpt-5.4",
@@ -279,6 +286,8 @@ function makeThreadCreatedEvent(input: {
   readonly now: DateTime.Utc;
   readonly projectId?: ProjectId;
   readonly delegatedBy?: ThreadId;
+  readonly createdBy?: OrchestrationV2AppThread["createdBy"];
+  readonly creationSource?: OrchestrationV2AppThread["creationSource"];
 }) {
   return Effect.gen(function* () {
     const projectId =
@@ -291,8 +300,8 @@ function makeThreadCreatedEvent(input: {
       nativeThreadId: "native-thread",
     });
     const thread: OrchestrationV2AppThread = {
-      createdBy: "user",
-      creationSource: "web",
+      createdBy: input.createdBy ?? "user",
+      creationSource: input.creationSource ?? "web",
       id: input.threadId,
       projectId,
       title: "Provider session manager",
@@ -336,20 +345,23 @@ function makeProviderThread(input: {
   readonly providerSessionId: ProviderSessionId;
   readonly now: DateTime.Utc;
   readonly nativeThreadId?: string;
+  readonly driver?: ProviderDriverKind;
+  readonly instanceId?: ProviderInstanceId;
 }): OrchestrationV2ProviderThread {
   const nativeThreadId = input.nativeThreadId ?? "native-thread";
+  const driver = input.driver ?? CODEX_DRIVER;
   return {
     id: input.idAllocator.derive.providerThread({
-      driver: CODEX_DRIVER,
+      driver,
       nativeThreadId,
     }),
-    driver: CODEX_DRIVER,
-    providerInstanceId: modelSelection.instanceId,
+    driver,
+    providerInstanceId: input.instanceId ?? modelSelection.instanceId,
     providerSessionId: input.providerSessionId,
     appThreadId: input.threadId,
     ownerNodeId: null,
     nativeThreadRef: {
-      driver: CODEX_DRIVER,
+      driver,
       nativeId: nativeThreadId,
       strength: "strong",
     },
@@ -472,6 +484,8 @@ function unimplemented(detail: string) {
 const makeProviderAdapter = Effect.fnUntraced(function* (
   state: Ref.Ref<TestProviderRuntimeState>,
   options: {
+    readonly instanceId?: ProviderInstanceId;
+    readonly driver?: ProviderDriverKind;
     readonly failEventStream?: boolean;
     readonly normalizeThreadLoadModelSelection?: (selection: ModelSelection) => ModelSelection;
     readonly capabilities?: OrchestrationV2ProviderCapabilities;
@@ -488,6 +502,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly backgroundTasksEndWithProcess?: boolean;
     readonly hangSessionScopeClose?: boolean;
     readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
+    readonly compactIdle?: ProviderAdapter.ProviderAdapterV2SessionRuntime["compactIdle"];
     readonly interruptTurn?: Effect.Effect<void>;
     readonly beforeUnload?: Effect.Effect<void>;
     readonly unloads?: Queue.Queue<string>;
@@ -497,6 +512,8 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly eventStreamsEnded?: Queue.Queue<ProviderSessionId>;
   } = {},
 ) {
+  const instanceId = options.instanceId ?? ProviderInstanceId.make("codex");
+  const driver = options.driver ?? CODEX_DRIVER;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const countClose = Effect.addFinalizer(() =>
     Ref.update(state, (current) => ({
@@ -516,8 +533,8 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     ).pipe(Effect.andThen(Effect.never)),
   );
   return ProviderAdapter.ProviderAdapterV2.of({
-    instanceId: ProviderInstanceId.make("codex"),
-    driver: CODEX_DRIVER,
+    instanceId,
+    driver,
     getCapabilities: () => Effect.succeed(options.capabilities ?? CodexCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: (input) =>
@@ -543,6 +560,8 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           ...makeProviderSession({
             providerSessionId: input.providerSessionId,
             now,
+            driver,
+            instanceId,
             ...(options.capabilities === undefined ? {} : { capabilities: options.capabilities }),
           }),
           ...(options.extensionStatuses === undefined
@@ -564,19 +583,20 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
         }
 
         return {
-          instanceId: ProviderInstanceId.make("codex"),
-          driver: CODEX_DRIVER,
+          instanceId,
+          driver,
           providerSessionId: input.providerSessionId,
           ...(options.normalizeThreadLoadModelSelection === undefined
             ? {}
             : { normalizeThreadLoadModelSelection: options.normalizeThreadLoadModelSelection }),
+          ...(options.compactIdle === undefined ? {} : { compactIdle: options.compactIdle }),
           get providerSession() {
             return session;
           },
           events: options.failEventStream
             ? Stream.fail(
                 new ProviderAdapter.ProviderAdapterEventStreamError({
-                  driver: CODEX_DRIVER,
+                  driver,
                   providerSessionId: input.providerSessionId,
                   cause: "process exited",
                 }),
@@ -650,6 +670,15 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
 function layerTest(input: {
   readonly state: Ref.Ref<TestProviderRuntimeState>;
   readonly idleTimeoutMs: number;
+  readonly workerIdleTimeoutMs?: number;
+  readonly observationRuleIdleTimeoutMs?: number;
+  readonly maxWarmIdleSessions?: number;
+  readonly lowMemoryThresholdBytes?: number;
+  readonly criticalMemoryThresholdBytes?: number;
+  readonly lowMemoryRatio?: number;
+  readonly criticalMemoryRatio?: number;
+  readonly instanceId?: ProviderInstanceId;
+  readonly driver?: ProviderDriverKind;
   readonly maxIdlePinMs?: number;
   readonly failEventStream?: boolean;
   readonly normalizeThreadLoadModelSelection?: (selection: ModelSelection) => ModelSelection;
@@ -676,6 +705,7 @@ function layerTest(input: {
   readonly backgroundTasksEndWithProcess?: boolean;
   readonly hangSessionScopeClose?: boolean;
   readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
+  readonly compactIdle?: ProviderAdapter.ProviderAdapterV2SessionRuntime["compactIdle"];
   readonly interruptTurn?: Effect.Effect<void>;
   readonly beforeUnload?: Effect.Effect<void>;
   readonly unloads?: Queue.Queue<string>;
@@ -687,6 +717,8 @@ function layerTest(input: {
   readonly serverSettingsLayer?: ReturnType<typeof ServerSettings.layerTest>;
   readonly projectServiceLayer?: Layer.Layer<ProjectService.ProjectService>;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
+  readonly hostResourcesLayer?: Layer.Layer<HostResources.HostResources>;
+  readonly sourceAuthorizationLayer?: Layer.Layer<SourceAuthorization.SourceAuthorization>;
 }) {
   const layerConfiguredEventSink =
     input.flakyReleaseWrites !== undefined
@@ -706,6 +738,8 @@ function layerTest(input: {
   const layerRegistry = Layer.unwrap(
     makeProviderAdapter(input.state, {
       failEventStream: input.failEventStream ?? false,
+      ...(input.instanceId === undefined ? {} : { instanceId: input.instanceId }),
+      ...(input.driver === undefined ? {} : { driver: input.driver }),
       ...(input.normalizeThreadLoadModelSelection === undefined
         ? {}
         : { normalizeThreadLoadModelSelection: input.normalizeThreadLoadModelSelection }),
@@ -728,6 +762,7 @@ function layerTest(input: {
         ? {}
         : { hangSessionScopeClose: input.hangSessionScopeClose }),
       ...(input.startTurn === undefined ? {} : { startTurn: input.startTurn }),
+      ...(input.compactIdle === undefined ? {} : { compactIdle: input.compactIdle }),
       ...(input.interruptTurn === undefined ? {} : { interruptTurn: input.interruptTurn }),
       ...(input.beforeUnload === undefined ? {} : { beforeUnload: input.beforeUnload }),
       ...(input.unloads === undefined ? {} : { unloads: input.unloads }),
@@ -770,6 +805,25 @@ function layerTest(input: {
     McpProviderSessions.layer,
     ProviderSessionManager.layerWithOptions({
       idleTimeoutMs: input.idleTimeoutMs,
+      ...(input.workerIdleTimeoutMs === undefined
+        ? {}
+        : { workerIdleTimeoutMs: input.workerIdleTimeoutMs }),
+      ...(input.observationRuleIdleTimeoutMs === undefined
+        ? {}
+        : { observationRuleIdleTimeoutMs: input.observationRuleIdleTimeoutMs }),
+      ...(input.maxWarmIdleSessions === undefined
+        ? {}
+        : { maxWarmIdleSessions: input.maxWarmIdleSessions }),
+      ...(input.lowMemoryThresholdBytes === undefined
+        ? {}
+        : { lowMemoryThresholdBytes: input.lowMemoryThresholdBytes }),
+      ...(input.criticalMemoryThresholdBytes === undefined
+        ? {}
+        : { criticalMemoryThresholdBytes: input.criticalMemoryThresholdBytes }),
+      ...(input.lowMemoryRatio === undefined ? {} : { lowMemoryRatio: input.lowMemoryRatio }),
+      ...(input.criticalMemoryRatio === undefined
+        ? {}
+        : { criticalMemoryRatio: input.criticalMemoryRatio }),
       ...(input.maxIdlePinMs === undefined ? {} : { maxIdlePinMs: input.maxIdlePinMs }),
     }).pipe(
       Layer.provide(
@@ -786,6 +840,8 @@ function layerTest(input: {
           input.installationGateLayer ?? ProviderInstallationGate.layer,
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
           ...(input.projectServiceLayer === undefined ? [] : [input.projectServiceLayer]),
+          ...(input.hostResourcesLayer === undefined ? [] : [input.hostResourcesLayer]),
+          ...(input.sourceAuthorizationLayer === undefined ? [] : [input.sourceAuthorizationLayer]),
         ),
       ),
     ),
@@ -6005,4 +6061,594 @@ it.effect("ProviderSessionManagerV2 gives a delegated child its project's device
     });
     assert.isTrue(child?.capabilities?.has("device"));
   }),
+);
+
+const GiB = 1024 * 1024 * 1024;
+const MiB = 1024 * 1024;
+
+function makeHostMemorySnapshot(
+  availableMemoryBytes: number,
+  totalMemoryBytes = 16 * GiB,
+): HostResourcesSnapshot {
+  return {
+    sampledAt: 1,
+    cpuUtilization: 0.1,
+    cpuCount: 4,
+    availableMemoryBytes,
+    totalMemoryBytes,
+  };
+}
+
+it.effect(
+  "ProviderSessionManagerV2 unloads background worker and observation-rule sessions faster than interactive sessions",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+
+        const interactiveThread = ThreadId.make("thread-pool-interactive");
+        const workerThread = ThreadId.make("thread-pool-worker");
+        const observationThread = ThreadId.make("thread-pool-observation");
+        yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId: interactiveThread, now }),
+            yield* makeThreadCreatedEvent({
+              idAllocator,
+              threadId: workerThread,
+              now,
+              delegatedBy: interactiveThread,
+            }),
+            yield* makeThreadCreatedEvent({
+              idAllocator,
+              threadId: observationThread,
+              now,
+              createdBy: "agent",
+              creationSource: "server",
+            }),
+          ],
+        });
+
+        const sInteractive = ProviderSessionId.make("provider-session:test:interactive");
+        const sWorker = ProviderSessionId.make("provider-session:test:worker");
+        const sObservation = ProviderSessionId.make("provider-session:test:observation");
+
+        yield* manager.open({
+          threadId: interactiveThread,
+          providerSessionId: sInteractive,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* manager.open({
+          threadId: workerThread,
+          providerSessionId: sWorker,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* manager.open({
+          threadId: observationThread,
+          providerSessionId: sObservation,
+          modelSelection,
+          runtimePolicy,
+        });
+
+        yield* TestClock.adjust("400 millis");
+        assert.isTrue(yield* manager.isLive(sInteractive));
+        assert.isTrue(yield* manager.isLive(sWorker));
+        assert.isTrue(yield* manager.isLive(sObservation));
+
+        yield* TestClock.adjust("150 millis");
+        assert.isFalse(yield* manager.isLive(sWorker));
+        assert.isTrue(yield* manager.isLive(sObservation));
+        assert.isTrue(yield* manager.isLive(sInteractive));
+
+        yield* TestClock.adjust("250 millis");
+        assert.isFalse(yield* manager.isLive(sObservation));
+        assert.isTrue(yield* manager.isLive(sInteractive));
+
+        yield* TestClock.adjust("9500 millis");
+        assert.isFalse(yield* manager.isLive(sInteractive));
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 10_000,
+            workerIdleTimeoutMs: 500,
+            observationRuleIdleTimeoutMs: 750,
+            maxWarmIdleSessions: 8,
+            capabilities: ExclusiveCapabilities,
+          }),
+        ),
+      );
+    }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 enforces maxWarmIdleSessions by LRU while honoring get recency and active busy turns",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const now = yield* DateTime.now;
+
+        const threads = [1, 2, 3, 4, 5].map((n) => ThreadId.make(`thread-cap-${n}`));
+        yield* eventSink.write({
+          events: yield* Effect.forEach(threads, (threadId) =>
+            makeThreadCreatedEvent({ idAllocator, threadId, now }),
+          ),
+        });
+        const sids = [1, 2, 3, 4, 5].map((n) =>
+          ProviderSessionId.make(`provider-session:test:cap-${n}`),
+        );
+        const [t1, t2, t3, t4, t5] = threads as [ThreadId, ThreadId, ThreadId, ThreadId, ThreadId];
+        const [s1, s2, s3, s4, s5] = sids as [
+          ProviderSessionId,
+          ProviderSessionId,
+          ProviderSessionId,
+          ProviderSessionId,
+          ProviderSessionId,
+        ];
+
+        const rt1 = yield* manager.open({
+          threadId: t1,
+          providerSessionId: s1,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* TestClock.adjust("100 millis");
+        yield* manager.open({ threadId: t2, providerSessionId: s2, modelSelection, runtimePolicy });
+        yield* TestClock.adjust("100 millis");
+        // Refresh s1 via get() so s2 becomes the least-recently-used idle session.
+        assert.isTrue(Option.isSome(yield* manager.get(s1)));
+        yield* TestClock.adjust("100 millis");
+        yield* manager.open({ threadId: t3, providerSessionId: s3, modelSelection, runtimePolicy });
+        assert.isFalse(yield* manager.isLive(s2));
+        assert.isTrue(yield* manager.isLive(s1));
+        assert.isTrue(yield* manager.isLive(s3));
+
+        // Start a busy turn on s1 so s1 is active and excluded from idle pool capacity eviction.
+        const pt1 = makeProviderThread({
+          idAllocator,
+          threadId: t1,
+          providerSessionId: s1,
+          now,
+          nativeThreadId: "native-cap-1",
+        });
+        const run1 = idAllocator.derive.run({ threadId: t1, ordinal: 1 });
+        yield* rt1.startTurn({
+          appThread: (yield* projectionStore.getThreadProjection(t1)).thread,
+          threadId: t1,
+          runId: run1,
+          runOrdinal: 1,
+          providerTurnOrdinal: 1,
+          attemptId: idAllocator.derive.runAttempt({ runId: run1, attemptOrdinal: 1 }),
+          rootNodeId: idAllocator.derive.rootNode({ runId: run1 }),
+          providerThread: pt1,
+          message: {
+            createdBy: "user",
+            creationSource: "web",
+            messageId: yield* idAllocator.allocate.message({ threadId: t1, ordinal: 1 }),
+            text: "work",
+            attachments: [],
+          },
+          modelSelection,
+          runtimePolicy,
+        });
+
+        yield* TestClock.adjust("100 millis");
+        yield* manager.open({ threadId: t4, providerSessionId: s4, modelSelection, runtimePolicy });
+        assert.isTrue(yield* manager.isLive(s1));
+        assert.isTrue(yield* manager.isLive(s3));
+        assert.isTrue(yield* manager.isLive(s4));
+
+        yield* TestClock.adjust("100 millis");
+        yield* manager.open({ threadId: t5, providerSessionId: s5, modelSelection, runtimePolicy });
+        assert.isFalse(yield* manager.isLive(s3));
+        assert.isTrue(yield* manager.isLive(s1));
+        assert.isTrue(yield* manager.isLive(s4));
+        assert.isTrue(yield* manager.isLive(s5));
+
+        // Settling s1's turn moves s1 back into the idle pool, evicting the oldest idle session s4.
+        yield* TestClock.adjust("100 millis");
+        const queue1 = (yield* Ref.get(state)).eventQueues.get(String(s1));
+        assert.isDefined(queue1);
+        yield* Queue.offer(queue1!, {
+          type: "turn.terminal",
+          driver: CODEX_DRIVER,
+          providerThreadId: pt1.id,
+          providerTurnId: idAllocator.derive.providerTurn({
+            driver: CODEX_DRIVER,
+            nativeTurnId: "turn-cap-1",
+          }),
+          runOrdinal: 1,
+          status: "completed",
+          failure: null,
+          threadDisposition: "reusable",
+        });
+        yield* Effect.yieldNow;
+        assert.isFalse(yield* manager.isLive(s4));
+        assert.isTrue(yield* manager.isLive(s5));
+        assert.isTrue(yield* manager.isLive(s1));
+      }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60_000, maxWarmIdleSessions: 2 })));
+    }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 evicts non-pending LRU idle sessions under moderate HostResources pressure while keeping compactionPending sessions warm",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const memoryRef = yield* Ref.make(makeHostMemorySnapshot(8 * GiB));
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+
+        const tPending = ThreadId.make("thread-mod-pending");
+        const tReg1 = ThreadId.make("thread-mod-reg-1");
+        const tReg2 = ThreadId.make("thread-mod-reg-2");
+        yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId: tPending, now }),
+            yield* makeThreadCreatedEvent({ idAllocator, threadId: tReg1, now }),
+            yield* makeThreadCreatedEvent({ idAllocator, threadId: tReg2, now }),
+          ],
+        });
+        const sPending = ProviderSessionId.make("provider-session:test:mod-pending");
+        const sReg1 = ProviderSessionId.make("provider-session:test:mod-r1");
+        const sReg2 = ProviderSessionId.make("provider-session:test:mod-r2");
+
+        yield* manager.open({
+          threadId: tPending,
+          providerSessionId: sPending,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* manager.setCompactionState!({
+          providerSessionId: sPending,
+          compactionPending: true,
+        });
+        yield* TestClock.adjust("100 millis");
+        yield* manager.open({
+          threadId: tReg1,
+          providerSessionId: sReg1,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* TestClock.adjust("100 millis");
+        yield* manager.open({
+          threadId: tReg2,
+          providerSessionId: sReg2,
+          modelSelection,
+          runtimePolicy,
+        });
+
+        yield* Ref.set(memoryRef, makeHostMemorySnapshot(1 * GiB));
+        const evicted = yield* manager.reclaimIdleSessions!();
+        assert.deepEqual(
+          evicted.map((item) => ({
+            providerSessionId: item.providerSessionId,
+            reason: item.reason,
+          })),
+          [
+            { providerSessionId: sReg1, reason: "low_memory" },
+            { providerSessionId: sReg2, reason: "low_memory" },
+          ],
+        );
+        assert.isFalse(yield* manager.isLive(sReg1));
+        assert.isFalse(yield* manager.isLive(sReg2));
+        assert.isTrue(yield* manager.isLive(sPending));
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60_000,
+            maxWarmIdleSessions: 6,
+            lowMemoryThresholdBytes: 2 * GiB,
+            criticalMemoryThresholdBytes: 512 * MiB,
+            hostResourcesLayer: Layer.succeed(HostResources.HostResources, {
+              read: Ref.get(memoryRef),
+            }),
+          }),
+        ),
+      );
+    }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 protects busy runs and in-flight idle compaction under critical memory while evicting compactionPending sessions cleanly and skipping cold compaction",
+  () =>
+    Effect.gen(function* () {
+      const piDriver = ProviderDriverKind.make("pi");
+      const piInstanceId = ProviderInstanceId.make("pi");
+      const piModelSelection = {
+        instanceId: piInstanceId,
+        model: "pi-model",
+      } satisfies ModelSelection;
+      const state = yield* Ref.make(emptyState);
+      const memoryRef = yield* Ref.make(makeHostMemorySnapshot(8 * GiB));
+      const compactionEntered = yield* Deferred.make<void>();
+      const releaseCompaction = yield* Deferred.make<void>();
+      const sourceAuthLayer = Layer.mock(SourceAuthorization.SourceAuthorization)({
+        authorizeExecution: () => Effect.succeed({ decision: "allow", subject: "exodus" }),
+        isWorkerThread: () => Effect.succeed(false),
+      });
+
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const now = yield* DateTime.now;
+
+        const tBusy = ThreadId.make("thread-crit-busy");
+        const tInFlight = ThreadId.make("thread-crit-inflight");
+        const tPendingSkip = ThreadId.make("thread-crit-skip");
+        const tRegular = ThreadId.make("thread-crit-reg");
+        yield* eventSink.write({
+          events: yield* Effect.forEach([tBusy, tInFlight, tPendingSkip, tRegular], (threadId) =>
+            makeThreadCreatedEvent({ idAllocator, threadId, now }),
+          ),
+        });
+
+        const sBusy = ProviderSessionId.make("provider-session:test:crit-busy");
+        const sInFlight = ProviderSessionId.make("provider-session:test:crit-inflight");
+        const sPendingSkip = ProviderSessionId.make("provider-session:test:crit-skip");
+        const sRegular = ProviderSessionId.make("provider-session:test:crit-reg");
+
+        const makeExecution = (threadId: ThreadId, runId: RunId) => ({
+          identity: {
+            runId,
+            bindingId: BindingId.make(`binding-${threadId}`),
+            bindingGeneration: 1,
+          },
+          projectId: null,
+          allowedToolIds: [] as const,
+          skills: [] as const,
+        });
+
+        const runBusy = idAllocator.derive.run({ threadId: tBusy, ordinal: 1 });
+        const runInFlight = idAllocator.derive.run({ threadId: tInFlight, ordinal: 1 });
+        const runSkip = idAllocator.derive.run({ threadId: tPendingSkip, ordinal: 1 });
+
+        const rtBusy = yield* manager.open({
+          threadId: tBusy,
+          providerSessionId: sBusy,
+          modelSelection: piModelSelection,
+          runtimePolicy,
+        });
+        const ptBusy = makeProviderThread({
+          idAllocator,
+          threadId: tBusy,
+          providerSessionId: sBusy,
+          now,
+          driver: piDriver,
+          instanceId: piInstanceId,
+          nativeThreadId: "native-crit-busy",
+        });
+        yield* rtBusy.startTurn({
+          appThread: (yield* projectionStore.getThreadProjection(tBusy)).thread,
+          threadId: tBusy,
+          runId: runBusy,
+          runOrdinal: 1,
+          providerTurnOrdinal: 1,
+          attemptId: idAllocator.derive.runAttempt({ runId: runBusy, attemptOrdinal: 1 }),
+          rootNodeId: idAllocator.derive.rootNode({ runId: runBusy }),
+          providerThread: ptBusy,
+          message: {
+            createdBy: "user",
+            creationSource: "web",
+            messageId: yield* idAllocator.allocate.message({ threadId: tBusy, ordinal: 1 }),
+            text: "busy",
+            attachments: [],
+          },
+          modelSelection: piModelSelection,
+          runtimePolicy,
+        });
+
+        yield* manager.open({
+          threadId: tInFlight,
+          providerSessionId: sInFlight,
+          modelSelection: piModelSelection,
+          runtimePolicy,
+          execution: makeExecution(tInFlight, runInFlight),
+        });
+        yield* manager.setCompactionState!({
+          providerSessionId: sInFlight,
+          compactionPending: true,
+        });
+        yield* TestClock.adjust("100 millis");
+        yield* manager.open({
+          threadId: tPendingSkip,
+          providerSessionId: sPendingSkip,
+          modelSelection: piModelSelection,
+          runtimePolicy,
+          execution: makeExecution(tPendingSkip, runSkip),
+        });
+        yield* manager.setCompactionState!({
+          providerSessionId: sPendingSkip,
+          compactionPending: true,
+        });
+        yield* TestClock.adjust("100 millis");
+        yield* manager.open({
+          threadId: tRegular,
+          providerSessionId: sRegular,
+          modelSelection: piModelSelection,
+          runtimePolicy,
+        });
+
+        const ptInFlight = makeProviderThread({
+          idAllocator,
+          threadId: tInFlight,
+          providerSessionId: sInFlight,
+          now,
+          driver: piDriver,
+          instanceId: piInstanceId,
+          nativeThreadId: "native-crit-inflight",
+        });
+        const ptSkip = makeProviderThread({
+          idAllocator,
+          threadId: tPendingSkip,
+          providerSessionId: sPendingSkip,
+          now,
+          driver: piDriver,
+          instanceId: piInstanceId,
+          nativeThreadId: "native-crit-skip",
+        });
+
+        const compactFiber = yield* manager.compactIdleThread!({
+          providerThread: ptInFlight,
+          settledRunId: runInFlight,
+          cacheExpiresAtMs: Number.MAX_SAFE_INTEGER,
+        }).pipe(Effect.forkChild);
+        yield* Deferred.await(compactionEntered);
+
+        yield* Ref.set(memoryRef, makeHostMemorySnapshot(256 * MiB));
+        const evicted = yield* manager.reclaimIdleSessions!();
+        assert.deepEqual(evicted, [
+          {
+            providerSessionId: sRegular,
+            reason: "low_memory",
+            skipOptionalCompaction: false,
+            sessionIdleClass: "interactive",
+          },
+          {
+            providerSessionId: sPendingSkip,
+            reason: "critical_memory_skip_compaction",
+            skipOptionalCompaction: true,
+            sessionIdleClass: "interactive",
+          },
+        ]);
+        assert.isFalse(yield* manager.isLive(sRegular));
+        assert.isFalse(yield* manager.isLive(sPendingSkip));
+        assert.isTrue(yield* manager.isLive(sBusy));
+        assert.isTrue(yield* manager.isLive(sInFlight));
+
+        const openCountBeforeSkip = (yield* Ref.get(state)).openCount;
+        const skippedResult = yield* manager.compactIdleThread!({
+          providerThread: ptSkip,
+          settledRunId: runSkip,
+          cacheExpiresAtMs: Number.MAX_SAFE_INTEGER,
+        });
+        assert.equal(skippedResult.status, "skipped");
+        assert.equal((yield* Ref.get(state)).openCount, openCountBeforeSkip);
+
+        yield* Deferred.succeed(releaseCompaction, undefined);
+        const completed = yield* Fiber.join(compactFiber);
+        assert.equal(completed.status, "completed");
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60_000,
+            maxWarmIdleSessions: 8,
+            lowMemoryThresholdBytes: 2 * GiB,
+            criticalMemoryThresholdBytes: 512 * MiB,
+            driver: piDriver,
+            instanceId: piInstanceId,
+            capabilities: PiProviderCapabilitiesV2,
+            compactIdle: () =>
+              Deferred.succeed(compactionEntered, undefined).pipe(
+                Effect.andThen(Deferred.await(releaseCompaction)),
+                Effect.as({
+                  status: "completed" as const,
+                  sessionFile: "/tmp/pi-session.jsonl",
+                  entryId: "entry-1",
+                  firstKeptEntryId: null,
+                  summaryText: "compacted",
+                  beforeTokenCount: 100,
+                  afterTokenCount: 50,
+                  coveredUserEntryIds: [],
+                  completedAt: DateTime.makeUnsafe(0),
+                }),
+              ),
+            hostResourcesLayer: Layer.succeed(HostResources.HostResources, {
+              read: Ref.get(memoryRef),
+            }),
+            sourceAuthorizationLayer: sourceAuthLayer,
+          }),
+        ),
+      );
+    }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 spares remaining compactionPending sessions if memory recovers after non-pending evictions",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const memoryRef = yield* Ref.make(makeHostMemorySnapshot(8 * GiB));
+      const hostResourcesLayer = Layer.succeed(HostResources.HostResources, {
+        read: Ref.get(state).pipe(
+          Effect.flatMap((current) =>
+            current.closeCount > 0
+              ? Effect.succeed(makeHostMemorySnapshot(4 * GiB))
+              : Ref.get(memoryRef),
+          ),
+        ),
+      });
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+
+        const tPending = ThreadId.make("thread-rec-pending");
+        const tRegular = ThreadId.make("thread-rec-reg");
+        yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId: tPending, now }),
+            yield* makeThreadCreatedEvent({ idAllocator, threadId: tRegular, now }),
+          ],
+        });
+        const sPending = ProviderSessionId.make("provider-session:test:rec-pending");
+        const sRegular = ProviderSessionId.make("provider-session:test:rec-regular");
+
+        yield* manager.open({
+          threadId: tPending,
+          providerSessionId: sPending,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* manager.setCompactionState!({
+          providerSessionId: sPending,
+          compactionPending: true,
+        });
+        yield* TestClock.adjust("100 millis");
+        yield* manager.open({
+          threadId: tRegular,
+          providerSessionId: sRegular,
+          modelSelection,
+          runtimePolicy,
+        });
+
+        yield* Ref.set(memoryRef, makeHostMemorySnapshot(256 * MiB));
+        const evicted = yield* manager.reclaimIdleSessions!();
+        assert.deepEqual(
+          evicted.map((item) => item.providerSessionId),
+          [sRegular],
+        );
+        assert.isFalse(yield* manager.isLive(sRegular));
+        assert.isTrue(yield* manager.isLive(sPending));
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60_000,
+            maxWarmIdleSessions: 6,
+            lowMemoryThresholdBytes: 2 * GiB,
+            criticalMemoryThresholdBytes: 512 * MiB,
+            hostResourcesLayer,
+          }),
+        ),
+      );
+    }),
 );
