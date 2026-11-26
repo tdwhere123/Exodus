@@ -38,7 +38,7 @@
 
 ## 3. Main 连续时间线与执行段
 
-- 每个 Bot 一个 Main conversation（D08）。界面是一条连续时间线；底层由多个 `bot_main` 执行段组成，按跨段稳定的展示顺序排列，旧段晚到的结果原位更新。**Main 仅接受用户显式对话请求（及用户主动带入的受权结果引用），不接收任何后台 Automation、PR-watch、定时任务或 Workflow 的自动派发。**
+- 每个 Bot 一个 Main conversation（D08）。界面是一条连续时间线；底层由多个 `bot_main` 执行段组成，按跨段稳定的展示顺序排列，旧段晚到的结果原位更新。**Main 的回合只由用户显式对话请求（及用户主动带入的受权结果引用）或该 Bot 派发的 Worker 完成回报（§8）启动；后台 Automation、PR-watch、定时任务或 Workflow 不启动 Main 回合。用户明确要求被告知的 Automation 结果只作为报告送达（D27），不启动回合。**
 - **只有三种情况换段（D09）**：
 
 | 触发                             | 行为                                                                                                                                                                                        |
@@ -93,22 +93,26 @@
 - **时间线与终态权威**：Bot 回复开始发表时分配 `seq`，流式原位更新；先开始后完成的不因完成时间重排。流式 delta 只用于界面，不作为其他成员的正式上下文；完整发表或明确保留为“已中断”的正文才是正式来源。作者被移出 Room 时保留 `seq` 位置标为“已中断”，不作为后续上下文来源。已读状态不按最大 `seq` 推断。服务端为 Room Delivery 与 Run 结果的唯一权威，客户端不得以独立状态机否决更高版本权威事实（含 `native_accepted` 后 Run 失败）。
 - **历史材料**：成员实际收到下一次请求时，Room 向公共装配（§2）提供已正式提交、当前可见的 Room 消息中的明确引用、必要回复链与近期片段，带作者与引用；打开 Room、翻页、加入成员、Worker 完成都不唤醒任何 Bot。
 - **成员与挂载项目（D16、D17）**：新成员默认可读入群前的正式消息；展开历史附件另验当前权限。移除成员后停止其活跃运行，阻止下一次读取、发送与发表。Room 可挂一个当前讨论项目允许将该项目工作结果贴进本 Room，成员执行仍需各自准入；结果贴进 Room 前按**当前**挂载重验，不可披露时留在受限工作视图。
-- **Room 中发起 Worker**：入口与执行同 §8；结果回到 Room 时按上一条重验披露权限。
+- **Room 中派发 Worker**：由 Room 成员 Bot 派发，入口与执行同 §8；完成回报回到派发它的成员 binding，结果贴进 Room 前按上一条重验披露权限。
 - **更正与重试**：已提交的用户消息不原位修改，用追加更正。部分失败只重试确定未成功且仍有权限的收件人；`unknown` 先对账。移除或归档 Coordinator 必须同时指定继任者。
 
 ## 8. Worker
 
-- **统一入口 `work.startWorker`（D18）**，三类受信任起源共用同一服务端接纳器：
-  1. **用户会话发起**：用户在界面明确交办（可从空闲 Main 发起，零父 Run）；
-  2. **Bot 对话委派**：对话中由 Bot 调用受限 MCP 工具（Exodus binding 下的裸 `delegate_task` 必须路由到此接纳器，不留绕过路径）；
-  3. **独立 Automation / Workflow 步骤触发**：无会话后台触发，使用独立无会话 `ephemeral_worker` binding（`conversationId = null`、`parentRunId = null`），绝不挂接当前活跃 Main Run、绝不伪造用户消息或会话锚点。
-- **接纳**：同一事务写 WorkItem、Attempt、冻结参数（含受信任 origin、披露引用版本、授权天花板与不可变结果受众）、命令回执与派发 effect，完成策略固定 `completionWake: "never"`。相同命令键同载荷返回原工作，异载荷拒绝。派发与恢复均重验准入、授权与披露。跨项目时 cwd 从目标 Project 解析；`projectId = null` 个人 Worker 严守无项目工具上限且零仓库探测；Bot 无目标项目准入时（仅用户交互发起场景）一步确认即授予准入（D14）。
+- **统一入口 `work.startWorker`（D18）**：Worker 与 Bot 身份分离，两类受信任派发者共用同一服务端接纳器，用户不直接派发：
+  1. **Bot 对话派发**：对话中（Main、Room、Fork）由 Bot 调用受限 MCP 工具（Exodus binding 下的裸 `delegate_task` 必须路由到此接纳器，不留绕过路径）；
+  2. **独立 Automation / Workflow 步骤触发**：无会话后台触发，使用独立无会话 `ephemeral_worker` binding（`conversationId = null`、`parentRunId = null`），绝不挂接当前活跃 Main Run、绝不伪造用户消息或会话锚点。
+- **负责 Bot**：每个模型类 Worker 记录负责 Bot（派发它的 Bot，或 Automation 的负责 Bot），只用于模型选择、Skills 交集、权限天花板与用量归属。Worker 不以负责 Bot 的名义发言或行动，界面与来源署名为 Worker 本身及其派发者。
+- **接纳**：同一事务写 WorkItem、Attempt、冻结参数（含受信任 origin、披露引用版本、授权天花板与不可变结果受众）、命令回执与派发 effect；完成策略按派发者在接纳时冻结：Bot 派发的回到派发 Bot，Automation / Workflow 派发的为 `completionWake: "never"`。相同命令键同载荷返回原工作，异载荷拒绝。派发与恢复均重验准入、授权与披露。跨项目时 cwd 从目标 Project 解析；`projectId = null` 个人 Worker 严守无项目工具上限且零仓库探测。负责 Bot 无目标项目准入时，派发停在权限审批并进入用户待处理（D14），用户批准即授予持久准入并继续该派发，拒绝则派发以可区分的拒绝终止。
 - **两条原生执行路径**：
-  - 存在真实对话父 Run（仅起源 ②）：复用原生 durable delegation 的子线程、运行、终态与清理（支持跨项目且不带入父目录）。
-  - 无父 Run（起源 ① 空闲 Main、起源 ③ 独立 Automation/Workflow）：通过 `ThreadLaunchService` 创建独立工作线程，Attempt 保存子线程 ID 并订阅原生终态，不伪造父回合。
-- **完成不唤醒（`completionWake: never`）**：覆盖完成规划、cohort、队列领取、follow-up、政策修改、siblings 再排队、wait 超时/中断、提问通知、远程委派、重启恢复与后台提示；不得用 `acknowledge({observedByRunId: null})` 冒充界面已读。
+  - 存在真实对话父 Run（Bot 派发）：复用原生 durable delegation 的子线程、运行、终态与清理（支持跨项目且不带入父目录）。
+  - 无父 Run（Automation / Workflow 派发）：通过 `ThreadLaunchService` 创建独立工作线程，Attempt 保存子线程 ID 并订阅原生终态，不伪造父回合。
+- **完成回报（Bot 派发）**：Worker 到达终态时，若父 Run 仍在等待，按原生 delegation 汇合回父 Run；若父 Run 已结束，在原会话该 Bot 的 binding 中排入一次完成回报，由该 Bot 审阅结果并在原会话汇报。同一 binding 上同时到达终态的多个 Worker 合并为一次回报；回报是该 binding 原生 FIFO 中的系统起源项，服从停止与队列暂停（D22），暂停期间只入队不启动，用户“清空”时一并清除；回报继承原因果根，受递归、fan-out 与预算守卫约束；原会话已归档或负责 Bot 不可用时不回报，只保留结果与受限查看。
+- **完成不唤醒（Automation / Workflow 派发，`completionWake: never`）**：覆盖完成规划、cohort、队列领取、follow-up、政策修改、siblings 再排队、wait 超时/中断、提问通知、远程委派、重启恢复与后台提示；不得用 `acknowledge({observedByRunId: null})` 冒充界面已读。用户明确要求被告知的 Automation，结果按 D27 以报告送达，不唤醒任何 Bot。
 - **执行内容与隔离**：Worker 不加载 Bot 人格，不继承完整父历史，不注册人格写入与持久 Automation 管理工具；只接收 brief、已三点校验的授权来源与适用项目说明。Skills 为责任 Bot 启用集合与目标项目可用 Skills 交集（可显式收窄），Skill 不增加权限。
-- **提问与审批（D19）**：保持为子线程真实 runtime request，投影到原任务锚点与全局待处理，**只有用户主体能回答**；父 Bot 或其他 Bot 经任意入口代答均被拒；同步等待不返回可代答问题内容；重复回答幂等；重启后已失效审批如实显示。
+- **提问与审批（D19）**：保持为子线程真实 runtime request，投影到原任务锚点，按请求通道区分：
+  - **权限与安全审批**（含项目准入）：**只有用户主体能回答**，进入用户待处理；任何 Bot 经任意入口代批均被拒；同步等待不向任何 Bot 返回可代批的审批内容。
+  - **任务细节提问**：Bot 派发的先路由给派发 Bot，由其在原会话上下文中回答，或声明无法回答后升级到用户待处理；Bot 的回答以 Bot 署名记录、在 Worker 视图可见可追溯，永不冒充用户，也永不构成执行许可。Automation / Workflow 派发的提问直接进入用户待处理。
+  - 重复回答幂等；用户可随时覆盖 Bot 已给出的回答对后续步骤的影响（以新回答追加，不改写历史）；重启后已失效的请求如实显示。
 - **结果发表与重读**：发表、列表、打开与重放均校验原 Attempt、取消状态、来源依赖与不可变目标受众；来源被撤权时保留受限存证并仅输出脱敏状态，不将 `user_private` 材料洗白进 Room/其他 Bot/宽受众通知。“界面已送达 / 用户已查看”单独记录，不冒充模型已读；用户后续可主动将受权结果带入对话讨论。
 
 ## 9. Fork
@@ -122,9 +126,9 @@
 
 ## 10. WorkItem 与结果归属
 
-- 普通闲聊与纯环境事实采集均不建 WorkItem、不开 Worker、不调用 Alaya 占位功能；只有用户显式交办、对话中 Bot 受控发起，或受权 Automation / Workflow 步骤触发模型执行时才经接纳器创建 WorkItem。
+- 普通闲聊与纯环境事实采集均不建 WorkItem、不开 Worker、不调用 Alaya 占位功能；只有对话中 Bot 受控派发，或受权 Automation / Workflow 步骤触发模型执行时才经接纳器创建 WorkItem。
 - `origin` 在创建时按联合类型固定且不可变：
-  - **会话起源（`user` / `bot`）**：固定原 `conversationId`、`bindingId`、可选 `messageId`、发起者与发布受众；
+  - **会话起源（`bot`）**：固定原 `conversationId`、`bindingId`、可选 `messageId`、派发 Bot 与发布受众；
   - **后台起源（`automation` / `workflow_step`）**：固定 `originDeliveryId` 与/或 `(workflowRunId, workflowStepName)`、责任 `botId`、真实环境事件 `SourceRef` 修订与不可变结果受众（`conversationId` 与 `bindingId` 为 `null`，绝不为无会话事件伪造用户消息或父 Run）。
   切页面、换主 Bot、换 Coordinator 都不改变既有 WorkItem 的归属与受众。
 - 成果包含真实文件/产物引用、版本或摘要、执行者、完成条件与未完成部分；不能只凭模型说“完成了”就忽略失败命令或缺失文件。

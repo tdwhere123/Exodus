@@ -11,7 +11,8 @@
    - **历史包袱彻底清零（`B4R4`，前置轻装上阵）**：预发布阶段**零历史兼容负担**——在 `B5` 开工前一次性将 113 个历史 SQLite 迁移前置压平为 2–3 份按域划分的基线建表文件并删除僵尸表与 V2 预览升级垫片、清零残留非 Pi/多 provider/Composer 兼容分支、清理无活消费者的旧升级器/历史启动器垫片、彻底删除原冻结参考模块 `guest`/`mcpApps`/`AgentSessionScanner`，同时完好保留 [backlog.md §1.1](backlog.md#11-核心保留并演进的能力域) 的有用外围能力包。
    - **业务实现、核心算法主动重构与零兼容替代（`B5–B12`）**：在纯净轻装基线上实现 Bot/Main（无项目彻底去 ADE 化）、执行段与 Pi 空闲压缩、Room、Worker、严格 Fork、三层富内容与正式来源受众扩展、独立于 Bot 的通用环境观察解耦与受控执行/工具渐进披露（`B12`）、生命周期与恢复（`B11`）。**重构重组期原则**：每张卡动工前先审视所涉核心算法与旧依赖，能直接简化重写的不在 T3 旧壳上打补丁，直接删除被替代的旧分支与旧测试，并顺手清扫触及模块残留 T3 文案。
    - **全局架构审计、核心算法收尾优化与后端终验封板（`B13`）**：等后端核心骨架全部跑通后，执行一次跨模块全局架构/简洁度双评审审计、回看并优化需要二次精炼的核心算法与零 T3 回流复审，再在**同一最终候选 SHA** 上完成调试检查条、隔离并存启动、真实 Pi 全旅程 E2E 与全仓串行终验门禁，封板后端阶段。
-2. **前端阶段（`F0 → F0R → F1 → F2`）**：F0 与用户定稿设计及 `DESIGN.md` 语义契约，并在定稿后复刻 `B4R/B13` 范式拆卡：`F0R` 在 `B13` 后先行完成 `apps/web` 集中减负、百 KB 单体/扁平目录重整、语义 Token 与容器槽位基座及前端结构守卫收紧；`F1` 按“组件优先、页面组合、随卡替代删除旧组件”实现 personal agent Web；`F2` 完成 ui-craft 精修与前端全局架构审计消肿封板。
+   - **前端设计引出的后端回补（`B15–B17`）**：`B15` 落地 Worker 与 Bot 身份分离后的派发、完成回报、提问路由、准入阻塞审批与 Automation 报告送达；`B16` 新增会话阅读游标；`B17` 在 `F1i` 移除前端使用方后退役原生编程线程遗留路径。
+2. **前端阶段（`F0 → F0R → F1a–F1i → F2`）**：F0 定稿以 Space 为基础的产品架构、信息架构、交互规则与 `DESIGN.md`（[ui-ux](../ui-ux/README.md)、[space-architecture](../ui-ux/space-architecture.md)）；`F0R` 在 `B13` 后建立 Space 基座（壳层、空间、视图注册与懒加载、交互目标与草稿、语义 Token 与中文字体管线）、抽取可复用内核并集中减负；`F1a–F1i` 按能力域实现并随卡替代，各卡以 F0 对应议题为设计门，`F1i` 切换默认外壳并删除旧 ADE 外壳；`F2` 完成视觉精修与前端全局审计封板。
 3. **二期及远期**：Alaya 多模态关联记忆、Exodus Connect 自有部署与移动端重塑、外部程序化资源/设备/世界接口，见 [backlog.md](backlog.md)。
 
 ## 2. 卡片总表
@@ -39,10 +40,21 @@
 | [B11](backend/B11-lifecycle-and-recovery.md)                      | 生命周期、屏障与恢复收敛                              | done    | B5–B10, B12                        | AGY1 Hydrogen + Sol（五片 + 6 项红线修复）                                   | Astra 单评审一轮 + 6 P1 实测收口          |
 | [B12](backend/B12-inherited-features-bot-ownership.md)            | 环境观察解耦、继承能力收口与工具渐进披露              | done    | B5, B7, B8（`a/b/e` 依赖 `B10a1`） | Sol + AGY1 Hydrogen + Grok（九片 + 4 项红线修复）                            | Neon 单评审一轮 + 4 P1 实测收口           |
 | [B13](backend/B13-backend-acceptance.md)                          | 全局架构审计、算法收尾优化与后端整体验收              | planned | B0–B4, B4R1–4, B14, B5–B12         | 双评审总审 → Sol/AGY2→AGY1 Hydrogen/Grok 收敛 → 同一最终 SHA 全旅程终验      | 双评审（Astra + Neon）+ 协调者 + 全量门禁 |
-| [F0](frontend/F0-frontend-design.md)                              | 前端设计与前端架构重整规划                            | planned | —                                  | 协调者 + 用户                                                                | Neon                                      |
-| F0R                                                               | 前端集中减负、大组件拆解与槽位/Token 基座             | planned | F0, B13                            | F0 定稿后拆卡                                                                | F0 后定（沿用单评审红线快检）             |
-| F1                                                                | personal agent Web 组件优先实现与随卡替代重整         | planned | F0R                                | F0 定稿后拆卡                                                                | F0 后定（沿用单评审红线快检）             |
-| F2                                                                | ui-craft 精修与前端全局架构审计收口                   | planned | F1                                 | F0 定稿后拆卡                                                                | 双评审 + 全量封板                         |
+| [B15](backend/B15-worker-dispatch-semantics.md)                   | Worker 派发、回报、提问路由、准入审批与报告送达       | planned | B13                                | AGY2 Hydrogen + Sol + AGY1 Hydrogen + Grok                                   | Astra 单评审一轮                          |
+| [B16](backend/B16-conversation-read-cursor.md)                    | 会话阅读游标                                          | planned | B13                                | AGY2 Hydrogen + Grok                                                         | Neon 单评审一轮                           |
+| [B17](backend/B17-native-coding-thread-retirement.md)             | 原生编程线程临时遗留路径退役                          | planned | F1i                                | Grok                                                                         | 协调者自检 + Neon 定点快检                |
+| [F0](frontend/F0-frontend-design.md)                              | 前端产品架构、信息架构与设计契约                      | in_progress | —                              | 协调者 + 用户                                                                | Neon                                      |
+| [F0R](frontend/F0R-space-foundation.md)                           | Space 基座、可复用内核抽取与集中减负                  | planned | F0（架构定稿）, B13                | Sol + AGY2/AGY1 Hydrogen + Grok                                              | Astra 单评审一轮                          |
+| [F1a](frontend/F1a-relations-and-identity.md)                     | 关系与身份：通讯录、Presence、头像、Bot 资料、首次启动 | planned | F0R（未读依赖 B16）               | AGY2/AGY1 Hydrogen + Sol                                                     | Neon 单评审一轮                           |
+| [F1b](frontend/F1b-conversation-timeline.md)                      | 会话时间线与长历史导航                                | planned | F0R, F1a                           | AGY2 Hydrogen + Sol                                                          | Neon 单评审一轮                           |
+| [F1c](frontend/F1c-composer-and-target.md)                        | Composer：独立交互能力、发送、队列与停止              | planned | F0R                                | AGY2/AGY1 Hydrogen + Sol                                                     | Astra 单评审一轮                          |
+| [F1d](frontend/F1d-rich-content.md)                               | 三层富内容渲染                                        | planned | F1b                                | AGY2/AGY1 Hydrogen                                                           | Neon 单评审一轮                           |
+| [F1e](frontend/F1e-room-and-fork.md)                              | Room 与 Fork                                          | planned | F1b, F1c                           | AGY2/AGY1 Hydrogen + Sol                                                     | Astra 单评审一轮                          |
+| [F1f](frontend/F1f-work-and-attention.md)                         | 后台工作、待处理、动态与 Automation 管理              | planned | F1b, F1c, F1d, B15                 | Sol + AGY2/AGY1 Hydrogen                                                     | Astra 单评审一轮                          |
+| [F1g](frontend/F1g-professional-workbench.md)                     | 专业工作台：文件、Diff、Git、终端、预览与编辑         | planned | F0R, F1c                           | AGY2/AGY1 Hydrogen + Sol                                                     | Neon 单评审一轮                           |
+| [F1h](frontend/F1h-settings-spaces-and-secondary.md)              | 设置、空间与组件管理、命令面板与次级入口              | planned | F0R, F1a                           | AGY2/AGY1 Hydrogen + Grok                                                    | Neon 单评审一轮                           |
+| [F1i](frontend/F1i-shell-cutover-and-legacy-removal.md)           | 默认外壳切换与旧 ADE 外壳删除                         | planned | F1a–F1h                            | AGY2 Hydrogen + Grok                                                         | Neon 单评审一轮                           |
+| [F2](frontend/F2-polish-and-frontend-audit.md)                    | 视觉精修与前端全局审计封板                            | planned | F1i, B17, `DESIGN.md`              | AGY2 Hydrogen → 双评审 → Grok 全量门禁                                       | 双评审 + 全量封板                         |
 
 ## 3. 依赖、并行车道与单切片粒度预算
 
@@ -53,8 +65,16 @@ B0 ─────────────────┬─→ B1 ─┬─→ 
                                                                                          B5 + B7 + B8 ─→ B12c/d ──→ B12a/b ──────────┴─→ B12e
                                                                                          B5–B10 + B12 ──────────────→ B11
                                                                                          B0–B12 + B14 + B4R4 ───────→ B13
-F0 + B13 ───────────────────────────────────────────────────────────────────────────────────────────────────────────→ F0R ─→ F1 ─→ F2
+                                                                                         B13 ─┬─→ B15 ──────────────────────────────┐
+                                                                                              └─→ B16（F1a 未读）                    │
+F0（架构定稿）+ B13 ─→ F0R ─┬─→ F1a ─┬─→ F1b ─┬─→ F1d ─┐                                     │
+                            │        └─→ F1h  └────────┼─→ F1f ←──────────────────────────────┘
+                            ├─→ F1c ─────────┬─→ F1e   │
+                            │                └─→ F1g   │
+                            └──────────── F1a–F1h ─────┴─→ F1i ─→ B17 ─→ F2（另需 DESIGN.md）
 ```
+
+- **前端设计门**：`F1` 各卡开工前，F0 对应议题（[ui-ux README §5](../ui-ux/README.md#5-待设计议题f0-内继续作为-f1-设计门)）须已定稿；`DESIGN.md` 未定时用候选 Token 实现，终值在 `F2` 统一应用。
 
 - **单切片时长与变更预算（防长跑失控与评审返工）**：
   - 单个语义实现切片按 **15–25 分钟编码、≤30 分钟拿到定向检查结果**规划；需人工理解的有效语义增删目标 **≤800 行，超过 1,200 行或同时横跨两个复杂子系统必须在卡前再切薄**。

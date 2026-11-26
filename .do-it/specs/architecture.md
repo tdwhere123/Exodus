@@ -49,7 +49,7 @@ OS / cgroup / 进程遥测 / 工作区守卫                        原生 bindi
                 ├── 原子预约 → 受护启动器 → 工作负载 scope → 实证排空释放
                 └── 有意义跃迁（压力/OOM/资源等待/冲突）→ 有界运维日志
 
-Worker 结果 → 受限结果 + 受权静默目标（零自动唤醒 Main）
+Worker 结果 → 受限结果 + 受权静默目标；Bot 派发的回报派发 Bot，Automation 派发的零唤醒（明确要求告知时仅送达报告）
 二期 Alaya  ← 正式来源、修订与删除墓碑（按 Bot 独立召回）
 ```
 
@@ -60,7 +60,7 @@ Worker 结果 → 受限结果 + 受权静默目标（零自动唤醒 Main）
 | 物理资源准入 | 单物理域原子检查与预约、等待原因、受护启动、子进程/scope 寿命、释放与重启对账 | 不暂停整个 Bot、不改原生暂停版本、不阻塞无关轻量工作 |
 | Observation（事实层） | 采集订阅、游标 CAS、不可变去重事实与 `SourceRef` 修订、覆盖区间、非授权关联候选 | 独立于视图/Main/Automation 配额；阅读、忽略或执行永不消费事实 |
 | 来源授权与读取 | 宿主可信主体、受众、成员关系、实时授权与披露、修订与删除墓碑 | 关联边与外部文本永不赋权；`SourceReader` 按页重验 |
-| Automation | 持久策略、创建者、责任主体、版本、请求动作、激活/暂停/取消、单次触发处置与预算 | 唯一持续自动工作入口；跨界增权须经宿主可信审批；零后台派发进 Main |
+| Automation | 持久策略、创建者、责任主体、版本、请求动作、激活/暂停/取消、单次触发处置与预算 | 唯一持续自动工作入口；跨界增权须经宿主可信审批；后台事件不启动 Main 回合 |
 | Work 与 Workflow | Work 拥有目标、Attempt、冻结快照、受限结果与未知对账；Workflow 拥有持久步骤、等待、信号、审批 | 背景模型步骤一律过 Work 接纳，无虚构父 Run 或伪造用户消息 |
 | 原生编排引擎与 Pi | 编排拥有 binding FIFO、D22、Run 顺序、自包含回执与 Outbox；Pi 拥有 session 生命周期与实际采纳证据 | 业务控制先预约再执行原生动作；Outbox 恢复与 GC 读机器码 |
 | Client-runtime 与记忆 | 每环境/作用域共享唯一 follower、版本化投影与命令；一期保留关闭态 `DisabledExperiencePort` | 客户端不建竞争业务状态机；关闭视图释放订阅但服务端采集不停 |
@@ -84,7 +84,7 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 | `Room` / `RoomMember` | `roomId`、名称、`coordinatorBotId`、当前讨论项目（可空）、revision；成员 active/removed 与版本 |
 | `RoomMessage` / `Delivery` | `messageId`、`roomId`、`seq`、作者、revision、发布状态；`RecipientDelivery` 记目标 binding、冻结输入、`commandId`、回执/Run 引用与状态 |
 | `Automation`（规则与触发） | 持久策略（绑定订阅、责任主体、`executorKind ∈ {bot_worker, deterministic_workflow}`、动作与目标受众、授权引用、待批提案、状态 `active/paused/awaiting_approval/revoked/unbound`）与封口触发交付（`notification_view / worker_execution / deterministic_execution`） |
-| `WorkItem` / `WorkAttempt` | 目标、完成条件、受检联合 `origin`（`user` / `bot` / `automation` / `workflow_step`）、不可变结果受众、当前 Attempt；Attempt 关联独立 binding 与主 `runId` |
+| `WorkItem` / `WorkAttempt` | 目标、完成条件、受检联合 `origin`（`bot` / `automation` / `workflow_step`）、不可变结果受众、当前 Attempt；Attempt 关联独立 binding 与主 `runId` |
 | `SourceRef` / `Chapter` | `sourceId`、owner 受众、原生定位、revision/digest、作者、删除墓碑与有界资源元数据；`ChapterAnchor` 锚定对话定位 |
 
 身份规则：`botId` 跨模型、项目、头像、主 Bot 与 Pi session 稳定；`App ID ≠ Provider Ref`；当前新发送指针仅服务 `main`/`fork`/`room`（`ephemeral_worker` 无会话指针）；人格与持久受管资产存放在 Exodus 独立数据目录；普通聊天直用原生 `runId`；执行段 `cwd` 段内固定。
@@ -98,8 +98,9 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 **独立环境观察与受控 Automation（D27）**：
 1. **采集与游标覆盖**：订阅独立于 Bot 与会话；游标 CAS 更新与覆盖区间记录同事务落库，显式区分 `full_catchup`、`latest_snapshot` 与 `history_gap`（后续 `latest_snapshot` 永不抹掉已证实的 `history_gap`）。PR 采集须将基线前进与事实落库（或可恢复持久义务）原子绑定，且采集寿命与唤醒/执行配额彻底解耦。
 2. **正式事实与非授权关联**：单一事务提交去重事实、`SourceRef` 与投影通知；同一授权作用域内共享消费。Correlation 为纯计算候选，永不赋权。
-3. **受控 Automation 执行（零后台 Main 派发）**：
+3. **受控 Automation 执行（后台事件不启动 Main 回合）**：
    - 模型类触发封口合桶后，携带极薄有界索引头（计数、时间窗、三态覆盖与有限 `sourceId + revision`，完整成员分页留存于持久关系中），经单一线性化业务接纳事务重验策略版本、授权、披露、配额与因果谱系，创建独立无会话 `WorkItem/WorkAttempt` 与临时 Worker（`parentRunId = null`、`completionWake = "never"`）。
+   - 用户明确要求被告知的 Automation 在策略中记录送达目标会话；结果发表时额外送达一条署名为该 Automation 的报告（只送达、不启动回合、不唤醒任何 Bot），送达前按目标会话受众重验披露，不可披露时只留在受限工作视图。
    - 确定性触发由单一明确归口启动受控宿主操作或 `WorkflowEngine` 持久步骤（绝不包成 Agent Worker，绝不双启动）。
    - **递归与反馈回路守卫**：沿既有 `deliveryId/requestId/attemptId/workflowRunId/step` 继承服务端派生因果根与直接父操作（不采信外部正文声称），默认阻断已知因果祖先内同一 Automation/action 自动回入，对跨规则链与 Workflow 子 Run/广播施加继承深度、fan-out、并发与时间窗配额限制；新版本或 Bot 调 `run now` 不重置因果根与配额；静默结果无隐式触发边。
 

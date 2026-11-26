@@ -1,0 +1,163 @@
+# Exodus 前端空间与组件架构契约
+
+**状态**：F0 架构定稿（2026-11-26）。产品决定见 [product.md](../specs/product.md) D25、D26、D29–D33；Worker、待处理与送达语义见 D14、D18、D19、D27 与 [conversations §8](../specs/conversations.md#8-worker)。本文件只定前端结构与契约；视觉终值与具体技术选型不在此锁定，候选方向见 [README §4](README.md#4-候选方向不锁定)。
+
+## 1. 层次与概念
+
+| 概念 | 定义 | 拥有 | 不拥有 |
+| --- | --- | --- | --- |
+| Shell 壳层 | 最小全局壳：字标、空间切换、待处理指示、命令面板、设置入口、布局恢复 | 当前活动空间、壳层覆盖层（设置、待处理列表） | 任何业务状态；不硬编码任何能力视图 |
+| Space 空间 | 前端的视图组合 | 布局（只存资源引用）、视图实例、活动视图、必要定位 | 资源、Bot、会话、执行状态 |
+| Container 容器 | 挂载形态 | 尺寸、可见性、折叠 | 视图内部状态 |
+| View 视图 | 可独立挂载的功能视图：“种类”由清单声明，“实例”由资源引用加容器位置确定 | 局部交互状态 | 业务状态（只读 `client-runtime`） |
+| Component 组件 | 构成视图的可复用部件，含 `components/ui` 原语 | 自身展示与组件内动效 | 路由、全局状态 |
+| Resource 资源引用 | 真实对象的稳定引用 `ResourceRef` | — | 载荷；不凭绝对路径读盘 |
+| Interaction 交互能力 | Composer、语音输入、选区指令、审批应答 | 目标会话绑定；按目标持久的草稿 | 执行目标的隐式推断 |
+| Target 交互目标 | 交互发往的会话（Main、Room、Fork） | — | 只能由用户显式改变 |
+| Context 工作上下文 | 会话当前执行段所在的 Project | — | 只经“切换项目”命令改变 |
+| Presence 在场 | Bot 身份、参与关系与分维度真实状态的呈现 | 呈现规则 | 状态本身（来自投影） |
+
+## 2. 依赖方向
+
+- 单向：Shell → Space → Container → View → Component。View 只依赖 `client-runtime`（投影与命令）、`components/ui` 原语与本能力域内部模块。
+- 视图之间不导入彼此的内部实现。跨视图协作只经三条通道：`ResourceRef`、`client-runtime` 的命令与投影、Shell 提供的“打开资源”请求。
+- 只有 Shell 与 Space 知道布局。视图不知道自己挂在哪个容器，也不从路由读取会话或线程。
+- 后端不知道布局、主题、组件挂载位置；前后端之间只有查询、命令、事件、投影与资源引用。
+
+## 3. 目录与能力域
+
+`apps/web/src/exodus/` 按能力域组织，不按左中右栏组织：
+
+| 目录 | 能力域 | 一期主要视图与组件 |
+| --- | --- | --- |
+| `shell/` | 壳层 | 字标、空间切换、待处理指示、命令面板宿主、设置覆盖层宿主 |
+| `space/` | 空间 | Space 模型与持久化、布局引擎适配器、容器宿主、视图注册表、临时层、通用资源卡 |
+| `relations/` | 关系 | 通讯录、Presence 呈现、身份头像、Bot 资料、首次启动与创建 Bot |
+| `conversation/` | 交流 | 会话时间线（Main、Room、Fork，Worker 只读）、长历史导航、富内容渲染 |
+| `interaction/` | 交互 | Composer、交互目标与草稿、编辑器内核与提及、语音输入 |
+| `work/` | 工作 | 后台工作、待处理、动态、Automation 管理 |
+| `files/` | 文件 | 文件树、文件预览器 |
+| `editing/` | 编辑 | 项目文件编辑、专注模式 |
+| `git/` | Git | Diff 渲染、Git 工作台 |
+| `environment/` | 环境 | 终端、浏览器预览、设备、环境订阅与观察空间 |
+| `settings/` | 全局应用 | 设置分组、空间与组件管理、关于我、模型与连接、次级入口 |
+
+- 认知域（记忆图谱等）随 Alaya 二期再建，一期不建空目录。
+- 每个能力域对外只暴露视图清单、公开组件与类型，其余为内部实现。
+- 从旧代码抽取的可复用内核迁入对应能力域，旧位置随迁移删除；旧外壳在退役前可导入能力域的公开组件，反向禁止。
+- 能力域内同级模块超过 10–12 个时，按真实子域分目录；不建 `utils`、`helpers`、`common`。
+
+## 4. 视图清单与注册
+
+```ts
+type ViewManifest<K extends ResourceKind> = {
+  kind: K;
+  domain: CapabilityDomain;
+  title: (ref: RefOf<K>) => string;
+  icon: IconComponent;
+  containers: readonly ContainerKind[];
+  identityKey: (ref: RefOf<K>) => string;
+  persistenceKey: (ref: RefOf<K>) => string;
+  singleton?: boolean;
+  keepAlive?: boolean;
+  load: () => Promise<{ default: ComponentType<ViewProps<K>> }>;
+  defaultEnabled: boolean;
+  disableable: boolean;
+};
+
+type ViewProps<K extends ResourceKind> = {
+  resource: RefOf<K>;
+  container: ContainerKind;
+  visible: boolean;
+};
+```
+
+- 清单是静态、轻量的；实现经 `load` 懒加载。`identityKey` 保证同一资源不重复打开；`keepAlive` 用于终端与长时间线，移动、隐藏或进出临时层时不重挂。
+- 组件禁用即不加载实现代码、不建立订阅（D33）。禁用状态是前端偏好，与后端能力授权无关。
+- 唯一登记点在 `space/` 的注册表，启动时汇总各能力域清单。新增视图只改本域模块与一处登记。
+- 资源没有可用视图（未实现或已禁用）时，用通用资源卡呈现标题、类型、来源与“启用对应组件”提示。
+- `visible = false` 时视图停止动画与快捷键，但不停止投影订阅；卸载时订阅按 `client-runtime` 的空闲 TTL 释放，绝不在清理逻辑里停止后台观察或工作。
+
+## 5. 资源引用（一期种类）
+
+| 种类 | 关键字段 | 说明 |
+| --- | --- | --- |
+| `conversation` | `conversationId`、`presentation: timeline \| composer` | Main、Room、Fork、Worker 视图；同一会话只允许一个时间线实例，附加呈现共享同一投影与草稿 |
+| `contacts` | — | 通讯录，单例 |
+| `bot-profile` | `botId` | 身份、人格安全阀、模型与 Skills、生命周期 |
+| `attention` | — | 待处理列表，单例 |
+| `activity-feed` | `filter` | 动态 |
+| `background-work` | `filter` | 后台工作列表 |
+| `automation` | `ruleId?` | Automation 管理 |
+| `file` | `projectId`、`path`、`revealLine?` | 项目文件预览与编辑 |
+| `diff` | `projectId`、`scope` | 工作区或回合范围的变更 |
+| `git` | `projectId` | Git 工作台 |
+| `terminal` | `terminalId` | 终端 |
+| `preview` | `sessionId` | 浏览器预览 |
+| `artifact` | `artifactId` | `html_render` 与受管产物 |
+| `pr`、`issue`、`workflow`、`device` | 各自稳定标识 | D24 次级能力 |
+| `observation` | `subscriptionId` | 环境订阅与事件 |
+
+- `threadId` 不作为资源主键或凭据；布局里不存任何载荷。
+- 打开资源只改变布局，不改变任何交互目标或其工作目录。
+
+## 6. 布局、临时层与持久化
+
+- 一期容器：导航槽、活动区、资源区（可折叠，内部为页签组）、壳层覆盖层、临时层。自由分屏、拖拽停靠、浮动、多窗口后置，但不得因一期实现而需要重写视图模块。
+- `SpaceLayout` 版本化，只存：各容器的视图实例（`ResourceRef` 与 `identityKey`）、页签顺序与活动项、尺寸、折叠状态、必要定位（滚动锚点、选中项）。
+- 两层布局：
+  - **保存层**：Space 的长期布局，自动保存（去抖）。
+  - **临时层栈**：打开资源、进入 Worker 或 Fork、打开待处理或动态、分屏、专注都压入临时层；“返回”或关闭即弹出并恢复保存层；只有“固定到此空间”才写回保存层。
+- 布局引擎通过适配器接入：`LayoutEngine { mount, apply(layout), read(): SpaceLayout, onChange }`。业务层只认 `SpaceLayout`，不读写引擎自有格式。引擎选型由 F0R 技术验证决定。
+- 一期按客户端本地持久化，键名统一使用 `exodus:` 前缀；跨设备同步后置。
+
+## 7. 空间生命周期与切换
+
+- **默认空间**：固定标识；以图标加文字表明默认，不只靠颜色；可调整布局，不可删除，可“恢复系统默认”。默认组合为导航槽（通讯录）、活动区（会话时间线与 Composer）、资源区（折叠）。
+- **自定义空间**：可从默认空间、空白或复制创建；可重命名、复制、删除。
+- **切换入口**：窗口左上角字标右侧的紧凑下拉，命令面板与快捷键同等可用；一期在同一窗口内切换。
+- 切换只改变视图组合，不改变交互目标、执行、记忆或订阅，不发送任何命令，也不唤醒模型。
+
+## 8. 交互目标与草稿
+
+- 每个交互实例绑定 `InteractionTarget { conversationId }`，并在交互表面常显目标身份与当前项目。
+- 目标只由用户显式改变（选择交流对象、聚焦某会话的 Composer、命令）；查看资源、切换空间、选中内容都不改变目标或其工作目录。
+- 草稿按目标会话持久保存在本地，与视图挂载无关；同一目标多处呈现共享同一草稿权威。草稿只存未发送内容与附件引用；模型、项目、队列等领域状态只来自 `client-runtime` 投影。
+- 发送状态以原生回执为准：回执前只显示“发送中”。
+- 选区指令发往目标会话并附选区引用（后置功能，契约预留）。
+
+## 9. Presence 与注意力
+
+- Presence 维度：交流、后台工作、等你处理、新成果、未读、生命周期（D31）。汇总选择器在 `client-runtime`，视图只呈现。主提示优先级为等你处理 > 失败 > 进行中 > 新成果 > 未读；生命周期异常直接替换主提示；悬停显示分项，每项可跳转；任何地方不合并为忙/闲。
+- **待处理**（壳层）：只收后端状态为“等用户”的项，包括审批通道请求、升级给用户的提问、`waiting` 的 WorkItem、`awaiting_approval` 的 Automation、项目准入审批。处理即消失；会话内卡片与待处理指向同一后端请求，任一处处理两处同步。
+- **动态**（视图）：后台结果、Automation 记录、环境事件、缺口；不计数；提醒强度按来源设置，默认静默。系统通知默认关闭。
+- 打开、浏览、跳转零模型唤醒；打开“新成果”即记录已查看。
+
+## 10. 动效分层
+
+- **组件内**：组件自行实现与管理，例如按钮反馈、头像状态、工具调用展开、Composer 伸缩。
+- **组件间**：由直接组合这些组件的上层负责，例如卡片转为资源视图、Composer 在容器间迁移。
+- **空间**：由容器负责，例如空间切换、面板展开、进出临时层、专注模式。
+- 三层共享语义 Token（时长档、曲线、减少动效策略），不共享同一动画运行时。复杂组件可自带依赖（Motion、SVG、Canvas），不外溢到全局；流式输出、虚拟列表与拖拽期间不得掉帧；遵守 `prefers-reduced-motion`。
+
+## 11. 结构守卫
+
+由 F0R 落地、F2 收紧，写入 `scripts/ci/repository-structure-policy.json`：
+
+- `apps/web/src/exodus/**` 不得导入旧 ADE 外壳（`components/ChatView`、`components/Sidebar`、`components/chat/ChatComposer`、`composerDraftStore`、`rightPanelStore` 等）。
+- 旧代码只能导入能力域的公开组件；能力域之间只经公开清单、组件与类型；禁止循环依赖。
+- 旧目录（`components/` 根、`components/chat/`、`src/` 根）禁止新增文件，白名单只减不增。
+- 新外壳组件不得写硬编码颜色与尺寸，只用语义 Token 与 `components/ui` 原语。
+
+## 12. 反模式
+
+1. 按线程键存面板状态，或让视图读路由线程。
+2. 巨型 `switch` 分发面板内容、每种能力一个 `onAdd*`。
+3. 壳层硬编码某个导航或能力视图。
+4. 关闭视图即停止观察、终端或工作；或反过来让所有页签常驻挂载。
+5. 挂载全部槽位再各自 `return null`。
+6. 用 Jotai、Module Federation 或重型 DI 做注册表。
+7. 布局里存文件内容、Diff、消息或其他载荷。
+8. 把对话形态（时间线、浮动 Composer）做成不同会话。
+9. 新能力散弹式修改多个视图与壳层。
+10. 为未上线的第三方组件预建 SDK、市场或动态加载机制。

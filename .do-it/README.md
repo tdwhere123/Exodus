@@ -10,11 +10,12 @@ Exodus 正在从 DSH 实现整体改造为 **T3 Code 固定版 fork + Pi 唯一 
 | [specs/architecture.md](specs/architecture.md)                 | 事实权威、领域对象、状态域、事务接纳、投影、Pi-only、冻结、工具上限、发送屏障、准入与授权、生命周期、Alaya 二期、本机隔离 |
 | [specs/conversations.md](specs/conversations.md)               | Bot 创建、人格、Main 与执行段、空闲压缩与交接、章节与轨道投影、发送与队列、Room、Worker、Fork、WorkItem                   |
 | [specs/rich-content.md](specs/rich-content.md)                 | 富内容三层分工、`exodus_ui` 组件、动作重验、`html_render` 加固                                                            |
-| [ui-ux/README.md](ui-ux/README.md)                             | 前端：已确定的产品约束、九条前端架构与组件准则及待讨论问题（**待 F0 设计**）                                              |
+| [ui-ux/README.md](ui-ux/README.md)                             | 前端：已确定的约束、十条前端工程准则、默认空间与核心交互、候选方向与待设计议题                                            |
+| [ui-ux/space-architecture.md](ui-ux/space-architecture.md)     | 前端 Space、容器、视图、资源引用、交互目标、Presence、注意力、动效分层与结构守卫契约                                      |
 | [plans/README.md](plans/README.md)                             | 路线图、卡片总表与状态、依赖与并行车道、**编排规则**、卡片模板                                                            |
 | [plans/acceptance.md](plans/acceptance.md)                     | 验收场景与证据记录                                                                                                        |
 | [plans/backlog.md](plans/backlog.md)                           | T3 继承功能登记表、Alaya 二期、ui-craft 候选、其他后置                                                                    |
-| `plans/backend/B0–B4, B4R1, B4R2, B5–B14`、`plans/frontend/F0` | 任务卡片（`B4R1` 为无价值模块与历史包袱清零，`B4R2` 为核心模块拆解与目录重整，`B14` 为 `B13` 后命名统一收口）             |
+| `plans/backend/B0–B17`、`plans/frontend/F0, F0R, F1a–F1i, F2`  | 任务卡片（`B15–B17` 为前端设计引出的后端回补；`F0R` 为 Space 基座，`F1a–F1i` 按能力域实现，`F2` 精修与审计封板）          |
 | `docs/handbook/`（B0 后）                                      | 代码级手册：版本、fork 基线与改动台账、验证命令                                                                           |
 
 ## 2. 边界规则
