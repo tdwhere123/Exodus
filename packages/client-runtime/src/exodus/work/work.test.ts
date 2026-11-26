@@ -36,7 +36,7 @@ import { Atom } from "effect/reactivity";
 import * as EnvironmentRegistry from "../../connection/registry.ts";
 import {
   applyDomainProjectionStreamItem,
-  createWorkDispatchCommand,
+  createExodusDispatchCommand,
   emptyDomainProjectionState,
   isObservedByParentRun,
   isUiDelivered,
@@ -86,7 +86,7 @@ const childThread2 = ThreadId.make("thread-worker-2");
 
 describe("Work client-runtime envelopes and selectors", () => {
   it("builds valid command envelopes and binds dispatch to operate permission", () => {
-    const dispatch = createWorkDispatchCommand(
+    const dispatch = createExodusDispatchCommand(
       Atom.runtime(
         Layer.effect(
           EnvironmentRegistry.EnvironmentRegistry,

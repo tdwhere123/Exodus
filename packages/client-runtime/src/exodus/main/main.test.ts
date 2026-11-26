@@ -27,7 +27,7 @@ import { Atom } from "effect/reactivity";
 import * as EnvironmentRegistry from "../../connection/registry.ts";
 import {
   applyDomainProjectionStreamItem,
-  createMainDispatchCommand,
+  createExodusDispatchCommand,
   emptyDomainProjectionState,
   grantKey,
   makeMainCancelQueuedItemEnvelope,
@@ -63,7 +63,7 @@ describe("main client-runtime envelopes and selectors", () => {
   const projectA = ProjectId.make("proj-a");
 
   it("builds typed command envelopes for all main actions", () => {
-    const dispatch = createMainDispatchCommand(
+    const dispatch = createExodusDispatchCommand(
       Atom.runtime(
         Layer.effect(
           EnvironmentRegistry.EnvironmentRegistry,

@@ -8,7 +8,7 @@ import {
 } from "./usageScanCache.ts";
 import type { UsageRecord } from "@exodus/provider-core/server/usage";
 
-import { TEST_FORMAT_MAP } from "./usageTestFormats.ts";
+import { TEST_FORMAT_MAP } from "../testUtils/usageTestFormats.ts";
 
 const parse = (parts: Iterable<string>) => JSON.parse([...parts].join(""));
 

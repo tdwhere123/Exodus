@@ -1,5 +1,4 @@
 import {
-  EXODUS_WS_METHODS,
   EditAboutMeCommand,
   ResetPersonaDocumentCommand,
   RevertPersonaDocumentCommand,
@@ -7,20 +6,8 @@ import {
   type PersonaDocumentSelector,
   type Revision,
 } from "@exodus/contracts/exodus";
-import type { Atom } from "effect/reactivity";
 
-import type { EnvironmentRegistry } from "../../connection/registry.ts";
-import { createEnvironmentRpcCommand } from "../../state/runtime.ts";
 import { makeCommandEnvelope } from "../command.ts";
-
-export function createPersonaDispatchCommand<R, E>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
-) {
-  return createEnvironmentRpcCommand(runtime, {
-    label: "environment-data:exodus:persona",
-    tag: EXODUS_WS_METHODS.dispatchCommand,
-  });
-}
 
 export const makeEditAboutMeEnvelope = (input: {
   readonly requestId: string;

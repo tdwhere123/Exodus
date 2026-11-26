@@ -12,7 +12,6 @@ import {
 } from "../identity/baseSchemas.ts";
 import { ProviderInstanceId } from "../identity/providerInstance.ts";
 import {
-  AnchorId,
   BindingId,
   BotId,
   ConversationId,
@@ -165,12 +164,3 @@ export const ConversationTimelineRef = Schema.Struct({
   messageId: MessageId,
 });
 export type ConversationTimelineRef = typeof ConversationTimelineRef.Type;
-
-export const ChapterAnchor = Schema.Struct({
-  anchorId: AnchorId,
-  conversationId: ConversationId,
-  messageId: MessageId,
-  title: TrimmedNonEmptyString,
-  origin: Schema.Literals(["user", "project_switch", "date"]),
-});
-export type ChapterAnchor = typeof ChapterAnchor.Type;

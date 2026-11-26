@@ -32,7 +32,7 @@ import { Atom } from "effect/reactivity";
 
 import * as EnvironmentRegistry from "../../connection/registry.ts";
 import {
-  createChapterDispatchCommand,
+  createExodusDispatchCommand,
   createTimelineQueryInvoker,
   foldDomainProjectionStream,
   isChapterAnchorDeletable,
@@ -70,7 +70,7 @@ const THREAD_1 = ThreadId.make("thread-1");
 describe("Exodus client-runtime timeline", () => {
   it.effect("builds chapter command envelopes and timeline query requests cleanly", () =>
     Effect.gen(function* () {
-      const dispatch = createChapterDispatchCommand(
+      const dispatch = createExodusDispatchCommand(
         Atom.runtime(
           Layer.effect(
             EnvironmentRegistry.EnvironmentRegistry,

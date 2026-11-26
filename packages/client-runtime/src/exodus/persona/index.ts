@@ -1,5 +1,4 @@
 export {
-  createPersonaDispatchCommand,
   makeEditAboutMeEnvelope,
   makeResetPersonaEnvelope,
   makeRevertPersonaEnvelope,

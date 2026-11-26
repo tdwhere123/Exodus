@@ -26,7 +26,7 @@ import { Atom } from "effect/reactivity";
 
 import * as EnvironmentRegistry from "../../connection/registry.ts";
 import {
-  createForkDispatchCommand,
+  createExodusDispatchCommand,
   foldDomainProjectionStream,
   makeBringBackForkConclusionEnvelope,
   makeCreateNativeForkEnvelope,
@@ -53,7 +53,7 @@ const FORK_2 = ConversationId.make("conv-fork-2");
 
 describe("Exodus client-runtime fork", () => {
   it("builds fork command envelopes and selects forks and effective models", () => {
-    const dispatch = createForkDispatchCommand(
+    const dispatch = createExodusDispatchCommand(
       Atom.runtime(
         Layer.effect(
           EnvironmentRegistry.EnvironmentRegistry,

@@ -5,7 +5,6 @@ import {
   CancelWorkPayload,
   type CommandEnvelope,
   type DeliveryId,
-  EXODUS_WS_METHODS,
   type EntityVersion,
   MarkWorkDeliveryUiDeliveredPayload,
   MarkWorkDeliveryUserViewedPayload,
@@ -27,10 +26,7 @@ import {
   WorkStartWorkerCommand,
 } from "@exodus/contracts/exodus";
 import * as Schema from "effect/Schema";
-import type { Atom } from "effect/reactivity";
 
-import type { EnvironmentRegistry } from "../../connection/registry.ts";
-import { createEnvironmentRpcCommand } from "../../state/runtime.ts";
 import { makeCommandEnvelope } from "../command.ts";
 
 const encodeStartWorkerPayload = Schema.encodeSync(StartWorkerPayload);
@@ -39,15 +35,6 @@ const encodeRetryWorkPayload = Schema.encodeSync(RetryWorkPayload);
 const encodeMarkUiDeliveredPayload = Schema.encodeSync(MarkWorkDeliveryUiDeliveredPayload);
 const encodeMarkUserViewedPayload = Schema.encodeSync(MarkWorkDeliveryUserViewedPayload);
 const encodeAnswerRuntimeRequestPayload = Schema.encodeSync(AnswerWorkRuntimeRequestPayload);
-
-export function createWorkDispatchCommand<R, E>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
-) {
-  return createEnvironmentRpcCommand(runtime, {
-    label: "environment-data:exodus:work",
-    tag: EXODUS_WS_METHODS.dispatchCommand,
-  });
-}
 
 export const makeStartWorkerEnvelope = (input: {
   readonly requestId: string;

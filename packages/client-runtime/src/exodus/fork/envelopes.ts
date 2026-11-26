@@ -5,7 +5,6 @@ import {
   type CompactionId,
   type ConversationId,
   type EntityVersion,
-  EXODUS_WS_METHODS,
   ForkBringBackConclusionCommand,
   ForkBringBackConclusionPayload,
   ForkCreateNativeCommand,
@@ -21,10 +20,7 @@ import {
   type SourceRevisionRef,
 } from "@exodus/contracts/exodus";
 import * as Schema from "effect/Schema";
-import type { Atom } from "effect/reactivity";
 
-import type { EnvironmentRegistry } from "../../connection/registry.ts";
-import { createEnvironmentRpcCommand } from "../../state/runtime.ts";
 import { makeCommandEnvelope } from "../command.ts";
 
 const encodeCreateNative = Schema.encodeSync(ForkCreateNativePayload);
@@ -32,15 +28,6 @@ const encodeCreateSummaryContinuation = Schema.encodeSync(ForkCreateSummaryConti
 const encodeUpdateModelOverride = Schema.encodeSync(ForkUpdateModelOverridePayload);
 const encodeSendMessage = Schema.encodeSync(ForkSendMessagePayload);
 const encodeBringBackConclusion = Schema.encodeSync(ForkBringBackConclusionPayload);
-
-export function createForkDispatchCommand<R, E>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
-) {
-  return createEnvironmentRpcCommand(runtime, {
-    label: "environment-data:exodus:fork",
-    tag: EXODUS_WS_METHODS.dispatchCommand,
-  });
-}
 
 export const makeCreateNativeForkEnvelope = (input: {
   readonly requestId: string;

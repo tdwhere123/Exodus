@@ -8,7 +8,7 @@ import { BotId, CommandEnvelope, Revision } from "@exodus/contracts/exodus";
 import * as Schema from "effect/Schema";
 
 import * as EnvironmentRegistry from "../../connection/registry.ts";
-import { Persona } from "../index.ts";
+import { Persona, createExodusDispatchCommand } from "../index.ts";
 
 const botId = BotId.make("bot-1");
 const revision1 = Revision.make(1);
@@ -18,7 +18,7 @@ const decodeEnvelope = Schema.decodeSync(CommandEnvelope);
 
 describe("persona client helpers", () => {
   it("binds persona dispatch to the operate permission", () => {
-    const dispatch = Persona.createPersonaDispatchCommand(
+    const dispatch = createExodusDispatchCommand(
       Atom.runtime(
         Layer.effect(
           EnvironmentRegistry.EnvironmentRegistry,

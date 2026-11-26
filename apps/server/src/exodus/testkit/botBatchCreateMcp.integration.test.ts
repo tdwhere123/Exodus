@@ -40,7 +40,8 @@ import {
 import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import { BotService } from "../bots/BotService.ts";
 import { MainService } from "../main/MainService.ts";
-import { ExodusToolkit, layerExodusHandlers } from "../mcp/index.ts";
+import { layer as layerExodusHandlers } from "../mcp/handlers.ts";
+import { ExodusToolkit } from "../mcp/tools.ts";
 import { readExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import { discoverExecutionSkills } from "../runtime/skillResolution.ts";
 import { lookupFormalSource } from "../sources/SourceReader.ts";

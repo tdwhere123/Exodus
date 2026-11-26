@@ -4,7 +4,6 @@ import {
   type BotId,
   type CompactionId,
   type EntityVersion,
-  EXODUS_WS_METHODS,
   SegmentConfirmRestartSummaryCommand,
   SegmentOpenNewCommand,
   SegmentRestartCommand,
@@ -13,20 +12,8 @@ import {
   SegmentSwitchProjectCommand,
   type SourceRevisionRef,
 } from "@exodus/contracts/exodus";
-import type { Atom } from "effect/reactivity";
 
-import type { EnvironmentRegistry } from "../../connection/registry.ts";
-import { createEnvironmentRpcCommand } from "../../state/runtime.ts";
 import { makeCommandEnvelope } from "../command.ts";
-
-export function createSegmentDispatchCommand<R, E>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
-) {
-  return createEnvironmentRpcCommand(runtime, {
-    label: "environment-data:exodus:segment",
-    tag: EXODUS_WS_METHODS.dispatchCommand,
-  });
-}
 
 export const makeSegmentSwitchProjectEnvelope = (input: {
   readonly requestId: string;

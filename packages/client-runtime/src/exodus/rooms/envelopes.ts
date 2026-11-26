@@ -13,7 +13,6 @@ import {
   type CommandEnvelope,
   CreateRoomPayload,
   type DeliveryId,
-  EXODUS_WS_METHODS,
   type EntityVersion,
   type MessageId,
   RemoveRoomMemberPayload,
@@ -37,10 +36,7 @@ import {
   StopRoomMemberRunPayload,
 } from "@exodus/contracts/exodus";
 import * as Schema from "effect/Schema";
-import type { Atom } from "effect/reactivity";
 
-import type { EnvironmentRegistry } from "../../connection/registry.ts";
-import { createEnvironmentRpcCommand } from "../../state/runtime.ts";
 import { makeCommandEnvelope } from "../command.ts";
 
 const encodeCreateRoomPayload = Schema.encodeSync(CreateRoomPayload);
@@ -63,15 +59,6 @@ const decodeSetRoomProjectPayload = Schema.decodeUnknownSync(SetRoomProjectPaylo
 const decodeRetryRoomDeliveryPayload = Schema.decodeUnknownSync(RetryRoomDeliveryPayload);
 const decodeCancelRoomDeliveryPayload = Schema.decodeUnknownSync(CancelRoomDeliveryPayload);
 const decodeStopRoomMemberRunPayload = Schema.decodeUnknownSync(StopRoomMemberRunPayload);
-
-export function createRoomDispatchCommand<R, E>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
-) {
-  return createEnvironmentRpcCommand(runtime, {
-    label: "environment-data:exodus:rooms",
-    tag: EXODUS_WS_METHODS.dispatchCommand,
-  });
-}
 
 export const makeCreateRoomEnvelope = (input: {
   readonly requestId: string;
