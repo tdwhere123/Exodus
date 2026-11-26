@@ -23,12 +23,11 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { AtomRegistry } from "effect/reactivity";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { RpcClientError } from "effect/rpc";
 
 import * as EnvironmentRegistry from "../../src/connection/registry.ts";
 import { scopeRequiredError } from "../../src/rpc/client.ts";
-import { makeConnectionAtomRuntime } from "../../src/state/runtime.ts";
 import {
   createExodusEnvironmentStreams,
   followObservationProjection,
@@ -179,7 +178,7 @@ describe("shared Exodus client-runtime subscriptions", () => {
       remove: () => Effect.die("unused"),
       changes: Stream.empty,
     } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
-    const runtime = makeConnectionAtomRuntime(registryLayer);
+    const runtime = Atom.runtime(registryLayer);
     const first = getExodusEnvironmentStreams(runtime);
     const second = getExodusEnvironmentStreams(runtime);
     const custom = createExodusEnvironmentStreams(runtime, { idleTtlMs: 0 });

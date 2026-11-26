@@ -21,6 +21,7 @@ import {
   SourceDisclosureId,
   SourceId,
 } from "./ids.ts";
+import { PersonaVersionRefs } from "./persona.ts";
 import { SourceOwner, SourceRevisionRef } from "./sources.ts";
 
 export const ExecutionSnapshotId = TrimmedNonEmptyString.pipe(
@@ -43,13 +44,7 @@ export const WorkspaceIdentity = Schema.Struct({
 });
 export type WorkspaceIdentity = typeof WorkspaceIdentity.Type;
 
-export const PersonaVersionRefs = Schema.Struct({
-  publicBaselineVersion: Schema.NullOr(Revision),
-  aboutMeVersion: Schema.NullOr(Revision),
-  selfAgreementVersion: Schema.NullOr(Revision),
-  selfHabitsVersion: Schema.NullOr(Revision),
-});
-export type PersonaVersionRefs = typeof PersonaVersionRefs.Type;
+export { PersonaVersionRefs };
 
 // Native Pi's inherited model and effort defaults can change between admission and start.
 export const ExplicitPiModelSelection = Schema.Struct({

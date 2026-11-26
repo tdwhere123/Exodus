@@ -105,9 +105,11 @@ export function discoveredSkillsFromProviders(
   providers: ReadonlyArray<ServerProvider>,
   targetProjectId: ProjectId | null,
   cwd?: string | null,
+  nowMs?: number,
 ): ReadonlyArray<DiscoveredBotSkill> {
   if (providers.length !== 1) return [];
-  return readBotSkillCatalog(providers[0], targetProjectId, cwd, Date.now()).discovered;
+  // @effect-diagnostics-next-line globalDate:off
+  return readBotSkillCatalog(providers[0], targetProjectId, cwd, nowMs ?? Date.now()).discovered;
 }
 
 /**

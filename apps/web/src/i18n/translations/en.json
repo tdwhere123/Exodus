@@ -2215,8 +2215,6 @@
     }
   ],
   "8fffd1cf07b7fbc6": "Invalid keybindings configuration",
-  "9e4394e5b89e57a1": "Restoring your threads…",
-  "5579a5d039c6962c": "{count, plural, one {Migrating {total} thread from the previous version. You can keep working while this finishes.} other {Migrating {total} threads from the previous version. You can keep working while this finishes.}}",
   "b9e49ec03efc8383": "No active thread",
   "fc7b51a6f2a86236": "Pick a thread to continue",
   "7543807a82fa9ccd": "Select an existing thread or create a new one to get started.",
@@ -3128,7 +3126,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "on the computer that opened this page"]
+      "c": [
+        " ",
+        "on the computer that opened this page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3140,7 +3141,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· whoever runs it gets this access"]
+      "c": [
+        " ",
+        "· whoever runs it gets this access"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",

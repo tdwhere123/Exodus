@@ -236,13 +236,14 @@ export class PiTurnLifecycle {
     },
     (effect, state, { activeTurn }) => {
       const { finishExodusContext } = this.dependencies;
+      const { lifecycle } = this.core;
       return effect.pipe(
         // Leave correlated setup outside the permit so Pi can await interactive dialogs.
         this.core.deps.sessionEventPermit.withPermits(1),
         Effect.onError(() =>
           Effect.gen(function* () {
             if (state.activeTurn !== activeTurn) return;
-            this.core.lifecycle.settleTurn(state, activeTurn);
+            lifecycle.settleTurn(state, activeTurn);
             yield* finishExodusContext();
           }),
         ),

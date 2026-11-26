@@ -161,7 +161,7 @@ it("round-trips automation grants, disclosure grants, rules, deliveries, and sco
     createdAt: now,
     updatedAt: now,
   } as const;
-  assert.deepEqual(decodeDisclosure(disclosure), disclosure);
+  assert.deepEqual(decodeDisclosure(disclosure) as unknown, disclosure);
   assert.throws(() =>
     decodeDisclosure({ ...disclosure, subscriptionId: "sub-1" }),
   );

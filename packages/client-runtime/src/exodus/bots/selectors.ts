@@ -112,6 +112,7 @@ export function selectAvailableSkillsForBot(input: {
   const provider = input.providers.find(
     (candidate) => candidate.instanceId === bot?.defaultModel?.instanceId,
   );
+  // @effect-diagnostics-next-line globalDate:off
   const catalog = readBotSkillCatalog(provider, input.projectId, input.cwd, Date.now());
   return {
     freshness: catalog.freshness,

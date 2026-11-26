@@ -300,7 +300,7 @@ export class PiThreadOperations {
           yield* preparePiForkSource(forkInput).pipe(
             Effect.provideService(FileSystem.FileSystem, self.core.deps.fileSystem),
           );
-        const nativeId = yield* self.core
+        const nativeId = yield* self.core.deps
           .forkSessionIntoCwd(sessionFile, boundary, source.createdAt, strictNativeFork)
           .pipe(
             Effect.catchTags({

@@ -267,7 +267,7 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
         protocolError = true;
         return existing;
       }
-      return merged.value;
+      return merged.kind === "accept" ? merged.value : existing;
     },
   );
   const recipientDeliveries = indexBy(

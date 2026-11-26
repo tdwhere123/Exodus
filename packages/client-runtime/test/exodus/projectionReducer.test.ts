@@ -969,7 +969,9 @@ it("transitions into explicit resync without advancing cursor on immutable Room 
   expect(corruptedSeq.cursor?.sequence).toBe(1);
   expect(corruptedSeq.roomMessages["msg-1"]?.seq).toBe(2);
 
-  const malformedItemState = applyDomainProjectionStreamItem(snapshot(1, {}), {
+  const malformedItemState = applyDomainProjectionStreamItem(
+    foldDomainProjectionStream([snapshot(1, {})]),
+    {
     kind: "delta",
     delta: {
       cursor: cursor(2),

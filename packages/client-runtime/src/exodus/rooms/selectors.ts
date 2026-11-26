@@ -27,7 +27,7 @@ function resolveDeliveryRoomId(
   const messageRoomId = state.roomMessages[delivery.messageId]?.roomId;
   if (messageRoomId !== undefined) return messageRoomId;
   const binding = state.bindings[delivery.bindingId];
-  if (binding === undefined) return undefined;
+  if (binding === undefined || binding.conversationId === null) return undefined;
   const conversation = state.conversations[binding.conversationId];
   return conversation?.kind === "room" ? conversation.roomId : undefined;
 }

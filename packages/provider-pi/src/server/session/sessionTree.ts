@@ -213,10 +213,31 @@ export const piSessionHeaderNamesCwd = Effect.fn("PiSessionTree.headerNamesCwd")
     let text = "";
     while (text.length <= 1_048_576) {
       const chunk = yield* file.readAlloc(4096);
-      if (Option.isNone(chunk)) return text + (yield* Effect.try(() => decoder.decode()));
+      if (Option.isNone(chunk)) {
+        return (
+          text +
+          (yield* Effect.try({
+            try: () => decoder.decode(),
+            catch: (cause) =>
+              new ProviderAdapter.ProviderAdapterProtocolError({
+                driver: PI_DRIVER_KIND,
+                detail: "Could not decode Pi session header",
+                cause,
+              }),
+          }))
+        );
+      }
       const newline = chunk.value.indexOf(10);
       const bytes = newline < 0 ? chunk.value : chunk.value.subarray(0, newline);
-      text += yield* Effect.try(() => decoder.decode(bytes, { stream: newline < 0 }));
+      text += yield* Effect.try({
+        try: () => decoder.decode(bytes, { stream: newline < 0 }),
+        catch: (cause) =>
+          new ProviderAdapter.ProviderAdapterProtocolError({
+            driver: PI_DRIVER_KIND,
+            detail: "Could not decode Pi session header",
+            cause,
+          }),
+      });
       if (newline >= 0) return text;
     }
     return undefined;

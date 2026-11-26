@@ -1,8 +1,15 @@
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
-import { type PersonaVersionRefs } from "./execution.ts";
 import { BotId, Revision, SourceId } from "./ids.ts";
+
+export const PersonaVersionRefs = Schema.Struct({
+  publicBaselineVersion: Schema.NullOr(Revision),
+  aboutMeVersion: Schema.NullOr(Revision),
+  selfAgreementVersion: Schema.NullOr(Revision),
+  selfHabitsVersion: Schema.NullOr(Revision),
+});
+export type PersonaVersionRefs = typeof PersonaVersionRefs.Type;
 
 /** Hard cap on a persona document body. Writes fail instead of truncating. */
 export const PERSONA_DOCUMENT_MAX_BYTES = 65_536;

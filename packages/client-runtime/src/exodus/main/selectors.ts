@@ -61,7 +61,10 @@ export function selectMainBindingForBot(
   ) {
     return null;
   }
-  return toMainBindingView({ ...binding, version: current.version }, isInternalScratchProject);
+  return toMainBindingView(
+    { ...binding, conversationId: conversation.conversationId, version: current.version },
+    isInternalScratchProject,
+  );
 }
 
 export function selectMainActiveProjectGrant(

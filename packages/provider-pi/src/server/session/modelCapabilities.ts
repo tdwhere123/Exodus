@@ -1,8 +1,10 @@
 import {
+  PI_DRIVER_KIND,
   type ModelCapabilities,
   type ProviderOptionChoice,
   type ProviderOptionDescriptor,
 } from "@exodus/contracts";
+import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import { createModelCapabilities } from "@exodus/shared/model";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
@@ -55,20 +57,23 @@ export const readPiExecutionAdoption = Effect.fn("PiAdapter.observeExecution")(f
   const state = yield* request({ type: "get_state" });
   const model = recordField(state, "model");
   const commands = recordField(yield* request({ type: "get_commands" }), "commands");
+  const invalidAdoption = (detail: string) =>
+    new ProviderAdapter.ProviderAdapterProtocolError({ driver: PI_DRIVER_KIND, detail });
   if (!Array.isArray(commands))
-    return yield* Effect.fail(new Error("Pi returned invalid commands"));
+    return yield* invalidAdoption("Pi returned invalid commands");
   const provider = recordString(model, "provider");
   const id = recordString(model, "id");
-  if (!provider || !id) return yield* Effect.fail(new Error("Pi returned an invalid model"));
+  if (!provider || !id)
+    return yield* invalidAdoption("Pi returned an invalid model");
   const skills: Array<{ name: string; path: string }> = [];
   for (const command of commands) {
     const source = recordString(command, "source");
-    if (!source) return yield* Effect.fail(new Error("Pi returned an invalid command"));
+    if (!source) return yield* invalidAdoption("Pi returned an invalid command");
     if (source !== "skill") continue;
     const name = recordString(command, "name");
     const path = recordString(recordField(command, "sourceInfo"), "path");
     if (!name?.startsWith("skill:") || name.length === "skill:".length || !path) {
-      return yield* Effect.fail(new Error("Pi returned an invalid skill command"));
+      return yield* invalidAdoption("Pi returned an invalid skill command");
     }
     skills.push({ name: name.slice("skill:".length), path });
   }
