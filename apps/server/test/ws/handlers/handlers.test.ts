@@ -59,6 +59,7 @@ import { ObservationQuery } from "../../../src/exodus/observation/observationQue
 import { RichContentService } from "../../../src/exodus/rich-content/richContentService.ts";
 import { UsageAttribution } from "../../../src/exodus/usage/UsageAttribution.ts";
 import { PhysicalResourceAdmission } from "../../../src/host/process/resourceAdmission.ts";
+import { makeEmptyAdmissionSnapshot } from "../../host/process/resourceAdmission.testkit.ts";
 import * as GitWorkflowService from "../../../src/git/GitWorkflowService.ts";
 import * as IssueService from "../../../src/issue/IssueService.ts";
 import * as IssueTrackerConnections from "../../../src/issue/IssueTrackerConnections.ts";
@@ -147,7 +148,7 @@ const layerBaseMocks = Layer.mergeAll(
   Layer.mock(ObservationQuery)({}),
   Layer.mock(RichContentService)({}),
   Layer.mock(UsageAttribution)({}),
-  Layer.mock(PhysicalResourceAdmission)({}),
+  Layer.unwrap(Effect.map(makeEmptyAdmissionSnapshot(), (snapshot) => Layer.mock(PhysicalResourceAdmission)({ snapshot }))),
   Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({}),
   Layer.mock(ThreadManagementService.ThreadManagementService)({}),
   Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),

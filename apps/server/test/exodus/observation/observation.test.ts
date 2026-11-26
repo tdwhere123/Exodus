@@ -354,7 +354,8 @@ it.effect("batches distinct sources and ordered projection changes while ignorin
       { ...second, cursor: { ...second.cursor, expectedVersion: EntityVersion.make(1) } },
     ]);
     assert.equal(one?.kind, "recorded");
-    assert.deepEqual(replay, { kind: "duplicate", event: one?.event });
+    if (one?.kind !== "recorded") return yield* Effect.die("Expected the first fact to be recorded");
+    assert.deepEqual(replay, { kind: "duplicate", event: one.event });
     assert.equal(two?.kind, "recorded");
     assert.notEqual(one?.event.sourceRef.sourceId, two?.event.sourceRef.sourceId);
     assert.deepEqual(yield* sql`

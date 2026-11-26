@@ -13,6 +13,7 @@ import {
   type PullRequestDetail,
   PullRequestOperationError,
   PullRequestUnavailableError,
+  type PullRequestWatchUntil,
   RunId,
   SourceControlProviderKind,
   ThreadId,

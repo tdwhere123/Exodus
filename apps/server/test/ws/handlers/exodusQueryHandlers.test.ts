@@ -4,6 +4,7 @@ import {
   AuthOrchestrationReadScope,
   AuthSessionId,
   EventId,
+  type HostResourcesSnapshot,
   MessageId,
   ProjectId,
   ProviderInstanceId,
@@ -66,6 +67,7 @@ import {
   botId,
   mainCaller,
   otherBotId,
+  otherCaller,
   privateSourceId,
   projectA,
   roomCaller,
@@ -75,7 +77,6 @@ import {
   seedRoomMember,
   threadId,
   insertBinding,
-  insertSource,
 } from "../../exodus/authorization/Authorization.testkit.ts";
 import * as LifecycleService from "../../../src/exodus/lifecycle/lifecycleService.ts";
 import { insertDeletionJobInTx } from "../../../src/exodus/lifecycle/lifecycleStore.ts";
@@ -85,6 +86,7 @@ import * as ObservationQuery from "../../../src/exodus/observation/observationQu
 import { RichContentService } from "../../../src/exodus/rich-content/richContentService.ts";
 import { layer as personaRuntimeLayer } from "../../exodus/testkit/personaRuntime.testkit.ts";
 import * as UsageAttribution from "../../../src/exodus/usage/UsageAttribution.ts";
+import { createFormalSource } from "../../../src/exodus/sources/sourceStore.ts";
 import { PhysicalResourceAdmission } from "../../../src/host/process/resourceAdmission.ts";
 import { HostResources, HOST_RESOURCE_MAX_STALENESS_MS } from "../../../src/resourceTelemetry/HostResources.ts";
 import {
@@ -129,7 +131,7 @@ const nativeLayer = EventSink.layer.pipe(
 );
 
 const baseHostResourcesLayer = Layer.succeed(HostResources, {
-  read: Effect.succeed({
+  read: Effect.succeed<HostResourcesSnapshot>({
     epoch: "host-epoch-base",
     revision: 0,
     sampledAt: 1_000,
@@ -158,7 +160,7 @@ const baseHostResourcesLayer = Layer.succeed(HostResources, {
 
 const basePhysicalAdmissionLayer = Layer.effect(
   PhysicalResourceAdmission,
-  SubscriptionRef.make({
+  SubscriptionRef.make<PhysicalResourceAdmission["Service"]["snapshot"]["value"]>({
     epoch: "epoch-res-base",
     revision: 0,
     operations: [],
@@ -465,13 +467,19 @@ it.effect(
       });
 
       // milestoneDeepLink.open derives human principal from verified WS session (ignores forged client caller, allows user_private source, denies without verified session)
-      yield* insertSource({
+      yield* createFormalSource({
         sourceId: privateSourceId,
-        ownerKind: "user_private",
-        ownerId: "user",
-        nativeKind: "environment_event",
-        scopeId: "sub:private",
-        nativeId: "evt-private-1",
+        revision: Revision.make(1),
+        owner: { kind: "user_private" },
+        locator: {
+          kind: "environment_event",
+          subscriptionId: "sub:private",
+          eventId: "evt-private-1",
+        },
+        digest: "digest",
+        author: { kind: "system" },
+        publicationStatus: "committed",
+        createdAt: now,
       });
       expect(
         yield* readOnly[EXODUS_MILESTONE_DEEP_LINK_METHODS.open]({
@@ -792,7 +800,9 @@ it.effect(
   "projects PhysicalResourceAdmission operations, waits, and bounded notices cleanly",
   () =>
     Effect.gen(function* () {
-      const admissionRef = yield* SubscriptionRef.make({
+      const admissionRef = yield* SubscriptionRef.make<
+        PhysicalResourceAdmission["Service"]["snapshot"]["value"]
+      >({
         epoch: "epoch-res-1",
         revision: 3,
         operations: [
@@ -836,7 +846,7 @@ it.effect(
       });
 
       const hostLayer = Layer.succeed(HostResources, {
-        read: Effect.succeed({
+        read: Effect.succeed<HostResourcesSnapshot>({
           epoch: "host-epoch-1",
           revision: 1,
           sampledAt: 1_000,

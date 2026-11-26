@@ -12,7 +12,9 @@ import {
   BindingId,
   BotId,
   ConversationId,
+  ExecutionSnapshotId,
   MessageId as RoomMessageId,
+  RequestId,
   Revision,
   SourceId,
   WorkAttemptId,
@@ -770,12 +772,12 @@ it.effect(
       `;
       yield* sql`
         INSERT INTO exodus_room_members (
-          room_id, bot_id, role, status, joined_at
-        ) VALUES (${roomId}, ${botId}, 'coordinator', 'active', '2026-11-20T00:00:00.000Z')
+          room_id, bot_id, status, revision, joined_at, updated_at
+        ) VALUES (${roomId}, ${botId}, 'active', 1, ${observedAt}, ${observedAt})
       `;
       const userSource = {
         sourceId: SourceId.make("source:user-private-1"),
-        revision: 1 as never,
+        revision: Revision.make(1),
         owner: { kind: "user_private" },
         locator: {
           kind: "environment_event",
@@ -802,10 +804,10 @@ it.effect(
           source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
           author_kind, author_bot_id, revision, digest, publication_status, created_at
         ) VALUES
-          (${userSource.sourceId}, 'user_private', 'human', 'environment_event',
+          (${userSource.sourceId}, 'user_private', 'user', 'environment_event',
            'sub:user-private-1', 'evt:user-private-1', 'user', NULL, 1, 'digest-private', 'committed',
            '2026-11-20T00:00:00.000Z'),
-          (${extraUserSource.sourceId}, 'user_private', 'human', 'environment_event',
+          (${extraUserSource.sourceId}, 'user_private', 'user', 'environment_event',
            'sub:user-private-2', 'evt:user-private-2', 'user', NULL, 1, 'digest-private', 'committed',
            '2026-11-20T00:00:00.000Z')
       `;
@@ -817,13 +819,15 @@ it.effect(
       const human = SourceAuthorization.verifyHumanReadPrincipal({
         sessionId: AuthSessionId.make("human-session-1"),
         subject: "local-human",
-        method: "browser-session-cookie",
         scopes: [AuthOrchestrationReadScope],
       });
-      assert.isDefined(human);
-      assert.deepEqual(yield* authorization.authorizeHumanSourceRead(human!, userSource), allowed);
+      const { authorizeHumanSourceRead, authorizePrincipalSourceRead } = authorization;
+      if (!human || !authorizeHumanSourceRead || !authorizePrincipalSourceRead) {
+        return yield* Effect.die("Expected verified human source authorization");
+      }
+      assert.deepEqual(yield* authorizeHumanSourceRead(human, userSource), allowed);
       assert.deepEqual(
-        yield* authorization.authorizePrincipalSourceRead(human!, userSource),
+        yield* authorizePrincipalSourceRead(human, userSource),
         allowed,
       );
       const forgedHuman = {
@@ -832,14 +836,14 @@ it.effect(
         subject: "forged",
       } as unknown as SourceAuthorization.SourceReadPrincipal;
       assert.deepEqual(
-        yield* authorization.authorizeHumanSourceRead(
+        yield* authorizeHumanSourceRead(
           forgedHuman as unknown as SourceAuthorization.VerifiedHumanPrincipal,
           userSource,
         ),
         denied,
       );
       assert.deepEqual(
-        yield* authorization.authorizePrincipalSourceRead(forgedHuman, userSource),
+        yield* authorizePrincipalSourceRead(forgedHuman, userSource),
         denied,
       );
 
@@ -849,27 +853,30 @@ it.effect(
       assert.deepEqual(yield* authorization.authorizeSourceRead(roomCaller, userSource), denied);
       assert.deepEqual(yield* authorization.authorizeSourceRead(workerCaller, userSource), denied);
 
+      const grantRequestId = RequestId.make("req:grant-user-priv");
+      const revokeRequestId = RequestId.make("req:revoke-user-priv");
+      const snapshotId = ExecutionSnapshotId.make("snapshot:worker-pinned-disclosure");
       yield* sql`
         INSERT INTO exodus_command_receipts (
           request_id, receipt_id, command, request_digest, payload_hash,
           outcome_json, created_at
         ) VALUES
-          ('req:grant-user-priv', 'rcpt:1', 'exodus.disclosure.grant', 'd1', 'p1', '{"kind":"success","value":{}}', '2026-11-20T00:00:00.000Z'),
-          ('req:revoke-user-priv', 'rcpt:2', 'exodus.disclosure.revoke', 'd2', 'p2', '{"kind":"success","value":{}}', '2026-11-20T00:01:00.000Z')
+          (${grantRequestId}, 'rcpt:1', 'exodus.disclosure.grant', 'd1', 'p1', '{"kind":"success","value":{}}', ${observedAt}),
+          (${revokeRequestId}, 'rcpt:2', 'exodus.disclosure.revoke', 'd2', 'p2', '{"kind":"success","value":{}}', '2026-11-20T00:01:00.000Z')
       `;
       const grant1 = yield* createSourceDisclosureInTx({
         targetBotId: botId,
         sourceId: userSource.sourceId,
         sourceRevision: userSource.revision,
-        commandRequestId: "req:grant-user-priv" as never,
-        now: "2026-11-20T00:00:00.000Z" as never,
+        commandRequestId: grantRequestId,
+        now: observedAt,
       });
       yield* createSourceDisclosureInTx({
         targetBotId: botId,
         sourceId: extraUserSource.sourceId,
         sourceRevision: extraUserSource.revision,
-        commandRequestId: "req:grant-user-priv" as never,
-        now: "2026-11-20T00:00:00.000Z" as never,
+        commandRequestId: grantRequestId,
+        now: observedAt,
       });
 
       assert.deepEqual(yield* authorization.authorizeSourceRead(mainCaller, userSource), allowed);
@@ -878,7 +885,7 @@ it.effect(
 
       // Freeze worker with ONLY grant1 pinned; grant2 must remain unreadable by that Worker.
       const snapshotOk = yield* freezeExecutionSnapshot({
-        snapshotId: "snapshot:worker-pinned-disclosure" as never,
+        snapshotId,
         bindingId: workerCaller.bindingId,
         bindingGeneration: workerCaller.generation,
         conversationId: workerCaller.conversationId,
@@ -891,12 +898,12 @@ it.effect(
           extraRoots: [],
         },
         modelSelection: {
-          instanceId: ProviderInstanceId.make("pi:test"),
-          model: "anthropic/claude-sonnet-4-5",
+          instanceId: ProviderInstanceId.make("pi-test"),
+          model: "local/fixture",
           effort: "off",
         },
         allowedToolIds: [],
-        toolPolicyRevision: 1 as never,
+        toolPolicyRevision: Revision.make(1),
         allowedSkillIds: [],
         disclosures: [
           {
@@ -908,7 +915,7 @@ it.effect(
             revision: grant1.disclosure.revision,
           },
         ],
-        createdAt: "2026-11-20T00:00:00.000Z" as never,
+        createdAt: observedAt,
       }).pipe(Effect.provide(PersonaDocuments.layer.pipe(Layer.provide(ServerConfig.layerTest("/tmp", { prefix: "exodus-authz-" })))));
       assert.isTrue(snapshotOk);
 
@@ -931,8 +938,8 @@ it.effect(
         launchMode: "parent_run_delegation",
         parentRunId: RunId.make("run:user-priv-parent"),
         delegatedTaskId: null,
-        executionSnapshotId: "snapshot:worker-pinned-disclosure" as never,
-        now: "2026-11-20T00:00:00.000Z",
+        executionSnapshotId: snapshotId,
+        now: observedAt,
       });
       const restrictedResult = {
         sourceId: SourceId.make("source:worker-private-result"),
@@ -967,8 +974,8 @@ it.effect(
       // Revoking grant1 invalidates Main, Worker, and derived restricted_work reads immediately.
       yield* revokeSourceDisclosureInTx({
         disclosureId: grant1.disclosure.disclosureId,
-        commandRequestId: "req:revoke-user-priv" as never,
-        now: "2026-11-20T00:01:00.000Z" as never,
+        commandRequestId: revokeRequestId,
+        now: "2026-11-20T00:01:00.000Z",
       });
       assert.deepEqual(yield* authorization.authorizeSourceRead(mainCaller, userSource), denied);
       assert.deepEqual(yield* authorization.authorizeSourceRead(workerCaller, userSource), denied);
@@ -978,5 +985,5 @@ it.effect(
       );
       // Unused grant2 remains isolated.
       assert.deepEqual(yield* authorization.authorizeSourceRead(workerCaller, extraUserSource), denied);
-    }).pipe(Effect.provide(layer)),
+    }).pipe(Effect.provide(Layer.merge(layer, NodeServices.layer))),
 );

@@ -3,6 +3,7 @@ import { AuthOrchestrationReadScope, ThreadId } from "@exodus/contracts";
 import {
   BindingId,
   ExecutionSnapshotId,
+  ObservationDeliveryId,
   ObservationRuleId,
   RequestId,
   Revision,
@@ -395,13 +396,7 @@ it.effect(
         allowedToolIds: [],
         toolPolicyRevision: Revision.make(1),
         allowedSkillIds: [],
-        personaVersionRefs: {
-          publicBaselineVersion: null,
-          aboutMeVersion: null,
-          selfAgreementVersion: null,
-          selfHabitsVersion: null,
-        },
-        origin: { kind: "automation", deliveryId: "del:dl" },
+        origin: { kind: "automation", deliveryId: ObservationDeliveryId.make("del:dl") },
         disclosures: [
           {
             disclosureId,

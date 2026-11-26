@@ -2610,6 +2610,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
         updatedAt: now,
         completedAt: null,
         lastError: null,
+        outcomeCode: null,
       };
       const executionCount = yield* Ref.make(0);
       const layerOutbox = Layer.mock(EffectOutbox.EffectOutboxV2)({

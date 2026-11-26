@@ -478,7 +478,7 @@ it.effect(
             );
             return workLayer.pipe(Layer.provide(infra), Layer.provideMerge(infra), Layer.provideMerge(layer));
           }),
-        ).pipe(Effect.provide(NodeServices.layer)),
+        ).pipe(Layer.provide(NodeServices.layer)),
       ),
     ),
 );

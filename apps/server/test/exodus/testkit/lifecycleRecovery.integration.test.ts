@@ -28,6 +28,7 @@ import {
   WorkCancelCommand,
   WorkStartWorkerCommand,
   type CommandEnvelope,
+  type AutomationGrantId,
   type ExecutionCallerContext,
   type ObservationSubscription,
 } from "@exodus/contracts/exodus";
@@ -59,6 +60,11 @@ import { listAllBots, readBotById } from "../../../src/exodus/bots/botStore.ts";
 import * as Lifecycle from "../../../src/exodus/lifecycle/lifecycleService.ts";
 import { listDeletionStepsForJobInTx, readDeletionJobInTx } from "../../../src/exodus/lifecycle/lifecycleStore.ts";
 import { MainService } from "../../../src/exodus/main/MainService.ts";
+import {
+  makeObservationExecution,
+  ObservationExecutionAdmission,
+} from "../../../src/exodus/observation/observationExecution.ts";
+import { grantObservationWorker } from "../observation/observationWorker.testkit.ts";
 import {
   createRuleInTx,
   createSubscriptionInTx,
@@ -98,6 +104,7 @@ const observation = Effect.fn("LifecycleRecoveryFixture.observation")(function* 
   exclusive: boolean,
   options?: {
     readonly offlineCatchup?: boolean;
+    readonly grantId?: AutomationGrantId;
     readonly subscription?: Partial<Omit<ObservationSubscription, "version">>;
   },
 ) {
@@ -122,11 +129,23 @@ const observation = Effect.fn("LifecycleRecoveryFixture.observation")(function* 
   yield* createRuleInTx({
     ruleId: ObservationRuleId.make(`rule:${name}`),
     subscriptionId: sub.subscriptionId,
-    executorKind: "bot_conversation",
+    executorKind: "bot_worker",
     responsibleBotId: caller.botId,
-    targetConversationId: caller.conversationId,
     targetProjectId: projectId,
     workflowName: null,
+    creatorKind: "user",
+    grantId: options?.grantId ?? null,
+    grantRevision: options?.grantId === undefined ? null : Revision.make(1),
+    action: {
+      schemaVersion: 1,
+      executorKind: "bot_worker",
+      subject: "Inspect recovered observation",
+      params: {},
+      toolIds: [],
+      audience: { kind: "bot_private", botId: caller.botId },
+    },
+    pendingProposal: null,
+    resumeAfterSequence: null,
     coalesceWindowMs: 0,
     offlineCatchupEnabled: options?.offlineCatchup ?? false,
     maxWakesPerWindow: 1,
@@ -714,7 +733,7 @@ const seedInterruptedWork = Effect.fn("LifecycleRecoveryFixture.seedInterruptedW
 });
 
 it.live(
-  "keeps startup dispatch parked through recovery and sends only one authorized offline wake",
+  "keeps startup dispatch parked through recovery and starts only one authorized offline Worker",
   () =>
     Effect.gen(function* () {
       const received = Promise.withResolvers<void>();
@@ -787,12 +806,20 @@ it.live(
 
         const now = yield* DateTime.now;
         const beforeBoot = DateTime.formatIso(DateTime.subtract(now, { minutes: 2 }));
+        const { grantId } = yield* grantObservationWorker({
+          id: "grant:startup-observation",
+          botId: caller.botId,
+          projectId: caller.projectId,
+          triggers: ["schedule", "webhook"],
+          allowOfflineCatchup: true,
+        });
         const defaultSchedule = yield* observation(
           "default-schedule",
           caller.projectId,
           caller,
           false,
           {
+            grantId,
             subscription: {
               sourceKind: "schedule",
               schedule: { type: "interval", everyMs: 60_000 },
@@ -804,6 +831,7 @@ it.live(
         );
         const shared = yield* observation("shared-catchup", caller.projectId, caller, false, {
           offlineCatchup: true,
+          grantId,
           subscription: { createdAt: beforeBoot, updatedAt: beforeBoot },
         });
         const snapshot = yield* observation("project-snapshot", caller.projectId, caller, false, {
@@ -877,10 +905,14 @@ it.live(
         expect(yield* readSubscriptionInTx(shared.subscriptionId)).toMatchObject({
           status: "active",
         });
-        expect(
-          yield* sql`SELECT status FROM exodus_observation_deliveries
-        WHERE subscription_id = ${defaultSchedule.subscriptionId} AND channel = 'bot_wake'`,
-        ).toEqual([{ status: "suppressed_offline" }]);
+        const defaultDeliveries = yield* sql<{ status: string }>`
+          SELECT status FROM exodus_observation_deliveries
+          WHERE subscription_id = ${defaultSchedule.subscriptionId} AND channel = 'worker_execution'
+        `;
+        expect(defaultDeliveries.length).toBeGreaterThan(0);
+        expect([...new Set(defaultDeliveries.map(({ status }) => status))]).toEqual([
+          "suppressed_offline",
+        ]);
         const recovered = yield* orchestrator.getThreadProjection(caller.threadId);
         expect(
           recovered.runtimeRequests.find(({ id }) => id === lostRequests.approvalId),
@@ -911,6 +943,7 @@ it.live(
 
         yield* registry.markReady;
         yield* runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
+        yield* makeObservationExecution(yield* ObservationExecutionAdmission).drain();
         yield* Effect.promise(() => received.promise).pipe(Effect.timeout("15 seconds"));
         expect(pi.endpoint.requests).toHaveLength(1);
         const prompt = pi.endpoint.requests[0]!.rawBody;
@@ -920,9 +953,10 @@ it.live(
         expect(prompt).not.toContain("Do not resend unproven effects");
         expect(
           yield* sql`SELECT status FROM exodus_observation_deliveries
-        WHERE subscription_id = ${shared.subscriptionId} AND channel = 'bot_wake'
+        WHERE subscription_id = ${shared.subscriptionId} AND channel = 'worker_execution'
         ORDER BY status`,
         ).toEqual([{ status: "admitted" }, { status: "suppressed_offline" }]);
+        expect((yield* orchestrator.getThreadProjection(caller.threadId)).runs).toEqual(recovered.runs);
       }).pipe(
         Effect.provide(
           Layer.merge(EffectOutbox.layer, Barriers.layer).pipe(

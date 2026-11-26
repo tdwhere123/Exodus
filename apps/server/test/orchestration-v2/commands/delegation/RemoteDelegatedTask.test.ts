@@ -48,7 +48,7 @@ const adapter = {
 class Offers extends Context.Service<
   Offers,
   Ref.Ref<ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>>
->()("@exodus/server/orchestration-v2/commands/delegation/RemoteDelegatedTask.test/Offers") {}
+>()("@exodus/server/test/orchestration-v2/commands/delegation/RemoteDelegatedTask.test/Offers") {}
 const layerOffers = Layer.effect(
   Offers,
   Ref.make<ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>>([]),

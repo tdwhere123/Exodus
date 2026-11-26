@@ -24,6 +24,7 @@ import * as ProjectionStore from "../../src/orchestration-v2/projection/Projecti
 import * as ProjectService from "../../src/project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../../src/project/ProjectSetupScriptRunner.ts";
 import { PhysicalResourceAdmission } from "../../src/host/process/resourceAdmission.ts";
+import { makeEmptyAdmissionSnapshot } from "../host/process/resourceAdmission.testkit.ts";
 
 const threadId = "thread-1";
 const terminalId = "setup-setup";
@@ -77,6 +78,10 @@ const makeHarness = Effect.fn(function* (options: {
     closeIdle: () => Effect.void,
     closeOnSettle: () => Effect.void,
   });
+  const admission = options.admission;
+  const admissionLayer = admission === undefined
+    ? Layer.empty
+    : Layer.unwrap(Effect.map(makeEmptyAdmissionSnapshot(), (snapshot) => Layer.mock(PhysicalResourceAdmission)({ snapshot, handle: admission })));
   const runner = yield* ProjectSetupScriptRunner.make.pipe(
     Effect.provide(
       Layer.mergeAll(
@@ -88,9 +93,7 @@ const makeHarness = Effect.fn(function* (options: {
         ServerSettings.layerTest(),
         NodeCrypto.layer,
         NodeServices.layer,
-        options.admission === undefined
-          ? Layer.empty
-          : Layer.mock(PhysicalResourceAdmission)({ handle: options.admission }),
+        admissionLayer,
       ),
     ),
   );

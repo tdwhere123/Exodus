@@ -216,6 +216,7 @@ describe("runMigrations", () => {
       yield* sql`PRAGMA foreign_keys = ON`;
 
       const error = yield* Effect.flip(runMigrations());
+      if (error._tag !== "MigrationError") return yield* Effect.die(error);
       assert.equal(error.kind, "Failed");
       assert.deepInclude(error.cause, {
         message: "Database migration detected 1 foreign key violation(s).",

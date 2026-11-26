@@ -143,6 +143,8 @@ it.effect.each([
                 suppressedOffline: 0,
                 deniedAuth: 0,
                 settledReceipts: 0,
+                restoredExecutions: 0,
+                withheldPaused: 0,
                 eligibleWakes: 0,
               },
               roomRecovery: {

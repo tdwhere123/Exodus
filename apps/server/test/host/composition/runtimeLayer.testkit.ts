@@ -6,6 +6,7 @@ import {
   EventId,
   type ModelSelection,
   ProjectId,
+  type PullRequestDetail,
   ProviderDriverKind,
   ProviderInstanceId,
   SourceControlProviderKind,

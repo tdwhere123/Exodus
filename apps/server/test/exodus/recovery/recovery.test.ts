@@ -18,6 +18,7 @@ import {
   BindingId,
   ConversationId,
   ExecutionSnapshotId,
+  ObservationDeliveryId,
   ObservationRuleId,
   ObservationSubscriptionId,
   ReceiptId,
@@ -625,7 +626,7 @@ it.effect("settles an unknown observation wake from a durable receipt or executi
       origin: {
         conversationId: null,
         bindingId: null,
-        initiator: { kind: "automation", deliveryId: restoredDelivery.id },
+        initiator: { kind: "automation", deliveryId: ObservationDeliveryId.make(restoredDelivery.id) },
         audience: { kind: "bot_private", botId },
         messageId: null,
       },
