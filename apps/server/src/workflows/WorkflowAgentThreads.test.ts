@@ -1,7 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import { EnvironmentId } from "@exodus/contracts";
-import { BotId } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -30,6 +29,7 @@ import { ServerSettingsService } from "../settings/serverSettings.ts";
 import { WorkflowAgents } from "./WorkflowAgents.ts";
 import { layer } from "./WorkflowAgentThreads.ts";
 import { unavailable, WorkflowForge } from "./WorkflowForge.ts";
+import * as WorkflowStore from "./WorkflowStore.ts";
 
 it.effect(
   "rejects denied Exodus starts and continuations before formal admission or native dispatch",
@@ -73,16 +73,21 @@ it.effect(
           thread: threadId,
         };
         const sql = yield* SqlClient.SqlClient;
-        for (const options of [input, { ...input, botId: BotId.make("wrong-bot") }]) {
-          assert.match(
-            (yield* agents.start(options).pipe(Effect.flip)).reason,
-            /explicitly assigned Bot/,
-          );
-        }
+        assert.match((yield* agents.start(input).pipe(Effect.flip)).reason, /explicitly assigned Bot/);
+        const store = yield* WorkflowStore.make;
+        yield* store.runStarted({
+          runId: input.origin.runId, workflow: "workflow", version: 2,
+          engineTag: "workflow@2", idempotencyKey: "agent-target", input: {},
+        });
+        assert.match(
+          (yield* agents.start({ ...input, botId }).pipe(Effect.flip)).reason,
+          /Migration required for workflow workflow@2, step step/,
+        );
         assert.match(
           (yield* agents
             .start({
               ...input,
+              thread: undefined,
               botId,
               allowedProjectIds: [projectB],
             })
@@ -91,12 +96,10 @@ it.effect(
         );
 
         assert.equal((yield* revokeProject("revoke-grant")).outcome.kind, "success");
-        for (const target of [threadId, undefined]) {
-          assert.match(
-            (yield* agents.start({ ...input, botId, thread: target }).pipe(Effect.flip)).reason,
-            /explicitly assigned Bot|no active grant/,
-          );
-        }
+        assert.match(
+          (yield* agents.start({ ...input, botId, thread: undefined }).pipe(Effect.flip)).reason,
+          /no active grant/,
+        );
         yield* sql`UPDATE exodus_bots SET lifecycle = 'archived' WHERE bot_id = ${botId}`;
         assert.match(
           (yield* agents

@@ -22,7 +22,7 @@ import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { ChildProcessSpawner } from "effect/process";
 
 import {
   GitCommandError,
@@ -41,10 +41,17 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import { scrubNonModelSubprocessEnvironment } from "@exodus/shared/host/env";
 import { compactTraceAttributes } from "@exodus/shared/observability";
 import { decodeJsonResult } from "@exodus/shared/schemaJson";
-import { resolveSpawnCommand, runsGitWithoutConsole } from "@exodus/shared/shell";
 import { parseExodusProjectFile } from "@exodus/shared/exodusProjectFile";
 import { resolveProjectFileBackedSetting } from "@exodus/shared/projectSettings";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
+import { PhysicalResourceAdmission } from "../process/resourceAdmission.ts";
+import {
+  gitCommandContext,
+  isHeavyGitCommand,
+  prepareManagedLaunch,
+  spawnGit,
+  type ManagedLaunch,
+} from "./gitResourceAdmission.ts";
 import * as GitVcsDriver from "./GitVcsDriverContract.ts";
 import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from "./removeEmptyDirectory.ts";
 import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
@@ -497,17 +504,6 @@ function deriveLocalBranchNameFromRemoteRef(branchName: string): string | null {
   }
   const localBranch = branchName.slice(separatorIndex + 1).trim();
   return localBranch.length > 0 ? localBranch : null;
-}
-
-function gitCommandContext(
-  input: Pick<GitVcsDriver.ExecuteGitInput, "operation" | "cwd" | "args">,
-) {
-  return {
-    operation: input.operation,
-    command: "git",
-    cwd: input.cwd,
-    argumentCount: input.args.length,
-  } as const;
 }
 
 // Stderr can echo credentials from argv/URLs; classify fixed patterns without exposing matched text.
@@ -1043,6 +1039,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const configuredAdmission = yield* Effect.serviceOption(PhysicalResourceAdmission);
   const { worktreesDir, worktreeCheckoutCacheDir } = yield* ServerConfig.ServerConfig;
   const isServerInternalPath = yield* makeIsServerInternalPath;
   const digest = yield* Digest.Digest;
@@ -1064,8 +1061,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   >();
   const statusFetchProcesses = yield* Semaphore.make(4);
 
-  const executeRaw: GitVcsDriver.GitVcsDriver["Service"]["execute"] = Effect.fnUntraced(
-    function* (input) {
+  const executeRaw = Effect.fnUntraced(
+    function* (input: GitVcsDriver.ExecuteGitInput, managed?: ManagedLaunch) {
       const commandInput = {
         ...input,
         args: [...input.args],
@@ -1097,32 +1094,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         };
         const env = { ...baseEnv, ...explicitBareRepositoryEnv(baseEnv, hostPlatform) };
         const spawnEnv = { ...env, ...windowsLongPathConfigEnv(hostPlatform, env) };
-        const resolved = yield* resolveSpawnCommand("git", [], { env: spawnEnv });
-        const spawnError = (cause: unknown) =>
-          new GitCommandError({
-            ...gitCommandContext(commandInput),
-            detail: "Failed to spawn Git process.",
-            cause,
-          });
-        const executable = resolved.shell ? "git" : resolved.command;
-        const child = yield* commandSpawner
-          .spawn(
-            ChildProcess.make(executable, commandInput.args, {
-              cwd: commandInput.cwd,
-              env: spawnEnv,
-              extendEnv: false,
-              // SIGTERM first lets git remove its lock files; SIGKILL ends one that ignores it.
-              forceKillAfter: "1 second",
-              ...(runsGitWithoutConsole(hostPlatform, executable, commandInput.args)
-                ? { detached: true, windowsHide: true }
-                : {}),
-            }),
-          )
-          .pipe(
-            Effect.mapError(spawnError),
-            // Synchronous spawn throws (such as E2BIG) arrive as defects.
-            Effect.catchDefect((cause) => Effect.fail(spawnError(cause))),
-          );
+        const child = yield* spawnGit(commandSpawner, commandInput, hostPlatform, spawnEnv, managed);
 
         const [stdout, stderr, exitCode] = yield* Effect.all(
           [
@@ -1227,7 +1199,29 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     );
 
   const execute: GitVcsDriver.GitVcsDriver["Service"]["execute"] = (input) =>
-    executeRaw(input).pipe(
+    Effect.gen(function* () {
+      const unmanaged = executeRaw(input);
+      if (isHeavyGitCommand(input.args)) {
+        const admission = Option.isSome(configuredAdmission)
+          ? configuredAdmission
+          : yield* Effect.serviceOption(PhysicalResourceAdmission);
+        if (Option.isSome(admission)) {
+          const managed = yield* prepareManagedLaunch(admission.value, fileSystem, path, {
+            cwd: input.cwd,
+            runId: `native:${input.operation}`,
+          });
+          return yield* managed.supervise(executeRaw(input, managed));
+        }
+      }
+      if (input.timeoutMs === null || (input.timeoutMs ?? DEFAULT_TIMEOUT_MS) > DEFAULT_TIMEOUT_MS)
+        return yield* unmanaged;
+      const lane = (yield* GitVcsDriver.BackgroundGitWork) ? backgroundGitProcesses : gitProcesses;
+      return yield* lane.withPermits(1)(unmanaged);
+    }).pipe(
+      Effect.scoped,
+      Effect.catchTag("ManagedLaunchError", (cause) => Effect.fail(new GitCommandError({
+        ...gitCommandContext(input), detail: cause.message, cause,
+      }))),
       withMetrics({
         counter: gitCommandsTotal,
         timer: gitCommandDuration,
@@ -1235,15 +1229,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           operation: input.operation,
         },
       }),
-      (execution) =>
-        input.timeoutMs === null || (input.timeoutMs ?? DEFAULT_TIMEOUT_MS) > DEFAULT_TIMEOUT_MS
-          ? execution
-          : Effect.gen(function* () {
-              const lane = (yield* GitVcsDriver.BackgroundGitWork)
-                ? backgroundGitProcesses
-                : gitProcesses;
-              return yield* lane.withPermits(1)(execution);
-            }),
       Effect.withSpan(input.operation, {
         kind: "client",
         attributes: {

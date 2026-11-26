@@ -39,6 +39,7 @@ import * as WorkflowAgentThreads from "./WorkflowAgentThreads.ts";
 import * as WorkflowForge from "./WorkflowForge.ts";
 import * as Workflows from "./Workflows.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
+import { workflowTargetProblem } from "./workflowTargetValidation.ts";
 
 /** A folder of definition files, or one file, in place of the folder in the Exodus home. */
 const definitionsOverride = Config.String("EXODUS_WORKFLOWS").pipe(Config.option);
@@ -215,6 +216,12 @@ export const loadDefinitions = Effect.fn("WorkflowRuntime.loadDefinitions")(func
       module,
       cause: "Something it exports is not a workflow. Export only what `T3.workflow` returned.",
     });
+  }
+  for (const definition of definitions) {
+    const problem = workflowTargetProblem(definition);
+    if (problem !== undefined) {
+      return yield* new WorkflowDefinitionsLoadError({ module, cause: problem });
+    }
   }
   return definitions;
 });

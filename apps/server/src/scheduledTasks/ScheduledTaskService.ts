@@ -22,7 +22,6 @@ import {
   type ScheduledTaskRunNowInput,
   type ScheduledTaskRunNowResult,
   type ScheduledTaskSetEnabledInput,
-  type ScheduledTaskThreadMode,
   type ScheduledTaskUpsertInput,
   scheduledTaskThreadMode,
 } from "@exodus/contracts";
@@ -94,6 +93,14 @@ import {
 import { describeFailedWebhookFilter, findFailedWebhookFilter } from "./webhookFilter.ts";
 import { constantTimeEquals, verifyWebhookSignature } from "./webhookVerification.ts";
 import { makeWebhookDeliveryLog, PROMPT_TOO_LONG } from "./webhookDeliveryLog.ts";
+import {
+  isExpectedTarget,
+  queuedOccurrence,
+  requireDestinationThread,
+  resolveThreadMode,
+  taskError,
+  type ScheduledTaskTarget,
+} from "./scheduledTaskExecutionGuards.ts";
 
 export const WEBHOOK_ROUTE_PREFIX = "/api/hooks";
 const isScheduledTaskError = Schema.is(ScheduledTaskError);
@@ -176,14 +183,6 @@ export type WebhookTriggerResult =
     }
   | { readonly _tag: "expired" };
 
-type ScheduledTaskTarget = Pick<ScheduledTask, "projectId" | "threadId" | "createdAt">;
-
-const isExpectedTarget = (task: ScheduledTask | null, expected: ScheduledTaskTarget | undefined) =>
-  expected === undefined ||
-  (task?.projectId === expected.projectId &&
-    task.threadId === expected.threadId &&
-    task.createdAt === expected.createdAt);
-
 const webhookFilters = (filters: ReadonlyArray<ScheduledTaskWebhookFilter> | undefined) =>
   filters?.length ? { filters } : {};
 
@@ -198,19 +197,6 @@ const decodeWorkspaceStrategyJson = Schema.decodeUnknownEffect(
 const decodeModelSelectionJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ScheduledTask.fields.modelSelection),
 );
-/**
- * Clients that predate thread modes send none, and may send a thread loaded before the first run
- * bound one. An edit keeps the stored mode; binding a thread to a new-thread task continues it.
- */
-function resolveThreadMode(
-  input: Pick<ScheduledTaskUpsertInput, "threadId" | "threadMode">,
-  existing: Pick<ScheduledTask, "threadId" | "threadMode"> | null,
-): ScheduledTaskThreadMode {
-  if (input.threadMode !== undefined) return input.threadMode;
-  const stored = existing === null ? "new_thread" : scheduledTaskThreadMode(existing);
-  return stored === "new_thread" && input.threadId != null ? "continue" : stored;
-}
-
 interface ScheduledTaskRow {
   readonly task_id: string;
   readonly title: string;
@@ -298,14 +284,6 @@ export class ScheduledTaskService extends Context.Service<
     ) => Effect.Effect<WebhookTriggerResult, ScheduledTaskError>;
   }
 >()("@exodus/server/scheduledTasks/ScheduledTaskService") {}
-
-function taskError(message: string, input?: { taskId?: ScheduledTaskId; cause?: unknown }) {
-  return new ScheduledTaskError({
-    message,
-    ...(input?.taskId === undefined ? {} : { taskId: input.taskId }),
-    ...(input?.cause === undefined ? {} : { cause: input.cause }),
-  });
-}
 
 function iso(value: DateTime.DateTime): string {
   return DateTime.formatIso(DateTime.toUtc(value));
@@ -945,32 +923,6 @@ export const layer = Layer.effect(
         ),
     );
 
-    // Reads every run row but only the queued runs' messages, so the cost per
-    // due interval tracks the thread's run count, not its transcript.
-    const queuedOccurrence = Effect.fn("ScheduledTaskService.queuedOccurrence")(function* (
-      taskId: ScheduledTaskId,
-      threadId: ThreadId,
-    ) {
-      const { runs } = yield* threadManagement.getThreadRecords(threadId, ["runs"]);
-      const queued = runs.filter((run) => run.status === "queued");
-      if (queued.length === 0) return null;
-      const queuedMessageIds = new Set(queued.map((run) => run.userMessageId));
-      const { messages } = yield* threadManagement.getThreadRecords(threadId, ["messages"], {
-        messageIds: [...queuedMessageIds],
-      });
-      const taskMessageIds = new Set(
-        messages
-          .filter((message) => message.scheduledTaskId === taskId)
-          .map((message) => message.id),
-      );
-      const occurrences = queued.filter((run) => taskMessageIds.has(run.userMessageId));
-      return occurrences.some((run) => run.queueHeld === true)
-        ? "held"
-        : occurrences.length > 0
-          ? "queued"
-          : null;
-    });
-
     const bindThread = Effect.fn("ScheduledTaskService.bindThread")(
       function* (task: ScheduledTask, threadId: ThreadId, startedAtIso: string) {
         const bound = yield* sql`
@@ -1065,39 +1017,6 @@ export const layer = Layer.effect(
       `;
       if (updated.length > 0) yield* notifyChanged;
     });
-
-    const requireDestinationThread = Effect.fn("ScheduledTaskService.requireDestinationThread")(
-      function* (threadId: ThreadId, projectId: ProjectId, taskId: ScheduledTaskId) {
-        const thread = yield* threadManagement
-          .getThreadShell(threadId)
-          .pipe(
-            Effect.mapError((cause) =>
-              taskError("Could not read the destination thread.", { taskId, cause }),
-            ),
-          );
-        if (thread === null || thread.deletedAt !== null) {
-          return yield* taskError("That thread no longer exists.", { taskId });
-        }
-        if (thread.archivedAt !== null) {
-          return yield* taskError(
-            "That thread is archived. Unarchive it or pick another destination.",
-            { taskId },
-          );
-        }
-        if (thread.projectId !== projectId) {
-          return yield* taskError("That thread belongs to a different project.", { taskId });
-        }
-        const [protectedBinding] = yield* sql`
-          SELECT 1 FROM exodus_execution_bindings WHERE thread_id = ${threadId}
-        `.pipe(
-          NodeSqliteClient.readOnly,
-          Effect.mapError((cause) => taskError("Could not verify the native schedule destination.", { taskId, cause })),
-        );
-        if (protectedBinding !== undefined) {
-          return yield* taskError("This destination requires an Automation execution rule.", { taskId });
-        }
-      },
-    );
 
     const runObservedTask = Effect.fn("ScheduledTaskService.runObservedTask")(function* (
       task: ScheduledTask,
@@ -1267,6 +1186,7 @@ export const layer = Layer.effect(
           active.threadId !== null
         ) {
           const occurrence = yield* queuedOccurrence(
+            threadManagement,
             active.id,
             ThreadId.make(active.threadId),
           ).pipe(Effect.orElseSucceed(() => null));
@@ -1333,7 +1253,7 @@ export const layer = Layer.effect(
           threadId: ThreadId,
         ) {
           const projectId = active.projectId;
-          yield* requireDestinationThread(threadId, projectId, active.id);
+          yield* requireDestinationThread(sql, threadManagement, threadId, projectId, active.id);
           yield* threadManagement.sendToThread({
             projectId,
             commandId,
@@ -1722,7 +1642,7 @@ export const layer = Layer.effect(
       const threadId = threadMode === "new_thread" || movedOffThread ? null : keptThreadId;
       // An unchanged destination is not rechecked, so a task on an archived thread stays editable.
       if (threadId !== null) {
-        yield* requireDestinationThread(threadId, input.projectId, id);
+        yield* requireDestinationThread(sql, threadManagement, threadId, input.projectId, id);
       }
       // Keep the existing next_run_at when the schedule itself is untouched:
       // editing a title or prompt must not postpone (or resurrect) a due

@@ -40,6 +40,7 @@ import {
   recordCorrelationInTx,
   recordDeliveryInTx,
   recordObservationFactInTx,
+  recordObservationFactsInTx,
   updateSubscriptionStatusInTx,
   upsertCursorInTx,
 } from "./observationStore.ts";
@@ -336,6 +337,47 @@ it.effect("publishes once per dedupe key and rolls back the source when the curs
       { coalesce_key: input.dedupeKey },
     ]);
     assert.equal((yield* readCursorInTx(sub.subscriptionId))?.version, 1);
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("batches distinct sources and ordered projection changes while ignoring duplicates", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const sub = yield* createSubscriptionInTx(subscription("batch", {
+      ownerKind: "project", ownerId: projectB, projectId: projectB,
+    }));
+    const first = fact(sub, "first");
+    const second = fact(sub, "second");
+    const [one, replay, two] = yield* recordObservationFactsInTx([
+      first,
+      { ...first, payload: { ignored: true } },
+      { ...second, cursor: { ...second.cursor, expectedVersion: EntityVersion.make(1) } },
+    ]);
+    assert.equal(one?.kind, "recorded");
+    assert.deepEqual(replay, { kind: "duplicate", event: one?.event });
+    assert.equal(two?.kind, "recorded");
+    assert.notEqual(one?.event.sourceRef.sourceId, two?.event.sourceRef.sourceId);
+    assert.deepEqual(yield* sql`
+      SELECT source.owner_kind, source.owner_id, event.dedupe_key
+      FROM exodus_observation_events AS event
+      JOIN exodus_source_refs AS source ON source.source_id = event.source_id
+      ORDER BY event.dedupe_key
+    `, ["first", "second"].map((dedupe_key) => ({ owner_kind: "project", owner_id: projectB, dedupe_key })));
+    assert.deepEqual(yield* sql`
+      SELECT cursor_version FROM exodus_observation_coverage_intervals ORDER BY cursor_version
+    `, [{ cursor_version: 1 }, { cursor_version: 2 }]);
+    assert.deepEqual(yield* sql`
+      SELECT json_extract(payload_json, '$.entity.value.dedupeKey') AS dedupe_key
+      FROM orchestration_events WHERE json_extract(payload_json, '$.entity.entity') = 'event'
+      ORDER BY stream_version
+    `, [{ dedupe_key: "first" }, { dedupe_key: "second" }]);
+    const third = fact(sub, "third");
+    yield* recordObservationFactsInTx([
+      { ...third, cursor: { ...third.cursor, expectedVersion: EntityVersion.make(2) } },
+      fact(sub, "stale"),
+    ]).pipe(Effect.flip);
+    assert.equal((yield* readCursorInTx(sub.subscriptionId))?.version, 2);
+    assert.lengthOf(yield* sql`SELECT source_id FROM exodus_source_refs`, 2);
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 

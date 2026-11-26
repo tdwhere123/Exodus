@@ -3,6 +3,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import { ProjectId } from "@exodus/contracts";
+import { AutomationGrantId, ObservationRuleId, ObservationSubscriptionId, RequestId, Revision } from "@exodus/contracts/exodus";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -25,6 +26,7 @@ import { issues, pullRequests } from "./forgeApi.ts";
 import { cancel, runs, signal, signalAll, start, store } from "./stepServices.ts";
 import {
   type InRun,
+  engineTag,
   invoke,
   skip,
   sleep,
@@ -53,6 +55,10 @@ import { agent, ask } from "./workflowAgent.ts";
 import * as Workflows from "./Workflows.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
 import type { WorkflowRun, WorkflowRunStatus } from "./WorkflowStore.ts";
+import { makeWorkflowCausality } from "./workflowCausality.ts";
+import { botId, layer as authorizationLayer, projectA, seedMainBot } from "../exodus/authorization/Authorization.testkit.ts";
+import { AutomationGrants, layerAutomationGrants } from "../exodus/observation/automationGrants.ts";
+import { createRuleInTx, createSubscriptionInTx } from "../exodus/observation/observationStore.ts";
 
 const once = { retry: { times: 0 } } as const;
 
@@ -460,6 +466,91 @@ const gate = workflow(
       wait("through", { returns: Schema.String, channel: payload.gate }),
       Option.getOrElse(() => "never"),
     ),
+);
+
+it.effect("persists the causal edge and remaining broadcast budget across a workflow restart", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seedMainBot();
+    const grants = yield* AutomationGrants;
+    const grantId = AutomationGrantId.make("broadcast-grant");
+    const at = "2026-11-26T00:00:00.000Z";
+    const audience = { kind: "bot_private", botId } as const;
+    const action = {
+      schemaVersion: 1, executorKind: "deterministic_workflow", workflowName: gate.name,
+      workflowVersion: gate.version, toolIds: [], audience,
+    } as const;
+    const receipt = yield* grants.dispatchHuman({
+      command: "automation.putGrant", requestId: RequestId.make("grant-broadcast"),
+      expectedVersion: null, payload: {
+        grantId, botId, projectId: projectA,
+        ceiling: {
+          schemaVersion: 1,
+          sourceSelectors: [{ ownerKind: "project", projectId: projectA }], triggers: ["webhook"],
+          allowedActions: [action], allowedToolIds: [], allowedAudiences: [audience],
+          runtimeCeiling: { maxRuntimeMode: "approval-required" },
+          minIntervalMs: 0, quotaWindowMs: 60_000, maxRunsPerWindow: 3,
+          maxCostUnitsPerWindow: null, maxConcurrency: 1, maxDepth: 3, maxFanOut: 2,
+          allowWebhook: true, allowOfflineCatchup: false,
+        },
+      },
+    });
+    assert.equal(receipt.outcome.kind, "success");
+    const subscriptionId = ObservationSubscriptionId.make("broadcast-subscription");
+    const ruleId = ObservationRuleId.make("broadcast-rule");
+    yield* createSubscriptionInTx({
+      subscriptionId, sourceKind: "webhook", targetKey: "broadcast",
+      credentialScopeKey: "project:broadcast", filterDigest: "all", ownerKind: "project",
+      ownerId: projectA, projectId: projectA, exclusiveBotId: null, schedule: null,
+      nextDueAt: null, status: "active", createdAt: at, updatedAt: at,
+    });
+    const sealedAction = { ...action, subject: "Open the gate", params: {} };
+    yield* createRuleInTx({
+      ruleId, subscriptionId, executorKind: "deterministic_workflow", responsibleBotId: botId,
+      targetProjectId: projectA, workflowName: gate.name, creatorKind: "bot",
+      grantId, grantRevision: Revision.make(1), action: sealedAction, pendingProposal: null,
+      resumeAfterSequence: null, coalesceWindowMs: 0, offlineCatchupEnabled: false,
+      maxWakesPerWindow: 3, quotaWindowMs: 60_000, status: "active", createdAt: at, updatedAt: at,
+    });
+    const store = yield* WorkflowStore.make;
+    const tag = engineTag(gate);
+    for (const runId of ["root", "receiver", "overflow"]) {
+      yield* store.runStarted({
+        runId, workflow: gate.name, version: gate.version, engineTag: tag,
+        idempotencyKey: runId === "root" ? "observation:root" : runId, input: {},
+      });
+      if (runId !== "root") yield* store.waitOpened({
+        runId, workflow: gate.name, key: "gate", name: "through", token: runId,
+        schemaJson: '{"type":"string"}', requestJson: null, watchJson: null, deadline: null,
+      });
+    }
+    yield* sql`
+      INSERT INTO exodus_observation_deliveries (
+        delivery_id, subscription_id, rule_id, rule_version, channel, grant_id, grant_revision,
+        coalesce_key, event_ids_json, source_refs_json, sealed_action_json, claim_generation,
+        claimed_mono_ms, status, execution_ref, created_at, updated_at
+      ) VALUES (
+        'broadcast-root', ${subscriptionId}, ${ruleId}, 1, 'deterministic_execution', ${grantId}, 1,
+        'root', '[]', '[]', ${JSON.stringify({
+          schemaVersion: 1, targetKind: "deterministic_workflow", causalRootId: "occurrence",
+          causalParentId: null, causalDepth: 0, disclosures: [], action: sealedAction,
+        })}, 'generation', 1, 'admitted', 'root', ${at}, ${at}
+      )
+    `;
+    const definitions = new Map<string, WorkflowDefinition>([[tag, gate]]);
+    const causality = yield* makeWorkflowCausality(sql, store);
+    const receiver = (yield* store.waitAt({ runId: "receiver", wait: "through" }))!;
+    const woke = { expired: false, value: "go" } as const;
+    assert.isFalse(yield* causality.claimBroadcast("root", { ...receiver, token: "stale" }, woke, definitions));
+    assert.isTrue(yield* causality.claimBroadcast("root", receiver, woke, definitions));
+    const restoredStore = yield* WorkflowStore.make;
+    const restored = yield* makeWorkflowCausality(sql, restoredStore);
+    const overflow = (yield* restoredStore.waitAt({ runId: "overflow", wait: "through" }))!;
+    assert.isFalse(yield* restored.claimBroadcast("root", overflow, woke, definitions));
+    assert.isFalse(yield* restored.claimBroadcast("receiver", overflow, woke, definitions));
+    assert.isDefined(yield* restoredStore.waitAt({ runId: "overflow", wait: "through" }));
+    assert.lengthOf(yield* restoredStore.waitsClaimed("receiver"), 1);
+  }).pipe(Effect.provide(layerAutomationGrants.pipe(Layer.provideMerge(authorizationLayer)))),
 );
 const control = [
   gate,

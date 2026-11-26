@@ -27,9 +27,10 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
-import { associateExecutionRun } from "../../exodus/runtime/executionSnapshots.ts";
-import { invalidatePromotedScratchBindings } from "../../exodus/authorization/scratchBindingPromotion.ts";
-import { updateMainUserMessageSource } from "../../exodus/sources/mainMessageSources.ts";
+import {
+  EventSinkTransactionParticipants,
+  type CommandExecutionAssociation,
+} from "./EventSinkParticipants.ts";
 import { replayAndBufferProjectedLiveEvents } from "../live/LiveStreamBudget.ts";
 import type { UnsequencedProjectEvent } from "../../persistence/OrchestrationEventStore.ts";
 import { projectStoredEventForWire } from "../history/WireProjection.ts";
@@ -74,6 +75,7 @@ export type EventSinkV2Error = typeof EventSinkV2Error.Type;
 
 interface ProviderBatchPublication {
   readonly publish: Array<Effect.Effect<void>>;
+  readonly writes: Semaphore.Semaphore;
   readonly projection: ProjectionStore.ProviderBatchProjection;
   /** The projection high-water mark, recorded once before the batch commits. */
   projectedSequence: number | undefined;
@@ -212,7 +214,7 @@ export interface EventSinkV2Shape {
     readonly acceptedAt: DateTime.Utc;
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
     readonly effects: ReadonlyArray<EffectOutbox.PendingOrchestrationEffectV2>;
-    readonly execution?: Parameters<typeof associateExecutionRun>[0];
+    readonly execution?: CommandExecutionAssociation;
     readonly cancelUnsettledEffects?: Omit<
       Parameters<EffectOutbox.EffectOutboxV2Shape["cancelUnsettled"]>[0],
       "threadId"
@@ -286,6 +288,7 @@ const layerBase: Layer.Layer<
   EventSinkV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const participants = yield* EventSinkTransactionParticipants;
     const threadViewers = yield* ThreadViewers.ThreadViewers;
     const commandReceipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
     const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
@@ -327,34 +330,24 @@ const layerBase: Layer.Layer<
           Effect.andThen(publishLiveEvents(events)),
         );
 
-    // Serialize commit and publish; reordered publication makes clients drop earlier sequences.
+    // The outer writer owns the lane through rollback or through commit and publication.
     const publishLane = yield* Semaphore.make(1);
     const commitThenPublishNow = <A, E, R>(
       transaction: Effect.Effect<A, E, R>,
       publish: (committed: A) => Effect.Effect<void>,
-    ) =>
-      Effect.uninterruptibleMask((restore) => {
-        let holdsLane = false;
-        const takeLane = publishLane.take(1).pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              holdsLane = true;
-            }),
-          ),
-          Effect.uninterruptible,
-        );
-        // Cancellation may roll back the transaction's work. Once it commits,
-        // every subscriber must hear about it before this writer can exit.
-        // Otherwise a failed child run can leave its parent's task running.
-        return sql
-          .withTransaction(Effect.tap(restore(transaction), () => takeLane))
-          .pipe(
-            Effect.tap(publish),
-            Effect.ensuring(
-              Effect.suspend(() => (holdsLane ? publishLane.release(1) : Effect.void)),
-            ),
-          );
-      });
+    ) => Effect.gen(function* () {
+      if (Option.isSome(yield* Effect.serviceOption(sql.transactionService))) {
+        return yield* new EventSinkWriteError({
+          eventCount: 0,
+          cause: "Wrap the outer transaction in EventSink.withProviderBatch.",
+        });
+      }
+      return yield* publishLane.withPermit(
+        Effect.uninterruptibleMask((restore) =>
+          sql.withTransaction(restore(transaction)).pipe(Effect.tap(publish)),
+        ),
+      );
+    });
 
     // A user can answer after terminal normalization reads the pending request.
     // Recheck inside the write transaction so stale cleanup cannot erase answers.
@@ -454,7 +447,7 @@ const layerBase: Layer.Layer<
       Effect.fnUntraced(function* (storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>) {
         for (const { event } of storedEvents) {
           yield* projectionStore.apply(event);
-          yield* updateMainUserMessageSource(sql, event);
+          yield* participants.onEventApplied(sql, event);
         }
         const sequence = storedEvents.at(-1)?.sequence;
         if (sequence !== undefined) {
@@ -498,10 +491,10 @@ const layerBase: Layer.Layer<
       });
 
       const batch = yield* CurrentProviderBatch;
-      if (batch !== undefined) batch.eventCount += input.events.length;
       const { committed } = yield* commitThenPublish(
         projectedThreadIds(input.events),
         Effect.gen(function* () {
+          if (batch !== undefined) batch.eventCount += input.events.length;
           // Check ownership in the same transaction that claims the native session.
           const imported = input.unlessNativeThreadOwned;
           if (imported?.nativeThreadRef != null) {
@@ -809,9 +802,7 @@ const layerBase: Layer.Layer<
           }
           if (
             input.execution !== undefined &&
-            !(yield* associateExecutionRun(input.execution).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-            ))
+            !(yield* participants.onCommandExecutionAssociate(sql, input.execution))
           ) {
             return yield* new EventSinkWriteError({
               commandId: input.commandId,
@@ -876,11 +867,7 @@ const layerBase: Layer.Layer<
           const outcomes = yield* applyStoredEvents(storedEvents);
           const bindingChanges =
             input.commandType === "thread.project.adopt-folder"
-              ? yield* invalidatePromotedScratchBindings(
-                  input.threadId,
-                  input.commandId,
-                  input.acceptedAt,
-                ).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+              ? yield* participants.onProjectPromoted(sql, input.threadId, input.commandId, input.acceptedAt)
               : [];
           if (bindingChanges.length > 0) yield* eventStore.appendExodusEvents(bindingChanges);
           yield* effectOutbox.enqueue(input.effects);
@@ -1098,34 +1085,63 @@ const layerBase: Layer.Layer<
       );
     };
 
+    const withBatchSavepoint = <A, E, R>(
+      batch: ProviderBatchPublication,
+      work: Effect.Effect<A, E, R>,
+    ) => Effect.suspend(() => {
+      const publicationCount = batch.publish.length;
+      const eventCount = batch.eventCount;
+      const projectedSequence = batch.projectedSequence;
+      const threadTouches = new Map(batch.projection.threadTouches);
+      return sql.withTransaction(work).pipe(Effect.onError(() => Effect.sync(() => {
+        batch.publish.length = publicationCount;
+        batch.eventCount = eventCount;
+        batch.projectedSequence = projectedSequence;
+        batch.projection.nodeReads.clear();
+        batch.projection.threadTouches.clear();
+        for (const [threadId, updatedAt] of threadTouches)
+          batch.projection.threadTouches.set(threadId, updatedAt);
+      })));
+    });
+
     // Waits only for queued provider snapshots of `threadIds`, the threads this write touches.
     const commitThenPublish = <A, E, R>(
       threadIds: ReadonlyArray<ThreadId>,
       transaction: Effect.Effect<A, E, R>,
       publish: (committed: A) => Effect.Effect<void>,
-    ) =>
-      Effect.flatMap(CurrentProviderBatch, (batch) =>
-        batch === undefined
-          ? Effect.flatMap(Effect.serviceOption(sql.transactionService), (existing) =>
-              Option.isSome(existing)
-                ? commitThenPublishNow(transaction, publish)
-                : coordinator.barrier(commitThenPublishNow(transaction, publish), threadIds),
-            )
-          : transaction.pipe(
-              Effect.tap((committed) =>
-                Effect.sync(() => {
-                  batch.publish.push(publish(committed));
-                }),
-              ),
-            ),
-      );
+    ) => Effect.gen(function* () {
+      const batch = yield* CurrentProviderBatch;
+      if (batch !== undefined) {
+        return yield* batch.writes.withPermit(withBatchSavepoint(batch, transaction.pipe(
+          Effect.tap((committed) => Effect.sync(() => { batch.publish.push(publish(committed)); })),
+        )));
+      }
+      const commit = commitThenPublishNow(transaction, publish);
+      return yield* Option.isSome(yield* Effect.serviceOption(sql.transactionService))
+        ? commit
+        : coordinator.barrier(commit, threadIds);
+    });
 
     const withProviderBatch: EventSinkV2Shape["withProviderBatch"] = Effect.fn(
       "orchestrationV2.EventSink.providerBatch",
     )(function* <A, E, R>(effect: Effect.Effect<A, E, R>) {
-      if ((yield* CurrentProviderBatch) !== undefined) return yield* effect;
+      const current = yield* CurrentProviderBatch;
+      if (current !== undefined) {
+        return yield* current.writes.withPermit(Effect.suspend(() => {
+          const nested = { ...current, writes: Semaphore.makeUnsafe(1) };
+          return withBatchSavepoint(current, effect.pipe(
+            Effect.provideService(CurrentProviderBatch, nested),
+            Effect.tap(() => Effect.sync(() => {
+              current.eventCount = nested.eventCount;
+              current.projectedSequence = nested.projectedSequence;
+            })),
+          ));
+        })).pipe(Effect.mapError((cause) =>
+          SqlError.isSqlError(cause) ? new EventSinkWriteError({ eventCount: 0, cause }) : cause));
+      }
       const batch: ProviderBatchPublication = {
         publish: [],
+        writes: yield* Semaphore.make(1),
         eventCount: 0,
         projection: { nodeReads: new Map(), threadTouches: new Map() },
         projectedSequence: undefined,
@@ -1187,24 +1203,7 @@ const layerBase: Layer.Layer<
         work: Effect.Effect<void, ProviderCommitBatch.CommitBatchError>,
       ) {
         const batch = yield* CurrentProviderBatch;
-        const publicationCount = batch?.publish.length ?? 0;
-        const eventCount = batch?.eventCount ?? 0;
-        const projectedSequence = batch?.projectedSequence;
-        const threadTouches = new Map(batch?.projection.threadTouches);
-        return yield* sql.withTransaction(work).pipe(
-          Effect.onError(() =>
-            Effect.sync(() => {
-              if (batch !== undefined) {
-                batch.publish.length = publicationCount;
-                batch.eventCount = eventCount;
-                batch.projectedSequence = projectedSequence;
-                batch.projection.nodeReads.clear();
-                batch.projection.threadTouches.clear();
-                for (const [threadId, updatedAt] of threadTouches)
-                  batch.projection.threadTouches.set(threadId, updatedAt);
-              }
-            }),
-          ),
+        return yield* (batch === undefined ? sql.withTransaction(work) : withBatchSavepoint(batch, work)).pipe(
           Effect.mapError((cause) =>
             ProviderCommitBatch.isCommitBatchError(cause)
               ? cause

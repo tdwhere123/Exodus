@@ -31,6 +31,7 @@ import {
 } from "./WorkflowAgents.ts";
 import { noteReference } from "./runReferences.ts";
 import { linkedPullRequestReferences } from "./WorkflowForge.ts";
+import { mainTargetMigrationMessage } from "./workflowTargetValidation.ts";
 
 // A turn can run for hours. Each look is bounded so a wait that lost its event is asked again.
 const WAIT_SLICE = Duration.minutes(10);
@@ -223,7 +224,7 @@ const make = Effect.gen(function* () {
         `.pipe(Effect.mapError(failed("Could not read the workflow definition")));
         const definition = run === undefined ? runId : `${run.workflow}@${run.version}`;
         return yield* new WorkflowAgentError({
-          reason: `Migration required for workflow ${definition}, step ${stepName}. Select an authorized Worker target.`,
+          reason: mainTargetMigrationMessage(definition, stepName),
         });
       }
 

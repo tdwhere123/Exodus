@@ -4,6 +4,7 @@ import { IMAGE_DIMENSIONS_HEADER_BYTES, readImageDimensions } from "@exodus/shar
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
 import { openMediaFile, readMediaFileHeader } from "../assets/MediaFile.ts";
 import * as ServerConfig from "../config.ts";
@@ -14,6 +15,34 @@ import {
   resolveAttachmentPathById,
   toSafeThreadAttachmentSegment,
 } from "./attachmentStore.ts";
+
+export class AttachmentWriteError extends Schema.TaggedError<AttachmentWriteError>()(
+  "AttachmentWriteError",
+  { operation: Schema.Literals(["stage", "write", "promote"]), cause: Schema.Defect() },
+) {}
+
+/** Publish a replacement only after all of its bytes are staged on the same filesystem. */
+export const writeManagedAttachmentText = Effect.fn("AttachmentStore.writeText")(function* (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  destination: string,
+  content: string,
+) {
+  const pending = yield* fs.makeTempFileScoped({
+    directory: path.dirname(destination),
+    prefix: path.basename(destination) + ".",
+    suffix: ".part",
+  }).pipe(Effect.mapError((cause) => new AttachmentWriteError({ operation: "stage", cause })));
+  // File system cancellation can stop waiting for I/O while the OS is still writing.
+  yield* fs.writeFileString(pending, content).pipe(
+    Effect.mapError((cause) => new AttachmentWriteError({ operation: "write", cause })),
+    Effect.uninterruptible,
+  );
+  yield* fs.rename(pending, destination).pipe(
+    Effect.mapError((cause) => new AttachmentWriteError({ operation: "promote", cause })),
+    Effect.uninterruptible,
+  );
+}, Effect.scoped);
 
 export const openManagedAttachment = Effect.fn("AttachmentAccess.openManagedAttachment")(function* (
   attachmentId: string,

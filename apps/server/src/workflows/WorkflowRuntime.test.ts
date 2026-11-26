@@ -89,6 +89,15 @@ it.effect(
       yield* Effect.gen(function* () {
         const workflows = yield* Workflows.Workflows;
         const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+        const legacyTarget = yield* definitions.save("legacy.ts", `
+          T3.workflow("legacy", {
+            version: 2, payload: Schema.Struct({}),
+            agent: { botId: "bot", projectId: null, target: { kind: "main", threadId: "thread:main" } },
+          }, () => Effect.void);
+        `);
+        assert.isFalse(legacyTarget.changed);
+        assert.match(legacyTarget.problems[0]!.message, /Migration required for workflow legacy@2, step agent assignment/);
+        assert.isFalse(yield* fileSystem.exists(at("legacy.ts")));
         const held = yield* workflows.start("hold", {}, { idempotencyKey: "h" });
         yield* workflows.waitFor(held.runId, (run) => run.status === "waiting");
 

@@ -42,6 +42,7 @@ import {
   mainCaller,
   projectA,
   seedMainBot,
+  threadId as protectedThreadId,
 } from "../exodus/authorization/Authorization.testkit.ts";
 import { ObservationExecutionAdmission } from "../exodus/observation/observationExecution.ts";
 import {
@@ -1459,6 +1460,7 @@ it.effect("releases an automatic run whose completion write fails after binding"
 
 it.effect("checks a task's destination thread only when the destination changes", () =>
   Effect.gen(function* () {
+    yield* seedMainBot();
     const project = ProjectId.make("project:test");
     const otherProject = ProjectId.make("project:other");
     const destination = ThreadId.make("thread:destination");
@@ -1466,6 +1468,7 @@ it.effect("checks a task's destination thread only when the destination changes"
     const shells = yield* Ref.make<ReadonlyMap<ThreadId, never>>(
       new Map([
         [destination, threadShell(project)],
+        [protectedThreadId, threadShell(project)],
         [ThreadId.make("thread:archived"), threadShell(project, { archivedAt })],
         [ThreadId.make("thread:deleted"), threadShell(project, { deletedAt: archivedAt })],
         [ThreadId.make("thread:other-project"), threadShell(otherProject)],
@@ -1518,6 +1521,7 @@ it.effect("checks a task's destination thread only when the destination changes"
         ["thread:deleted", "That thread no longer exists."],
         ["thread:archived", "That thread is archived. Unarchive it or pick another destination."],
         ["thread:other-project", "That thread belongs to a different project."],
+        [protectedThreadId, "This destination requires an Automation execution rule."],
       ] as const) {
         const refused = yield* save(ThreadId.make(threadId)).pipe(Effect.flip);
         assert.equal(refused.message, message);

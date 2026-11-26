@@ -187,7 +187,7 @@ export const readCursorInTx = Effect.fn("ObservationStore.readCursor")(function*
   return row === undefined ? undefined : yield* decodeCursor(row);
 });
 
-export const upsertCursorInTx = Effect.fn("ObservationStore.upsertCursor")(function* (
+const writeCursor = Effect.fn("ObservationStore.writeCursor")(function* (
   input: Omit<ObservationCursor, "version"> & {
     readonly expectedVersion: EntityVersion | null;
     readonly expectedSubscriptionVersion: EntityVersion;
@@ -258,9 +258,14 @@ export const upsertCursorInTx = Effect.fn("ObservationStore.upsertCursor")(funct
     lastSyncAt,
   );
   return cursor;
-}, (effect) =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(effect)),
-);
+});
+
+export const upsertCursorInTx = Effect.fn("ObservationStore.upsertCursor")(function* (
+  input: Parameters<typeof writeCursor>[0],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql.withTransaction(writeCursor(input));
+});
 
 interface DueKey {
   readonly nextDueAt: string;
@@ -382,49 +387,60 @@ const insertFactInTx = Effect.fn("ObservationStore.insertFact")(function* (
   `;
 });
 
-export const recordObservationFactInTx = Effect.fn("ObservationStore.recordFact")(function* (
-  input: Omit<ObservationEvent, "eventId" | "sourceRef"> & {
-    readonly expectedSubscriptionVersion: EntityVersion;
-    readonly cursor: Omit<
-      Parameters<typeof upsertCursorInTx>[0],
-      "subscriptionId" | "expectedSubscriptionVersion"
-    >;
-    readonly notificationView?: boolean;
-  },
+type ObservationFactInput = Omit<ObservationEvent, "eventId" | "sourceRef"> & {
+  readonly expectedSubscriptionVersion: EntityVersion;
+  readonly cursor: Omit<
+    Parameters<typeof upsertCursorInTx>[0],
+    "subscriptionId" | "expectedSubscriptionVersion"
+  >;
+  readonly notificationView?: boolean;
+};
+
+const writeObservationFact = Effect.fn("ObservationStore.writeFact")(function* (
+  input: ObservationFactInput,
+) {
+  const { subscriptionId, dedupeKey } = input;
+  const subscription = yield* readSubscriptionInTx(subscriptionId);
+  if (
+    subscription?.status !== "active" ||
+    subscription.version !== input.expectedSubscriptionVersion
+  ) {
+    return yield* new ObservationWriteConflict({ subscriptionId });
+  }
+  const existing = yield* readFactInTx(subscriptionId, dedupeKey);
+  if (existing !== undefined) return { kind: "duplicate", event: existing } as const;
+
+  const event = yield* decodeEvent({
+    ...input,
+    eventId: ObservationEventId.make(uuidV4Unsafe()),
+    sourceRef: { sourceId: SourceId.make(uuidV4Unsafe()), revision: Revision.make(1) },
+  });
+  yield* insertFactInTx(event, sourceOwner(subscription));
+  const cursor = yield* writeCursor({
+    ...input.cursor,
+    subscriptionId,
+    expectedSubscriptionVersion: subscription.version,
+  });
+  yield* appendObservationChangeInTx(
+    { kind: "upsert", entity: { entity: "event", value: event } },
+    event.createdAt,
+  );
+  if (input.notificationView) yield* recordNotificationViewInTx(event);
+  return { kind: "recorded", event, cursor } as const;
+});
+
+export const recordObservationFactsInTx = Effect.fn("ObservationStore.recordFacts")(function* (
+  inputs: ReadonlyArray<ObservationFactInput>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const { subscriptionId, dedupeKey } = input;
-  return yield* sql.withTransaction(
-    Effect.gen(function* () {
-      const subscription = yield* readSubscriptionInTx(subscriptionId);
-      if (
-        subscription?.status !== "active" ||
-        subscription.version !== input.expectedSubscriptionVersion
-      ) {
-        return yield* new ObservationWriteConflict({ subscriptionId });
-      }
-      const existing = yield* readFactInTx(subscriptionId, dedupeKey);
-      if (existing !== undefined) return { kind: "duplicate", event: existing } as const;
+  return yield* sql.withTransaction(Effect.forEach(inputs, writeObservationFact, { concurrency: 1 }));
+});
 
-      const event = yield* decodeEvent({
-        ...input,
-        eventId: ObservationEventId.make(uuidV4Unsafe()),
-        sourceRef: { sourceId: SourceId.make(uuidV4Unsafe()), revision: Revision.make(1) },
-      });
-      yield* insertFactInTx(event, sourceOwner(subscription));
-      const cursor = yield* upsertCursorInTx({
-        ...input.cursor,
-        subscriptionId,
-        expectedSubscriptionVersion: subscription.version,
-      });
-      yield* appendObservationChangeInTx(
-        { kind: "upsert", entity: { entity: "event", value: event } },
-        event.createdAt,
-      );
-      if (input.notificationView) yield* recordNotificationViewInTx(event);
-      return { kind: "recorded", event, cursor } as const;
-    }),
-  );
+export const recordObservationFactInTx = Effect.fn("ObservationStore.recordFact")(function* (
+  input: ObservationFactInput,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql.withTransaction(writeObservationFact(input));
 });
 
 export const recordCorrelationInTx = Effect.fn("ObservationStore.recordCorrelation")(function* (

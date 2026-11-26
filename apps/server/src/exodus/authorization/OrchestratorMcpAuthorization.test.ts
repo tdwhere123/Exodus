@@ -1,9 +1,12 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ScheduledTask, ScheduledTaskError, ThreadId } from "@exodus/contracts";
+import { AutomationGrantId, RequestId, ToolId } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProviderAdapterRegistry from "../../orchestration-v2/sessions/ProviderAdapterRegistry.ts";
 import * as ThreadLaunchService from "../../orchestration-v2/threads/ThreadLaunchService.ts";
@@ -18,16 +21,25 @@ import * as RemoteDelegation from "../../peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "../../mcp/OrchestratorMcpService.ts";
+import { AutomationGrants, layerAutomationGrants } from "../observation/automationGrants.ts";
+import { bindScheduledTaskOwnerInTx, readScheduledTaskObservation } from "../observation/scheduledTaskObservation.ts";
+import { authorizeScheduledTask, fenceScheduledTaskTools, readScheduledTaskCaller } from "./McpAccess.ts";
+import { SourceAuthorization } from "./SourceAuthorization.ts";
 import {
+  botId,
   grantProject,
   layer as authorizationLayer,
   otherThreadId,
   projectA,
   projectB,
   revokeProject,
+  roomCaller,
   seedMainBot,
   seedOtherBot,
+  seedRoomMember,
+  seedWorker,
   threadId,
+  workerCaller,
 } from "./Authorization.testkit.ts";
 
 const nativeThreadId = ThreadId.make("thread:native-a");
@@ -129,6 +141,91 @@ const mcpLayer = OrchestratorMcpService.layer.pipe(
 );
 
 const testLayer = Layer.mergeAll(mcpLayer, authorizationLayer);
+
+it.effect("authorizes a detached schedule for its Bot and rejects a revoked Automation grant", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seedMainBot();
+    yield* seedRoomMember();
+    yield* grantProject("grant-detached-project");
+    yield* sql`DELETE FROM exodus_execution_bindings WHERE thread_id = ${threadId}`;
+    const grantId = AutomationGrantId.make("detached-grant");
+    const audience = { kind: "bot_private", botId };
+    const grants = yield* AutomationGrants;
+    const granted = yield* grants.dispatchHuman({
+      command: "automation.putGrant", requestId: RequestId.make("grant-detached-task"),
+      expectedVersion: null,
+      payload: {
+        grantId, botId, projectId: projectA,
+        ceiling: {
+          schemaVersion: 1,
+          sourceSelectors: [{ ownerKind: "project", projectId: projectA }],
+          triggers: ["schedule"],
+          allowedActions: [{ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience }],
+          allowedToolIds: [], allowedAudiences: [audience],
+          runtimeCeiling: { maxRuntimeMode: "approval-required" },
+          minIntervalMs: 60_000, quotaWindowMs: 60_000, maxRunsPerWindow: 1,
+          maxCostUnitsPerWindow: null, maxConcurrency: 1, maxDepth: 0, maxFanOut: 1,
+          allowWebhook: false, allowOfflineCatchup: false,
+        },
+      },
+    });
+    assert.equal(granted.outcome.kind, "success");
+    const at = "2026-11-26T00:00:00.000Z";
+    const detached = Schema.decodeUnknownSync(ScheduledTask)({
+      id: "task:detached", title: "Check build", prompt: "Read the last build status", enabled: true,
+      schedule: { type: "interval", everyMs: 60_000 }, projectId: projectA, threadId: null,
+      workspaceStrategy: { type: "root" }, modelSelection: { instanceId, model: "local" },
+      runtimeMode: "approval-required", interactionMode: "default",
+      createdBy: "agent", creationSource: "mcp", createdAt: at, updatedAt: at,
+      nextRunAt: null, lastRunAt: null, lastRunStatus: "never", lastRunError: null, runCount: 0,
+    });
+    yield* sql.withTransaction(bindScheduledTaskOwnerInTx(detached, roomCaller));
+    const authorization = yield* SourceAuthorization;
+    const authorize = authorizeScheduledTask(callerScope(roomCaller.threadId), detached, (task) =>
+      readScheduledTaskObservation(task).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError((cause) => new ScheduledTaskError({ message: "Lookup failed", cause })),
+      ),
+    ).pipe(Effect.provideService(SourceAuthorization, {
+      ...authorization,
+      authorizeExecution: () => Effect.succeed({ decision: "allow", subject: "exodus" }),
+    }));
+    assert.equal((yield* authorize)?.botId, botId);
+    yield* sql`UPDATE exodus_automation_grants SET revoked_at = ${at}, revision = revision + 1 WHERE grant_id = ${grantId}`;
+    assert.equal((yield* authorize.pipe(Effect.flip)).code, "capability_denied");
+  }).pipe(Effect.provide(layerAutomationGrants.pipe(Layer.provideMerge(authorizationLayer)))),
+);
+
+it.effect("fences ephemeral Workers at tool exposure and at the schedule command boundary", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* seedWorker();
+    const authorization = yield* SourceAuthorization;
+    const scope = callerScope(workerCaller.threadId);
+    const tools = [ToolId.make("mcp__exodus__schedule_task"), ToolId.make("read")];
+    const filtered = yield* fenceScheduledTaskTools(
+      { ...authorization, readAuthorizedToolIds: () => Effect.succeed(tools) },
+      {
+        ...scope.thread!,
+        execution: {
+          runId: RunId.make("worker-run"),
+          bindingId: workerCaller.bindingId,
+          bindingGeneration: workerCaller.generation,
+        },
+      },
+    );
+    assert.deepEqual(filtered, [ToolId.make("read")]);
+    const denied = yield* readScheduledTaskCaller(scope).pipe(
+      Effect.provideService(SourceAuthorization, {
+        ...authorization,
+        authorizeExecution: () => Effect.succeed({ decision: "allow", subject: "exodus" }),
+      }),
+      Effect.flip,
+    );
+    assert.equal(denied.code, "capability_denied");
+  }).pipe(Effect.provide(authorizationLayer)),
+);
 
 it.effect("lets a granted bot list and read its project and denies an ungranted project", () =>
   Effect.gen(function* () {

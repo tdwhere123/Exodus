@@ -6,6 +6,10 @@ import * as CommandDispatch from "../exodus/admission/CommandDispatch.ts";
 import * as WorkerReconciler from "../exodus/work/workReconciler.ts";
 import * as WorkerService from "../exodus/work/workService.ts";
 import * as SourceAuthorization from "../exodus/authorization/SourceAuthorization.ts";
+import { fenceScheduledTaskTools } from "../exodus/authorization/McpAccess.ts";
+import { associateExecutionRun } from "../exodus/runtime/executionSnapshots.ts";
+import { invalidatePromotedScratchBindings } from "../exodus/authorization/scratchBindingPromotion.ts";
+import { updateMainUserMessageSource } from "../exodus/sources/mainMessageSources.ts";
 import * as BotService from "../exodus/bots/BotService.ts";
 import * as ChapterService from "../exodus/chapters/chapterService.ts";
 import { RichContentService } from "../exodus/rich-content/richContentService.ts";
@@ -34,6 +38,7 @@ import * as UsageLimitRecoveryWorker from "./reactions/UsageLimitRecoveryWorker.
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as OrchestrationCommandReceipts from "../persistence/OrchestrationCommandReceipts.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
@@ -55,6 +60,7 @@ import * as ContextHandoffService from "./continuity/ContextHandoffService.ts";
 import * as EffectOutbox from "./journal/EffectOutbox.ts";
 import * as EffectWorker from "./effects/EffectWorker.ts";
 import * as EventSink from "./commit/EventSink.ts";
+import { EventSinkTransactionParticipants } from "./commit/EventSinkParticipants.ts";
 import * as ThreadViewers from "./live/ThreadViewers.ts";
 import * as EventStore from "./journal/EventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
@@ -125,7 +131,21 @@ const layerStores = Layer.mergeAll(
 
 // The server provides this same layer to thread subscriptions; memoized, they share one registry.
 export const layerEventSink = EventSink.layerFromStores.pipe(
-  Layer.provide(Layer.merge(layerStores, ThreadViewers.layer)),
+  Layer.provide(
+    Layer.mergeAll(
+      layerStores,
+      ThreadViewers.layer,
+      Layer.succeed(EventSinkTransactionParticipants, {
+        onEventApplied: updateMainUserMessageSource,
+        onCommandExecutionAssociate: (sql, execution) =>
+          associateExecutionRun(execution).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+        onProjectPromoted: (sql, threadId, commandId, acceptedAt) =>
+          invalidatePromotedScratchBindings(threadId, commandId, acceptedAt).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ),
+      }),
+    ),
+  ),
 );
 const layerProjectionMaintenanceProvided = ProjectionMaintenance.layer.pipe(
   Layer.provide(layerStores),
@@ -138,7 +158,17 @@ export const layerProjectService = ProjectService.layer.pipe(
 const layerManagedProjectFoldersProvided = ManagedProjectFolders.layer.pipe(
   Layer.provide(layerProjectService),
 );
-export const layerSourceAuthorization = SourceAuthorization.layer.pipe(
+export const layerSourceAuthorization = Layer.effect(
+  SourceAuthorization.SourceAuthorization,
+  Effect.gen(function* () {
+    const service = yield* SourceAuthorization.SourceAuthorization;
+    return SourceAuthorization.SourceAuthorization.of({
+      ...service,
+      readAuthorizedToolIds: (credential) => fenceScheduledTaskTools(service, credential),
+    });
+  }),
+).pipe(
+  Layer.provide(SourceAuthorization.layer),
   Layer.provide(layerManagedProjectFoldersProvided),
 );
 
@@ -302,7 +332,11 @@ const layerThreadManagementProvided = ThreadManagementService.layerWithWorktreeR
     ),
   ),
 );
+const layerPhysicalAdmission = PhysicalResourceAdmission.layer.pipe(
+  Layer.provide(HostResources.layer),
+);
 export const layerProjectSetupScriptRunner = ProjectSetupScriptRunner.layer.pipe(
+  Layer.provide(layerPhysicalAdmission),
   Layer.provide(layerProjectService),
   // Whether a thread came from a linked environment, which skips setup.
   Layer.provide(ProjectionStore.layer),
@@ -519,7 +553,7 @@ const layerStartupScheduler = Layer.effect(
 ).pipe(Layer.provide(Scheduler.layer));
 
 export const layerProduction = Layer.mergeAll(
-  PhysicalResourceAdmission.layer.pipe(Layer.provide(HostResources.layer)),
+  layerPhysicalAdmission,
   layerCommandAdmission,
   layerPersonaDocuments,
   layerCommandHandlers,

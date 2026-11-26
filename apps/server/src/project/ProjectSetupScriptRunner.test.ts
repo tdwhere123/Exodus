@@ -23,6 +23,7 @@ import * as TerminalManager from "../terminal/Manager.ts";
 import * as ProjectionStore from "../orchestration-v2/projection/ProjectionStore.ts";
 import * as ProjectService from "./ProjectService.ts";
 import * as ProjectSetupScriptRunner from "./ProjectSetupScriptRunner.ts";
+import { PhysicalResourceAdmission } from "../process/resourceAdmission.ts";
 
 const threadId = "thread-1";
 const terminalId = "setup-setup";
@@ -47,6 +48,7 @@ const makeHarness = Effect.fn(function* (options: {
   readonly history?: string;
   readonly opening?: Deferred.Deferred<void>;
   readonly shell?: string | null;
+  readonly admission?: PhysicalResourceAdmission["Service"]["handle"];
 }) {
   const listeners = new Set<(event: TerminalEvent) => Effect.Effect<void>>();
   const opens: TerminalOpenInput[] = [];
@@ -85,6 +87,10 @@ const makeHarness = Effect.fn(function* (options: {
         }),
         ServerSettings.layerTest(),
         NodeCrypto.layer,
+        NodeServices.layer,
+        options.admission === undefined
+          ? Layer.empty
+          : Layer.mock(PhysicalResourceAdmission)({ handle: options.admission }),
       ),
     ),
   );
@@ -126,6 +132,23 @@ const setup = Effect.fn(function* (
 });
 
 describe("ProjectSetupScriptRunner", () => {
+  it.effect("keeps a denied heavy setup command out of the terminal", () =>
+    Effect.gen(function* () {
+      const requests = yield* Queue.unbounded<string>();
+      const harness = yield* makeHarness({
+        admission: (request) => Queue.offer(requests, request.action).pipe(
+          Effect.as({ status: 503, reason: "containment_unavailable" }),
+        ),
+      });
+      const result = yield* harness.start;
+      if (result.status !== "started" || result.completion === undefined)
+        return yield* Effect.die("setup did not open an observed terminal");
+      yield* harness.emit({ ...event, type: "output", data: "\x1b[?2004h" });
+      expect(yield* Queue.take(requests)).toBe("reserve");
+      expect((yield* result.completion).exitCode).toBeNull();
+      expect(yield* Queue.size(harness.writes)).toBe(0);
+    }),
+  );
   it.effect("keeps setup scripts independent of the interactive shell preference", () =>
     Effect.gen(function* () {
       const { opens } = yield* setup();

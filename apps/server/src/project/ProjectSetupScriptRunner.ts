@@ -13,13 +13,17 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ProjectionStore from "../orchestration-v2/projection/ProjectionStore.ts";
+import { PhysicalResourceAdmission } from "../process/resourceAdmission.ts";
 import * as ServerSettings from "../settings/serverSettings.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
+import { ManagedLaunchError, prepareManagedLaunch, quotePosix } from "../vcs/gitResourceAdmission.ts";
 import * as ProjectService from "./ProjectService.ts";
 
 export interface ProjectSetupScriptRunnerResultNoScript {
@@ -265,6 +269,9 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const random = yield* SecureRandom.SecureRandom;
   const serviceScope = yield* Effect.scope;
+  const admission = Option.getOrUndefined(yield* Effect.serviceOption(PhysicalResourceAdmission));
+  const fs = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
+  const path = Option.getOrUndefined(yield* Effect.serviceOption(Path.Path));
 
   const observeTerminalCompletion = Effect.fn("ProjectSetupScriptRunner.observeTerminalCompletion")(
     function* (input: {
@@ -278,6 +285,7 @@ export const make = Effect.gen(function* () {
     }) {
       const startedAtMs = yield* Clock.currentTimeMillis;
       const done = yield* Deferred.make<ProjectSetupScriptCompletion>();
+      const terminated = yield* Deferred.make<void>();
       // Wait for the prompt redraw; closing earlier mistakes it for activity and preserves an idle shell.
       const promptReturned = yield* Deferred.make<void>();
       let lineBuffer = "";
@@ -348,7 +356,10 @@ export const make = Effect.gen(function* () {
           );
         }
         if (event.type === "exited" || event.type === "closed") {
-          return settle(null).pipe(Effect.andThen(Deferred.succeed(promptReturned, undefined)));
+          return settle(null).pipe(
+            Effect.andThen(Deferred.succeed(terminated, undefined)),
+            Effect.andThen(Deferred.succeed(promptReturned, undefined)),
+          );
         }
         return Effect.void;
       });
@@ -367,7 +378,7 @@ export const make = Effect.gen(function* () {
       const abandon = settle(null).pipe(
         Effect.andThen(Deferred.succeed(promptReturned, undefined)),
       );
-      return { completion, unsubscribe, flushPartialLine, abandon };
+      return { completion, terminated: Deferred.await(terminated), unsubscribe, flushPartialLine, abandon };
     },
   );
 
@@ -518,18 +529,20 @@ export const make = Effect.gen(function* () {
       EXODUS_TERMINAL_SHELL: "",
     };
     const observe = input.observeCompletion;
-    const completionToken = observe ? (yield* random.uuidV4()).replaceAll("-", "") : null;
+    const completionToken = observe !== undefined || admission !== undefined
+      ? (yield* random.uuidV4()).replaceAll("-", "")
+      : null;
     const echoedWrapperLines: string[] = [];
     // Subscribe before opening so neither startup activity nor the sentinel can race the listeners.
     const observed =
-      observe && completionToken
+      completionToken !== null
         ? yield* observeTerminalCompletion({
             threadId: input.threadId,
             terminalId,
             sentinel: completionSentinel(completionToken),
             sentinelPattern: completionSentinelPattern(completionToken),
             echoedWrapperLines,
-            onOutputLine: observe.onOutputLine,
+            onOutputLine: observe?.onOutputLine,
           })
         : undefined;
     const readiness = yield* watchShellReadiness({
@@ -537,7 +550,7 @@ export const make = Effect.gen(function* () {
       terminalId,
       onStartupPrompt: observed?.flushPartialLine ?? Effect.void,
     });
-    const { completionShell, commandLine } = yield* Effect.gen(function* () {
+    const { shell, completionShell, commandLine } = yield* Effect.gen(function* () {
       const shell = yield* terminalManager
         .open({
           threadId: input.threadId,
@@ -564,23 +577,24 @@ export const make = Effect.gen(function* () {
         );
       if (shell === null) {
         yield* observed?.abandon ?? Effect.void;
-        return { completionShell: null, commandLine: null };
+        return { shell, completionShell: null, commandLine: null };
       }
       const completionShell = resolveCompletionShell(shell);
       let commandLine = script.command;
-      if (observe && completionToken) {
+      if (completionToken !== null) {
         if (completionShell === null) {
           yield* terminalManager.closeIdle({ threadId: input.threadId, terminalId });
           return yield* new ProjectSetupScriptUnsupportedShellError({ shell });
         }
-        commandLine = wrapCommandForCompletion(
-          script.command,
-          completionShell,
-          completionSentinel(completionToken),
-        );
+        if (admission === undefined) {
+          commandLine = wrapCommandForCompletion(
+            script.command,
+            completionShell,
+            completionSentinel(completionToken),
+          );
+        }
       }
-      echoedWrapperLines.push(...commandLine.split("\r").filter((line) => line.length > 0));
-      return { completionShell, commandLine };
+      return { shell, completionShell, commandLine };
     }).pipe(
       Effect.onError(() =>
         Effect.sync(() => {
@@ -590,6 +604,39 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+    const write = (line: string) => {
+      echoedWrapperLines.push(...line.split("\r").filter((part) => part.length > 0));
+      return terminalManager.write({
+        threadId: input.threadId, terminalId, data: projectScriptTerminalInput(line),
+      });
+    };
+    const launch = Effect.gen(function* () {
+      if (commandLine === null) return;
+      if (admission === undefined) return yield* write(commandLine);
+      if (!fs || !path || !observed || !completionToken || !completionShell || !shell) {
+        return yield* new ManagedLaunchError({ reason: "setup_containment_unavailable" });
+      }
+      const managed = Effect.gen(function* () {
+        // Opening and waiting for shell readiness have released the terminal's workspace lease.
+        const launch = yield* prepareManagedLaunch(admission, fs, path, {
+          cwd,
+          runId: `native:project-script:${input.threadId}`,
+        });
+        const file = yield* launch.writeScript(shell, ["-c", script.command.replaceAll("\r\n", "\n")]);
+        const command = completionShell === "powershell"
+          ? `& /bin/sh '${file.replaceAll("'", "''")}'`
+          : completionShell === "fish"
+            ? `/bin/sh '${file.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`
+            : completionShell === "nushell"
+              ? `^/bin/sh ${JSON.stringify(file)}`
+              : `/bin/sh ${quotePosix(file)}`;
+        yield* write(wrapCommandForCompletion(command, completionShell, completionSentinel(completionToken)));
+        yield* launch.confirm();
+        yield* launch.supervise(observed.completion);
+      }).pipe(Effect.scoped);
+      yield* Effect.raceFirst(managed, observed.terminated);
+    });
+
     // Return once the terminal exists so callers can show it while a startup prompt waits.
     // PowerShell and cmd have no line-editor signal.
     yield* (
@@ -598,13 +645,9 @@ export const make = Effect.gen(function* () {
         : readiness.wait
     ).pipe(
       Effect.flatMap((shell) =>
-        shell === "exited" || commandLine === null
+        shell === "exited"
           ? Effect.void
-          : terminalManager.write({
-              threadId: input.threadId,
-              terminalId,
-              data: projectScriptTerminalInput(commandLine),
-            }),
+          : launch,
       ),
       Effect.catchCause((cause) =>
         Effect.logWarning("project script command was not written", {
@@ -613,11 +656,15 @@ export const make = Effect.gen(function* () {
           cause,
         }).pipe(Effect.andThen(observed?.abandon ?? Effect.void)),
       ),
-      Effect.ensuring(Effect.sync(() => readiness.unsubscribe())),
+      Effect.ensuring(Effect.sync(readiness.unsubscribe).pipe(Effect.andThen(
+        admission !== undefined && observed !== undefined
+          ? observed.abandon.pipe(Effect.andThen(Effect.sync(observed.unsubscribe)))
+          : Effect.void,
+      ))),
       Effect.forkIn(serviceScope),
     );
 
-    const completion = observed?.completion.pipe(
+    const completion = observe === undefined ? undefined : observed?.completion.pipe(
       Effect.tap(({ exitCode }) =>
         exitCode === 0
           ? terminalManager.closeIdle({ threadId: input.threadId, terminalId })
