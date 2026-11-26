@@ -75,7 +75,7 @@ export const cleanupBotObservationsOnDeleteInTx = Effect.fn("ObservationRuleLife
           SET status = 'denied_auth', reason = 'Bot permanently deleted', updated_at = ${now}
           WHERE status = 'pending' AND rule_id IN (${ownedRules})
         `;
-        // Keep settled execution accounting and disclosed/correlated rules addressable by original rule ID.
+        // Keep settled execution accounting and disclosed rules addressable by original rule ID.
         yield* sql`
           DELETE FROM exodus_observation_rules
           WHERE rule_id IN (${ownedRules})
@@ -86,10 +86,6 @@ export const cleanupBotObservationsOnDeleteInTx = Effect.fn("ObservationRuleLife
             AND NOT EXISTS (
               SELECT 1 FROM exodus_source_disclosure_grants AS disclosure
               WHERE disclosure.rule_id = exodus_observation_rules.rule_id
-            )
-            AND NOT EXISTS (
-              SELECT 1 FROM exodus_observation_correlations AS correlation
-              WHERE correlation.rule_id = exodus_observation_rules.rule_id
             )
         `;
         yield* sql`

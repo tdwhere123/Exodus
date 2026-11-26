@@ -11,6 +11,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../../src/config.ts";
 import { readContextEvidence } from "../../../src/exodus/context/contextEvidence.ts";
@@ -18,8 +19,10 @@ import { ExodusTurnPrepareError } from "../../../src/exodus/context/turnContext.
 import {
   botId,
   grantProject,
+  mainCaller,
   otherBotId,
   otherCaller,
+  projectA,
   seedOtherBot,
   seedWorker,
   workerCaller,
@@ -83,6 +86,39 @@ it.live("sends no persona documents on a worker Pi turn", () =>
     const documents = yield* PersonaDocuments;
     committed(yield* documents.editAboutMe({ expectedRevision: null, content: aboutMe }));
     yield* seedWorker();
+    const sql = yield* SqlClient.SqlClient;
+    const now = "2026-11-26T00:00:00.000Z";
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* sql`
+          INSERT INTO exodus_work_items (
+            work_item_id, title, goal, completion_condition, origin_conversation_id,
+            origin_binding_id, origin_message_id, origin_initiator_kind, origin_initiator_bot_id,
+            origin_delivery_id, workflow_run_id, workflow_step_name, origin_audience_json,
+            responsible_bot_id, project_id, status, waiting_reason, current_attempt_id,
+            result_source_id, result_source_revision, artifacts_json, version, created_at, updated_at
+          ) VALUES (
+            'work:persona-worker', 'Worker brief', 'Complete the worker brief.', 'Done',
+            ${mainCaller.conversationId}, ${mainCaller.bindingId}, NULL, 'user', NULL,
+            NULL, NULL, NULL, ${JSON.stringify({ kind: "bot_private", botId })},
+            ${botId}, ${projectA}, 'running', NULL, 'attempt:persona-worker',
+            NULL, NULL, '[]', 1, ${now}, ${now}
+          )
+        `;
+        yield* sql`
+          INSERT INTO exodus_work_attempts (
+            attempt_id, work_item_id, attempt_ordinal, binding_id, child_thread_id,
+            launch_mode, parent_run_id, delegated_task_id, run_id, execution_snapshot_id,
+            phase, terminal_outcome, result_source_id, result_source_revision, failure_reason,
+            is_archived_late_result, version, created_at, updated_at
+          ) VALUES (
+            'attempt:persona-worker', 'work:persona-worker', 1, ${workerCaller.bindingId},
+            ${workerCaller.threadId}, 'idle_standalone', NULL, NULL, NULL, NULL,
+            'result_pending', NULL, NULL, NULL, NULL, 0, 1, ${now}, ${now}
+          )
+        `;
+      }),
+    );
     const session = yield* launch(pi, { caller: workerCaller });
     yield* session.start("Complete the worker brief.");
     expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "completed" });

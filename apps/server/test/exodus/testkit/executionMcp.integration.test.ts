@@ -256,13 +256,21 @@ const layerTargets = Layer.mergeAll(
   Layer.mock(Orchestrator.OrchestratorV2)({ getThreadShell: (id) => Effect.succeed(shellFor(id)) }),
   Layer.mock(ProviderRegistry.ProviderRegistry)({}),
   Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
-  Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
+  Layer.mock(ThreadLaunch.ThreadLaunchService)({
+    isNonGitProject: () => Effect.succeed(false),
+  }),
   Layer.mock(ThreadSearch.ThreadSearch)({}),
   Layer.mock(ProjectService.ProjectService)({}),
   Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
-  Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/fixture" }),
+  Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+    namedProjectsRoot: "/fixture",
+    isScratchProject: () => Effect.succeed(false),
+  }),
   Layer.mock(SourceControlRepository.SourceControlRepositoryService)({}),
-  Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+  Layer.mock(GitVcsDriver.GitVcsDriver)({
+    resolvePrimaryRemoteName: () => Effect.succeed(null),
+    resolveCommit: () => Effect.succeed("0000000000000000000000000000000000000000"),
+  }),
   Layer.mock(GitManager.GitManager)({}),
   Layer.mock(IssueService.IssueService)({}),
   Layer.mock(ThreadIssueService.ThreadIssueService)({}),
@@ -430,8 +438,9 @@ it.live("limits Bot schedule management and manual firing to the owner and requi
         title: "Updated schedule",
       }),
     ).toContain("Updated schedule");
+    // Unapproved Bot schedules remain awaiting human Automation approval and cannot be fired early.
     expect(yield* invoke(config, session, "run_scheduled_task_now", { taskId: task.id })).toContain(
-      task.id,
+      "capability_denied",
     );
     for (const target of [native, peer, ungranted]) {
       expect(
@@ -471,9 +480,13 @@ it.live("limits Bot schedule management and manual firing to the owner and requi
       );
     }
     yield* revokeProject("revoke-bound-schedule");
-    expect(yield* invoke(config, session, "run_scheduled_task_now", { taskId: task.id })).toContain(
-      "project_grant_missing",
+    const revokedResponse = yield* mcpRequest(
+      config,
+      "tools/call",
+      { name: "run_scheduled_task_now", arguments: { taskId: task.id } },
+      session,
     );
+    expect(revokedResponse.status).toBe(403);
     expect(
       yield* sql`
         SELECT channel FROM exodus_observation_deliveries
