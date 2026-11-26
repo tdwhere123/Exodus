@@ -2,7 +2,14 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS, MessageId, RunId, ThreadId } from "@exodus/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  MessageId,
+  ProviderDriverKind,
+  RunId,
+  ThreadId,
+  type ServerProvider,
+} from "@exodus/contracts";
 import {
   BindingId,
   BotId,
@@ -28,14 +35,24 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../config.ts";
+import { OrchestratorV2 } from "../../orchestration-v2/commands/Orchestrator.ts";
+import * as EventSink from "../../orchestration-v2/commit/EventSink.ts";
 import * as EffectOutbox from "../../orchestration-v2/journal/EffectOutbox.ts";
+import * as AgentEventStore from "../../orchestration-v2/journal/EventStore.ts";
+import * as RuntimePolicy from "../../orchestration-v2/projects/RuntimePolicy.ts";
+import * as ProjectStore from "../../orchestration-v2/projects/ProjectStore.ts";
+import * as ProjectionStore from "../../orchestration-v2/projection/ProjectionStore.ts";
 import * as EventStore from "../../persistence/OrchestrationEventStore.ts";
 import { layerReaderDatabase } from "../../persistence/testkit/SqliteRouting.ts";
+import { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
+import { ProviderInstanceRegistry } from "../../provider/registry/ProviderInstanceRegistry.ts";
+import { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
 import * as CommandAdmission from "../admission/CommandAdmission.ts";
 import { layerCommandHandlers, makeCommandDispatch } from "../admission/CommandDispatch.ts";
 import {
@@ -60,6 +77,7 @@ import { prepareSegmentHandoffDelivery } from "../handoff/handoffService.ts";
 import * as PersonaDocuments from "../persona/PersonaDocuments.ts";
 import { readExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import { ExecutionSkillCatalog } from "../runtime/skillResolution.ts";
+import * as TimelineQuery from "../timeline/timelineQuery.ts";
 import * as ForkServiceModule from "./forkService.ts";
 
 const decodeModel = Schema.decodeUnknownSync(PiModelSelection);
@@ -74,6 +92,20 @@ const OVERRIDE_MODEL = decodeModel({
   model: "openai/gpt-5",
   effort: "high",
 });
+
+const readyProviders = [DEFAULT_MODEL, OVERRIDE_MODEL].map((selection): ServerProvider => ({
+  instanceId: selection.instanceId,
+  driver: ProviderDriverKind.make("pi"),
+  enabled: true,
+  installed: true,
+  version: "1.6.0",
+  status: "ready",
+  auth: { status: "authenticated", type: "pi" },
+  checkedAt: "2026-11-26T00:00:00.000Z",
+  models: [{ slug: selection.model, name: selection.model, isCustom: false, capabilities: null }],
+  slashCommands: [],
+  skills: [],
+}));
 
 const personaLayer = Layer.unwrap(
   Effect.gen(function* () {
@@ -124,9 +156,46 @@ const forkServicesLayer = Layer.mergeAll(
   forkAdmissionLayer,
   personaLayer,
   skillCatalogLayer,
+  ProjectStore.layer,
+  TimelineQuery.layer,
+  EventSink.layer.pipe(
+    Layer.provide(
+      Layer.merge(
+        AgentEventStore.layerFromOrchestrationEventStore.pipe(Layer.provide(EventStore.layer)),
+        ProjectionStore.layer,
+      ),
+    ),
+  ),
+  NodeServices.layer,
+  Layer.mock(OrchestratorV2)({}),
+  Layer.mock(ProviderInstanceRegistry)({
+    getInstance: (id) =>
+      Effect.sync(() => {
+        const provider = readyProviders.find((candidate) => candidate.instanceId === id);
+        return provider === undefined
+          ? undefined
+          : ({
+              driverKind: provider.driver,
+              enabled: provider.enabled,
+              snapshot: { getSnapshot: Effect.succeed(provider) },
+            } as never);
+      }),
+  }),
+  Layer.succeed(RuntimePolicy.RuntimePolicyV2, {
+    resolve: ({ thread }) =>
+      Effect.succeed({
+        cwd: thread.worktreePath,
+        runtimeMode: thread.runtimeMode,
+        interactionMode: thread.interactionMode,
+        workspaceResolution: { cwdSource: "worktreePath", multiRootDegraded: false },
+      }),
+  }),
 ).pipe(Layer.provideMerge(layerReaderDatabase));
 
-const forkTestLayer = ForkServiceModule.layer.pipe(Layer.provideMerge(forkServicesLayer));
+const forkTestLayer = ForkServiceModule.layer.pipe(
+  Layer.provide(Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed(readyProviders) })),
+  Layer.provideMerge(forkServicesLayer),
+);
 
 function digestText(text: string): string {
   return NodeCrypto.createHash("sha256").update(text).digest("hex");
@@ -429,7 +498,9 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const forks = yield* ForkServiceModule.ForkService;
-      const { now } = yield* seedMainOrigin({ projectId: projectA });
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.makeTempDirectoryScoped();
+      const { now } = yield* seedMainOrigin({ projectId: projectA, cwd });
 
       yield* grantProject("grant-b", { projectId: projectB });
       yield* sql`
@@ -575,12 +646,33 @@ it.effect(
 
       const runsBefore = yield* sql`SELECT run_id FROM orchestration_v2_projection_runs`;
       const outboxBefore = yield* sql`SELECT effect_id FROM orchestration_v2_effect_outbox`;
+      const timeline = yield* TimelineQuery.TimelineQuery;
+      const origin = { conversationId: mainCaller.conversationId };
+      const before = yield* timeline.readRuler(origin);
 
-      const brought = yield* forks.bringBackConclusion({
+      const bringBack = forks.bringBackConclusion({
+        requestId: RequestId.make("bring-back-lexer-citation"),
         forkConversationId: fork.forkConversationId,
         citedSource: { sourceId: citedId, revision: Revision.make(2) },
         note: "Confirmed lexer escape handling fix in fork.",
       });
+      yield* sql`
+        CREATE TRIGGER reject_citation_event BEFORE INSERT ON orchestration_events
+        WHEN NEW.event_type = 'turn-item.updated'
+        BEGIN SELECT RAISE(ABORT, 'fixture: citation event unavailable'); END
+      `;
+      const failedCommit = yield* Effect.flip(bringBack);
+      expect(failedCommit.reason).toBe("internal_fault");
+      expect(yield* sql`SELECT bring_back_id FROM exodus_fork_bring_backs`).toEqual([]);
+      expect(
+        yield* sql`
+        SELECT request_id FROM exodus_command_receipts WHERE request_id = 'bring-back-lexer-citation'
+      `,
+      ).toEqual([]);
+      expect(yield* timeline.readRuler(origin)).toEqual(before);
+      yield* sql`DROP TRIGGER reject_citation_event`;
+
+      const brought = yield* bringBack;
       expect(brought.result).toMatchObject({
         kind: "brought_back",
         zeroWake: true,
@@ -609,7 +701,126 @@ it.effect(
         WHERE thread_id = ${mainCaller.threadId}
       `;
       expect(passiveItems).toEqual([{ type: "system_notice", run_id: null }]);
+      const eventTypes = yield* sql`
+        SELECT event_type FROM orchestration_events
+        WHERE aggregate_kind = 'thread' AND stream_id = ${mainCaller.threadId}
+        ORDER BY sequence
+      `;
+      expect(eventTypes).toEqual([
+        { event_type: "message.updated" },
+        { event_type: "turn-item.updated" },
+      ]);
+      const after = yield* timeline.readRuler(origin);
+      expect(after.snapshotVersion).toBeGreaterThan(before.snapshotVersion);
+      expect(after.totalVisibleTurns).toBe(before.totalVisibleTurns + 1);
+      expect(yield* bringBack).toEqual(brought);
+      expect(yield* timeline.readRuler(origin)).toEqual(after);
     }).pipe(Effect.provide(forkTestLayer)),
+);
+
+it.effect("rejects Fork send when the provider registry is empty", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const forks = yield* ForkServiceModule.ForkService;
+    const fs = yield* FileSystem.FileSystem;
+    yield* seedMainOrigin({ cwd: yield* fs.makeTempDirectoryScoped() });
+    const created = yield* forks.createSummaryContinuation({
+      originConversationId: mainCaller.conversationId,
+      originBindingId: mainCaller.bindingId,
+      targetProjectId: projectA,
+    });
+    if (created.result.kind !== "created") throw new Error("Expected created fork");
+    const error = yield* Effect.flip(
+      forks.sendMessage({
+        forkConversationId: created.result.fork.forkConversationId,
+        text: "This send requires a ready Pi model.",
+      }),
+    );
+    expect(error.reason).toBe("configuration_unavailable");
+    expect(yield* sql`SELECT effect_id FROM orchestration_v2_effect_outbox`).toEqual([]);
+  }).pipe(
+    Effect.provide(
+      ForkServiceModule.layer.pipe(
+        Layer.provide(Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([]) })),
+        Layer.provideMerge(forkServicesLayer),
+      ),
+    ),
+  ),
+);
+
+it.effect("requires managed scratch for a projectless Fork continuation", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const forks = yield* ForkServiceModule.ForkService;
+    yield* seedMainOrigin();
+    const error = yield* Effect.flip(
+      forks.createSummaryContinuation({
+        originConversationId: mainCaller.conversationId,
+        originBindingId: mainCaller.bindingId,
+        targetProjectId: null,
+      }),
+    );
+    expect(error.reason).toBe("configuration_unavailable");
+    expect(yield* sql`SELECT fork_conversation_id FROM exodus_forks`).toEqual([]);
+  }).pipe(Effect.provide(forkTestLayer)),
+);
+
+const scratchFolders = Layer.effect(
+  ManagedProjectFolders,
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* fs.makeTempDirectoryScoped().pipe(Effect.orDie);
+    return ManagedProjectFolders.of({
+      ensureScratchProject: Effect.succeed({ projectId: projectB }),
+      folderForThread: Effect.fn("ForkTest.folderForThread")(function* ({ threadId }) {
+        expect(Option.isNone(yield* Effect.serviceOption(sql.transactionService))).toBe(true);
+        const cwd = `${root}/${threadId}`;
+        yield* fs.makeDirectory(cwd).pipe(Effect.orDie);
+        // The origin changes between preparation and transactional admission.
+        yield* sql`
+          UPDATE exodus_execution_bindings SET status = 'invalidated', invalidation_reason = 'fixture'
+          WHERE binding_id = ${mainCaller.bindingId}
+        `.pipe(Effect.orDie);
+        return Option.some(cwd);
+      }),
+      isScratchProject: (projectId) => Effect.succeed(projectId === projectB),
+      namedProjectsRoot: root,
+      scratchRoot: Effect.succeedSome(root),
+      createNamedProject: () => Effect.die("Unexpected named project creation"),
+    });
+  }),
+);
+
+it.effect("allocates scratch before admission and removes it when the origin changes", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const fs = yield* FileSystem.FileSystem;
+    const folders = yield* ManagedProjectFolders;
+    const forks = yield* ForkServiceModule.ForkService;
+    const root = yield* Effect.fromOption(yield* folders.scratchRoot);
+    yield* seedMainOrigin();
+    const error = yield* Effect.flip(
+      forks.createSummaryContinuation({
+        originConversationId: mainCaller.conversationId,
+        originBindingId: mainCaller.bindingId,
+        targetProjectId: null,
+      }),
+    );
+    expect(error.reason).toBe("target_invalidated");
+    expect(yield* fs.readDirectory(root)).toEqual([]);
+    expect(yield* sql`SELECT fork_conversation_id FROM exodus_forks`).toEqual([]);
+  }).pipe(
+    Effect.provide(
+      ForkServiceModule.layer.pipe(
+        Layer.provide(
+          Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed(readyProviders) }),
+        ),
+        Layer.provideMerge(scratchFolders),
+        Layer.provideMerge(forkServicesLayer),
+      ),
+    ),
+  ),
 );
 
 it.effect(

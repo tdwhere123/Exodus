@@ -20,11 +20,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import { readBotById } from "../bots/botStore.ts";
 import { recordProjectSwitchAnchorInTx } from "../chapters/chapterService.ts";
-import { persistHandoffIntentInTx } from "../handoff/handoffEvidence.ts";
+import { hasUnsafeHandoffReplay, persistHandoffIntentInTx } from "../handoff/handoffEvidence.ts";
 import { selectSegmentHandoffInTx } from "../handoff/handoffService.ts";
 import {
   hasActiveProjectGrantInTx,
   insertMainBindingInTx,
+  invalidateMainReplayInTx,
   type MainBindingRow,
   nextMainGenerationInTx,
   readCurrentMainBindingInTx,
@@ -92,12 +93,17 @@ export const inspectSegmentCommand = Effect.fn("SegmentCommands.inspect")(functi
   const project =
     projectId === null || !grant ? undefined : yield* readSegmentProjectInTx(projectId);
   if (grant && projectId !== null && project === undefined) return yield* Effect.fail(unavailable);
-  const existing =
+  const candidate =
     restored ??
     (command.command === "segment.switchProject" && command.payload.createNew !== true && grant
       ? yield* readMainSegmentInTx(conversationId, botId, { projectId })
       : undefined);
-  return { command, current, conversationId, botId, projectId, grant, project, existing };
+  const unsafe =
+    candidate !== undefined && (yield* hasUnsafeHandoffReplay(candidate.bindingId))
+      ? candidate
+      : undefined;
+  const existing = unsafe === undefined ? candidate : undefined;
+  return { command, current, conversationId, botId, projectId, grant, project, existing, unsafe };
 });
 
 type SegmentDecision = Effect.Success<ReturnType<typeof inspectSegmentCommand>>;
@@ -208,7 +214,8 @@ const advanceSegment = Effect.fn("SegmentCommands.advance")(function* (
   authorization: SourceAuthorization["Service"] | undefined,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const { command, current, conversationId, botId, projectId, project, existing } = decision;
+  const { command, current, conversationId, botId, projectId, project, existing, unsafe } =
+    decision;
   if (existing !== undefined && existing.bindingId === current?.bindingId) {
     return yield* segmentOutcome(
       switched({
@@ -227,9 +234,11 @@ const advanceSegment = Effect.fn("SegmentCommands.advance")(function* (
     if (
       workspace === undefined ||
       workspace.projectId !== projectId ||
-      (project !== undefined && workspace.cwd !== project.cwd)
+      (project !== undefined && workspace.cwd !== project.cwd) ||
+      workspace.threadId === unsafe?.threadId
     )
       return yield* Effect.fail(unavailable);
+    if (unsafe !== undefined) changes.push(yield* invalidateMainReplayInTx(unsafe, now));
     const inserted = yield* insertMainBindingInTx({
       bindingId: BindingId.make(`bot-main-${uuidV4Unsafe()}`),
       generation: yield* nextMainGenerationInTx(conversationId),
@@ -279,10 +288,10 @@ const advanceSegment = Effect.fn("SegmentCommands.advance")(function* (
   const action =
     command.command === "segment.restart" || command.command === "segment.confirmRestartSummary"
       ? "restarted"
-      : command.command === "segment.restore"
-        ? "restored"
-        : existing === undefined
-          ? "created"
+      : existing === undefined
+        ? "created"
+        : command.command === "segment.restore"
+          ? "restored"
           : "resumed";
   return yield* segmentOutcome(
     switched({

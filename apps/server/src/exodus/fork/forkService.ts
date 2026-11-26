@@ -35,7 +35,6 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -44,8 +43,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { OrchestratorV2 } from "../../orchestration-v2/commands/Orchestrator.ts";
 import { StrictNativeForkRequested } from "../../orchestration-v2/commands/thread/contextTransferState.ts";
+import { EventSinkV2 } from "../../orchestration-v2/commit/EventSink.ts";
 import * as NativeReceipts from "../../orchestration-v2/journal/CommandReceiptStore.ts";
+import * as TurnItemPositions from "../../orchestration-v2/journal/TurnItemPositionStore.ts";
 import { RuntimePolicyV2 } from "../../orchestration-v2/projects/RuntimePolicy.ts";
+import { ProjectStoreV2 } from "../../orchestration-v2/projects/ProjectStore.ts";
 import { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
@@ -56,13 +58,14 @@ import { fingerprintRequest, readReceipt } from "../persistence/CommandReceipts.
 import { ExecutionSkillCatalog } from "../runtime/skillResolution.ts";
 import { writeBringBackConclusionInTx } from "./forkBringBack.ts";
 import {
-  forkCommandHandlers,
   handleCreateSummaryContinuation,
   handleForkSendMessage,
   handleUpdateForkModelOverride,
   prepareNativeForkInTx,
+  prepareSummaryScratch,
   writeNativeForkInTx,
 } from "./forkCommands.ts";
+import type { ForkSendDependencies } from "./forkSendContext.ts";
 import { type ForkBindingRow, readForkAndBindingInTx } from "./forkStore.ts";
 
 export class ForkCommandError extends Schema.TaggedError<
@@ -139,70 +142,19 @@ const make = Effect.gen(function* () {
   const admission = yield* CommandAdmission;
   const nativeReceipts = yield* NativeReceipts.CommandReceiptStoreV2;
   const nativeCreation = yield* Semaphore.make(1);
-  const orchestrator = Option.getOrUndefined(yield* Effect.serviceOption(OrchestratorV2));
-  const authorization = Option.getOrUndefined(yield* Effect.serviceOption(SourceAuthorization));
-  const providerRegistry = Option.getOrUndefined(yield* Effect.serviceOption(ProviderRegistry));
-  const providerInstances = Option.getOrUndefined(
-    yield* Effect.serviceOption(ProviderInstanceRegistry),
-  );
-  const runtimePolicy = Option.getOrUndefined(yield* Effect.serviceOption(RuntimePolicyV2));
-  const managedFolders = Option.getOrUndefined(yield* Effect.serviceOption(ManagedProjectFolders));
-  const fileSystem = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
-  const path = Option.getOrUndefined(yield* Effect.serviceOption(Path.Path));
-  const skillCatalog = Option.getOrUndefined(yield* Effect.serviceOption(ExecutionSkillCatalog));
-
-  const provideRuntime = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => {
-    let next = effect;
-    if (authorization !== undefined) {
-      next = next.pipe(Effect.provideService(SourceAuthorization, authorization)) as Effect.Effect<
-        A,
-        E,
-        R
-      >;
-    }
-    if (providerRegistry !== undefined) {
-      next = next.pipe(Effect.provideService(ProviderRegistry, providerRegistry)) as Effect.Effect<
-        A,
-        E,
-        R
-      >;
-    }
-    if (providerInstances !== undefined) {
-      next = next.pipe(
-        Effect.provideService(ProviderInstanceRegistry, providerInstances),
-      ) as Effect.Effect<A, E, R>;
-    }
-    if (runtimePolicy !== undefined) {
-      next = next.pipe(Effect.provideService(RuntimePolicyV2, runtimePolicy)) as Effect.Effect<
-        A,
-        E,
-        R
-      >;
-    }
-    if (managedFolders !== undefined) {
-      next = next.pipe(
-        Effect.provideService(ManagedProjectFolders, managedFolders),
-      ) as Effect.Effect<A, E, R>;
-    }
-    if (fileSystem !== undefined) {
-      next = next.pipe(Effect.provideService(FileSystem.FileSystem, fileSystem)) as Effect.Effect<
-        A,
-        E,
-        R
-      >;
-    }
-    if (path !== undefined) {
-      next = next.pipe(Effect.provideService(Path.Path, path)) as Effect.Effect<A, E, R>;
-    }
-    if (skillCatalog !== undefined) {
-      next = next.pipe(Effect.provideService(ExecutionSkillCatalog, skillCatalog)) as Effect.Effect<
-        A,
-        E,
-        R
-      >;
-    }
-    return next;
-  };
+  const orchestrator = yield* OrchestratorV2;
+  const authorization = yield* SourceAuthorization;
+  const eventSink = yield* EventSinkV2;
+  const positions = yield* TurnItemPositions.TurnItemPositionStoreV2;
+  const deps = {
+    providerRegistry: yield* ProviderRegistry,
+    providerInstances: yield* ProviderInstanceRegistry,
+    runtimePolicy: yield* RuntimePolicyV2,
+    projects: yield* ProjectStoreV2,
+    managedFolders: Option.getOrUndefined(yield* Effect.serviceOption(ManagedProjectFolders)),
+    fileSystem: yield* FileSystem.FileSystem,
+    skillCatalog: yield* ExecutionSkillCatalog,
+  } satisfies ForkSendDependencies;
 
   const getFork: ForkService["Service"]["getFork"] = Effect.fn("ExodusForkService.getFork")(
     function* (forkConversationId) {
@@ -342,9 +294,6 @@ const make = Effect.gen(function* () {
         );
         if (prepared === undefined) return yield* admit(Effect.fail(targetInvalidated));
         if (prepared.kind === "ready" && priorPlan === undefined) {
-          if (orchestrator === undefined) {
-            return yield* admit(Effect.fail({ _tag: "configuration_unavailable" }));
-          }
           const planned = yield* Effect.result(
             orchestrator
               .dispatch({
@@ -405,6 +354,42 @@ const make = Effect.gen(function* () {
     return yield* decodeReceiptOutcome(receipt, decodeCreateResult);
   });
 
+  const admitSummaryContinuation = Effect.fn("ExodusForkService.admitSummaryContinuation")(
+    function* (envelope: CommandEnvelope) {
+      const existing = yield* readReceipt(sql, envelope.requestId).pipe(
+        Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
+      );
+      const internalFault = { _tag: "internal_fault" } as const;
+      if (existing !== undefined)
+        return yield* admission.admit(envelope, Effect.fail(internalFault));
+
+      return yield* Effect.acquireUseRelease(
+        prepareSummaryScratch(envelope, deps.managedFolders).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.result,
+        ),
+        (prepared) =>
+          admission.admit(
+            envelope,
+            Result.isFailure(prepared)
+              ? Effect.fail(prepared.failure)
+              : handleCreateSummaryContinuation(envelope, authorization, prepared.success),
+          ),
+        (prepared) =>
+          Effect.gen(function* () {
+            if (Result.isFailure(prepared) || prepared.success === undefined) return;
+            const { cwd, threadId } = prepared.success;
+            const [binding] = yield* sql`
+              SELECT 1 FROM exodus_execution_bindings WHERE thread_id = ${threadId} AND cwd = ${cwd}
+            `;
+            if (binding === undefined) yield* deps.fileSystem.remove(cwd, { recursive: true });
+          }).pipe(
+            Effect.catchCause((cause) => Effect.logError("Fork scratch cleanup failed", cause)),
+          ),
+      );
+    },
+  );
+
   const createSummaryContinuation: ForkService["Service"]["createSummaryContinuation"] = Effect.fn(
     "ExodusForkService.createSummaryContinuation",
   )(function* (input) {
@@ -426,9 +411,9 @@ const make = Effect.gen(function* () {
           : { confirmedCompactionId: input.confirmedCompactionId }),
       } as CommandEnvelope["payload"],
     };
-    const receipt = yield* admission
-      .admit(envelope, provideRuntime(handleCreateSummaryContinuation(envelope)))
-      .pipe(Effect.mapError(mapCommandError));
+    const receipt = yield* admitSummaryContinuation(envelope).pipe(
+      Effect.mapError(mapCommandError),
+    );
     return yield* decodeReceiptOutcome(receipt, decodeCreateResult);
   });
 
@@ -446,7 +431,7 @@ const make = Effect.gen(function* () {
       } as CommandEnvelope["payload"],
     };
     const receipt = yield* admission
-      .admit(envelope, provideRuntime(handleUpdateForkModelOverride(envelope)))
+      .admit(envelope, handleUpdateForkModelOverride(envelope))
       .pipe(Effect.mapError(mapCommandError));
     return yield* decodeReceiptOutcome(receipt, decodeUpdateModelResult);
   });
@@ -471,7 +456,7 @@ const make = Effect.gen(function* () {
       } as CommandEnvelope["payload"],
     };
     const receipt = yield* admission
-      .admit(envelope, provideRuntime(handleForkSendMessage(envelope)))
+      .admit(envelope, handleForkSendMessage(envelope, deps))
       .pipe(Effect.mapError(mapCommandError));
     return yield* decodeReceiptOutcome(receipt, decodeSendResult);
   });
@@ -490,21 +475,31 @@ const make = Effect.gen(function* () {
       } as CommandEnvelope["payload"],
     };
     const receipt = yield* admission
-      .admit(envelope, provideRuntime(writeBringBackConclusionInTx(envelope)))
+      .admit(envelope, writeBringBackConclusionInTx(envelope, authorization, positions), eventSink)
       .pipe(Effect.mapError(mapCommandError));
     return yield* decodeReceiptOutcome(receipt, decodeBringBackResult);
   });
 
   const dispatch: ForkService["Service"]["dispatch"] = Effect.fn("ExodusForkService.dispatch")(
     function* (envelope) {
-      if (envelope.command === ForkCreateNativeCommand) {
-        return yield* admitCreateNative(envelope).pipe(Effect.mapError(toCommandError));
+      switch (envelope.command) {
+        case ForkCreateNativeCommand:
+          return yield* admitCreateNative(envelope).pipe(Effect.mapError(toCommandError));
+        case ForkCreateSummaryContinuationCommand:
+          return yield* admitSummaryContinuation(envelope);
+        case ForkUpdateModelOverrideCommand:
+          return yield* admission.admit(envelope, handleUpdateForkModelOverride(envelope));
+        case ForkSendMessageCommand:
+          return yield* admission.admit(envelope, handleForkSendMessage(envelope, deps));
+        case ForkBringBackConclusionCommand:
+          return yield* admission.admit(
+            envelope,
+            writeBringBackConclusionInTx(envelope, authorization, positions),
+            eventSink,
+          );
+        default:
+          return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
       }
-      const handler = forkCommandHandlers.get(envelope.command);
-      if (handler === undefined) {
-        return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
-      }
-      return yield* admission.admit(envelope, provideRuntime(handler(envelope)));
     },
   );
 
@@ -583,4 +578,6 @@ export class ForkService extends Context.Service<
   }
 >()("@exodus/server/exodus/fork/forkService") {}
 
-export const layer = Layer.effect(ForkService, make).pipe(Layer.provide(NativeReceipts.layer));
+export const layer = Layer.effect(ForkService, make).pipe(
+  Layer.provide(Layer.merge(NativeReceipts.layer, TurnItemPositions.layer)),
+);

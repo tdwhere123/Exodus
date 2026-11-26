@@ -2,7 +2,7 @@ import {
   type ChatAttachment,
   MessageId,
   type OrchestrationV2HeldQueueDisposition,
-  ProjectId,
+  type ProjectId,
   type ThreadId,
 } from "@exodus/contracts";
 import {
@@ -24,15 +24,15 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as RuntimePolicy from "../../orchestration-v2/projects/RuntimePolicy.ts";
-import { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
+import type { ProjectStoreV2 } from "../../orchestration-v2/projects/ProjectStore.ts";
+import type { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../provider/registry/ProviderInstanceRegistry.ts";
-import { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
+import type { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
 import { evaluateBotModelReadiness } from "../bots/botModelReadiness.ts";
 import { readBotSkillConfigs, resolveBotSkills } from "../bots/botSkills.ts";
 import { StartWorkerToolName } from "../mcp/tools.ts";
@@ -41,15 +41,24 @@ import {
   resolveExecutionWorkspace,
 } from "../runtime/executionStart.ts";
 import {
-  ExecutionSkillCatalog,
+  type CatalogSkill,
   discoverExecutionSkills,
   mergeDiscoveredWithCatalog,
 } from "../runtime/skillResolution.ts";
-import { readSegmentProjectInTx } from "../segments/segmentStore.ts";
 import type { ForkBindingRow } from "./forkStore.ts";
 
 const decodeExplicitModel = Schema.decodeUnknownEffect(ExplicitPiModelSelection);
 const unavailable = { _tag: "configuration_unavailable" } as const;
+
+export interface ForkSendDependencies {
+  readonly providerRegistry: ProviderRegistry["Service"];
+  readonly providerInstances: ProviderInstanceRegistry["Service"];
+  readonly runtimePolicy: RuntimePolicy.RuntimePolicyV2["Service"];
+  readonly projects: ProjectStoreV2["Service"];
+  readonly managedFolders: ManagedProjectFolders["Service"] | undefined;
+  readonly fileSystem: FileSystem.FileSystem;
+  readonly skillCatalog: ReadonlyArray<CatalogSkill>;
+}
 
 const PROJECT_DEFAULT_TOOL_IDS: ReadonlyArray<ToolId> = [
   ToolId.make("read"),
@@ -73,75 +82,34 @@ function resolveForkAllowedToolIds(projectId: ProjectId | null): ReadonlyArray<T
   return [...new Set(candidate)].filter((tool) => tool !== CreateBotsToolName);
 }
 
-export const resolveForkTargetWorkspace = Effect.fn("ExodusForkSend.resolveTargetWorkspace")(
-  function* (
-    sql: SqlClient.SqlClient,
-    targetProjectId: ProjectId | null,
-    forkThreadId: ThreadId,
-    originCwd: string,
-    allocateScratchFolder = true,
-  ) {
-    if (targetProjectId !== null) {
-      const project = yield* readSegmentProjectInTx(targetProjectId).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      );
-      if (project === undefined) return yield* Effect.fail({ _tag: "target_invalidated" } as const);
-      return { cwd: project.cwd, threadProjectId: targetProjectId };
-    }
-    const managedFolders = Option.getOrUndefined(
-      yield* Effect.serviceOption(ManagedProjectFolders),
-    );
-    if (managedFolders === undefined) {
-      return {
-        cwd: `/scratch/${forkThreadId}`,
-        threadProjectId: ProjectId.make("scratch-default"),
-      };
-    }
-    const scratch = yield* managedFolders.ensureScratchProject.pipe(
-      Effect.mapError(() => unavailable),
-    );
-    if (!allocateScratchFolder) {
-      return {
-        cwd: originCwd,
-        threadProjectId: scratch.projectId,
-      };
-    }
-    const folder = yield* managedFolders
-      .folderForThread({ projectId: scratch.projectId, threadId: forkThreadId, text: "Fork" })
-      .pipe(Effect.mapError(() => unavailable));
-    return {
-      cwd: Option.getOrElse(folder, () => `/scratch/${forkThreadId}`),
-      threadProjectId: scratch.projectId,
-    };
-  },
-);
+export const allocateForkScratch = Effect.fn("ExodusForkSend.allocateScratch")(function* (
+  forkThreadId: ThreadId,
+  managedFolders: ManagedProjectFolders["Service"] | undefined,
+) {
+  if (managedFolders === undefined) return yield* Effect.fail(unavailable);
+  const scratch = yield* managedFolders.ensureScratchProject.pipe(
+    Effect.mapError(() => unavailable),
+  );
+  const folder = yield* managedFolders
+    .folderForThread({ projectId: scratch.projectId, threadId: forkThreadId, text: "Fork" })
+    .pipe(Effect.mapError(() => unavailable));
+  return yield* Effect.fromOption(folder).pipe(Effect.mapError(() => unavailable));
+});
 
 const resolveWorkspaceIdentityForSend = Effect.fn("ExodusForkSend.resolveWorkspaceIdentity")(
-  function* (input: {
-    readonly snapshotId: ExecutionSnapshotId;
-    readonly binding: ForkBindingRow;
-    readonly projectId: ProjectId | null;
-    readonly threadProjectId: ProjectId;
-    readonly title: string;
-    readonly originThreadId: ThreadId;
-    readonly modelSelection: ExplicitPiModelSelection;
-    readonly utcNow: DateTime.Utc;
-  }) {
-    const providerInstances = Option.getOrUndefined(
-      yield* Effect.serviceOption(ProviderInstanceRegistry),
-    );
-    const runtimePolicy = Option.getOrUndefined(
-      yield* Effect.serviceOption(RuntimePolicy.RuntimePolicyV2),
-    );
-    const fsOpt = yield* Effect.serviceOption(FileSystem.FileSystem);
-    if (providerInstances === undefined || runtimePolicy === undefined || Option.isNone(fsOpt)) {
-      return {
-        cwdSource: "worktreePath" as const,
-        cwd: input.binding.cwd,
-        trackedRoots: [],
-        extraRoots: [],
-      };
-    }
+  function* (
+    deps: ForkSendDependencies,
+    input: {
+      readonly snapshotId: ExecutionSnapshotId;
+      readonly binding: ForkBindingRow;
+      readonly projectId: ProjectId | null;
+      readonly threadProjectId: ProjectId;
+      readonly title: string;
+      readonly originThreadId: ThreadId;
+      readonly modelSelection: ExplicitPiModelSelection;
+      readonly utcNow: DateTime.Utc;
+    },
+  ) {
     return yield* resolveExecutionWorkspace(
       {
         snapshotId: input.snapshotId,
@@ -176,11 +144,11 @@ const resolveWorkspaceIdentityForSend = Effect.fn("ExodusForkSend.resolveWorkspa
         lastVisitedAt: null,
         deletedAt: null,
       },
-      Option.getOrUndefined(yield* Effect.serviceOption(ManagedProjectFolders))?.isScratchProject,
+      deps.managedFolders?.isScratchProject,
     ).pipe(
-      Effect.provideService(ProviderInstanceRegistry, providerInstances),
-      Effect.provideService(RuntimePolicy.RuntimePolicyV2, runtimePolicy),
-      Effect.provideService(FileSystem.FileSystem, fsOpt.value),
+      Effect.provideService(ProviderInstanceRegistry, deps.providerInstances),
+      Effect.provideService(RuntimePolicy.RuntimePolicyV2, deps.runtimePolicy),
+      Effect.provideService(FileSystem.FileSystem, deps.fileSystem),
       Effect.map(({ workspaceIdentity }) => workspaceIdentity),
       Effect.mapError(() => unavailable),
     );
@@ -188,6 +156,7 @@ const resolveWorkspaceIdentityForSend = Effect.fn("ExodusForkSend.resolveWorkspa
 );
 
 export const resolveForkSendContext = Effect.fn("ExodusForkSend.resolveContext")(function* (
+  deps: ForkSendDependencies,
   sql: SqlClient.SqlClient,
   bot: Bot,
   binding: ForkBindingRow,
@@ -198,49 +167,28 @@ export const resolveForkSendContext = Effect.fn("ExodusForkSend.resolveContext")
 ) {
   const effectiveSelection = modelOverride ?? bot.defaultModel;
   if (effectiveSelection === null) return yield* Effect.fail(unavailable);
-  const providers = Option.getOrUndefined(yield* Effect.serviceOption(ProviderRegistry));
-  if (providers !== undefined) {
-    const providerList = yield* providers.getProviders;
-    if (
-      providerList.length > 0 &&
-      evaluateBotModelReadiness(
-        { ...bot, defaultModel: effectiveSelection },
-        providerList,
-        binding.cwd,
-      ).status !== "ready"
-    ) {
-      return yield* Effect.fail(unavailable);
-    }
+  const providerList = yield* deps.providerRegistry.getProviders;
+  if (
+    evaluateBotModelReadiness(
+      { ...bot, defaultModel: effectiveSelection },
+      providerList,
+      binding.cwd,
+    ).status !== "ready"
+  ) {
+    return yield* Effect.fail(unavailable);
   }
   const modelSelection = yield* decodeExplicitModel({
     instanceId: effectiveSelection.instanceId,
     model: effectiveSelection.model,
     effort: effectiveSelection.effort ?? "medium",
   }).pipe(Effect.mapError(() => unavailable));
-  const providerInstances = Option.getOrUndefined(
-    yield* Effect.serviceOption(ProviderInstanceRegistry),
-  );
-  const instance =
-    providerInstances === undefined
-      ? undefined
-      : yield* providerInstances.getInstance(modelSelection.instanceId);
-  const skillCatalog = Option.getOrElse(
-    yield* Effect.serviceOption(ExecutionSkillCatalog),
-    () => [],
-  );
+  const instance = yield* deps.providerInstances.getInstance(modelSelection.instanceId);
   const skillConfigs = yield* readBotSkillConfigs(bot.botId);
-  const fsOpt = yield* Effect.serviceOption(FileSystem.FileSystem);
-  const pathOpt = yield* Effect.serviceOption(Path.Path);
-  const discovered =
-    Option.isSome(fsOpt) && Option.isSome(pathOpt)
-      ? yield* discoverExecutionSkills(instance, projectId, binding.cwd).pipe(
-          Effect.provideService(FileSystem.FileSystem, fsOpt.value),
-          Effect.provideService(Path.Path, pathOpt.value),
-          Effect.mapError(() => unavailable),
-        )
-      : [];
+  const discovered = yield* discoverExecutionSkills(instance, projectId, binding.cwd).pipe(
+    Effect.mapError(() => unavailable),
+  );
   const allowedSkillIds: ReadonlyArray<SkillId> = resolveBotSkills({
-    discovered: mergeDiscoveredWithCatalog(discovered, skillCatalog),
+    discovered: mergeDiscoveredWithCatalog(discovered, deps.skillCatalog),
     configs: skillConfigs,
     targetProjectId: projectId,
   }).allowedSkillIds;
@@ -248,14 +196,19 @@ export const resolveForkSendContext = Effect.fn("ExodusForkSend.resolveContext")
     SELECT project_id AS projectId FROM orchestration_v2_projection_threads
     WHERE thread_id = ${binding.threadId} AND deleted_at IS NULL LIMIT 1
   `;
-  const threadProjectId =
-    nativeThread?.projectId ??
-    projectId ??
-    (yield* resolveForkTargetWorkspace(sql, null, binding.threadId, binding.cwd, false))
-      .threadProjectId;
+  let threadProjectId = nativeThread?.projectId ?? projectId;
+  if (threadProjectId === null) {
+    const root = yield* deps.managedFolders?.scratchRoot ?? Effect.succeedNone;
+    if (Option.isNone(root)) return yield* Effect.fail(unavailable);
+    const scratch = yield* deps.projects.findActiveByWorkspaceRoot(root.value).pipe(
+      Effect.flatMap(Effect.fromOption),
+      Effect.mapError(() => unavailable),
+    );
+    threadProjectId = scratch.projectId;
+  }
   const utcNow = yield* DateTime.now;
   const snapshotId = ExecutionSnapshotId.make(`fork-snap-${uuidV4Unsafe()}`);
-  const workspaceIdentity = yield* resolveWorkspaceIdentityForSend({
+  const workspaceIdentity = yield* resolveWorkspaceIdentityForSend(deps, {
     snapshotId,
     binding,
     projectId,

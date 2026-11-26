@@ -485,20 +485,28 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
 ): Effect.fn.Return<ServerProviderDraft, never, ChildProcessSpawner.ChildProcessSpawner> {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const fallbackModels = piModelsFromSettings(piSettings.customModels);
+  type ProviderInput = Parameters<typeof buildServerProvider>[0];
+  const makePiProviderResult = (
+    probe: ProviderInput["probe"],
+    details: Pick<ProviderInput, "models" | "slashCommands" | "skills"> = {
+      models: fallbackModels,
+    },
+  ) =>
+    buildServerProvider({
+      presentation: PI_PRESENTATION,
+      enabled: piSettings.enabled,
+      checkedAt,
+      probe,
+      ...details,
+    });
 
   if (!piSettings.enabled) {
-    return buildServerProvider({
-      presentation: PI_PRESENTATION,
-      enabled: false,
-      checkedAt,
-      models: fallbackModels,
-      probe: {
-        installed: false,
-        version: null,
-        status: "warning",
-        auth: { status: "unknown" },
-        message: "Pi is disabled in Exodus settings.",
-      },
+    return makePiProviderResult({
+      installed: false,
+      version: null,
+      status: "warning",
+      auth: { status: "unknown" },
+      message: "Pi is disabled in Exodus settings.",
     });
   }
 
@@ -512,62 +520,38 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
   if (Result.isFailure(versionResult)) {
     const error = versionResult.failure;
     yield* Effect.logWarning("Pi CLI health check failed.", { errorTag: error._tag });
-    return buildServerProvider({
-      presentation: PI_PRESENTATION,
-      enabled: piSettings.enabled,
-      checkedAt,
-      models: fallbackModels,
-      probe: failedVersionProbe(error),
-    });
+    return makePiProviderResult(failedVersionProbe(error));
   }
 
   if (Option.isNone(versionResult.success)) {
-    return buildServerProvider({
-      presentation: PI_PRESENTATION,
-      enabled: piSettings.enabled,
-      checkedAt,
-      models: fallbackModels,
-      probe: {
-        installed: true,
-        version: null,
-        status: "error",
-        auth: { status: "unknown" },
-        message: "Pi CLI is installed but timed out while running `pi --version`.",
-      },
+    return makePiProviderResult({
+      installed: true,
+      version: null,
+      status: "error",
+      auth: { status: "unknown" },
+      message: "Pi CLI is installed but timed out while running `pi --version`.",
     });
   }
 
   const versionOutput = versionResult.success.value;
   const version = parseCliVersionResult(versionOutput);
   if (versionOutput.code !== 0) {
-    return buildServerProvider({
-      presentation: PI_PRESENTATION,
-      enabled: piSettings.enabled,
-      checkedAt,
-      models: fallbackModels,
-      probe: {
-        installed: true,
-        version,
-        status: "error",
-        auth: { status: "unknown" },
-        message: "Pi CLI is installed but failed to run.",
-      },
+    return makePiProviderResult({
+      installed: true,
+      version,
+      status: "error",
+      auth: { status: "unknown" },
+      message: "Pi CLI is installed but failed to run.",
     });
   }
 
   if (version === null) {
-    return buildServerProvider({
-      presentation: PI_PRESENTATION,
-      enabled: piSettings.enabled,
-      checkedAt,
-      models: fallbackModels,
-      probe: {
-        installed: true,
-        version: null,
-        status: "error",
-        auth: { status: "unknown" },
-        message: "Exodus could not determine the Pi version. Update Pi, then refresh its status.",
-      },
+    return makePiProviderResult({
+      installed: true,
+      version: null,
+      status: "error",
+      auth: { status: "unknown" },
+      message: "Exodus could not determine the Pi version. Update Pi, then refresh its status.",
     });
   }
 
@@ -578,35 +562,23 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
     advisory: yield* compatibility(ProviderDriverKind.make("pi"), version),
   });
   if (broken !== undefined) {
-    return buildServerProvider({
-      presentation: PI_PRESENTATION,
-      enabled: piSettings.enabled,
-      checkedAt,
-      models: fallbackModels,
-      probe: {
-        installed: true,
-        version,
-        status: "error",
-        auth: { status: "unknown" },
-        message: broken,
-      },
+    return makePiProviderResult({
+      installed: true,
+      version,
+      status: "error",
+      auth: { status: "unknown" },
+      message: broken,
     });
   }
 
   const resolvedLaunchArgs = resolvePiLaunchArgs(piSettings.launchArgs);
   if (!resolvedLaunchArgs.ok) {
-    return buildServerProvider({
-      presentation: PI_PRESENTATION,
-      enabled: piSettings.enabled,
-      checkedAt,
-      models: fallbackModels,
-      probe: {
-        installed: true,
-        version,
-        status: "error",
-        auth: { status: "unknown" },
-        message: resolvedLaunchArgs.message,
-      },
+    return makePiProviderResult({
+      installed: true,
+      version,
+      status: "error",
+      auth: { status: "unknown" },
+      message: resolvedLaunchArgs.message,
     });
   }
 
@@ -631,35 +603,23 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         ? { operation: failure.value.operation }
         : {}),
     });
-    return buildServerProvider({
-      presentation: PI_PRESENTATION,
-      enabled: piSettings.enabled,
-      checkedAt,
-      models: fallbackModels,
-      probe: {
-        installed: true,
-        version,
-        status: "ready",
-        auth: { status: "unknown" },
-        message:
-          "Pi is available, but Exodus could not refresh its models and commands. The live session will retry startup.",
-      },
+    return makePiProviderResult({
+      installed: true,
+      version,
+      status: "ready",
+      auth: { status: "unknown" },
+      message:
+        "Pi is available, but Exodus could not refresh its models and commands. The live session will retry startup.",
     });
   }
   if (Option.isNone(discoveryExit.value)) {
-    return buildServerProvider({
-      presentation: PI_PRESENTATION,
-      enabled: piSettings.enabled,
-      checkedAt,
-      models: fallbackModels,
-      probe: {
-        installed: true,
-        version,
-        status: "ready",
-        auth: { status: "unknown" },
-        message:
-          "Pi is available, but model and command discovery needs interactive input. The live session will handle it.",
-      },
+    return makePiProviderResult({
+      installed: true,
+      version,
+      status: "ready",
+      auth: { status: "unknown" },
+      message:
+        "Pi is available, but model and command discovery needs interactive input. The live session will handle it.",
     });
   }
 
@@ -681,21 +641,16 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
           agentDir,
         );
   return {
-    ...buildServerProvider({
-      presentation: PI_PRESENTATION,
-      enabled: piSettings.enabled,
-      checkedAt,
-      models,
-      slashCommands: discovery.slashCommands,
-      skills: discovery.skills,
-      probe: {
+    ...makePiProviderResult(
+      {
         installed: true,
         version,
         status: discovery.authenticated ? "ready" : "warning",
         auth: { status: discovery.authenticated ? "authenticated" : "unauthenticated", type: "pi" },
         ...(message === undefined ? {} : { message }),
       },
-    }),
+      { models, slashCommands: discovery.slashCommands, skills: discovery.skills },
+    ),
     ...(discovery.textGenerationUnavailable ? { supportsTextGeneration: false } : {}),
   };
 });

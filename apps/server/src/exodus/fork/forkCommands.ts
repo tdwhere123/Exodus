@@ -6,21 +6,17 @@ import {
   type CommandError,
   ConversationId,
   type DomainProjectionChange,
-  ForkBringBackConclusionCommand,
   ForkCreateNativePayload,
   ForkCreateResult,
   ForkCreateSummaryContinuationCommand,
   ForkCreateSummaryContinuationPayload,
-  ForkSendMessageCommand,
   ForkSendMessagePayload,
   ForkSendMessageResult,
-  ForkUpdateModelOverrideCommand,
   ForkUpdateModelOverridePayload,
   ForkUpdateModelOverrideResult,
 } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -28,17 +24,19 @@ import { isSqlError } from "effect/sql/SqlError";
 
 import type { CommandAdmission } from "../admission/CommandAdmission.ts";
 import { requireExpectedVersion } from "../admission/CommandPreconditions.ts";
-import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
+import type { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
+import type { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import { readBotById } from "../bots/botStore.ts";
 import { persistHandoffIntentInTx } from "../handoff/handoffEvidence.ts";
 import { hasActiveProjectGrantInTx } from "../main/mainStore.ts";
+import { readSegmentProjectInTx } from "../segments/segmentStore.ts";
 import { publishMainUserMessage } from "../sources/mainMessageSources.ts";
-import { writeBringBackConclusionInTx } from "./forkBringBack.ts";
 import { selectForkSummaryContinuationInTx } from "./forkHandoff.ts";
 import {
   buildForkSendDispatch,
+  type ForkSendDependencies,
   resolveForkSendContext,
-  resolveForkTargetWorkspace,
+  allocateForkScratch,
 } from "./forkSendContext.ts";
 import {
   type ForkBindingRow,
@@ -292,17 +290,13 @@ const commitSummaryContinuationInTx = Effect.fn("ExodusForkCommands.commitSummar
     readonly originBinding: ForkBindingRow;
     readonly payload: ForkCreateSummaryContinuationPayload;
     readonly authorization: SourceAuthorization["Service"];
+    readonly forkThreadId: ThreadId;
+    readonly cwd: string;
   }) {
     const now = DateTime.formatIso(yield* DateTime.now);
     const forkConversationId = ConversationId.make(`fork-${uuidV4Unsafe()}`);
     const forkBindingId = BindingId.make(`bot-fork-${uuidV4Unsafe()}`);
-    const forkThreadId = ThreadId.make(`thread-${uuidV4Unsafe()}`);
-    const location = yield* resolveForkTargetWorkspace(
-      input.sql,
-      input.payload.targetProjectId,
-      forkThreadId,
-      input.originBinding.cwd,
-    );
+    const { forkThreadId, cwd } = input;
     const coordinate = yield* resolveOriginAnchorCoordinateInTx(
       input.sql,
       input.payload.originConversationId,
@@ -314,7 +308,7 @@ const commitSummaryContinuationInTx = Effect.fn("ExodusForkCommands.commitSummar
       botId: input.bot.botId,
       bindingId: forkBindingId,
       projectId: input.payload.targetProjectId,
-      cwd: location.cwd,
+      cwd,
       threadId: forkThreadId,
       now,
     });
@@ -354,7 +348,7 @@ const commitSummaryContinuationInTx = Effect.fn("ExodusForkCommands.commitSummar
       mode: "summary_continuation",
       projectId: input.payload.targetProjectId,
       bindingId: forkBindingId,
-      cwd: location.cwd,
+      cwd,
       threadId: forkThreadId,
       modelOverride: input.payload.modelOverride ?? null,
       handoffId,
@@ -377,15 +371,41 @@ const commitSummaryContinuationInTx = Effect.fn("ExodusForkCommands.commitSummar
   },
 );
 
-export const handleCreateSummaryContinuation = (envelope: CommandEnvelope): ForkCommandWrite =>
+type PreparedScratch = { readonly threadId: ThreadId; readonly cwd: string };
+
+export const prepareSummaryScratch = Effect.fn("ExodusForkCommands.prepareSummaryScratch")(
+  function* (
+    envelope: CommandEnvelope,
+    managedFolders: ManagedProjectFolders["Service"] | undefined,
+  ) {
+    const payload = yield* decodeCreateSummary(envelope.payload).pipe(
+      Effect.mapError(() => targetInvalidated),
+    );
+    if (payload.targetProjectId !== null) return undefined;
+    const sql = yield* SqlClient.SqlClient;
+    const origin = yield* validateOriginAdmission(
+      sql,
+      payload.originConversationId,
+      payload.originBindingId,
+    );
+    if (origin.kind === "room") return undefined;
+    const threadId = ThreadId.make(`thread-${uuidV4Unsafe()}`);
+    const cwd = yield* allocateForkScratch(threadId, managedFolders);
+    return { threadId, cwd } satisfies PreparedScratch;
+  },
+);
+
+export const handleCreateSummaryContinuation = (
+  envelope: CommandEnvelope,
+  authorization: SourceAuthorization["Service"],
+  scratch: PreparedScratch | undefined,
+): ForkCommandWrite =>
   mapWriteErrors(
     Effect.gen(function* () {
       const payload = yield* decodeCreateSummary(envelope.payload).pipe(
         Effect.mapError(() => targetInvalidated),
       );
       const sql = yield* SqlClient.SqlClient;
-      const authorization = Option.getOrUndefined(yield* Effect.serviceOption(SourceAuthorization));
-      if (authorization === undefined) return yield* Effect.fail(unavailable);
       const originCheck = yield* validateOriginAdmission(
         sql,
         payload.originConversationId,
@@ -416,12 +436,23 @@ export const handleCreateSummaryContinuation = (envelope: CommandEnvelope): Fork
           encodeCreateResult,
         );
       }
+      const forkThreadId = scratch?.threadId ?? ThreadId.make(`thread-${uuidV4Unsafe()}`);
+      const project =
+        payload.targetProjectId === null
+          ? undefined
+          : yield* readSegmentProjectInTx(payload.targetProjectId);
+      if (payload.targetProjectId !== null && project === undefined)
+        return yield* Effect.fail(targetInvalidated);
+      const cwd = project?.cwd ?? scratch?.cwd;
+      if (cwd === undefined) return yield* Effect.fail(unavailable);
       const committed = yield* commitSummaryContinuationInTx({
         sql,
         bot,
         originBinding,
         payload,
         authorization,
+        forkThreadId,
+        cwd,
       });
       return yield* toOutcome(committed.result, encodeCreateResult, committed.changes);
     }),
@@ -482,7 +513,10 @@ export const handleUpdateForkModelOverride = (envelope: CommandEnvelope): ForkCo
     }),
   );
 
-export const handleForkSendMessage = (envelope: CommandEnvelope): ForkCommandWrite =>
+export const handleForkSendMessage = (
+  envelope: CommandEnvelope,
+  deps: ForkSendDependencies,
+): ForkCommandWrite =>
   mapWriteErrors(
     Effect.gen(function* () {
       const payload = yield* decodeSend(envelope.payload).pipe(
@@ -532,6 +566,7 @@ export const handleForkSendMessage = (envelope: CommandEnvelope): ForkCommandWri
       )
         return yield* Effect.fail(targetInvalidated);
       const context = yield* resolveForkSendContext(
+        deps,
         sql,
         bot,
         loaded.binding,
@@ -568,13 +603,3 @@ export const handleForkSendMessage = (envelope: CommandEnvelope): ForkCommandWri
       };
     }),
   );
-
-export const forkCommandHandlers: ReadonlyMap<
-  string,
-  (envelope: CommandEnvelope) => ForkCommandWrite
-> = new Map<string, (envelope: CommandEnvelope) => ForkCommandWrite>([
-  [ForkCreateSummaryContinuationCommand, handleCreateSummaryContinuation],
-  [ForkUpdateModelOverrideCommand, handleUpdateForkModelOverride],
-  [ForkSendMessageCommand, handleForkSendMessage],
-  [ForkBringBackConclusionCommand, writeBringBackConclusionInTx],
-]);
