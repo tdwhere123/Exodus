@@ -33,7 +33,7 @@ import { Atom } from "effect/reactivity";
 import * as EnvironmentRegistry from "../../connection/registry.ts";
 import {
   applyDomainProjectionStreamItem,
-  createBotDispatchCommand,
+  createExodusDispatchCommand,
   emptyDomainProjectionState,
   makeCreateBotEnvelope,
   makeRenameBotEnvelope,
@@ -87,7 +87,7 @@ const readyProvider = (skills: ServerProvider["skills"] = []): ServerProvider =>
 
 describe("Bot client-runtime helpers", () => {
   it("builds valid command envelopes and binds dispatch to operate permission", () => {
-    const dispatch = createBotDispatchCommand(
+    const dispatch = createExodusDispatchCommand(
       Atom.runtime(
         Layer.effect(
           EnvironmentRegistry.EnvironmentRegistry,

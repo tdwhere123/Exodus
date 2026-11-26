@@ -7,11 +7,8 @@ import * as NodePath from "node:path";
 
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
 
-import { TEST_FORMATS } from "./usageTestFormats.ts";
-import {
-  listTranscriptFiles,
-  readTranscriptRecords,
-} from "./usageTranscriptReader.ts";
+import { TEST_FORMATS } from "../testUtils/usageTestFormats.ts";
+import { listTranscriptFiles, readTranscriptRecords } from "./usageTranscriptReader.ts";
 
 let dir: string;
 
@@ -68,9 +65,9 @@ describe("usageTranscriptReader", () => {
     await NodeFSP.writeFile(NodePath.join(dir, "a.jsonl"), piSession("a"));
     await NodeFSP.writeFile(NodePath.join(dir, "b.jsonl"), piSession("b"));
     const listed = await listTranscriptFiles(dir, 0);
-    assert.deepEqual(
-      listed.files.map((file) => NodePath.basename(file.path)).sort(),
-      ["a.jsonl", "b.jsonl"],
-    );
+    assert.deepEqual(listed.files.map((file) => NodePath.basename(file.path)).sort(), [
+      "a.jsonl",
+      "b.jsonl",
+    ]);
   });
 });

@@ -9,7 +9,8 @@ import { MCP_TOOL_EXPOSURE_HEADER } from "@exodus/provider-core/server/mcpSessio
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ExecutionPermitHttp from "../exodus/authorization/ExecutionPermitHttp.ts";
-import { ExodusToolkit, layerExodusHandlers } from "../exodus/mcp/index.ts";
+import { layer as layerExodusHandlers } from "../exodus/mcp/handlers.ts";
+import { ExodusToolkit } from "../exodus/mcp/tools.ts";
 import {
   EXODUS_DIRECT_TOOLS_HEADER,
   isExodusExecutionKind,

@@ -8,7 +8,6 @@ import {
   type ConversationId,
   type EntityVersion,
   EXODUS_TIMELINE_QUERY_METHODS,
-  EXODUS_WS_METHODS,
   type InternalFault,
   type TimelineQueryError,
   type TimelineRulerRequest,
@@ -20,20 +19,8 @@ import {
   type TimelineWindowCursor,
 } from "@exodus/contracts/exodus";
 import type * as Effect from "effect/Effect";
-import type { Atom } from "effect/reactivity";
 
-import type { EnvironmentRegistry } from "../../connection/registry.ts";
-import { createEnvironmentRpcCommand } from "../../state/runtime.ts";
 import { makeCommandEnvelope } from "../command.ts";
-
-export function createChapterDispatchCommand<R, E>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
-) {
-  return createEnvironmentRpcCommand(runtime, {
-    label: "environment-data:exodus:chapters",
-    tag: EXODUS_WS_METHODS.dispatchCommand,
-  });
-}
 
 export const makeChapterCreateMarkEnvelope = (input: {
   readonly requestId: string;

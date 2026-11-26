@@ -1,5 +1,4 @@
 export {
-  createBotDispatchCommand,
   makeCreateBotEnvelope,
   makeRenameBotEnvelope,
   makeRetryFailedBatchFromCardEnvelope,
@@ -51,7 +50,6 @@ export {
   type BotLifecycleProjectionState,
 } from "./lifecycle/selectors.ts";
 export {
-  createMainDispatchCommand,
   makeMainCancelQueuedItemEnvelope,
   makeMainEditQueuedItemEnvelope,
   makeMainPromoteQueuedItemToSteerEnvelope,
@@ -67,7 +65,6 @@ export {
   selectMainSendEligibility,
 } from "./main/selectors.ts";
 export {
-  createWorkDispatchCommand,
   makeAnswerWorkRuntimeRequestEnvelope,
   makeCancelWorkEnvelope,
   makeMarkWorkUiDeliveredEnvelope,
@@ -104,7 +101,6 @@ export {
 } from "./projectionReducer.ts";
 export { followDomainProjection, subscribeDomainProjection } from "./projectionSubscription.ts";
 export {
-  createRoomDispatchCommand,
   makeAddRoomMemberEnvelope,
   makeCancelRoomDeliveryEnvelope,
   makeChangeRoomCoordinatorEnvelope,
@@ -129,7 +125,6 @@ export {
   type RoomCoordinatorView,
 } from "./rooms/selectors.ts";
 export {
-  createSegmentDispatchCommand,
   makeSegmentConfirmRestartSummaryEnvelope,
   makeSegmentOpenNewEnvelope,
   makeSegmentRestartEnvelope,
@@ -147,7 +142,6 @@ export {
   type RestartSummaryConfirmationView,
 } from "./segments/selectors.ts";
 export {
-  createChapterDispatchCommand,
   createTimelineQueryInvoker,
   makeChapterCreateMarkEnvelope,
   makeChapterDeleteMarkEnvelope,
@@ -172,7 +166,6 @@ export {
   selectWorkerDispatchAnchors,
 } from "./timeline/selectors.ts";
 export {
-  createForkDispatchCommand,
   makeBringBackForkConclusionEnvelope,
   makeCreateNativeForkEnvelope,
   makeCreateSummaryContinuationEnvelope,

@@ -66,6 +66,7 @@ import type { ThreadCheckpointSummary } from "@exodus/client-runtime/state/threa
 import { turnChanges } from "@exodus/client-runtime/state/thread-repositories";
 import { formatDiffCount } from "@exodus/client-runtime/diff-count";
 import type { WorkflowOpening } from "@exodus/client-runtime/state/subagentRuntime";
+import { threadChipCopyTarget } from "@exodus/client-runtime/thread-reference";
 import {
   AuthFilesystemReadScope,
   idleCompactionOf,
@@ -84,7 +85,7 @@ import {
 } from "@exodus/contracts";
 import type { ToolCallVisibility } from "@exodus/contracts/settings";
 import { encodeComposerContextFragment } from "@exodus/shared/composerContextClipboard";
-import { hasThreadLinks, hostedThreadLink, parseThreadLinkHref } from "@exodus/shared/threadLinks";
+import { hasThreadLinks, parseThreadLinkHref } from "@exodus/shared/threadLinks";
 import { PROMPT_LINK_MAX_PROMPT_LENGTH } from "@exodus/shared/promptLinks";
 import {
   parseComposerContextHref,
@@ -185,6 +186,7 @@ import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { FONT_FAMILIES } from "../../lib/fontFamilies";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
+import { copyThreadReference } from "../../lib/copyThreadReference";
 import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
 import { splitMarkdownDetails } from "../../lib/markdownDetails";
 import { markdownReferenceDefinitions, withReferenceDefinitions } from "../../lib/markdownDocument";
@@ -1804,7 +1806,7 @@ function ThreadAutomationMessageRow(props: {
   );
 }
 
-/** Leads with why T3 Code compacted, when it did so without being asked. */
+/** Leads with why Exodus compacted, when it did so without being asked. */
 function compactionLabel(
   label: string,
   title: string | undefined,
@@ -2343,7 +2345,7 @@ function renderFeedEntry(
         >
           {presentation.attribution === "t3code" ? (
             <Text className="mb-1 pr-1 font-t3-medium text-2xs text-foreground-muted opacity-60">
-              {m(msg("Sent by T3 Code"))}
+              {m(msg("Sent by Exodus"))}
             </Text>
           ) : null}
           {mediaAttachments.length + pendingMedia.length > 0 ? (
@@ -3548,7 +3550,20 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       const thread = resolveLinkedThread(href);
       if (thread) {
         if (actionId === "open-thread") onMarkdownLinkPress(href);
-        else if (actionId === "copy-thread-link") copyTextWithHaptic(hostedThreadLink(thread));
+        else if (actionId === "copy-thread-link") {
+          const title =
+            appAtomRegistry.get(environmentThreadShells.threadShellAtom(thread))?.title ??
+            gt("Thread");
+          const target = threadChipCopyTarget(
+            { environmentId: thread.environmentId, threadId: thread.threadId },
+            title,
+            undefined,
+            m,
+          );
+          void copyThreadReference(target).then((didCopy) => {
+            if (!didCopy) Dialog.alert(target.failureTitle, gt("Try copying this thread again."));
+          });
+        }
         return;
       }
       const deviceUrl = deviceLoopbackUrl(href);

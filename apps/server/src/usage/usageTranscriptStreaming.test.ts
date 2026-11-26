@@ -5,7 +5,7 @@ import * as NodePath from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
 
-import { TEST_FORMATS } from "./usageTestFormats.ts";
+import { TEST_FORMATS } from "../testUtils/usageTestFormats.ts";
 import { readTranscriptRecords } from "./usageTranscriptReader.ts";
 
 let dir: string;

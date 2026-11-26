@@ -49,7 +49,7 @@ import {
   applyDomainProjectionStreamItem,
   canCancelDelivery,
   canRetryDelivery,
-  createRoomDispatchCommand,
+  createExodusDispatchCommand,
   emptyDomainProjectionState,
   foldDomainProjectionStream,
   makeAddRoomMemberEnvelope,
@@ -173,7 +173,7 @@ const makeDeliveryFixture = (input: {
 
 describe("Exodus Room client-runtime envelopes and selectors", () => {
   it("builds valid Room command envelopes and binds dispatch to operate permission", () => {
-    const dispatch = createRoomDispatchCommand(
+    const dispatch = createExodusDispatchCommand(
       Atom.runtime(
         Layer.effect(
           EnvironmentRegistry.EnvironmentRegistry,

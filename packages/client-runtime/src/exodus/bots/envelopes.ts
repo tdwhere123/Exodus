@@ -1,6 +1,5 @@
 import {
   CreateBotCommand,
-  EXODUS_WS_METHODS,
   RenameBotCommand,
   RetryFailedBotBatchCommand,
   SetBotSkillEnabledCommand,
@@ -17,20 +16,8 @@ import {
   type RequestId,
   type SkillId,
 } from "@exodus/contracts/exodus";
-import type { Atom } from "effect/reactivity";
 
-import type { EnvironmentRegistry } from "../../connection/registry.ts";
-import { createEnvironmentRpcCommand } from "../../state/runtime.ts";
 import { makeCommandEnvelope } from "../command.ts";
-
-export function createBotDispatchCommand<R, E>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
-) {
-  return createEnvironmentRpcCommand(runtime, {
-    label: "environment-data:exodus:bots",
-    tag: EXODUS_WS_METHODS.dispatchCommand,
-  });
-}
 
 export const makeCreateBotEnvelope = (input: {
   readonly requestId: string;

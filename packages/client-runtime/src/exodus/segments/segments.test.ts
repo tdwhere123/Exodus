@@ -23,7 +23,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import * as EnvironmentRegistry from "../../connection/registry.ts";
 import {
-  createSegmentDispatchCommand,
+  createExodusDispatchCommand,
   foldDomainProjectionStream,
   formatRestartSummaryConfirmationPreview,
   makeSegmentConfirmRestartSummaryEnvelope,
@@ -53,7 +53,7 @@ const PROJ_UNGRANTED = ProjectId.make("proj-ungranted");
 
 describe("Exodus client-runtime segments", () => {
   it("builds segment lifecycle command envelopes cleanly", () => {
-    const dispatch = createSegmentDispatchCommand(
+    const dispatch = createExodusDispatchCommand(
       Atom.runtime(
         Layer.effect(
           EnvironmentRegistry.EnvironmentRegistry,

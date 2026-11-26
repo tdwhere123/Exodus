@@ -372,7 +372,7 @@ export const analyzeOpenedPoll = <Entry extends { readonly createdAt: string }>(
 const refuse = Effect.fn("Workflows.disabled")(function* () {
   return yield* new WorkflowInputError({
     problem:
-      "This server defines no workflows yet. Add a file to the workflows folder of its T3 home.",
+      "This server defines no workflows yet. Add a file to the workflows folder of its Exodus home.",
   });
 });
 

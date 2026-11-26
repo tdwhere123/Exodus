@@ -1,7 +1,6 @@
 import {
   type BotId,
   type CommandEnvelope,
-  EXODUS_WS_METHODS,
   MainCancelQueuedItemCommand,
   MainCancelQueuedItemPayload,
   MainEditQueuedItemCommand,
@@ -24,10 +23,7 @@ import type {
   RunId,
 } from "@exodus/contracts";
 import * as Schema from "effect/Schema";
-import type { Atom } from "effect/reactivity";
 
-import type { EnvironmentRegistry } from "../../connection/registry.ts";
-import { createEnvironmentRpcCommand } from "../../state/runtime.ts";
 import { makeCommandEnvelope } from "../command.ts";
 
 const encodeSendPayload = Schema.encodeSync(MainSendPayload);
@@ -38,15 +34,6 @@ const encodePromoteQueuedItemToSteerPayload = Schema.encodeSync(
   MainPromoteQueuedItemToSteerPayload,
 );
 const encodeUpdateModelPayload = Schema.encodeSync(MainUpdateModelPayload);
-
-export function createMainDispatchCommand<R, E>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
-) {
-  return createEnvironmentRpcCommand(runtime, {
-    label: "environment-data:exodus:main",
-    tag: EXODUS_WS_METHODS.dispatchCommand,
-  });
-}
 
 export const makeMainSendEnvelope = (input: {
   readonly requestId: string;
