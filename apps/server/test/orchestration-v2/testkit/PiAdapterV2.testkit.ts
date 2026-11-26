@@ -8,7 +8,9 @@ import {
 } from "@exodus/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
@@ -344,9 +346,13 @@ const REPLAY_PID = 999_999_999;
 
 function makePiReplaySpawner(
   controller: PiReplayController,
+  onSpawnCwd?: (cwd: string) => void,
 ): ChildProcessSpawner.ChildProcessSpawner["Service"] {
   return ChildProcessSpawner.make((command) =>
     Effect.gen(function* () {
+      if (ChildProcess.isStandardCommand(command) && typeof command.options.cwd === "string") {
+        onSpawnCwd?.(command.options.cwd);
+      }
       const process = controller.spawn(command, yield* Queue.unbounded<Uint8Array, Cause.Done>());
       yield* Effect.addFinalizer(() => Effect.sync(() => controller.close(process)));
       const split = makeLineSplitter();
@@ -377,7 +383,45 @@ export function layer<E, R>(input: {
   readonly binaryPath: string;
   readonly launchArgs: string;
   readonly environment?: ResolvedProviderInstanceEnvironment;
+  readonly replaySessionCwd?: () => string | undefined;
 }) {
+  const replayFsLayer =
+    input.replaySessionCwd === undefined
+      ? NodeServices.layer
+      : Layer.effect(
+          FileSystem.FileSystem,
+          Effect.gen(function* () {
+            const base = yield* FileSystem.FileSystem;
+            return {
+              ...base,
+              open: (filePath, options) => {
+                const cwd = input.replaySessionCwd?.();
+                if (filePath.startsWith("/pi-sessions/") && cwd !== undefined) {
+                  const encoded = new TextEncoder().encode(
+                    `${JSON.stringify({
+                      type: "session",
+                      version: 3,
+                      id: "replay",
+                      timestamp: "2026-01-01T00:00:00.000Z",
+                      cwd,
+                    })}\n`,
+                  );
+                  let offset = 0;
+                  return Effect.succeed({
+                    readAlloc: (size) =>
+                      Effect.sync(() => {
+                        if (offset >= encoded.length) return Option.none();
+                        const slice = encoded.subarray(offset, offset + Number(size));
+                        offset += slice.length;
+                        return Option.some(slice);
+                      }),
+                  } as FileSystem.File);
+                }
+                return base.open(filePath, options);
+              },
+            };
+          }),
+        ).pipe(Layer.provideMerge(NodeServices.layer));
   return ProviderAdapterRegistry.layerFromAdaptersEffect(
     PiAdapterV2Driver.create({
       instanceId: ProviderInstanceId.make(PI_PROVIDER),
@@ -395,7 +439,7 @@ export function layer<E, R>(input: {
     Layer.provide(
       Layer.mergeAll(
         TestProviderHost.layer().pipe(Layer.provide(NodeServices.layer)),
-        NodeServices.layer,
+        replayFsLayer,
         IdAllocator.layer,
       ),
     ),
@@ -424,20 +468,25 @@ export const PiOrchestratorReplayHarness: OrchestratorV2ProviderReplayHarness<
           }),
       ),
     ),
-  makeProviderAdapterRegistryLayer: (transcript) =>
-    layer({
+  makeProviderAdapterRegistryLayer: (transcript) => {
+    let lastSpawnCwd: string | undefined;
+    return layer({
       scenario: transcript.scenario,
       binaryPath: "pi",
       launchArgs: metadataString(transcript, "launchArgs"),
+      replaySessionCwd: () => lastSpawnCwd,
       spawner: Layer.effect(
         ChildProcessSpawner.ChildProcessSpawner,
         Effect.gen(function* () {
           const controller = new PiReplayController(transcript);
           yield* Effect.addFinalizer(() => Effect.sync(() => controller.assertComplete()));
-          return makePiReplaySpawner(controller);
+          return makePiReplaySpawner(controller, (cwd) => {
+            lastSpawnCwd = cwd;
+          });
         }),
       ),
-    }),
+    });
+  },
 };
 
 export function makePiRecordingSpawner(

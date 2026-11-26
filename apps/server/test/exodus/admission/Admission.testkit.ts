@@ -40,7 +40,7 @@ export const admitFixture = Effect.fn("AdmissionFixture.admit")(function* (
     readonly message?: string;
     readonly dispatch?: Pick<
       ExodusDispatchEffect["message"],
-      "messageId" | "createdBy" | "creationSource"
+      "messageId" | "createdBy" | "creationSource" | "heldQueueDisposition"
     >;
   } = {},
 ) {

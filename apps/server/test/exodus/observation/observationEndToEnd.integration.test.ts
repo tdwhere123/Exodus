@@ -322,6 +322,19 @@ const waitForRequest = (pi: Pi, count: number) =>
     }),
   );
 
+const unwrapAttributedText = (text: string): string => {
+  const start = text.indexOf('{"author":');
+  if (start < 0) return text;
+  const end = text.lastIndexOf("}");
+  if (end <= start) return text;
+  try {
+    const parsed = JSON.parse(text.slice(start, end + 1)) as { readonly text?: unknown };
+    return typeof parsed.text === "string" ? parsed.text : text;
+  } catch {
+    return text;
+  }
+};
+
 const assertThinWake = (
   request: Pi["endpoint"]["requests"][number],
   subscriptionId: ObservationSubscriptionId,
@@ -340,9 +353,10 @@ const assertThinWake = (
     events.every(({ eventId }) => text.includes(eventId)),
   );
   expect(candidates).toHaveLength(1);
-  const headerStart = candidates[0]!.indexOf(JSON.stringify({ subscriptionId }).slice(0, -1));
+  const body = unwrapAttributedText(candidates[0]!);
+  const headerStart = body.indexOf(JSON.stringify({ subscriptionId }).slice(0, -1));
   expect(headerStart).toBeGreaterThanOrEqual(0);
-  const header = decodeWake(candidates[0]!.slice(headerStart).split("\n\nGoal: ", 1)[0]!.trim(), {
+  const header = decodeWake(body.slice(headerStart).split("\n\nGoal: ", 1)[0]!.trim(), {
     onExcessProperty: "error",
   });
   expect(header.subscriptionId).toBe(subscriptionId);
@@ -888,10 +902,43 @@ it.live("shares PR reads and publishes a project fact without starting Main", ()
       const now = yield* nowIso;
       const target = { host: "github.com", repository: "owner/repo", number: 42 };
       const url = "https://github.com/owner/repo/pull/42";
+      // Exodus-bound Main threads cannot enable native PR babysitting.
+      const rejectedMainWatch = yield* engine
+        .dispatch({
+          type: "thread.pull-request.watch",
+          commandId: CommandId.make("watch-pull-request-main"),
+          threadId,
+          ...target,
+          watching: true,
+          link: { url, source: "manual" },
+        })
+        .pipe(Effect.flip);
+      expect(String("cause" in rejectedMainWatch ? rejectedMainWatch.cause : rejectedMainWatch)).toContain(
+        "Native pull request babysitting requires a verified native coding thread.",
+      );
+      const nativeThreadId = ThreadId.make("thread:observations:native-pr");
+      yield* engine.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-native-pr-thread"),
+        threadId: nativeThreadId,
+        projectId,
+        title: "Native PR thread",
+        modelSelection: {
+          instanceId: pi.instanceId,
+          model,
+          options: [{ id: "thinking", value: "off" }],
+        },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
       yield* engine.dispatch({
         type: "thread.pull-request.watch",
         commandId: CommandId.make("watch-pull-request"),
-        threadId,
+        threadId: nativeThreadId,
         ...target,
         watching: true,
         link: { url, source: "manual" },
@@ -990,7 +1037,8 @@ it.live("shares PR reads and publishes a project fact without starting Main", ()
       expect((yield* readCached("other-account"))?.title).toBe("Credential-isolated pull request");
       expect(pi.endpoint.requestCount).toBe(0);
 
-      const [initialLink] = (yield* engine.getThreadProjection(threadId)).thread.pullRequests ?? [];
+      const [initialLink] =
+        (yield* engine.getThreadProjection(nativeThreadId)).thread.pullRequests ?? [];
       const initialWatch = initialLink!.watch!;
       const rejected = yield* engine
         .dispatch({
@@ -1012,7 +1060,7 @@ it.live("shares PR reads and publishes a project fact without starting Main", ()
         })
         .pipe(Effect.provideContext(Context.empty()), Effect.flip);
       expect(String("cause" in rejected ? rejected.cause : rejected)).toContain(
-        "requires formal admission",
+        "The pull request watch ended or its thread settled",
       );
       expect(pi.endpoint.requestCount).toBe(0);
 
@@ -1027,6 +1075,7 @@ it.live("shares PR reads and publishes a project fact without starting Main", ()
         path: "README.md",
         reviewState: null,
       });
+      pi.endpoint.enqueue(done);
       yield* reactor.sweep;
 
       const sql = yield* SqlClient.SqlClient;
@@ -1050,11 +1099,17 @@ it.live("shares PR reads and publishes a project fact without starting Main", ()
       });
       expect(page.kind).toBe("page");
       expect(JSON.stringify(page)).toContain(sentinel);
-      const projection = yield* engine.getThreadProjection(threadId);
-      expect(projection.thread.pullRequests?.[0]?.watch?.remarkIds).toContain("review-comment-1");
-      expect(projection.runs).toEqual([]);
+      const nativeProjection = yield* engine.getThreadProjection(nativeThreadId);
+      expect(nativeProjection.thread.pullRequests?.[0]?.watch?.remarkIds).toContain(
+        "review-comment-1",
+      );
+      yield* until(
+        engine.getThreadProjection(nativeThreadId),
+        (projection) => projection.runs.some((run) => run.status === "completed"),
+      );
+      const mainProjection = yield* engine.getThreadProjection(threadId);
+      expect(mainProjection.runs).toEqual([]);
       expect(yield* wakeStates(subscriptionId)).toEqual([]);
-      expect(pi.endpoint.requestCount).toBe(0);
     }),
   ),
 );

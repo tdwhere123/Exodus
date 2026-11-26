@@ -172,12 +172,22 @@ it.effect("links a user dispatch to its own run when sending releases the held q
     const stopped = yield* orchestrator.getThreadProjection(threadId);
     const held = stopped.runs.find((run) => run.userMessageId === queuedMessageId)!;
     assert.equal(held.status, "queued");
-    assert.isTrue(held.queueHeld);
+    assert.isDefined(stopped.thread.queuePause?.hold);
 
     const incomingMessageId = MessageId.make("message:releases-held-queue");
     const receipt = yield* admitFixture(
       { ...envelope, requestId: RequestId.make("request:releases-held-queue") },
-      { dispatch: { messageId: incomingMessageId, createdBy: "user", creationSource: "web" } },
+      {
+        dispatch: {
+          messageId: incomingMessageId,
+          createdBy: "user",
+          creationSource: "web",
+          heldQueueDisposition: {
+            action: "clear_and_send",
+            expectedPauseVersion: stopped.thread.queuePause!.version,
+          },
+        },
+      },
     );
     assert.isTrue(yield* worker.runOnce());
 

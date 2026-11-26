@@ -968,7 +968,7 @@
       "apps/server/src/orchestration-v2/commands/execution/steerDispatch.ts#Orchestrator.dispatchSteerIntoRun": 509,
       "apps/server/src/orchestration-v2/commands/execution/steerDispatch.ts#makeSteerDispatch": 573,
       "apps/server/src/orchestration-v2/commands/execution/steeringEvents.ts#steeringRestartEvents": 187,
-      "apps/server/src/orchestration-v2/commands/reactions.ts#startOrchestratorReactions": 279,
+      "apps/server/src/orchestration-v2/commands/reactions.ts#startOrchestratorReactions": 260,
       "apps/server/src/orchestration-v2/commands/readFacade.ts#makeOrchestratorReadFacade": 211,
       "apps/server/src/orchestration-v2/commands/stop/backgroundSettle.ts#Orchestrator.dispatchBackgroundWorkSettle": 140,
       "apps/server/src/orchestration-v2/commands/stop/backgroundSettle.ts#Orchestrator.settleInterruptedRun": 195,

@@ -671,7 +671,7 @@ export function makeDelegationRequestCommands({
         original.completionWake === "never"
           ? undefined
           : { state: "pending", observedByRunId: null },
-      status: run.status === "queued" ? (run.queueHeld === true ? "idle" : "pending") : "running",
+      status: run.status !== "queued" ? "running" : run.queueHeld === true || child.queuePause?.hold != null ? "idle" : "pending",
       progress: undefined,
       cancelledRunId: undefined,
       result: null,

@@ -31,6 +31,26 @@ const parentTaskSyncRetry = Schedule.exponential("1 second").pipe(
   Schedule.upTo({ duration: Duration.hours(1) }),
 );
 
+function makeChildWorkSettlePredicate() {
+  const holdingTaskIdsByProviderThread = new Map<string, ReadonlySet<string>>();
+  return (stored: OrchestrationV2StoredEvent) => {
+    const { event } = stored;
+    if (event.type === "thread.queue-pause-updated") return true;
+    if (event.type === "subagent.updated")
+      return !isOrchestrationV2WorkActive(event.payload.status);
+    if (event.type !== "provider-thread.updated") return false;
+    const holding = new Set(
+      (event.payload.pendingBackgroundTasks ?? [])
+        .filter((task) => backgroundWorkHoldsCompletion([task]))
+        .map((task) => task.taskId),
+    );
+    const previous = holdingTaskIdsByProviderThread.get(event.payload.id);
+    if (holding.size > 0) holdingTaskIdsByProviderThread.set(event.payload.id, holding);
+    else holdingTaskIdsByProviderThread.delete(event.payload.id);
+    return previous !== undefined && [...previous].some((taskId) => !holding.has(taskId));
+  };
+}
+
 // The layer span covers subscription startup. Each reaction owns its processing span.
 export const startOrchestratorReactions = Effect.fnUntraced(function* ({
   projectionStore,
@@ -277,30 +297,13 @@ export const startOrchestratorReactions = Effect.fnUntraced(function* ({
     );
 
   // A child whose run ends while its background tasks or its own subagents still run has no
-  // result yet. When that work settles there is no run update to finalize it, so these events
-  // do it. A roster counts when a task seen holding leaves it, since that may be one follow-up's.
-  const holdingTaskIdsByProviderThread = new Map<string, ReadonlySet<string>>();
-  const settlesChildWork = (stored: OrchestrationV2StoredEvent) => {
-    const { event } = stored;
-    if (event.type === "subagent.updated")
-      return !isOrchestrationV2WorkActive(event.payload.status);
-    if (event.type !== "provider-thread.updated") return false;
-    const holding = new Set(
-      (event.payload.pendingBackgroundTasks ?? [])
-        .filter((task) => backgroundWorkHoldsCompletion([task]))
-        .map((task) => task.taskId),
-    );
-    const previous = holdingTaskIdsByProviderThread.get(event.payload.id);
-    if (holding.size > 0) holdingTaskIdsByProviderThread.set(event.payload.id, holding);
-    else holdingTaskIdsByProviderThread.delete(event.payload.id);
-    return previous !== undefined && [...previous].some((taskId) => !holding.has(taskId));
-  };
-  yield* Stream.merge(
-    eventSink.stream({
-      afterSequence: terminalEventsAfterSequence,
-      eventType: "provider-thread.updated",
-    }),
-    eventSink.stream({ afterSequence: terminalEventsAfterSequence, eventType: "subagent.updated" }),
+  // result yet. When that work settles or its queue pause flips, update the parent task card.
+  const settlesChildWork = makeChildWorkSettlePredicate();
+  yield* Stream.mergeAll(
+    (["provider-thread.updated", "subagent.updated", "thread.queue-pause-updated"] as const).map(
+      (eventType) => eventSink.stream({ afterSequence: terminalEventsAfterSequence, eventType }),
+    ),
+    { concurrency: "unbounded" },
   ).pipe(
     Stream.filter(settlesChildWork),
     Stream.runForEach((stored) =>

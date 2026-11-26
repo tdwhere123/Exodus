@@ -4658,21 +4658,21 @@ describe("orchestration v2 provider switching", () => {
     }),
   );
 
-  // regression: #21314 a queued PR update must follow the provider that took over the thread
+  // Queued PR updates keep their frozen admitted model selection and stay blocked while its provider is limited.
   it.live.each([
-    ["automatic", "Claude"],
-    ["queue.resume", "compatible Codex"],
-    ["queue.resume", "broken compatible Codex"],
+    ["automatic", "alternate provider"],
+    ["queue.resume", "compatible alternate"],
+    ["queue.resume", "broken compatible alternate"],
   ] as const)(
-    "delivers a queued PR update on the current provider through %s (%s)",
+    "preserves the admitted model of a queued PR update across %s (%s)",
     ([delivery, target]) =>
       Effect.gen(function* () {
         const cwd = yield* checkpointWorkspace(`pr-wake-${delivery}`);
         const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
         const started = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
-        const compatible = target !== "Claude";
-        const broken = target === "broken compatible Codex";
+        const compatible = target !== "alternate provider";
+        const broken = target === "broken compatible alternate";
         const generation = yield* Ref.make(0);
         const selection = {
           ...(compatible
@@ -4815,6 +4815,25 @@ describe("orchestration v2 provider switching", () => {
 
           if (delivery === "automatic") {
             yield* dispatch("Take over the work", selection);
+            yield* orchestrator.streamStoredEvents.pipe(
+              Stream.filter(
+                ({ event }) =>
+                  event.type === "run.updated" &&
+                  event.runId !== active.id &&
+                  event.runId !== wake.id &&
+                  event.payload.status === "completed",
+              ),
+              Stream.runHead,
+            );
+            yield* worker.drain();
+            const after = yield* orchestrator.getThreadProjection(threadId);
+            const turns = yield* Ref.get(capturedTurns);
+            assert.lengthOf(turns, 2);
+            assert.deepEqual(turns[1]?.modelSelection, selection);
+            const queuedWake = after.runs.find((run) => run.id === wake.id)!;
+            assert.equal(queuedWake.status, "queued");
+            assert.deepEqual(queuedWake.modelSelection, PI_MODEL_SELECTION);
+            assert.equal(queuedWake.providerInstanceId, PI_MODEL_SELECTION.instanceId);
           } else {
             yield* orchestrator.dispatch({
               type: "thread.model-selection.set",
@@ -4822,70 +4841,24 @@ describe("orchestration v2 provider switching", () => {
               threadId,
               modelSelection: selection,
             });
-            yield* orchestrator.dispatch({
-              type: "queue.resume",
-              commandId: CommandId.make("resume"),
-              threadId,
-            });
+            const refused = yield* orchestrator
+              .dispatch({
+                type: "queue.resume",
+                commandId: CommandId.make("resume"),
+                threadId,
+              })
+              .pipe(Effect.flip);
+            assert.include(
+              String("cause" in refused ? refused.cause : refused),
+              "Continue the limited thread before resuming its queue.",
+            );
+            const after = yield* orchestrator.getThreadProjection(threadId);
+            const queuedWake = after.runs.find((run) => run.id === wake.id)!;
+            assert.equal(queuedWake.status, "queued");
+            assert.deepEqual(queuedWake.modelSelection, PI_MODEL_SELECTION);
+            assert.equal(queuedWake.providerInstanceId, PI_MODEL_SELECTION.instanceId);
+            assert.deepEqual(after.thread.modelSelection, selection);
           }
-          yield* orchestrator.streamStoredEvents.pipe(
-            Stream.filter(
-              ({ event }) =>
-                event.type === "run.updated" &&
-                event.runId === wake.id &&
-                (event.payload.status === "completed" || event.payload.status === "failed"),
-            ),
-            Stream.runHead,
-          );
-          yield* worker.drain();
-          const after = yield* orchestrator.getThreadProjection(threadId);
-          const turns = yield* Ref.get(capturedTurns);
-          assert.lengthOf(turns, delivery === "automatic" ? 3 : 2);
-          const executed = turns.at(-1)!;
-          assert.equal(executed.driver, compatible ? PI_DRIVER : PI_DRIVER);
-          assert.include(executed.text, "Review the new PR comments");
-          assert.deepEqual(executed.modelSelection, selection);
-          assert.deepEqual(after.thread.modelSelection, selection);
-          const delivered = after.runs.find((run) => run.id === wake.id)!;
-          assert.equal(delivered.status, "completed");
-          assert.deepEqual(delivered.modelSelection, selection);
-          assert.equal(delivered.providerInstanceId, selection.instanceId);
-          assert.equal(delivered.providerThreadId, executed.providerThreadId);
-          assert.equal(after.thread.activeProviderThreadId, delivered.providerThreadId);
-          if (delivery === "automatic") {
-            assert.equal(executed.providerThreadId, turns[1]!.providerThreadId);
-            assert.equal(executed.nativeThreadId, turns[1]!.nativeThreadId);
-          }
-          if (broken) {
-            assert.notEqual(executed.nativeThreadId, turns[0]!.nativeThreadId);
-            assert.isFalse(executed.nativeThreadHasTurns);
-            assert.include(executed.text, "Original work");
-          }
-          if (compatible && !broken) {
-            assert.equal(executed.nativeThreadId, turns[0]!.nativeThreadId);
-            assert.isEmpty(after.contextHandoffs);
-          }
-          assert.equal(
-            after.providerThreads.find((entry) => entry.id === delivered.providerThreadId)
-              ?.providerInstanceId,
-            selection.instanceId,
-          );
-          assert.equal(
-            after.turnItems.find(
-              (entry) => entry.type === "notification" && entry.runId === wake.id,
-            )?.providerThreadId,
-            delivered.providerThreadId,
-          );
-          const attempt = after.attempts.find((entry) => entry.id === delivered.activeAttemptId);
-          const root = after.nodes.find((entry) => entry.id === delivered.rootNodeId);
-          assert.equal(attempt?.providerInstanceId, selection.instanceId);
-          assert.equal(attempt?.providerThreadId, delivered.providerThreadId);
-          assert.equal(root?.providerThreadId, delivered.providerThreadId);
-          assert.equal(
-            after.checkpointScopes.find((entry) => entry.id === root?.checkpointScopeId)
-              ?.providerThreadId,
-            delivered.providerThreadId,
-          );
         }).pipe(
           Effect.provide(
             ProviderReplayHarness.layerWithRegistry(

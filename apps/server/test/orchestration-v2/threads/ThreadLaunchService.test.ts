@@ -1949,6 +1949,14 @@ it.effect.each(["fails", "is interrupted"] as const)(
             threadId: launched.threadId,
             runId: launched.projection.runs[0]!.id,
           });
+          const paused = yield* threads.getThreadProjection(launched.threadId);
+          assert.equal(paused.thread.queuePause?.hold?.reason, "user_stop");
+          yield* threads.dispatch({
+            type: "queue.resume",
+            commandId: CommandId.make("command:launch:queued-setup-resume-pause"),
+            threadId: launched.threadId,
+            expectedPauseVersion: paused.thread.queuePause!.version,
+          });
         }
 
         yield* threads.streamStoredEventsFrom({ threadId: launched.threadId }).pipe(
@@ -2116,6 +2124,15 @@ it.effect.each(["failed", "interrupted"] as const)(
         ),
         Stream.runHead,
       );
+      if (ending === "interrupted") {
+        const paused = yield* threads.getThreadProjection(launched.threadId);
+        yield* threads.dispatch({
+          type: "queue.resume",
+          commandId: CommandId.make("command:launch:late-queued-follow-up:resume"),
+          threadId: launched.threadId,
+          expectedPauseVersion: paused.thread.queuePause!.version,
+        });
+      }
 
       const queued = yield* threads.sendToThread({
         projectId,

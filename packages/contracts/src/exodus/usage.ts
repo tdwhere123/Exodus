@@ -32,7 +32,7 @@ export const AttributedUsageEntry = Schema.Struct({
   runId: RunId,
   attemptId: Schema.NullOr(WorkAttemptId),
   providerInstanceId: ProviderInstanceId,
-  conversationId: ConversationId,
+  conversationId: Schema.NullOr(ConversationId),
   bindingKind: UsageBindingKind,
   threadId: ThreadId,
   usageStatus: RunUsageStatus,

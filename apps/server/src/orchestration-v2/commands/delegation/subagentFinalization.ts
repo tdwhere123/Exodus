@@ -140,6 +140,16 @@ function parentNodeAndTurnItemEvents(input: {
   ];
 }
 
+function nonTerminalSubagentStatus(
+  childRun: OrchestrationV2Run,
+  userStopHeld: boolean,
+): OrchestrationV2Subagent["status"] {
+  if (childRun.status === "queued") {
+    return childRun.queueHeld === true || userStopHeld ? "idle" : "pending";
+  }
+  return childRun.status === "waiting" ? "waiting" : "running";
+}
+
 export interface SubagentFinalizationDeps {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly idAllocator: IdAllocatorV2["Service"];
@@ -235,8 +245,9 @@ export function makeSubagentFinalization({
       const withHeldMessages = Effect.fn("Orchestrator.readHeldRunMessages")(function* <
         A extends Omit<DelegatedChildControls, "runsFloor">,
       >(read: A) {
+        const userStopHeld = read.thread.queuePause?.hold != null;
         const heldRunIds = read.runs.flatMap((run) =>
-          run.status === "queued" && run.queueHeld === true ? [run.id] : [],
+          run.status === "queued" && (run.queueHeld === true || userStopHeld) ? [run.id] : [],
         );
         if (heldRunIds.length === 0) return read;
         const { messages } = yield* projectionStore.getThreadRecords(childThreadId, ["messages"], {
@@ -315,16 +326,10 @@ export function makeSubagentFinalization({
     childRun: OrchestrationV2Run,
     task: OrchestrationV2Subagent,
     syncRunId: RunId | undefined,
+    userStopHeld: boolean,
   ) {
-    if (childRun.delegatedTaskId === undefined || childRun.id !== syncRunId) return;
-    const status: OrchestrationV2Subagent["status"] =
-      childRun.status === "queued"
-        ? childRun.queueHeld === true
-          ? "idle"
-          : "pending"
-        : childRun.status === "waiting"
-          ? "waiting"
-          : "running";
+    if (childRun.delegatedTaskId === undefined || (syncRunId !== undefined && childRun.id !== syncRunId)) return;
+    const status = nonTerminalSubagentStatus(childRun, userStopHeld);
     if (task.result !== null || task.status === status) return;
     const parent = yield* projectionStore.getThreadRecords(parentThreadId, ["nodes", "turnItems"], {
       nodeIds: [task.id],
@@ -392,12 +397,7 @@ export function makeSubagentFinalization({
       let outcome = runOutcome(childRun);
       let terminalStatus = delegatedTaskTerminalStatus(outcome);
       if (terminalStatus === null) {
-        return yield* syncNonTerminalSubagentStatus(
-          parentThreadId,
-          childRun,
-          options.task,
-          options.syncRunId,
-        );
+        return yield* syncNonTerminalSubagentStatus(parentThreadId, childRun, options.task, options.syncRunId, childControls.thread.queuePause?.hold != null);
       }
       // A follow-up ends with the work it awaits, as the original task does. A cancelled task
       // does not wait for the background work its cancel is stopping.

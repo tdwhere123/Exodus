@@ -46,7 +46,7 @@ const AttributedRunRow = Schema.Struct({
   runId: RunId,
   attemptId: Schema.NullOr(WorkAttemptId),
   providerInstanceId: ProviderInstanceId,
-  conversationId: ConversationId,
+  conversationId: Schema.NullOr(ConversationId),
   bindingKind: BindingKind,
   threadId: ThreadId,
 });
@@ -86,7 +86,7 @@ interface RunRow {
   readonly runId: string;
   readonly attemptId: string | null;
   readonly providerInstanceId: string;
-  readonly conversationId: string;
+  readonly conversationId: string | null;
   readonly bindingKind: string;
   readonly threadId: string;
 }
@@ -138,7 +138,11 @@ const make = Effect.gen(function* () {
       ORDER BY run.requested_at, run.run_id
     `;
     const decoded = yield* Effect.forEach(rows, (row) =>
-      decodeAttributedRun({ ...row, attemptId: row.attemptId ?? null }).pipe(Effect.catch(asFault)),
+      decodeAttributedRun({
+        ...row,
+        attemptId: row.attemptId ?? null,
+        conversationId: row.conversationId ?? null,
+      }).pipe(Effect.catch(asFault)),
     );
     if (decoded.length === 0) {
       return {

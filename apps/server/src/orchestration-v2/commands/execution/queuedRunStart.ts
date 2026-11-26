@@ -321,7 +321,7 @@ export function makeQueuedRunStart({
       (yield* projectionStore
         .getThreadRecords(threadId, ["subagents"], { subagentIds: source.taskIds })
         .pipe(mapProjectionError(threadId))).subagents[0];
-    if (task === undefined) return undefined;
+    if (task === undefined) return false;
     const childThreadId = task.childThreadId;
     if (
       childThreadId === null ||

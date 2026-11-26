@@ -25,7 +25,7 @@ export interface AttributedUsageEntry {
   readonly runId: RunId;
   readonly attemptId: WorkAttemptId | null;
   readonly providerInstanceId: ProviderInstanceId;
-  readonly conversationId: ConversationId;
+  readonly conversationId: ConversationId | null;
   readonly bindingKind: UsageBindingKind;
   readonly threadId: ThreadId;
   readonly usageStatus: RunUsageStatus;

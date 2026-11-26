@@ -400,6 +400,7 @@ export function subagentHoldsCompletion(
 }
 
 export function delegatedTaskProgress(projection: {
+  readonly thread?: Pick<OrchestrationV2ThreadProjection["thread"], "queuePause">;
   readonly runs: OrchestrationV2ThreadProjection["runs"];
   readonly messages: ReadonlyArray<
     Pick<OrchestrationV2ConversationMessage, "runId" | "notification" | "createdBy">
@@ -415,7 +416,9 @@ export function delegatedTaskProgress(projection: {
   const workRuns = projection.runs.filter(
     (run) => !monitorRuns.has(run.id) && run.status !== "rolled_back",
   );
-  const held = (run: OrchestrationV2Run) => run.status === "queued" && run.queueHeld === true;
+  const userStopHeld = projection.thread?.queuePause?.hold != null;
+  const held = (run: OrchestrationV2Run) =>
+    run.status === "queued" && (run.queueHeld === true || userStopHeld);
   const active = workRuns.some((run) => !terminal(run.status) && !held(run));
   // Held wakes wait on nobody, but a held message the user wrote is the child's next work.
   const userRunIds = new Set(

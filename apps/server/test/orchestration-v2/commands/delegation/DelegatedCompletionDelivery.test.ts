@@ -22,6 +22,7 @@ import {
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
+  RunAttemptId,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -420,10 +421,9 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
           (task) => task.runId === wake.id,
         )!;
         yield* orchestrator.dispatch({
-          type: "run.interrupt",
+          type: "thread.stop",
           commandId: CommandId.make("stop-wake-interrupt"),
           threadId,
-          runId: wake.id,
         });
         const stopped = yield* orchestrator.getThreadProjection(threadId);
         for (const runId of [originRunId, wake.id]) {
@@ -454,6 +454,10 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
           attachments: [],
           modelSelection,
           dispatchMode: { type: "queue_after_active" },
+          heldQueueDisposition: {
+            action: "resume_then_send",
+            expectedPauseVersion: stopped.thread.queuePause!.version,
+          },
         });
         yield* orchestrator.resumeQueuedRuns;
         const newer = yield* orchestrator.getThreadProjection(threadId);
@@ -2796,10 +2800,12 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         )!;
         assert.isFalse((shell.pendingBackgroundTasks ?? []).some((row) => row.taskId === task.id));
         const resumeSequence = yield* eventSink.latestSequence();
+        const childPaused = yield* orchestrator.getThreadProjection(child.childThreadId);
         yield* orchestrator.dispatch({
           type: "queue.resume",
           threadId: child.childThreadId,
           commandId: CommandId.make("command:held-followup:resume"),
+          expectedPauseVersion: childPaused.thread.queuePause!.version,
         });
         yield* waitForStatus(resumeSequence, "running");
         const resumed = yield* orchestrator.getThreadProjection(parentThreadId);
@@ -6033,18 +6039,126 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         status: "running",
         now,
       });
+      const queuedProviderThreadId = ProviderThreadId.make("provider-thread:failed-hold-child:3");
+      const queuedRootNodeId = NodeId.make("node:failed-hold-child:3");
+      const queuedAttemptId = RunAttemptId.make("attempt:failed-hold-child:3");
       const queued = runEvent({
         threadId: child.childThreadId,
         runId: RunId.make("run:failed-hold-child:3"),
         ordinal: 3,
         status: "queued",
+        providerThreadId: queuedProviderThreadId,
         now,
       });
       yield* eventSink.write({
         commandId: CommandId.make("command:failed-hold-child:resumed"),
         events: [
           activeRun,
-          { ...queued, payload: { ...queued.payload, startedAt: null, completedAt: null } },
+          {
+            id: EventId.make("event:failed-hold-child:3:provider-thread"),
+            type: "provider-thread.updated",
+            threadId: child.childThreadId,
+            driver,
+            providerInstanceId: modelSelection.instanceId,
+            occurredAt: now,
+            payload: {
+              id: queuedProviderThreadId,
+              driver,
+              providerInstanceId: modelSelection.instanceId,
+              providerSessionId: null,
+              appThreadId: child.childThreadId,
+              ownerNodeId: null,
+              nativeThreadRef: null,
+              nativeConversationHeadRef: null,
+              status: "not_loaded",
+              firstRunOrdinal: null,
+              lastRunOrdinal: null,
+              handoffIds: [],
+              forkedFrom: null,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+          {
+            id: EventId.make("event:failed-hold-child:3:message"),
+            type: "message.updated",
+            threadId: child.childThreadId,
+            runId: queued.runId,
+            providerInstanceId: modelSelection.instanceId,
+            occurredAt: now,
+            payload: {
+              id: queued.payload.userMessageId,
+              threadId: child.childThreadId,
+              runId: queued.runId,
+              nodeId: queuedRootNodeId,
+              role: "user",
+              text: "Queued wake",
+              attachments: [],
+              streaming: false,
+              createdBy: "agent",
+              creationSource: "server",
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+          {
+            id: EventId.make("event:failed-hold-child:3:node"),
+            type: "node.updated",
+            threadId: child.childThreadId,
+            runId: queued.runId,
+            nodeId: queuedRootNodeId,
+            providerInstanceId: modelSelection.instanceId,
+            occurredAt: now,
+            payload: {
+              id: queuedRootNodeId,
+              threadId: child.childThreadId,
+              runId: queued.runId,
+              parentNodeId: null,
+              rootNodeId: queuedRootNodeId,
+              kind: "root_turn",
+              status: "pending",
+              countsForRun: true,
+              providerThreadId: queuedProviderThreadId,
+              providerTurnId: null,
+              nativeItemRef: null,
+              runtimeRequestId: null,
+              checkpointScopeId: null,
+              startedAt: null,
+              completedAt: null,
+            },
+          },
+          {
+            id: EventId.make("event:failed-hold-child:3:attempt"),
+            type: "run-attempt.updated",
+            threadId: child.childThreadId,
+            runId: queued.runId,
+            nodeId: queuedRootNodeId,
+            providerInstanceId: modelSelection.instanceId,
+            occurredAt: now,
+            payload: {
+              id: queuedAttemptId,
+              runId: queued.runId,
+              attemptOrdinal: PositiveInt.make(1),
+              rootNodeId: queuedRootNodeId,
+              providerInstanceId: modelSelection.instanceId,
+              providerThreadId: queuedProviderThreadId,
+              providerTurnId: null,
+              reason: "initial",
+              status: "pending",
+              startedAt: null,
+              completedAt: null,
+            },
+          },
+          {
+            ...queued,
+            payload: {
+              ...queued.payload,
+              rootNodeId: queuedRootNodeId,
+              activeAttemptId: queuedAttemptId,
+              startedAt: null,
+              completedAt: null,
+            },
+          },
         ],
       });
       const afterSequence = yield* eventSink.latestSequence();
