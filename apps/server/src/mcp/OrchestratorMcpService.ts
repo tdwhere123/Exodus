@@ -36,6 +36,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProviderAdapterRegistry from "../orchestration-v2/sessions/ProviderAdapterRegistry.ts";
 import * as ThreadLaunchService from "../orchestration-v2/threads/ThreadLaunchService.ts";
@@ -142,6 +143,24 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const secretRequests = yield* SecretRequests.SecretRequests;
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+  const withCapturedSql = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+    Option.isNone(sql)
+      ? effect
+      : Effect.serviceOption(SqlClient.SqlClient).pipe(
+          Effect.flatMap((active) =>
+            Option.isSome(active)
+              ? effect
+              : Effect.provideService(effect, SqlClient.SqlClient, sql.value),
+          ),
+        );
+  const wrapWithCapturedSql = <Args extends ReadonlyArray<unknown>, A, E>(
+    fn: (...args: Args) => Effect.Effect<A, E>,
+  ) =>
+    // Untraced: the wrapped scheduled-task method already establishes its own operation span.
+    Effect.fnUntraced(function* (...args: Args) {
+      return yield* withCapturedSql(fn(...args));
+    });
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -257,10 +276,10 @@ const make = Effect.gen(function* () {
     taskStatus,
     cancelTask,
     createThreads,
-    scheduleTask,
-    listScheduledTasks,
-    updateScheduledTask,
-    deleteScheduledTask,
+    scheduleTask: wrapWithCapturedSql(scheduleTask),
+    listScheduledTasks: wrapWithCapturedSql(listScheduledTasks),
+    updateScheduledTask: wrapWithCapturedSql(updateScheduledTask),
+    deleteScheduledTask: wrapWithCapturedSql(deleteScheduledTask),
     requestSecret,
     listThreads,
     readThread,

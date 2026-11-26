@@ -50,6 +50,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as CommandReceiptStore from "../../src/orchestration-v2/journal/CommandReceiptStore.ts";
 import * as EventSink from "../../src/orchestration-v2/commit/EventSink.ts";
@@ -90,6 +91,28 @@ const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
 );
+
+const layerNativeScheduleThreads = (
+  threads: ReadonlyArray<{ readonly threadId: ThreadId; readonly projectId: ProjectId }>,
+) =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      for (const thread of threads) {
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_threads (
+            thread_id, project_id, title, default_provider, runtime_mode,
+            interaction_mode, active_provider_thread_id, created_at, updated_at,
+            archived_at, deleted_at, payload_json, provider_instance_id
+          ) VALUES (
+            ${thread.threadId}, ${thread.projectId}, 'Native thread', 'pi', 'approval-required',
+            'default', NULL, '2026-10-05T00:00:00.000Z', '2026-10-05T00:00:00.000Z',
+            NULL, NULL, '{}', 'pi'
+          )
+        `;
+      }
+    }),
+  ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
 
 describe("OrchestratorMcpService", () => {
   it.effect("retries terminal acknowledgement with a fresh command id", () =>
@@ -3938,6 +3961,9 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mergeAll(
             NodeServices.layer,
             NodeCrypto.layer,
+            layerNativeScheduleThreads(
+              boundThread === null ? [] : [{ threadId: boundThreadId, projectId }],
+            ),
             Layer.mock(ThreadManagementService.ThreadManagementService)({
               getThreadShell: (threadId) =>
                 Effect.succeed(threadId === boundThreadId ? boundThread : null),
@@ -4043,19 +4069,19 @@ describe("OrchestratorMcpService provider resolution", () => {
           liveThreadShell(boundThreadId, { runtimeMode: "full-access" }),
           upserted,
         );
-        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.provide(layer),
-        );
-        const listed = yield* mcp.listScheduledTasks(supervisedClient, { projectId });
-        assert.equal(listed.tasks[0]?.webhookUrl, undefined);
-        const error = yield* mcp
-          .updateScheduledTask(supervisedClient, {
-            scheduledTaskId: bound.id,
-            prompt: "Something else",
-          })
-          .pipe(Effect.flip);
-        assert.equal(error.code, "runtime_mode_escalation_denied");
-        assert.equal(yield* Ref.get(upserted), 0);
+        yield* Effect.gen(function* () {
+          const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const listed = yield* mcp.listScheduledTasks(supervisedClient, { projectId });
+          assert.equal(listed.tasks[0]?.webhookUrl, undefined);
+          const error = yield* mcp
+            .updateScheduledTask(supervisedClient, {
+              scheduledTaskId: bound.id,
+              prompt: "Something else",
+            })
+            .pipe(Effect.flip);
+          assert.equal(error.code, "runtime_mode_escalation_denied");
+          assert.equal(yield* Ref.get(upserted), 0);
+        }).pipe(Effect.provide(layer));
       }),
     );
 
@@ -4064,13 +4090,20 @@ describe("OrchestratorMcpService provider resolution", () => {
         const upserted = yield* Ref.make(0);
         const bound = task({ threadId: boundThreadId });
         const lookups = yield* Ref.make(0);
-        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+        const updated = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.flatMap((mcp) =>
+            mcp.updateScheduledTask(supervisedClient, {
+              scheduledTaskId: bound.id,
+              prompt: "Something else",
+            }),
+          ),
           Effect.provide(
             layerOrchestratorService.pipe(
               Layer.provide(
                 Layer.mergeAll(
                   NodeServices.layer,
                   NodeCrypto.layer,
+                  layerNativeScheduleThreads([{ threadId: boundThreadId, projectId }]),
                   Layer.mock(ThreadManagementService.ThreadManagementService)({
                     getThreadShell: (threadId) =>
                       Ref.getAndUpdate(lookups, (count) => count + 1).pipe(
@@ -4104,10 +4137,6 @@ describe("OrchestratorMcpService provider resolution", () => {
             ),
           ),
         );
-        const updated = yield* mcp.updateScheduledTask(supervisedClient, {
-          scheduledTaskId: bound.id,
-          prompt: "Something else",
-        });
         assert.equal(yield* Ref.get(upserted), 1);
         assert.equal(updated.scheduledTaskId, bound.id);
         assert.equal(updated.webhookUrl, undefined);
@@ -4169,6 +4198,11 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mergeAll(
             NodeServices.layer,
             NodeCrypto.layer,
+            layerNativeScheduleThreads(
+              task.threadId === null
+                ? []
+                : [{ threadId: task.threadId, projectId: task.projectId }],
+            ),
             Layer.mock(ThreadManagementService.ThreadManagementService)({
               getThreadShell: () => Effect.succeed(null),
             }),
@@ -4319,7 +4353,16 @@ describe("OrchestratorMcpService provider resolution", () => {
       () =>
         Effect.gen(function* () {
           const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
-          const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          const refused = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+            Effect.flatMap((mcp) =>
+              mcp
+                .updateScheduledTask(client, {
+                  scheduledTaskId: existing.id,
+                  bindToCurrentThread: false,
+                  freshSession: true,
+                })
+                .pipe(Effect.flip),
+            ),
             Effect.provide(
               service(
                 masterRepository,
@@ -4333,13 +4376,6 @@ describe("OrchestratorMcpService provider resolution", () => {
               ),
             ),
           );
-          const refused = yield* mcp
-            .updateScheduledTask(client, {
-              scheduledTaskId: existing.id,
-              bindToCurrentThread: false,
-              freshSession: true,
-            })
-            .pipe(Effect.flip);
           assert.include(refused.message, "first unbind it");
           assert.deepEqual(yield* Ref.get(inputs), []);
         }),
@@ -4348,7 +4384,13 @@ describe("OrchestratorMcpService provider resolution", () => {
     it.effect("follows the default branch when a task is unbound from its thread", () =>
       Effect.gen(function* () {
         const saved = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
-        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+        yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.flatMap((mcp) =>
+            mcp.updateScheduledTask(client, {
+              scheduledTaskId: existing.id,
+              bindToCurrentThread: false,
+            }),
+          ),
           Effect.provide(
             service(masterRepository, saved, {
               ...existing,
@@ -4357,10 +4399,6 @@ describe("OrchestratorMcpService provider resolution", () => {
             }),
           ),
         );
-        yield* mcp.updateScheduledTask(client, {
-          scheduledTaskId: existing.id,
-          bindToCurrentThread: false,
-        });
         assert.deepEqual(yield* Ref.get(saved), [
           { type: "worktree", baseRef: "origin/master", startFromOrigin: true },
         ]);

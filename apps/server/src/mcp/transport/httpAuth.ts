@@ -8,6 +8,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import type * as Types from "effect/Types";
 import { McpProtocol, McpSchema } from "effect/ai";
 import {
@@ -211,16 +212,20 @@ const linkedEnvironmentsOff = HttpServerResponse.jsonUnsafe(
   { status: 403, headers: { "cache-control": "no-store" } },
 );
 
-export const makeForgeCapabilityCache = <E>(lookup: (id: ThreadId) => Effect.Effect<boolean | undefined, E>) =>
+export const makeForgeCapabilityCache = <E>(
+  lookup: (id: ThreadId) => Effect.Effect<boolean | undefined, E>,
+) =>
   Cache.makeWith(lookup, {
     capacity: 1_000,
     // The forge service may optimistically report support on host lookup failure.
-    timeToLive: (exit) => Exit.isSuccess(exit) && exit.value === false ? Duration.minutes(1) : Duration.zero,
+    timeToLive: (exit) =>
+      Exit.isSuccess(exit) && exit.value === false ? Duration.minutes(1) : Duration.zero,
   });
 
 const makeMcpAuthMiddleware = Effect.gen(function* () {
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
   const sourceAuthorization = yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization);
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
   const protectedSessions = yield* Cache.make({
     capacity: 10_000,
     timeToLive: Duration.hours(24),
@@ -264,11 +269,12 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
   };
   // Every request reads it, and a remote added mid-thread shows the tools within a minute.
-  const forgeOfThread = yield* makeForgeCapabilityCache(
-    (threadId: ThreadId) =>
-      Option.isNone(pullRequests) || Option.isNone(projections)
-        ? Effect.undefined
-        : projections.value.findThread(threadId).pipe(
+  const forgeOfThread = yield* makeForgeCapabilityCache((threadId: ThreadId) =>
+    Option.isNone(pullRequests) || Option.isNone(projections)
+      ? Effect.undefined
+      : projections.value
+          .findThread(threadId)
+          .pipe(
             Effect.flatMap((thread) =>
               thread?.deletedAt !== null
                 ? Effect.undefined
@@ -342,7 +348,9 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const forge =
       limited.thread === undefined
         ? undefined
-        : yield* Cache.get(forgeOfThread, limited.thread.threadId).pipe(Effect.orElseSucceed(() => undefined));
+        : yield* Cache.get(forgeOfThread, limited.thread.threadId).pipe(
+            Effect.orElseSucceed(() => undefined),
+          );
     return {
       ...limited,
       ...(executionToolIds === undefined ? {} : { executionToolIds }),
@@ -384,6 +392,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
               sourceAuthorization.value,
             )
           : effect,
+      (effect) =>
+        Option.isSome(sql) ? Effect.provideService(effect, SqlClient.SqlClient, sql.value) : effect,
       Effect.map(normalizeMcpHttpResponse),
       // Effect's MCP transport adds the new id in its pre-response handler.
       Effect.tap(() =>

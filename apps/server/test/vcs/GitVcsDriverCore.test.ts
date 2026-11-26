@@ -4471,6 +4471,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         yield* git(cwd, ["add", "."]);
         yield* git(cwd, ["update-index", "--chmod=+x", "mode-only.sh"]);
         yield* git(cwd, ["commit", "-m", "rename and add files"]);
+        yield* git(cwd, ["checkout", "--", "mode-only.sh"]);
         const preview = yield* driver.getReviewDiffPreview({
           cwd,
           baseRef: initialBranch,

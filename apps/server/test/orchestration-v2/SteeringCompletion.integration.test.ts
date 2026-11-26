@@ -1310,7 +1310,9 @@ it.effect.each(["complete", "stop-before-end"] as const)(
         yield* worker.drain();
         if (timing === "stop-before-end") {
           const paused = yield* orchestrator.getThreadProjection(threadId);
-          assert.equal(paused.thread.queuePause?.hold?.steerClear.status, "pending");
+          // Steer fallback settles as a no-op under the active stop hold instead of failing,
+          // allowing the interrupt effect to drain and record an unknown steer-clear outcome.
+          assert.equal(paused.thread.queuePause?.hold?.steerClear.status, "unknown");
           const queued = paused.runs
             .filter((run) => run.status === "queued")
             .toSorted((left, right) => (left.queuePosition ?? 0) - (right.queuePosition ?? 0));
