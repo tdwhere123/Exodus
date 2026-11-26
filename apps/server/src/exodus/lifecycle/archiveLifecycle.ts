@@ -51,6 +51,7 @@ export class BotLifecycleTargetError extends Schema.TaggedError<
     "bot_not_archived",
     "deletion_barrier_active",
     "invalid_main_successor",
+    "deletion_job_not_found",
   ]),
 }) {
   override get message(): string {
@@ -112,17 +113,17 @@ type PreconditionError = Extract<
 const unavailableError: PreconditionError = { _tag: "configuration_unavailable" };
 const internalFaultError: PreconditionError = { _tag: "internal_fault" };
 
-const botChange = (value: Bot): DomainProjectionChange => ({
+export const botChange = (value: Bot): DomainProjectionChange => ({
   kind: "upsert",
   entity: { entity: "bot", value },
 });
 
-const bindingChange = (value: ExecutionBindingProjection): DomainProjectionChange => ({
+export const bindingChange = (value: ExecutionBindingProjection): DomainProjectionChange => ({
   kind: "upsert",
   entity: { entity: "binding", value },
 });
 
-const checkBotExpectedVersion = Effect.fn("ExodusLifecycle.checkExpectedVersion")(function* (
+export const checkBotExpectedVersion = Effect.fn("ExodusLifecycle.checkExpectedVersion")(function* (
   expectedVersion: EntityVersion | null | undefined,
   actualVersion: number,
 ) {
@@ -154,7 +155,9 @@ const requireActiveBotForArchive = Effect.fn("ExodusLifecycle.requireActiveBot")
   return bot;
 });
 
-const buildArchiveImpact = Effect.fn("ExodusLifecycle.buildArchiveImpact")(function* (bot: Bot) {
+export const buildArchiveImpact = Effect.fn("ExodusLifecycle.buildArchiveImpact")(function* (
+  bot: Bot,
+) {
   const otherActiveBotIds = yield* listOtherActiveBotIdsInTx(bot.botId);
   const coordinatorRoomIds = yield* listCoordinatorRoomIdsInTx(bot.botId);
   const activeWorkItemIds = yield* listActiveWorkItemIdsInTx(bot.botId);
@@ -210,42 +213,40 @@ export const inspectArchiveImpactInTx = Effect.fn("ExodusLifecycle.inspectArchiv
   },
 );
 
-const resolveArchiveSuccessor = Effect.fn("ExodusLifecycle.resolveArchiveSuccessor")(function* (
-  bot: Bot,
-  isSoleActiveBot: boolean,
-  successorMainBotId: BotId | null | undefined,
-) {
-  if (!bot.isMain || isSoleActiveBot) {
-    if (successorMainBotId !== undefined && successorMainBotId !== null) {
+export const resolveArchiveSuccessor = Effect.fn("ExodusLifecycle.resolveArchiveSuccessor")(
+  function* (bot: Bot, isSoleActiveBot: boolean, successorMainBotId: BotId | null | undefined) {
+    if (!bot.isMain || isSoleActiveBot) {
+      if (successorMainBotId !== undefined && successorMainBotId !== null) {
+        return yield* new BotLifecycleTargetError({
+          botId: successorMainBotId,
+          reason: "invalid_main_successor",
+        });
+      }
+      return undefined;
+    }
+    if (successorMainBotId === undefined || successorMainBotId === null) {
+      return undefined;
+    }
+    if (successorMainBotId === bot.botId) {
       return yield* new BotLifecycleTargetError({
         botId: successorMainBotId,
         reason: "invalid_main_successor",
       });
     }
-    return undefined;
-  }
-  if (successorMainBotId === undefined || successorMainBotId === null) {
-    return undefined;
-  }
-  if (successorMainBotId === bot.botId) {
-    return yield* new BotLifecycleTargetError({
-      botId: successorMainBotId,
-      reason: "invalid_main_successor",
-    });
-  }
-  const successor = yield* readBotById(successorMainBotId);
-  if (
-    successor === undefined ||
-    successor.lifecycle !== "active" ||
-    successor.deletionBarrierAt !== null
-  ) {
-    return yield* new BotLifecycleTargetError({
-      botId: successorMainBotId,
-      reason: "invalid_main_successor",
-    });
-  }
-  return successor;
-});
+    const successor = yield* readBotById(successorMainBotId);
+    if (
+      successor === undefined ||
+      successor.lifecycle !== "active" ||
+      successor.deletionBarrierAt !== null
+    ) {
+      return yield* new BotLifecycleTargetError({
+        botId: successorMainBotId,
+        reason: "invalid_main_successor",
+      });
+    }
+    return successor;
+  },
+);
 
 /** Atomically archives an active Bot after re-checking blockers, transferring Main if needed, invalidating bindings, and pausing Bot-owned observations. */
 export const archiveBotInTx = Effect.fn("ExodusLifecycle.archiveBot")(function* (input: {
@@ -376,7 +377,7 @@ export const restoreBotInTx = Effect.fn("ExodusLifecycle.restoreBot")(function* 
   );
 });
 
-function resolveCommandExpectedVersion(
+export function resolveCommandExpectedVersion(
   envelopeExpectedVersion: CommandEnvelope["expectedVersion"],
   payloadExpectedVersion: EntityVersion | null | undefined,
 ): Effect.Effect<EntityVersion | null, PreconditionError> {
@@ -393,7 +394,9 @@ function resolveCommandExpectedVersion(
   );
 }
 
-function mapLifecycleError(error: BotLifecycleError | SqlError): PreconditionError | SqlError {
+export function mapLifecycleError(
+  error: BotLifecycleError | SqlError,
+): PreconditionError | SqlError {
   switch (error._tag) {
     case "SqlError":
       return error;
