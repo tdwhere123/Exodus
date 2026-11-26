@@ -1,6 +1,8 @@
 import {
   Bot,
   BotDeletionJob,
+  BotDeletionStepKinds,
+  BotProjectGrant,
   type BotDeletionJobId,
   BotDeletionStep,
   BotId,
@@ -190,10 +192,152 @@ export const invalidateBotBindingsInTx = Effect.fn("ExodusLifecycleStore.invalid
           version = version + 1,
           updated_at = ${now}
       WHERE bot_id = ${botId}
-        AND status = 'valid'
+        AND (status = 'valid' OR (${reason} = 'bot_deleted' AND invalidation_reason <> ${reason}))
       RETURNING ${sql.unsafe(BINDING_COLUMNS)}
     `;
     return yield* Effect.forEach(rows, (row) => decodeBinding(row).pipe(Effect.orDie));
+  },
+);
+
+export const setDeletionBarrierInTx = Effect.fn("ExodusLifecycleStore.setDeletionBarrier")(
+  function* (botId: BotId, now: string) {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<BotRow>`
+      UPDATE exodus_bots
+      SET lifecycle = 'deleting', deletion_barrier_at = ${now}, is_main = 0,
+          version = version + 1, updated_at = ${now}
+      WHERE bot_id = ${botId} AND deletion_barrier_at IS NULL
+      RETURNING ${sql.unsafe(BOT_COLUMNS)}
+    `;
+    return yield* toBot(row!);
+  },
+);
+
+export const revokeDeletionGrantsInTx = Effect.fn("ExodusLifecycleStore.revokeDeletionGrants")(
+  function* (botId: BotId, now: string) {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql`
+      UPDATE exodus_bot_project_grants
+      SET status = 'revoked', revision = revision + 1, updated_at = ${now}
+      WHERE bot_id = ${botId} AND status = 'active'
+      RETURNING bot_id AS botId, project_id AS projectId, status, revision,
+                created_at AS createdAt, updated_at AS updatedAt
+    `;
+    const decodeGrant = Schema.decodeUnknownEffect(BotProjectGrant);
+    return yield* Effect.forEach(rows, (row) => decodeGrant(row).pipe(Effect.orDie));
+  },
+);
+
+export const cancelDeletionEffectsInTx = Effect.fn("ExodusLifecycleStore.cancelDeletionEffects")(
+  function* (botId: BotId, now: string) {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      UPDATE orchestration_v2_effect_outbox
+      SET status = 'cancelled', updated_at = ${now}, completed_at = ${now},
+          lease_owner = NULL, lease_expires_at = NULL, last_error = 'Bot permanently deleted'
+      WHERE status IN ('pending', 'running') AND thread_id IN (
+        SELECT thread_id FROM exodus_execution_bindings WHERE bot_id = ${botId}
+      )
+    `;
+  },
+);
+
+const DELETION_JOB_COLUMNS = `
+  job_id AS jobId, bot_id AS botId, barrier_at AS barrierAt, status,
+  last_error AS lastError, started_at AS startedAt, updated_at AS updatedAt,
+  completed_at AS completedAt, version
+`;
+
+export const readDeletionJobInTx = Effect.fn("ExodusLifecycleStore.readDeletionJob")(function* (
+  target: { readonly botId: BotId } | { readonly jobId: BotDeletionJobId },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<DeletionJobRow>`
+      SELECT ${sql.unsafe(DELETION_JOB_COLUMNS)}
+      FROM exodus_bot_deletion_jobs
+      WHERE ${"botId" in target ? sql`bot_id = ${target.botId}` : sql`job_id = ${target.jobId}`}
+    `.pipe(NodeSqliteClient.readOnly);
+  return row === undefined ? undefined : yield* decodeDeletionJob(row).pipe(Effect.orDie);
+});
+
+export const insertDeletionJobInTx = Effect.fn("ExodusLifecycleStore.insertDeletionJob")(function* (
+  jobId: BotDeletionJobId,
+  botId: BotId,
+  now: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<DeletionJobRow>`
+      INSERT INTO exodus_bot_deletion_jobs (job_id, bot_id, barrier_at, status, started_at, updated_at)
+      VALUES (${jobId}, ${botId}, ${now}, 'barrier_active', ${now}, ${now})
+      RETURNING ${sql.unsafe(DELETION_JOB_COLUMNS)}
+    `;
+  for (const kind of BotDeletionStepKinds) {
+    yield* sql`
+        INSERT INTO exodus_bot_deletion_steps (job_id, step_kind, status, updated_at)
+        VALUES (${jobId}, ${kind}, 'pending', ${now})
+      `;
+  }
+  return yield* decodeDeletionJob(row).pipe(Effect.orDie);
+});
+
+export const startDeletionStepInTx = Effect.fn("ExodusLifecycleStore.startDeletionStep")(function* (
+  jobId: BotDeletionJobId,
+  step: BotDeletionStep["stepKind"],
+  now: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+      UPDATE exodus_bot_deletion_jobs
+      SET status = 'cleaning', version = version + 1, updated_at = ${now}, last_error = NULL
+      WHERE job_id = ${jobId} AND status <> 'completed'
+    `;
+  yield* sql`
+      UPDATE exodus_bot_deletion_steps
+      SET status = 'pending', attempts = attempts + 1, updated_at = ${now}, last_error = NULL
+      WHERE job_id = ${jobId} AND step_kind = ${step} AND status <> 'completed'
+    `;
+});
+
+export const finishDeletionStepInTx = Effect.fn("ExodusLifecycleStore.finishDeletionStep")(
+  function* (
+    jobId: BotDeletionJobId,
+    step: BotDeletionStep["stepKind"],
+    now: string,
+    error: string | null,
+  ) {
+    const sql = yield* SqlClient.SqlClient;
+    const completedAt = error === null ? now : null;
+    yield* sql`
+      UPDATE exodus_bot_deletion_steps
+      SET status = ${error === null ? "completed" : "failed"}, updated_at = ${now},
+          last_error = ${error}, completed_at = ${completedAt}
+      WHERE job_id = ${jobId} AND step_kind = ${step} AND status <> 'completed'
+    `;
+    const status =
+      error !== null
+        ? "failed_retryable"
+        : step === "finalize_tombstone"
+          ? "completed"
+          : "cleaning";
+    yield* sql`
+      UPDATE exodus_bot_deletion_jobs
+      SET status = ${status}, updated_at = ${now}, last_error = ${error},
+          completed_at = ${status === "completed" ? now : null}, version = version + 1
+      WHERE job_id = ${jobId} AND status <> 'completed'
+    `;
+  },
+);
+
+export const finalizeDeletionBotInTx = Effect.fn("ExodusLifecycleStore.finalizeDeletionBot")(
+  function* (botId: BotId, now: string) {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<BotRow>`
+      UPDATE exodus_bots
+      SET lifecycle = 'deleted', avatar = NULL, version = version + 1, updated_at = ${now}
+      WHERE bot_id = ${botId} AND lifecycle = 'deleting'
+      RETURNING ${sql.unsafe(BOT_COLUMNS)}
+    `;
+    return row === undefined ? undefined : yield* toBot(row);
   },
 );
 
@@ -215,9 +359,7 @@ export const listIncompleteDeletionJobsInTx = Effect.fn(
 )(function* () {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<DeletionJobRow>`
-    SELECT job_id AS jobId, bot_id AS botId, barrier_at AS barrierAt, status,
-           last_error AS lastError, started_at AS startedAt, updated_at AS updatedAt,
-           completed_at AS completedAt, version
+    SELECT ${sql.unsafe(DELETION_JOB_COLUMNS)}
     FROM exodus_bot_deletion_jobs
     WHERE status IN ('barrier_active', 'cleaning', 'failed_retryable')
     ORDER BY started_at ASC, job_id ASC
@@ -235,7 +377,9 @@ export const listDeletionStepsForJobInTx = Effect.fn(
            updated_at AS updatedAt, completed_at AS completedAt
     FROM exodus_bot_deletion_steps
     WHERE job_id = ${jobId}
-    ORDER BY step_kind ASC
+    ORDER BY CASE step_kind
+      ${sql.unsafe(BotDeletionStepKinds.map((kind, index) => `WHEN '${kind}' THEN ${index}`).join(" "))}
+    END
   `.pipe(NodeSqliteClient.readOnly);
   return yield* Effect.forEach(rows, ({ detailJson, ...row }) =>
     Effect.gen(function* () {
