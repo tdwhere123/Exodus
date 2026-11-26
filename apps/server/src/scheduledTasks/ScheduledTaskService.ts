@@ -1087,7 +1087,7 @@ export const layer = Layer.effect(
               DateTime.makeZonedUnsafe(dueAt, { timeZone: now.zone }),
               now,
             );
-      const deliveryId = yield* sql.withTransaction(
+      const deliveryIds = yield* sql.withTransaction(
         Effect.gen(function* () {
           const [updated] = yield* sql`
           UPDATE scheduled_tasks
@@ -1121,6 +1121,20 @@ export const layer = Layer.effect(
               coverage:
                 plan === undefined ? undefined : scheduledOccurrenceCoverage(plan, occurredAt),
             });
+          const dueDeliveries = (eventId?: string) =>
+            sql<{ deliveryId: string }>`
+          SELECT delivery_id AS deliveryId FROM exodus_observation_deliveries
+          WHERE subscription_id = ${subscription.subscriptionId} AND channel = 'bot_wake'
+            AND status = 'pending' AND json_valid(coalesce_key)
+            AND json_extract(coalesce_key, '$.dueAt') <= ${Date.parse(currentTime)}
+            AND coalesce(json_extract(coalesce_key, '$.offline'), 0) = 0
+            AND ${
+              eventId === undefined
+                ? sql`1`
+                : sql`EXISTS (SELECT 1 FROM json_each(event_ids_json) WHERE value = ${eventId})`
+            }
+          ORDER BY created_at, delivery_id
+        `;
           if (plan !== undefined) {
             for (const due of plan.due) {
               const occurrence = iso(due);
@@ -1130,24 +1144,18 @@ export const layer = Layer.effect(
                 occurrence < startedAt ? `offline:${startedAt}` : undefined,
               );
             }
-            return;
+            return (yield* dueDeliveries()).map(({ deliveryId }) => deliveryId);
           }
           const fact = yield* record(currentTime, `manual:${yield* random.uuidV4()}`);
           if (fact.kind !== "recorded") return;
-          const [delivery] = yield* sql<{ deliveryId: string }>`
-          SELECT delivery_id AS deliveryId FROM exodus_observation_deliveries
-          WHERE subscription_id = ${subscription.subscriptionId} AND channel = 'bot_wake'
-            AND status = 'pending' AND json_valid(coalesce_key)
-            AND json_extract(coalesce_key, '$.dueAt') <= ${Date.parse(currentTime)}
-            AND EXISTS (SELECT 1 FROM json_each(event_ids_json) WHERE value = ${fact.event.eventId})
-          LIMIT 1
-        `;
-          return delivery?.deliveryId;
+          return (yield* dueDeliveries(fact.event.eventId)).map(({ deliveryId }) => deliveryId);
         }),
       );
       yield* notifyChanged;
-      const threadId =
-        deliveryId === undefined ? undefined : yield* observationExecution.dispatch(deliveryId);
+      let threadId: ThreadId | undefined;
+      for (const deliveryId of deliveryIds ?? []) {
+        threadId = (yield* observationExecution.dispatch(deliveryId)) ?? threadId;
+      }
       return {
         task: (yield* findTask(task.id)) ?? task,
         threadId: threadId ?? null,

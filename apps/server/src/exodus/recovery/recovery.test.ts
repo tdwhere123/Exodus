@@ -374,6 +374,34 @@ it.effect(
     }).pipe(Effect.provide(services)),
 );
 
+it.effect(
+  "records non-negative startup phase durations from elapsed time when wall clock steps backward",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-26T00:10:00.000Z"));
+      const roomLayer = Layer.succeed(RoomRecoveryService, {
+        reconcile: () =>
+          TestClock.setTime(Date.parse("2026-11-26T00:00:00.000Z")).pipe(
+            Effect.as({
+              deliveriesChanged: 0,
+              effectsSettled: 0,
+              effectsRequeued: 0,
+              repliesInterrupted: 0,
+            }),
+          ),
+      });
+      const report = yield* Effect.flatMap(Recovery.ExodusRecoveryService, (recovery) =>
+        recovery.recoverOnStartup(TestClock.adjust("50 millis")),
+      ).pipe(
+        Effect.provide(Recovery.layer.pipe(Layer.provide(Layer.merge(roomLayer, noDeletionJobs)))),
+      );
+      for (const ms of Object.values(report.phaseTimingsMs)) {
+        assert.isAtLeast(ms, 0);
+      }
+      assert.isAtLeast(report.phaseTimingsMs.ready_for_dispatch, 50);
+    }).pipe(Effect.provide(services)),
+);
+
 const seedWake = Effect.fn("RecoveryFixture.seedWake")(function* (
   id: string,
   offlineCatchupEnabled: boolean,
@@ -530,6 +558,69 @@ it.effect("settles an unknown observation wake only when admission has a durable
       ],
     );
   }).pipe(Effect.provide(services)),
+);
+
+it.effect(
+  "settles an unknown pull-request watch wake from a durable receipt and leaves an unproven row unknown",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const subscription = yield* createSubscriptionInTx(
+        subscription("pull-request-watches:recovery", {
+          sourceKind: "pull_request",
+          targetKey: "pull-request-watches",
+          schedule: null,
+          nextDueAt: null,
+        }),
+      );
+      const admittedId = "delivery:pr-watch-admitted";
+      const unprovenId = "delivery:pr-watch-unproven";
+      for (const deliveryId of [admittedId, unprovenId]) {
+        yield* sql`
+          INSERT INTO exodus_observation_deliveries (
+            delivery_id, subscription_id, rule_id, channel, coalesce_key, event_ids_json,
+            source_refs_json, status, reason, created_at, updated_at
+          ) VALUES (
+            ${deliveryId}, ${subscription.subscriptionId}, NULL, 'bot_wake', ${deliveryId},
+            '[]', '[]', 'unknown', 'Native admission outcome is unsettled', ${at}, ${at}
+          )
+        `;
+      }
+      const envelope = {
+        requestId: RequestId.make(`observation:${admittedId}`),
+        command: "main.send",
+        expectedVersion: null,
+        payload: {},
+      };
+      yield* insertReceipt(
+        sql,
+        envelope.command,
+        fingerprintRequest(envelope),
+        {
+          requestId: envelope.requestId,
+          receiptId: ReceiptId.make("receipt:pr-watch-admitted"),
+          createdAt: at,
+          outcome: { kind: "success", value: null },
+        },
+        { attemptId: null, nativeCommands: [] },
+      );
+      const startedAt = "2026-11-26T00:00:05.000Z";
+      yield* TestClock.setTime(Date.parse(startedAt));
+      assert.include(yield* reconcileObservationSubscriptionsOnStartup(startedAt), {
+        settledReceipts: 1,
+        eligibleWakes: 0,
+      });
+      assert.deepEqual(
+        yield* sql`
+          SELECT delivery_id AS id, status FROM exodus_observation_deliveries
+          WHERE delivery_id IN (${admittedId}, ${unprovenId}) ORDER BY status
+        `,
+        [
+          { id: admittedId, status: "admitted" },
+          { id: unprovenId, status: "unknown" },
+        ],
+      );
+    }).pipe(Effect.provide(services)),
 );
 
 it.effect.each(["pending", "running", "admitted"] as const)(

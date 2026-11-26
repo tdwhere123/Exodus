@@ -23,10 +23,8 @@ import {
   seedOtherBot,
 } from "../authorization/Authorization.testkit.ts";
 import type { MainService } from "../main/MainService.ts";
-import {
-  makeObservationExecution,
-  recoverObservationExecutionInTx,
-} from "./observationExecution.ts";
+import { reconcileObservationSubscriptionsOnStartup } from "../recovery/observationRecovery.ts";
+import { makeObservationExecution } from "./observationExecution.ts";
 import { openObservationSourceReader } from "./observationSourceReader.ts";
 import { createRuleInTx, createSubscriptionInTx } from "./observationStore.ts";
 import {
@@ -202,7 +200,7 @@ it.effect("suppresses by default and collapses explicitly enabled offline recove
       yield* enabled.record(key);
     }
     yield* TestClock.adjust("10 seconds");
-    yield* recoverObservationExecutionInTx(yield* currentTime);
+    yield* reconcileObservationSubscriptionsOnStartup(yield* currentTime);
     yield* execution.drain();
     expect(sends).toHaveLength(1);
     const header = yield* decodeHeader(sends[0]!.text);
@@ -211,7 +209,7 @@ it.effect("suppresses by default and collapses explicitly enabled offline recove
     expect(header.coverageMode).toBe("history_gap");
     expect(
       yield* sql`SELECT * FROM exodus_observation_deliveries WHERE status = 'suppressed_offline'`,
-    ).toHaveLength(3);
+    ).toHaveLength(5);
     expect(yield* sql`SELECT * FROM exodus_observation_events`).toHaveLength(6);
     expect(
       yield* sql`SELECT * FROM exodus_observation_deliveries WHERE channel = 'notification_view'`,

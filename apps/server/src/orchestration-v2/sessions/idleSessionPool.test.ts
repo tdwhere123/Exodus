@@ -199,6 +199,28 @@ describe("idleSessionPool", () => {
     ]);
   });
 
+  it("evicts the earlier idle sequence when wall-clock lastIdleAtMs is inverted", () => {
+    const plan = planIdleSessionEvictions(
+      [
+        candidate("later-wall", { lastIdleAtMs: 5_000, idleSeq: 1 }),
+        candidate("earlier-wall", { lastIdleAtMs: 100, idleSeq: 2 }),
+      ],
+      {
+        maxWarmIdleSessions: 1,
+        memory: { availableMemoryBytes: 8 * GiB, totalMemoryBytes: 16 * GiB },
+      },
+    );
+
+    assert.deepEqual(plan, [
+      {
+        providerSessionId: sid("later-wall"),
+        reason: "pool_cap",
+        skipOptionalCompaction: false,
+        sessionIdleClass: "interactive",
+      },
+    ]);
+  });
+
   it("evicts non-compaction-pending LRU idle sessions under moderate low memory while preserving compactionPending, compactionInFlight, and busy runs", () => {
     const plan = planIdleSessionEvictions(
       [

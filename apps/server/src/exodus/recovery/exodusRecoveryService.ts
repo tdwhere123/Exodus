@@ -1,3 +1,4 @@
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -19,24 +20,28 @@ const phaseOrder = [
   "ready_for_dispatch",
 ] as const;
 
-const recover = Effect.fnUntraced(function* () {
+const elapsedMs = (start: bigint, end: bigint) =>
+  Number((end > start ? end - start : 0n) / 1_000_000n);
+
+const recover = Effect.fnUntraced(function* (readyWork?: Effect.Effect<unknown>) {
   const barriers = yield* StartupBarrierRegistry;
   const provider = yield* ProviderRuntimeRecoveryService;
   const room = yield* RoomRecoveryService;
   const lifecycle = yield* LifecycleService;
   const sql = yield* SqlClient.SqlClient;
   const startedAt = yield* DateTime.now;
+  const startedMono = yield* Clock.monotonicTimeNanos;
   const barrierReport = yield* barriers.loadBarriers();
-  const barriersAt = yield* DateTime.now;
+  const barriersMono = yield* Clock.monotonicTimeNanos;
   const nativeRecovery = yield* provider.recover;
   const observationRecovery = yield* reconcileObservationSubscriptionsOnStartup(
     DateTime.formatIso(startedAt),
   );
-  const observationsAt = yield* DateTime.now;
+  const observationsMono = yield* Clock.monotonicTimeNanos;
   const roomRecovery = yield* room.reconcile({ processLost: true });
   const workRecovery = yield* reconcileWorkOnStartup();
   const deletionJobs = yield* lifecycle.resumeIncompleteDeletionJobs();
-  const domainAt = yield* DateTime.now;
+  const domainMono = yield* Clock.monotonicTimeNanos;
   const [held] = yield* sql<{ count: number }>`
     SELECT
       (SELECT count(*) FROM orchestration_v2_effect_outbox effect
@@ -50,17 +55,16 @@ const recover = Effect.fnUntraced(function* () {
          )))
       + (SELECT count(*) FROM exodus_recipient_deliveries WHERE status = 'unknown') AS count
   `;
-  const readyAt = yield* DateTime.now;
-  const elapsed = (start: DateTime.Utc, end: DateTime.Utc) =>
-    DateTime.toEpochMillis(end) - DateTime.toEpochMillis(start);
+  if (readyWork !== undefined) yield* readyWork;
+  const readyMono = yield* Clock.monotonicTimeNanos;
 
   return {
     phaseOrder,
     phaseTimingsMs: {
-      barriers: elapsed(startedAt, barriersAt),
-      provider_and_observation: elapsed(barriersAt, observationsAt),
-      domain_reconciliation: elapsed(observationsAt, domainAt),
-      ready_for_dispatch: elapsed(domainAt, readyAt),
+      barriers: elapsedMs(startedMono, barriersMono),
+      provider_and_observation: elapsedMs(barriersMono, observationsMono),
+      domain_reconciliation: elapsedMs(observationsMono, domainMono),
+      ready_for_dispatch: elapsedMs(domainMono, readyMono),
     },
     barriers: barrierReport,
     nativeRecovery,
@@ -82,10 +86,9 @@ type ExodusStartupRecoveryReport = Effect.Success<Recovery>;
 export class ExodusRecoveryService extends Context.Service<
   ExodusRecoveryService,
   {
-    readonly recoverOnStartup: () => Effect.Effect<
-      ExodusStartupRecoveryReport,
-      Effect.Error<Recovery>
-    >;
+    readonly recoverOnStartup: (
+      readyWork?: Effect.Effect<unknown>,
+    ) => Effect.Effect<ExodusStartupRecoveryReport, Effect.Error<Recovery>>;
   }
 >()("@exodus/server/exodus/recovery/exodusRecoveryService") {}
 
@@ -94,9 +97,9 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const context = yield* Effect.context<Effect.Services<Recovery>>();
     return ExodusRecoveryService.of({
-      recoverOnStartup: Effect.fn("ExodusRecoveryService.recoverOnStartup")(() =>
-        recover().pipe(Effect.provideContext(context)),
-      ),
+      recoverOnStartup: Effect.fn("ExodusRecoveryService.recoverOnStartup")((
+        readyWork?: Effect.Effect<unknown>,
+      ) => recover(readyWork).pipe(Effect.provideContext(context))),
     });
   }),
 );

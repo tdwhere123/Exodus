@@ -27,7 +27,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
@@ -272,12 +271,7 @@ export const make = Effect.gen(function* () {
   const pullRequests = yield* PullRequestService.PullRequestService;
   const git = yield* GitManager.GitManager;
   const random = yield* SecureRandom.SecureRandom;
-  const sharedObservationOption = yield* Effect.serviceOption(
-    PullRequestSharedObservation.PullRequestSharedObservation,
-  );
-  const observation = Option.isSome(sharedObservationOption)
-    ? sharedObservationOption.value
-    : yield* PullRequestSharedObservation.makePullRequestSharedObservation();
+  const observation = yield* PullRequestSharedObservation.PullRequestSharedObservation;
   const scopedThreads = yield* RuntimePolicy.scopedThreadReader(
     projections.getThreadsWithPullRequests,
   );

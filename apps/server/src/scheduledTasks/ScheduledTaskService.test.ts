@@ -13,6 +13,7 @@ import {
   SecretRef,
   ThreadId,
 } from "@exodus/contracts";
+import { ExecutionSnapshotId, ObservationRuleId } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -34,7 +35,20 @@ import { OrchestratorDispatchError } from "../orchestration-v2/commands/Orchestr
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { createSubscriptionInTx, readCursorInTx } from "../exodus/observation/observationStore.ts";
+import {
+  botId,
+  grantProject,
+  layer as authorizationLayer,
+  mainCaller,
+  projectA,
+  seedMainBot,
+} from "../exodus/authorization/Authorization.testkit.ts";
+import { ObservationExecutionAdmission } from "../exodus/observation/observationExecution.ts";
+import {
+  createRuleInTx,
+  createSubscriptionInTx,
+  readCursorInTx,
+} from "../exodus/observation/observationStore.ts";
 import { scheduledTaskSubscriptionId } from "../exodus/observation/webhookObservation.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 import * as ScheduledTasksTestkit from "./ScheduledTaskService.testkit.ts";
@@ -1128,6 +1142,126 @@ it.effect.each([1, 71])("records the actual cursor coverage for %i due task occu
       }
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("dispatches due scheduled bot wakes immediately without waiting for a drain", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* grantProject("grant-scheduled-wake");
+    const sql = yield* SqlClient.SqlClient;
+    const now = "2026-11-26T00:00:00.000Z";
+    yield* sql`
+      INSERT INTO exodus_current_bindings (
+        binding_id, conversation_id, bot_id, binding_kind, version, updated_at
+      ) VALUES (${mainCaller.bindingId}, ${mainCaller.conversationId}, ${botId}, 'bot_main', 1, ${now})
+    `;
+    yield* TestClock.setTime(Date.parse(now));
+    const sends = yield* Ref.make(0);
+    const poll = yield* Ref.make(Effect.void);
+    const layer = ScheduledTaskService.layer.pipe(
+      Layer.provide(
+        Layer.succeed(ObservationExecutionAdmission, {
+          main: {
+            send: () =>
+              Ref.update(sends, (count) => count + 1).pipe(
+                Effect.as({
+                  result: {
+                    snapshotId: ExecutionSnapshotId.make("snapshot:scheduled-wake"),
+                    threadId: mainCaller.threadId,
+                  },
+                }),
+              ),
+          },
+        }),
+      ),
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+            launch: () =>
+              Effect.die("An observation-backed scheduled task must not launch a thread"),
+            isNonGitProject: () => Effect.succeed(false),
+          }),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadShell: () => Effect.succeed(threadShell(projectA)),
+          }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            isScratchProject: () => Effect.succeed(false),
+          }),
+          NodeCrypto.layer,
+          Layer.succeed(Scheduler.Scheduler, {
+            register: <E, R>(name: string, run: Effect.Effect<void, E, R>) =>
+              Effect.gen(function* () {
+                if (name !== "scheduled-tasks") return;
+                const context = yield* Effect.context<R>();
+                yield* Ref.set(poll, run.pipe(Effect.provideContext(context), Effect.orDie));
+              }),
+          }),
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const { task } = yield* service.upsert({
+        id: ScheduledTaskId.make("task:scheduled-wake"),
+        title: "Wake the Bot",
+        prompt: "Inspect due work",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 60_000 },
+        projectId: projectA,
+        threadMode: "continue",
+        workspaceStrategy: { type: "root" },
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      });
+      const subscriptionId = scheduledTaskSubscriptionId(task);
+      const subscription = yield* createSubscriptionInTx({
+        subscriptionId,
+        sourceKind: "schedule",
+        targetKey: task.id,
+        credentialScopeKey: subscriptionId,
+        filterDigest: "scheduled-task",
+        ownerKind: "project",
+        ownerId: projectA,
+        projectId: projectA,
+        exclusiveBotId: botId,
+        schedule: { type: "interval", everyMs: 60_000 },
+        nextDueAt: null,
+        status: "active",
+        createdAt: task.createdAt,
+        updatedAt: task.createdAt,
+      });
+      yield* createRuleInTx({
+        ruleId: ObservationRuleId.make(subscription.subscriptionId),
+        subscriptionId: subscription.subscriptionId,
+        executorKind: "bot_conversation",
+        responsibleBotId: botId,
+        targetConversationId: mainCaller.conversationId,
+        targetProjectId: projectA,
+        workflowName: null,
+        coalesceWindowMs: 0,
+        offlineCatchupEnabled: false,
+        maxWakesPerWindow: 10,
+        quotaWindowMs: 3_600_000,
+        status: "active",
+        createdAt: task.createdAt,
+        updatedAt: task.createdAt,
+      });
+      yield* sql`UPDATE scheduled_tasks SET next_run_at = ${now} WHERE task_id = ${task.id}`;
+      yield* TestClock.adjust("1 minute");
+      yield* Ref.get(poll).pipe(Effect.flatten);
+      assert.equal(yield* Ref.get(sends), 1);
+      assert.deepEqual(
+        yield* sql<{ status: string }>`
+          SELECT status FROM exodus_observation_deliveries
+          WHERE subscription_id = ${subscriptionId} AND channel = 'bot_wake'
+        `,
+        [{ status: "admitted" }],
+      );
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(authorizationLayer)),
 );
 
 it.effect.each(["due one-time", "early manual", "moved one-time", "moved interval"] as const)(

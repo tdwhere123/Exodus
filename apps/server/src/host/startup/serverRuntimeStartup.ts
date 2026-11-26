@@ -391,12 +391,18 @@ const recoverOnStartup = Effect.gen(function* () {
   const recovery = yield* ExodusRecoveryService;
   const barriers = yield* StartupBarrierRegistry;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
-  const report = yield* runStartupPhase("exodus.recovery", recovery.recoverOnStartup());
-  yield* runStartupPhase(
-    "orchestration-v2.delegated-tasks.recover",
-    orchestrator.recoverDelegatedTasks,
+  const report = yield* runStartupPhase(
+    "exodus.recovery",
+    recovery.recoverOnStartup(
+      Effect.gen(function* () {
+        yield* runStartupPhase(
+          "orchestration-v2.delegated-tasks.recover",
+          orchestrator.recoverDelegatedTasks,
+        );
+        yield* barriers.markReady;
+      }),
+    ),
   );
-  yield* barriers.markReady;
   yield* Effect.logInfo("Exodus startup recovery completed", report);
 });
 

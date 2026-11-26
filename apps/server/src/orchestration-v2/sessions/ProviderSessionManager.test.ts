@@ -4086,6 +4086,53 @@ it.effect(
     }),
 );
 
+it.effect(
+  "ProviderSessionManagerV2 expires an idle pin from elapsed time when wall clock steps backward",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const pinStart = Date.parse("2026-11-26T00:00:00.000Z");
+      yield* TestClock.setTime(pinStart);
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread-provider-session-manager-idle-pin");
+        const providerSessionId = idAllocator.derive.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+        });
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        const runtime = yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* runtime.events.pipe(Stream.runDrain, Effect.forkScoped);
+        yield* TestClock.adjust("1 second");
+        for (let i = 0; i < 10; i += 1) yield* Effect.yieldNow;
+        assert.isTrue(yield* manager.isLive(providerSessionId));
+        yield* TestClock.setTime(pinStart - 20_000);
+        yield* TestClock.adjust("3 seconds");
+        for (let i = 0; i < 10; i += 1) yield* Effect.yieldNow;
+        assert.isFalse(yield* manager.isLive(providerSessionId));
+        assert.equal((yield* Ref.get(state)).closeCount, 1);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 1_000,
+            maxIdlePinMs: 2_000,
+            hasPendingBackgroundWork: Effect.succeed(true),
+          }),
+        ),
+      );
+    }),
+);
+
 it.effect("ProviderSessionManagerV2 releases sessions when provider event streams fail", () =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);

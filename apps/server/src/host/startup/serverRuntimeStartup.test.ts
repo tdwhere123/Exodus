@@ -108,9 +108,10 @@ it.effect.each([
         reconcile: () => Effect.succeed(recovery),
       }),
       Layer.mock(ExodusRecoveryService)({
-        recoverOnStartup: () =>
-          Effect.sync(() => {
+        recoverOnStartup: (readyWork) =>
+          Effect.gen(function* () {
             startupPhases.push("exodus");
+            if (readyWork !== undefined) yield* readyWork;
             return {
               phaseOrder: [
                 "barriers",

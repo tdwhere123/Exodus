@@ -36,11 +36,12 @@ export const readPullRequestWatchBinding = Effect.fn("PullRequestWakeAuthorizati
       readonly status: string;
       readonly projectId: ProjectId | null;
       readonly botId: BotId;
+      readonly kind: "bot_main" | "room_member" | "bot_fork" | "ephemeral_worker";
       readonly lifecycle: string | null;
       readonly deletionBarrierAt: string | null;
     }>`
       SELECT b.binding_id AS bindingId, b.conversation_id AS conversationId, b.status,
-        b.project_id AS projectId, b.bot_id AS botId, bot.lifecycle,
+        b.project_id AS projectId, b.bot_id AS botId, b.kind, bot.lifecycle,
         bot.deletion_barrier_at AS deletionBarrierAt
       FROM exodus_execution_bindings AS b
       LEFT JOIN exodus_bots AS bot ON bot.bot_id = b.bot_id
