@@ -44,8 +44,27 @@ import {
   type ReportedEndpoint,
 } from "./routes.ts";
 
-const RETRY_BASE_DELAY_MS = 1_000;
-const RETRY_MAX_DELAY_MS = 300_000;
+import {
+  annotateTarget,
+  type AttemptOutcome,
+  availableState,
+  backOffSilentRoute,
+  BETTER_ROUTE_CHECK_INTERVAL_MS,
+  type ConnectedLease,
+  connectingState,
+  type EstablishmentEvent,
+  failureFromCause,
+  mergeRefusedRoutes,
+  offlineState,
+  type PendingRetryTrace,
+  retryDelayMs,
+  type SilentRoute,
+  type SupervisorIntent,
+  type SupervisorSignal,
+  type TracedAttemptFailure,
+  unexpectedFailure,
+} from "./supervisor/stateHelpers.ts";
+
 const SESSION_LOSS_RETRY_DELAY_MS = 250;
 // Someone is approving this device on the host; check back soon rather than climbing the ladder.
 const APPROVAL_PENDING_RETRY_DELAY_MS = 4_000;
@@ -72,83 +91,9 @@ const FRAME_CHECK_EVERY = "100 millis";
 // instead of timing out.
 const REMOTE_SILENT_SOCKET_AFTER = "2500 millis";
 const BACKOFF_RESET_AFTER_MS = 30_000;
-const BETTER_ROUTE_CHECK_INTERVAL_MS = 60_000;
-// Each check of a dead route can wait out the full probe timeout, so a route
-// that keeps failing is checked half as often each time, until the network
-// changes and it may answer again.
-const SILENT_ROUTE_BACKOFF_MAX_MS = 1_800_000;
 // A better route that answered the check but then failed to connect is not
 // tried again for this long, so a flaky LAN cannot bounce the connection.
 const BETTER_ROUTE_COOLDOWN_MS = 300_000;
-
-interface SupervisorIntent {
-  readonly desired: boolean;
-  readonly network: NetworkStatus;
-}
-
-type SupervisorSignal =
-  | { readonly _tag: "ConnectRequested" }
-  | { readonly _tag: "DisconnectRequested" }
-  | { readonly _tag: "RetryRequested" }
-  | { readonly _tag: "NetworkChanged"; readonly network: NetworkStatus }
-  | { readonly _tag: "Wakeup"; readonly reason: ConnectionWakeups.ConnectionWakeup }
-  | { readonly _tag: "BetterRouteAvailable"; readonly routeId: string };
-
-interface PendingRetryTrace {
-  readonly previousAttempt: Tracer.Span;
-  readonly failureCount: number;
-  readonly delayMs: number;
-  readonly reason: ConnectionAttemptError["reason"];
-}
-
-type ConnectedLease = ConnectionDriver.EnvironmentConnectionLease & {
-  readonly activeRoute: ConnectionRoute | undefined;
-  readonly generation: number;
-};
-
-function mergeRefusedRoutes(
-  known: ReadonlyArray<string>,
-  refused: ReadonlyArray<string>,
-  keep: (routeId: string) => boolean,
-): ReadonlyArray<string> {
-  const next = [...new Set([...known, ...refused])].filter(keep);
-  return next.length === known.length && next.every((id, index) => id === known[index])
-    ? known
-    : next;
-}
-
-interface TracedAttemptFailure {
-  readonly error: ConnectionAttemptError;
-  readonly attemptSpan: Option.Option<Tracer.Span>;
-}
-
-type AttemptOutcome =
-  | {
-      readonly _tag: "Interrupted";
-      readonly established: boolean;
-      readonly stable: boolean;
-      readonly resetRetry: boolean;
-    }
-  | {
-      readonly _tag: "Failure";
-      readonly established: boolean;
-      readonly stable: boolean;
-      readonly failure: TracedAttemptFailure;
-    };
-
-type EstablishmentEvent =
-  | {
-      readonly _tag: "Completed";
-      readonly exit: Exit.Exit<
-        {
-          readonly attemptSpan: Option.Option<Tracer.Span>;
-          readonly lease: ConnectionDriver.EnvironmentConnectionLease;
-        },
-        TracedAttemptFailure
-      >;
-    }
-  | { readonly _tag: "Interrupted"; readonly resetRetry: boolean }
-  | { readonly _tag: "TimedOut" };
 
 export interface EnvironmentSupervisorOptions {
   readonly initiallyDesired?: boolean;
@@ -156,110 +101,6 @@ export interface EnvironmentSupervisorOptions {
     readonly activeRoute: ConnectionRoute;
     readonly reported: ReadonlyArray<ReportedEndpoint>;
   }) => Effect.Effect<Option.Option<ConnectionCatalogEntry>>;
-}
-
-function retryDelayMs(failureCount: number, random: number): number {
-  const ceiling = Math.min(RETRY_MAX_DELAY_MS, RETRY_BASE_DELAY_MS * 2 ** (failureCount + 1));
-  return Math.round(ceiling / 2 + (ceiling / 2) * random);
-}
-
-interface SilentRoute {
-  readonly failures: number;
-  readonly until: bigint;
-}
-
-function backOffSilentRoute(previous: SilentRoute | undefined, now: bigint): SilentRoute {
-  const failures = (previous?.failures ?? 0) + 1;
-  const delayMs = Math.min(
-    SILENT_ROUTE_BACKOFF_MAX_MS,
-    BETTER_ROUTE_CHECK_INTERVAL_MS * 2 ** failures,
-  );
-  return { failures, until: now + BigInt(delayMs) * 1_000_000n };
-}
-
-function annotateTarget(target: ConnectionTarget) {
-  return Effect.annotateCurrentSpan({
-    "environment.id": target.environmentId,
-    "environment.label": target.label,
-    "environment.target.kind": target._tag,
-  });
-}
-
-function availableState(intent: SupervisorIntent, generation: number): SupervisorConnectionState {
-  return {
-    desired: false,
-    network: intent.network,
-    phase: "available",
-    stage: null,
-    attempt: 0,
-    generation,
-    lastFailure: null,
-    retryAt: null,
-    refusedRouteIds: NO_REFUSED_ROUTES,
-  };
-}
-
-function offlineState(
-  intent: SupervisorIntent,
-  generation: number,
-  attempt: number,
-  lastFailure: ConnectionAttemptError | null,
-): SupervisorConnectionState {
-  return {
-    desired: true,
-    network: intent.network,
-    phase: "offline",
-    stage: null,
-    attempt,
-    generation,
-    lastFailure,
-    retryAt: null,
-    refusedRouteIds: NO_REFUSED_ROUTES,
-  };
-}
-
-function connectingState(
-  intent: SupervisorIntent,
-  generation: number,
-  attempt: number,
-  lastFailure: ConnectionAttemptError | null,
-  stage: SupervisorConnectionState["stage"] = "preparing",
-): SupervisorConnectionState {
-  return {
-    desired: true,
-    network: intent.network,
-    phase: "connecting",
-    stage,
-    attempt,
-    generation,
-    lastFailure,
-    retryAt: null,
-    refusedRouteIds: NO_REFUSED_ROUTES,
-  };
-}
-
-function failureFromCause(
-  target: ConnectionTarget,
-  cause: Cause.Cause<TracedAttemptFailure>,
-  established: boolean,
-  stable: boolean,
-) {
-  return {
-    _tag: "Failure",
-    established,
-    stable,
-    failure: cause.reasons.find(Cause.isFailReason)?.error ?? unexpectedFailure(target),
-  } satisfies AttemptOutcome;
-}
-
-function unexpectedFailure(target: ConnectionTarget): TracedAttemptFailure {
-  return {
-    error: new ConnectionTransientError({
-      reason: "transport",
-      ...translatableDetail(msg("{host} connection failed unexpectedly.", { host: target.label })),
-    }),
-    attemptSpan: Option.none(),
-  };
 }
 
 export class EnvironmentSupervisor extends Context.Service<

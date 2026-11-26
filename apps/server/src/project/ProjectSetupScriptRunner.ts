@@ -23,7 +23,7 @@ import * as ProjectionStore from "../orchestration-v2/projection/ProjectionStore
 import { PhysicalResourceAdmission } from "../host/process/resourceAdmission.ts";
 import * as ServerSettings from "../settings/serverSettings.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
-import { ManagedLaunchError, prepareManagedLaunch, quotePosix } from "../vcs/gitResourceAdmission.ts";
+import { ManagedLaunchError, prepareManagedLaunch, quotePosix } from "../vcs/admission/gitResourceAdmission.ts";
 import * as ProjectService from "./ProjectService.ts";
 
 export interface ProjectSetupScriptRunnerResultNoScript {

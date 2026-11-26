@@ -9,8 +9,8 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 
-import { PhysicalResourceAdmission, type ResourceRequest } from "../host/process/resourceAdmission.ts";
-import type { ExecuteGitInput } from "./GitVcsDriverContract.ts";
+import { PhysicalResourceAdmission, type ResourceRequest } from "../../host/process/resourceAdmission.ts";
+import type { ExecuteGitInput } from "../GitVcsDriverContract.ts";
 
 export function gitCommandContext(input: Pick<ExecuteGitInput, "operation" | "cwd" | "args">) {
   return {

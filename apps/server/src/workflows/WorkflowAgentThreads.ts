@@ -31,7 +31,7 @@ import {
 } from "./WorkflowAgents.ts";
 import { noteReference } from "./runReferences.ts";
 import { linkedPullRequestReferences } from "./WorkflowForge.ts";
-import { mainTargetMigrationMessage } from "./workflowTargetValidation.ts";
+import { mainTargetMigrationMessage } from "./authorization/workflowTargetValidation.ts";
 
 // A turn can run for hours. Each look is bounded so a wait that lost its event is asked again.
 const WAIT_SLICE = Duration.minutes(10);

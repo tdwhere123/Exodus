@@ -3,10 +3,10 @@ import { BotId } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
-import type { TriggerRunScope } from "./authorization/runScope.ts";
-import type { WorkflowDefinition, Woke } from "./workflow.ts";
-import type { WorkflowStore, WaitRow } from "./WorkflowStore.ts";
-import { WorkflowInputError } from "./Workflows.ts";
+import type { TriggerRunScope } from "./runScope.ts";
+import type { WorkflowDefinition, Woke } from "../workflow.ts";
+import type { WorkflowStore, WaitRow } from "../WorkflowStore.ts";
+import { WorkflowInputError } from "../Workflows.ts";
 
 const edgePrefix = "automation/broadcast/";
 const edgeSuffix = "/parent";

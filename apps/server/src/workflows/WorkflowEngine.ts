@@ -76,9 +76,9 @@ import {
   Workflows,
 } from "./Workflows.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
-import { workflowTargetProblem } from "./workflowTargetValidation.ts";
-import { makeWorkflowCausality } from "./workflowCausality.ts";
-import { makeWorkflowSignals } from "./workflowSignals.ts";
+import { workflowTargetProblem } from "./authorization/workflowTargetValidation.ts";
+import { makeWorkflowCausality } from "./authorization/workflowCausality.ts";
+import { makeWorkflowSignals } from "./authorization/workflowSignals.ts";
 
 const SWEEP_EVERY = Duration.seconds(15);
 const LOOK_EVERY = Duration.minutes(1);

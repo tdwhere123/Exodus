@@ -55,7 +55,7 @@ import { agent, ask } from "../../src/workflows/workflowAgent.ts";
 import * as Workflows from "../../src/workflows/Workflows.ts";
 import * as WorkflowStore from "../../src/workflows/WorkflowStore.ts";
 import type { WorkflowRun, WorkflowRunStatus } from "../../src/workflows/WorkflowStore.ts";
-import { makeWorkflowCausality } from "../../src/workflows/workflowCausality.ts";
+import { makeWorkflowCausality } from "../../src/workflows/authorization/workflowCausality.ts";
 import { botId, layer as authorizationLayer, projectA, seedMainBot } from "../exodus/authorization/Authorization.testkit.ts";
 import { AutomationGrants, layerAutomationGrants } from "../../src/exodus/observation/automationGrants.ts";
 import { createRuleInTx, createSubscriptionInTx } from "../../src/exodus/observation/observationStore.ts";

@@ -6,7 +6,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import { PhysicalResourceAdmission, type ResourceRequest } from "../../src/host/process/resourceAdmission.ts";
-import { isHeavyGitCommand, prepareManagedLaunch } from "../../src/vcs/gitResourceAdmission.ts";
+import { isHeavyGitCommand, prepareManagedLaunch } from "../../../src/vcs/admission/gitResourceAdmission.ts";
 
 it("distinguishes expensive Git launches from lookups and help probes", () => {
   for (const args of [

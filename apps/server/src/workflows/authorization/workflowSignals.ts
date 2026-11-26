@@ -4,10 +4,10 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import type * as Schema from "effect/Schema";
 
-import { checkOutput, rejectionText } from "../orchestration-v2/policy/messages/runOutput.ts";
-import type { Woke } from "./workflow.ts";
-import * as WorkflowStore from "./WorkflowStore.ts";
-import { WorkflowInputError, type Workflows } from "./Workflows.ts";
+import { checkOutput, rejectionText } from "../../orchestration-v2/policy/messages/runOutput.ts";
+import type { Woke } from "../workflow.ts";
+import * as WorkflowStore from "../WorkflowStore.ts";
+import { WorkflowInputError, type Workflows } from "../Workflows.ts";
 
 const DEFAULT_SIGNAL_TTL = Duration.days(7);
 

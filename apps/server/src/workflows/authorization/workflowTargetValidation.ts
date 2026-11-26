@@ -1,5 +1,5 @@
-import type { WorkflowDefinition } from "./workflow.ts";
-import { WorkflowInputError } from "./Workflows.ts";
+import type { WorkflowDefinition } from "../workflow.ts";
+import { WorkflowInputError } from "../Workflows.ts";
 
 export const mainTargetMigrationMessage = (definition: string, step: string) =>
   `Migration required for workflow ${definition}, step ${step}. Select an authorized Worker target.`;

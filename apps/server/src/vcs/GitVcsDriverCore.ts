@@ -51,7 +51,7 @@ import {
   prepareManagedLaunch,
   spawnGit,
   type ManagedLaunch,
-} from "./gitResourceAdmission.ts";
+} from "./admission/gitResourceAdmission.ts";
 import * as GitVcsDriver from "./GitVcsDriverContract.ts";
 import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from "./removeEmptyDirectory.ts";
 import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";

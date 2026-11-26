@@ -39,7 +39,7 @@ import * as WorkflowAgentThreads from "./WorkflowAgentThreads.ts";
 import * as WorkflowForge from "./WorkflowForge.ts";
 import * as Workflows from "./Workflows.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
-import { workflowTargetProblem } from "./workflowTargetValidation.ts";
+import { workflowTargetProblem } from "./authorization/workflowTargetValidation.ts";
 
 /** A folder of definition files, or one file, in place of the folder in the Exodus home. */
 const definitionsOverride = Config.String("EXODUS_WORKFLOWS").pipe(Config.option);
