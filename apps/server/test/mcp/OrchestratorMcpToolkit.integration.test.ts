@@ -534,6 +534,36 @@ describe("orchestrator MCP toolkit", () => {
             Stream.filter(
               (stored) =>
                 stored.event.type === "run.updated" &&
+                stored.event.payload.id === runningFollowup.runId &&
+                stored.event.payload.status === "interrupted",
+            ),
+            Stream.runHead,
+            Effect.flatMap(
+              Option.match({
+                onNone: () => Effect.die("Running follow-up did not interrupt."),
+                onSome: () => Effect.void,
+              }),
+            ),
+          );
+        const pausedChild = yield* orchestrator.getThreadProjection(
+          localChild(delegated.childThreadId),
+        );
+        expect(pausedChild.thread.queuePause?.hold?.reason).toBe("user_stop");
+        yield* orchestrator.dispatch({
+          type: "queue.resume",
+          commandId: CommandId.make("resume-delegated-child-replay-1"),
+          threadId: localChild(delegated.childThreadId),
+          expectedPauseVersion: pausedChild.thread.queuePause!.version,
+        });
+        yield* orchestrator
+          .streamStoredEventsFrom({
+            threadId: localChild(delegated.childThreadId),
+            afterSequence: finalSequence,
+          })
+          .pipe(
+            Stream.filter(
+              (stored) =>
+                stored.event.type === "run.updated" &&
                 stored.event.payload.id === queuedFollowup.runId &&
                 stored.event.payload.status === "completed",
             ),

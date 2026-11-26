@@ -1046,11 +1046,13 @@ it("readThread and sendToThread reach threads in other projects", async () => {
                 {
                   id: "task-foreign",
                   projectId: foreignProjectId,
+                  threadId: null,
                   runtimeMode: "approval-required",
                   interactionMode: "default",
                 } as never,
               ],
             }),
+          readObservation: () => Effect.succeed(undefined),
         } satisfies Partial<ScheduledTaskService.ScheduledTaskService["Service"]>),
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
           list: () => Effect.succeed([]),

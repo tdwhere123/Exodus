@@ -96,6 +96,7 @@ import {
   requireDestinationThread,
   resolveThreadMode,
   taskError,
+  verifyScheduledDestinationThread,
   type ScheduledTaskTarget,
 } from "./scheduledTaskExecutionGuards.ts";
 import {
@@ -277,9 +278,11 @@ export const layer = Layer.effect(
     );
     const provideObservation = <A, E>(
       effect: Effect.Effect<A, E, SqlClient.SqlClient | SourceAuthorization.SourceAuthorization>,
-    ) => (Option.isSome(observationEvents)
-      ? Effect.provideService(effect, OrchestrationEventStore, observationEvents.value)
-      : effect).pipe(Effect.provideContext(observationContext));
+    ) =>
+      (Option.isSome(observationEvents)
+        ? Effect.provideService(effect, OrchestrationEventStore, observationEvents.value)
+        : effect
+      ).pipe(Effect.provideContext(observationContext));
     const observationExecution = makeObservationExecution(yield* ObservationExecutionAdmission);
     const startupTime = yield* localNow;
     const startedAt = iso(startupTime);
@@ -290,13 +293,18 @@ export const layer = Layer.effect(
     `.pipe(NodeSqliteClient.readOnly);
     for (const row of startupRows) {
       const task = yield* decodeRow(row).pipe(Effect.option);
-      if (Option.isNone(task) || task.value.nextRunAt === null || task.value.schedule.type === "webhook") continue;
-      const plan = planScheduledOccurrences(
-        task.value.schedule,
-        DateTime.makeZonedUnsafe(task.value.nextRunAt, { timeZone: startupTime.zone }),
-        startupTime,
-      );
-      startupDue.set(task.value.id, new Set(plan.due.map(iso)));
+      if (
+        Option.isNone(task) ||
+        task.value.nextRunAt === null ||
+        task.value.schedule.type === "webhook"
+      )
+        continue;
+      const nextRun = DateTime.makeZoned(task.value.nextRunAt, { timeZone: startupTime.zone });
+      if (Option.isNone(nextRun)) continue;
+      const plan = yield* Effect.try(() =>
+        planScheduledOccurrences(task.value.schedule, nextRun.value, startupTime),
+      ).pipe(Effect.option);
+      if (Option.isSome(plan)) startupDue.set(task.value.id, new Set(plan.value.due.map(iso)));
     }
     const secretRequests = yield* SecretRequests.SecretRequests;
     const scheduler = yield* Scheduler.Scheduler;
@@ -325,7 +333,11 @@ export const layer = Layer.effect(
     // Every scheduled_tasks write that can change next_run_at, enabled or run state notifies.
     const notifyChanged = dueTasks.invalidate.pipe(
       Effect.andThen(PubSub.publish(changesPubSub, undefined)),
-      Effect.andThen(Option.isSome(observationEvents) ? observationEvents.value.notifyExodusCommitted : Effect.void),
+      Effect.andThen(
+        Option.isSome(observationEvents)
+          ? observationEvents.value.notifyExodusCommitted
+          : Effect.void,
+      ),
       Effect.asVoid,
     );
     yield* makeScheduledObservation({ startupAt: startedAt }).register;
@@ -378,7 +390,9 @@ export const layer = Layer.effect(
         )
         .pipe(
           Effect.mapError((cause) =>
-            isScheduledTaskError(cause) ? cause : taskError("Could not delete schedule task.", { taskId: id, cause }),
+            isScheduledTaskError(cause)
+              ? cause
+              : taskError("Could not delete schedule task.", { taskId: id, cause }),
           ),
         );
 
@@ -463,7 +477,9 @@ export const layer = Layer.effect(
               yield* record(
                 occurrence,
                 occurrence,
-                startupDue.get(task.id)?.has(occurrence) === true ? `offline:${startedAt}` : undefined,
+                startupDue.get(task.id)?.has(occurrence) === true
+                  ? `offline:${startedAt}`
+                  : undefined,
               );
             }
             return (yield* dueDeliveries()).map(({ deliveryId }) => deliveryId);
@@ -1016,9 +1032,15 @@ export const layer = Layer.effect(
         keptThreadId === existingTask.threadId;
       const threadId = threadMode === "new_thread" || movedOffThread ? null : keptThreadId;
       // An unchanged destination is not rechecked, so a task on an archived thread stays editable.
-      if (threadId !== null) {
-        yield* requireDestinationThread(sql, threadManagement, threadId, input.projectId, id);
-      }
+      if (threadId !== null)
+        yield* verifyScheduledDestinationThread(
+          sql,
+          threadManagement,
+          threadId,
+          input.projectId,
+          id,
+          existingTask,
+        );
       // Keep the existing next_run_at when the schedule itself is untouched:
       // editing a title or prompt must not postpone (or resurrect) a due
       // run — only schedule/enabled changes restart the clock.
@@ -1786,7 +1808,10 @@ export const layer = Layer.effect(
                       now: iso(now),
                       relayReceivedAt: request.receivedAt === undefined ? null : receivedAtIso,
                       offlineBatch: isOffline ? `offline:${startedAt}` : undefined,
-                      expiresAt: maxAgeMinutes === null ? undefined : DateTime.toEpochMillis(receivedAt) + maxAgeMinutes * 60_000,
+                      expiresAt:
+                        maxAgeMinutes === null
+                          ? undefined
+                          : DateTime.toEpochMillis(receivedAt) + maxAgeMinutes * 60_000,
                     }),
                   );
                   const outcome = fact.kind === "recorded" ? ("accepted" as const) : fact.kind;

@@ -29,7 +29,10 @@ export function resolveThreadMode(
   return stored === "new_thread" && input.threadId != null ? "continue" : stored;
 }
 
-export const isExpectedTarget = (task: ScheduledTask | null, expected: ScheduledTaskTarget | undefined) =>
+export const isExpectedTarget = (
+  task: ScheduledTask | null,
+  expected: ScheduledTaskTarget | undefined,
+) =>
   expected === undefined ||
   (task?.projectId === expected.projectId &&
     task.threadId === expected.threadId &&
@@ -58,9 +61,7 @@ export const queuedOccurrence = Effect.fn("ScheduledTaskService.queuedOccurrence
     messageIds: [...queuedMessageIds],
   });
   const taskMessageIds = new Set(
-    messages
-      .filter((message) => message.scheduledTaskId === taskId)
-      .map((message) => message.id),
+    messages.filter((message) => message.scheduledTaskId === taskId).map((message) => message.id),
   );
   const occurrences = queued.filter((run) => taskMessageIds.has(run.userMessageId));
   return occurrences.some((run) => run.queueHeld === true)
@@ -68,6 +69,22 @@ export const queuedOccurrence = Effect.fn("ScheduledTaskService.queuedOccurrence
     : occurrences.length > 0
       ? "queued"
       : null;
+});
+
+const requireUnprotectedDestinationThread = Effect.fn(
+  "ScheduledTaskService.requireUnprotectedDestinationThread",
+)(function* (sql: SqlClient.SqlClient, threadId: ThreadId, taskId: ScheduledTaskId) {
+  const [protectedBinding] = yield* sql`
+    SELECT 1 FROM exodus_execution_bindings WHERE thread_id = ${threadId}
+  `.pipe(
+    NodeSqliteClient.readOnly,
+    Effect.mapError((cause) =>
+      taskError("Could not verify the native schedule destination.", { taskId, cause }),
+    ),
+  );
+  if (protectedBinding !== undefined) {
+    return yield* taskError("This destination requires an Automation execution rule.", { taskId });
+  }
 });
 
 export const requireDestinationThread = Effect.fn("ScheduledTaskService.requireDestinationThread")(
@@ -97,14 +114,23 @@ export const requireDestinationThread = Effect.fn("ScheduledTaskService.requireD
     if (thread.projectId !== projectId) {
       return yield* taskError("That thread belongs to a different project.", { taskId });
     }
-    const [protectedBinding] = yield* sql`
-      SELECT 1 FROM exodus_execution_bindings WHERE thread_id = ${threadId}
-    `.pipe(
-      NodeSqliteClient.readOnly,
-      Effect.mapError((cause) => taskError("Could not verify the native schedule destination.", { taskId, cause })),
-    );
-    if (protectedBinding !== undefined) {
-      return yield* taskError("This destination requires an Automation execution rule.", { taskId });
-    }
+    yield* requireUnprotectedDestinationThread(sql, threadId, taskId);
   },
 );
+
+export const verifyScheduledDestinationThread = Effect.fn(
+  "ScheduledTaskService.verifyScheduledDestinationThread",
+)(function* (
+  sql: SqlClient.SqlClient,
+  threadManagement: ThreadManagementService["Service"],
+  threadId: ThreadId,
+  projectId: ProjectId,
+  taskId: ScheduledTaskId,
+  existingTask: Pick<ScheduledTask, "threadId" | "projectId"> | null,
+) {
+  if (threadId !== existingTask?.threadId || projectId !== existingTask?.projectId) {
+    yield* requireDestinationThread(sql, threadManagement, threadId, projectId, taskId);
+  } else {
+    yield* requireUnprotectedDestinationThread(sql, threadId, taskId);
+  }
+});

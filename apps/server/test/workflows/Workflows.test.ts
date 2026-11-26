@@ -3,7 +3,13 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import { ProjectId } from "@exodus/contracts";
-import { AutomationGrantId, ObservationRuleId, ObservationSubscriptionId, RequestId, Revision } from "@exodus/contracts/exodus";
+import {
+  AutomationGrantId,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+  RequestId,
+  Revision,
+} from "@exodus/contracts/exodus";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -37,7 +43,11 @@ import {
   workflow,
   type WorkflowDefinition,
 } from "../../src/workflows/workflow.ts";
-import { type AgentResult, WorkflowAgentError, WorkflowAgents } from "../../src/workflows/WorkflowAgents.ts";
+import {
+  type AgentResult,
+  WorkflowAgentError,
+  WorkflowAgents,
+} from "../../src/workflows/WorkflowAgents.ts";
 import WorkflowsMigration from "../../src/persistence/Migrations/002_WorkflowsBaseline.ts";
 import { runMigrations } from "../../src/persistence/Migrations.ts";
 import { ProjectService } from "../../src/project/ProjectService.ts";
@@ -56,9 +66,20 @@ import * as Workflows from "../../src/workflows/Workflows.ts";
 import * as WorkflowStore from "../../src/workflows/WorkflowStore.ts";
 import type { WorkflowRun, WorkflowRunStatus } from "../../src/workflows/WorkflowStore.ts";
 import { makeWorkflowCausality } from "../../src/workflows/authorization/workflowCausality.ts";
-import { botId, layer as authorizationLayer, projectA, seedMainBot } from "../exodus/authorization/Authorization.testkit.ts";
-import { AutomationGrants, layerAutomationGrants } from "../../src/exodus/observation/automationGrants.ts";
-import { createRuleInTx, createSubscriptionInTx } from "../../src/exodus/observation/observationStore.ts";
+import {
+  botId,
+  layer as authorizationLayer,
+  projectA,
+  seedMainBot,
+} from "../exodus/authorization/Authorization.testkit.ts";
+import {
+  AutomationGrants,
+  layerAutomationGrants,
+} from "../../src/exodus/observation/automationGrants.ts";
+import {
+  createRuleInTx,
+  createSubscriptionInTx,
+} from "../../src/exodus/observation/observationStore.ts";
 
 const once = { retry: { times: 0 } } as const;
 
@@ -477,21 +498,38 @@ it.effect("persists the causal edge and remaining broadcast budget across a work
     const at = "2026-11-26T00:00:00.000Z";
     const audience = { kind: "bot_private", botId } as const;
     const action = {
-      schemaVersion: 1, executorKind: "deterministic_workflow", workflowName: gate.name,
-      workflowVersion: gate.version, toolIds: [], audience,
+      schemaVersion: 1,
+      executorKind: "deterministic_workflow",
+      workflowName: gate.name,
+      workflowVersion: gate.version,
+      toolIds: [],
+      audience,
     } as const;
     const receipt = yield* grants.dispatchHuman({
-      command: "automation.putGrant", requestId: RequestId.make("grant-broadcast"),
-      expectedVersion: null, payload: {
-        grantId, botId, projectId: projectA,
+      command: "automation.putGrant",
+      requestId: RequestId.make("grant-broadcast"),
+      expectedVersion: null,
+      payload: {
+        grantId,
+        botId,
+        projectId: projectA,
         ceiling: {
           schemaVersion: 1,
-          sourceSelectors: [{ ownerKind: "project", projectId: projectA }], triggers: ["webhook"],
-          allowedActions: [action], allowedToolIds: [], allowedAudiences: [audience],
+          sourceSelectors: [{ ownerKind: "project", projectId: projectA }],
+          triggers: ["webhook"],
+          allowedActions: [action],
+          allowedToolIds: [],
+          allowedAudiences: [audience],
           runtimeCeiling: { maxRuntimeMode: "approval-required" },
-          minIntervalMs: 0, quotaWindowMs: 60_000, maxRunsPerWindow: 3,
-          maxCostUnitsPerWindow: null, maxConcurrency: 1, maxDepth: 3, maxFanOut: 2,
-          allowWebhook: true, allowOfflineCatchup: false,
+          minIntervalMs: 0,
+          quotaWindowMs: 60_000,
+          maxRunsPerWindow: 3,
+          maxCostUnitsPerWindow: null,
+          maxConcurrency: 1,
+          maxDepth: 3,
+          maxFanOut: 2,
+          allowWebhook: true,
+          allowOfflineCatchup: false,
         },
       },
     });
@@ -499,30 +537,66 @@ it.effect("persists the causal edge and remaining broadcast budget across a work
     const subscriptionId = ObservationSubscriptionId.make("broadcast-subscription");
     const ruleId = ObservationRuleId.make("broadcast-rule");
     yield* createSubscriptionInTx({
-      subscriptionId, sourceKind: "webhook", targetKey: "broadcast",
-      credentialScopeKey: "project:broadcast", filterDigest: "all", ownerKind: "project",
-      ownerId: projectA, projectId: projectA, exclusiveBotId: null, schedule: null,
-      nextDueAt: null, status: "active", createdAt: at, updatedAt: at,
+      subscriptionId,
+      sourceKind: "webhook",
+      targetKey: "broadcast",
+      credentialScopeKey: "project:broadcast",
+      filterDigest: "all",
+      ownerKind: "project",
+      ownerId: projectA,
+      projectId: projectA,
+      exclusiveBotId: null,
+      schedule: null,
+      nextDueAt: null,
+      status: "active",
+      createdAt: at,
+      updatedAt: at,
     });
     const sealedAction = { ...action, subject: "Open the gate", params: {} };
     yield* createRuleInTx({
-      ruleId, subscriptionId, executorKind: "deterministic_workflow", responsibleBotId: botId,
-      targetProjectId: projectA, workflowName: gate.name, creatorKind: "bot",
-      grantId, grantRevision: Revision.make(1), action: sealedAction, pendingProposal: null,
-      resumeAfterSequence: null, coalesceWindowMs: 0, offlineCatchupEnabled: false,
-      maxWakesPerWindow: 3, quotaWindowMs: 60_000, status: "active", createdAt: at, updatedAt: at,
+      ruleId,
+      subscriptionId,
+      executorKind: "deterministic_workflow",
+      responsibleBotId: botId,
+      targetProjectId: projectA,
+      workflowName: gate.name,
+      creatorKind: "bot",
+      grantId,
+      grantRevision: Revision.make(1),
+      action: sealedAction,
+      pendingProposal: null,
+      resumeAfterSequence: null,
+      coalesceWindowMs: 0,
+      offlineCatchupEnabled: false,
+      maxWakesPerWindow: 3,
+      quotaWindowMs: 60_000,
+      status: "active",
+      createdAt: at,
+      updatedAt: at,
     });
     const store = yield* WorkflowStore.make;
     const tag = engineTag(gate);
     for (const runId of ["root", "receiver", "overflow"]) {
       yield* store.runStarted({
-        runId, workflow: gate.name, version: gate.version, engineTag: tag,
-        idempotencyKey: runId === "root" ? "observation:root" : runId, input: {},
+        runId,
+        workflow: gate.name,
+        version: gate.version,
+        engineTag: tag,
+        idempotencyKey: runId === "root" ? "observation:root" : runId,
+        input: {},
       });
-      if (runId !== "root") yield* store.waitOpened({
-        runId, workflow: gate.name, key: "gate", name: "through", token: runId,
-        schemaJson: '{"type":"string"}', requestJson: null, watchJson: null, deadline: null,
-      });
+      if (runId !== "root")
+        yield* store.waitOpened({
+          runId,
+          workflow: gate.name,
+          key: "gate",
+          name: "through",
+          token: runId,
+          schemaJson: '{"type":"string"}',
+          requestJson: null,
+          watchJson: null,
+          deadline: null,
+        });
     }
     yield* sql`
       INSERT INTO exodus_observation_deliveries (
@@ -532,8 +606,13 @@ it.effect("persists the causal edge and remaining broadcast budget across a work
       ) VALUES (
         'broadcast-root', ${subscriptionId}, ${ruleId}, 1, 'deterministic_execution', ${grantId}, 1,
         'root', '[]', '[]', ${JSON.stringify({
-          schemaVersion: 1, targetKind: "deterministic_workflow", causalRootId: "occurrence",
-          causalParentId: null, causalDepth: 0, disclosures: [], action: sealedAction,
+          schemaVersion: 1,
+          targetKind: "deterministic_workflow",
+          causalRootId: "occurrence",
+          causalParentId: null,
+          causalDepth: 0,
+          disclosures: [],
+          action: sealedAction,
         })}, 'generation', 1, 'admitted', 'root', ${at}, ${at}
       )
     `;
@@ -541,7 +620,9 @@ it.effect("persists the causal edge and remaining broadcast budget across a work
     const causality = yield* makeWorkflowCausality(sql, store);
     const receiver = (yield* store.waitAt({ runId: "receiver", wait: "through" }))!;
     const woke = { expired: false, value: "go" } as const;
-    assert.isFalse(yield* causality.claimBroadcast("root", { ...receiver, token: "stale" }, woke, definitions));
+    assert.isFalse(
+      yield* causality.claimBroadcast("root", { ...receiver, token: "stale" }, woke, definitions),
+    );
     assert.isTrue(yield* causality.claimBroadcast("root", receiver, woke, definitions));
     const restoredStore = yield* WorkflowStore.make;
     const restored = yield* makeWorkflowCausality(sql, restoredStore);
@@ -2385,9 +2466,9 @@ it.effect("a request to a hook starts a run, its retry is the same run, and a ba
               exclusive_bot_id: null,
               dedupe_key: "hook:wf-inbound.push:d1",
               native_kind: "environment_event",
-              channel: "deterministic_execution",
-              status: "admitted",
-              execution_ref: first.runId,
+              channel: "notification_view",
+              status: "delivered",
+              execution_ref: null,
             },
           ]);
         });

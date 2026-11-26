@@ -190,7 +190,7 @@ const isScratchFolderOwnedByActiveProject = Effect.fn(
           Effect.map((rows) => rows.map((row) => row.workspaceRoot)),
           Effect.orElseSucceed(() => undefined),
         )
-      : undefined;
+      : [];
   if (workspaceRoots === undefined) return undefined;
   for (const rawRoot of workspaceRoots) {
     const projectRoot = yield* canonicalizePathForScope(services.fsOpt, pathService, rawRoot);
@@ -210,114 +210,113 @@ export function isolatedWorkerAttemptId(projectId: ProjectId) {
     : undefined;
 }
 
-const resolveBusinessScope = Effect.fn("RuntimePolicyV2.resolveBusinessScope")(
-  function* (
-    input: BusinessProjectScopeInput,
-    capturedServices: ProjectScopeServices = emptyProjectScopeServices,
-  ): Effect.fn.Return<ProjectId | null | undefined | typeof deferred> {
-    if (input.projectId === null) return null;
+const resolveBusinessScope = Effect.fn("RuntimePolicyV2.resolveBusinessScope")(function* (
+  input: BusinessProjectScopeInput,
+  capturedServices: ProjectScopeServices = emptyProjectScopeServices,
+): Effect.fn.Return<ProjectId | null | undefined | typeof deferred> {
+  if (input.projectId === null) return null;
 
-    const services = yield* resolveProjectScopeServices(capturedServices);
-    let candidateProjectId: ProjectId | undefined = input.projectId;
+  const services = yield* resolveProjectScopeServices(capturedServices);
+  let candidateProjectId: ProjectId | undefined = input.projectId;
 
-    if (input.threadId !== undefined && Option.isSome(services.sqlOpt)) {
-      const sql = services.sqlOpt.value;
-      const bindingRows = yield* sql<{
-        readonly projectId: string | null;
-        readonly status: string;
-        readonly invalidationReason: string | null;
-      }>`
+  if (input.threadId !== undefined && Option.isSome(services.sqlOpt)) {
+    const sql = services.sqlOpt.value;
+    const bindingRows = yield* sql<{
+      readonly projectId: string | null;
+      readonly status: string;
+      readonly invalidationReason: string | null;
+    }>`
         SELECT project_id AS projectId, status, invalidation_reason AS invalidationReason
         FROM exodus_execution_bindings
         WHERE thread_id = ${input.threadId}
       `.pipe(Effect.orElseSucceed(() => []));
 
-      if (bindingRows.length > 0) {
-        const validProjectBinding = bindingRows.find(
-          (row) => row.status === "valid" && row.projectId !== null,
-        );
-        if (
-          validProjectBinding?.projectId !== null &&
-          validProjectBinding?.projectId !== undefined
-        ) {
-          candidateProjectId ??= ProjectId.make(validProjectBinding.projectId);
-        } else if (
-          !bindingRows.some((row) => row.invalidationReason === "project_promoted") &&
-          bindingRows.some((row) => row.projectId === null)
-        ) {
-          return null;
-        }
+    if (bindingRows.length > 0) {
+      const validProjectBinding = bindingRows.find(
+        (row) => row.status === "valid" && row.projectId !== null,
+      );
+      if (validProjectBinding?.projectId !== null && validProjectBinding?.projectId !== undefined) {
+        candidateProjectId ??= ProjectId.make(validProjectBinding.projectId);
+      } else if (
+        !bindingRows.some((row) => row.invalidationReason === "project_promoted") &&
+        bindingRows.some((row) => row.projectId === null)
+      ) {
+        return null;
       }
+    }
 
-      if (candidateProjectId === undefined) {
-        const threadRows = yield* sql<{ readonly projectId: string }>`
+    if (candidateProjectId === undefined) {
+      const threadRows = yield* sql<{ readonly projectId: string }>`
           SELECT project_id AS projectId
           FROM orchestration_v2_projection_threads
           WHERE thread_id = ${input.threadId}
           LIMIT 1
         `.pipe(Effect.orElseSucceed(() => []));
-        const projectedProjectId = threadRows[0]?.projectId;
-        if (typeof projectedProjectId === "string" && projectedProjectId.length > 0) {
-          candidateProjectId = ProjectId.make(projectedProjectId);
-        }
+      const projectedProjectId = threadRows[0]?.projectId;
+      if (typeof projectedProjectId === "string" && projectedProjectId.length > 0) {
+        candidateProjectId = ProjectId.make(projectedProjectId);
       }
     }
+  }
 
-    if (candidateProjectId !== undefined && isolatedWorkerAttemptId(candidateProjectId) !== undefined) {
-      return null;
-    }
-    if (candidateProjectId !== undefined && input.isScratchProject !== undefined) {
-      if (yield* input.isScratchProject(candidateProjectId)) return null;
-    }
+  if (
+    candidateProjectId !== undefined &&
+    isolatedWorkerAttemptId(candidateProjectId) !== undefined
+  ) {
+    return null;
+  }
+  if (candidateProjectId !== undefined && input.isScratchProject !== undefined) {
+    if (yield* input.isScratchProject(candidateProjectId)) return null;
+  }
 
-    const scratchRoot = yield* resolveScratchRoot(services);
+  const scratchRoot = yield* resolveScratchRoot(services);
 
-    if (
-      candidateProjectId !== undefined &&
-      Option.isSome(services.pathOpt) &&
-      scratchRoot !== undefined
-    ) {
-      const workspaceRoot = yield* loadProjectWorkspaceRoot(candidateProjectId, services);
-      if (workspaceRoot !== undefined) {
-        const projectRoot = yield* canonicalizePathForScope(
-          services.fsOpt,
-          services.pathOpt.value,
-          workspaceRoot,
-        );
-        if (projectRoot === scratchRoot) return null;
-      }
-    }
-
-    if (input.cwd !== undefined && Option.isSome(services.pathOpt) && scratchRoot !== undefined) {
-      const normalizedCwd = yield* canonicalizePathForScope(
+  if (
+    candidateProjectId !== undefined &&
+    Option.isSome(services.pathOpt) &&
+    scratchRoot !== undefined
+  ) {
+    const workspaceRoot = yield* loadProjectWorkspaceRoot(candidateProjectId, services);
+    if (workspaceRoot !== undefined) {
+      const projectRoot = yield* canonicalizePathForScope(
         services.fsOpt,
         services.pathOpt.value,
-        input.cwd,
+        workspaceRoot,
       );
-      if (normalizedCwd === scratchRoot) return null;
-      if (isWithinScopeDirectory(services.pathOpt.value, scratchRoot, normalizedCwd)) {
-        const promoted = yield* isScratchFolderOwnedByActiveProject(
-          normalizedCwd,
-          scratchRoot,
-          services,
-          services.pathOpt.value,
-        );
-        if (promoted === undefined) return deferred;
-        if (!promoted) return null;
-      }
+      if (projectRoot === scratchRoot) return null;
     }
+  }
 
-    return candidateProjectId;
-  },
-);
+  if (input.cwd !== undefined && Option.isSome(services.pathOpt) && scratchRoot !== undefined) {
+    const normalizedCwd = yield* canonicalizePathForScope(
+      services.fsOpt,
+      services.pathOpt.value,
+      input.cwd,
+    );
+    if (normalizedCwd === scratchRoot) return null;
+    if (isWithinScopeDirectory(services.pathOpt.value, scratchRoot, normalizedCwd)) {
+      const promoted = yield* isScratchFolderOwnedByActiveProject(
+        normalizedCwd,
+        scratchRoot,
+        services,
+        services.pathOpt.value,
+      );
+      if (promoted === undefined) return deferred;
+      if (!promoted) return null;
+    }
+  }
+
+  return candidateProjectId;
+});
 
 /** A confirmed scratch scope is null. An unresolved project identity is undefined. */
 export const resolveBusinessProjectId = (
   input: BusinessProjectScopeInput,
   capturedServices?: ProjectScopeServices,
-) => resolveBusinessScope(input, capturedServices).pipe(
-  Effect.map((scope) => scope === deferred ? undefined : scope),
-);
+) =>
+  resolveBusinessScope(input, capturedServices).pipe(
+    Effect.map((scope) => (scope === deferred ? undefined : scope)),
+  );
 
 export const isProjectlessSession = (
   input: BusinessProjectScopeInput,
@@ -338,7 +337,9 @@ export const filterProjectScoped = <T>(
   capturedServices?: ProjectScopeServices,
 ): Effect.Effect<ReadonlyArray<T>> =>
   Effect.filter(items, (item) =>
-    resolveBusinessScope(scopeOf(item), capturedServices).pipe(Effect.map((scope) => scope !== null && scope !== deferred)),
+    resolveBusinessScope(scopeOf(item), capturedServices).pipe(
+      Effect.map((scope) => scope !== null && scope !== deferred),
+    ),
   );
 
 const filterThreadsByProject = <
@@ -387,7 +388,9 @@ export const whenProjectScoped = <A, E, R>(
   capturedServices?: ProjectScopeServices,
 ): Effect.Effect<void, E, R> =>
   resolveBusinessScope(scope, capturedServices).pipe(
-    Effect.flatMap((id) => (id === deferred || id === null ? Effect.void : run().pipe(Effect.asVoid))),
+    Effect.flatMap((id) =>
+      id === deferred || id === null ? Effect.void : run().pipe(Effect.asVoid),
+    ),
   );
 
 export const resolveWorkspaceIdentity = Effect.fn("RuntimePolicyV2.resolveWorkspaceIdentity")(
@@ -505,7 +508,8 @@ export const layerFromProjectStore: Layer.Layer<
         );
         if (businessScope === deferred) {
           return yield* new RuntimePolicyResolveError({
-            projectId: input.thread.projectId, providerInstanceId: input.modelSelection.instanceId,
+            projectId: input.thread.projectId,
+            providerInstanceId: input.modelSelection.instanceId,
             cause: "Active project enumeration failed.",
           });
         }
@@ -533,8 +537,12 @@ export const layerFromProjectStore: Layer.Layer<
             ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
           }),
           workspaceResolution: {
-            cwdSource: isolatedWorkerAttemptId(input.thread.projectId) !== undefined
-              ? "override" : input.thread.worktreePath === null ? "projectRoot" : "worktreePath",
+            cwdSource:
+              isolatedWorkerAttemptId(input.thread.projectId) !== undefined
+                ? "override"
+                : input.thread.worktreePath === null
+                  ? "projectRoot"
+                  : "worktreePath",
             multiRootDegraded: projectless ? false : workspace === undefined,
           },
         } satisfies ResolvedRuntimePolicy;

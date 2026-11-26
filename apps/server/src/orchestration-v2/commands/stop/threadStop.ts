@@ -612,7 +612,7 @@ export function makeStopCommands({
           },
           interruptEvents,
           interruptEffects,
-          !isActiveRun(target),
+          !isLiveRun(target),
         ),
       );
       // A failed interrupt may have written part of its events, so they are kept apart.

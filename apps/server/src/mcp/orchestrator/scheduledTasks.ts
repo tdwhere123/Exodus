@@ -313,49 +313,45 @@ const makeRequestSecret = (
   return requestSecret;
 };
 
-const refExists = (gitDriver: ScheduledTasksDependencies["gitDriver"], cwd: string, revision: string) =>
+const refExists = (
+  gitDriver: ScheduledTasksDependencies["gitDriver"],
+  cwd: string,
+  revision: string,
+) =>
   gitDriver.resolveCommit({ cwd, revision }).pipe(
     Effect.as(true),
     Effect.orElseSucceed(() => false),
   );
 
-const resolveScheduledTaskBaseRef = Effect.fn(
-  "OrchestratorMcpService.resolveScheduledTaskBaseRef",
-)(function* (gitDriver: ScheduledTasksDependencies["gitDriver"], cwd: string) {
-  const remoteName = yield* gitDriver
-    .resolvePrimaryRemoteName(cwd)
-    .pipe(Effect.orElseSucceed(() => null));
-  const conventional = ["main", "master"];
-  if (remoteName !== null) {
-    const remoteDefault = yield* gitDriver
-      .resolveDefaultBranchName(cwd, remoteName)
+const resolveScheduledTaskBaseRef = Effect.fn("OrchestratorMcpService.resolveScheduledTaskBaseRef")(
+  function* (gitDriver: ScheduledTasksDependencies["gitDriver"], cwd: string) {
+    const remoteName = yield* gitDriver
+      .resolvePrimaryRemoteName(cwd)
       .pipe(Effect.orElseSucceed(() => null));
-    // Fetch does not update a recorded HEAD, so it can outlive the branch it names.
-    for (const branch of remoteDefault === null
-      ? conventional
-      : [remoteDefault, ...conventional]) {
-      // Launch resolves a bare name through a local branch's upstream, or else assumes `origin`.
-      if (yield* refExists(gitDriver, cwd, `refs/remotes/${remoteName}/${branch}`)) {
-        return `${remoteName}/${branch}`;
+    const conventional = ["main", "master"];
+    if (remoteName !== null) {
+      const remoteDefault = yield* gitDriver
+        .resolveDefaultBranchName(cwd, remoteName)
+        .pipe(Effect.orElseSucceed(() => null));
+      // Fetch does not update a recorded HEAD, so it can outlive the branch it names.
+      for (const branch of remoteDefault === null
+        ? conventional
+        : [remoteDefault, ...conventional]) {
+        // Launch resolves a bare name through a local branch's upstream, or else assumes `origin`.
+        if (yield* refExists(gitDriver, cwd, `refs/remotes/${remoteName}/${branch}`)) {
+          return `${remoteName}/${branch}`;
+        }
       }
     }
-  }
-  // Local-only repositories, or a remote with neither a usable HEAD nor a conventional branch.
-  for (const branch of conventional) {
-    if (yield* refExists(gitDriver, cwd, `refs/heads/${branch}`)) return branch;
-  }
-  return "main";
-});
-
-const requireNativeScheduleThread = Effect.fn("OrchestratorMcpService.requireNativeScheduleThread")(
-  function* (scope: McpInvocationScope, threadId: ThreadId | undefined, projectId: ProjectId) {
-    const decision = threadId === undefined ? undefined
-      : yield* ExodusMcpAccess.authorizeTarget(scope, { threadId, projectId });
-    if (decision?.decision !== "allow" || decision.subject !== "native") {
-      return yield* failure("capability_denied", "This schedule mode requires a verified native coding thread.");
+    // Local-only repositories, or a remote with neither a usable HEAD nor a conventional branch.
+    for (const branch of conventional) {
+      if (yield* refExists(gitDriver, cwd, `refs/heads/${branch}`)) return branch;
     }
+    return "main";
   },
 );
+
+const requireNativeScheduleThread = ExodusMcpAccess.requireNativeScheduleThread;
 
 export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
   const { threadManagement, callerContext, scheduledTasks, gitDriver } = deps;
@@ -455,20 +451,29 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
   ) {
     const owner = yield* ExodusMcpAccess.readScheduledTaskCaller(scope);
     yield* ExodusMcpAccess.authorizeTarget(scope, { projectId: task.projectId });
-    const observation = yield* (scheduledTasks.readObservation?.(task).pipe(
-      orchestrationFailure("Could not read schedule ownership"),
-    ) ?? Effect.undefined);
+    const observation = yield* (
+      scheduledTasks
+        .readObservation?.(task)
+        .pipe(orchestrationFailure("Could not read schedule ownership")) ?? Effect.undefined
+    );
     if (owner === undefined && observation === undefined) {
-      if (task.threadId !== null || scheduledTaskThreadMode(task) === "fresh_session") {
+      if (task.threadId != null || scheduledTaskThreadMode(task) === "fresh_session") {
         yield* requireNativeScheduleThread(scope, scope.thread?.threadId, task.projectId);
-        if (task.threadId !== null)
+        if (task.threadId != null)
           yield* requireNativeScheduleThread(scope, task.threadId, task.projectId);
       }
       return;
     }
-    if (owner === undefined || observation?.subscription.exclusiveBotId !== owner.botId ||
-        observation.subscription.status !== "active" || observation.subscription.projectId !== task.projectId) {
-      return yield* failure("capability_denied", "The caller does not own this Automation schedule.");
+    if (
+      owner === undefined ||
+      observation?.subscription.exclusiveBotId !== owner.botId ||
+      observation.subscription.status !== "active" ||
+      observation.subscription.projectId !== task.projectId
+    ) {
+      return yield* failure(
+        "capability_denied",
+        "The caller does not own this Automation schedule.",
+      );
     }
     return owner;
   });
@@ -480,8 +485,10 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     const owner = yield* ExodusMcpAccess.readScheduledTaskCaller(scope);
     const { parent, limits } = yield* callerContext.loadCaller(scope, ["runs"]);
     const projectId = yield* callerContext.resolveProjectTarget(parent, input.projectId);
-    const bindToCurrentThread = owner === undefined &&
-      (input.bindToCurrentThread ?? (parent !== undefined && parent.thread.projectId === projectId));
+    const bindToCurrentThread =
+      owner === undefined &&
+      (input.bindToCurrentThread ??
+        (parent !== undefined && parent.thread.projectId === projectId));
     yield* callerContext.assertLiveCallerForOtherProject(scope, parent, projectId);
     yield* ExodusMcpAccess.authorizeTarget(scope, { projectId });
     const project = yield* deps.requireProject(projectId);
@@ -599,14 +606,18 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
         "To move this task to a new thread with fresh sessions, first unbind it with bindToCurrentThread: false, then set freshSession: true in a second call.",
       );
     }
-    const threadId = owner !== undefined ? null
-      : input.bindToCurrentThread === undefined
-        ? existing.threadId
-        : input.bindToCurrentThread && parent !== undefined
-          ? parent.thread.id
-          : null;
-    if (owner !== undefined &&
-        (input.bindToCurrentThread !== undefined || input.freshSession !== undefined)) {
+    const threadId =
+      owner !== undefined
+        ? null
+        : input.bindToCurrentThread === undefined
+          ? existing.threadId
+          : input.bindToCurrentThread && parent !== undefined
+            ? parent.thread.id
+            : null;
+    if (
+      owner !== undefined &&
+      (input.bindToCurrentThread !== undefined || input.freshSession !== undefined)
+    ) {
       return yield* failure(
         "capability_denied",
         "Bot schedules cannot bind or reset a native conversation.",
@@ -632,16 +643,18 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
       schedule: input.schedule ?? existing.schedule,
       projectId: existing.projectId,
       threadId,
-      threadMode: owner !== undefined ? "new_thread"
-        : input.freshSession === undefined && input.bindToCurrentThread === undefined
-          ? existingMode
-          : (input.freshSession ??
-              (input.bindToCurrentThread !== false && existingMode === "fresh_session"))
-            ? "fresh_session"
-            : threadId === null &&
-                (input.bindToCurrentThread === false || existingMode === "new_thread")
-              ? "new_thread"
-              : "continue",
+      threadMode:
+        owner !== undefined
+          ? "new_thread"
+          : input.freshSession === undefined && input.bindToCurrentThread === undefined
+            ? existingMode
+            : (input.freshSession ??
+                (input.bindToCurrentThread !== false && existingMode === "fresh_session"))
+              ? "fresh_session"
+              : threadId === null &&
+                  (input.bindToCurrentThread === false || existingMode === "new_thread")
+                ? "new_thread"
+                : "continue",
       workspaceStrategy,
       modelSelection: existing.modelSelection,
       runtimeMode: existing.runtimeMode,

@@ -53,7 +53,10 @@ import {
 } from "../../exodus/authorization/sourceDisclosureStore.ts";
 import { LifecycleService } from "../../exodus/lifecycle/lifecycleService.ts";
 import { MilestoneDeepLink } from "../../exodus/notifications/milestoneDeepLink.ts";
-import { AutomationGrants, listAutomationGrantsInTx } from "../../exodus/observation/automationGrants.ts";
+import {
+  AutomationGrants,
+  listAutomationGrantsInTx,
+} from "../../exodus/observation/automationGrants.ts";
 import { ObservationQuery } from "../../exodus/observation/observationQuery.ts";
 import {
   appendObservationChangeInTx,
@@ -132,14 +135,23 @@ function hasVerifiedHumanOperateSession(
   );
 }
 
-const resolveSession = (deps?: { readonly currentSession?: EnvironmentAuth.AuthenticatedSession }) =>
+const resolveSession = (deps?: {
+  readonly currentSession?: EnvironmentAuth.AuthenticatedSession;
+}) =>
   Effect.map(
     Effect.serviceOption(VerifiedHostWsSession),
     (contextSession) => deps?.currentSession ?? Option.getOrUndefined(contextSession),
   );
 
 function mapOperationPhase(
-  phase: "waiting" | "reserved" | "launching" | "running" | "draining" | "cleanup_unknown" | "terminal",
+  phase:
+    | "waiting"
+    | "reserved"
+    | "launching"
+    | "running"
+    | "draining"
+    | "cleanup_unknown"
+    | "terminal",
 ): PhysicalResourceOperationPhase {
   return phase === "terminal" ? "completed" : phase;
 }
@@ -198,7 +210,19 @@ function mapNoticeKind(
 }
 
 function projectAdmissionSnapshot(input: {
-  readonly admission: Effect.Success<ReturnType<typeof SubscriptionRef.get<Effect.Success<typeof PhysicalResourceAdmission["Service"]["snapshot"] extends SubscriptionRef.SubscriptionRef<infer S> ? Effect.Effect<S> : never>>>>;
+  readonly admission: Effect.Success<
+    ReturnType<
+      typeof SubscriptionRef.get<
+        Effect.Success<
+          (typeof PhysicalResourceAdmission)["Service"]["snapshot"] extends SubscriptionRef.SubscriptionRef<
+            infer S
+          >
+            ? Effect.Effect<S>
+            : never
+        >
+      >
+    >
+  >;
   readonly hostResources: HostResourcesSnapshot;
   readonly updatedAtMs: number;
   readonly persistedNotices: ReadonlyArray<PhysicalResourceOperationalNotice>;
@@ -378,6 +402,9 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
     [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: Effect.fn("ws.handlers.exodusQuery.richContentList")(
       function* (input) {
         const principal = verifyHumanReadPrincipal(yield* resolveSession(deps));
+        if (input.caller === undefined && principal === undefined) {
+          return { views: [] };
+        }
         return yield* richContent.listViews({
           ...input,
           ...(input.caller === undefined && principal !== undefined ? { principal } : {}),
@@ -388,6 +415,13 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
       "ws.handlers.exodusQuery.richContentReplay",
     )(function* (input) {
       const principal = verifyHumanReadPrincipal(yield* resolveSession(deps));
+      if (input.caller === undefined && principal === undefined) {
+        return {
+          kind: "invalidated",
+          viewId: input.viewId,
+          reason: "binding_invalidated",
+        } as const;
+      }
       return yield* richContent.replayView({
         ...input,
         ...(input.caller === undefined && principal !== undefined ? { principal } : {}),
@@ -401,7 +435,10 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
         })
         .pipe(
           Effect.map((snap) => {
-            if (input.limit === undefined && (input.cursor === undefined || input.cursor === null)) {
+            if (
+              input.limit === undefined &&
+              (input.cursor === undefined || input.cursor === null)
+            ) {
               return snap;
             }
             const cursor = input.cursor ?? null;
@@ -410,7 +447,8 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
               keyOf: (item: A) => string,
             ) => {
               if (items === undefined) return undefined;
-              const filtered = cursor === null ? items : items.filter((item) => keyOf(item) > cursor);
+              const filtered =
+                cursor === null ? items : items.filter((item) => keyOf(item) > cursor);
               return input.limit === undefined ? filtered : filtered.slice(0, input.limit);
             };
             const events = filterAfter(snap.events, (item) => item.eventId);
@@ -422,11 +460,16 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
             };
           }),
         ),
-    [EXODUS_OBSERVATION_QUERY_METHODS.subscribe]: (input) => observationQuery.subscribeStream(input),
+    [EXODUS_OBSERVATION_QUERY_METHODS.subscribe]: (input) =>
+      observationQuery.subscribeStream(input),
     [EXODUS_OBSERVATION_QUERY_METHODS.summary]: (input) =>
       observationQuery
         .summary(input)
-        .pipe(Effect.flatMap((res) => decodeObservationSummary(res).pipe(Effect.mapError(() => internalFault)))),
+        .pipe(
+          Effect.flatMap((res) =>
+            decodeObservationSummary(res).pipe(Effect.mapError(() => internalFault)),
+          ),
+        ),
     [EXODUS_OBSERVATION_QUERY_METHODS.history]: (input) =>
       observationQuery
         .queryHistory({
@@ -436,7 +479,11 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
           ...(input.after === undefined ? {} : { after: input.after }),
           ...(input.limit === undefined ? {} : { limit: input.limit }),
         })
-        .pipe(Effect.flatMap((page) => decodeObservationHistory(page).pipe(Effect.mapError(() => internalFault)))),
+        .pipe(
+          Effect.flatMap((page) =>
+            decodeObservationHistory(page).pipe(Effect.mapError(() => internalFault)),
+          ),
+        ),
     [EXODUS_USAGE_QUERY_METHODS.query]: (input) => {
       const filter: AttributedUsageFilter = {
         ...(input.botId === undefined ? {} : { botId: input.botId }),
@@ -453,21 +500,19 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
         .inspectArchiveImpact(input.botId)
         .pipe(Effect.mapError(toLifecycleArchiveImpactError)),
     [EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob]: (input) =>
-      lifecycle
-        .getDeletionJobProgress(input)
-        .pipe(Effect.map((progress) => ({ progress })), Effect.catch(asInternalFault)),
+      lifecycle.getDeletionJobProgress(input).pipe(
+        Effect.map((progress) => ({ progress })),
+        Effect.catch(asInternalFault),
+      ),
     [EXODUS_MILESTONE_DEEP_LINK_METHODS.open]: Effect.fn(
       "ws.handlers.exodusQuery.milestoneDeepLinkOpen",
-    )(
-      function* (input) {
-        const principal = verifyHumanReadPrincipal(yield* resolveSession(deps));
-        if (principal === undefined) {
-          return { status: "denied", reason: "source_scope_denied" } as const;
-        }
-        return yield* milestoneDeepLink.openForPrincipal(input.target, principal);
-      },
-      Effect.catch(asInternalFault),
-    ),
+    )(function* (input) {
+      const principal = verifyHumanReadPrincipal(yield* resolveSession(deps));
+      if (principal === undefined) {
+        return { status: "denied", reason: "source_scope_denied" } as const;
+      }
+      return yield* milestoneDeepLink.openForPrincipal(input.target, principal);
+    }, Effect.catch(asInternalFault)),
     [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot]: physicalResourceHandlers.snapshot,
     [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe]: physicalResourceHandlers.subscribe,
   } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ExodusQueryRpcGroup>>;
@@ -560,10 +605,14 @@ const rejectAutomationProposalForHuman = Effect.fn("ws.handlers.exodusCommands.r
         const txSql = yield* SqlClient.SqlClient;
         const now = DateTime.formatIso(yield* DateTime.now);
         const sub = yield* readSubscriptionInTx(input.subscriptionId).pipe(
-          Effect.catchTags({ SchemaError: () => Effect.fail({ _tag: "target_invalidated" } as const) }),
+          Effect.catchTags({
+            SchemaError: () => Effect.fail({ _tag: "target_invalidated" } as const),
+          }),
         );
         const rules = yield* listObservationRulesInTx(input.subscriptionId).pipe(
-          Effect.catchTags({ SchemaError: () => Effect.fail({ _tag: "target_invalidated" } as const) }),
+          Effect.catchTags({
+            SchemaError: () => Effect.fail({ _tag: "target_invalidated" } as const),
+          }),
         );
         const rule = rules.find((candidate) => candidate.ruleId === input.ruleId);
         const proposal = rule?.pendingProposal;
@@ -578,7 +627,10 @@ const rejectAutomationProposalForHuman = Effect.fn("ws.handlers.exodusCommands.r
         ) {
           return yield* Effect.fail({ _tag: "target_invalidated" } as const);
         }
-        if (rule.version !== input.expectedVersion || proposal.expectedRuleVersion !== rule.version) {
+        if (
+          rule.version !== input.expectedVersion ||
+          proposal.expectedRuleVersion !== rule.version
+        ) {
           return yield* Effect.fail({
             _tag: "version_conflict",
             expectedVersion: PositiveInt.make(rule.version),
@@ -643,12 +695,12 @@ export const makeExodusHumanCommandHandlers = Effect.fn("ws.handlers.exodusComma
       );
 
     const requireHumanOperator = Effect.fn("requireHumanOperator")(function* () {
-        const session = yield* resolveSession(deps);
-        if (!hasVerifiedHumanOperateSession(session)) {
-          return yield* rpcAuthorizationError(AuthOrchestrationOperateScope);
-        }
-        return session;
-      });
+      const session = yield* resolveSession(deps);
+      if (!hasVerifiedHumanOperateSession(session)) {
+        return yield* rpcAuthorizationError(AuthOrchestrationOperateScope);
+      }
+      return session;
+    });
 
     return {
       [EXODUS_AUTOMATION_COMMAND_METHODS.putGrant]: Effect.fn(

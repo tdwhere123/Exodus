@@ -88,7 +88,10 @@ import { layer as personaRuntimeLayer } from "../../exodus/testkit/personaRuntim
 import * as UsageAttribution from "../../../src/exodus/usage/UsageAttribution.ts";
 import { createFormalSource } from "../../../src/exodus/sources/sourceStore.ts";
 import { PhysicalResourceAdmission } from "../../../src/host/process/resourceAdmission.ts";
-import { HostResources, HOST_RESOURCE_MAX_STALENESS_MS } from "../../../src/resourceTelemetry/HostResources.ts";
+import {
+  HostResources,
+  HOST_RESOURCE_MAX_STALENESS_MS,
+} from "../../../src/resourceTelemetry/HostResources.ts";
 import {
   VerifiedHostWsSession,
   makeExodusHumanCommandHandlers,
@@ -212,25 +215,25 @@ const buildRpcClients = Effect.fn("ExodusQueryHandlersTest.clients")(function* (
   const makeClient = (
     scopes: ReadonlyArray<typeof AuthOrchestrationReadScope | typeof AuthOrchestrationOperateScope>,
     options?: { readonly verifiedSession?: boolean },
-  ) =>
-    RpcTest.makeClient(group).pipe(
+  ) => {
+    const sessionLayer =
+      options?.verifiedSession === false
+        ? Layer.empty
+        : Layer.succeed(VerifiedHostWsSession, {
+            sessionId: AuthSessionId.make("ws-verified-human"),
+            subject: "human-owner",
+            method: "browser-session-cookie",
+            scopes: [...scopes],
+          });
+    return RpcTest.makeClient(group).pipe(
       Effect.provide(
         Layer.mergeAll(
-          handlers,
+          handlers.pipe(Layer.provide(sessionLayer)),
           RpcAuthorization.layer([...scopes]),
-          ...(options?.verifiedSession === false
-            ? []
-            : [
-                Layer.succeed(VerifiedHostWsSession, {
-                  sessionId: AuthSessionId.make("ws-verified-human"),
-                  subject: "human-owner",
-                  method: "browser-session-cookie",
-                  scopes: [...scopes],
-                }),
-              ]),
         ),
       ),
     );
+  };
 
   return {
     none: yield* makeClient([]),
@@ -676,16 +679,18 @@ it.effect(
         ],
       });
       expect(
-        (yield* readOnly[EXODUS_RICH_CONTENT_QUERY_METHODS.replay]({ viewId: privateViewId }))
-          .kind,
+        (yield* readOnly[EXODUS_RICH_CONTENT_QUERY_METHODS.replay]({ viewId: privateViewId })).kind,
       ).toBe("ready");
       expect(
-        (
-          yield* unverifiedSession[EXODUS_RICH_CONTENT_QUERY_METHODS.replay]({
-            viewId: privateViewId,
-          })
-        ).kind,
-      ).toBe("unavailable");
+        (yield* unverifiedSession[EXODUS_RICH_CONTENT_QUERY_METHODS.replay]({
+          viewId: privateViewId,
+        })).kind,
+      ).toBe("invalidated");
+      expect(
+        (yield* unverifiedSession[EXODUS_RICH_CONTENT_QUERY_METHODS.list]({
+          conversationId: mainCaller.conversationId,
+        })).views,
+      ).toEqual([]);
 
       // Disclosure and Automation human commands enforce operate scope + persist live grants.
       const disclosureId = SourceDisclosureId.make("disc:rpc-1");
@@ -796,115 +801,109 @@ it.effect(
     }).pipe(Effect.provide(serviceLayer)),
 );
 
-it.effect(
-  "projects PhysicalResourceAdmission operations, waits, and bounded notices cleanly",
-  () =>
-    Effect.gen(function* () {
-      const admissionRef = yield* SubscriptionRef.make<
-        PhysicalResourceAdmission["Service"]["snapshot"]["value"]
-      >({
-        epoch: "epoch-res-1",
-        revision: 3,
-        operations: [
-          {
-            operationId: "op-wait-1",
-            runId: "run-wait-1",
-            phase: "waiting" as const,
-            requestedBytes: 1024 * 1024 * 1024,
-            containment: "unknown" as const,
-            waitReason: "pressure" as const,
-            queuePosition: 1,
-          },
-          {
-            operationId: "op-run-2",
-            runId: "run-run-2",
-            phase: "running" as const,
-            requestedBytes: 512 * 1024 * 1024,
-            containment: "verified" as const,
-            waitReason: null,
-            queuePosition: null,
-          },
-        ],
-        notices: [
-          {
-            sequence: 1,
-            runId: "run-wait-1",
-            operationId: "op-wait-1",
-            phase: "waiting" as const,
-            reason: "wait_entry",
-          },
-          {
-            sequence: 2,
-            runId: "run-run-2",
-            operationId: "op-run-2",
-            phase: "running" as const,
-            reason: "pressure",
-          },
-        ],
-        reservedBytes: 512 * 1024 * 1024,
-        availableBytes: 2 * 1024 * 1024 * 1024,
-      });
-
-      const hostLayer = Layer.succeed(HostResources, {
-        read: Effect.succeed<HostResourcesSnapshot>({
-          epoch: "host-epoch-1",
-          revision: 1,
-          sampledAt: 1_000,
-          freshness: { status: "fresh", maxStalenessMs: HOST_RESOURCE_MAX_STALENESS_MS },
-          measurementScope: {
-            containment: "cgroup_and_host",
-            cgroupPath: "/sys/fs/cgroup/exodus",
-            memoryDomain: "cgroup_clamped_host",
-          },
-          provenance: {
-            cpuUtilization: "cgroup_v2",
-            cpuCount: "cgroup_v2",
-            availableMemoryBytes: "cgroup_v2",
-            totalMemoryBytes: "cgroup_v2",
-            cgroupHeadroom: "cgroup_v2",
-          },
-          cpuUtilization: 0.25,
-          cpuCount: 4,
-          availableMemoryBytes: 2 * 1024 * 1024 * 1024,
-          totalMemoryBytes: 4 * 1024 * 1024 * 1024,
-          limitingHeadroomBytes: 2 * 1024 * 1024 * 1024,
-          swapFreeBytes: null,
-          cpuQuotaPercent: null,
-        }),
-      });
-      const admissionLayer = Layer.succeed(PhysicalResourceAdmission, {
-        snapshot: admissionRef,
-        handle: () =>
-          Effect.succeed({ status: 200, reason: "ok", epoch: "epoch-res-1" }),
-        reconcileStartup: () => Effect.succeed(true),
-      });
-
-      const queryHandlers = yield* makePhysicalResourceQueryHandlers().pipe(
-        Effect.provide(Layer.merge(hostLayer, admissionLayer)),
-      );
-      const snapshot = yield* queryHandlers.snapshot();
-      expect(snapshot.epoch).toBe("epoch-res-1");
-      expect(snapshot.operations).toEqual([
-        expect.objectContaining({
+it.effect("projects PhysicalResourceAdmission operations, waits, and bounded notices cleanly", () =>
+  Effect.gen(function* () {
+    const admissionRef = yield* SubscriptionRef.make<
+      PhysicalResourceAdmission["Service"]["snapshot"]["value"]
+    >({
+      epoch: "epoch-res-1",
+      revision: 3,
+      operations: [
+        {
           operationId: "op-wait-1",
-          phase: "waiting",
-          waitReason: "memory_headroom",
+          runId: "run-wait-1",
+          phase: "waiting" as const,
+          requestedBytes: 1024 * 1024 * 1024,
+          containment: "unknown" as const,
+          waitReason: "pressure" as const,
           queuePosition: 1,
-          containmentLevel: "unknown",
-          executionRef: { runId: "run-wait-1" },
-        }),
-        expect.objectContaining({
+        },
+        {
           operationId: "op-run-2",
-          phase: "running",
+          runId: "run-run-2",
+          phase: "running" as const,
+          requestedBytes: 512 * 1024 * 1024,
+          containment: "verified" as const,
           waitReason: null,
           queuePosition: null,
-          containmentLevel: "cgroup",
-          executionRef: { runId: "run-run-2" },
-        }),
-      ]);
-      expect(snapshot.notices.map((n) => n.kind)).toEqual([
-        "pressure_threshold",
-        "wait_entered",
-      ]);
-    }).pipe(Effect.provide(serviceLayer)),
+        },
+      ],
+      notices: [
+        {
+          sequence: 1,
+          runId: "run-wait-1",
+          operationId: "op-wait-1",
+          phase: "waiting" as const,
+          reason: "wait_entry",
+        },
+        {
+          sequence: 2,
+          runId: "run-run-2",
+          operationId: "op-run-2",
+          phase: "running" as const,
+          reason: "pressure",
+        },
+      ],
+      reservedBytes: 512 * 1024 * 1024,
+      availableBytes: 2 * 1024 * 1024 * 1024,
+    });
+
+    const hostLayer = Layer.succeed(HostResources, {
+      read: Effect.succeed<HostResourcesSnapshot>({
+        epoch: "host-epoch-1",
+        revision: 1,
+        sampledAt: 1_000,
+        freshness: { status: "fresh", maxStalenessMs: HOST_RESOURCE_MAX_STALENESS_MS },
+        measurementScope: {
+          containment: "cgroup_and_host",
+          cgroupPath: "/sys/fs/cgroup/exodus",
+          memoryDomain: "cgroup_clamped_host",
+        },
+        provenance: {
+          cpuUtilization: "cgroup_v2",
+          cpuCount: "cgroup_v2",
+          availableMemoryBytes: "cgroup_v2",
+          totalMemoryBytes: "cgroup_v2",
+          cgroupHeadroom: "cgroup_v2",
+        },
+        cpuUtilization: 0.25,
+        cpuCount: 4,
+        availableMemoryBytes: 2 * 1024 * 1024 * 1024,
+        totalMemoryBytes: 4 * 1024 * 1024 * 1024,
+        limitingHeadroomBytes: 2 * 1024 * 1024 * 1024,
+        swapFreeBytes: null,
+        cpuQuotaPercent: null,
+      }),
+    });
+    const admissionLayer = Layer.succeed(PhysicalResourceAdmission, {
+      snapshot: admissionRef,
+      handle: () => Effect.succeed({ status: 200, reason: "ok", epoch: "epoch-res-1" }),
+      reconcileStartup: () => Effect.succeed(true),
+    });
+
+    const queryHandlers = yield* makePhysicalResourceQueryHandlers().pipe(
+      Effect.provide(Layer.merge(hostLayer, admissionLayer)),
+    );
+    const snapshot = yield* queryHandlers.snapshot();
+    expect(snapshot.epoch).toBe("epoch-res-1");
+    expect(snapshot.operations).toEqual([
+      expect.objectContaining({
+        operationId: "op-wait-1",
+        phase: "waiting",
+        waitReason: "memory_headroom",
+        queuePosition: 1,
+        containmentLevel: "unknown",
+        executionRef: { runId: "run-wait-1" },
+      }),
+      expect.objectContaining({
+        operationId: "op-run-2",
+        phase: "running",
+        waitReason: null,
+        queuePosition: null,
+        containmentLevel: "cgroup",
+        executionRef: { runId: "run-run-2" },
+      }),
+    ]);
+    expect(snapshot.notices.map((n) => n.kind)).toEqual(["pressure_threshold", "wait_entered"]);
+  }).pipe(Effect.provide(serviceLayer)),
 );

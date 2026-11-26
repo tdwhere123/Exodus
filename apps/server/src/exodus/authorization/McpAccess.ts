@@ -3,6 +3,7 @@ import {
   type ProjectId,
   type ScheduledTask,
   type ScheduledTaskError,
+  type ThreadId,
 } from "@exodus/contracts";
 import type {
   ObservationRule,
@@ -30,7 +31,10 @@ const lookupFailed = new OrchestratorMcpFailure({
 });
 
 const scheduleManagementTools = new Set([
-  "schedule_task", "list_scheduled_tasks", "delete_scheduled_task", "run_scheduled_task_now",
+  "schedule_task",
+  "list_scheduled_tasks",
+  "delete_scheduled_task",
+  "run_scheduled_task_now",
 ]);
 const isScheduleManagementTool = (id: string) =>
   scheduleManagementTools.has(id.trim().replace(/^mcp__exodus__/, ""));
@@ -39,15 +43,17 @@ const isScheduleManagementTool = (id: string) =>
 export const fenceScheduledTaskTools = Effect.fn("ExodusMcpAccess.fenceScheduledTaskTools")(
   function* (
     authorization: SourceAuthorization.SourceAuthorization["Service"],
-    credential: Parameters<SourceAuthorization.SourceAuthorization["Service"]["readAuthorizedToolIds"]>[0],
+    credential: Parameters<
+      SourceAuthorization.SourceAuthorization["Service"]["readAuthorizedToolIds"]
+    >[0],
   ) {
     const tools = yield* authorization.readAuthorizedToolIds(credential);
-    if (tools === undefined || !tools.some(isScheduleManagementTool))
-      return tools;
+    if (tools === undefined || !tools.some(isScheduleManagementTool)) return tools;
     const caller = yield* authorization.readLiveCallerByThread(credential.threadId);
-    return caller !== undefined && caller.kind !== "ephemeral_worker" &&
-        caller.bindingId === credential.execution.bindingId &&
-        caller.generation === credential.execution.bindingGeneration
+    return caller !== undefined &&
+      caller.kind !== "ephemeral_worker" &&
+      caller.bindingId === credential.execution.bindingId &&
+      caller.generation === credential.execution.bindingGeneration
       ? tools
       : tools.filter((id) => !isScheduleManagementTool(id));
   },
@@ -96,7 +102,7 @@ export const readScheduledTaskCaller = Effect.fn("ExodusMcpAccess.readScheduledT
     if (thread === undefined) return;
     const authorization = yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization);
     if (Option.isNone(authorization)) {
-      if (thread.execution !== undefined) return yield* lookupFailed;
+      if (thread.execution !== undefined) return yield* denied("scheduled_task_caller");
       return;
     }
     const decision = yield* authorization.value
@@ -108,7 +114,8 @@ export const readScheduledTaskCaller = Effect.fn("ExodusMcpAccess.readScheduledT
       .readLiveCallerByThread(thread.threadId)
       .pipe(Effect.mapError(() => lookupFailed));
     if (
-      caller === undefined || caller.kind === "ephemeral_worker" ||
+      caller === undefined ||
+      caller.kind === "ephemeral_worker" ||
       (thread.execution !== undefined &&
         (caller.bindingId !== thread.execution.bindingId ||
           caller.generation !== thread.execution.bindingGeneration))
@@ -145,30 +152,72 @@ export const authorizeScheduledTask = Effect.fn("ExodusMcpAccess.authorizeSchedu
       return yield* denied("scheduled_task_owner");
     const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
     if (sql === undefined) return yield* lookupFailed;
-    const allowed = yield* sql.withTransaction(Effect.gen(function* () {
-      const observation = yield* readObservation(task);
-      if (
-        observation?.subscription.ownerKind !== "project" ||
-        observation.subscription.projectId !== task.projectId ||
-        observation.subscription.exclusiveBotId !== caller.botId
-      ) return false;
-      for (const rule of observation.rules) {
-        if (
-          rule.status === "active" &&
-          rule.executorKind === "bot_worker" &&
-          rule.responsibleBotId === caller.botId &&
-          rule.targetProjectId === task.projectId &&
-          (yield* authorizeObservationRuleTarget(observation.subscription, rule)) !== undefined
-        ) return true;
-      }
-      return false;
-    })).pipe(
-      NodeSqliteClient.readOnly,
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.mapError(() => lookupFailed),
-    );
+    const allowed = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const observation = yield* readObservation(task);
+          if (
+            observation?.subscription.ownerKind !== "project" ||
+            observation.subscription.projectId !== task.projectId ||
+            observation.subscription.exclusiveBotId !== caller.botId
+          )
+            return false;
+          for (const rule of observation.rules) {
+            if (
+              rule.status === "active" &&
+              rule.executorKind === "bot_worker" &&
+              rule.responsibleBotId === caller.botId &&
+              rule.targetProjectId === task.projectId &&
+              (yield* authorizeObservationRuleTarget(observation.subscription, rule)) !== undefined
+            )
+              return true;
+          }
+          return false;
+        }),
+      )
+      .pipe(
+        NodeSqliteClient.readOnly,
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(() => lookupFailed),
+      );
     if (!allowed) return yield* denied("scheduled_task_owner");
     return caller;
+  },
+);
+
+export const requireNativeScheduleThread = Effect.fn("ExodusMcpAccess.requireNativeScheduleThread")(
+  function* (scope: McpInvocationScope, threadId: ThreadId | undefined, projectId: ProjectId) {
+    const denyNativeSchedule = () =>
+      new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message: "This schedule mode requires a verified native coding thread.",
+      });
+    if (scope.thread !== undefined) {
+      if (scope.thread.execution !== undefined) return yield* denyNativeSchedule();
+      const decision = yield* authorizeTarget(scope, {
+        threadId: threadId ?? scope.thread.threadId,
+        projectId,
+      });
+      if (
+        decision !== undefined &&
+        (decision.decision !== "allow" || decision.subject !== "native")
+      ) {
+        return yield* denyNativeSchedule();
+      }
+      return;
+    }
+    if (scope.client === undefined) return yield* denyNativeSchedule();
+    if (threadId === undefined) return;
+    const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+    if (sql !== undefined) {
+      const [binding] = yield* sql`
+        SELECT 1 FROM exodus_execution_bindings WHERE thread_id = ${threadId} LIMIT 1
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError(() => lookupFailed),
+      );
+      if (binding !== undefined) return yield* denyNativeSchedule();
+    }
   },
 );
 
