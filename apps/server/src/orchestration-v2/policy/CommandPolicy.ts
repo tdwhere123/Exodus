@@ -172,13 +172,14 @@ export function resolveMessageDispatch(
   projection: OrchestrationV2ThreadProjection,
   message: Pick<
     Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
-    "dispatchMode" | "deliveryIntent" | "text" | "attachments"
+    "dispatchMode" | "deliveryIntent" | "text" | "attachments" | "modelSelection"
   >,
 ): MessageDispatchMode {
   const mode = resolveMessageDispatchIntent(
     projection,
     message.dispatchMode,
     message.deliveryIntent,
+    message.modelSelection?.instanceId,
   );
   // A provider runs a steered command in place of the turn's task, so commands wait.
   return mode.type === "steer_active" && isSlashCommand(message)
@@ -191,11 +192,19 @@ export function resolveMessageDispatchIntent(
   projection: OrchestrationV2ThreadProjection,
   requestedMode: MessageDispatchMode,
   deliveryIntent?: "auto" | "steer" | "restart",
+  incomingInstanceId?: ProviderInstanceId,
 ): MessageDispatchMode {
   const mode = resolveDeliveryIntent(projection, requestedMode, deliveryIntent);
   if (mode.type !== "steer_active") return mode;
   // Compaction and sign-out cannot accept steers; queue follow-ups.
   const target = projection.runs.find((run) => run.id === mode.targetRunId);
+  if (
+    incomingInstanceId !== undefined &&
+    target !== undefined &&
+    incomingInstanceId !== target.providerInstanceId
+  ) {
+    return { type: "queue_after_active" };
+  }
   const targetMessage = projection.messages.find((message) => message.id === target?.userMessageId);
   if (targetMessage !== undefined && isNativeMaintenanceCommand(targetMessage)) {
     return { type: "queue_after_active" };

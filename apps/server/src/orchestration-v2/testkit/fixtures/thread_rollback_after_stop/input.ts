@@ -13,7 +13,11 @@ export function threadRollbackAfterStopInput(): OrchestratorFixtureInput {
       { type: "message", text: THREAD_ROLLBACK_FIRST_PROMPT },
       { type: "message", text: TURN_INTERRUPT_MID_TOOL_PROMPT },
       { type: "interrupt", targetRunIndex: 2, waitForTurnItemType: "command_execution" },
-      { type: "message", text: THREAD_ROLLBACK_SECOND_PROMPT },
+      {
+        type: "message",
+        text: THREAD_ROLLBACK_SECOND_PROMPT,
+        heldQueueDisposition: { action: "clear_and_send", expectedPauseVersion: 1 },
+      },
       {
         type: "rollback",
         checkpointScopeSuffix: "root",

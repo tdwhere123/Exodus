@@ -63,11 +63,14 @@ export type ShellItemCountRow = {
   readonly runless_item_count: number;
 };
 
-const pausedQueueCount = (sql: SqlClient.SqlClient) => sql`
+const pausedQueueCount = (sql: SqlClient.SqlClient, include = true) =>
+  include
+    ? sql`
   CASE WHEN json_type(t.payload_json, '$.queuePause.hold') = 'object' THEN (
                 SELECT COUNT(*) FROM orchestration_v2_projection_runs queued
                 WHERE queued.thread_id = t.thread_id AND queued.status = 'queued'
-              ) END`;
+              ) END`
+    : sql`NULL`;
 
 export function makeShellRowQueries(sql: SqlClient.SqlClient) {
   const forkSourceThreadId = sql`CASE
@@ -179,12 +182,12 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
       // A retained fork still shows the history of a deleted source run.
       readonly includeDeleted?: boolean;
     } = {},
+    includePausedQueuedCount = true,
   ) =>
     sql<ShellThreadRow>`
             SELECT
-              t.thread_id,
-              t.payload_json,
-              ${pausedQueueCount(sql)} AS paused_queued_count,
+              t.thread_id, t.payload_json,
+              ${pausedQueueCount(sql, includePausedQueuedCount)} AS paused_queued_count,
               ${forkSourceThreadId} AS forked_from_run_source_thread_id,
               json_extract(t.payload_json, '$.worktreePath') AS worktree_path,
               presented.run_id AS latest_run_id,

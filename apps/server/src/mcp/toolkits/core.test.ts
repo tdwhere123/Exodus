@@ -522,41 +522,52 @@ it.effect("exodus_queue list and read load only the queued runs and their messag
   );
 });
 
-it.effect("queue edits keep the queued image without reading thread history", () => {
+it.effect("queue edits require a revision and refuse a provider sign-out", () => {
   const reads: Array<string> = [];
-  const attachments = [{ type: "image", id: "shot", name: "shot.png" }];
   const dispatched: Array<unknown> = [];
   return Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
     yield* server
       .callTool({
         name: "exodus_queue",
-        arguments: { action: "edit", queuedRunId: "run:queued", text: "Edited" },
+        arguments: {
+          action: "edit",
+          queuedRunId: "run:queued",
+          text: "Edited",
+          expectedRevision: 0,
+        },
       })
       .pipe(
         Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
         Effect.provideService(McpSchema.McpServerClient, client),
       );
     expect(reads).toEqual([]);
-    // The edit keeps the queued image, so `/logout` stays an ordinary prompt and is not refused.
     const attached = yield* server
       .callTool({
         name: "exodus_queue",
-        arguments: { action: "edit", queuedRunId: "run:queued", text: " /LOGOUT " },
+        arguments: {
+          action: "edit",
+          queuedRunId: "run:queued",
+          text: " /LOGOUT ",
+          expectedRevision: 0,
+        },
       })
       .pipe(
         Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
         Effect.provideService(McpSchema.McpServerClient, client),
       );
-    expect(attached.isError).not.toBe(true);
-    expect(dispatched).toMatchObject([{ text: "Edited" }, { text: " /LOGOUT ", attachments }]);
-    expect(dispatched[0]).not.toHaveProperty("attachments");
+    expect(attached.isError).toBe(true);
+    expect(declaredFailure(attached)).toMatchObject({
+      code: "invalid_request",
+      message: "A queued message cannot be edited into a provider sign-out.",
+    });
+    expect(dispatched).toMatchObject([{ text: "Edited" }]);
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
-        Layer.provide(historyReads(reads, { attachments, dispatched })),
+        Layer.provide(historyReads(reads, { attachments: [], dispatched })),
       ),
     ),
   );

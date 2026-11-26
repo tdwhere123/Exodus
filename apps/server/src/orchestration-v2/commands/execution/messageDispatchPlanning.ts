@@ -14,8 +14,14 @@ import {
   resolveMessageDispatchIntent,
 } from "../../policy/CommandPolicy.ts";
 import { isBufferedProviderNotification } from "../../policy/NotificationMailbox.ts";
+import { usageLimitHoldsQueue } from "../thread/threadOrganization.ts";
 import { worktreeSetupPending } from "./queueMutations.ts";
-import { followsCurrentConversation, queueTailModelSelection } from "./queuedRunStart.ts";
+import {
+  followsCurrentConversation,
+  queueTailModelSelection,
+  queuedRunModelSelection,
+  usageLimitHoldsThreadFollowingRun,
+} from "./queuedRunStart.ts";
 
 export type MessageDispatchCommand = Extract<
   OrchestrationV2Command,
@@ -29,7 +35,12 @@ export function resolveInitialMessageDispatchMode(
 ): MessageDispatchCommand["dispatchMode"] {
   // A goal command keeps the run it was sent at; the goal handling below queues it.
   let dispatchMode = nativeGoal
-    ? resolveMessageDispatchIntent(projection, command.dispatchMode, command.deliveryIntent)
+    ? resolveMessageDispatchIntent(
+        projection,
+        command.dispatchMode,
+        command.deliveryIntent,
+        command.modelSelection?.instanceId,
+      )
     : resolveMessageDispatch(projection, command);
   if (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active") {
     const targetRunId = dispatchMode.targetRunId;
@@ -65,7 +76,10 @@ export function planMessageQueue({
   steerWhenReadyRunId,
   stopsActiveRun,
 }: {
-  readonly projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">;
+  readonly projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "thread" | "runs" | "messages" | "turnItems" | "providerSessions"
+  >;
   readonly command: MessageDispatchCommand;
   readonly dispatchMode: MessageDispatchCommand["dispatchMode"];
   readonly delegatedCompletion: OrchestrationV2ConversationMessage["delegatedCompletion"];
@@ -90,11 +104,21 @@ export function planMessageQueue({
     command.steerFollowUpOfRunId === undefined
       ? undefined
       : projection.runs.find((run) => run.id === command.steerFollowUpOfRunId);
+  const incomingInstanceId = command.modelSelection?.instanceId;
+  const canBypassUsageLimitedWakes =
+    command.createdBy === "user" &&
+    incomingInstanceId !== undefined &&
+    !usageLimitHoldsQueue(projection, incomingInstanceId);
   const queueBehindRun =
     activeRun ??
     worktreeMissingRun ??
     steerFollowUpSource ??
-    queuedRunsInDeliveryOrder(projection)[0];
+    queuedRunsInDeliveryOrder(projection).find(
+      (run) =>
+        !canBypassUsageLimitedWakes ||
+        incomingInstanceId === queuedRunModelSelection(projection, run).instanceId ||
+        !usageLimitHoldsThreadFollowingRun(projection, run),
+    );
   const startsOrQueuesRun =
     dispatchMode.type === "defer_start" ||
     dispatchMode.type === "start_immediately" ||

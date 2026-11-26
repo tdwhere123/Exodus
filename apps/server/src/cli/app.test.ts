@@ -16,13 +16,13 @@ import * as NetService from "@exodus/shared/Net";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
 import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
 import { describe, expect } from "vite-plus/test";
 
 import { makeCli } from "../binCli.ts";
-import { PersistedServerRuntimeState } from "../host/startup/serverRuntimeState.ts";
+import { acquireServerOwnership } from "../host/service/serverOwnership.ts";
+import * as ProcessRunner from "../process/processRunner.ts";
 
 const liveProcess = Effect.acquireRelease(
   Effect.promise(async () => {
@@ -40,7 +40,12 @@ const liveProcess = Effect.acquireRelease(
     }),
 );
 
-const encodeRuntimeState = Schema.encodeEffect(Schema.fromJsonString(PersistedServerRuntimeState));
+const acquireOwnership = (baseDir: string) =>
+  acquireServerOwnership(NodePath.join(baseDir, "userdata", "server-runtime.json")).pipe(
+    Effect.provide(Layer.mergeAll(ProcessRunner.layer, NodeCrypto.layer, NodeServices.layer)),
+    Effect.provideService(HostProcess.HomeDirectory, baseDir),
+    Effect.provideService(HostProcess.Environment, {}),
+  );
 
 // Node reads this variable itself, so the test must set the real process environment.
 const setProcessEnv = (name: string, value: string) => {
@@ -198,16 +203,15 @@ describe("t3 server command safety", () => {
         const statePath = NodePath.join(stateDir, "server-runtime.json");
         const child = yield* liveProcess;
         assert(child.pid !== undefined);
-        const record = yield* encodeRuntimeState({
+        const owner = yield* acquireOwnership(baseDir);
+        yield* owner.publish({
           version: 1,
           pid: child.pid,
           port: 3773,
           origin: "http://127.0.0.1:3773",
           startedAt: "2026-10-01T00:00:00.000Z",
-          serviceManaged: true,
         });
-        yield* Effect.promise(() => NodeFSP.mkdir(stateDir, { recursive: true }));
-        yield* Effect.promise(() => NodeFSP.writeFile(statePath, record));
+        const record = yield* Effect.promise(() => NodeFSP.readFile(statePath, "utf8"));
         const newDirectory = NodePath.join(root, "new-project");
         const platform = yield* HostProcess.Platform;
         for (const args of [
@@ -229,9 +233,9 @@ describe("t3 server command safety", () => {
           expect(String(error)).toContain("An Exodus server is already running");
           expect(yield* Effect.promise(() => NodeFSP.readFile(statePath, "utf8"))).toBe(record);
           expect(yield* pathExists(newDirectory)).toBe(false);
-          expect(yield* Effect.promise(() => NodeFSP.readdir(stateDir))).toEqual([
-            "server-runtime.json",
-          ]);
+          expect(yield* Effect.promise(() => NodeFSP.readdir(stateDir))).toEqual(
+            expect.arrayContaining(["server-runtime.json", "server-owner.sqlite"]),
+          );
         }
       }),
     ),

@@ -43,6 +43,7 @@ export function makeThreadListings(deps: {
             const threadRows = yield* selectShellThreadRows(
               threadId,
               threadId === undefined ? { location: "active", listedOnly: true } : {},
+              false,
             );
             const ids = threadRows.map((row) => ThreadId.make(row.thread_id));
             const providerThreadRows =
