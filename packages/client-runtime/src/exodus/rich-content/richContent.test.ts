@@ -22,6 +22,7 @@ import {
   makeFilterTableEnvelope,
   makeFormSubmitEnvelope,
   makeOpenArtifactPreviewEnvelope,
+  makeRichViewCommandEnvelope,
   makeSortTableEnvelope,
   makeZoomComponentEnvelope,
   routeRichViewAction,
@@ -230,5 +231,34 @@ describe("Client runtime rich content local browsing and action envelopes", () =
       nextState: baseState,
       rpcEnvelope: formEnv,
     });
+
+    const commandEnvelope = routeRichViewAction(baseState, choiceEnv);
+    expect(commandEnvelope.rpcEnvelope).not.toBeNull();
+    if (commandEnvelope.rpcEnvelope !== null) {
+      const wrapped = makeRichViewCommandEnvelope({
+        requestId: "req-rich-view-1",
+        envelope: commandEnvelope.rpcEnvelope,
+      });
+      expect(wrapped.command).toBe("rich_view.action");
+      expect(wrapped.expectedVersion).toBe(1);
+    }
+
+    const withInitialSort = routeRichViewAction(
+      baseState,
+      makeSortTableEnvelope({
+        viewId,
+        componentId: tableComponentId,
+        columnKey: "name",
+        direction: "asc",
+      }),
+    ).nextState;
+    const afterInvalidLocal = applyRichViewLocalAction(withInitialSort, {
+      channel: "local",
+      actionKind: "zoom",
+      viewId,
+      componentId: tableComponentId,
+      zoomLevel: 99,
+    } as never);
+    expect(afterInvalidLocal).toBe(withInitialSort);
   });
 });

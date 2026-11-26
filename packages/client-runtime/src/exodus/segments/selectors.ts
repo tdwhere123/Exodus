@@ -9,7 +9,11 @@ import type {
   RestartSummaryConfirmationCardL1,
 } from "@exodus/contracts/exodus";
 
-import { selectMainActiveProjectGrant, selectMainConversationForBot } from "../main/selectors.ts";
+import {
+  selectMainActiveProjectGrant,
+  selectMainBindingForBot,
+  selectMainConversationForBot,
+} from "../main/selectors.ts";
 import { currentBindingKey, type DomainProjectionState } from "../projectionReducer.ts";
 
 export interface CurrentSegmentBindingView {
@@ -61,19 +65,15 @@ export function selectCurrentSegmentBindingForBot(
   state: DomainProjectionState,
   botId: BotId,
 ): CurrentSegmentBindingView | null {
-  const conversation = selectMainConversationForBot(state, botId);
-  if (conversation === null) return null;
+  const mainBinding = selectMainBindingForBot(state, botId);
+  if (mainBinding === null) return null;
+  const conversation = state.conversations[mainBinding.conversationId];
   const current =
     state.currentBindings[
-      currentBindingKey({ kind: "conversation", conversationId: conversation.conversationId })
+      currentBindingKey({ kind: "conversation", conversationId: mainBinding.conversationId })
     ];
-  if (current === undefined) return null;
-  const binding = state.bindings[current.bindingId];
-  if (
-    binding === undefined ||
-    binding.kind !== "bot_main" ||
-    binding.conversationId !== conversation.conversationId
-  ) {
+  const binding = state.bindings[mainBinding.bindingId];
+  if (conversation === undefined || current === undefined || binding === undefined) {
     return null;
   }
   return {

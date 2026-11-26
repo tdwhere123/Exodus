@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ProviderInstanceId, type ModelCapabilities } from "@exodus/contracts";
+import { PI_DRIVER_KIND, ProviderInstanceId, type ModelCapabilities } from "@exodus/contracts";
 
 import {
   applyClaudePromptEffortPrefix,
@@ -11,7 +11,9 @@ import {
   getProviderOptionCurrentLabel,
   getProviderOptionCurrentValue,
   getProviderOptionDescriptors,
+  normalizeModelSlug,
   readCustomModelEntries,
+  resolveSelectableModel,
   modelSelectionsEqual,
   pickModelSelection,
   withImplicitFastModeDefault,
@@ -282,5 +284,18 @@ describe("withImplicitFastModeDefault", () => {
     expect(withImplicitFastModeDefault(caps, [{ id: "fastMode", value: true }])).toEqual([
       { id: "fastMode", value: true },
     ]);
+  });
+
+  it("resolves exact, case-insensitive slugs, names, aliases, and defaults to Pi", () => {
+    const options = [
+      { slug: "Claude-Sonnet-4-6", name: "Claude Sonnet 4.6", aliases: ["sonnet"] },
+      { slug: "pi/model-a", name: "Model A" },
+    ];
+    expect(resolveSelectableModel(PI_DRIVER_KIND, "claude-sonnet-4-6", options)).toBe(
+      "Claude-Sonnet-4-6",
+    );
+    expect(resolveSelectableModel(PI_DRIVER_KIND, "SONNET", options)).toBe("Claude-Sonnet-4-6");
+    expect(resolveSelectableModel(PI_DRIVER_KIND, "model a", options)).toBe("pi/model-a");
+    expect(normalizeModelSlug("  local/model-x  ")).toBe("local/model-x");
   });
 });

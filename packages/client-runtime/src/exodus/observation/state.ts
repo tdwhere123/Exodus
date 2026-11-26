@@ -1,14 +1,25 @@
-import type {
-  ObservationCorrelation,
-  ObservationCorrelationId,
-  ObservationCursor,
-  ObservationDelivery,
-  ObservationEvent,
-  ObservationRule,
-  ObservationRuleId,
-  ObservationSubscription,
-  ObservationSubscriptionId,
+import type { EnvironmentAuthorizationError } from "@exodus/contracts";
+import {
+  EXODUS_OBSERVATION_QUERY_METHODS,
+  type InternalFault,
+  type ObservationCorrelation,
+  type ObservationCorrelationId,
+  type ObservationCursor,
+  type ObservationDelivery,
+  type ObservationEvent,
+  type ObservationProjectionSnapshot,
+  type ObservationProjectionUpdate,
+  type ObservationRule,
+  type ObservationRuleId,
+  type ObservationSnapshotRequest,
+  type ObservationSubscribeRequest,
+  type ObservationSubscription,
+  type ObservationSubscriptionId,
 } from "@exodus/contracts/exodus";
+import type * as Effect from "effect/Effect";
+import type * as Stream from "effect/Stream";
+
+export type { ObservationProjectionSnapshot, ObservationProjectionUpdate };
 
 export interface ObservationProjectionState {
   readonly subscriptions: Readonly<Record<string, ObservationSubscription>>;
@@ -21,33 +32,27 @@ export interface ObservationProjectionState {
   readonly watermarks: Readonly<Record<string, number>>;
 }
 
-export interface ObservationProjectionSnapshot {
-  readonly subscriptions?: ReadonlyArray<ObservationSubscription>;
-  readonly cursors?: ReadonlyArray<ObservationCursor>;
-  readonly events?: ReadonlyArray<ObservationEvent>;
-  readonly correlations?: ReadonlyArray<ObservationCorrelation>;
-  readonly rules?: ReadonlyArray<ObservationRule>;
-  readonly deliveries?: ReadonlyArray<ObservationDelivery>;
+export type ObservationQueryRpcFailure = EnvironmentAuthorizationError | InternalFault;
+
+export interface ObservationQueryTransport<E = ObservationQueryRpcFailure> {
+  readonly snapshot: (
+    request?: ObservationSnapshotRequest,
+  ) => Effect.Effect<ObservationProjectionSnapshot, E>;
+  readonly subscribe: (
+    request?: ObservationSubscribeRequest,
+  ) => Stream.Stream<ObservationProjectionUpdate, E>;
 }
 
-export type ObservationProjectionUpdate =
-  | { readonly kind: "snapshot"; readonly snapshot: ObservationProjectionSnapshot }
-  | { readonly kind: "upsert_subscription"; readonly subscription: ObservationSubscription }
-  | {
-      readonly kind: "remove_subscription";
-      readonly subscriptionId: ObservationSubscriptionId;
-      readonly version: number;
-    }
-  | { readonly kind: "upsert_cursor"; readonly cursor: ObservationCursor }
-  | { readonly kind: "upsert_event"; readonly event: ObservationEvent }
-  | { readonly kind: "upsert_correlation"; readonly correlation: ObservationCorrelation }
-  | {
-      readonly kind: "remove_correlation";
-      readonly correlationId: ObservationCorrelationId;
-    }
-  | { readonly kind: "upsert_rule"; readonly rule: ObservationRule }
-  | { readonly kind: "remove_rule"; readonly ruleId: ObservationRuleId; readonly version: number }
-  | { readonly kind: "upsert_delivery"; readonly delivery: ObservationDelivery };
+export function createObservationQueryInvoker<E = ObservationQueryRpcFailure>(transport: {
+  readonly request: <Req, Res>(method: string, payload: Req) => Effect.Effect<Res, E>;
+  readonly subscribe: <Req, Res>(method: string, payload: Req) => Stream.Stream<Res, E>;
+}): ObservationQueryTransport<E> {
+  return {
+    snapshot: (request = {}) => transport.request(EXODUS_OBSERVATION_QUERY_METHODS.snapshot, request),
+    subscribe: (request = {}) =>
+      transport.subscribe(EXODUS_OBSERVATION_QUERY_METHODS.subscribe, request),
+  };
+}
 
 export const emptyObservationProjectionState: ObservationProjectionState = {
   subscriptions: {},

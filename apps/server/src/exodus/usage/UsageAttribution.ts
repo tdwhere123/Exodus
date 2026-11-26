@@ -2,10 +2,23 @@ import { ProviderInstanceId, RunId, ThreadId, TurnTokenUsage } from "@exodus/con
 import {
   BotId,
   ConversationId,
-  type ExecutionCallerContext,
   type InternalFault,
   WorkAttemptId,
 } from "@exodus/contracts/exodus";
+import {
+  deriveRunUsageFromTurns,
+  rollupAttributedUsageCountsBuckets,
+  summarizeAttributedUsageCounts,
+  type AttributedTokenTotals,
+  type AttributedUsageBucket,
+  type AttributedUsageCounts,
+  type AttributedUsageEntry,
+  type AttributedUsageFilter,
+  type AttributedUsageResult,
+  type RunUsageStatus,
+  type UsageBindingKind,
+  type UsageCompleteness,
+} from "@exodus/shared/exodusUsageAttribution";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -15,57 +28,17 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-export type BindingKind = ExecutionCallerContext["kind"];
-export type RunUsageStatus = "complete" | "partial" | "unavailable";
-export type UsageCompleteness = "complete" | "partial" | "unknown";
-
-export interface AttributedTokenTotals {
-  readonly inputTokens: number;
-  readonly outputTokens: number;
-  readonly cachedInputTokens: number;
-  readonly cacheCreationTokens: number;
-  readonly reasoningTokens: number;
-}
-
-export interface AttributedUsageEntry {
-  readonly botId: BotId;
-  readonly runId: RunId;
-  readonly attemptId: WorkAttemptId | null;
-  readonly providerInstanceId: ProviderInstanceId;
-  readonly conversationId: ConversationId;
-  readonly bindingKind: BindingKind;
-  readonly threadId: ThreadId;
-  readonly usageStatus: RunUsageStatus;
-  readonly tokens: AttributedTokenTotals | null;
-}
-
-export interface AttributedUsageFilter {
-  readonly botId?: BotId;
-  readonly runId?: RunId;
-  readonly attemptId?: WorkAttemptId | null;
-  readonly providerInstanceId?: ProviderInstanceId;
-}
-
-export interface AttributedUsageCounts {
-  readonly knownTotals: AttributedTokenTotals | null;
-  readonly knownRunCount: number;
-  readonly partialRunCount: number;
-  readonly unknownRunCount: number;
-  readonly completeness: UsageCompleteness;
-}
-
-export interface AttributedUsageBucket extends AttributedUsageCounts {
-  readonly botId: BotId;
-  readonly runId: RunId;
-  readonly attemptId: WorkAttemptId | null;
-  readonly providerInstanceId: ProviderInstanceId;
-}
-
-export interface AttributedUsageResult {
-  readonly entries: ReadonlyArray<AttributedUsageEntry>;
-  readonly buckets: ReadonlyArray<AttributedUsageBucket>;
-  readonly rollup: AttributedUsageCounts;
-}
+export type BindingKind = UsageBindingKind;
+export type {
+  AttributedTokenTotals,
+  AttributedUsageBucket,
+  AttributedUsageCounts,
+  AttributedUsageEntry,
+  AttributedUsageFilter,
+  AttributedUsageResult,
+  RunUsageStatus,
+  UsageCompleteness,
+};
 
 const BindingKind = Schema.Literals(["bot_main", "room_member", "bot_fork", "ephemeral_worker"]);
 const AttributedRunRow = Schema.Struct({
@@ -85,51 +58,6 @@ const asFault = (cause: unknown) =>
     Effect.andThen(Effect.fail({ _tag: "internal_fault" } as const satisfies InternalFault)),
   );
 
-const emptyTotals = (): {
-  inputTokens: number;
-  outputTokens: number;
-  cachedInputTokens: number;
-  cacheCreationTokens: number;
-  reasoningTokens: number;
-} => ({
-  inputTokens: 0,
-  outputTokens: 0,
-  cachedInputTokens: 0,
-  cacheCreationTokens: 0,
-  reasoningTokens: 0,
-});
-
-const addReported = (target: ReturnType<typeof emptyTotals>, usage: TurnTokenUsage): void => {
-  if (usage.inputTokens !== undefined) target.inputTokens += usage.inputTokens;
-  if (usage.outputTokens !== undefined) target.outputTokens += usage.outputTokens;
-  if (usage.cachedInputTokens !== undefined) target.cachedInputTokens += usage.cachedInputTokens;
-  if (usage.cacheCreationTokens !== undefined)
-    target.cacheCreationTokens += usage.cacheCreationTokens;
-  if (usage.reasoningTokens !== undefined) target.reasoningTokens += usage.reasoningTokens;
-};
-
-const addKnownTotals = (
-  target: AttributedTokenTotals,
-  tokens: AttributedTokenTotals,
-): AttributedTokenTotals => ({
-  inputTokens: target.inputTokens + tokens.inputTokens,
-  outputTokens: target.outputTokens + tokens.outputTokens,
-  cachedInputTokens: target.cachedInputTokens + tokens.cachedInputTokens,
-  cacheCreationTokens: target.cacheCreationTokens + tokens.cacheCreationTokens,
-  reasoningTokens: target.reasoningTokens + tokens.reasoningTokens,
-});
-
-const completenessOf = (
-  knownRunCount: number,
-  partialRunCount: number,
-  unknownRunCount: number,
-): UsageCompleteness => {
-  if (knownRunCount === 0 && unknownRunCount === 0) return "complete";
-  if (knownRunCount === 0) return "unknown";
-  if (partialRunCount > 0 || unknownRunCount > 0) return "partial";
-  return "complete";
-};
-
 const parseJson = (value: unknown): unknown => {
   if (typeof value !== "string") return value;
   try {
@@ -148,73 +76,10 @@ const parseTurnUsage = (payloadJson: unknown): TurnTokenUsage | undefined => {
   return Option.getOrUndefined(decoded);
 };
 
-// Unknown usage stays `tokens: null`. A reported 0 is complete.
 const usageForTurns = (
   payloads: ReadonlyArray<unknown>,
-): { readonly usageStatus: RunUsageStatus; readonly tokens: AttributedTokenTotals | null } => {
-  if (payloads.length === 0) return { usageStatus: "unavailable", tokens: null };
-  let unavailable = false;
-  let partial = false;
-  const totals = emptyTotals();
-  for (const payload of payloads) {
-    const usage = parseTurnUsage(payload);
-    if (usage === undefined || usage.usageStatus === "unavailable") {
-      unavailable = true;
-      continue;
-    }
-    if (usage.usageStatus === "partial") partial = true;
-    addReported(totals, usage);
-  }
-  if (unavailable) return { usageStatus: "unavailable", tokens: null };
-  return { usageStatus: partial ? "partial" : "complete", tokens: totals };
-};
-
-const summarize = (entries: ReadonlyArray<AttributedUsageEntry>): AttributedUsageCounts => {
-  let knownRunCount = 0;
-  let partialRunCount = 0;
-  let unknownRunCount = 0;
-  let knownTotals = emptyTotals();
-  for (const entry of entries) {
-    if (entry.usageStatus === "unavailable" || entry.tokens === null) {
-      unknownRunCount += 1;
-      continue;
-    }
-    knownRunCount += 1;
-    if (entry.usageStatus === "partial") partialRunCount += 1;
-    knownTotals = addKnownTotals(knownTotals, entry.tokens);
-  }
-  const completeness = completenessOf(knownRunCount, partialRunCount, unknownRunCount);
-  return {
-    knownTotals: completeness === "unknown" ? null : knownTotals,
-    knownRunCount,
-    partialRunCount,
-    unknownRunCount,
-    completeness,
-  };
-};
-
-const bucketKey = (entry: AttributedUsageEntry): string =>
-  `${entry.botId}\0${entry.runId}\0${entry.attemptId ?? ""}\0${entry.providerInstanceId}`;
-
-const rollupBuckets = (entries: ReadonlyArray<AttributedUsageEntry>): AttributedUsageBucket[] => {
-  const groups = new Map<string, AttributedUsageEntry[]>();
-  for (const entry of entries) {
-    const key = bucketKey(entry);
-    const group = groups.get(key);
-    if (group === undefined) groups.set(key, [entry]);
-    else group.push(entry);
-  }
-  return [...groups.values()].map((group) => {
-    const first = group[0]!;
-    return {
-      botId: first.botId,
-      runId: first.runId,
-      attemptId: first.attemptId,
-      providerInstanceId: first.providerInstanceId,
-      ...summarize(group),
-    };
-  });
-};
+): { readonly usageStatus: RunUsageStatus; readonly tokens: AttributedTokenTotals | null } =>
+  deriveRunUsageFromTurns(payloads.map(parseTurnUsage));
 
 interface RunRow {
   readonly botId: string;
@@ -248,11 +113,11 @@ const make = Effect.gen(function* () {
     filter: AttributedUsageFilter = {},
   ) {
     const attemptFilter =
-      "attemptId" in filter
-        ? filter.attemptId === null
+      filter.attemptId === undefined
+        ? sql``
+        : filter.attemptId === null
           ? sql`AND work.attempt_id IS NULL`
-          : sql`AND work.attempt_id = ${filter.attemptId}`
-        : sql``;
+          : sql`AND work.attempt_id = ${filter.attemptId}`;
     const rows = yield* sql<RunRow>`
       SELECT binding.bot_id AS botId, run.run_id AS runId, work.attempt_id AS attemptId,
              run.provider_instance_id AS providerInstanceId,
@@ -279,7 +144,7 @@ const make = Effect.gen(function* () {
       return {
         entries: [],
         buckets: [],
-        rollup: summarize([]),
+        rollup: summarizeAttributedUsageCounts([]),
       } satisfies AttributedUsageResult;
     }
 
@@ -315,8 +180,8 @@ const make = Effect.gen(function* () {
     });
     return {
       entries,
-      buckets: rollupBuckets(entries),
-      rollup: summarize(entries),
+      buckets: rollupAttributedUsageCountsBuckets(entries),
+      rollup: summarizeAttributedUsageCounts(entries),
     } satisfies AttributedUsageResult;
   });
 

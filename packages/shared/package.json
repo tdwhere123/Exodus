@@ -63,6 +63,18 @@
       "types": "./src/usage/model.ts",
       "import": "./src/usage/model.ts"
     },
+    "./exodusModelReadiness": {
+      "types": "./src/exodus/botModelReadiness.ts",
+      "import": "./src/exodus/botModelReadiness.ts"
+    },
+    "./exodusSkills": {
+      "types": "./src/exodus/botSkills.ts",
+      "import": "./src/exodus/botSkills.ts"
+    },
+    "./exodusUsageAttribution": {
+      "types": "./src/exodus/usageAttribution.ts",
+      "import": "./src/exodus/usageAttribution.ts"
+    },
     "./advertisedEndpoint": {
       "types": "./src/network/advertisedEndpoint.ts",
       "import": "./src/network/advertisedEndpoint.ts"

@@ -12,6 +12,7 @@ import {
   RoomId,
   RoomRemoveMemberCommand,
   RoomRenameCommand,
+  RoomSendMessageCommand,
   RoomSetProjectCommand,
 } from "@exodus/contracts/exodus";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
@@ -20,10 +21,22 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import * as ProjectStore from "../../../orchestration-v2/projects/ProjectStore.ts";
+import { RuntimePolicyV2 } from "../../../orchestration-v2/projects/RuntimePolicy.ts";
+import { ThreadManagementService } from "../../../orchestration-v2/threads/ThreadManagementService.ts";
 import { runMigrations } from "../../../persistence/Migrations.ts";
 import * as EventStore from "../../../persistence/OrchestrationEventStore.ts";
+import { ManagedProjectFolders } from "../../../project/ManagedProjectFolders.ts";
+import { ProviderInstanceRegistry } from "../../../provider/registry/ProviderInstanceRegistry.ts";
+import { ProviderRegistry } from "../../../provider/registry/ProviderRegistry.ts";
 import { admissionLayer } from "../../admission/Admission.testkit.ts";
 import { CommandAdmission } from "../../admission/CommandAdmission.ts";
+import {
+  layerCommandHandlers,
+  layerRoomDeliveryDispatch,
+  makeCommandDispatch,
+} from "../../admission/CommandDispatch.ts";
+import * as PersonaFixture from "../../persona/Persona.testkit.ts";
 import { makeProjectionSubscription } from "../../projections/ProjectionStream.ts";
 import { roomCrudCommandHandlers } from "./roomCrudCommands.ts";
 import * as RoomCrudService from "./roomCrudService.ts";
@@ -525,5 +538,49 @@ it.effect(
         [BOT_C, "active"],
         [MAIN_BOT, "removed"],
       ]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "routes Room CRUD commands and requires injected RoomDeliveryDispatch in makeCommandDispatch",
+  () =>
+    Effect.gen(function* () {
+      yield* seedBotsAndProjects;
+      const roomDispatchLayer = layerRoomDeliveryDispatch.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            ProjectStore.layer,
+            Layer.mock(ThreadManagementService)({}),
+            Layer.mock(ManagedProjectFolders)({}),
+            Layer.mock(RuntimePolicyV2)({}),
+            Layer.mock(ProviderInstanceRegistry)({}),
+            Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+          ),
+        ),
+      );
+      const handlersLayer = Layer.mergeAll(
+        layerCommandHandlers.pipe(Layer.provide(PersonaFixture.layer)),
+        roomDispatchLayer,
+      );
+      const dispatch = yield* makeCommandDispatch().pipe(Effect.provide(handlersLayer));
+      const created = yield* dispatch(
+        commandEnvelope("req-dispatch-room-create", RoomCreateCommand, {
+          name: "Dispatched Room",
+          coordinatorBotId: MAIN_BOT,
+          memberBotIds: [BOT_B],
+        }),
+      );
+      assert.equal(created.outcome.kind, "success");
+
+      const partialDispatch = yield* makeCommandDispatch();
+      const missingDelivery = yield* Effect.flip(
+        partialDispatch(
+          commandEnvelope("req-dispatch-room-send-unwired", RoomSendMessageCommand, {
+            roomId: RoomId.make("room-missing"),
+            text: "hi",
+          }),
+        ),
+      );
+      assert.equal(missingDelivery._tag, "configuration_unavailable");
     }).pipe(Effect.provide(testLayer)),
 );

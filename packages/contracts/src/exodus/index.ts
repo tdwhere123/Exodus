@@ -25,6 +25,8 @@ export * from "./sources.ts";
 export * from "./observation/observation.ts";
 export * from "./experience.ts";
 export * from "./execution.ts";
+export * from "./notifications.ts";
+export * from "./usage.ts";
 export * from "./authorization.ts";
 export * from "./persona.ts";
 export * from "./main/main.ts";

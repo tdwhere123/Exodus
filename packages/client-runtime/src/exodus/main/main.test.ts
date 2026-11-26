@@ -344,4 +344,69 @@ describe("main client-runtime envelopes and selectors", () => {
       projectId: projectA,
     });
   });
+
+  it("uses current pointer version instead of binding row version after a segment switch", () => {
+    const staleBinding = decodeBinding({
+      bindingId,
+      conversationId,
+      botId,
+      kind: "bot_main",
+      generation: 1,
+      projectId: null,
+      threadId,
+      status: "valid",
+      invalidationReason: null,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+    const state = applyDomainProjectionStreamItem(
+      emptyDomainProjectionState,
+      decodeItem({
+        kind: "snapshot",
+        page: 0,
+        last: true,
+        snapshot: {
+          cursor: decodeCursor({ streamId: "main-1", sequence: 2 }),
+          bots: [
+            decodeBot({
+              botId,
+              name: "Mina",
+              avatar: null,
+              identityColor: "sage",
+              lifecycle: "active",
+              deletionBarrierAt: null,
+              isMain: true,
+              defaultModel: null,
+              version: 1,
+              createdAt: timestamp,
+              updatedAt: timestamp,
+            }),
+          ],
+          grants: [],
+          conversations: [
+            decodeConversation({
+              conversationId,
+              kind: "main",
+              botId,
+              version: 1,
+              createdAt: timestamp,
+              updatedAt: timestamp,
+            }),
+          ],
+          bindings: [staleBinding],
+          currentBindings: [
+            decodeCurrentBinding({
+              scope: { kind: "conversation", conversationId },
+              bindingId,
+              version: 3,
+              updatedAt: timestamp,
+            }),
+          ],
+        },
+      }),
+    );
+
+    expect(selectMainBindingForBot(state, botId)?.version).toBe(3);
+  });
 });

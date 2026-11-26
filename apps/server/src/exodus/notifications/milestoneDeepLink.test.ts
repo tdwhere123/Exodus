@@ -242,6 +242,30 @@ it.effect("denies an unauthorized caller and missing targets", () =>
       status: "denied",
       reason: "source_scope_denied",
     });
+    expect(yield* open({ kind: "thread", threadId: otherRoomThreadId }, roomCaller)).toEqual({
+      status: "denied",
+      reason: "source_scope_denied",
+    });
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      UPDATE exodus_bots
+      SET is_main = 0, lifecycle = 'archived', version = 2, updated_at = ${now}
+      WHERE bot_id = ${otherBotId}
+    `;
+    expect(yield* open({ kind: "thread", threadId: otherRoomThreadId }, roomCaller)).toEqual({
+      status: "denied",
+      reason: "source_scope_denied",
+    });
+    yield* sql`
+      UPDATE exodus_bots
+      SET is_main = 0, lifecycle = 'deleted', deletion_barrier_at = ${now},
+          version = 3, updated_at = ${now}
+      WHERE bot_id = ${otherBotId}
+    `;
+    expect(yield* open({ kind: "thread", threadId: otherRoomThreadId }, roomCaller)).toEqual({
+      status: "denied",
+      reason: "source_scope_denied",
+    });
     expect(
       yield* open({ kind: "thread", threadId: ThreadId.make("thread:missing") }, mainCaller),
     ).toEqual({

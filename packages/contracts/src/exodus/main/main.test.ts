@@ -179,4 +179,51 @@ describe("main contracts", () => {
       )?.projectId,
     ).toBe(internalScratchProjectId);
   });
+
+  it("projects the current binding pointer version instead of a stale binding row version", () => {
+    const pointerVersion = decodeVersion(4);
+    const staleBinding = {
+      bindingId,
+      conversationId,
+      botId,
+      kind: "bot_main" as const,
+      generation: decodePositive(1),
+      projectId: null,
+      threadId,
+      status: "valid" as const,
+      invalidationReason: null,
+      version: decodeVersion(1),
+      createdAt: now,
+      updatedAt: now,
+    };
+    const snapshot = {
+      cursor: decodeCursor({ streamId: "stream-1", sequence: 4 }),
+      bots: [],
+      grants: [],
+      conversations: [
+        {
+          conversationId,
+          kind: "main" as const,
+          botId,
+          version: decodeVersion(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+      bindings: [staleBinding],
+      currentBindings: [
+        {
+          scope: { kind: "conversation" as const, conversationId },
+          bindingId,
+          version: pointerVersion,
+          updatedAt: now,
+        },
+      ],
+    };
+
+    expect(findCurrentMainBinding(snapshot.currentBindings, snapshot.bindings, conversationId)?.version).toBe(
+      pointerVersion,
+    );
+    expect(selectMainBindingFromSnapshot(snapshot, botId)?.version).toBe(pointerVersion);
+  });
 });

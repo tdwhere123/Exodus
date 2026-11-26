@@ -12,6 +12,7 @@ import {
   defaultInstanceIdForDriver,
   EnvironmentId,
   ModelSelection,
+  PI_DRIVER_KIND,
   ProjectId,
   ProviderInstanceId,
   ProviderInteractionMode,
@@ -48,6 +49,7 @@ import {
   draftModelPickMatchesThread,
   normalizeCustomModelSlug,
   normalizeModelSlug,
+  resolveSelectableModel,
 } from "@exodus/shared/model";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import * as Option from "effect/Option";
@@ -1147,8 +1149,7 @@ function normalizeModelSelection(
     return null;
   }
   const driverKindHint =
-    normalizeProviderDriverKind(candidate?.provider ?? legacy?.provider) ??
-    ProviderDriverKind.make("codex");
+    normalizeProviderDriverKind(candidate?.provider ?? legacy?.provider) ?? PI_DRIVER_KIND;
   // Instance-scoped picks are already resolved slugs; a custom slug can match a static alias.
   const model =
     candidate?.instanceId === undefined
@@ -1271,11 +1272,10 @@ function composerModelIdentity(
       (entry) => entry.slug === model,
     );
   if (isCustom) return model;
-  const catalogSlug = providerModels?.find(
-    (entry) =>
-      entry.slug === model ||
-      entry.aliases?.some((alias) => alias.toLowerCase() === model?.toLowerCase()),
-  )?.slug;
+  const catalogSlug =
+    providerModels !== undefined
+      ? resolveSelectableModel(input.selectedProvider, model, providerModels)
+      : null;
   return catalogSlug ?? normalizeModelSlug(model, input.selectedProvider);
 }
 
@@ -2574,7 +2574,7 @@ function normalizeCurrentPersistedComposerDraftStoreState(
     const normalizedStickyModelSelection = normalizeModelSelection(
       normalizedPersistedState.stickyModelSelection,
       {
-        provider: normalizedPersistedState.stickyProvider ?? "codex",
+        provider: normalizedPersistedState.stickyProvider,
         model: normalizedPersistedState.stickyModel,
         modelOptions: stickyModelOptions,
       },

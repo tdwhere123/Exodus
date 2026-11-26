@@ -203,3 +203,68 @@ export const ThinObservationWakeHeader = Schema.Struct({
   occurredAt: Instant,
 });
 export type ThinObservationWakeHeader = typeof ThinObservationWakeHeader.Type;
+
+export const ObservationProjectionSnapshot = Schema.Struct({
+  subscriptions: Schema.optionalKey(Schema.Array(ObservationSubscription)),
+  cursors: Schema.optionalKey(Schema.Array(ObservationCursor)),
+  events: Schema.optionalKey(Schema.Array(ObservationEvent)),
+  correlations: Schema.optionalKey(Schema.Array(ObservationCorrelation)),
+  rules: Schema.optionalKey(Schema.Array(ObservationRule)),
+  deliveries: Schema.optionalKey(Schema.Array(ObservationDelivery)),
+});
+export type ObservationProjectionSnapshot = typeof ObservationProjectionSnapshot.Type;
+
+export const ObservationProjectionUpdate = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("snapshot"),
+    snapshot: ObservationProjectionSnapshot,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("upsert_subscription"),
+    subscription: ObservationSubscription,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("remove_subscription"),
+    subscriptionId: ObservationSubscriptionId,
+    version: NonNegativeInt,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("upsert_cursor"),
+    cursor: ObservationCursor,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("upsert_event"),
+    event: ObservationEvent,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("upsert_correlation"),
+    correlation: ObservationCorrelation,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("remove_correlation"),
+    correlationId: ObservationCorrelationId,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("upsert_rule"),
+    rule: ObservationRule,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("remove_rule"),
+    ruleId: ObservationRuleId,
+    version: NonNegativeInt,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("upsert_delivery"),
+    delivery: ObservationDelivery,
+  }),
+]);
+export type ObservationProjectionUpdate = typeof ObservationProjectionUpdate.Type;
+
+export const ObservationSnapshotRequest = Schema.Struct({
+  subscriptionId: Schema.optionalKey(ObservationSubscriptionId),
+  botId: Schema.optionalKey(BotId),
+});
+export type ObservationSnapshotRequest = typeof ObservationSnapshotRequest.Type;
+
+export const ObservationSubscribeRequest = ObservationSnapshotRequest;
+export type ObservationSubscribeRequest = typeof ObservationSubscribeRequest.Type;

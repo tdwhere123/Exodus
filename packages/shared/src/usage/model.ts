@@ -3,6 +3,7 @@ import {
   MODEL_SLUG_ALIASES_BY_PROVIDER,
   ModelCapabilities,
   type ModelSelection,
+  PI_DRIVER_KIND,
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderOptionDescriptor,
@@ -11,8 +12,6 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { copySorted } from "../host/Array.ts";
-
-const DEFAULT_PROVIDER_DRIVER_KIND = ProviderDriverKind.make("codex");
 
 export function modelSelectionCommandType(
   currentInstanceId: ProviderInstanceId,
@@ -391,7 +390,7 @@ export function formatModelSlugName(slug: string): string {
 
 export function normalizeModelSlug(
   model: string | null | undefined,
-  provider: ProviderDriverKind = DEFAULT_PROVIDER_DRIVER_KIND,
+  provider: ProviderDriverKind = PI_DRIVER_KIND,
 ): string | null {
   const trimmed = normalizeCustomModelSlug(model);
   if (!trimmed) {
@@ -481,18 +480,25 @@ export function resolveSelectableModel(
     return null;
   }
 
+  const lower = trimmed.toLowerCase();
+
   const direct = options.find((option) => option.slug === trimmed);
   if (direct) {
     return direct.slug;
   }
 
-  const byName = options.find((option) => option.name.toLowerCase() === trimmed.toLowerCase());
+  const bySlugInsensitive = options.find((option) => option.slug.toLowerCase() === lower);
+  if (bySlugInsensitive) {
+    return bySlugInsensitive.slug;
+  }
+
+  const byName = options.find((option) => option.name.toLowerCase() === lower);
   if (byName) {
     return byName.slug;
   }
 
   const byAlias = options.find((option) =>
-    option.aliases?.some((alias) => alias.toLowerCase() === trimmed.toLowerCase()),
+    option.aliases?.some((alias) => alias.toLowerCase() === lower),
   );
   if (byAlias) {
     return byAlias.slug;
@@ -503,7 +509,10 @@ export function resolveSelectableModel(
     return null;
   }
 
-  const resolved = options.find((option) => option.slug === normalized);
+  const normalizedLower = normalized.toLowerCase();
+  const resolved =
+    options.find((option) => option.slug === normalized) ??
+    options.find((option) => option.slug.toLowerCase() === normalizedLower);
   return resolved ? resolved.slug : null;
 }
 

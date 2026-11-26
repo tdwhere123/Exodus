@@ -1,15 +1,15 @@
-import type {
-  RichArtifactPreviewMode,
-  RichComponentId,
-  RichReplayedView,
-  RichTableColumn,
-  RichTableComponent,
-  RichTableRow,
-  RichUiComponent,
-  RichViewId,
+import {
+  type RichArtifactPreviewMode,
+  type RichComponentId,
+  type RichReplayedView,
+  type RichTableColumn,
+  type RichTableComponent,
+  type RichTableRow,
+  type RichUiComponent,
+  type RichViewId,
   RichViewLocalActionEnvelope,
-  RichViewRecord,
-  SourceRevisionRef,
+  type RichViewRecord,
+  type SourceRevisionRef,
 } from "@exodus/contracts/exodus";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -46,51 +46,7 @@ export interface RichContentLocalUiState {
   readonly activeArtifactPreview: RichArtifactPreviewSelection | null;
 }
 
-const decodeLocalEnvelopeResult = Schema.decodeUnknownResult(
-  Schema.Union([
-    Schema.Struct({
-      channel: Schema.Literal("local"),
-      actionKind: Schema.Literal("sort"),
-      viewId: Schema.String,
-      componentId: Schema.String,
-      columnKey: Schema.String,
-      direction: Schema.Literals(["asc", "desc", "none"]),
-    }),
-    Schema.Struct({
-      channel: Schema.Literal("local"),
-      actionKind: Schema.Literal("filter"),
-      viewId: Schema.String,
-      componentId: Schema.String,
-      query: Schema.String,
-      columnKey: Schema.optionalKey(Schema.String),
-    }),
-    Schema.Struct({
-      channel: Schema.Literal("local"),
-      actionKind: Schema.Literal("collapse"),
-      viewId: Schema.String,
-      componentId: Schema.String,
-      collapsed: Schema.Boolean,
-    }),
-    Schema.Struct({
-      channel: Schema.Literal("local"),
-      actionKind: Schema.Literal("zoom"),
-      viewId: Schema.String,
-      componentId: Schema.String,
-      zoomLevel: Schema.Finite,
-    }),
-    Schema.Struct({
-      channel: Schema.Literal("local"),
-      actionKind: Schema.Literal("open_artifact_preview"),
-      viewId: Schema.String,
-      componentId: Schema.String,
-      sourceRef: Schema.Struct({
-        sourceId: Schema.String,
-        revision: Schema.Number,
-      }),
-      previewMode: Schema.Literals(["file", "diff", "table"]),
-    }),
-  ]),
-);
+const decodeLocalEnvelopeResult = Schema.decodeUnknownResult(RichViewLocalActionEnvelope);
 
 const DEFAULT_COMPONENT_UI_STATE: RichComponentLocalState = {
   collapsed: false,

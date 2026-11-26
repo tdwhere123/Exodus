@@ -2223,7 +2223,7 @@ describe("composerDraftStore model seed migration", () => {
   });
 
   it.each([1, 2])(
-    "keeps the legacy sticky Codex selection when v%s storage omitted the provider",
+    "clears legacy sticky model selection when v%s storage omitted the provider",
     async (version) => {
       vi.useFakeTimers();
       try {
@@ -2249,7 +2249,7 @@ describe("composerDraftStore model seed migration", () => {
         await useComposerDraftStore.persist.rehydrate();
 
         expect(useComposerDraftStore.getState()).toMatchObject({
-          stickyModelSelectionByProvider: { [LEGACY_CODEX_INSTANCE]: stickySelection },
+          stickyModelSelectionByProvider: {},
           stickyActiveProvider: null,
         });
       } finally {

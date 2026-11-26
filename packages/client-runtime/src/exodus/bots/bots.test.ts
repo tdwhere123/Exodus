@@ -347,5 +347,14 @@ describe("Bot client-runtime helpers", () => {
     });
     expect(retryEnvelope.command).toBe(RetryFailedBotBatchCommand);
     expect(retryEnvelope.payload).toMatchObject({ batchRequestId: "batch-1" });
+
+    const projectlessAvailable = selectAvailableSkillsForBot({
+      state,
+      botId: bot1Id,
+      providers: [provider],
+      projectId: null,
+    });
+    expect(projectlessAvailable.entries.map((entry) => entry.name)).toEqual(["deploy", "notes"]);
+    expect(projectlessAvailable.entries.every((entry) => entry.scope === "pi_global")).toBe(true);
   });
 });

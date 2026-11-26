@@ -210,7 +210,9 @@ export function findCurrentMainBinding(
       entry.kind === "bot_main" &&
       entry.conversationId === conversationId,
   );
-  return binding === undefined ? null : toMainBindingView(binding, isInternalScratchProject);
+  return binding === undefined
+    ? null
+    : toMainBindingView({ ...binding, version: pointer.version }, isInternalScratchProject);
 }
 
 export function selectMainBindingFromSnapshot(

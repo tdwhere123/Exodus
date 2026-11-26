@@ -17,8 +17,13 @@ import {
 } from "../identity/auth.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "../orchestration/v2/orchestrationV2.ts";
 import {
+  EXODUS_LIFECYCLE_QUERY_METHODS,
+  EXODUS_MILESTONE_DEEP_LINK_METHODS,
+  EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_PERSONA_QUERY_METHODS,
+  EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_TIMELINE_QUERY_METHODS,
+  EXODUS_USAGE_QUERY_METHODS,
   EXODUS_WS_METHODS,
 } from "../exodus/rpc.ts";
 import { WS_METHODS } from "./rpc.ts";
@@ -31,6 +36,14 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [EXODUS_TIMELINE_QUERY_METHODS.ruler]: AuthOrchestrationReadScope,
   [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: AuthOrchestrationReadScope,
   [EXODUS_TIMELINE_QUERY_METHODS.search]: AuthOrchestrationReadScope,
+  [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: AuthOrchestrationReadScope,
+  [EXODUS_RICH_CONTENT_QUERY_METHODS.replay]: AuthOrchestrationReadScope,
+  [EXODUS_OBSERVATION_QUERY_METHODS.snapshot]: AuthOrchestrationReadScope,
+  [EXODUS_OBSERVATION_QUERY_METHODS.subscribe]: AuthOrchestrationReadScope,
+  [EXODUS_USAGE_QUERY_METHODS.query]: AuthOrchestrationReadScope,
+  [EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]: AuthOrchestrationReadScope,
+  [EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob]: AuthOrchestrationReadScope,
+  [EXODUS_MILESTONE_DEEP_LINK_METHODS.open]: AuthOrchestrationReadScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
   // Stopping a server signals its processes, as closing a terminal does.

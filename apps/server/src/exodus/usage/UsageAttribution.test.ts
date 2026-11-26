@@ -510,6 +510,10 @@ it.effect("filters by bot, run, attempt, and provider instance", () =>
     expect(workers.entries).toEqual([
       expect.objectContaining({ runId: workerRun, attemptId: workerAttemptId }),
     ]);
+    const unfilteredExplicitUndefined = yield* query({ attemptId: undefined });
+    expect(unfilteredExplicitUndefined.entries.map((entry) => entry.runId).sort()).toEqual(
+      [mainRun, otherRun, workerRun].sort(),
+    );
   }).pipe(Effect.provide(testLayer)),
 );
 
