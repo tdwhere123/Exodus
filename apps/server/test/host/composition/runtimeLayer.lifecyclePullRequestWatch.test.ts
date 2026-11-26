@@ -462,8 +462,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - pull request watch del
     }),
   );
 
-  // regression: #21155 watching a pull request again repeated news the thread already got
-  it.effect("a watch that ends on the comment limit keeps what its last pass saw", () =>
+  // regression: #21155 comment wake budget pauses comment wakes without losing watch state
+  it.effect("a watch that reaches the comment limit pauses comment wakes while continuing to watch", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const threadId = ThreadId.make("runtime-pull-request-watch-limit");
@@ -526,6 +526,21 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - pull request watch del
       const commentAt = DateTime.formatIso(
         DateTime.add(DateTime.makeUnsafe(started.startedAt), { seconds: 1 }),
       );
+      const extraCommentAt = DateTime.formatIso(
+        DateTime.add(DateTime.makeUnsafe(started.startedAt), { seconds: 2 }),
+      );
+      const comments = [
+        {
+          id: "reviewer-comment",
+          kind: "issue-comment" as const,
+          author: { login: "reviewer", name: null, avatarUrl: null },
+          body: "One more thing.",
+          createdAt: commentAt,
+          url: "https://github.com/pingdotgg/t3code/pull/13#comment",
+          path: null,
+          reviewState: null,
+        },
+      ];
       const host = Layer.mergeAll(
         NodeServices.layer,
         NodeCrypto.layer,
@@ -536,24 +551,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - pull request watch del
               checks: [{ name: "lint", status, description: null, url: null, required: true }],
             })),
           activity: () =>
-            Effect.succeed({
-              comments: [
-                {
-                  id: "reviewer-comment",
-                  kind: "issue-comment" as const,
-                  author: { login: "reviewer", name: null, avatarUrl: null },
-                  body: "One more thing.",
-                  createdAt: commentAt,
-                  url: "https://github.com/pingdotgg/t3code/pull/13#comment",
-                  path: null,
-                  reviewState: null,
-                },
-              ],
-              commentCount: 1,
+            Effect.sync(() => ({
+              comments: [...comments],
+              commentCount: comments.length,
               commentsTruncated: false,
               reviewThreads: [],
               commits: [],
-            }),
+            })),
         }),
       );
       const summaries = Effect.map(
@@ -562,17 +566,38 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - pull request watch del
       );
       const reactor = yield* PullRequestWatchReactor.make.pipe(Effect.provide(host));
       yield* reactor.sweep;
-      const ended = yield* watchOf;
-      assert.isUndefined(ended?.watch);
-      assert.isFalse(ended?.endedWatch?.passed);
-      assert.deepEqual(yield* summaries, ["#13: new comments, stopped watching"]);
+      const atLimit = yield* watchOf;
+      assert.isDefined(atLimit?.watch);
+      assert.isFalse(atLimit?.watch?.passed);
+      assert.equal(atLimit?.watch?.wakes, PULL_REQUEST_WATCH_WAKE_LIMIT);
+      assert.deepEqual(yield* summaries, ["#13: new comments"]);
 
+      // A further comment-only update advances observation without emitting another wake.
+      comments.push({
+        id: "reviewer-comment-after-limit",
+        kind: "issue-comment" as const,
+        author: { login: "reviewer", name: null, avatarUrl: null },
+        body: "Still commenting.",
+        createdAt: extraCommentAt,
+        url: "https://github.com/pingdotgg/t3code/pull/13#comment-2",
+        path: null,
+        reviewState: null,
+      });
+      yield* TestClock.adjust("10 minutes");
+      yield* reactor.sweep;
+      const paused = yield* watchOf;
+      assert.isDefined(paused?.watch);
+      assert.equal(paused?.watch?.wakes, PULL_REQUEST_WATCH_WAKE_LIMIT);
+      assert.deepEqual(paused?.watch?.remarkIds, ["reviewer-comment-after-limit"]);
+      assert.deepEqual(yield* summaries, ["#13: new comments"]);
+
+      // Non-comment progress resets the comment wake budget while the same watch stays active.
       status = "success";
       yield* TestClock.adjust("10 minutes");
-      yield* watch("again");
       yield* reactor.sweep;
+      assert.equal((yield* watchOf)?.watch?.wakes, 0);
       assert.deepEqual(yield* summaries, [
-        "#13: new comments, stopped watching",
+        "#13: new comments",
         "#13: checks passed",
       ]);
       yield* orchestrator.dispatch({

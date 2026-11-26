@@ -789,7 +789,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         assert.deepEqual(runs.map(({ status }) => status), ["completed", "starting", "queued"]);
         assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
       }
-    }),
+    }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );
 
   it.effect("rejects stale project sends and receipt replays without changing queued work", () =>

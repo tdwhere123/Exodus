@@ -83,20 +83,20 @@ function watchSyncCommand(
 ): Extract<OrchestrationV2ServerCommand, { type: "thread.pull-request-watch.sync" }> {
   const [first, ...rest] = items;
   const wakes = native ? items.map(({ wake }) => wake?.()) : [];
-  const [firstWake, ...otherWakes] = wakes;
-  const sections = otherWakes.flatMap((wake) => (wake === undefined ? [] : [wake]));
+  const definedWakes = wakes.flatMap((wake) => (wake === undefined ? [] : [wake]));
+  const [firstWake, ...otherDefinedWakes] = definedWakes;
   const wake =
     firstWake === undefined
       ? undefined
       : {
-          ...(sections.length === 0
+          ...(otherDefinedWakes.length === 0
             ? firstWake
-            : combinePullRequestWatchWakes([firstWake, ...sections])),
-          ...(firstWake.includesRemarks === true ? { includesRemarks: true } : {}),
-          ...(sections.length === 0
+            : combinePullRequestWatchWakes([firstWake, ...otherDefinedWakes])),
+          ...(wakes[0]?.includesRemarks === true ? { includesRemarks: true } : {}),
+          ...(otherDefinedWakes.length === 0
             ? {}
             : {
-                sections: [firstWake, ...sections].map(({ text, notification }) => ({
+                sections: [firstWake, ...otherDefinedWakes].map(({ text, notification }) => ({
                   text,
                   outcome: notification.outcome,
                   summary: notification.summary,
@@ -114,7 +114,7 @@ function watchSyncCommand(
       : {
           others: rest.map((item, index) => ({
             ...pullRequestWatchSyncEntry(item),
-            ...(otherWakes[index]?.includesRemarks === true ? { includesRemarks: true } : {}),
+            ...(wakes[index + 1]?.includesRemarks === true ? { includesRemarks: true } : {}),
           })),
         }),
     ...(wake === undefined ? {} : { wake }),
@@ -229,16 +229,18 @@ export const dispatchPullRequestWatchBatch = Effect.fn("PullRequestWatchDelivery
     const { id: threadId, projectId } = first.target.thread;
     const binding =
       sql === undefined ? undefined : yield* readPullRequestWatchBinding(sql, threadId);
-    const decision = sql !== undefined && binding === undefined && first.wake !== undefined
-      ? yield* verifyAndRecordWakeAuthorization({
-          threadId,
-          projectId,
-          pullRequestKey: threadPullRequestKeyOf(first.target.link),
-          authorization,
-          sql,
-          onSuppressed: input.onSuppressed,
-        })
-      : undefined;
+    const hasWake = items.some((item) => item.wake !== undefined);
+    const decision =
+      binding === undefined && hasWake
+        ? yield* verifyAndRecordWakeAuthorization({
+            threadId,
+            projectId,
+            pullRequestKey: threadPullRequestKeyOf(first.target.link),
+            authorization,
+            sql,
+            onSuppressed: input.onSuppressed,
+          })
+        : undefined;
     const command = watchSyncCommand(
       items,
       decision?.allowed === true && decision.subject === "native",

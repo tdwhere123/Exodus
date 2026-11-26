@@ -886,12 +886,15 @@ it.effect.each([false, true])(
         assert.equal(result?.latestRunStopRequested, stopped);
       }
 
-      if (stopped)
+      if (stopped) {
+        const pause = (yield* orchestrator.getThreadProjection(threadId)).thread.queuePause!;
         yield* orchestrator.dispatch({
           type: "queue.resume",
           commandId: CommandId.make("resume:completed-watch"),
           threadId,
+          expectedPauseVersion: pause.version,
         });
+      }
       yield* send(threadId, "next", "start_immediately");
       assert.isFalse((yield* projections.getThreadShell(threadId))?.latestRunStopRequested);
     }).pipe(Effect.provide(layerTest)),
@@ -1120,7 +1123,7 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
           restartContinuationOfRunId: source.id,
         })
         .pipe(Effect.result);
-      if (stopType === "run.interrupt") assert.equal(restart._tag, "Failure");
+      assert.equal(restart._tag, "Success");
       assert.isFalse(
         (yield* orchestrator.getThreadProjection(threadId)).runs.some(
           (run) => run.restartContinuationOfRunId === source.id,

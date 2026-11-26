@@ -214,6 +214,42 @@ interface QueueMutationCommandDeps {
   }) => Effect.Effect<void, OrchestratorDispatchError>;
 }
 
+function queueDispositionBlockReason(
+  command: Extract<OrchestrationV2ServerCommand, { readonly type: "queued-run.start" | "queue.resume" }>,
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "thread" | "runs" | "turnItems" | "providerSessions" | "messages"
+  >,
+  nextRun: OrchestrationV2Run | undefined,
+  queuedRunModelSelection: QueueMutationCommandDeps["queuedRunModelSelection"],
+): string | undefined {
+  if (command.type === "queued-run.start") {
+    const message = projection.messages.find((candidate) => candidate.id === nextRun?.userMessageId);
+    if (
+      projection.thread.queuePause?.hold != null ||
+      nextRun === undefined ||
+      nextRun.id !== command.runId ||
+      message === undefined ||
+      message.delegatedCompletion !== undefined ||
+      message.notification !== undefined ||
+      projection.runs.some(isActiveRun)
+    ) {
+      return "Only the first queued user message can start in an unpaused, idle thread.";
+    }
+  }
+  const providerId =
+    nextRun === undefined
+      ? projection.thread.providerInstanceId
+      : queuedRunModelSelection(projection, nextRun).instanceId;
+  if (limitingProviderRun(projection, providerId, undefined) !== undefined) {
+    return "Continue the limited thread before resuming its queue.";
+  }
+  if (unresolvedWorktreeRun(projection) !== undefined) {
+    return "Retry worktree setup or choose a workspace before resuming the queue.";
+  }
+  return undefined;
+}
+
 export function makeQueueMutationCommands({
   projectionStore,
   idAllocator,
@@ -539,59 +575,44 @@ export function makeQueueMutationCommands({
         cause: `Thread ${command.threadId} is not active.`,
       });
     }
-    if (command.type === "queue.clear" || command.type === "queue.resume") {
+    if (
+      command.type === "queue.clear" ||
+      (command.type === "queue.resume" &&
+        (projection.thread.queuePause?.hold != null ||
+          command.expectedPauseVersion !== undefined))
+    ) {
       yield* releaseUserStopPause(command, events, projection, command.type === "queue.clear");
       return;
     }
-    const userPaused = projection.thread.queuePause?.hold != null;
     const queued = queuedRunsInDeliveryOrder(projection);
-    const nextRun = queued[0];
-    const message = projection.messages.find((candidate) => candidate.id === nextRun?.userMessageId);
-    if (
-      userPaused ||
-      nextRun === undefined || nextRun.id !== command.runId ||
-      message === undefined ||
-      message.delegatedCompletion !== undefined ||
-      message.notification !== undefined ||
-      projection.runs.some(isActiveRun)
-    ) {
-      return yield* reject(
-        command,
-        "Only the first queued user message can start in an unpaused, idle thread.",
-      );
-    }
-    if (
-      limitingProviderRun(
-        projection,
-        nextRun === undefined
-          ? projection.thread.providerInstanceId
-          : queuedRunModelSelection(projection, nextRun).instanceId,
-        undefined,
-      ) !== undefined
-    ) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "Continue the limited thread before resuming its queue.",
-      });
-    }
-    if (unresolvedWorktreeRun(projection) !== undefined) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "Retry worktree setup or choose a workspace before resuming the queue.",
-      });
-    }
+    const blockReason = queueDispositionBlockReason(
+      command,
+      projection,
+      queued[0],
+      queuedRunModelSelection,
+    );
+    if (blockReason !== undefined) return yield* reject(command, blockReason);
     const now = yield* DateTime.now;
-    yield* emit(events, command)<Extract<OrchestrationV2DomainEvent, { type: "run.updated" }>>({
-      type: "run.updated",
-      threadId: command.threadId,
-      runId: nextRun.id,
-      providerInstanceId: nextRun.providerInstanceId,
-      occurredAt: now,
-      queuedRunStartTarget: true,
-      payload: { ...nextRun, queueHeld: false },
-    });
+    const acceptedRuns = command.type === "queued-run.start" ? queued.slice(0, 1) : queued;
+    for (const run of acceptedRuns) {
+      yield* emit(events, command)<Extract<OrchestrationV2DomainEvent, { type: "run.updated" }>>({
+        type: "run.updated",
+        threadId: command.threadId,
+        runId: run.id,
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        ...(command.type === "queued-run.start" ? { queuedRunStartTarget: true as const } : {}),
+        payload: { ...run, queueHeld: false },
+      });
+    }
+    if (acceptedRuns.length === 0) {
+      yield* emit(events, command)({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        occurredAt: now,
+        payload: projection.thread,
+      });
+    }
   });
 
   return {

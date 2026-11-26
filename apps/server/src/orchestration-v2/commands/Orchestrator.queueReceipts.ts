@@ -86,9 +86,13 @@ const startQueueFromProof = Effect.fn("orchestrationV2.dispatch.startQueueFromPr
       cause: "The receipt proof identifies a different command target.",
     });
   }
-  if ((command.type === "queue.resume" || command.type === "queue.clear") &&
-      (command.expectedPauseVersion === undefined ||
-        proof.pauseVersion !== command.expectedPauseVersion + 1)) {
+  if (
+    (command.type === "queue.clear" ||
+      (command.type === "queue.resume" &&
+        (command.expectedPauseVersion !== undefined || proof.pauseVersion !== null))) &&
+    (command.expectedPauseVersion === undefined ||
+      proof.pauseVersion !== command.expectedPauseVersion + 1)
+  ) {
     return yield* new OrchestratorDispatchError({
       commandId: command.commandId,
       commandType: command.type,

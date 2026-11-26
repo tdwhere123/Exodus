@@ -266,19 +266,19 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const projectId = ProjectId.make("runtime-layer-command-output-project");
-      const threadId = ThreadId.make("runtime-layer-command-output-thread");
+      const projectId = ProjectId.make(`runtime-layer-command-output-project-${kind}`);
+      const threadId = ThreadId.make(`runtime-layer-command-output-thread-${kind}`);
       yield* projects.create({
-        commandId: CommandId.make("runtime-layer-command-output-project-create"),
+        commandId: CommandId.make(`runtime-layer-command-output-project-create-${kind}`),
         projectId,
         title: "Command output project",
-        workspaceRoot: "/tmp/runtime-layer-command-output-project",
+        workspaceRoot: `/tmp/runtime-layer-command-output-project-${kind}`,
       });
       yield* orchestrator.dispatch({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
-        commandId: CommandId.make("runtime-layer-command-output-create"),
+        commandId: CommandId.make(`runtime-layer-command-output-create-${kind}`),
         threadId,
         projectId,
         title: "Command output",
@@ -293,9 +293,9 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "web",
-          commandId: CommandId.make("runtime-layer-command-output-message"),
+          commandId: CommandId.make(`runtime-layer-command-output-message-${kind}`),
           threadId,
-          messageId: MessageId.make("runtime-layer-command-output-message"),
+          messageId: MessageId.make(`runtime-layer-command-output-message-${kind}`),
           text: "/goal Review the changes",
           attachments: [],
           modelSelection,
@@ -315,9 +315,9 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "web",
-          commandId: CommandId.make(`runtime-layer-command-output-${key}`),
+          commandId: CommandId.make(`runtime-layer-command-output-${kind}-${key}`),
           threadId,
-          messageId: MessageId.make(`runtime-layer-command-output-${key}`),
+          messageId: MessageId.make(`runtime-layer-command-output-${kind}-${key}`),
           text,
           attachments: [],
           modelSelection,
@@ -335,7 +335,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
         orchestrator.dispatch({
           type: "queued-run.edit",
           expectedRevision: 0,
-          commandId: CommandId.make(`runtime-layer-command-output-edit-${key}`),
+          commandId: CommandId.make(`runtime-layer-command-output-edit-${kind}-${key}`),
           threadId,
           runId: queued.id,
           text,

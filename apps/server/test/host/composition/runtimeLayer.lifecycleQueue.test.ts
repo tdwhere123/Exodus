@@ -1278,7 +1278,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   );
 
   it.effect(
-    "starts a queued agent message that names no model on a pick made while it waited",
+    "keeps a queued agent message on its admitted model when the thread pick changes while it waits",
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -1353,8 +1353,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         const after = yield* orchestrator.getThreadProjection(threadId);
         const delivered = after.runs.find((run) => run.id === agent.id)!;
         assert.equal(delivered.status, "starting");
-        assert.deepEqual(after.thread.modelSelection, pickedSelection);
-        assert.deepEqual(delivered.modelSelection, pickedSelection);
+        assert.deepEqual(after.thread.modelSelection, modelSelection);
+        assert.deepEqual(delivered.modelSelection, modelSelection);
       }),
   );
 
@@ -1491,10 +1491,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           threadId,
           modelSelection: newerSelection,
         });
+        const pause = (yield* orchestrator.getThreadProjection(threadId)).thread.queuePause!;
         yield* orchestrator.dispatch({
           type: "queue.resume",
           commandId: CommandId.make(`${threadId}:resume`),
           threadId,
+          expectedPauseVersion: pause.version,
         });
         yield* orchestrator.resumeQueuedRuns;
         const after = yield* orchestrator.getThreadProjection(threadId);
@@ -1580,10 +1582,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           threadId,
           modelSelection: movedSelection,
         });
+        const pause = (yield* orchestrator.getThreadProjection(threadId)).thread.queuePause!;
         yield* orchestrator.dispatch({
           type: "queue.resume",
           commandId: CommandId.make(`${threadId}:resume`),
           threadId,
+          expectedPauseVersion: pause.version,
         });
         yield* orchestrator.resumeQueuedRuns;
         const after = yield* orchestrator.getThreadProjection(threadId);
@@ -1673,10 +1677,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           threadId,
           modelSelection: switchedSelection,
         });
+        const pause = (yield* orchestrator.getThreadProjection(threadId)).thread.queuePause!;
         yield* orchestrator.dispatch({
           type: "queue.resume",
           commandId: CommandId.make(`${threadId}:resume`),
           threadId,
+          expectedPauseVersion: pause.version,
         });
         yield* orchestrator.resumeQueuedRuns;
 
@@ -1684,12 +1690,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         const delivered = after.runs.find((run) => run.userMessageId === scheduledMessageId)!;
         assert.equal(delivered.status, "starting");
         assert.isTrue(delivered.freshContext === true);
-        assert.notEqual(delivered.providerThreadId, reserved.id);
+        assert.deepEqual(delivered.modelSelection, queued.modelSelection);
         assert.equal(
           after.providerThreads.find(
             (providerThread) => providerThread.id === delivered.providerThreadId,
           )?.providerInstanceId,
-          switchedSelection.instanceId,
+          modelSelection.instanceId,
         );
         assert.equal(
           after.providerThreads.find((providerThread) => providerThread.id === reserved.id)

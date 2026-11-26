@@ -11,6 +11,7 @@ import {
   type OrchestrationV2Subagent,
   type RunId,
   type ThreadId,
+  type ThreadPullRequestLink,
 } from "@exodus/contracts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
@@ -34,7 +35,10 @@ import {
   PullRequestWatchFactBatch,
   writePullRequestWatchFactsInTx,
 } from "../../pullRequest/observation/pullRequestWatchDelivery.ts";
-import { threadPullRequestKeyOf } from "../../sourceControl/threadPullRequests.ts";
+import {
+  applyThreadPullRequestLinkUpdate,
+  threadPullRequestKeyOf,
+} from "../../sourceControl/threadPullRequests.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as TaskFolderStore from "../../workspace/TaskFolderStore.ts";
 import { CheckpointServiceV2 } from "../checkpoints/CheckpointService.ts";
@@ -175,14 +179,28 @@ const commitDispatchPlan = Effect.fn("orchestrationV2.dispatch.commitPlan")(func
         event.payload.id === command.wake?.messageId)) {
     const commentKeys = new Set(watchItems.filter((item) => item.commentOnly)
       .map((item) => threadPullRequestKeyOf(item.target.link)));
+    const incrementedLinks = new Map<string, ThreadPullRequestLink>();
     plan = {
       ...plan,
       events: plan.events.map((event) => {
-        if (event.type !== "thread.pull-request-link-updated" ||
-            event.payload.watch === undefined ||
-            !commentKeys.has(threadPullRequestKeyOf(event.payload))) return event;
-        const watch = { ...event.payload.watch, wakes: event.payload.watch.wakes + 1 };
-        return { ...event, payload: { ...event.payload, watch } };
+        if (event.type === "thread.pull-request-link-updated" &&
+            event.payload.watch !== undefined &&
+            commentKeys.has(threadPullRequestKeyOf(event.payload))) {
+          const link: ThreadPullRequestLink = {
+            ...event.payload,
+            watch: { ...event.payload.watch, wakes: event.payload.watch.wakes + 1 },
+          };
+          incrementedLinks.set(threadPullRequestKeyOf(link), link);
+          return { ...event, payload: link };
+        }
+        if (incrementedLinks.size > 0 && event.type === "thread.metadata-updated") {
+          const payload = [...incrementedLinks.values()].reduce(
+            applyThreadPullRequestLinkUpdate,
+            event.payload,
+          );
+          return { ...event, payload };
+        }
+        return event;
       }),
     };
   }

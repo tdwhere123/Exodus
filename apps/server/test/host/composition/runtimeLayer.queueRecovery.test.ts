@@ -41,8 +41,9 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const events = yield* EventSink.EventSinkV2;
-        const threadId = ThreadId.make(`manual-resume:${reason}`);
-        const projectId = ProjectId.make(`manual-resume:project:${reason}`);
+        const caseKey = `${reason}:${stopped}`;
+        const threadId = ThreadId.make(`manual-resume:${caseKey}`);
+        const projectId = ProjectId.make(`manual-resume:project:${caseKey}`);
         const now = yield* DateTime.now;
         const createdAt = DateTime.formatIso(now);
         yield* seedProject({
@@ -54,7 +55,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         });
         yield* orchestrator.dispatch({
           type: "thread.create",
-          commandId: CommandId.make(`manual-resume:create:${reason}`),
+          commandId: CommandId.make(`manual-resume:create:${caseKey}`),
           threadId,
           projectId,
           title: "Interrupted thread",
@@ -68,9 +69,9 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         });
         yield* orchestrator.dispatch({
           type: "message.dispatch",
-          commandId: CommandId.make(`manual-resume:start:${reason}`),
+          commandId: CommandId.make(`manual-resume:start:${caseKey}`),
           threadId,
-          messageId: MessageId.make(`manual-resume:start:${reason}`),
+          messageId: MessageId.make(`manual-resume:start:${caseKey}`),
           text: "Start work.",
           attachments: [],
           dispatchMode: { type: "defer_start" },
@@ -79,9 +80,9 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         });
         yield* orchestrator.dispatch({
           type: "message.dispatch",
-          commandId: CommandId.make(`manual-resume:queue:${reason}`),
+          commandId: CommandId.make(`manual-resume:queue:${caseKey}`),
           threadId,
-          messageId: MessageId.make(`manual-resume:queue:${reason}`),
+          messageId: MessageId.make(`manual-resume:queue:${caseKey}`),
           text: "Follow up.",
           attachments: [],
           dispatchMode: { type: "queue_after_active" },
@@ -96,14 +97,14 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         yield* events.write({
           events: [
             {
-              id: EventId.make(`manual-resume:hold:${reason}`),
+              id: EventId.make(`manual-resume:hold:${caseKey}`),
               type: "run.updated",
               threadId,
               occurredAt: now,
               payload: { ...queued, queueHeld: true },
             },
             {
-              id: EventId.make(`manual-resume:stop:${reason}`),
+              id: EventId.make(`manual-resume:stop:${caseKey}`),
               type: "run.updated",
               threadId,
               occurredAt: now,
@@ -121,12 +122,12 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           yield* events.write({
             events: [
               {
-                id: EventId.make(`manual-resume:error:${reason}`),
+                id: EventId.make(`manual-resume:error:${caseKey}`),
                 type: "turn-item.updated",
                 threadId,
                 occurredAt: now,
                 payload: {
-                  id: TurnItemId.make(`manual-resume:error:${reason}`),
+                  id: TurnItemId.make(`manual-resume:error:${caseKey}`),
                   type: "error",
                   threadId,
                   runId: source.id,
@@ -166,9 +167,9 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         }
         const resume = (suffix: string) => ({
           type: "message.dispatch" as const,
-          commandId: CommandId.make(`manual-resume:${suffix}:${reason}`),
+          commandId: CommandId.make(`manual-resume:${suffix}:${caseKey}`),
           threadId,
-          messageId: MessageId.make(`manual-resume:${suffix}:${reason}`),
+          messageId: MessageId.make(`manual-resume:${suffix}:${caseKey}`),
           manualContinuationOfRunId: source.id,
           text: "Continue where you left off.",
           attachments: [],
@@ -179,7 +180,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         if (stopped) {
           yield* orchestrator.dispatch({
             type: "thread.stop",
-            commandId: CommandId.make(`manual-resume:user-stop:${reason}`),
+            commandId: CommandId.make(`manual-resume:user-stop:${caseKey}`),
             threadId,
           });
           const paused = yield* orchestrator.getThreadProjection(threadId);

@@ -95,6 +95,65 @@ function queueHoldEvents(
   }));
 }
 
+function readQueuedRunClaim(
+  projection: OrchestrationV2ThreadProjection,
+  queuedRun: OrchestrationV2Run,
+  queuedMessage: OrchestrationV2ConversationMessage | undefined,
+  nextRunOrdinal: (projection: Pick<OrchestrationV2ThreadProjection, "runs">) => number,
+) {
+  // Move queued ordinals after runs that started while they waited to preserve transcript and checkpoint order.
+  // Started runs have prompts; cancelled queued messages do not.
+  const startedAhead = projection.runs.some(
+    (run) =>
+      run.ordinal > queuedRun.ordinal &&
+      run.status !== "queued" &&
+      (run.startedAt !== null || (run.status !== "cancelled" && run.status !== "rolled_back")),
+  );
+  const ordinal = startedAhead ? nextRunOrdinal(projection) : queuedRun.ordinal;
+  const commandId = CommandId.make(`command:system:start-queued:${queuedRun.id}`);
+  const rootNodeId = queuedRun.rootNodeId;
+  const attemptId = queuedRun.activeAttemptId;
+  const providerThreadId = queuedRun.providerThreadId;
+  if (rootNodeId === null || attemptId === null || providerThreadId === null) return;
+
+  const rootNode = projection.nodes.find((candidate) => candidate.id === rootNodeId);
+  const attempt = projection.attempts.find((candidate) => candidate.id === attemptId);
+  const legacyQueuedTurnItem = projection.turnItems.find(
+    (
+      candidate,
+    ): candidate is Extract<OrchestrationV2TurnItem, { readonly type: "user_message" }> =>
+      candidate.type === "user_message" &&
+      candidate.runId === queuedRun.id &&
+      candidate.messageId === queuedRun.userMessageId,
+  );
+  const storedProviderThread = projection.providerThreads.find(
+    (candidate) => candidate.id === providerThreadId,
+  );
+  const storedCheckpointScope = projection.checkpointScopes.find(
+    (scope) => scope.id === rootNode?.checkpointScopeId,
+  );
+  if (
+    rootNode === undefined ||
+    attempt === undefined ||
+    queuedMessage === undefined ||
+    storedProviderThread === undefined ||
+    (rootNode.checkpointScopeId !== null && storedCheckpointScope === undefined)
+  ) {
+    return;
+  }
+
+  return {
+    commandId,
+    ordinal,
+    rootNode,
+    attempt,
+    legacyQueuedTurnItem,
+    storedProviderThread,
+    storedCheckpointScope,
+    queuedMessage,
+  };
+}
+
 export function makeQueuedRunStart({
   projectionStore,
   idAllocator,
@@ -294,67 +353,6 @@ export function makeQueuedRunStart({
     yield* writeSystemEvents(events);
   });
 
-  function readQueuedRunClaim(
-    projection: OrchestrationV2ThreadProjection,
-    queuedRun: OrchestrationV2Run,
-    queuedMessage: OrchestrationV2ConversationMessage | undefined,
-  ) {
-    // Move queued ordinals after runs that started while they waited to preserve transcript and checkpoint order.
-    // Started runs have prompts; cancelled queued messages do not.
-    const startedAhead = projection.runs.some(
-      (run) =>
-        run.ordinal > queuedRun.ordinal &&
-        run.status !== "queued" &&
-        (run.startedAt !== null ||
-          (run.status !== "cancelled" && run.status !== "rolled_back")),
-    );
-    const ordinal = startedAhead ? nextRunOrdinal(projection) : queuedRun.ordinal;
-    const commandId = CommandId.make(`command:system:start-queued:${queuedRun.id}`);
-    const rootNodeId = queuedRun.rootNodeId;
-    const attemptId = queuedRun.activeAttemptId;
-    const providerThreadId = queuedRun.providerThreadId;
-    if (rootNodeId === null || attemptId === null || providerThreadId === null) {
-      return;
-    }
-
-    const rootNode = projection.nodes.find((candidate) => candidate.id === rootNodeId);
-    const attempt = projection.attempts.find((candidate) => candidate.id === attemptId);
-    const legacyQueuedTurnItem = projection.turnItems.find(
-      (
-        candidate,
-      ): candidate is Extract<OrchestrationV2TurnItem, { readonly type: "user_message" }> =>
-        candidate.type === "user_message" &&
-        candidate.runId === queuedRun.id &&
-        candidate.messageId === queuedRun.userMessageId,
-    );
-    const storedProviderThread = projection.providerThreads.find(
-      (candidate) => candidate.id === providerThreadId,
-    );
-    const storedCheckpointScope = projection.checkpointScopes.find(
-      (scope) => scope.id === rootNode?.checkpointScopeId,
-    );
-    if (
-      rootNode === undefined ||
-      attempt === undefined ||
-      queuedMessage === undefined ||
-      storedProviderThread === undefined ||
-      (rootNode.checkpointScopeId !== null && storedCheckpointScope === undefined)
-    ) {
-      return;
-    }
-
-    return {
-      commandId,
-      ordinal,
-      rootNode,
-      attempt,
-      legacyQueuedTurnItem,
-      storedProviderThread,
-      storedCheckpointScope,
-      queuedMessage,
-    };
-  }
-
   const planQueuedProviderSwitch = Effect.fn("Orchestrator.planQueuedProviderSwitch")(function* (
     projection: OrchestrationV2ThreadProjection,
     modelSelection: ModelSelection,
@@ -518,7 +516,7 @@ export function makeQueuedRunStart({
       const queuedMessage =
         currentWake ??
         projection.messages.find((message) => message.id === queuedRun.userMessageId);
-      const claim = readQueuedRunClaim(projection, queuedRun, queuedMessage);
+      const claim = readQueuedRunClaim(projection, queuedRun, queuedMessage, nextRunOrdinal);
       if (claim === undefined) return;
       const now = yield* DateTime.now;
       const providerPlan = yield* planQueuedProvider(projection, queuedRun, claim, now);
@@ -557,11 +555,22 @@ export function makeQueuedRunStart({
     function* (threadId: ThreadId, options?: QueueStartOptions) {
       if (!(yield* projectionStore.canStartQueuedRun(threadId))) return;
       const projection = yield* readCommandProjection(threadId);
-      if (bindingQueueBarrier(projection) !== undefined) return;
-
       const now = yield* DateTime.now;
-      const limitTime = options?.userStarted ? undefined : now;
       const replayingReceipt = options?.replayingReceipt === true;
+      const barrier = bindingQueueBarrier(projection);
+      if (barrier !== undefined) {
+        if (barrier.reason === "worktree" && !replayingReceipt) {
+          const unheld = queuedRunsInDeliveryOrder(projection).filter(
+            (candidate) => candidate.queueHeld !== true,
+          );
+          if (unheld.length > 0) {
+            yield* writeSystemEvents(queueHoldEvents(unheld, now));
+          }
+        }
+        return;
+      }
+
+      const limitTime = options?.userStarted ? undefined : now;
       const firstReplayTarget = replayingReceipt
         ? queuedRunsInDeliveryOrder(projection).find(
             (run) => run.queueHeld !== true && matchesQueuedRunTarget(run.id, options),
