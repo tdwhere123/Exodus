@@ -219,4 +219,4 @@ export class ThreadLaunchService extends Context.Service<
     >;
     readonly prepareRun: (input: ThreadLaunchPreparationInput) => Effect.Effect<void>;
   }
->()("@exodus/server/orchestration-v2/threads/ThreadLaunchService") {}
+>()("@exodus/server/orchestration-v2/threads/threadLaunchContract/ThreadLaunchService") {}

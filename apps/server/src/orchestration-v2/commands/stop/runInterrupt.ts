@@ -8,6 +8,7 @@ import {
   type OrchestrationV2QueuePause,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   type RunId,
 } from "@exodus/contracts";
@@ -92,6 +93,28 @@ interface RunInterruptDeps {
     readonly now: DateTime.Utc;
   }) => Effect.Effect<void, OrchestratorDispatchError>;
 }
+
+const disarmRecoveryForInterrupt = Effect.fn("Orchestrator.disarmRecoveryForInterrupt")(function* (
+  idAllocator: RunInterruptDeps["idAllocator"],
+  events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  command: Extract<OrchestrationV2Command, { type: "run.interrupt" }>,
+  thread: OrchestrationV2ThreadProjection["thread"],
+  now: DateTime.Utc,
+) {
+  const recovery = thread.limitRecovery;
+  if (recovery?.autoResume === true) {
+    yield* emitCommandEvent(idAllocator, events, command)({
+      type: "thread.metadata-updated",
+      threadId: command.threadId,
+      occurredAt: now,
+      payload: {
+        ...thread,
+        limitRecovery: { ...recovery, autoResume: false, snooze: false, requestId: command.commandId },
+        updatedAt: now,
+      },
+    });
+  }
+});
 
 export function makeRunInterruptCommands({
   idAllocator,
@@ -587,19 +610,7 @@ export function makeRunInterruptCommands({
       stopThreadBackground,
     );
     const now = yield* DateTime.now;
-    const recovery = projection.thread.limitRecovery;
-    if (recovery?.autoResume === true) {
-      yield* emitCommandEvent(idAllocator, events, command)({
-        type: "thread.metadata-updated",
-        threadId: command.threadId,
-        occurredAt: now,
-        payload: {
-          ...projection.thread,
-          limitRecovery: { ...recovery, autoResume: false, snooze: false, requestId: command.commandId },
-          updatedAt: now,
-        },
-      });
-    }
+    yield* disarmRecoveryForInterrupt(idAllocator, events, command, projection.thread, now);
     yield* emitCommandEvent(
       idAllocator,
       events,

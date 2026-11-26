@@ -1,4 +1,5 @@
-import * as NodePath from "node:path";
+import * as NodePath from "@effect/platform-node/NodePath";
+import * as Path from "effect/Path";
 import * as FileSystem from "effect/FileSystem";
 import {
   ChatAttachmentId,
@@ -84,6 +85,7 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
       return { attachments: input.attachments, claimedPaths: [] } satisfies ClaimedAttachments;
     }
     const serverConfig = yield* ServerConfig.ServerConfig;
+    const path = yield* Path.Path.pipe(Effect.provide(NodePath.layer));
     const fileSystem = yield* FileSystem.FileSystem;
     const claimedPaths: string[] = [];
     const documents = yield* DocumentText.DocumentText;
@@ -142,7 +144,7 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
           // promotion + rollback registration uninterruptible so partial writes never survive.
           yield* copyManagedAttachmentFile(
             fileSystem,
-            NodePath,
+            path,
             claim.currentPath,
             claim.finalPath,
           ).pipe(
@@ -160,7 +162,7 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
           if (yield* fileSystem.exists(sidecar).pipe(Effect.orElseSucceed(() => false))) {
             yield* copyManagedAttachmentFile(
               fileSystem,
-              NodePath,
+              path,
               sidecar,
               `${claim.finalPath}.txt`,
             ).pipe(

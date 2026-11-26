@@ -24,6 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
+import { decodeSnapshotDisclosurePins } from "../authorization/sourceDisclosureStore.ts";
 import { lookupFormalSource } from "../sources/SourceReader.ts";
 
 export type { DeepLinkResolution, DeepLinkRoute, DeepLinkTarget };
@@ -249,13 +250,9 @@ const make = Effect.gen(function* () {
       LIMIT 1
     `;
     if (attempt?.snapshotJson == null) return true;
-    let parsed: { disclosures?: ReadonlyArray<{ disclosureId: string; revision: number }> };
-    try {
-      parsed = JSON.parse(attempt.snapshotJson) as typeof parsed;
-    } catch {
-      return false;
-    }
-    const disclosures = parsed.disclosures ?? [];
+    const snapshot = yield* Effect.option(decodeSnapshotDisclosurePins(attempt.snapshotJson));
+    if (Option.isNone(snapshot)) return false;
+    const disclosures = snapshot.value.disclosures ?? [];
     if (disclosures.length === 0) return true;
     if (audienceKind === "room" || audienceKind === "project") return false;
     const now = DateTime.formatIso(yield* DateTime.now);
@@ -526,6 +523,7 @@ const make = Effect.gen(function* () {
     ) {
       const source = yield* lookupFormalSource(target.sourceId).pipe(Effect.catch(asFault));
       if (source === undefined || source.deletedAt !== null) return deny("not_found");
+      if (authorization.authorizeHumanSourceRead === undefined) return deny("source_scope_denied");
       const access = yield* authorization.authorizeHumanSourceRead(principal, source);
       if (access.decision === "deny") return deny(access.reason);
       const { owner } = source;

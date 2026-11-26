@@ -337,7 +337,7 @@ const commitActionReceiptInTx = Effect.fn("RichContentService.commitActionReceip
             reason: decision.reason,
           });
         }
-      } else if (principal !== undefined) {
+      } else if (principal !== undefined && sourceAuth.authorizeHumanSourceRead !== undefined) {
         const decision = yield* sourceAuth.authorizeHumanSourceRead(principal, source);
         if (decision.decision === "deny") {
           return yield* failAction({

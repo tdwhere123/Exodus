@@ -324,18 +324,22 @@ const make = Effect.gen(function* () {
     editQueuedItem,
     cancelQueuedItem,
     promoteQueuedItemToSteer,
-    resumeQueue: ({ requestId, ...payload }) => runtime.resumeMainQueue({
-      requestId: makeRequestId(requestId),
-      expectedVersion: null,
-      command: MainResumeQueueCommand,
-      payload,
-    }),
-    clearQueue: ({ requestId, ...payload }) => runtime.clearMainQueue({
-      requestId: makeRequestId(requestId),
-      expectedVersion: null,
-      command: MainClearQueueCommand,
-      payload,
-    }),
+    resumeQueue: Effect.fn("MainService.resumeQueue")(({ requestId, ...payload }) =>
+      runtime.resumeMainQueue({
+        requestId: makeRequestId(requestId),
+        expectedVersion: null,
+        command: MainResumeQueueCommand,
+        payload,
+      }),
+    ),
+    clearQueue: Effect.fn("MainService.clearQueue")(({ requestId, ...payload }) =>
+      runtime.clearMainQueue({
+        requestId: makeRequestId(requestId),
+        expectedVersion: null,
+        command: MainClearQueueCommand,
+        payload,
+      }),
+    ),
     updateModel,
   });
 });

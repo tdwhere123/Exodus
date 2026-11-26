@@ -97,6 +97,36 @@ interface StopCommandDeps extends Pick<
   >["closePendingLinkRequests"];
 }
 
+const pauseIdleQueue = Effect.fn("Orchestrator.pauseIdleQueue")(function* (
+  idAllocator: StopCommandDeps["idAllocator"],
+  command: Extract<OrchestrationV2ServerCommand, { type: "thread.stop" }>,
+  events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  thread: OrchestrationV2ThreadProjection["thread"],
+  latest: OrchestrationV2Run | null,
+  now: DateTime.Utc,
+) {
+  if (latest === null || thread.queuePause?.hold != null) return;
+  yield* emitCommandEvent(
+    idAllocator,
+    events,
+    command,
+  )({
+    type: "thread.queue-pause-updated",
+    threadId: thread.id,
+    runId: latest.id,
+    occurredAt: now,
+    payload: {
+      version: (thread.queuePause?.version ?? 0) + 1,
+      hold: {
+        reason: "user_stop",
+        runId: latest.id,
+        interruptCommandId: command.commandId,
+        steerClear: { status: "reconciled", messageIds: [] },
+      },
+    },
+  });
+});
+
 export function makeStopCommands({
   idAllocator,
   projectionStore,
@@ -171,35 +201,6 @@ export function makeStopCommands({
         updatedAt: now,
         type: "run_interrupt_request",
         message: command.reason ?? USER_STOP_REASON,
-      },
-    });
-  });
-
-  const pauseIdleQueue = Effect.fn("Orchestrator.pauseIdleQueue")(function* (
-    command: Extract<OrchestrationV2ServerCommand, { type: "thread.stop" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    thread: OrchestrationV2ThreadProjection["thread"],
-    latest: OrchestrationV2Run | null,
-    now: DateTime.Utc,
-  ) {
-    if (latest === null || thread.queuePause?.hold != null) return;
-    yield* emitCommandEvent(
-      idAllocator,
-      events,
-      command,
-    )({
-      type: "thread.queue-pause-updated",
-      threadId: thread.id,
-      runId: latest.id,
-      occurredAt: now,
-      payload: {
-        version: (thread.queuePause?.version ?? 0) + 1,
-        hold: {
-          reason: "user_stop",
-          runId: latest.id,
-          interruptCommandId: command.commandId,
-          steerClear: { status: "reconciled", messageIds: [] },
-        },
       },
     });
   });
@@ -647,7 +648,7 @@ export function makeStopCommands({
     }
     if (target === undefined) yield* settleOrphanedNativeWork(command, events, projection, now);
     yield* Ref.update(effects, (existing) => [...existing, ...backgroundInterrupts]);
-    yield* pauseIdleQueue(command, events, projection.thread, executed, now);
+    yield* pauseIdleQueue(idAllocator, command, events, projection.thread, executed, now);
     yield* holdStoppedThread({ command, events, projection, now });
     yield* cancelIdleOrphans({ command, events, projection });
     yield* stopDelegatedTasks;

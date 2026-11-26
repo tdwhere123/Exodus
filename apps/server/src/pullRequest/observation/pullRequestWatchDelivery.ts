@@ -3,6 +3,7 @@ import {
   type MessageId,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2StoredEvent,
   type ProjectId,
   type ThreadId,
   type ThreadPullRequestKey,
@@ -27,7 +28,7 @@ import {
   notifyObservationCommitted,
   recordObservationFactInTx,
 } from "../../exodus/observation/observationStore.ts";
-import type { OrchestratorV2Shape } from "../../orchestration-v2/commands/Orchestrator.ts";
+import type { OrchestratorV2Error } from "../../orchestration-v2/commands/errors.ts";
 import {
   combinePullRequestWatchWakes,
   type PullRequestWatchWake,
@@ -216,7 +217,9 @@ export const dispatchPullRequestWatchBatch = Effect.fn("PullRequestWatchDelivery
     readonly items: readonly [PullRequestWatchNotice, ...ReadonlyArray<PullRequestWatchNotice>];
     readonly commandId: CommandId;
     readonly messageId: MessageId;
-    readonly dispatch: OrchestratorV2Shape["dispatch"];
+    readonly dispatch: (
+      command: ReturnType<typeof watchSyncCommand>,
+    ) => Effect.Effect<{ readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent> }, OrchestratorV2Error>;
     readonly sql: SqlClient.SqlClient | undefined;
     readonly authorization: SourceAuthorization["Service"] | undefined;
     readonly onSuppressed: (suppression: PullRequestWakeSuppression) => Effect.Effect<void>;

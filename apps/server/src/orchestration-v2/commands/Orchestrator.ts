@@ -82,6 +82,7 @@ import {
   OrchestratorProjectionError,
   type OrchestratorV2Error,
 } from "./errors.ts";
+import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { startOrchestratorReactions } from "./reactions.ts";
 import { makeOrchestratorReadFacade, type OrchestratorV2ReadShape } from "./readFacade.ts";
 
@@ -159,6 +160,50 @@ const provideDispatchContext =
       ? Effect.provideService(withSnapshot, SqlClient.SqlClient, sql.value)
       : withSnapshot;
   };
+
+const commitDispatchPlan = Effect.fn("orchestrationV2.dispatch.commitPlan")(function* (
+  eventSink: EventSinkV2["Service"],
+  input: Parameters<typeof buildCommandCommitInput>[0],
+) {
+  const { command } = input;
+  let { plan } = input;
+  const watchFacts = yield* PullRequestWatchFactBatch;
+  const watchItems = command.type === "thread.pull-request-watch.sync" &&
+    watchFacts?.commandId === command.commandId ? watchFacts.items : undefined;
+  if (watchItems !== undefined && command.type === "thread.pull-request-watch.sync" &&
+      plan.events.some((event) => event.type === "message.updated" &&
+        event.payload.id === command.wake?.messageId)) {
+    const commentKeys = new Set(watchItems.filter((item) => item.commentOnly)
+      .map((item) => threadPullRequestKeyOf(item.target.link)));
+    plan = {
+      ...plan,
+      events: plan.events.map((event) => {
+        if (event.type !== "thread.pull-request-link-updated" ||
+            event.payload.watch === undefined ||
+            !commentKeys.has(threadPullRequestKeyOf(event.payload))) return event;
+        const watch = { ...event.payload.watch, wakes: event.payload.watch.wakes + 1 };
+        return { ...event, payload: { ...event.payload, watch } };
+      }),
+    };
+  }
+  const proof = queueResultProof(command, plan.events);
+  const committed = yield* eventSink
+    .commitCommand(buildCommandCommitInput({ ...input, plan }))
+    .pipe(
+      Effect.provideService(AcceptedCommandSettlement, {
+        commandId: command.commandId,
+        proof,
+        writeFactInTx: watchItems === undefined
+          ? undefined
+          : writePullRequestWatchFactsInTx(plan.events, watchItems).pipe(
+              Effect.mapError(toPersistenceSqlError("PullRequestWatchDelivery.recordFacts")),
+            ),
+      }),
+      mapDispatchError(command),
+    );
+
+  return { committed, proof };
+});
 
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
   const executionSql = yield* Effect.serviceOption(SqlClient.SqlClient);
@@ -244,7 +289,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     requeueUnreadSteers,
     resumeQueuedRuns,
     offerDelegatedCompletionDeliveries,
-    awaitsRestartContinuation,
     stopReachedRun,
   } = router;
 
@@ -332,7 +376,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     }
 
-    let plan = yield* dispatchOnce(command, sideChatIds).pipe(
+    const plan = yield* dispatchOnce(command, sideChatIds).pipe(
       provideDispatchContext(command, executionSql, execution.snapshotId),
       Effect.flatMap((planned) =>
         validateDispatchPlan(command, planned, { protectedSteer: execution.protectedSteer }),
@@ -410,46 +454,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             occurredAt: cancelledTask.updatedAt,
             payload: cancelledTask,
           }).pipe(mapDispatchError(command));
-    const watchFacts = yield* PullRequestWatchFactBatch;
-    const watchItems = command.type === "thread.pull-request-watch.sync" &&
-      watchFacts?.commandId === command.commandId ? watchFacts.items : undefined;
-    if (watchItems !== undefined && command.type === "thread.pull-request-watch.sync" &&
-        plan.events.some((event) => event.type === "message.updated" &&
-          event.payload.id === command.wake?.messageId)) {
-      const commentKeys = new Set(watchItems.filter((item) => item.commentOnly)
-        .map((item) => threadPullRequestKeyOf(item.target.link)));
-      plan = {
-        ...plan,
-        events: plan.events.map((event) => {
-          if (event.type !== "thread.pull-request-link-updated" ||
-              event.payload.watch === undefined ||
-              !commentKeys.has(threadPullRequestKeyOf(event.payload))) return event;
-          const watch = { ...event.payload.watch, wakes: event.payload.watch.wakes + 1 };
-          return { ...event, payload: { ...event.payload, watch } };
-        }),
-      };
-    }
-    const proof = queueResultProof(command, plan.events);
-    const committed = yield* eventSink
-      .commitCommand(
-        buildCommandCommitInput({
-          command,
-          plan,
-          acceptedAt,
-          execution: executionAttachment,
-          cancelledTaskEvent,
-        }),
-      )
-      .pipe(
-        Effect.provideService(AcceptedCommandSettlement, {
-          commandId: command.commandId,
-          proof,
-          writeFactInTx: watchItems === undefined
-            ? undefined
-            : writePullRequestWatchFactsInTx(plan.events, watchItems),
-        }),
-        mapDispatchError(command),
-      );
+    const { committed, proof } = yield* commitDispatchPlan(eventSink, {
+      command,
+      plan,
+      acceptedAt,
+      execution: executionAttachment,
+      cancelledTaskEvent,
+    });
 
     const startsQueue =
       command.type === "queued-run.start" ||
@@ -575,7 +586,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }),
     restartContinuationPending: Effect.fn("OrchestratorV2.restartContinuationPending")(
       function (run) {
-        return awaitsRestartContinuation(run).pipe(Effect.orElseSucceed(() => false));
+        return router.awaitsRestartContinuation(run).pipe(Effect.orElseSucceed(() => false));
       },
     ),
     awaitRestartContinuation: Effect.fn("OrchestratorV2.awaitRestartContinuation")(function (run) {

@@ -21,6 +21,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
+import type { OrchestrationEventStoreError } from "../../persistence/Errors.ts";
 import { OrchestrationEventStore } from "../../persistence/OrchestrationEventStore.ts";
 import { readSubscriptionsInTx, readSnapshotInTx } from "./observationProjectionRows.ts";
 import { ScopedStreamTracker, isEntityInSubscriberScope } from "./observationSubscriberScope.ts";
@@ -168,6 +169,12 @@ type ReplayPageState = {
   readonly replayHead: number | null;
 };
 
+const makeCursor = (sequence: number) =>
+  ProjectionCursor.make({
+    streamId: OBSERVATION_PROJECTION_STREAM_ID,
+    sequence,
+  });
+
 export const makeProjectionStream = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const eventStore = yield* OrchestrationEventStore;
@@ -226,6 +233,140 @@ export const makeProjectionStream = Effect.gen(function* () {
     );
     return { expired: false, through, rows: decodedRows } as const;
   });
+  const projectReplayedRow = Effect.fn("ObservationQuery.projectReplayRow")(function* (
+    row: {
+      readonly sequence: number;
+      readonly eventId: EventId;
+      readonly requestId: RequestId | null;
+      readonly occurredAt: ObservationInstant;
+      readonly change: ObservationProjectionChange;
+    },
+    request: ObservationSubscribeRequest,
+    tracker: ScopedStreamTracker,
+    visibleSubIdsForBot: ReadonlySet<string>,
+    nowIso: ObservationInstant,
+  ) {
+    const cursor = makeCursor(row.sequence);
+    const toDelta = (change: ObservationProjectionChange): ObservationProjectionStreamItem => ({
+      kind: "delta",
+      delta: {
+        cursor,
+        eventId: row.eventId,
+        requestId: row.requestId,
+        occurredAt: row.occurredAt,
+        change,
+      },
+    });
+
+    if (row.change.kind === "remove") {
+      const removals =
+        request.subscriptionId === undefined && request.botId === undefined
+          ? tracker.has(row.change.key)
+            ? tracker.removeKey(row.change.key, row.change.version)
+            : [{ key: row.change.key, version: row.change.version }]
+          : tracker.removeKey(row.change.key, row.change.version);
+      return removals.map(({ key, version }) =>
+        toDelta({ kind: "remove", key, version }),
+      );
+    }
+
+    const entity = row.change.entity;
+    if (entity.entity === "event" && tracker.ownerKindForEvent(entity.value) === undefined) {
+      const [subRow] = yield* sql<{ readonly ownerKind: ObservationSubscription["ownerKind"] }>`
+        SELECT owner_kind AS ownerKind
+        FROM exodus_observation_subscriptions
+        WHERE subscription_id = ${entity.value.subscriptionId}
+      `;
+      if (subRow !== undefined) {
+        tracker.cacheOwnerKind(entity.value.subscriptionId, subRow.ownerKind);
+      }
+    }
+    const inScope = isEntityInSubscriberScope(
+      entity,
+      request,
+      tracker,
+      visibleSubIdsForBot,
+      nowIso,
+    );
+    const applied = tracker.applyUpsert(entity, inScope);
+    if (applied.action === "skip") return [] as ReadonlyArray<ObservationProjectionStreamItem>;
+    if (applied.action === "emit_upsert") {
+      return [toDelta({ kind: "upsert", entity: applied.entity })];
+    }
+    return applied.removals.map(({ key, version }) =>
+      toDelta({ kind: "remove", key, version }),
+    );
+  });
+
+  const makeReplayTail = (
+    request: ObservationSubscribeRequest,
+    filterRequest: ObservationSnapshotRequest,
+    tracker: ScopedStreamTracker,
+    commits: PubSub.Subscription<void>,
+  ) => {
+    return (initial: ReplayPageState) =>
+      Stream.paginate<
+        ReplayPageState,
+        ObservationProjectionStreamItem,
+        SqlError | Schema.SchemaError | OrchestrationEventStoreError
+      >(initial, ({ sequence, replayHead }) =>
+        Effect.gen(function* () {
+          if (replayHead === sequence) {
+            return [
+              [{ kind: "synchronized", cursor: makeCursor(sequence) }],
+              Option.some({ sequence, replayHead: null }),
+            ] as const;
+          }
+          const step = yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                const nowIso = DateTime.formatIso(yield* DateTime.now) as ObservationInstant;
+                const page = yield* readObservationEventsPageInTx(
+                  sequence,
+                  replayHead ?? Number.MAX_SAFE_INTEGER,
+                );
+                if (page.expired) return page;
+                const visibleSubs =
+                  filterRequest.botId === undefined
+                    ? ([] as ReadonlyArray<ObservationSubscription>)
+                    : yield* readSubscriptionsInTx(sql, filterRequest, nowIso);
+                const visibleSubIds = new Set(visibleSubs.map((s) => s.subscriptionId));
+                const items: Array<ObservationProjectionStreamItem> = [];
+                for (const row of page.rows) {
+                  const projected = yield* projectReplayedRow(row, request, tracker, visibleSubIds, nowIso);
+                  items.push(...projected);
+                }
+                return {
+                  expired: false as const,
+                  through: page.through,
+                  rows: page.rows,
+                  items,
+                };
+              }),
+            )
+            .pipe(NodeSqliteClient.readOnly);
+          if (step.expired) {
+            return [
+              [{ kind: "snapshot_required", reason: "cursor_expired" }],
+              Option.none(),
+            ] as const;
+          }
+          const lastSequence = step.rows.at(-1)?.sequence ?? sequence;
+          if (replayHead === null && lastSequence === sequence) {
+            yield* PubSub.take(commits);
+          }
+          return [
+            step.items,
+            Option.some({
+              sequence:
+                step.rows.length < OBSERVATION_REPLAY_PAGE_SIZE ? step.through : lastSequence,
+              replayHead,
+            }),
+          ] as const;
+        }),
+      );
+  };
+
   const subscribeStream = (
     request: ObservationSubscribeRequest = {},
   ) =>
@@ -233,141 +374,13 @@ export const makeProjectionStream = Effect.gen(function* () {
       Effect.gen(function* () {
         // Subscribe before reading SQLite bounds so no commit notification is missed across snapshot boundary.
         const { commits } = yield* eventStore.subscribeExodusCommits;
-        const makeCursor = (sequence: number) =>
-          ProjectionCursor.make({
-            streamId: OBSERVATION_PROJECTION_STREAM_ID,
-            sequence,
-          });
         const tracker = new ScopedStreamTracker();
         const filterRequest: ObservationSnapshotRequest = {
           ...(request.subscriptionId === undefined ? {} : { subscriptionId: request.subscriptionId }),
           ...(request.botId === undefined ? {} : { botId: request.botId }),
         };
 
-        const projectReplayedRow = Effect.fn("ObservationQuery.projectReplayRow")(function* (
-          row: {
-            readonly sequence: number;
-            readonly eventId: EventId;
-            readonly requestId: RequestId | null;
-            readonly occurredAt: ObservationInstant;
-            readonly change: ObservationProjectionChange;
-          },
-          visibleSubIdsForBot: ReadonlySet<string>,
-          nowIso: ObservationInstant,
-        ) {
-          const cursor = makeCursor(row.sequence);
-          const toDelta = (change: ObservationProjectionChange): ObservationProjectionStreamItem => ({
-            kind: "delta",
-            delta: {
-              cursor,
-              eventId: row.eventId,
-              requestId: row.requestId,
-              occurredAt: row.occurredAt,
-              change,
-            },
-          });
-
-          if (row.change.kind === "remove") {
-            const removals =
-              filterRequest.subscriptionId === undefined && filterRequest.botId === undefined
-                ? tracker.has(row.change.key)
-                  ? tracker.removeKey(row.change.key, row.change.version)
-                  : [{ key: row.change.key, version: row.change.version }]
-                : tracker.removeKey(row.change.key, row.change.version);
-            return removals.map(({ key, version }) =>
-              toDelta({ kind: "remove", key, version }),
-            );
-          }
-
-          const entity = row.change.entity;
-          if (entity.entity === "event" && tracker.ownerKindForEvent(entity.value) === undefined) {
-            const [subRow] = yield* sql<{ readonly ownerKind: ObservationSubscription["ownerKind"] }>`
-              SELECT owner_kind AS ownerKind
-              FROM exodus_observation_subscriptions
-              WHERE subscription_id = ${entity.value.subscriptionId}
-            `;
-            if (subRow !== undefined) {
-              tracker.cacheOwnerKind(entity.value.subscriptionId, subRow.ownerKind);
-            }
-          }
-          const inScope = isEntityInSubscriberScope(
-            entity,
-            request,
-            tracker,
-            visibleSubIdsForBot,
-            nowIso,
-          );
-          const applied = tracker.applyUpsert(entity, inScope);
-          if (applied.action === "skip") return [] as ReadonlyArray<ObservationProjectionStreamItem>;
-          if (applied.action === "emit_upsert") {
-            return [toDelta({ kind: "upsert", entity: applied.entity })];
-          }
-          return applied.removals.map(({ key, version }) =>
-            toDelta({ kind: "remove", key, version }),
-          );
-        });
-
-        const tail = (initial: ReplayPageState) =>
-          Stream.paginate<
-            ReplayPageState,
-            ObservationProjectionStreamItem,
-            SqlError | Schema.SchemaError | unknown
-          >(initial, ({ sequence, replayHead }) =>
-            Effect.gen(function* () {
-              if (replayHead === sequence) {
-                return [
-                  [{ kind: "synchronized", cursor: makeCursor(sequence) }],
-                  Option.some({ sequence, replayHead: null }),
-                ] as const;
-              }
-              const step = yield* sql
-                .withTransaction(
-                  Effect.gen(function* () {
-                    const nowIso = DateTime.formatIso(yield* DateTime.now) as ObservationInstant;
-                    const page = yield* readObservationEventsPageInTx(
-                      sequence,
-                      replayHead ?? Number.MAX_SAFE_INTEGER,
-                    );
-                    if (page.expired) return page;
-                    const visibleSubs =
-                      filterRequest.botId === undefined
-                        ? ([] as ReadonlyArray<ObservationSubscription>)
-                        : yield* readSubscriptionsInTx(sql, filterRequest, nowIso);
-                    const visibleSubIds = new Set(visibleSubs.map((s) => s.subscriptionId));
-                    const items: Array<ObservationProjectionStreamItem> = [];
-                    for (const row of page.rows) {
-                      const projected = yield* projectReplayedRow(row, visibleSubIds, nowIso);
-                      items.push(...projected);
-                    }
-                    return {
-                      expired: false as const,
-                      through: page.through,
-                      rows: page.rows,
-                      items,
-                    };
-                  }),
-                )
-                .pipe(NodeSqliteClient.readOnly);
-              if (step.expired) {
-                return [
-                  [{ kind: "snapshot_required", reason: "cursor_expired" }],
-                  Option.none(),
-                ] as const;
-              }
-              const lastSequence = step.rows.at(-1)?.sequence ?? sequence;
-              if (replayHead === null && lastSequence === sequence) {
-                yield* PubSub.take(commits);
-              }
-              return [
-                step.items,
-                Option.some({
-                  sequence:
-                    step.rows.length < OBSERVATION_REPLAY_PAGE_SIZE ? step.through : lastSequence,
-                  replayHead,
-                }),
-              ] as const;
-            }),
-          );
+        const tail = makeReplayTail(request, filterRequest, tracker, commits);
 
         const after = request.after ?? null;
         if (after === null) {

@@ -70,6 +70,65 @@ export function queueResultProof(
   };
 }
 
+const startQueueFromProof = Effect.fn("orchestrationV2.dispatch.startQueueFromProof")(function* (
+  projectionStore: Pick<ProjectionStoreV2["Service"], "getThread">,
+  startNextQueuedRun: ReturnType<typeof makeQueuedRunStart>["startNextQueuedRun"],
+  command: OrchestrationV2ServerCommand,
+  receipt: CommandReceiptV2,
+  proof: NonNullable<CommandReceiptV2["resultProof"]>,
+  replayingReceipt: boolean,
+) {
+  if (proof.target.kind !== "thread" || proof.target.threadId !== receipt.threadId ||
+      proof.commandType !== command.type) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: "The receipt proof identifies a different command target.",
+    });
+  }
+  if ((command.type === "queue.resume" || command.type === "queue.clear") &&
+      (command.expectedPauseVersion === undefined ||
+        proof.pauseVersion !== command.expectedPauseVersion + 1)) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: "The receipt proof identifies a different user-stop pause version.",
+    });
+  }
+  if (proof.pauseVersion !== null) {
+    const thread = yield* projectionStore.getThread(receipt.threadId).pipe(mapDispatchError(command));
+    if (thread.queuePause?.version !== proof.pauseVersion || thread.queuePause.hold !== null) return;
+  }
+  if (command.type === "queued-run.start") {
+    if (proof.outcome.kind !== "accepted" || !proof.affectedRunIds.includes(command.runId)) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The receipt does not identify the requested run as the accepted queue start target.",
+      });
+    }
+    yield* mapDispatchError(command)(startNextQueuedRun(receipt.threadId, {
+      userStarted: true,
+      queuedRunId: command.runId,
+      replayingReceipt,
+    }));
+  } else if (command.type === "queue.resume" || command.type === "message.dispatch") {
+    const outcome = proof.outcome;
+    const allowedRunIds = new Set(outcome.kind === "resumed"
+      ? outcome.resumedRunIds
+      : outcome.kind === "cleared"
+        ? proof.affectedRunIds.filter((runId) => !outcome.cancelledRunIds.includes(runId))
+        : []);
+    if (allowedRunIds.size > 0) {
+      yield* mapDispatchError(command)(startNextQueuedRun(receipt.threadId, {
+        userStarted: true,
+        allowedRunIds,
+        replayingReceipt,
+      }));
+    }
+  }
+});
+
 export function makeAcceptedQueueStart({
   projectionStore,
   startNextQueuedRun,
@@ -85,56 +144,7 @@ export function makeAcceptedQueueStart({
   ) {
     const proof = receipt.resultProof;
     if (proof != null) {
-      if (proof.target.kind !== "thread" || proof.target.threadId !== receipt.threadId ||
-          proof.commandType !== command.type) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "The receipt proof identifies a different command target.",
-        });
-      }
-      if ((command.type === "queue.resume" || command.type === "queue.clear") &&
-          (command.expectedPauseVersion === undefined ||
-            proof.pauseVersion !== command.expectedPauseVersion + 1)) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "The receipt proof identifies a different user-stop pause version.",
-        });
-      }
-      if (proof.pauseVersion !== null) {
-        const thread = yield* projectionStore.getThread(receipt.threadId).pipe(mapDispatchError(command));
-        if (thread.queuePause?.version !== proof.pauseVersion || thread.queuePause.hold !== null) return;
-      }
-      if (command.type === "queued-run.start") {
-        if (proof.outcome.kind !== "accepted" || !proof.affectedRunIds.includes(command.runId)) {
-          return yield* new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause: "The receipt does not identify the requested run as the accepted queue start target.",
-          });
-        }
-        yield* mapDispatchError(command)(startNextQueuedRun(receipt.threadId, {
-          userStarted: true,
-          queuedRunId: command.runId,
-          replayingReceipt,
-        }));
-      } else if (command.type === "queue.resume" || command.type === "message.dispatch") {
-        const outcome = proof.outcome;
-        const allowedRunIds = new Set(outcome.kind === "resumed"
-          ? outcome.resumedRunIds
-          : outcome.kind === "cleared"
-            ? proof.affectedRunIds.filter((runId) => !outcome.cancelledRunIds.includes(runId))
-            : []);
-        if (allowedRunIds.size > 0) {
-          yield* mapDispatchError(command)(startNextQueuedRun(receipt.threadId, {
-            userStarted: true,
-            allowedRunIds,
-            replayingReceipt,
-          }));
-        }
-      }
-      return;
+      return yield* startQueueFromProof(projectionStore, startNextQueuedRun, command, receipt, proof, replayingReceipt);
     }
     const accepted = storedEvents
       .filter(

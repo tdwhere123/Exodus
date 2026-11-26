@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 import {
   toPersistenceSqlError,
   type OrchestrationCommandReceiptRepositoryError,
+  type PersistenceSqlError,
 } from "./Errors.ts";
 
 export const OrchestrationCommandReceipt = Schema.Struct({
@@ -36,7 +37,7 @@ export type OrchestrationCommandReceipt = typeof OrchestrationCommandReceipt.Typ
 export class AcceptedCommandSettlement extends Context.Reference<{
   readonly commandId: CommandId;
   readonly proof?: CommandReceiptResultProof | undefined;
-  readonly writeFactInTx?: Effect.Effect<void, unknown, SqlClient.SqlClient> | undefined;
+  readonly writeFactInTx?: Effect.Effect<void, PersistenceSqlError, SqlClient.SqlClient> | undefined;
 } | undefined>("@exodus/server/persistence/AcceptedCommandSettlement", {
   defaultValue: () => undefined,
 }) {}
@@ -126,8 +127,10 @@ const makeOrchestrationCommandReceiptRepository = Effect.gen(function* () {
       `,
   });
 
-  const upsert: OrchestrationCommandReceiptRepository["Service"]["upsert"] = (receipt) =>
-    Effect.gen(function* () {
+  const upsert: OrchestrationCommandReceiptRepository["Service"]["upsert"] = Effect.fn(
+    "OrchestrationCommandReceiptRepository.upsert",
+  )(
+    function* (receipt) {
       const settlement = yield* AcceptedCommandSettlement;
       yield* upsertReceiptRow(receipt);
       if (receipt.status !== "accepted" || settlement?.commandId !== receipt.commandId) return;
@@ -141,9 +144,9 @@ const makeOrchestrationCommandReceiptRepository = Effect.gen(function* () {
       if (settlement.writeFactInTx !== undefined) {
         yield* settlement.writeFactInTx.pipe(Effect.provideService(SqlClient.SqlClient, sql));
       }
-    }).pipe(
-      Effect.mapError(toPersistenceSqlError("OrchestrationCommandReceiptRepository.upsert:query")),
-    );
+    },
+    Effect.mapError(toPersistenceSqlError("OrchestrationCommandReceiptRepository.upsert:query")),
+  );
 
   const insertIfAbsent: OrchestrationCommandReceiptRepository["Service"]["insertIfAbsent"] = (
     receipt,

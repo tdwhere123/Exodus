@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
@@ -171,7 +172,7 @@ export class PhysicalResourceAdmission extends Context.Service<
     readonly handle: (request: ResourceRequest) => Effect.Effect<PermitResponse>;
     readonly reconcileStartup: () => Effect.Effect<boolean>;
   }
->()("@exodus/server/process/PhysicalResourceAdmission") {}
+>()("@exodus/server/host/process/resourceAdmission/PhysicalResourceAdmission") {}
 
 // All servers lock the same cgroup2 root inode, independent of stateDir. flock(1) takes the
 // lock on the inherited FD. The parent's open file description keeps it through helper exit.
@@ -219,6 +220,14 @@ interface DomainLock {
   close(): Promise<void>;
 }
 
+const encodeAdmissionNotice = Schema.encodeEffect(Schema.fromJsonString(Schema.Struct({
+  sequence: Schema.Number,
+  runId: Schema.String,
+  operationId: Schema.String,
+  phase: Schema.String,
+  reason: Schema.String,
+})));
+
 const recordOperationalNotices = Effect.fn("PhysicalResourceAdmission.observeNotices")(function* (
   epoch: string,
   snapshot: SubscriptionRef.SubscriptionRef<AdmissionSnapshot>,
@@ -253,7 +262,7 @@ const recordOperationalNotices = Effect.fn("PhysicalResourceAdmission.observeNot
                 actor_kind, payload_json, metadata_json, application_event_version
               ) VALUES (
                 ${id}, 'host_resource', ${epoch}, ${notice.sequence}, 'host.resource.notice', ${at},
-                'server', ${JSON.stringify(notice)}, '{}', 2
+                'server', ${yield* encodeAdmissionNotice(notice)}, '{}', 2
               )`;
                 }
                 yield* sql`DELETE FROM orchestration_events WHERE aggregate_kind = 'host_resource'
@@ -397,7 +406,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       const entries = yield* fs
         .readDirectory(domain)
         .pipe(
-          Effect.catch((e) => (e.reason._tag === "NotFound" ? Effect.succeed([]) : Effect.fail(e))),
+          Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])),
         );
       for (const entry of entries) {
         if (!operationGroupName.test(entry)) {
@@ -429,7 +438,10 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
   }).pipe(Effect.orElseSucceed(() => false));
   const claim = Effect.gen(function* () {
     if (owned || !host) return;
-    lock ??= yield* Effect.tryPromise(acquire).pipe(Effect.orElseSucceed(() => null));
+    lock ??= yield* Effect.tryPromise({
+      try: acquire,
+      catch: () => ({ _tag: "domain_lock_unavailable" }) as const,
+    }).pipe(Effect.orElseSucceed(() => null));
     if (lock !== null) owned = yield* reconcile;
   }).pipe(Effect.uninterruptible);
   yield* claim;
@@ -595,7 +607,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
         }
         if (op.phase === "cleanup_unknown" || op.phase === "draining") {
           const reason = yield* drain(op);
-          if (op.phase === "terminal") yield* updateWaiters(sample, sampleEpoch);
+          if (reason !== "cleanup_unknown") yield* updateWaiters(sample, sampleEpoch);
           yield* publish();
           return response(409, reason);
         }
@@ -660,11 +672,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
         yield* Effect.sleep("1 second");
         if (!operations.size) continue;
         const sample = yield* host.latest;
-        yield* guard.withPermits(1)(
-          Effect.gen(function* () {
-            yield* updateWaiters(sample, sampleEpoch);
-          }),
-        );
+        yield* guard.withPermits(1)(updateWaiters(sample, sampleEpoch));
       }
     }).pipe(Effect.forkScoped);
     yield* Effect.addFinalizer(() =>

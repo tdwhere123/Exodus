@@ -417,7 +417,7 @@ const readNativeControlReceipt = Effect.fn("ExodusMainControl.readNativeReceipt"
   ) {
     return yield* Effect.fail({ _tag: "internal_fault" } as const);
   }
-  const proof = yield* Schema.decodeUnknownEffect(Schema.NullOr(CommandReceiptResultProofJson))(
+  const proof = yield* Schema.decodeEffect(Schema.NullOr(CommandReceiptResultProofJson))(
     receipt.proof,
   ).pipe(Effect.mapError(() => ({ _tag: "internal_fault" }) as const));
   return { status: receipt.status, error: receipt.error, proof };

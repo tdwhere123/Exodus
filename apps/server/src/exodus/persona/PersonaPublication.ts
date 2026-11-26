@@ -93,7 +93,7 @@ export const personaPublication = (files: PersonaFileContext) => {
       if (status === undefined) {
         return yield* new PersonaStorageError({ operation: "write", cause: "Persona publication was not staged." });
       }
-      if (Result.isFailure(status)) return yield* Effect.fail(status.failure);
+      if (Result.isFailure(status)) return yield* status.failure;
       return yield* commit;
     });
     return yield* (yield* StagedBlobs) === undefined ? withStagedBlobs([input], consume) : consume;

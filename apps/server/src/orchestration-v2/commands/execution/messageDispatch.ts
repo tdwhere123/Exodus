@@ -54,6 +54,59 @@ function hasTitleSetBeforeFirstMessage(
   );
 }
 
+const prepareHeldQueueDispatch = Effect.fn("Orchestrator.prepareHeldQueueDispatch")(function* (
+  command: MessageDispatchCommand,
+  events: CommandDispatchContext["events"],
+  projection: OrchestrationV2ThreadProjection,
+  releaseUserStopPause: ReturnType<typeof makeQueueMutationCommands>["releaseUserStopPause"],
+) {
+  const hold = projection.thread.queuePause?.hold;
+  const returningStop = (yield* ReturnUnreadSteer)?.interruptCommandId;
+  const isReturningSteer =
+    returningStop !== undefined &&
+    hold?.interruptCommandId === returningStop &&
+    hold.steerClear.status === "returning" &&
+    hold.steerClear.messageIds.includes(command.messageId);
+  if (hold != null && !isReturningSteer) {
+    const disposition = command.heldQueueDisposition;
+    if (command.createdBy !== "user" || disposition === undefined) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Choose whether to resume or clear the paused queue before sending.",
+      });
+    }
+    const released = yield* releaseUserStopPause(
+      command,
+      events,
+      projection,
+      disposition.action === "clear_and_send",
+    );
+    projection = {
+      ...projection,
+      thread: { ...projection.thread, queuePause: released.queuePause },
+      runs: projection.runs.map((run) =>
+        released.cancelledRuns.has(run.id) ? { ...run, status: "cancelled" } : run,
+      ),
+      turnItems: projection.turnItems.filter(
+        (item) => !released.reconciledSteerIds.has(item.id),
+      ),
+    };
+    command = {
+      ...command,
+      dispatchMode: { type: "queue_after_active" },
+      deliveryIntent: "auto",
+    };
+  } else if (command.heldQueueDisposition !== undefined) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: "The user-stop pause has already been resolved.",
+    });
+  }
+  return { command, projection };
+});
+
 export function makeMessageDispatchCommands(
   dependencies: Parameters<typeof makeMessageAdmission>[0] &
     Parameters<typeof makeMessageRunStart>[0] & {
@@ -555,50 +608,9 @@ export function makeMessageDispatchCommands(
     ) {
       return;
     }
-    const hold = loadedProjection.thread.queuePause?.hold;
-    const returningStop = (yield* ReturnUnreadSteer)?.interruptCommandId;
-    const isReturningSteer =
-      returningStop !== undefined &&
-      hold?.interruptCommandId === returningStop &&
-      hold.steerClear.status === "returning" &&
-      hold.steerClear.messageIds.includes(command.messageId);
-    if (hold != null && !isReturningSteer) {
-      const disposition = command.heldQueueDisposition;
-      if (command.createdBy !== "user" || disposition === undefined) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "Choose whether to resume or clear the paused queue before sending.",
-        });
-      }
-      const released = yield* releaseUserStopPause(
-        command,
-        events,
-        loadedProjection,
-        disposition.action === "clear_and_send",
-      );
-      loadedProjection = {
-        ...loadedProjection,
-        thread: { ...loadedProjection.thread, queuePause: released.queuePause },
-        runs: loadedProjection.runs.map((run) =>
-          released.cancelledRuns.has(run.id) ? { ...run, status: "cancelled" } : run,
-        ),
-        turnItems: loadedProjection.turnItems.filter(
-          (item) => !released.reconciledSteerIds.has(item.id),
-        ),
-      };
-      command = {
-        ...command,
-        dispatchMode: { type: "queue_after_active" },
-        deliveryIntent: "auto",
-      };
-    } else if (command.heldQueueDisposition !== undefined) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "The user-stop pause has already been resolved.",
-      });
-    }
+    const preparedQueue = yield* prepareHeldQueueDispatch(command, events, loadedProjection, releaseUserStopPause);
+    command = preparedQueue.command;
+    loadedProjection = preparedQueue.projection;
     if (command.manualContinuationOfRunId !== undefined) {
       const source = loadedProjection.runs.find(
         (run) => run.id === command.manualContinuationOfRunId,

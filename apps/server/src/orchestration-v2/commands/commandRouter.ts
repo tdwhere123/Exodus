@@ -82,6 +82,22 @@ import {
 } from "./thread/threadMetadata.ts";
 import { makeThreadOrganizationCommands } from "./thread/threadOrganization.ts";
 
+const assertNativeWatchTarget = Effect.fn("Orchestrator.assertNativeWatchTarget")(function* (
+  command: Extract<OrchestrationV2ServerCommand, { type: "thread.pull-request.watch" }>,
+) {
+  if (command.watching) {
+    const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+    if (Option.isNone(sql) ||
+        (yield* readPullRequestWatchBinding(sql.value, command.threadId).pipe(mapDispatchError(command))) !== undefined) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Native pull request babysitting requires a verified native coding thread.",
+      });
+    }
+  }
+});
+
 export function makeCommandRouter({
   checkpointService,
   commandPolicy,
@@ -527,17 +543,7 @@ export function makeCommandRouter({
         yield* dispatchThreadMutation(command, events, effects);
         break;
       case "thread.pull-request.watch": {
-        if (command.watching) {
-          const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-          if (Option.isNone(sql) ||
-              (yield* readPullRequestWatchBinding(sql.value, command.threadId).pipe(mapDispatchError(command))) !== undefined) {
-            return yield* new OrchestratorDispatchError({
-              commandId: command.commandId,
-              commandType: command.type,
-              cause: "Native pull request babysitting requires a verified native coding thread.",
-            });
-          }
-        }
+        yield* assertNativeWatchTarget(command);
         yield* dispatchThreadMutation(command, events, effects);
         break;
       }

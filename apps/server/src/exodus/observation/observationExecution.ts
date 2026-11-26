@@ -4,6 +4,7 @@ import {
   ObservationEventId,
   RequestId,
   SourceRevisionRef,
+  SealedObservationAction,
   StartWorkerResult,
   THIN_OBSERVATION_WAKE_MAX_REFS,
   ThinObservationWakeHeader,
@@ -17,7 +18,6 @@ import {
   type ObservationEvent,
   type ObservationRule,
   type ObservationSubscription,
-  type SealedObservationAction,
 } from "@exodus/contracts/exodus";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -25,6 +25,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
 import type { Workflows } from "../../workflows/Workflows.ts";
@@ -64,6 +65,10 @@ const BucketJson = Schema.fromJsonString(Schema.Struct({
 }));
 const decodeBucket = Schema.decodeUnknownOption(BucketJson);
 const encodeBucket = Schema.encodeEffect(BucketJson);
+const encodeSourceRef = Schema.encodeEffect(Schema.fromJsonString(SourceRevisionRef));
+const encodeSourceRefs = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(SourceRevisionRef)));
+const encodeEventIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(ObservationEventId)));
+const encodeSealedAction = Schema.encodeEffect(Schema.fromJsonString(SealedObservationAction));
 
 export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.queue")(function* (
   event: ObservationEvent,
@@ -101,10 +106,11 @@ export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.que
         ...bucket,
         expiries: { ...bucket.expiries, [event.eventId]: expiresAt ?? null },
       });
+      const sourceRef = yield* encodeSourceRef(event.sourceRef);
       yield* sql`
         UPDATE exodus_observation_deliveries
         SET event_ids_json = json_insert(event_ids_json, '$[#]', ${event.eventId}),
-            source_refs_json = json_insert(source_refs_json, '$[#]', json(${JSON.stringify(event.sourceRef)})),
+            source_refs_json = json_insert(source_refs_json, '$[#]', json(${sourceRef})),
             coalesce_key = ${coalesceKey}, updated_at = ${event.receivedAt}
         WHERE delivery_id = ${existing.deliveryId} AND status = 'pending'
       `;
@@ -411,14 +417,19 @@ const claimInTx = Effect.fn("ObservationExecution.claim")(function* (
       canonicalJsonDigest(live.sealedAction) !== canonicalJsonDigest(prepared.sealedAction))
     return yield* Effect.fail(denied);
   const fields = live.sealedAction;
+  const [sealed, eventIds, sourceRefs] = yield* Effect.all([
+    encodeSealedAction(fields),
+    encodeEventIds(fields.members.map((member) => member.eventId)),
+    encodeSourceRefs(fields.members.map((member) => member.sourceRef)),
+  ]).pipe(Effect.mapError(() => denied));
   const now = DateTime.formatIso(yield* DateTime.now);
   const [claimed] = yield* sql`
     UPDATE exodus_observation_deliveries
     SET status = 'admitted', execution_ref = ${executionRef}, reason = NULL,
       claim_generation = ${generation}, claimed_mono_ms = ${monotonicNow()},
-      sealed_action_json = ${JSON.stringify(fields)},
-      event_ids_json = ${JSON.stringify(fields.members.map((member) => member.eventId))},
-      source_refs_json = ${JSON.stringify(fields.members.map((member) => member.sourceRef))},
+      sealed_action_json = ${sealed},
+      event_ids_json = ${eventIds},
+      source_refs_json = ${sourceRefs},
       updated_at = ${now}
     WHERE delivery_id = ${prepared.delivery.deliveryId} AND status = 'pending'
     RETURNING delivery_id
@@ -468,7 +479,7 @@ export class AuthorizedObservationWorkflow extends Context.Reference<{
   readonly name: string;
   readonly version: number;
   readonly key: string;
-  readonly claimInTx: (runId: string) => Effect.Effect<void, unknown, SqlClient.SqlClient>;
+  readonly claimInTx: (runId: string) => Effect.Effect<void, SqlError | typeof denied, SqlClient.SqlClient>;
 } | undefined>("@exodus/server/exodus/observation/AuthorizedObservationWorkflow", {
   defaultValue: () => undefined,
 }) {}

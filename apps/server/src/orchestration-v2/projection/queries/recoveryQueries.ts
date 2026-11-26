@@ -101,13 +101,15 @@ type SettlementThreadRow = Pick<
   | "latest_user_authored_message_at"
 >;
 
-const runtimeRecoveryThread = (sql: SqlClient.SqlClient) => sql`
-  (deleted_at IS NULL OR EXISTS (
+const hasPendingRuntimeRequest = (sql: SqlClient.SqlClient, threadId: Statement.Fragment) => sql`
+  EXISTS (
     SELECT 1 FROM orchestration_v2_projection_runtime_requests request
-    WHERE request.thread_id = orchestration_v2_projection_threads.thread_id
-      AND request.status = 'pending'
-  ))
+    WHERE request.thread_id = ${threadId} AND request.status = 'pending'
+  )
 `;
+
+const runtimeRecoveryThread = (sql: SqlClient.SqlClient) =>
+  sql`(deleted_at IS NULL OR ${hasPendingRuntimeRequest(sql, sql`orchestration_v2_projection_threads.thread_id`)})`;
 
 export function makeRecoveryQueries(
   sql: SqlClient.SqlClient,
@@ -224,10 +226,7 @@ export function makeRecoveryQueries(
                 )
               )
             )
-            AND NOT EXISTS (
-              SELECT 1 FROM orchestration_v2_projection_runtime_requests request
-              WHERE request.thread_id = t.thread_id AND request.status = 'pending'
-            )
+            AND NOT ${hasPendingRuntimeRequest(sql, sql`t.thread_id`)}
           ORDER BY t.thread_id
         `;
       const candidates: Array<ProjectionLimitRecoveryCandidate> = [];
@@ -555,10 +554,7 @@ export function makeRecoveryQueries(
                 WHERE active.thread_id = t.thread_id
                   AND active.status IN ('preparing', 'starting', 'running', 'waiting')
               )
-              AND NOT EXISTS (
-                SELECT 1 FROM orchestration_v2_projection_runtime_requests request
-                WHERE request.thread_id = t.thread_id AND request.status = 'pending'
-              )
+              AND NOT ${hasPendingRuntimeRequest(sql, sql`t.thread_id`)}
               AND NOT EXISTS (
                 SELECT 1 FROM orchestration_v2_projection_turn_items link
                   INDEXED BY orchestration_v2_projection_turn_items_waiting_link_idx

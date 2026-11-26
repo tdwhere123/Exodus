@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../../config.ts";
@@ -523,6 +524,17 @@ export const drainOperationScope = Effect.fn("AgentScope.drainOperation")(functi
     "oom_kill",
   );
   // rmdir atomically excludes a late attach after the empty observation.
-  if (empty) yield* Effect.tryPromise(() => NodeFs.rmdir(directory));
+  if (empty) {
+    yield* Effect.tryPromise({
+      try: () => NodeFs.rmdir(directory),
+      catch: (cause) => PlatformError.systemError({
+        _tag: "Unknown",
+        module: "FileSystem",
+        method: "rmdir",
+        pathOrDescriptor: directory,
+        cause,
+      }),
+    });
+  }
   return { empty, oomKilled: oom === undefined ? null : oom > 0 };
 });

@@ -1,5 +1,5 @@
-import * as NodeCrypto from "node:crypto";
-import * as NodePath from "node:path";
+import * as Path from "effect/Path";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as NodeOS from "node:os";
 import type {
   HostResourceProvenance,
@@ -191,16 +191,17 @@ function cgroupNumber(text: string, pattern: RegExp): number | null {
 const make = Effect.fn("makeHostResources")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const platform = yield* HostProcess.Platform;
+  const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
   const readFile = (path: string) => fs.readFileString(path).pipe(Effect.orElseSucceed(() => ""));
 
-  const epoch = NodeCrypto.randomUUID();
+  const epoch = uuidV4Unsafe();
   let revision = 0;
   let heavyActivity = false;
   const memoryDomains = Effect.fn("HostResources.memoryDomains")(function* (target: string) {
     const domains: MemoryDomain[] = [];
-    for (let dir = target; dir.startsWith("/sys/fs/cgroup/"); dir = NodePath.dirname(dir)) {
+    for (let dir = target; dir.startsWith("/sys/fs/cgroup/"); dir = path.dirname(dir)) {
       const max = (yield* readFile(dir + "/memory.max")).trim();
       const limit = max === "max" ? "max" : cgroupNumber(max, /^(\d+)$/);
       const current = cgroupNumber(yield* readFile(dir + "/memory.current"), /^(\d+)$/m);
@@ -484,4 +485,4 @@ const make = Effect.fn("makeHostResources")(function* () {
   });
 });
 
-export const layer = Layer.effect(HostResources, make());
+export const layer = Layer.effect(HostResources, make()).pipe(Layer.provide(Path.layer));

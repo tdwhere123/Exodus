@@ -377,10 +377,9 @@ export const layer = Layer.effect(
           }),
         )
         .pipe(
-          Effect.catchTags({
-            SqlError: (cause) =>
-              taskError("Could not delete schedule task.", { taskId: id, cause }),
-          }),
+          Effect.mapError((cause) =>
+            isScheduledTaskError(cause) ? cause : taskError("Could not delete schedule task.", { taskId: id, cause }),
+          ),
         );
 
     // A deletion before the first bind already ran its cleanup. A later deletion finds the binding.

@@ -257,10 +257,10 @@ const make = Effect.gen(function* () {
               ? Option.none()
               : decodeHistoryCursor(request.after);
           if (request.after !== undefined && request.after !== null && Option.isNone(parsedCursor)) {
-            return yield* Effect.fail(new Error("Invalid observation history cursor"));
+            return yield* Effect.fail({ _tag: "invalid_history_cursor", reason: "malformed" } as const);
           }
           if (Option.isSome(parsedCursor) && parsedCursor.value.kind !== request.kind) {
-            return yield* Effect.fail(new Error("Mismatched observation history cursor kind"));
+            return yield* Effect.fail({ _tag: "invalid_history_cursor", reason: "kind_mismatch" } as const);
           }
 
           const subscriptions = yield* readSubscriptionsInTx(sql, request, nowIso, true);
@@ -312,7 +312,8 @@ const make = Effect.gen(function* () {
   );
   const subscribe: ObservationQuery["Service"]["subscribe"] = (request) =>
     subscribeStream(request).pipe(
-      Stream.mapConcat((item) => toObservationProjectionUpdates(item)),
+      Stream.map(toObservationProjectionUpdates),
+      Stream.flattenIterable,
     );
 
   return ObservationQuery.of({

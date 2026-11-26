@@ -83,6 +83,22 @@ export interface QueuedRunClaim {
   readonly targetAdapter: Pick<ProviderAdapterV2["Service"], "getCapabilities">;
 }
 
+const readContinuationProcessLossCount = Effect.fn("QueuedRunRecovery.readProcessLossCount")(function* (
+  effectOutbox: Pick<EffectOutboxV2["Service"], "get">,
+  sourceRunId: RunId | undefined,
+) {
+  // A start retry is not a crash: carry the crash budget forward unchanged.
+  const previous =
+    sourceRunId === undefined
+      ? undefined
+      : Option.getOrUndefined(
+          yield* effectOutbox.get(
+            `effect:restart-continuation:${sourceRunId}`,
+          ),
+        )?.request;
+  return previous?.type === "provider-runtime.continue" ? previous.processLossCount : undefined;
+});
+
 export function makeQueuedRunRecovery({
   projectionStore,
   effectOutbox,
@@ -403,17 +419,7 @@ export function makeQueuedRunRecovery({
     const delayMs = continuationStartRetryDelayMs(run, projection);
     if (delayMs === undefined) return;
     const commandId = CommandId.make(`command:restart-continuation-retry:${run.id}`);
-    // A start retry is not a crash: carry the crash budget forward unchanged.
-    const previous =
-      run.restartContinuationOfRunId === undefined
-        ? undefined
-        : Option.getOrUndefined(
-            yield* effectOutbox.get(
-              `effect:restart-continuation:${run.restartContinuationOfRunId}`,
-            ),
-          )?.request;
-    const processLossCount =
-      previous?.type === "provider-runtime.continue" ? previous.processLossCount : undefined;
+    const processLossCount = yield* readContinuationProcessLossCount(effectOutbox, run.restartContinuationOfRunId);
     yield* writeSystemEvents(
       [],
       [

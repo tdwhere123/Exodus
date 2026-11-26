@@ -20,6 +20,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import type { SqlError } from "effect/sql/SqlError";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -303,7 +304,7 @@ const persistDeliveryUpdateInTx = Effect.fn("ExodusWorkStore.persistDeliveryUpda
 
 export const readWorkItemInTx = Effect.fn("ExodusWorkStore.readWorkItem")(function* (
   workItemId: WorkItemId,
-) {
+): Effect.fn.Return<WorkItem | undefined, SqlError | Schema.SchemaError, SqlClient.SqlClient> {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<WorkItemRow>`
     SELECT ${sql.unsafe(WORK_ITEM_COLUMNS)} FROM exodus_work_items WHERE work_item_id = ${workItemId}

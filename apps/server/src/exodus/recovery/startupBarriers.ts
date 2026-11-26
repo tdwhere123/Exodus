@@ -10,7 +10,10 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import type { Fragment } from "effect/sql/Statement";
-import { REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS, RECONCILE_BEFORE_RETRY_EFFECT_TYPES } from "../../orchestration-v2/journal/EffectOutbox.ts";
+import {
+  RECONCILE_BEFORE_RETRY_EFFECT_TYPES,
+  REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS,
+} from "../../orchestration-v2/journal/effectRequests.ts";
 
 type BarrierTarget = {
   readonly botId?: BotId;

@@ -4,10 +4,11 @@ import {
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
-  type AutomationRuleAction,
-  type AutomationRuleProposal,
+  AutomationRuleAction,
+  AutomationRuleProposal,
   type ExecutionCallerContext,
   type ObservationRule,
+  type ObservationSubscription,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -30,6 +31,8 @@ import {
 } from "./observationStore.ts";
 import { scheduledTaskSubscriptionId } from "./webhookObservation.ts";
 
+const encodeAction = Schema.encodeEffect(Schema.fromJsonString(AutomationRuleAction));
+const encodeProposal = Schema.encodeEffect(Schema.fromJsonString(AutomationRuleProposal));
 const encodeSchedule = Schema.encodeEffect(Schema.fromJsonString(ScheduledTaskSchedule));
 
 export const readScheduledTaskObservation = Effect.fn("ScheduledTaskObservation.read")(function* (
@@ -39,6 +42,81 @@ export const readScheduledTaskObservation = Effect.fn("ScheduledTaskObservation.
   if (subscription === undefined) return;
   const rules = yield* listObservationRulesInTx(subscription.subscriptionId);
   return { subscription, rules };
+});
+
+const persistScheduledTaskRuleInTx = Effect.fn("ScheduledTaskObservation.persistRule")(function* (
+  subscription: ObservationSubscription,
+  now: string,
+  current: ObservationRule | undefined,
+  next: ObservationRule,
+  sameSchedule: boolean,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  if (current === undefined) {
+    const { version: _, ...input } = next;
+    yield* createRuleInTx(input);
+  } else {
+    yield* sql`
+      UPDATE exodus_observation_rules SET action_json = ${yield* encodeAction(next.action)},
+        pending_proposal_json = ${next.pendingProposal === null ? null : yield* encodeProposal(next.pendingProposal)},
+        grant_id = ${next.grantId}, grant_revision = ${next.grantRevision},
+        max_wakes_per_window = ${next.maxWakesPerWindow}, quota_window_ms = ${next.quotaWindowMs},
+        status = ${next.status}, version = ${next.version}, updated_at = ${now}
+      WHERE rule_id = ${next.ruleId} AND version = ${current.version}
+    `;
+    yield* appendObservationChangeInTx({ kind: "upsert", entity: { entity: "rule", value: next } }, now);
+  }
+  if (!sameSchedule) {
+    const schedule = subscription.schedule === null ? null : yield* encodeSchedule(subscription.schedule);
+    yield* sql`
+      UPDATE exodus_observation_subscriptions
+      SET source_kind = ${subscription.sourceKind}, schedule_json = ${schedule},
+          version = version + 1, updated_at = ${now}
+      WHERE subscription_id = ${subscription.subscriptionId}
+    `;
+    const updated = yield* readSubscriptionInTx(subscription.subscriptionId);
+    if (updated !== undefined) yield* appendObservationChangeInTx(
+      { kind: "upsert", entity: { entity: "subscription", value: updated } },
+      now,
+    );
+  }
+});
+
+const requireLiveScheduledTaskCaller = Effect.fn("ScheduledTaskObservation.requireLiveCaller")(
+  function* (caller: ExecutionCallerContext, deny: ScheduledTaskError) {
+    const sql = yield* SqlClient.SqlClient;
+    const [liveCaller] = yield* sql`
+      SELECT 1 FROM exodus_execution_bindings AS binding
+      JOIN exodus_bots AS bot ON bot.bot_id = binding.bot_id
+      WHERE binding.binding_id = ${caller.bindingId} AND binding.thread_id = ${caller.threadId}
+        AND binding.generation = ${caller.generation} AND binding.bot_id = ${caller.botId}
+        AND binding.status = 'valid' AND binding.kind <> 'ephemeral_worker'
+        AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
+    `;
+    if (liveCaller === undefined) return yield* deny;
+  },
+);
+
+const createScheduledTaskSubscriptionInTx = (
+  task: ScheduledTask,
+  caller: ExecutionCallerContext,
+  sourceKind: ObservationSubscription["sourceKind"],
+) => createSubscriptionInTx({
+  subscriptionId: scheduledTaskSubscriptionId(task),
+  sourceKind,
+  targetKey: task.id,
+  credentialScopeKey: scheduledTaskSubscriptionId(task),
+  filterDigest: "scheduled-task",
+  ownerKind: "project",
+  ownerId: task.projectId,
+  projectId: task.projectId,
+  exclusiveBotId: caller.botId,
+  schedule: task.schedule.type === "webhook" ? null : task.schedule,
+  // ScheduledTaskService owns time-based due hints for this subscription.
+  nextDueAt: null,
+  status: "active",
+  createdAt: task.createdAt,
+  updatedAt: task.updatedAt,
 });
 
 export const bindScheduledTaskOwnerInTx = Effect.fn("ScheduledTaskObservation.bindOwner")(
@@ -53,35 +131,11 @@ export const bindScheduledTaskOwnerInTx = Effect.fn("ScheduledTaskObservation.bi
       return yield* deny;
     }
     const previous = yield* readScheduledTaskObservation(task);
-    const [liveCaller] = yield* sql`
-      SELECT 1 FROM exodus_execution_bindings AS binding
-      JOIN exodus_bots AS bot ON bot.bot_id = binding.bot_id
-      WHERE binding.binding_id = ${caller.bindingId} AND binding.thread_id = ${caller.threadId}
-        AND binding.generation = ${caller.generation} AND binding.bot_id = ${caller.botId}
-        AND binding.status = 'valid' AND binding.kind <> 'ephemeral_worker'
-        AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
-    `;
-    if (liveCaller === undefined) return yield* deny;
+    yield* requireLiveScheduledTaskCaller(caller, deny);
     const sourceKind = task.schedule.type === "webhook" ? "webhook" : "schedule";
     const subscription =
       previous?.subscription ??
-      (yield* createSubscriptionInTx({
-        subscriptionId: scheduledTaskSubscriptionId(task),
-        sourceKind,
-        targetKey: task.id,
-        credentialScopeKey: scheduledTaskSubscriptionId(task),
-        filterDigest: "scheduled-task",
-        ownerKind: "project",
-        ownerId: task.projectId,
-        projectId: task.projectId,
-        exclusiveBotId: caller.botId,
-        schedule: task.schedule.type === "webhook" ? null : task.schedule,
-        // ScheduledTaskService owns time-based due hints for this subscription.
-        nextDueAt: null,
-        status: "active",
-        createdAt: task.createdAt,
-        updatedAt: task.updatedAt,
-      }));
+      (yield* createScheduledTaskSubscriptionInTx(task, caller, sourceKind));
     if (
       subscription.ownerKind !== "project" ||
       subscription.projectId !== task.projectId ||
@@ -169,33 +223,7 @@ export const bindScheduledTaskOwnerInTx = Effect.fn("ScheduledTaskObservation.bi
       version,
       updatedAt: task.updatedAt,
     };
-    if (current === undefined) {
-      const { version: _, ...input } = next;
-      yield* createRuleInTx(input);
-    } else {
-      yield* sql`
-        UPDATE exodus_observation_rules SET action_json = ${JSON.stringify(next.action)},
-          pending_proposal_json = ${proposal === null ? null : JSON.stringify(proposal)},
-          grant_id = ${next.grantId}, grant_revision = ${next.grantRevision},
-          max_wakes_per_window = ${next.maxWakesPerWindow}, quota_window_ms = ${next.quotaWindowMs},
-          status = ${next.status}, version = ${version}, updated_at = ${task.updatedAt}
-        WHERE rule_id = ${ruleId} AND version = ${current.version}
-      `;
-      yield* appendObservationChangeInTx({ kind: "upsert", entity: { entity: "rule", value: next } }, task.updatedAt);
-    }
-    if (!sameSchedule) {
-      yield* sql`
-      UPDATE exodus_observation_subscriptions
-      SET source_kind = ${sourceKind}, schedule_json = ${sourceKind === "schedule" ? yield* encodeSchedule(task.schedule) : null},
-          version = version + 1, updated_at = ${task.updatedAt}
-      WHERE subscription_id = ${subscription.subscriptionId}
-    `;
-      const updated = yield* readSubscriptionInTx(subscription.subscriptionId);
-      if (updated !== undefined) yield* appendObservationChangeInTx(
-        { kind: "upsert", entity: { entity: "subscription", value: updated } },
-        task.updatedAt,
-      );
-    }
+    yield* persistScheduledTaskRuleInTx(requestedSubscription, task.updatedAt, current, next, sameSchedule);
   },
 );
 
