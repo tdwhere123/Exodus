@@ -78,6 +78,7 @@ import {
   recordScheduledObservationInTx,
   recordScheduledWebhookInTx,
 } from "../exodus/observation/webhookObservation.ts";
+import { OrchestrationEventStore } from "../persistence/OrchestrationEventStore.ts";
 import { latestRootProviderFailure } from "@exodus/shared/orchestrationV2ThreadError";
 import { isMissedFixedTimeRun, isSameSchedule, nextScheduledRunAt } from "./Schedule.ts";
 import { renderWebhookPrompt, type WebhookRequest } from "./webhookTemplate.ts";
@@ -522,14 +523,33 @@ export const layer = Layer.effect(
     const serviceScope = yield* Effect.scope;
     const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
     const sourceAuthorization = yield* SourceAuthorization.SourceAuthorization;
+    const observationEvents = yield* Effect.serviceOption(OrchestrationEventStore);
     const observationContext = Context.make(SqlClient.SqlClient, sql).pipe(
       Context.add(SourceAuthorization.SourceAuthorization, sourceAuthorization),
     );
     const provideObservation = <A, E>(
       effect: Effect.Effect<A, E, SqlClient.SqlClient | SourceAuthorization.SourceAuthorization>,
-    ) => effect.pipe(Effect.provideContext(observationContext));
+    ) => (Option.isSome(observationEvents)
+      ? Effect.provideService(effect, OrchestrationEventStore, observationEvents.value)
+      : effect).pipe(Effect.provideContext(observationContext));
     const observationExecution = makeObservationExecution(yield* ObservationExecutionAdmission);
-    const startedAt = iso(yield* localNow);
+    const startupTime = yield* localNow;
+    const startedAt = iso(startupTime);
+    const startupDue = new Map<ScheduledTaskId, ReadonlySet<string>>();
+    const startupRows = yield* sql<ScheduledTaskRow>`
+      SELECT ${taskScanColumns(sql)} FROM scheduled_tasks
+      WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ${startedAt}
+    `.pipe(NodeSqliteClient.readOnly);
+    for (const row of startupRows) {
+      const task = yield* decodeRow(row).pipe(Effect.option);
+      if (Option.isNone(task) || task.value.nextRunAt === null || task.value.schedule.type === "webhook") continue;
+      const plan = planScheduledOccurrences(
+        task.value.schedule,
+        DateTime.makeZonedUnsafe(task.value.nextRunAt, { timeZone: startupTime.zone }),
+        startupTime,
+      );
+      startupDue.set(task.value.id, new Set(plan.due.map(iso)));
+    }
     const secretRequests = yield* SecretRequests.SecretRequests;
     const scheduler = yield* Scheduler.Scheduler;
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
@@ -557,6 +577,7 @@ export const layer = Layer.effect(
     // Every scheduled_tasks write that can change next_run_at, enabled or run state notifies.
     const notifyChanged = dueTasks.invalidate.pipe(
       Effect.andThen(PubSub.publish(changesPubSub, undefined)),
+      Effect.andThen(Option.isSome(observationEvents) ? observationEvents.value.notifyExodusCommitted : Effect.void),
       Effect.asVoid,
     );
     yield* makeScheduledObservation({ startupAt: startedAt }).register;
@@ -1066,6 +1087,15 @@ export const layer = Layer.effect(
         if (thread.projectId !== projectId) {
           return yield* taskError("That thread belongs to a different project.", { taskId });
         }
+        const [protectedBinding] = yield* sql`
+          SELECT 1 FROM exodus_execution_bindings WHERE thread_id = ${threadId}
+        `.pipe(
+          NodeSqliteClient.readOnly,
+          Effect.mapError((cause) => taskError("Could not verify the native schedule destination.", { taskId, cause })),
+        );
+        if (protectedBinding !== undefined) {
+          return yield* taskError("This destination requires an Automation execution rule.", { taskId });
+        }
       },
     );
 
@@ -1079,11 +1109,12 @@ export const layer = Layer.effect(
     ) {
       const currentTime = iso(now);
       const dueAt = trigger === "scheduled" ? task.nextRunAt : null;
+      const schedule = subscription.schedule;
       const plan =
-        dueAt === null || task.schedule.type === "webhook"
+        dueAt === null || schedule === null || schedule.type === "webhook"
           ? undefined
           : planScheduledOccurrences(
-              task.schedule,
+              schedule,
               DateTime.makeZonedUnsafe(dueAt, { timeZone: now.zone }),
               now,
             );
@@ -1114,7 +1145,6 @@ export const layer = Layer.effect(
               summaryTitle: "Scheduled task due",
               payload: {
                 scheduledDueAt: plan === undefined ? null : occurredAt,
-                instruction: task.prompt,
               },
               group: "schedule",
               offlineBatch,
@@ -1124,10 +1154,8 @@ export const layer = Layer.effect(
           const dueDeliveries = (eventId?: string) =>
             sql<{ deliveryId: string }>`
           SELECT delivery_id AS deliveryId FROM exodus_observation_deliveries
-          WHERE subscription_id = ${subscription.subscriptionId} AND channel = 'bot_wake'
-            AND status = 'pending' AND json_valid(coalesce_key)
-            AND json_extract(coalesce_key, '$.dueAt') <= ${Date.parse(currentTime)}
-            AND coalesce(json_extract(coalesce_key, '$.offline'), 0) = 0
+          WHERE subscription_id = ${subscription.subscriptionId} AND channel = 'worker_execution'
+            AND status = 'pending'
             AND ${
               eventId === undefined
                 ? sql`1`
@@ -1141,7 +1169,7 @@ export const layer = Layer.effect(
               yield* record(
                 occurrence,
                 occurrence,
-                occurrence < startedAt ? `offline:${startedAt}` : undefined,
+                startupDue.get(task.id)?.has(occurrence) === true ? `offline:${startedAt}` : undefined,
               );
             }
             return (yield* dueDeliveries()).map(({ deliveryId }) => deliveryId);
@@ -1151,6 +1179,7 @@ export const layer = Layer.effect(
           return (yield* dueDeliveries(fact.event.eventId)).map(({ deliveryId }) => deliveryId);
         }),
       );
+      if (plan !== undefined && deliveryIds !== undefined) startupDue.delete(task.id);
       yield* notifyChanged;
       let threadId: ThreadId | undefined;
       for (const deliveryId of deliveryIds ?? []) {
@@ -1305,15 +1334,6 @@ export const layer = Layer.effect(
         ) {
           const projectId = active.projectId;
           yield* requireDestinationThread(threadId, projectId, active.id);
-          const [protectedBinding] = yield* sql`
-            SELECT 1 FROM exodus_execution_bindings WHERE thread_id = ${threadId}
-          `.pipe(NodeSqliteClient.readOnly);
-          if (protectedBinding !== undefined) {
-            return yield* taskError(
-              "The Bot destination requires an explicit observation execution rule.",
-              { taskId: active.id },
-            );
-          }
           yield* threadManagement.sendToThread({
             projectId,
             commandId,
@@ -1701,7 +1721,7 @@ export const layer = Layer.effect(
         keptThreadId === existingTask.threadId;
       const threadId = threadMode === "new_thread" || movedOffThread ? null : keptThreadId;
       // An unchanged destination is not rechecked, so a task on an archived thread stays editable.
-      if (threadId !== null && threadId !== existingTask?.threadId) {
+      if (threadId !== null) {
         yield* requireDestinationThread(threadId, input.projectId, id);
       }
       // Keep the existing next_run_at when the schedule itself is untouched:
@@ -2485,6 +2505,8 @@ export const layer = Layer.effect(
                 }),
               )
               .pipe(Effect.mapError(dedupeError));
+            if (outcome === "accepted" && Option.isSome(observationEvents))
+              yield* observationEvents.value.notifyExodusCommitted;
             yield* observe(outcome);
             if (outcome === "disabled") {
               return yield* releaseClaim({ _tag: "disabled" } as const);

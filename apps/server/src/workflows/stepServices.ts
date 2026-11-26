@@ -2,7 +2,6 @@
 import { ProjectId } from "@exodus/contracts";
 import {
   EntityVersion,
-  ObservationDeliveryId,
   ObservationSubscriptionId,
 } from "@exodus/contracts/exodus";
 import * as Context from "effect/Context";
@@ -18,7 +17,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import {
   createSubscriptionInTx,
   readCursorInTx,
-  recordDeliveryInTx,
+  notifyObservationCommitted,
   recordObservationFactInTx,
   upsertCursorInTx,
 } from "../exodus/observation/observationStore.ts";
@@ -174,47 +173,19 @@ export const makeTriggerAccounting = Effect.fn("WorkflowTriggers.makeAccounting"
             summaryTitle: fact.title.trim().slice(0, 256) || "Workflow trigger",
             payload: fact.payload,
             createdAt: receivedAt,
+            notificationView: true,
           });
           if (result.kind === "duplicate" && trigger.kind !== "webhook") yield* saveCursor;
           return result.event;
         }),
       )
       .pipe(
+        Effect.tap(() => notifyObservationCommitted),
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.provideService(SqlClient.SafeIntegers, false),
       );
   });
 
-  const admitDelivery = Effect.fn("WorkflowTriggers.admitDelivery")(function* (
-    event: NonNullable<Effect.Success<ReturnType<typeof record>>>,
-    runId: string,
-  ) {
-    const sql = yield* SqlClient.SqlClient;
-    const [active] = yield* sql`
-      SELECT 1 FROM exodus_observation_subscriptions
-      WHERE subscription_id = ${event.subscriptionId} AND status = 'active'
-    `;
-    if (active === undefined) {
-      return yield* new WorkflowInputError({
-        problem: "The workflow observation subscription is inactive.",
-      });
-    }
-    const now = DateTime.formatIso(yield* DateTime.now);
-    yield* recordDeliveryInTx({
-      deliveryId: ObservationDeliveryId.make(`${event.eventId}:workflow`),
-      subscriptionId: event.subscriptionId,
-      ruleId: null,
-      channel: "deterministic_execution",
-      coalesceKey: event.dedupeKey,
-      eventIds: [event.eventId],
-      sourceRefs: [event.sourceRef],
-      status: "admitted",
-      executionRef: runId,
-      reason: null,
-      createdAt: now,
-      updatedAt: now,
-    });
-  });
   const recordPolled = (...args: Parameters<typeof record>) =>
     record(...args).pipe(
       Effect.as(true),
@@ -231,7 +202,6 @@ export const makeTriggerAccounting = Effect.fn("WorkflowTriggers.makeAccounting"
   return {
     record,
     recordPolled,
-    admitDelivery,
     runScope: (runId: string) =>
       readWorkflowRunScope(runId, store, definitions, (project) =>
         projectIdOf(project).pipe(Effect.orElseSucceed(() => undefined)),
@@ -387,7 +357,7 @@ export class EngineLink extends Context.Service<
     current:
       | {
           readonly signal: SendSignal;
-          readonly signalAll: SendSignalToAll;
+          readonly signalAll: (address: EveryoneAt, value: Schema.Json, senderRunId: string) => Effect.Effect<number>;
           readonly start: StartRun;
           readonly cancel: CancelRun;
           readonly list: ListRuns;
@@ -511,7 +481,7 @@ export const forStep = (
         }),
         sendAll: Effect.fn("Signals.sendAll")(function* (address, value) {
           const engine = yield* engineOf(link);
-          return yield* engine.signalAll(address, value);
+          return yield* engine.signalAll(address, value, runId);
         }),
       }),
     ),

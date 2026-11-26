@@ -1,62 +1,63 @@
-import type { ThreadId } from "@exodus/contracts";
+import { NonNegativeInt } from "@exodus/contracts";
 import {
   ObservationDeliveryId,
+  ObservationEventId,
   RequestId,
   SourceRevisionRef,
   StartWorkerResult,
+  THIN_OBSERVATION_WAKE_MAX_REFS,
   ThinObservationWakeHeader,
   WorkStartWorkerCommand,
-  type BotId,
-  type CommandEnvelope,
-  type CommandReceipt,
-  type MainSendResult,
+  type CommandError,
+  type ObservationDelivery,
   type ObservationEvent,
   type ObservationRule,
   type ObservationSubscription,
+  type SealedObservationAction,
 } from "@exodus/contracts/exodus";
-import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
-import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 
-import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
-import { readCurrentMainBindingInTx, readMainConversationInTx } from "../main/mainStore.ts";
+import type { Workflows } from "../../workflows/Workflows.ts";
+import { canonicalJsonDigest } from "../persistence/CommandReceipts.ts";
+import type { WorkService } from "../work/workService.ts";
+import { automationScopeInTx, evaluateAutomationGrant, listAutomationGrantsInTx } from "./automationGrants.ts";
 import {
+  appendObservationDeliveryInTx,
   listObservationRulesInTx,
+  notifyObservationCommitted,
+  readCursorInTx,
+  readObservationDeliveryInTx,
   readSubscriptionInTx,
   recordDeliveryInTx,
 } from "./observationStore.ts";
 
+const generation = uuidV4Unsafe();
+const monotonicNow = () => NonNegativeInt.make(Math.floor(performance.now()));
+const denied = { _tag: "permission_denied" } as const;
 export const encodeObservationWake = Schema.encodeEffect(
   Schema.fromJsonString(ThinObservationWakeHeader),
 );
-const decodeWake = Schema.decodeUnknownEffect(ThinObservationWakeHeader);
 const decodeWorkerStart = Schema.decodeUnknownOption(StartWorkerResult);
-const encodeSourceRef = Schema.encodeEffect(Schema.fromJsonString(SourceRevisionRef));
-const decodeEventIds = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(ThinObservationWakeHeader.fields.eventIds),
-);
-const decodeSourceRefs = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(ThinObservationWakeHeader.fields.sourceRefs),
-);
-const encodeBucket = Schema.encodeEffect(
-  Schema.fromJsonString(
-    Schema.Struct({
-      id: ObservationDeliveryId,
-      group: Schema.String,
-      version: Schema.Number,
-      dueAt: Schema.Number,
-      expiresAt: Schema.Number,
-      offline: Schema.Number,
-    }),
-  ),
-);
+const decodeMember = Schema.decodeUnknownEffect(Schema.Struct({
+  eventId: ObservationEventId,
+  sourceRef: SourceRevisionRef,
+  summaryTitle: ThinObservationWakeHeader.fields.summaryTitle,
+  occurredAt: ThinObservationWakeHeader.fields.occurredAt,
+}));
+const BucketJson = Schema.fromJsonString(Schema.Struct({
+  id: ObservationDeliveryId,
+  group: Schema.String,
+  offline: Schema.Boolean,
+  expiries: Schema.Record(Schema.String, Schema.NullOr(Schema.Finite)),
+}));
+const decodeBucket = Schema.decodeUnknownOption(BucketJson);
+const encodeBucket = Schema.encodeEffect(BucketJson);
 
 export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.queue")(function* (
   event: ObservationEvent,
@@ -67,417 +68,437 @@ export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.que
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rules = yield* listObservationRulesInTx(event.subscriptionId);
-  const now = Date.parse(event.receivedAt);
+  const now = monotonicNow();
   for (const rule of rules) {
-    if (rule.status !== "active") continue;
+    if (rule.status !== "active" && rule.status !== "paused") continue;
     const channel =
-      rule.executorKind === "deterministic_workflow" ? "deterministic_execution" : "bot_wake";
-    const suppressed = offlineBatch !== undefined && !rule.offlineCatchupEnabled;
-    const bucket = offlineBatch ?? (rule.coalesceWindowMs > 0 ? "rule" : group);
-    const windowMs = rule.coalesceWindowMs || defaultWindowMs;
-    const [existing] = yield* sql<{ deliveryId: string; status: string }>`
-      SELECT delivery_id AS deliveryId, status FROM exodus_observation_deliveries
-      WHERE rule_id = ${rule.ruleId} AND channel = ${channel}
-        AND json_valid(coalesce_key)
-        AND json_extract(coalesce_key, '$.version') = ${rule.version}
-        AND json_extract(coalesce_key, '$.group') = ${bucket}
-        AND ${
-          offlineBatch === undefined
-            ? sql`status = 'pending' AND json_extract(coalesce_key, '$.dueAt') > ${now}`
-            : sql`json_extract(coalesce_key, '$.offline') = 1`
-        }
-      ORDER BY created_at DESC LIMIT 1
+      rule.executorKind === "deterministic_workflow" ? "deterministic_execution" : "worker_execution";
+    const bucketGroup = offlineBatch ?? (rule.coalesceWindowMs > 0 ? "rule" : group);
+    const status = rule.status === "paused" ? "withheld_rule_paused"
+      : offlineBatch !== undefined && !rule.offlineCatchupEnabled ? "suppressed_offline"
+      : "pending";
+    const [existing] = status !== "pending" ? [] : yield* sql<{
+      deliveryId: string;
+      coalesceKey: string;
+    }>`
+      SELECT delivery_id AS deliveryId, coalesce_key AS coalesceKey FROM exodus_observation_deliveries
+      WHERE rule_id = ${rule.ruleId} AND rule_version = ${rule.version} AND channel = ${channel}
+        AND status = 'pending' AND timing_generation = ${generation} AND due_mono_ms > ${now}
+        AND CASE WHEN json_valid(coalesce_key) THEN json_extract(coalesce_key, '$.group') END = ${bucketGroup}
+      ORDER BY due_mono_ms, delivery_id LIMIT 1
     `;
-    if (existing !== undefined) {
-      if (existing.status === "pending" || existing.status === "suppressed_offline") {
-        yield* sql`
-          UPDATE exodus_observation_deliveries
-          SET event_ids_json = json_insert(event_ids_json, '$[#]', ${event.eventId}),
-              source_refs_json = json_insert(source_refs_json, '$[#]', json(${yield* encodeSourceRef(event.sourceRef)})),
-              coalesce_key = json_set(coalesce_key, '$.expiresAt',
-                min(coalesce(json_extract(coalesce_key, '$.expiresAt'), ${expiresAt ?? Number.MAX_SAFE_INTEGER}),
-                    ${expiresAt ?? Number.MAX_SAFE_INTEGER})),
-              updated_at = ${event.receivedAt}
-          WHERE delivery_id = ${existing.deliveryId}
-        `;
-      }
+    const found = existing === undefined ? Option.none() : decodeBucket(existing.coalesceKey);
+    if (Option.isSome(found) && existing !== undefined) {
+      const bucket = found.value;
+      if (Object.hasOwn(bucket.expiries, event.eventId)) continue;
+      const coalesceKey = yield* encodeBucket({
+        ...bucket,
+        expiries: { ...bucket.expiries, [event.eventId]: expiresAt ?? null },
+      });
+      yield* sql`
+        UPDATE exodus_observation_deliveries
+        SET event_ids_json = json_insert(event_ids_json, '$[#]', ${event.eventId}),
+            source_refs_json = json_insert(source_refs_json, '$[#]', json(${JSON.stringify(event.sourceRef)})),
+            coalesce_key = ${coalesceKey}, updated_at = ${event.receivedAt}
+        WHERE delivery_id = ${existing.deliveryId} AND status = 'pending'
+      `;
+      yield* appendObservationDeliveryInTx(existing.deliveryId);
       continue;
     }
     const deliveryId = ObservationDeliveryId.make(uuidV4Unsafe());
+    const window = rule.coalesceWindowMs || defaultWindowMs;
     yield* recordDeliveryInTx({
       deliveryId,
       subscriptionId: event.subscriptionId,
       ruleId: rule.ruleId,
+      ruleVersion: rule.version,
+      grantId: rule.grantId,
+      grantRevision: rule.grantRevision,
       channel,
       coalesceKey: yield* encodeBucket({
         id: deliveryId,
-        group: bucket,
-        version: rule.version,
-        dueAt: now + (offlineBatch === undefined ? windowMs : Math.max(5_000, windowMs)),
-        expiresAt: expiresAt ?? Number.MAX_SAFE_INTEGER,
-        offline: offlineBatch === undefined ? 0 : 1,
+        group: bucketGroup,
+        offline: offlineBatch !== undefined,
+        expiries: { [event.eventId]: expiresAt ?? null },
       }),
       eventIds: [event.eventId],
       sourceRefs: [event.sourceRef],
-      status: suppressed ? "suppressed_offline" : "pending",
+      timingGeneration: generation,
+      dueMonoMs: NonNegativeInt.make(now + (offlineBatch === undefined ? window : Math.max(5_000, window))),
+      claimGeneration: null,
+      claimedMonoMs: null,
+      sealedAction: null,
+      status,
       executionRef: null,
-      reason: suppressed ? "Offline catch-up is disabled" : null,
+      reason: status === "withheld_rule_paused" ? "The Automation rule is paused"
+        : status === "suppressed_offline" ? "Offline catch-up is disabled" : null,
       createdAt: event.receivedAt,
       updatedAt: event.receivedAt,
     });
   }
 });
 
-const executionTarget = Effect.fn("ObservationExecution.authorizeTarget")(function* (
+export const authorizeObservationRuleTarget = Effect.fn("ObservationExecution.authorizeTarget")(function* (
   subscription: ObservationSubscription,
   rule: ObservationRule,
 ) {
-  const authorization = yield* SourceAuthorization;
   const botId = rule.responsibleBotId;
   const projectId = rule.targetProjectId;
-  if (botId === null || projectId === null || subscription.projectId !== projectId) return;
-  if (subscription.exclusiveBotId !== null && subscription.exclusiveBotId !== botId) return;
-  // Every currently supported target uses an authorized project and a stable Bot identity.
-  // A Room or user-private source needs its own explicit disclosure admission.
-  if (
-    subscription.ownerKind !== "project" &&
-    (subscription.ownerKind !== "bot_private" || subscription.ownerId !== botId)
-  )
+  if (botId === null || rule.grantId === null || subscription.status !== "active") return;
+  const grants = yield* listAutomationGrantsInTx(botId, projectId);
+  const grant = grants.find((item) =>
+    item.grantId === rule.grantId && item.revision === rule.grantRevision,
+  );
+  if (grant === undefined) return;
+  const scope = yield* automationScopeInTx(subscription, botId, projectId);
+  if (!Object.values(evaluateAutomationGrant({ ...scope, subscription, rule, grant })).every(Boolean))
     return;
-  const conversation = yield* readMainConversationInTx(botId);
-  if (
-    conversation === undefined ||
-    (rule.executorKind === "bot_conversation" &&
-      conversation.conversationId !== rule.targetConversationId) ||
-    (rule.targetConversationId !== null &&
-      rule.targetConversationId !== conversation.conversationId)
-  )
-    return;
-  const binding = yield* readCurrentMainBindingInTx(conversation.conversationId);
-  if (
-    binding === undefined ||
-    binding.status !== "valid" ||
-    binding.botId !== botId ||
-    (rule.executorKind === "bot_conversation" && binding.projectId !== projectId)
-  )
-    return;
-  const caller = yield* authorization.readLiveCallerByThread(binding.threadId);
-  if (caller?.bindingId !== binding.bindingId || caller.botId !== botId) return;
-  const decision = yield* authorization.authorizeProjectAccess(caller, projectId);
-  if (decision.decision !== "allow") return;
-  return { botId, binding, conversation, projectId };
+  return { botId, projectId, grant };
 });
 
-export const authorizeObservationRuleTarget = executionTarget;
-
-type Pending = {
-  readonly deliveryId: string;
-  readonly ruleId: string;
-  readonly subscriptionId: ObservationSubscription["subscriptionId"];
-  readonly version: number;
-  readonly expiresAt: number;
-  readonly eventIds: string;
-  readonly sourceRefs: string;
-  readonly coverageMode: string;
-  readonly summaryTitle: string;
-  readonly occurredAt: string;
-  readonly manual: number;
+type Refusal = {
+  readonly kind: "refused";
+  readonly status: ObservationDelivery["status"];
+  readonly reason: string;
 };
+const refused = (status: Refusal["status"], reason: string): Refusal => ({ kind: "refused", status, reason });
 
-const deliveryState = Effect.fn("ObservationExecution.settle")(function* (
+function admissionRefusal(error: CommandError): Refusal {
+  switch (error._tag) {
+    case "permission_denied":
+    case "target_invalidated":
+    case "version_conflict":
+      return refused("denied_auth", "Worker authorization changed before admission");
+    case "internal_fault":
+    case "unknown_outcome":
+      return refused("unknown", "Worker admission outcome is unsettled");
+    default:
+      return refused("failed", `Worker admission failed (${error._tag})`);
+  }
+}
+
+const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (deliveryId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const delivery = yield* readObservationDeliveryInTx(deliveryId);
+  if (delivery?.status !== "pending" || delivery.ruleId === null) return;
+  const ms = monotonicNow();
+  if (delivery.timingGeneration === generation && (delivery.dueMonoMs ?? 0) > ms) return;
+  const subscription = yield* readSubscriptionInTx(delivery.subscriptionId);
+  const rule = (yield* listObservationRulesInTx(delivery.subscriptionId)).find(
+    (candidate) => candidate.ruleId === delivery.ruleId,
+  );
+  if (rule?.status === "paused")
+    return refused("withheld_rule_paused", "The Automation rule is paused");
+  if (subscription?.status !== "active" || rule?.status !== "active" ||
+      rule.version !== delivery.ruleVersion || rule.grantId !== delivery.grantId ||
+      rule.grantRevision !== delivery.grantRevision)
+    return refused("denied_auth", "The subscription, rule, or grant has changed");
+  if (subscription.credentialScopeKey === subscription.subscriptionId &&
+      subscription.subscriptionId.startsWith('["scheduled-task",')) {
+    const [activeTask] = yield* sql`
+      SELECT 1 FROM scheduled_tasks
+      WHERE task_id = ${subscription.targetKey} AND project_id IS ${subscription.projectId}
+        AND json_array('scheduled-task', task_id, created_at) = ${subscription.subscriptionId}
+        AND enabled = 1
+    `;
+    if (activeTask === undefined)
+      return refused("denied_auth", "The scheduled task is no longer enabled for this occurrence");
+  }
+  const bucket = decodeBucket(delivery.coalesceKey);
+  if (Option.isNone(bucket))
+    return refused("suppressed_offline", "Pre-existing delivery has no valid timing provenance");
+  if ((bucket.value.offline || delivery.timingGeneration !== generation) && !rule.offlineCatchupEnabled)
+    return refused("suppressed_offline", "Offline catch-up is disabled");
+  const target = yield* authorizeObservationRuleTarget(subscription, rule);
+  if (target === undefined) return refused("denied_auth", "Execution authority is unavailable");
+  if (subscription.sourceKind === "workflow")
+    return refused("denied_auth", "The workflow fact has no trusted causal ancestry");
+  const now = DateTime.toEpochMillis(yield* DateTime.now);
+  const { ceiling } = target.grant;
+  if (ceiling.maxCostUnitsPerWindow !== null)
+    return refused("suppressed_quota", "The configured cost limit cannot be enforced");
+  const [quota] = yield* sql<{ grantRuns: number; ruleRuns: number; recent: number; inFlight: number }>`
+    SELECT
+      count(*) FILTER (WHERE CASE WHEN claim_generation = ${generation}
+        THEN claimed_mono_ms > ${ms - ceiling.quotaWindowMs}
+        ELSE ${ms < ceiling.quotaWindowMs ? 1 : 0} END) AS grantRuns,
+      count(*) FILTER (WHERE rule_id = ${rule.ruleId} AND CASE WHEN claim_generation = ${generation}
+        THEN claimed_mono_ms > ${ms - rule.quotaWindowMs}
+        ELSE ${ms < rule.quotaWindowMs ? 1 : 0} END) AS ruleRuns,
+      count(*) FILTER (WHERE CASE WHEN claim_generation = ${generation}
+        THEN claimed_mono_ms > ${ms - ceiling.minIntervalMs}
+        ELSE ${ms < ceiling.minIntervalMs ? 1 : 0} END) AS recent,
+      count(*) FILTER (WHERE status = 'unknown'
+        OR EXISTS (SELECT 1 FROM exodus_work_items AS work
+          WHERE work.origin_delivery_id = delivery.delivery_id AND work.status IN ('open', 'running', 'waiting'))
+        OR EXISTS (SELECT 1 FROM workflow_runs AS run
+          WHERE run.run_id = delivery.execution_ref AND run.ended_at IS NULL)) AS inFlight
+    FROM exodus_observation_deliveries AS delivery
+    WHERE grant_id = ${target.grant.grantId} AND claim_generation IS NOT NULL
+  `;
+  if (quota !== undefined && (quota.grantRuns >= ceiling.maxRunsPerWindow ||
+      quota.ruleRuns >= rule.maxWakesPerWindow || quota.recent > 0 ||
+      quota.inFlight >= ceiling.maxConcurrency))
+    return refused("suppressed_quota", "The Automation cadence or run quota is exhausted");
+
+  const members = [];
+  let sourceUnavailable = false;
+  for (const eventId of delivery.eventIds) {
+    if (!Object.hasOwn(bucket.value.expiries, eventId))
+      return refused("failed", "The occurrence has incomplete member expiry data");
+    const expiry = bucket.value.expiries[eventId];
+    if (expiry === undefined) return refused("failed", "The occurrence has invalid member expiry data");
+    if (expiry !== null && expiry <= now) continue;
+    const [member] = yield* sql`
+      SELECT event.event_id AS eventId, event.source_id AS sourceId,
+        event.source_revision AS revision, event.summary_title AS summaryTitle,
+        event.occurred_at AS occurredAt
+      FROM exodus_observation_events AS event
+      JOIN exodus_source_refs AS source ON source.source_id = event.source_id
+      WHERE event.event_id = ${eventId} AND event.subscription_id = ${delivery.subscriptionId}
+        AND source.revision = event.source_revision AND source.deleted_at IS NULL
+        AND source.owner_kind = ${subscription.ownerKind} AND source.owner_id = ${subscription.ownerId}
+        AND (${rule.resumeAfterSequence} IS NULL OR EXISTS (
+          SELECT 1 FROM orchestration_events
+          WHERE aggregate_kind = 'exodus_observation' AND sequence > ${rule.resumeAfterSequence}
+            AND json_extract(payload_json, '$.entity.entity') = 'event'
+            AND json_extract(payload_json, '$.entity.value.eventId') = event.event_id
+        ))
+    `;
+    if (member === undefined) {
+      sourceUnavailable = true;
+      continue;
+    }
+    const decoded = yield* decodeMember({
+      ...member, sourceRef: { sourceId: member.sourceId, revision: member.revision },
+    });
+    members.push({ ...decoded, expiresAt: expiry });
+  }
+  const last = members.at(-1);
+  if (last === undefined) return sourceUnavailable
+    ? refused("denied_auth", "The occurrence has no live authorized source revision")
+    : refused("expired", "No unexpired occurrence members remain");
+  const sealedAction = {
+    schemaVersion: 1,
+    targetKind: rule.executorKind,
+    causalRootId: delivery.eventIds[0] ?? delivery.deliveryId,
+    causalParentId: null,
+    causalDepth: NonNegativeInt.make(0),
+    disclosures: [],
+    members,
+    action: rule.action,
+    target: { botId: target.botId, projectId: target.projectId, workflowName: rule.workflowName },
+  } satisfies SealedObservationAction & Record<string, unknown>;
+  const [fanOut] = yield* sql<{ count: number }>`
+    SELECT count(*) AS count FROM exodus_observation_deliveries
+    WHERE claim_generation IS NOT NULL
+      AND json_extract(sealed_action_json, '$.causalRootId') = ${sealedAction.causalRootId}
+  `;
+  if ((fanOut?.count ?? 0) >= ceiling.maxFanOut)
+    return refused("suppressed_quota", "The occurrence fan-out limit is exhausted");
+  const cursor = yield* readCursorInTx(delivery.subscriptionId);
+  const refs = members.slice(0, THIN_OBSERVATION_WAKE_MAX_REFS);
+  const prompt = yield* encodeObservationWake({
+    subscriptionId: delivery.subscriptionId,
+    ruleId: rule.ruleId,
+    ruleVersion: rule.version,
+    causalRootId: sealedAction.causalRootId,
+    causalDepth: sealedAction.causalDepth,
+    eventIds: refs.map((member) => member.eventId),
+    sourceRefs: refs.map((member) => member.sourceRef),
+    disclosureIds: [],
+    summaryTitle: last.summaryTitle,
+    coverageMode: bucket.value.offline ? "history_gap" : cursor?.coverageMode ?? "history_gap",
+    occurredAt: last.occurredAt,
+  });
+  return { kind: "ready", delivery, rule, target, sealedAction, prompt, refs } as const;
+});
+
+type Claim = Extract<Effect.Success<ReturnType<typeof readClaim>>, { kind: "ready" }>;
+const claimInTx = Effect.fn("ObservationExecution.claim")(function* (
+  prepared: Claim,
+  executionRef: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const live = yield* readClaim(prepared.delivery.deliveryId).pipe(
+    Effect.catchTags({ SchemaError: () => Effect.fail(denied) }),
+  );
+  if (live?.kind !== "ready" ||
+      canonicalJsonDigest(live.sealedAction) !== canonicalJsonDigest(prepared.sealedAction))
+    return yield* Effect.fail(denied);
+  const fields = live.sealedAction;
+  const now = DateTime.formatIso(yield* DateTime.now);
+  const [claimed] = yield* sql`
+    UPDATE exodus_observation_deliveries
+    SET status = 'admitted', execution_ref = ${executionRef}, reason = NULL,
+      claim_generation = ${generation}, claimed_mono_ms = ${monotonicNow()},
+      sealed_action_json = ${JSON.stringify(fields)},
+      event_ids_json = ${JSON.stringify(fields.members.map((member) => member.eventId))},
+      source_refs_json = ${JSON.stringify(fields.members.map((member) => member.sourceRef))},
+      updated_at = ${now}
+    WHERE delivery_id = ${prepared.delivery.deliveryId} AND status = 'pending'
+    RETURNING delivery_id
+  `;
+  if (claimed === undefined) return yield* Effect.fail(denied);
+  yield* appendObservationDeliveryInTx(prepared.delivery.deliveryId).pipe(
+    Effect.catchTags({ SchemaError: () => Effect.fail(denied) }),
+  );
+  return {
+    automationGrant: {
+      grantId: live.target.grant.grantId,
+      grantRevision: live.target.grant.revision,
+      actionVersion: live.rule.version,
+      causalRootId: fields.causalRootId,
+      causalParentId: fields.causalParentId,
+      causalDepth: fields.causalDepth,
+      runtimeCeiling: live.target.grant.ceiling.runtimeCeiling,
+    },
+    runtimeCeiling: live.target.grant.ceiling.runtimeCeiling,
+    disclosures: [],
+  };
+});
+
+const settleDelivery = Effect.fn("ObservationExecution.settle")(function* (
   deliveryId: string,
-  status:
-    | "admitted"
-    | "denied_auth"
-    | "suppressed_quota"
-    | "suppressed_offline"
-    | "failed"
-    | "unknown",
+  status: ObservationDelivery["status"],
   reason: string | null,
   executionRef: string | null = null,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const now = DateTime.formatIso(yield* DateTime.now);
-  yield* sql`
-    UPDATE exodus_observation_deliveries
-    SET status = ${status}, reason = ${reason}, execution_ref = ${executionRef}, updated_at = ${now}
-    WHERE delivery_id = ${deliveryId} AND status IN ('pending', 'unknown')
-  `;
+  const updated = yield* sql.withTransaction(Effect.gen(function* () {
+    const [row] = yield* sql`
+      UPDATE exodus_observation_deliveries
+      SET status = ${status}, reason = ${reason}, execution_ref = ${executionRef},
+        updated_at = ${DateTime.formatIso(yield* DateTime.now)}
+      WHERE delivery_id = ${deliveryId}
+        AND (status = 'pending' OR (status = 'unknown' AND ${status} = 'admitted'))
+      RETURNING delivery_id
+    `;
+    if (row !== undefined) yield* appendObservationDeliveryInTx(deliveryId);
+    return row !== undefined;
+  }));
+  if (updated) yield* notifyObservationCommitted;
 });
 
-const claimDelivery = Effect.fn("ObservationExecution.claim")(function* (
-  deliveryId: string,
-  available: (kind: ObservationRule["executorKind"]) => boolean,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  return yield* sql.withTransaction(
-    Effect.gen(function* () {
-      const [pending] = yield* sql<Pending>`
-        SELECT delivery_id AS deliveryId, delivery.rule_id AS ruleId,
-          delivery.subscription_id AS subscriptionId,
-          json_extract(coalesce_key, '$.version') AS version,
-          json_extract(coalesce_key, '$.expiresAt') AS expiresAt,
-          event_ids_json AS eventIds, source_refs_json AS sourceRefs,
-          CASE WHEN json_extract(coalesce_key, '$.offline') = 1 THEN 'history_gap'
-            ELSE coalesce(cursor.coverage_mode, 'history_gap') END AS coverageMode,
-          event.summary_title AS summaryTitle, event.occurred_at AS occurredAt,
-          event.dedupe_key LIKE 'manual:%' AS manual
-        FROM exodus_observation_deliveries AS delivery
-        JOIN exodus_observation_events AS event
-          ON event.event_id = json_extract(delivery.event_ids_json, '$[#-1]')
-        LEFT JOIN exodus_observation_cursors AS cursor ON cursor.subscription_id = delivery.subscription_id
-        WHERE delivery_id = ${deliveryId} AND delivery.status = 'pending'
-          AND json_valid(delivery.coalesce_key)
-      `;
-      if (pending === undefined) return;
-      const subscription = yield* readSubscriptionInTx(pending.subscriptionId);
-      const rule = (yield* listObservationRulesInTx(pending.subscriptionId)).find(
-        (candidate) => candidate.ruleId === pending.ruleId,
-      );
-      if (rule !== undefined && !available(rule.executorKind)) return;
-      if (
-        subscription?.status !== "active" ||
-        rule?.status !== "active" ||
-        rule.version !== pending.version
-      ) {
-        yield* deliveryState(deliveryId, "denied_auth", "Subscription or rule is no longer active");
-        return;
-      }
-      if (
-        subscription.credentialScopeKey === subscription.subscriptionId &&
-        subscription.subscriptionId.startsWith('["scheduled-task",')
-      ) {
-        const [task] = yield* sql`
-          SELECT 1 FROM scheduled_tasks WHERE task_id = ${subscription.targetKey}
-            AND created_at = json_extract(${subscription.subscriptionId}, '$[2]')
-            AND project_id = ${subscription.projectId}
-            AND (enabled = 1 OR ${Number(subscription.sourceKind === "schedule" && pending.manual === 1)})
-        `;
-        if (task === undefined) {
-          yield* deliveryState(
-            deliveryId,
-            "denied_auth",
-            "Scheduled task is no longer enabled for the execution scope",
-          );
-          return;
-        }
-      }
-      const now = DateTime.toEpochMillis(yield* DateTime.now);
-      if (now > pending.expiresAt) {
-        yield* deliveryState(deliveryId, "suppressed_offline", "Delivery expired before execution");
-        return;
-      }
-      const target = yield* executionTarget(subscription, rule);
-      if (target === undefined) {
-        yield* deliveryState(
-          deliveryId,
-          "denied_auth",
-          "The configured execution target is not authorized",
-        );
-        return;
-      }
-      const quotaStart = DateTime.formatIso(DateTime.makeUnsafe(now - rule.quotaWindowMs));
-      const [quota] = yield* sql<{ count: number }>`
-        SELECT count(*) AS count FROM exodus_observation_deliveries
-        WHERE rule_id = ${rule.ruleId} AND status IN ('admitted', 'unknown') AND updated_at > ${quotaStart}
-      `;
-      if ((quota?.count ?? 0) >= rule.maxWakesPerWindow) {
-        yield* deliveryState(deliveryId, "suppressed_quota", "Rule wake quota exhausted");
-        return;
-      }
-      const header = yield* decodeWake({
-        ...pending,
-        eventIds: yield* decodeEventIds(pending.eventIds),
-        sourceRefs: yield* decodeSourceRefs(pending.sourceRefs),
-      });
-      const prompt = yield* encodeObservationWake(header);
-      // A crash across native admission leaves an ambiguous outcome. Never admit it twice.
-      yield* deliveryState(deliveryId, "unknown", "Native admission outcome is unsettled");
-      return { rule, target, prompt };
-    }),
-  );
-});
+export class AuthorizedObservationWorkflow extends Context.Reference<{
+  readonly name: string;
+  readonly version: number;
+  readonly key: string;
+  readonly claimInTx: (runId: string) => Effect.Effect<void, unknown, SqlClient.SqlClient>;
+} | undefined>("@exodus/server/exodus/observation/AuthorizedObservationWorkflow", {
+  defaultValue: () => undefined,
+}) {}
 
-type AdmissionError = { readonly _tag: string; readonly reason?: string };
-const admissionDenials = new Set([
-  "permission_denied",
-  "target_invalidated",
-  "bot_missing",
-  "bot_not_active",
-  "conversation_missing",
-  "binding_missing",
-  "binding_invalidated",
-  "project_grant_required",
-  "version_conflict",
-]);
+export class ObservationExecutionAdmission extends Context.Reference<{
+  readonly work?: Pick<WorkService["Service"], "startWorker">;
+  readonly workflows?: Pick<Workflows["Service"], "start">;
+}>("@exodus/server/exodus/observation/ObservationExecutionAdmission", {
+  defaultValue: () => ({}),
+}) {}
 
-type ExecutionAdmission = {
-  readonly main?: {
-    readonly send: (input: {
-      readonly requestId: RequestId;
-      readonly botId: BotId;
-      readonly expectedVersion: number;
-      readonly text: string;
-    }) => Effect.Effect<
-      { readonly result: Pick<MainSendResult, "snapshotId" | "threadId"> },
-      AdmissionError
-    >;
-  };
-  readonly work?: {
-    readonly startWorker: (
-      envelope: CommandEnvelope,
-      actor: { readonly kind: "user" },
-    ) => Effect.Effect<CommandReceipt, AdmissionError>;
-  };
-};
-
-export class ObservationExecutionAdmission extends Context.Reference<ExecutionAdmission>(
-  "@exodus/server/exodus/observation/ObservationExecutionAdmission",
-  { defaultValue: () => ({}) },
-) {}
-
-const settleAdmission = Effect.fn("ObservationExecution.settleAdmission")(function* (
-  deliveryId: string,
-  admission: Effect.Effect<
-    {
-      readonly kind: "admitted" | "denied_auth";
-      readonly ref: string | null;
-      readonly threadId: ThreadId | null;
-    },
-    AdmissionError
-  >,
-) {
-  const outcome = yield* Effect.exit(admission);
-  if (Exit.isSuccess(outcome)) {
-    yield* deliveryState(deliveryId, outcome.value.kind, null, outcome.value.ref);
-    return outcome.value.threadId;
-  }
-  const error = Cause.findErrorOption(outcome.cause);
-  if (Option.isSome(error)) {
-    const reason = error.value.reason ?? error.value._tag;
-    const status =
-      reason === "internal_fault" || reason === "unknown_outcome"
-        ? "unknown"
-        : admissionDenials.has(reason)
-          ? "denied_auth"
-          : "failed";
-    yield* deliveryState(deliveryId, status, `Native admission refused the wake (${reason})`);
-  }
-});
-
-export const admitObservationMain = Effect.fn("ObservationExecution.admitMain")(function* (
-  main: NonNullable<ExecutionAdmission["main"]>,
-  deliveryId: string,
-  target: { readonly botId: BotId; readonly pointerVersion: number },
-  text: string,
-) {
-  return yield* settleAdmission(
-    deliveryId,
-    main
-      .send({
-        botId: target.botId,
-        requestId: RequestId.make(`observation:${deliveryId}`),
-        expectedVersion: target.pointerVersion,
-        text,
-      })
-      .pipe(
-        Effect.map(({ result }) => ({
-          kind: "admitted" as const,
-          ref: result.snapshotId,
-          threadId: result.threadId,
-        })),
-      ),
-  );
-});
-
-export function makeObservationExecution(dependencies: ExecutionAdmission) {
-  const available = (kind: ObservationRule["executorKind"]) =>
-    kind === "bot_conversation"
-      ? dependencies.main !== undefined
-      : kind === "bot_worker" && dependencies.work !== undefined;
+export function makeObservationExecution(dependencies: typeof ObservationExecutionAdmission.Service) {
   const dispatch = Effect.fn("ObservationExecution.dispatch")(function* (deliveryId: string) {
-    const claim = yield* claimDelivery(deliveryId, available);
-    if (claim === undefined) return;
-    const { rule, target, prompt } = claim;
-    if (rule.executorKind === "bot_conversation" && dependencies.main !== undefined) {
-      return yield* admitObservationMain(
-        dependencies.main,
-        deliveryId,
-        { botId: target.botId, pointerVersion: target.binding.pointerVersion },
-        prompt,
-      );
-    }
-    const requestId = RequestId.make(`observation:${deliveryId}`);
-    const admission:
-      | Effect.Effect<
-          {
-            readonly kind: "admitted" | "denied_auth";
-            readonly ref: string | null;
-            readonly threadId: ThreadId | null;
-          },
-          AdmissionError
-        >
-      | undefined =
-      rule.executorKind === "bot_worker" && dependencies.work !== undefined
-        ? dependencies.work
-            .startWorker(
-              {
-                requestId,
-                expectedVersion: null,
-                command: WorkStartWorkerCommand,
-                payload: {
-                  origin: {
-                    conversationId: target.conversation.conversationId,
-                    bindingId: target.binding.bindingId,
-                    messageId: null,
-                    initiator: { kind: "user" },
-                    audience: { kind: "project", projectId: target.projectId },
-                  },
-                  responsibleBotId: target.botId,
-                  projectId: target.projectId,
-                  goal: "Inspect the observation sources",
-                  completionCondition: "Report the relevant observation results",
-                  prompt,
-                },
-              },
-              { kind: "user" },
-            )
-            .pipe(
-              Effect.map(({ outcome }) =>
-                Option.match(
-                  outcome.kind === "success" ? decodeWorkerStart(outcome.value) : Option.none(),
-                  {
-                    onSome: (started) => ({
-                      kind: "admitted" as const,
-                      ref: started.attempt.attemptId,
-                      threadId: started.childThreadId,
-                    }),
-                    onNone: () => ({ kind: "denied_auth" as const, ref: null, threadId: null }),
-                  },
-                ),
-              ),
-            )
-        : undefined;
-    if (admission === undefined) {
-      yield* deliveryState(deliveryId, "failed", "The configured admission service is unavailable");
+    const sql = yield* SqlClient.SqlClient;
+    const prepared = yield* sql.withTransaction(readClaim(deliveryId));
+    if (prepared === undefined) return;
+    if (prepared.kind === "refused") {
+      yield* settleDelivery(deliveryId, prepared.status, prepared.reason);
       return;
     }
-    return yield* settleAdmission(deliveryId, admission);
+    const { rule, target, prompt, delivery } = prepared;
+    if (rule.executorKind === "deterministic_workflow") {
+      const version = rule.action.workflowVersion;
+      if (dependencies.workflows === undefined || rule.workflowName === null || version === undefined) return;
+      const key = `observation:${deliveryId}`;
+      yield* dependencies.workflows.start(rule.workflowName, rule.action.params, {
+        version,
+        idempotencyKey: key,
+      }).pipe(
+        Effect.provideService(AuthorizedObservationWorkflow, {
+          name: rule.workflowName,
+          version,
+          key,
+          claimInTx: (runId) => claimInTx(prepared, runId).pipe(Effect.asVoid),
+        }),
+        Effect.tap(() => notifyObservationCommitted),
+        Effect.catch((error) => Effect.gen(function* () {
+          const current = yield* sql.withTransaction(readClaim(deliveryId));
+          if (current?.kind === "refused")
+            yield* settleDelivery(deliveryId, current.status, current.reason);
+          else if (current?.kind === "ready")
+            yield* settleDelivery(deliveryId, "failed", "The configured workflow did not accept the occurrence");
+          yield* Effect.logWarning("Observation workflow start was not confirmed", error);
+        })),
+      );
+      return;
+    }
+    if (dependencies.work === undefined || rule.action.audience.kind === "restricted_work") return;
+    const ceiling = target.grant.ceiling.runtimeCeiling;
+    if (ceiling.maxExecutionMs !== undefined ||
+        ceiling.maxMemoryBytes !== undefined || ceiling.allowNetwork === false) {
+      yield* settleDelivery(deliveryId, "denied_auth", "The Worker runtime cannot enforce the granted ceiling");
+      return;
+    }
+    const initiator = { kind: "automation", deliveryId: delivery.deliveryId } as const;
+    const instruction = rule.action.params["prompt"];
+    const receipt = yield* dependencies.work.startWorker({
+      requestId: RequestId.make(`observation:${deliveryId}`),
+      expectedVersion: null,
+      command: WorkStartWorkerCommand,
+      payload: {
+        origin: { conversationId: null, bindingId: null, messageId: null, initiator, audience: rule.action.audience },
+        responsibleBotId: target.botId,
+        projectId: target.projectId,
+        goal: rule.action.subject,
+        completionCondition: "Report the relevant observation results",
+        prompt: typeof instruction === "string" && instruction.trim() !== ""
+          ? `${instruction}\n\n${prompt}`
+          : prompt,
+        explicitSources: prepared.refs.map((member) => member.sourceRef),
+        allowedToolIds: rule.action.toolIds,
+      },
+    }, {
+      ...initiator,
+      authorize: (attemptId) => claimInTx(prepared, attemptId),
+    }).pipe(Effect.result);
+    if (receipt._tag === "Failure") {
+      const refusal = admissionRefusal(receipt.failure);
+      yield* settleDelivery(deliveryId, refusal.status, refusal.reason);
+      return;
+    }
+    const { outcome } = receipt.success;
+    const started = outcome.kind === "success" ? decodeWorkerStart(outcome.value) : Option.none();
+    if (Option.isNone(started)) {
+      const current = yield* sql.withTransaction(readClaim(deliveryId));
+      const settled = current?.kind === "refused" ? current
+        : outcome.kind === "error" ? admissionRefusal(outcome.error)
+          : typeof outcome.value === "object" && outcome.value !== null &&
+              "kind" in outcome.value && outcome.value.kind === "project_grant_required"
+            ? refused("denied_auth", "The Worker project grant is unavailable")
+            : refused("unknown", "The Worker admission receipt is unreadable");
+      yield* settleDelivery(deliveryId, settled.status, settled.reason);
+      return;
+    }
+    yield* notifyObservationCommitted;
+    return started.value.childThreadId;
   });
+
   const drain = Effect.fn("ObservationExecution.drain")(function* () {
-    if (dependencies.main === undefined && dependencies.work === undefined) return;
+    if (dependencies.work === undefined && dependencies.workflows === undefined) return;
     const sql = yield* SqlClient.SqlClient;
-    const now = DateTime.toEpochMillis(yield* DateTime.now);
     const due = yield* sql<{ deliveryId: string }>`
-      SELECT delivery_id AS deliveryId FROM exodus_observation_deliveries AS delivery
-      JOIN exodus_observation_rules AS rule ON rule.rule_id = delivery.rule_id
-      WHERE delivery.status = 'pending' AND channel = 'bot_wake'
-        AND ((${Number(dependencies.main !== undefined)} AND rule.executor_kind = 'bot_conversation')
-          OR (${Number(dependencies.work !== undefined)} AND rule.executor_kind = 'bot_worker'))
-        AND CASE WHEN json_valid(coalesce_key) THEN json_extract(coalesce_key, '$.dueAt') END <= ${now}
-      ORDER BY delivery.created_at, delivery_id LIMIT 64
-    `.pipe(NodeSqliteClient.readOnly);
-    yield* Effect.forEach(due, ({ deliveryId }) => dispatch(deliveryId), { discard: true });
+      SELECT delivery_id AS deliveryId FROM exodus_observation_deliveries
+      WHERE status = 'pending' AND (
+        (${dependencies.work !== undefined ? 1 : 0} = 1 AND channel = 'worker_execution')
+        OR (${dependencies.workflows !== undefined ? 1 : 0} = 1 AND channel = 'deterministic_execution')
+      ) AND (timing_generation IS NOT ${generation} OR due_mono_ms <= ${monotonicNow()})
+      ORDER BY created_at, delivery_id LIMIT 64
+    `;
+    yield* Effect.forEach(due, ({ deliveryId }) => dispatch(deliveryId).pipe(
+      Effect.catch((error) => Effect.logWarning("Observation delivery could not be drained", {
+        deliveryId, error,
+      })),
+    ), { discard: true });
   });
   return { dispatch, drain };
 }

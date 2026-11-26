@@ -17,6 +17,8 @@ import * as LifecycleService from "../exodus/lifecycle/lifecycleService.ts";
 import * as MilestoneDeepLink from "../exodus/notifications/milestoneDeepLink.ts";
 import { awaitStartupRecovery } from "../exodus/recovery/startupBarriers.ts";
 import { ObservationExecutionAdmission } from "../exodus/observation/observationExecution.ts";
+import { layerAutomationGrants } from "../exodus/observation/automationGrants.ts";
+import { Workflows } from "../workflows/Workflows.ts";
 import * as ObservationQuery from "../exodus/observation/observationQuery.ts";
 import * as PersonaDocuments from "../exodus/persona/PersonaDocuments.ts";
 import * as UsageAttribution from "../exodus/usage/UsageAttribution.ts";
@@ -465,21 +467,22 @@ const layerExodusMain = MainService.layer.pipe(
 
 const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
   Layer.provide(
-    Layer.mergeAll(layerThreadManagementProvided, layerExodusMain, layerWorkService).pipe(
+    Layer.mergeAll(layerThreadManagementProvided, layerWorkService).pipe(
       Layer.provideMerge(layerProjectService),
     ),
   ),
   // Layers memoize by reference, so these are the links Settings and agents use.
   Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
+  Layer.provide(layerEventInfrastructure),
 );
 export const layerObservationExecutionAdmission = Layer.effect(
   ObservationExecutionAdmission,
   Effect.gen(function* () {
-    const main = yield* MainService.MainService;
     const work = yield* WorkerService.WorkService;
-    return { main: { send: main.send }, work: { startWorker: work.startWorker } };
+    const workflows = yield* Workflows;
+    return { work: { startWorker: work.startWorker }, workflows: { start: workflows.start } };
   }),
-).pipe(Layer.provide(Layer.merge(layerExodusMain, layerWorkService)));
+).pipe(Layer.provide(Layer.merge(layerWorkflowsProvided, layerWorkService)));
 const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -487,6 +490,7 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
       layerThreadManagementProvided,
       layerSecretRequestsProvided,
       layerObservationExecutionAdmission,
+      layerEventInfrastructure,
     ),
   ),
   Layer.provide(layerSourceAuthorization),
@@ -538,6 +542,7 @@ export const layerProduction = Layer.mergeAll(
   MilestoneDeepLink.layer,
   ObservationQuery.layer,
   layerObservationExecutionAdmission,
+  layerAutomationGrants.pipe(Layer.provide(Layer.merge(layerCommandAdmission, layerEventInfrastructure))),
   WorktreeBranchSync.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
   ),

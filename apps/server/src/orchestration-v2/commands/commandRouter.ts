@@ -7,12 +7,15 @@ import type {
 } from "@exodus/contracts";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
 import type * as Ref from "effect/Ref";
 
 import type { ServerSettingsService } from "../../settings/serverSettings.ts";
 import type { TaskFolderStore } from "../../workspace/TaskFolderStore.ts";
+import { readPullRequestWatchBinding } from "../../pullRequest/observation/PullRequestWakeAuthorization.ts";
 import type { CheckpointServiceV2 } from "../checkpoints/CheckpointService.ts";
 import type { CommandPolicyV2 } from "../policy/CommandPolicy.ts";
 import type { ContextHandoffServiceV2 } from "../continuity/ContextHandoffService.ts";
@@ -515,7 +518,6 @@ export function makeCommandRouter({
       case "thread.pull-request-link.sync":
       case "thread.issue.link":
       case "thread.issue.unlink":
-      case "thread.pull-request.watch":
       case "thread.pull-request.sync":
       case "thread.title.regeneration.complete":
       case "thread.runtime-mode.set":
@@ -524,6 +526,21 @@ export function makeCommandRouter({
       case "provider.switch":
         yield* dispatchThreadMutation(command, events, effects);
         break;
+      case "thread.pull-request.watch": {
+        if (command.watching) {
+          const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+          if (Option.isNone(sql) ||
+              (yield* readPullRequestWatchBinding(sql.value, command.threadId).pipe(mapDispatchError(command))) !== undefined) {
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: "Native pull request babysitting requires a verified native coding thread.",
+            });
+          }
+        }
+        yield* dispatchThreadMutation(command, events, effects);
+        break;
+      }
       case "thread.metadata.update": {
         const continuation = metadataUpdateContinuation(command);
         if (continuation !== undefined)

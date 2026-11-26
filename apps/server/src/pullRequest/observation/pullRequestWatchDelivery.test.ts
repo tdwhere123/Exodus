@@ -4,18 +4,15 @@ import {
   EventId,
   MessageId,
   ThreadId,
-  type OrchestrationV2ServerCommand,
   type ThreadPullRequestLink,
   type ThreadPullRequestWatch,
 } from "@exodus/contracts";
 import {
   BindingId,
   ConversationId,
-  ExecutionSnapshotId,
 } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 import { TestClock } from "effect/testing";
 
@@ -35,16 +32,13 @@ import {
 } from "../../exodus/authorization/Authorization.testkit.ts";
 import {
   dispatchPullRequestWatchBatch,
+  PullRequestWatchFactBatch,
+  writePullRequestWatchFactsInTx,
   type PullRequestWatchNotice,
 } from "./pullRequestWatchDelivery.ts";
 
 const NOW = "2026-11-26T10:00:00.000Z";
 const STARTED_AT = "2026-11-26T09:50:00.000Z";
-
-type WatchSyncCommand = Extract<
-  OrchestrationV2ServerCommand,
-  { readonly type: "thread.pull-request-watch.sync" }
->;
 
 function makeWatch(overrides: Partial<ThreadPullRequestWatch> = {}): ThreadPullRequestWatch {
   return {
@@ -129,127 +123,61 @@ const seedWatchThread = Effect.fn("PullRequestWatchDeliveryFixture.seed")(functi
   return threadId;
 });
 
-const dispatchWatch = Effect.fn("PullRequestWatchDeliveryFixture.dispatch")(function* (input: {
-  readonly threadId: ThreadId;
-  readonly includeWake: boolean;
-}) {
+
+const dispatchWatch = Effect.fn("PullRequestWatchDeliveryFixture.dispatch")(function* (
+  threadId: ThreadId,
+) {
   const sql = yield* SqlClient.SqlClient;
   const watch = makeWatch();
   const link = makeWatchLink(watch);
-  const commands = yield* Ref.make<Array<WatchSyncCommand>>([]);
-  const sends = yield* Ref.make<Array<{ readonly botId: unknown; readonly text: string }>>([]);
   const commandId = CommandId.make("command:pr-watch-delivery");
-  const eventId = EventId.make("event:pr-watch-link");
-  const notice: PullRequestWatchNotice = {
-    target: {
-      thread: { id: input.threadId, projectId: projectA },
-      link,
-      watch,
-    },
-    next: { ...watch, wakes: 1 },
-    payload: { checks: "updated" },
-    ...(input.includeWake ? { wake: nativeWake } : {}),
+  const event = {
+    id: EventId.make("event:pr-watch-link"),
+    type: "thread.pull-request-link-updated" as const,
+    threadId,
+    occurredAt: DateTime.makeUnsafe(NOW),
+    payload: link,
   };
-  const admitted = yield* dispatchPullRequestWatchBatch({
-    items: [notice],
+  return yield* dispatchPullRequestWatchBatch({
+    items: [{
+      target: { thread: { id: threadId, projectId: projectA }, link, watch },
+      next: watch,
+      payload: { checks: "updated" },
+      wake: nativeWake,
+    }],
     commandId,
     messageId: MessageId.make("message:pr-watch-delivery"),
-    dispatch: (command) => {
-      if (command.type !== "thread.pull-request-watch.sync") {
-        return Effect.die(new Error(`Unexpected command: ${command.type}`));
-      }
-      return Ref.update(commands, (items) => [...items, command]).pipe(
-        Effect.as({
-          sequence: 1,
-          storedEvents: [
-            {
-              sequence: 1,
-              commandId,
-              event: {
-                id: eventId,
-                type: "thread.pull-request-link-updated" as const,
-                threadId: input.threadId,
-                occurredAt: DateTime.makeUnsafe(NOW),
-                payload: link,
-              },
-            },
-          ],
-        }),
-      );
-    },
+    dispatch: (command) => Effect.gen(function* () {
+      assert.equal(command.type, "thread.pull-request-watch.sync");
+      if (command.type !== "thread.pull-request-watch.sync") return yield* Effect.die("Unexpected command");
+      assert.isUndefined(command.wake);
+      const batch = yield* PullRequestWatchFactBatch;
+      assert.equal(batch?.commandId, commandId);
+      yield* sql.withTransaction(
+        writePullRequestWatchFactsInTx([event], batch?.items ?? []),
+      ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie);
+      return { sequence: 1, storedEvents: [{ sequence: 1, commandId, event }] };
+    }),
     sql,
     authorization: undefined,
-    main: {
-      send: (sendInput) =>
-        Ref.update(sends, (items) => [
-          ...items,
-          { botId: sendInput.botId, text: sendInput.text },
-        ]).pipe(
-          Effect.as({
-            result: {
-              snapshotId: ExecutionSnapshotId.make("snapshot:pr-watch"),
-              threadId: input.threadId,
-            },
-          }),
-        ),
-    },
     onSuppressed: () => Effect.void,
   });
-  return {
-    admitted,
-    commands: yield* Ref.get(commands),
-    sends: yield* Ref.get(sends),
-    facts: yield* sql<{ eventId: string }>`
-      SELECT event_id AS eventId FROM exodus_observation_events
-      WHERE subscription_id = ${`pull-request-watches:${projectA}`}
-    `,
-    wakes: yield* sql<{ status: string; reason: string | null }>`
-      SELECT status, reason FROM exodus_observation_deliveries WHERE channel = 'bot_wake'
-    `,
-  };
 });
 
-it.effect("admits a projectless Main watch wake and records observation facts", () =>
-  Effect.gen(function* () {
-    yield* TestClock.setTime(Date.parse(NOW));
-    const threadId = yield* seedWatchThread("bot_main", { projectless: true });
-    const result = yield* dispatchWatch({ threadId, includeWake: true });
-    assert.isTrue(result.admitted);
-    assert.lengthOf(result.facts, 1);
-    assert.lengthOf(result.sends, 1);
-    assert.equal(result.sends[0]?.botId, botId);
-    assert.equal(result.commands[0]?.wake, undefined);
-    assert.deepEqual(
-      result.wakes.map(({ status }) => status),
-      ["admitted"],
-    );
-  }).pipe(Effect.provide(authorizationLayer)),
-);
-
-it.effect.each(["bot_fork", "ephemeral_worker", "room_member"] as const)(
-  "records watch facts and a native wake for a %s binding without a Main denial",
+it.effect.each(["bot_main", "bot_fork", "ephemeral_worker", "room_member"] as const)(
+  "records the committed watch update without a native wake for a %s binding",
   (kind) =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse(NOW));
-      const threadId = yield* seedWatchThread(kind);
-      const result = yield* dispatchWatch({ threadId, includeWake: true });
-      assert.isTrue(result.admitted);
-      assert.lengthOf(result.facts, 1);
-      assert.lengthOf(result.sends, 0);
-      assert.isDefined(result.commands[0]?.wake);
-      assert.deepEqual(result.wakes, []);
+      const threadId = yield* seedWatchThread(kind, { projectless: kind === "bot_main" });
+      assert.isFalse(yield* dispatchWatch(threadId));
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepEqual(yield* sql`
+        SELECT dedupe_key AS dedupeKey FROM exodus_observation_events
+        WHERE subscription_id = ${`pull-request-watches:${projectA}`}
+      `, [{ dedupeKey: "event:pr-watch-link" }]);
+      assert.deepEqual(yield* sql`
+        SELECT channel, status FROM exodus_observation_deliveries
+      `, [{ channel: "notification_view", status: "delivered" }]);
     }).pipe(Effect.provide(authorizationLayer)),
-);
-
-it.effect("records watch facts without a bot wake when the notice has no wake", () =>
-  Effect.gen(function* () {
-    yield* TestClock.setTime(Date.parse(NOW));
-    const threadId = yield* seedWatchThread("bot_main");
-    const result = yield* dispatchWatch({ threadId, includeWake: false });
-    assert.isFalse(result.admitted);
-    assert.lengthOf(result.facts, 1);
-    assert.lengthOf(result.sends, 0);
-    assert.equal(result.commands[0]?.wake, undefined);
-    assert.deepEqual(result.wakes, []);
-  }).pipe(Effect.provide(authorizationLayer)),
 );

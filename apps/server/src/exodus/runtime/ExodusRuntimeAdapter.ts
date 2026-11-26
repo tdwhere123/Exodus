@@ -1,4 +1,5 @@
 import { MessageId as NativeMessageId } from "@exodus/contracts";
+import * as KeyedLock from "@exodus/shared/KeyedLock";
 import {
   type BotId,
   type CommandEnvelope,
@@ -7,6 +8,10 @@ import {
   type DomainProjectionChange,
   ExecutionSnapshotId,
   MainCancelQueuedItemCommand,
+  MainClearQueueCommand,
+  type MainClearQueueResult,
+  MainResumeQueueCommand,
+  type MainResumeQueueResult,
   MainEditQueuedItemCommand,
   MainPromoteQueuedItemToSteerCommand,
   type MainQueueMutationResult,
@@ -26,7 +31,6 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -80,6 +84,8 @@ export const MAIN_RUNTIME_COMMANDS = new Set<string>([
   MainEditQueuedItemCommand,
   MainCancelQueuedItemCommand,
   MainPromoteQueuedItemToSteerCommand,
+  MainResumeQueueCommand,
+  MainClearQueueCommand,
 ]);
 
 const collectAmbientServices = Effect.fnUntraced(function* () {
@@ -135,6 +141,12 @@ export class ExodusRuntimeAdapter extends Context.Service<
     readonly dispatchMainCommand: (
       envelope: CommandEnvelope,
     ) => Effect.Effect<CommandReceipt, CommandError>;
+    readonly resumeMainQueue: (
+      envelope: CommandEnvelope,
+    ) => Effect.Effect<{ readonly receipt: CommandReceipt; readonly result: MainResumeQueueResult }, MainCommandError>;
+    readonly clearMainQueue: (
+      envelope: CommandEnvelope,
+    ) => Effect.Effect<{ readonly receipt: CommandReceipt; readonly result: MainClearQueueResult }, MainCommandError>;
   }
 >()("@exodus/server/exodus/runtime/ExodusRuntimeAdapter") {}
 
@@ -353,39 +365,32 @@ const performAdmitMainSend = Effect.fn("ExodusRuntimeAdapter.admitMainSend")(fun
   const existingReceipt = yield* checkExistingMainReceipt(controlDeps, envelope, decodeSendResult);
   if (Option.isSome(existingReceipt)) return existingReceipt.value;
 
-  return yield* withBotLock(
+  const prepResult = yield* Effect.result(prepareMainSend(services, envelope, payload));
+  if (Result.isFailure(prepResult)) {
+    return yield* recordRejectedMainReceipt(controlDeps, envelope, prepResult.failure);
+  }
+  const prep = prepResult.success;
+  const messageId = NativeMessageId.make(`msg-${uuidV4Unsafe()}`);
+  const admitResult = yield* withBotLock(
     payload.botId,
-    Effect.gen(function* () {
-      const replay = yield* checkExistingMainReceipt(controlDeps, envelope, decodeSendResult);
-      if (Option.isSome(replay)) return replay.value;
-
-      const prepResult = yield* Effect.result(prepareMainSend(services, envelope, payload));
-      if (Result.isFailure(prepResult)) {
-        return yield* recordRejectedMainReceipt(controlDeps, envelope, prepResult.failure);
-      }
-      const prep = prepResult.success;
-      const messageId = NativeMessageId.make(`msg-${uuidV4Unsafe()}`);
-      const admitResult = yield* Effect.result(
-        services.admission.admit(envelope, executeMainSendWriteInTx(prep, payload, messageId)),
-      );
-      if (Result.isFailure(admitResult)) {
-        yield* cleanupMainScratchFolder(services, prep.allocatedScratchDir);
-        return yield* mainError(reasonFromCommandError(admitResult.failure), admitResult.failure);
-      }
-      const receipt = admitResult.success;
-      if (receipt.outcome.kind === "error") {
-        yield* cleanupMainScratchFolder(services, prep.allocatedScratchDir);
-        return yield* mainError(
-          reasonFromCommandError(receipt.outcome.error),
-          receipt.outcome.error,
-        );
-      }
-      const decoded = yield* decodeSendResult(receipt.outcome.value).pipe(
-        Effect.mapError(() => mainError("internal_fault", { _tag: "internal_fault" })),
-      );
-      return { receipt, result: decoded };
-    }),
+    Effect.result(services.admission.admit(envelope, executeMainSendWriteInTx(prep, payload, messageId))),
   );
+  if (Result.isFailure(admitResult)) {
+    yield* cleanupMainScratchFolder(services, prep.allocatedScratchDir);
+    return yield* mainError(reasonFromCommandError(admitResult.failure), admitResult.failure);
+  }
+  const receipt = admitResult.success;
+  if (receipt.outcome.kind === "error") {
+    yield* cleanupMainScratchFolder(services, prep.allocatedScratchDir);
+    return yield* mainError(reasonFromCommandError(receipt.outcome.error), receipt.outcome.error);
+  }
+  const decoded = yield* decodeSendResult(receipt.outcome.value).pipe(
+    Effect.mapError(() => mainError("internal_fault", { _tag: "internal_fault" })),
+  );
+  if (decoded.messageId !== messageId) {
+    yield* cleanupMainScratchFolder(services, prep.allocatedScratchDir);
+  }
+  return { receipt, result: decoded };
 });
 
 export const layer = Layer.effect(
@@ -398,19 +403,10 @@ export const layer = Layer.effect(
       threadManagement: services.threadManagement,
     };
     const controls = makeMainControlHandlers(controlDeps);
-    const botLocks = new Map<string, Semaphore.Semaphore>();
-
-    const withBotLock = <A, E>(botId: BotId, effect: Effect.Effect<A, E>) => {
-      let lock = botLocks.get(botId);
-      if (lock === undefined) {
-        lock = Semaphore.makeUnsafe(1);
-        botLocks.set(botId, lock);
-      }
-      return lock.withPermits(1)(effect);
-    };
+    const botLocks = yield* KeyedLock.make<BotId>();
 
     const admitMainSend: ExodusRuntimeAdapter["Service"]["admitMainSend"] = (envelope) =>
-      performAdmitMainSend(services, controlDeps, withBotLock, envelope);
+      performAdmitMainSend(services, controlDeps, botLocks.withLock, envelope);
 
     const dispatchMainCommand: ExodusRuntimeAdapter["Service"]["dispatchMainCommand"] = (
       envelope,
@@ -440,6 +436,10 @@ export const layer = Layer.effect(
           return dispatch(controls.cancelMainQueuedItem(envelope));
         case MainPromoteQueuedItemToSteerCommand:
           return dispatch(controls.promoteMainQueuedItemToSteer(envelope));
+        case MainResumeQueueCommand:
+          return dispatch(controls.resumeMainQueue(envelope));
+        case MainClearQueueCommand:
+          return dispatch(controls.clearMainQueue(envelope));
         default:
           return Effect.fail({ _tag: "configuration_unavailable" } as const);
       }
@@ -451,6 +451,8 @@ export const layer = Layer.effect(
       editMainQueuedItem: controls.editMainQueuedItem,
       cancelMainQueuedItem: controls.cancelMainQueuedItem,
       promoteMainQueuedItemToSteer: controls.promoteMainQueuedItemToSteer,
+      resumeMainQueue: controls.resumeMainQueue,
+      clearMainQueue: controls.clearMainQueue,
       dispatchMainCommand,
     });
   }).pipe(Effect.withSpan("ExodusRuntimeAdapter.make")),

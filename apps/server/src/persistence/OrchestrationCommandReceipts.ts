@@ -1,4 +1,12 @@
-import { CommandId, IsoDateTime, NonNegativeInt, ProjectId, ThreadId } from "@exodus/contracts";
+import {
+  CommandId,
+  CommandReceiptResultProofJson,
+  IsoDateTime,
+  NonNegativeInt,
+  ProjectId,
+  ThreadId,
+  type CommandReceiptResultProof,
+} from "@exodus/contracts";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
@@ -24,6 +32,14 @@ export const OrchestrationCommandReceipt = Schema.Struct({
   error: Schema.NullOr(Schema.String),
 });
 export type OrchestrationCommandReceipt = typeof OrchestrationCommandReceipt.Type;
+
+export class AcceptedCommandSettlement extends Context.Reference<{
+  readonly commandId: CommandId;
+  readonly proof?: CommandReceiptResultProof | undefined;
+  readonly writeFactInTx?: Effect.Effect<void, unknown, SqlClient.SqlClient> | undefined;
+} | undefined>("@exodus/server/persistence/AcceptedCommandSettlement", {
+  defaultValue: () => undefined,
+}) {}
 
 export const GetByCommandIdInput = Schema.Struct({
   commandId: CommandId,
@@ -111,7 +127,21 @@ const makeOrchestrationCommandReceiptRepository = Effect.gen(function* () {
   });
 
   const upsert: OrchestrationCommandReceiptRepository["Service"]["upsert"] = (receipt) =>
-    upsertReceiptRow(receipt).pipe(
+    Effect.gen(function* () {
+      const settlement = yield* AcceptedCommandSettlement;
+      yield* upsertReceiptRow(receipt);
+      if (receipt.status !== "accepted" || settlement?.commandId !== receipt.commandId) return;
+      if (settlement.proof !== undefined) {
+        const json = yield* Schema.encodeEffect(CommandReceiptResultProofJson)(settlement.proof);
+        yield* sql`
+          UPDATE orchestration_command_receipts SET result_proof_json = ${json}
+          WHERE command_id = ${receipt.commandId}
+        `;
+      }
+      if (settlement.writeFactInTx !== undefined) {
+        yield* settlement.writeFactInTx.pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      }
+    }).pipe(
       Effect.mapError(toPersistenceSqlError("OrchestrationCommandReceiptRepository.upsert:query")),
     );
 

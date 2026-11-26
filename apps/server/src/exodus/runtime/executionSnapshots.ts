@@ -19,7 +19,7 @@ import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
 const StoredExecutionSnapshot = Schema.Struct({
   ...ExecutionSnapshot.fields,
   explicitSources: Schema.optionalKey(Schema.Array(SourceRevisionRef)),
-});
+}).check(Schema.makeFilter(Schema.is(ExecutionSnapshot)));
 const SnapshotJson = Schema.fromJsonString(StoredExecutionSnapshot);
 const encodeSnapshot = Schema.encodeEffect(SnapshotJson);
 const decodeSnapshot = Schema.decodeUnknownEffect(SnapshotJson);
@@ -44,7 +44,7 @@ const loadSnapshotBinding = Effect.fn("ExodusExecutionSnapshots.readBinding")(fu
     FROM exodus_execution_bindings AS binding
     WHERE binding.binding_id = ${snapshot.bindingId}
       AND binding.generation = ${snapshot.bindingGeneration}
-      AND binding.conversation_id = ${snapshot.conversationId}
+      AND binding.conversation_id IS ${snapshot.conversationId}
       AND binding.project_id IS ${snapshot.projectId}
       AND binding.thread_id = ${snapshot.t3ThreadId}
       AND binding.status = 'valid'

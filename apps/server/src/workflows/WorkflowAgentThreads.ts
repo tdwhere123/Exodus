@@ -18,9 +18,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { hasUnsafeHandoffReplay } from "../exodus/handoff/handoffEvidence.ts";
-import { MainService } from "../exodus/main/MainService.ts";
-import { readCurrentMainBindingInTx, readMainConversationInTx } from "../exodus/main/mainStore.ts";
 import { WorkService } from "../exodus/work/workService.ts";
 import * as ThreadManagement from "../orchestration-v2/threads/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -29,7 +26,6 @@ import { isProjectPath } from "./options.ts";
 import * as WorkflowAgentLinks from "./WorkflowAgentLinks.ts";
 import {
   checkWorkflowBot,
-  launchOnContinue,
   WorkflowAgentError,
   WorkflowAgents,
 } from "./WorkflowAgents.ts";
@@ -52,7 +48,6 @@ const make = Effect.gen(function* () {
   const digest = yield* Digest.Digest;
   const linked = yield* WorkflowAgentLinks.make;
   const sql = yield* SqlClient.SqlClient;
-  const main = yield* MainService;
   const work = yield* WorkService;
   // What the agent opened or linked while it worked is part of what its step touched.
   const noteLinked = (threadId: ThreadId, sinceMillis: number | undefined) =>
@@ -122,32 +117,6 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const readBinding = Effect.fn("WorkflowAgentThreads.readBinding")(function* (threadId: ThreadId) {
-    const [binding] = yield* sql<{
-      botId: BotId;
-      kind: string;
-      status: string;
-      projectId: ProjectId | null;
-    }>`
-      SELECT bot_id AS botId, kind, status, project_id AS projectId
-      FROM exodus_execution_bindings WHERE thread_id = ${threadId}
-    `.pipe(Effect.mapError(failed("Could not read the thread binding")));
-    return binding;
-  });
-
-  const currentMain = Effect.fn("WorkflowAgentThreads.currentMain")(function* (botId: BotId) {
-    const conversation = yield* readMainConversationInTx(botId);
-    if (conversation === undefined) return undefined;
-    const binding = yield* readCurrentMainBindingInTx(conversation.conversationId);
-    if (
-      binding?.botId !== botId ||
-      binding.status !== "valid" ||
-      (yield* hasUnsafeHandoffReplay(binding.bindingId))
-    )
-      return undefined;
-    return binding;
-  });
-
   // Admission returns a durable receipt. The outbox associates its snapshot with the native run.
   const awaitTurn = Effect.fn("WorkflowAgentThreads.awaitTurn")(function* (
     db: NonNullable<typeof sql>,
@@ -170,49 +139,6 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const continueMain = Effect.fn("WorkflowAgentThreads.continueMain")(function* (
-    input: StartInput,
-    id: string,
-    threadId: ThreadId,
-    binding: NonNullable<Effect.Success<ReturnType<typeof readBinding>>>,
-  ) {
-    if (input.botId !== binding.botId || binding.status !== "valid") {
-      return yield* new WorkflowAgentError({
-        reason: "The thread requires its active, explicitly assigned Bot.",
-      });
-    }
-    yield* checkProject(input, binding.projectId);
-    if (binding.kind !== "bot_main" || input.outputSchema !== undefined) {
-      return yield* new WorkflowAgentError({
-        reason: "Formal admission for this workflow continuation is unavailable.",
-      });
-    }
-    const current = yield* currentMain(binding.botId).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.provideService(SqlClient.SafeIntegers, false),
-      Effect.mapError(failed("Could not check the current Main binding")),
-    );
-    if (current?.threadId !== threadId || current.projectId !== binding.projectId) {
-      return yield* new WorkflowAgentError({
-        reason: "The thread is no longer the Bot's active Main binding.",
-      });
-    }
-    const { result } = yield* main
-      .send({
-        requestId: RequestId.make(id),
-        expectedVersion: current.pointerVersion,
-        botId: binding.botId,
-        text: input.prompt,
-      })
-      .pipe(Effect.mapError(failed("Could not admit the workflow turn")));
-    if (result.threadId !== threadId) {
-      return yield* new WorkflowAgentError({
-        reason: "Main resolved the request to a different thread.",
-      });
-    }
-    return yield* awaitTurn(sql, threadId, result.snapshotId);
-  });
-
   const startWorker = Effect.fn("WorkflowAgentThreads.startWorker")(function* (
     input: StartInput,
     id: string,
@@ -224,16 +150,8 @@ const make = Effect.gen(function* () {
         reason: "Formal Worker admission is unavailable for these options.",
       });
     }
-    const origin = yield* currentMain(botId).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.provideService(SqlClient.SafeIntegers, false),
-      Effect.mapError(failed("Could not read the Worker's Main origin")),
-    );
-    if (origin === undefined) {
-      return yield* new WorkflowAgentError({
-        reason: "The workflow Bot has no eligible Main binding for a Worker.",
-      });
-    }
+    const { runId, step: stepName } = input.origin;
+    const initiator = { kind: "workflow_step", runId, stepName } as const;
     const effort = input.model?.options?.find((option) => option.id === "thinking")?.value;
     const receipt = yield* work
       .startWorker(
@@ -243,10 +161,10 @@ const make = Effect.gen(function* () {
           command: WorkStartWorkerCommand,
           payload: {
             origin: {
-              bindingId: origin.bindingId,
-              conversationId: origin.conversationId,
+              bindingId: null,
+              conversationId: null,
               messageId: null,
-              initiator: { kind: "user" },
+              initiator,
               audience: { kind: "bot_private", botId },
             },
             responsibleBotId: botId,
@@ -267,7 +185,7 @@ const make = Effect.gen(function* () {
                 }),
           },
         },
-        { kind: "user" },
+        initiator,
       )
       .pipe(
         Effect.mapError(
@@ -298,22 +216,20 @@ const make = Effect.gen(function* () {
           reason: "A workflow agent requires an explicitly assigned Bot.",
         });
       }
+      if (input.thread !== undefined) {
+        const { runId, step: stepName } = input.origin;
+        const [run] = yield* sql<{ workflow: string; version: number }>`
+          SELECT workflow, version FROM workflow_runs WHERE run_id = ${runId}
+        `.pipe(Effect.mapError(failed("Could not read the workflow definition")));
+        const definition = run === undefined ? runId : `${run.workflow}@${run.version}`;
+        return yield* new WorkflowAgentError({
+          reason: `Migration required for workflow ${definition}, step ${stepName}. Select an authorized Worker target.`,
+        });
+      }
+
       const id = yield* idOf(input.key);
       const environment = elsewhere(input.environment);
       if (environment !== undefined) return yield* linked.start(input, environment, id, here);
-
-      if (input.thread !== undefined) {
-        if (input.launch !== undefined) return yield* launchOnContinue;
-        const threadId = ThreadId.make(input.thread);
-        const binding = yield* readBinding(threadId);
-        if (binding === undefined) {
-          return yield* new WorkflowAgentError({
-            reason: "The thread has no Exodus binding for the assigned Bot.",
-          });
-        }
-        return yield* continueMain(input, id, threadId, binding);
-      }
-
       const target = input.project === undefined ? null : yield* projectIdOf(input.project);
       yield* checkProject(input, target);
       return yield* startWorker(input, id, input.botId, target);

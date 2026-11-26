@@ -261,7 +261,7 @@ export function evaluatePullRequestWatch(
 
   const commentsOnly = changes.length > 0 && changes.every((change) => change.kind === "remarks");
   const progress = headMoved || (changes.length > 0 && !commentsOnly);
-  const wakes = (progress ? 0 : watch.wakes) + (commentsOnly ? 1 : 0);
+  const wakes = progress ? 0 : watch.wakes;
   return {
     changes,
     next: {
@@ -524,7 +524,7 @@ export function pullRequestWatchMessage(input: {
     ...changes.flatMap((change) => changeLines(change, context)),
     "",
     exhausted
-      ? `Exodus stopped watching after ${PULL_REQUEST_WATCH_WAKE_LIMIT} comment-only updates in a row. Call watch_pull_request to watch it again.`
+      ? `Comment-only notifications are paused after ${PULL_REQUEST_WATCH_WAKE_LIMIT} consecutive wakes. Exodus continues to watch this pull request.`
       : WATCHING_CLOSING,
   ].join("\n");
   const failed = changes.some(
@@ -536,7 +536,6 @@ export function pullRequestWatchMessage(input: {
       change.kind === "merge-queue-removed",
   );
   const summary = changes.map((change) => SUMMARY[change.kind]);
-  if (exhausted) summary.push("stopped watching");
   return {
     text,
     notification: {

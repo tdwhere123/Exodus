@@ -43,11 +43,14 @@ interface WorkItemRow {
   readonly title: string | null;
   readonly goal: string;
   readonly completionCondition: string;
-  readonly originConversationId: string;
-  readonly originBindingId: string;
+  readonly originConversationId: string | null;
+  readonly originBindingId: string | null;
   readonly originMessageId: string | null;
   readonly originInitiatorKind: string;
   readonly originInitiatorBotId: string | null;
+  readonly originDeliveryId: string | null;
+  readonly workflowRunId: string | null;
+  readonly workflowStepName: string | null;
   readonly originAudienceJson: string;
   readonly responsibleBotId: string;
   readonly projectId: string | null;
@@ -88,8 +91,8 @@ interface WorkDeliveryRow {
   readonly deliveryId: string;
   readonly workItemId: string;
   readonly attemptId: string;
-  readonly targetConversationId: string;
-  readonly targetBindingId: string;
+  readonly targetConversationId: string | null;
+  readonly targetBindingId: string | null;
   readonly kind: string;
   readonly resultSourceId: string | null;
   readonly resultSourceRevision: number | null;
@@ -111,7 +114,7 @@ const decodeWorkItem = Schema.decodeUnknownEffect(WorkItem);
 const decodeWorkAttempt = Schema.decodeUnknownEffect(WorkAttempt);
 const decodeWorkDelivery = Schema.decodeUnknownEffect(WorkDeliveryProjection);
 
-const WORK_ITEM_COLUMNS = `work_item_id AS workItemId, title, goal, completion_condition AS completionCondition, origin_conversation_id AS originConversationId, origin_binding_id AS originBindingId, origin_message_id AS originMessageId, origin_initiator_kind AS originInitiatorKind, origin_initiator_bot_id AS originInitiatorBotId, origin_audience_json AS originAudienceJson, responsible_bot_id AS responsibleBotId, project_id AS projectId, status, waiting_reason AS waitingReason, current_attempt_id AS currentAttemptId, result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision, artifacts_json AS artifactsJson, version, created_at AS createdAt, updated_at AS updatedAt`;
+const WORK_ITEM_COLUMNS = `work_item_id AS workItemId, title, goal, completion_condition AS completionCondition, origin_conversation_id AS originConversationId, origin_binding_id AS originBindingId, origin_message_id AS originMessageId, origin_initiator_kind AS originInitiatorKind, origin_initiator_bot_id AS originInitiatorBotId, origin_delivery_id AS originDeliveryId, workflow_run_id AS workflowRunId, workflow_step_name AS workflowStepName, origin_audience_json AS originAudienceJson, responsible_bot_id AS responsibleBotId, project_id AS projectId, status, waiting_reason AS waitingReason, current_attempt_id AS currentAttemptId, result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision, artifacts_json AS artifactsJson, version, created_at AS createdAt, updated_at AS updatedAt`;
 
 const WORK_ATTEMPT_COLUMNS = `attempt_id AS attemptId, work_item_id AS workItemId, attempt_ordinal AS attemptOrdinal, binding_id AS bindingId, child_thread_id AS childThreadId, launch_mode AS launchMode, parent_run_id AS parentRunId, delegated_task_id AS delegatedTaskId, run_id AS runId, execution_snapshot_id AS executionSnapshotId, phase, terminal_outcome AS terminalOutcome, result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision, failure_reason AS failureReason, is_archived_late_result AS isArchivedLateResult, version, created_at AS createdAt, updated_at AS updatedAt`;
 
@@ -153,6 +156,15 @@ const requireAttemptAndItem = Effect.fnUntraced(function* (attemptId: WorkAttemp
 const toWorkItem = Effect.fn("ExodusWorkStore.toWorkItem")(function* (row: WorkItemRow) {
   const audience = yield* decodeAudienceJson(row.originAudienceJson);
   const artifacts = yield* decodeArtifactsJson(row.artifactsJson);
+  const { originInitiatorKind: kind } = row;
+  const initiator =
+    kind === "bot"
+      ? { kind, botId: row.originInitiatorBotId }
+      : kind === "automation"
+        ? { kind, deliveryId: row.originDeliveryId }
+        : kind === "workflow_step"
+          ? { kind, runId: row.workflowRunId, stepName: row.workflowStepName }
+          : { kind };
   return yield* decodeWorkItem({
     workItemId: row.workItemId,
     title: row.title,
@@ -162,10 +174,7 @@ const toWorkItem = Effect.fn("ExodusWorkStore.toWorkItem")(function* (row: WorkI
       conversationId: row.originConversationId,
       bindingId: row.originBindingId,
       messageId: row.originMessageId,
-      initiator:
-        row.originInitiatorKind === "bot"
-          ? { kind: "bot", botId: row.originInitiatorBotId }
-          : { kind: "user" },
+      initiator,
       audience,
     },
     responsibleBotId: row.responsibleBotId,
@@ -392,8 +401,7 @@ export const createWorkItemWithInitialAttemptInTx = Effect.fn("ExodusWorkStore.c
     });
     const audienceJson = yield* encodeAudienceJson(workItem.origin.audience).pipe(Effect.orDie);
     const artifactsJson = yield* encodeArtifactsJson(workItem.artifacts).pipe(Effect.orDie);
-    const initiatorBotId =
-      workItem.origin.initiator.kind === "bot" ? workItem.origin.initiator.botId : null;
+    const { initiator } = workItem.origin;
 
     yield* sql.withTransaction(
       Effect.gen(function* () {
@@ -402,6 +410,7 @@ export const createWorkItemWithInitialAttemptInTx = Effect.fn("ExodusWorkStore.c
           INSERT INTO exodus_work_items (
             work_item_id, title, goal, completion_condition, origin_conversation_id,
             origin_binding_id, origin_message_id, origin_initiator_kind, origin_initiator_bot_id,
+            origin_delivery_id, workflow_run_id, workflow_step_name,
             origin_audience_json, responsible_bot_id, project_id, status, waiting_reason,
             current_attempt_id, result_source_id, result_source_revision, artifacts_json,
             version, created_at, updated_at
@@ -409,7 +418,10 @@ export const createWorkItemWithInitialAttemptInTx = Effect.fn("ExodusWorkStore.c
             ${workItem.workItemId}, ${workItem.title}, ${workItem.goal},
             ${workItem.completionCondition}, ${workItem.origin.conversationId},
             ${workItem.origin.bindingId}, ${workItem.origin.messageId},
-            ${workItem.origin.initiator.kind}, ${initiatorBotId}, ${audienceJson},
+            ${initiator.kind}, ${initiator.kind === "bot" ? initiator.botId : null},
+            ${initiator.kind === "automation" ? initiator.deliveryId : null},
+            ${initiator.kind === "workflow_step" ? initiator.runId : null},
+            ${initiator.kind === "workflow_step" ? initiator.stepName : null}, ${audienceJson},
             ${workItem.responsibleBotId}, ${workItem.projectId}, ${workItem.status},
             NULL, NULL, NULL, NULL, ${artifactsJson},
             ${workItem.version}, ${workItem.createdAt}, ${workItem.updatedAt}
