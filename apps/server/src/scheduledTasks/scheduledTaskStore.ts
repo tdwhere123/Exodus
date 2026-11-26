@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import type { Fragment } from "effect/sql/Statement";
+import { planScheduledOccurrences } from "../exodus/observation/scheduledObservation.ts";
 import { nextScheduledRunAt } from "./Schedule.ts";
 import { taskError, type ScheduledTaskTarget } from "./scheduledTaskExecutionGuards.ts";
 
@@ -505,3 +506,30 @@ export const makeScheduledTaskStore = (
     advanceRetargetedOccurrence,
   };
 };
+
+export const loadStartupDueOccurrences = Effect.fn(
+  "ScheduledTaskService.loadStartupDueOccurrences",
+)(function* (sql: SqlClient.SqlClient, startupTime: DateTime.Zoned, startedAt: string) {
+  const startupDue = new Map<ScheduledTaskId, ReadonlySet<string>>();
+  const startupRows = yield* sql<ScheduledTaskRow>`
+    SELECT ${taskScanColumns(sql)} FROM scheduled_tasks
+    WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ${startedAt}
+  `.pipe(NodeSqliteClient.readOnly);
+  for (const row of startupRows) {
+    const task = yield* decodeRow(row).pipe(Effect.option);
+    if (
+      Option.isNone(task) ||
+      task.value.nextRunAt === null ||
+      task.value.schedule.type === "webhook"
+    ) {
+      continue;
+    }
+    const nextRun = DateTime.makeZoned(task.value.nextRunAt, { timeZone: startupTime.zone });
+    if (Option.isNone(nextRun)) continue;
+    const plan = yield* Effect.try(() =>
+      planScheduledOccurrences(task.value.schedule, nextRun.value, startupTime),
+    ).pipe(Effect.option);
+    if (Option.isSome(plan)) startupDue.set(task.value.id, new Set(plan.value.due.map(iso)));
+  }
+  return startupDue;
+});

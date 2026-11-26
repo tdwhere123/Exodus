@@ -925,7 +925,7 @@
       "apps/server/src/mcp/orchestrator/delegation.ts#makeDelegation": 428,
       "apps/server/src/mcp/orchestrator/delegationState.ts#projectLocalTaskResult": 151,
       "apps/server/src/mcp/orchestrator/delegationStatus.ts#makeDelegationStatus": 407,
-      "apps/server/src/mcp/orchestrator/scheduledTasks.ts#makeScheduledTasks": 328,
+      "apps/server/src/mcp/orchestrator/scheduledTasks.ts#makeScheduledTasks": 313,
       "apps/server/src/mcp/orchestrator/threadControl.ts#makeThreadControl": 240,
       "apps/server/src/mcp/orchestrator/threadCreation.ts#createSingleThread": 160,
       "apps/server/src/mcp/orchestrator/threadCreation.ts#makeThreadCreation": 272,

@@ -50,8 +50,6 @@ import * as ThreadLaunchService from "../orchestration-v2/threads/ThreadLaunchSe
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ThreadManagementService from "../orchestration-v2/threads/ThreadManagementService.ts";
-import { OrchestratorDispatchError } from "../orchestration-v2/commands/Orchestrator.ts";
-import { userFacingDispatchErrorMessage } from "../orchestration-v2/policy/messages/UserFacingErrors.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
@@ -91,6 +89,8 @@ import { describeFailedWebhookFilter, findFailedWebhookFilter } from "./webhookF
 import { constantTimeEquals, verifyWebhookSignature } from "./webhookVerification.ts";
 import { makeWebhookDeliveryLog, PROMPT_TOO_LONG } from "./webhookDeliveryLog.ts";
 import {
+  dispatchErrorMessage,
+  errorMessage,
   isExpectedTarget,
   queuedOccurrence,
   requireDestinationThread,
@@ -109,6 +109,7 @@ import {
   taskScanColumns,
   iso,
   localNow,
+  loadStartupDueOccurrences,
   nextRunAt,
   nextRunAfterRun,
   requireFutureOnce,
@@ -127,7 +128,6 @@ export {
 } from "./scheduledTaskStore.ts";
 
 const isScheduledTaskError = Schema.is(ScheduledTaskError);
-const isOrchestratorDispatchError = Schema.is(OrchestratorDispatchError);
 const WEBHOOK_DEDUPE_LOG_PER_MINUTE = 10;
 const WEBHOOK_FILTERED_LOG_PER_MINUTE = 10;
 const WEBHOOK_MAX_QUEUED_PER_TASK = 20;
@@ -238,19 +238,6 @@ export class ScheduledTaskService extends Context.Service<
   }
 >()("@exodus/server/scheduledTasks/ScheduledTaskService") {}
 
-function errorMessage(error: unknown): string {
-  const failure = Cause.isCause(error) ? Cause.squash(error) : error;
-  return failure instanceof Error ? failure.message : String(failure);
-}
-
-function dispatchErrorMessage(cause: Cause.Cause<unknown>): string {
-  const failure = Cause.squash(cause);
-  // Direct orchestration refusals are user-facing; nested defects can contain private data.
-  return isOrchestratorDispatchError(failure) && typeof failure.cause === "string"
-    ? (userFacingDispatchErrorMessage(failure.cause) ?? errorMessage(failure))
-    : errorMessage(failure);
-}
-
 const listTaskError = (cause: unknown) => taskError("Could not list schedule tasks.", { cause });
 export const layer = Layer.effect(
   ScheduledTaskService,
@@ -286,26 +273,7 @@ export const layer = Layer.effect(
     const observationExecution = makeObservationExecution(yield* ObservationExecutionAdmission);
     const startupTime = yield* localNow;
     const startedAt = iso(startupTime);
-    const startupDue = new Map<ScheduledTaskId, ReadonlySet<string>>();
-    const startupRows = yield* sql<ScheduledTaskRow>`
-      SELECT ${taskScanColumns(sql)} FROM scheduled_tasks
-      WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ${startedAt}
-    `.pipe(NodeSqliteClient.readOnly);
-    for (const row of startupRows) {
-      const task = yield* decodeRow(row).pipe(Effect.option);
-      if (
-        Option.isNone(task) ||
-        task.value.nextRunAt === null ||
-        task.value.schedule.type === "webhook"
-      )
-        continue;
-      const nextRun = DateTime.makeZoned(task.value.nextRunAt, { timeZone: startupTime.zone });
-      if (Option.isNone(nextRun)) continue;
-      const plan = yield* Effect.try(() =>
-        planScheduledOccurrences(task.value.schedule, nextRun.value, startupTime),
-      ).pipe(Effect.option);
-      if (Option.isSome(plan)) startupDue.set(task.value.id, new Set(plan.value.due.map(iso)));
-    }
+    const startupDue = yield* loadStartupDueOccurrences(sql, startupTime, startedAt);
     const secretRequests = yield* SecretRequests.SecretRequests;
     const scheduler = yield* Scheduler.Scheduler;
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;

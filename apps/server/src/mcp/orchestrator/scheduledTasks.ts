@@ -353,37 +353,41 @@ const resolveScheduledTaskBaseRef = Effect.fn("OrchestratorMcpService.resolveSch
 
 const requireNativeScheduleThread = ExodusMcpAccess.requireNativeScheduleThread;
 
-export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
-  const { threadManagement, callerContext, scheduledTasks, gitDriver } = deps;
-
-  const projectDefaultModelSelection = Effect.fn(
-    "OrchestratorMcpService.projectDefaultModelSelection",
-  )(function* (project: Project) {
-    const settings = yield* deps.serverSettings.getSettings.pipe(
-      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+const projectDefaultModelSelection = Effect.fn(
+  "OrchestratorMcpService.projectDefaultModelSelection",
+)(function* (serverSettings: ScheduledTasksDependencies["serverSettings"], project: Project) {
+  const settings = yield* serverSettings.getSettings.pipe(
+    Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+  );
+  const selection = resolveProjectSettings(settings, project.id, project).settings
+    .defaultModelSelection;
+  if (selection === null) {
+    return yield* failure(
+      "invalid_request",
+      `Project ${project.id} has no default model, so this caller cannot pick one for it.`,
     );
-    const selection = resolveProjectSettings(settings, project.id, project).settings
-      .defaultModelSelection;
-    if (selection === null) {
-      return yield* failure(
-        "invalid_request",
-        `Project ${project.id} has no default model, so this caller cannot pick one for it.`,
-      );
-    }
-    return selection;
-  });
+  }
+  return selection;
+});
 
-  const scheduledTaskWorkspaceStrategy = Effect.fn(
-    "OrchestratorMcpService.scheduledTaskWorkspaceStrategy",
-  )(function* (boundToThread: boolean, projectId: ProjectId) {
-    if (boundToThread) return { type: "root" as const };
-    const { workspaceRoot } = yield* deps.requireProject(projectId);
-    return {
-      type: "worktree" as const,
-      baseRef: yield* resolveScheduledTaskBaseRef(gitDriver, workspaceRoot),
-      startFromOrigin: true,
-    };
-  });
+const scheduledTaskWorkspaceStrategy = Effect.fn(
+  "OrchestratorMcpService.scheduledTaskWorkspaceStrategy",
+)(function* (
+  deps: Pick<ScheduledTasksDependencies, "gitDriver" | "requireProject">,
+  boundToThread: boolean,
+  projectId: ProjectId,
+) {
+  if (boundToThread) return { type: "root" as const };
+  const { workspaceRoot } = yield* deps.requireProject(projectId);
+  return {
+    type: "worktree" as const,
+    baseRef: yield* resolveScheduledTaskBaseRef(deps.gitDriver, workspaceRoot),
+    startFromOrigin: true,
+  };
+});
+
+export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
+  const { threadManagement, callerContext, scheduledTasks } = deps;
 
   const scheduledTaskRunModes = Effect.fn("OrchestratorMcpService.scheduledTaskRunModes")(
     function* (task: ScheduledTask) {
@@ -508,7 +512,8 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     if (threadId !== null || input.freshSession === true)
       yield* requireNativeScheduleThread(scope, parent?.thread.id, projectId);
     const modelSelection =
-      parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
+      parent?.thread.modelSelection ??
+      (yield* projectDefaultModelSelection(deps.serverSettings, project));
     // Never end on a lone high surrogate, which renders as a broken character.
     const derivedTitle = (input.prompt.split("\n")[0]?.trim() ?? "")
       .slice(0, 80)
@@ -535,7 +540,11 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
         : bindToCurrentThread
           ? "continue"
           : "new_thread",
-      workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
+      workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(
+        deps,
+        bindToCurrentThread,
+        projectId,
+      ),
       modelSelection,
       runtimeMode: limits.runtimeMode,
       interactionMode: limits.interactionMode,
@@ -632,7 +641,7 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     const workspaceStrategy =
       (threadId === null) === (existing.threadId === null)
         ? existing.workspaceStrategy
-        : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
+        : yield* scheduledTaskWorkspaceStrategy(deps, threadId !== null, existing.projectId);
     const existingMode = scheduledTaskThreadMode(existing);
     const upsertInput: ScheduledTaskUpsertInput = {
       id: existing.id,

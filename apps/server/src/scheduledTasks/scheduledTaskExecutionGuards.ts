@@ -9,10 +9,29 @@ import {
   type ThreadId,
 } from "@exodus/contracts";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 
+import { OrchestratorDispatchError } from "../orchestration-v2/commands/errors.ts";
+import { userFacingDispatchErrorMessage } from "../orchestration-v2/policy/messages/UserFacingErrors.ts";
 import type { ThreadManagementService } from "../orchestration-v2/threads/ThreadManagementService.ts";
+
+const isOrchestratorDispatchError = Schema.is(OrchestratorDispatchError);
+
+export function errorMessage(error: unknown): string {
+  const failure = Cause.isCause(error) ? Cause.squash(error) : error;
+  return failure instanceof Error ? failure.message : String(failure);
+}
+
+export function dispatchErrorMessage(cause: Cause.Cause<unknown>): string {
+  const failure = Cause.squash(cause);
+  // Direct orchestration refusals are user-facing; nested defects can contain private data.
+  return isOrchestratorDispatchError(failure) && typeof failure.cause === "string"
+    ? (userFacingDispatchErrorMessage(failure.cause) ?? errorMessage(failure))
+    : errorMessage(failure);
+}
 
 export type ScheduledTaskTarget = Pick<ScheduledTask, "projectId" | "threadId" | "createdAt">;
 
