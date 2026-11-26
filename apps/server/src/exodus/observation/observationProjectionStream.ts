@@ -26,11 +26,11 @@ import { OrchestrationEventStore } from "../../persistence/OrchestrationEventSto
 import { readSubscriptionsInTx, readSnapshotInTx } from "./observationProjectionRows.ts";
 import { ScopedStreamTracker, isEntityInSubscriberScope } from "./observationSubscriberScope.ts";
 
-export const OBSERVATION_PROJECTION_AGGREGATE_KIND = "exodus_observation" as const;
+const OBSERVATION_PROJECTION_AGGREGATE_KIND = "exodus_observation" as const;
 export const OBSERVATION_PROJECTION_STREAM_ID = "exodus_observation" as const;
-export const OBSERVATION_PROJECTION_EVENT_TYPE = "exodus.observation.changed" as const;
+const OBSERVATION_PROJECTION_EVENT_TYPE = "exodus.observation.changed" as const;
 
-export const OBSERVATION_REPLAY_PAGE_SIZE = 128;
+const OBSERVATION_REPLAY_PAGE_SIZE = 128;
 
 export interface ObservationProjectionStoredEvent {
   readonly eventId: EventId;

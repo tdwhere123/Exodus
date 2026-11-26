@@ -1,4 +1,3 @@
-import { NonNegativeInt } from "@exodus/contracts";
 import {
   ObservationDeliveryId,
   RequestId,

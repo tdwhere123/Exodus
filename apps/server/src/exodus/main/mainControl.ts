@@ -417,11 +417,21 @@ const readNativeControlReceipt = Effect.fn("ExodusMainControl.readNativeReceipt"
   ) {
     return yield* Effect.fail({ _tag: "internal_fault" } as const);
   }
-  const proof = yield* Schema.decodeEffect(Schema.NullOr(CommandReceiptResultProofJson))(
-    receipt.proof,
-  ).pipe(Effect.mapError(() => ({ _tag: "internal_fault" }) as const));
+  const proof = yield* decodeNullableCommandReceiptResultProof(receipt.proof).pipe(
+    Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
+  );
   return { status: receipt.status, error: receipt.error, proof };
 });
+
+const decodeNullableCommandReceiptResultProof = Schema.decodeEffect(
+  Schema.NullOr(CommandReceiptResultProofJson),
+);
+const decodeResumeQueuePayload = Schema.decodeUnknownEffect(MainResumeQueuePayload);
+const decodeResumeQueueResult = Schema.decodeUnknownEffect(MainResumeQueueResult);
+const decodeClearQueuePayload = Schema.decodeUnknownEffect(MainClearQueuePayload);
+const decodeClearQueueResult = Schema.decodeUnknownEffect(MainClearQueueResult);
+const decodeStopRunResult = Schema.decodeUnknownEffect(MainStopRunResult);
+const decodeQueueMutationResult = Schema.decodeUnknownEffect(MainQueueMutationResult);
 
 const executeReservedControl = Effect.fn("ExodusMainControl.executeReserved")(function* (
   sql: SqlClient.SqlClient,
@@ -573,7 +583,7 @@ const stopMainRunWithDeps = Effect.fn("ExodusMainControl.stopMainRun")(function*
       expectedVersion: payload.expectedVersion,
       ...(payload.reason === undefined ? {} : { reason: payload.reason }),
     }),
-    Schema.decodeUnknownEffect(MainStopRunResult),
+    decodeStopRunResult,
   );
 });
 
@@ -595,7 +605,7 @@ const runQueueMutation = Effect.fn("ExodusMainControl.runQueueMutation")(functio
     "runId" in payload ? payload.runId : payload.queuedRunId,
     false,
     (threadId, commandId) => makeCommand(payload, threadId, commandId),
-    Schema.decodeUnknownEffect(MainQueueMutationResult),
+    decodeQueueMutationResult,
   );
 });
 
@@ -603,25 +613,25 @@ export function makeMainControlHandlers(deps: MainControlDeps) {
   return {
     stopMainRun: (envelope: CommandEnvelope) => stopMainRunWithDeps(deps, envelope),
     resumeMainQueue: Effect.fn("ExodusMainControl.resumeQueue")(function* (envelope: CommandEnvelope) {
-      const payload = yield* Schema.decodeUnknownEffect(MainResumeQueuePayload)(envelope.payload).pipe(
+      const payload = yield* decodeResumeQueuePayload(envelope.payload).pipe(
         Effect.mapError(() => mainError("invalid_payload", { _tag: "target_invalidated" })),
       );
       return yield* runReservedMainControl(deps, envelope, payload.botId, undefined, false,
         (threadId, commandId) => ({
           type: "queue.resume", threadId, commandId, expectedPauseVersion: payload.expectedPauseVersion,
         }),
-        Schema.decodeUnknownEffect(MainResumeQueueResult),
+        decodeResumeQueueResult,
       );
     }),
     clearMainQueue: Effect.fn("ExodusMainControl.clearQueue")(function* (envelope: CommandEnvelope) {
-      const payload = yield* Schema.decodeUnknownEffect(MainClearQueuePayload)(envelope.payload).pipe(
+      const payload = yield* decodeClearQueuePayload(envelope.payload).pipe(
         Effect.mapError(() => mainError("invalid_payload", { _tag: "target_invalidated" })),
       );
       return yield* runReservedMainControl(deps, envelope, payload.botId, undefined, false,
         (threadId, commandId) => ({
           type: "queue.clear", threadId, commandId, expectedPauseVersion: payload.expectedPauseVersion,
         }),
-        Schema.decodeUnknownEffect(MainClearQueueResult),
+        decodeClearQueueResult,
       );
     }),
     editMainQueuedItem: (envelope: CommandEnvelope) =>

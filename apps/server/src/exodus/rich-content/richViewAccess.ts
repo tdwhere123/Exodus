@@ -43,7 +43,7 @@ export interface RichViewAccessPrincipal {
   readonly principal?: SourceAuthorization.VerifiedHumanPrincipal;
 }
 
-export function callersMatch(
+function callersMatch(
   left: ExecutionCallerContext,
   right: ExecutionCallerContext,
 ): boolean {
@@ -100,7 +100,7 @@ export const checkLiveBotAuthorStatus = Effect.fn("RichContentService.checkLiveB
   },
 );
 
-export const resolveInvalidBindingDenyReason = Effect.fn(
+const resolveInvalidBindingDenyReason = Effect.fn(
   "RichContentService.resolveInvalidBindingDenyReason",
 )(function* (binding: LiveBindingState, projectId: ProjectId | null) {
   if (binding.invalidationReason === "grant_revoked" && projectId !== null) {
@@ -220,7 +220,7 @@ const resolveVerifiedCallerState = Effect.fn("RichContentService.resolveVerified
   },
 );
 
-export const evaluateReplayComponent = Effect.fn("RichContentService.evaluateReplayComponent")(
+const evaluateReplayComponent = Effect.fn("RichContentService.evaluateReplayComponent")(
   function* (
     component: RichUiComponent,
     view: Pick<RichViewRecord, "author" | "roomId" | "projectId" | "workItemId">,

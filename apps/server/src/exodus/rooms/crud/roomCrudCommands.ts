@@ -66,11 +66,12 @@ const encodeCreateResult = Schema.encodeEffect(CreateRoomResult);
 const encodeRoomResult = Schema.encodeEffect(Room);
 const encodeAddMemberResult = Schema.encodeEffect(AddRoomMemberResult);
 const encodeRemoveMemberResult = Schema.encodeEffect(RemoveRoomMemberResult);
+const isRoomRowIntegrityError = Schema.is(RoomRowIntegrityError);
 
 function mapRoomStoreError(error: RoomStoreError | SqlError): PreconditionError | SqlError {
   switch (error._tag) {
     case "SqlError":
-      return Schema.is(RoomRowIntegrityError)(error.reason.cause) ? internalFault : error;
+      return isRoomRowIntegrityError(error.reason.cause) ? internalFault : error;
     case "version_conflict":
       return {
         _tag: "version_conflict",

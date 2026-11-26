@@ -12,7 +12,6 @@ import {
   RunAttemptId,
   RunId,
   RuntimeRequestId,
-  ThreadId,
 } from "@exodus/contracts";
 import * as Schema from "effect/Schema";
 

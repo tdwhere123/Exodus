@@ -165,27 +165,32 @@ export const makeBotCommandHandlers = (
     [SetBotSkillsConfigCommand, setSkillsConfig],
   ]);
 
+const decodeCreateBotPayloadOption = Schema.decodeUnknownOption(CreateBotPayload);
+const decodeRetryFailedBotBatchPayloadOption = Schema.decodeUnknownOption(
+  RetryFailedBotBatchPayload,
+);
+
 const prepareBotCommand = (documents: PersonaDocuments["Service"]) =>
   Effect.fn("BotCommands.prepare")(function* (
     envelope: CommandEnvelope,
     use: Effect.Effect<CommandReceipt, CommandError>,
   ) {
     if (envelope.command === CreateBotCommand) {
-      const payload = Schema.decodeUnknownOption(CreateBotPayload)(envelope.payload);
+      const payload = decodeCreateBotPayloadOption(envelope.payload);
       if (Option.isSome(payload)) {
         return yield* withBotSeeds(documents, [payload.value], use).pipe(
-          Effect.catchTag("PersonaStorageError", () => Effect.fail({ _tag: "internal_fault" } as const)),
+          Effect.catchTags({ PersonaStorageError: () => Effect.fail({ _tag: "internal_fault" } as const) }),
         );
       }
     }
     if (envelope.command === RetryFailedBotBatchCommand) {
-      const payload = Schema.decodeUnknownOption(RetryFailedBotBatchPayload)(envelope.payload);
+      const payload = decodeRetryFailedBotBatchPayloadOption(envelope.payload);
       if (Option.isSome(payload) && (payload.value.actor === undefined || payload.value.actor.kind === "user")) {
         const { failedItems } = yield* readRetryItems(payload.value).pipe(
           Effect.mapError(() => ({ _tag: "internal_fault" } as const)),
         );
         return yield* withBotSeeds(documents, failedItems, use).pipe(
-          Effect.catchTag("PersonaStorageError", () => Effect.fail({ _tag: "internal_fault" } as const)),
+          Effect.catchTags({ PersonaStorageError: () => Effect.fail({ _tag: "internal_fault" } as const) }),
         );
       }
     }

@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- flock must inherit the server's open file description.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
-import * as NodeFs from "node:fs/promises";
+import * as NodeFSP from "node:fs/promises";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -177,7 +177,7 @@ export class PhysicalResourceAdmission extends Context.Service<
 // All servers lock the same cgroup2 root inode, independent of stateDir. flock(1) takes the
 // lock on the inherited FD. The parent's open file description keeps it through helper exit.
 async function lockPhysicalDomain() {
-  const mounts = await NodeFs.readFile("/proc/self/mountinfo", "utf8");
+  const mounts = await NodeFSP.readFile("/proc/self/mountinfo", "utf8");
   if (
     !mounts
       .split("\n")
@@ -192,13 +192,13 @@ async function lockPhysicalDomain() {
   // Only the actual hierarchy root lacks cgroup.type. A private namespace may show its
   // delegated subtree as "/" in mountinfo and would otherwise acquire an independent lock.
   try {
-    await NodeFs.stat("/sys/fs/cgroup/cgroup.type");
+    await NodeFSP.stat("/sys/fs/cgroup/cgroup.type");
     return null;
   } catch (cause) {
     if (!(cause instanceof Error) || !("code" in cause) || cause.code !== "ENOENT")
       throw cause;
   }
-  const fd = await NodeFs.open("/sys/fs/cgroup", "r");
+  const fd = await NodeFSP.open("/sys/fs/cgroup", "r");
   try {
     const result = NodeChildProcess.spawnSync(
       "/usr/bin/flock",
@@ -479,7 +479,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
           );
     let drained = false;
     const leaseNow = yield* monotonicMillis;
-    for (const op of [...operations.values()]) {
+    for (const op of operations.values()) {
       if (op.expiresAt <= leaseNow || op.phase === "cleanup_unknown") {
         const before = op.phase;
         yield* drain(op);

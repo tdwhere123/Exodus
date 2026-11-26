@@ -200,6 +200,8 @@ export const casPointer = Effect.fn("PersonaStore.casPointer")(function* (input:
   return rows.length === 1;
 });
 
+const decodeRevision = Schema.decodeEffect(Revision);
+
 export const listBotRevisions = Effect.fn("PersonaStore.listBotRevisions")(function* (
   botId: BotId,
   documentKind: "self_agreement" | "self_habits",
@@ -209,7 +211,7 @@ export const listBotRevisions = Effect.fn("PersonaStore.listBotRevisions")(funct
     SELECT revision FROM exodus_persona_versions
     WHERE owner_kind = 'bot' AND owner_id = ${botId} AND document_kind = ${documentKind}
   `;
-  return yield* Effect.forEach(rows, (row) => Schema.decodeEffect(Revision)(row.revision).pipe(Effect.mapError(() => corrupt(documentKind))));
+  return yield* Effect.forEach(rows, (row) => decodeRevision(row.revision).pipe(Effect.mapError(() => corrupt(documentKind))));
 });
 
 export const snapshotPersonaRefs = Effect.fn("PersonaStore.snapshotPersonaRefs")(function* (

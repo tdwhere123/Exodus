@@ -13,7 +13,6 @@ import {
   type PhysicalResourceOperationalNoticeKind,
 } from "@exodus/contracts";
 import {
-  BotId,
   EntityVersion,
   EXODUS_AUTOMATION_COMMAND_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
@@ -376,22 +375,24 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
   const physicalResourceHandlers = yield* makePhysicalResourceQueryHandlers();
 
   return {
-    [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: (input) =>
-      Effect.gen(function* () {
+    [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: Effect.fn("ws.handlers.exodusQuery.richContentList")(
+      function* (input) {
         const principal = verifyHumanReadPrincipal(yield* resolveSession(deps));
         return yield* richContent.listViews({
           ...input,
           ...(input.caller === undefined && principal !== undefined ? { principal } : {}),
         });
-      }),
-    [EXODUS_RICH_CONTENT_QUERY_METHODS.replay]: (input) =>
-      Effect.gen(function* () {
-        const principal = verifyHumanReadPrincipal(yield* resolveSession(deps));
-        return yield* richContent.replayView({
-          ...input,
-          ...(input.caller === undefined && principal !== undefined ? { principal } : {}),
-        });
-      }),
+      },
+    ),
+    [EXODUS_RICH_CONTENT_QUERY_METHODS.replay]: Effect.fn(
+      "ws.handlers.exodusQuery.richContentReplay",
+    )(function* (input) {
+      const principal = verifyHumanReadPrincipal(yield* resolveSession(deps));
+      return yield* richContent.replayView({
+        ...input,
+        ...(input.caller === undefined && principal !== undefined ? { principal } : {}),
+      });
+    }),
     [EXODUS_OBSERVATION_QUERY_METHODS.snapshot]: (input) =>
       observationQuery
         .snapshot({
@@ -455,14 +456,18 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
       lifecycle
         .getDeletionJobProgress(input)
         .pipe(Effect.map((progress) => ({ progress })), Effect.catch(asInternalFault)),
-    [EXODUS_MILESTONE_DEEP_LINK_METHODS.open]: (input) =>
-      Effect.gen(function* () {
+    [EXODUS_MILESTONE_DEEP_LINK_METHODS.open]: Effect.fn(
+      "ws.handlers.exodusQuery.milestoneDeepLinkOpen",
+    )(
+      function* (input) {
         const principal = verifyHumanReadPrincipal(yield* resolveSession(deps));
         if (principal === undefined) {
           return { status: "denied", reason: "source_scope_denied" } as const;
         }
         return yield* milestoneDeepLink.openForPrincipal(input.target, principal);
-      }).pipe(Effect.catch(asInternalFault)),
+      },
+      Effect.catch(asInternalFault),
+    ),
     [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot]: physicalResourceHandlers.snapshot,
     [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe]: physicalResourceHandlers.subscribe,
   } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ExodusQueryRpcGroup>>;
@@ -646,87 +651,93 @@ export const makeExodusHumanCommandHandlers = Effect.fn("ws.handlers.exodusComma
       });
 
     return {
-      [EXODUS_AUTOMATION_COMMAND_METHODS.putGrant]: (input) =>
-        Effect.gen(function* () {
-          yield* requireHumanOperator();
-          return yield* automationGrants.dispatchHuman({
+      [EXODUS_AUTOMATION_COMMAND_METHODS.putGrant]: Effect.fn(
+        "ws.handlers.exodusCommands.putGrant",
+      )(function* (input) {
+        yield* requireHumanOperator();
+        return yield* automationGrants.dispatchHuman({
+          requestId: input.requestId,
+          expectedVersion: input.expectedVersion,
+          command: "automation.putGrant",
+          payload: {
+            grantId: input.grantId,
+            botId: input.botId,
+            projectId: input.projectId,
+            ceiling: input.ceiling,
+          },
+        });
+      }),
+      [EXODUS_AUTOMATION_COMMAND_METHODS.revokeGrant]: Effect.fn(
+        "ws.handlers.exodusCommands.revokeGrantHandler",
+      )(function* (input) {
+        yield* requireHumanOperator();
+        return yield* revokeAutomationGrantForHuman(sql, commandAdmission, automationGrants, input);
+      }),
+      [EXODUS_AUTOMATION_COMMAND_METHODS.confirmProposal]: Effect.fn(
+        "ws.handlers.exodusCommands.confirmProposal",
+      )(function* (input) {
+        yield* requireHumanOperator();
+        return yield* automationGrants.dispatchHuman({
+          requestId: input.requestId,
+          expectedVersion: input.expectedVersion,
+          command: "automation.confirmProposal",
+          payload: {
+            subscriptionId: input.subscriptionId,
+            ruleId: input.ruleId,
+            proposalDigest: input.proposalDigest,
+            proposalRequestId: input.proposalRequestId,
+            grantId: input.grantId,
+            expectedGrantRevision: input.expectedGrantRevision,
+          },
+        });
+      }),
+      [EXODUS_AUTOMATION_COMMAND_METHODS.rejectProposal]: Effect.fn(
+        "ws.handlers.exodusCommands.rejectProposalHandler",
+      )(function* (input) {
+        yield* requireHumanOperator();
+        return yield* rejectAutomationProposalForHuman(sql, commandAdmission, input);
+      }),
+      [EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.grant]: Effect.fn(
+        "ws.handlers.exodusCommands.disclosureGrant",
+      )(function* (input) {
+        yield* requireHumanOperator();
+        return yield* provideCommandDeps(
+          dispatchHumanSourceDisclosureCommand({
             requestId: input.requestId,
-            expectedVersion: input.expectedVersion,
-            command: "automation.putGrant",
+            expectedVersion: null,
+            command: GrantSourceDisclosureCommand,
             payload: {
-              grantId: input.grantId,
-              botId: input.botId,
-              projectId: input.projectId,
-              ceiling: input.ceiling,
+              ...(input.disclosureId === undefined ? {} : { disclosureId: input.disclosureId }),
+              targetBotId: input.targetBotId,
+              ...(input.ruleId === undefined ? {} : { ruleId: input.ruleId }),
+              ...(input.sourceId === undefined ? {} : { sourceId: input.sourceId }),
+              ...(input.sourceRevision === undefined
+                ? {}
+                : { sourceRevision: input.sourceRevision }),
+              ...(input.subscriptionId === undefined
+                ? {}
+                : { subscriptionId: input.subscriptionId }),
+              ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
             },
-          });
-        }),
-      [EXODUS_AUTOMATION_COMMAND_METHODS.revokeGrant]: (input) =>
-        Effect.gen(function* () {
-          yield* requireHumanOperator();
-          return yield* revokeAutomationGrantForHuman(sql, commandAdmission, automationGrants, input);
-        }),
-      [EXODUS_AUTOMATION_COMMAND_METHODS.confirmProposal]: (input) =>
-        Effect.gen(function* () {
-          yield* requireHumanOperator();
-          return yield* automationGrants.dispatchHuman({
+          }),
+        );
+      }),
+      [EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.revoke]: Effect.fn(
+        "ws.handlers.exodusCommands.disclosureRevoke",
+      )(function* (input) {
+        yield* requireHumanOperator();
+        return yield* provideCommandDeps(
+          dispatchHumanSourceDisclosureCommand({
             requestId: input.requestId,
-            expectedVersion: input.expectedVersion,
-            command: "automation.confirmProposal",
-            payload: {
-              subscriptionId: input.subscriptionId,
-              ruleId: input.ruleId,
-              proposalDigest: input.proposalDigest,
-              proposalRequestId: input.proposalRequestId,
-              grantId: input.grantId,
-              expectedGrantRevision: input.expectedGrantRevision,
-            },
-          });
-        }),
-      [EXODUS_AUTOMATION_COMMAND_METHODS.rejectProposal]: (input) =>
-        Effect.gen(function* () {
-          yield* requireHumanOperator();
-          return yield* rejectAutomationProposalForHuman(sql, commandAdmission, input);
-        }),
-      [EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.grant]: (input) =>
-        Effect.gen(function* () {
-          yield* requireHumanOperator();
-          return yield* provideCommandDeps(
-            dispatchHumanSourceDisclosureCommand({
-              requestId: input.requestId,
-              expectedVersion: null,
-              command: GrantSourceDisclosureCommand,
-              payload: {
-                ...(input.disclosureId === undefined ? {} : { disclosureId: input.disclosureId }),
-                targetBotId: input.targetBotId,
-                ...(input.ruleId === undefined ? {} : { ruleId: input.ruleId }),
-                ...(input.sourceId === undefined ? {} : { sourceId: input.sourceId }),
-                ...(input.sourceRevision === undefined
-                  ? {}
-                  : { sourceRevision: input.sourceRevision }),
-                ...(input.subscriptionId === undefined
-                  ? {}
-                  : { subscriptionId: input.subscriptionId }),
-                ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
-              },
-            }),
-          );
-        }),
-      [EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.revoke]: (input) =>
-        Effect.gen(function* () {
-          yield* requireHumanOperator();
-          return yield* provideCommandDeps(
-            dispatchHumanSourceDisclosureCommand({
-              requestId: input.requestId,
-              expectedVersion:
-                input.expectedRevision === undefined || input.expectedRevision === null
-                  ? null
-                  : EntityVersion.make(input.expectedRevision),
-              command: RevokeSourceDisclosureCommand,
-              payload: { disclosureId: input.disclosureId },
-            }),
-          );
-        }),
+            expectedVersion:
+              input.expectedRevision === undefined || input.expectedRevision === null
+                ? null
+                : EntityVersion.make(input.expectedRevision),
+            command: RevokeSourceDisclosureCommand,
+            payload: { disclosureId: input.disclosureId },
+          }),
+        );
+      }),
     } satisfies Pick<ExodusRpcHandlers, ExodusHumanCommandTag>;
   },
 );

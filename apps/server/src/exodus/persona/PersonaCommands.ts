@@ -134,25 +134,30 @@ export const makePersonaCommandHandlers = (
     [ResetPersonaDocumentCommand, Object.assign(resetDocument(documents), { prepare: preparePersonaCommand(documents) })],
   ]);
 
+const decodeEditAboutMePayloadOption = Schema.decodeUnknownOption(EditAboutMePayload);
+const decodeResetPersonaDocumentPayloadOption = Schema.decodeUnknownOption(
+  ResetPersonaDocumentPayload,
+);
+
 const preparePersonaCommand = (documents: PersonaDocuments["Service"]) =>
   Effect.fn("PersonaCommands.prepare")(function* (
     envelope: CommandEnvelope,
     use: Effect.Effect<CommandReceipt, CommandError>,
   ) {
     if (envelope.command === EditAboutMeCommand) {
-      const payload = Schema.decodeUnknownOption(EditAboutMePayload)(envelope.payload);
+      const payload = decodeEditAboutMePayloadOption(envelope.payload);
       if (Option.isSome(payload)) {
         return yield* documents.withStagedBlobs(
           [{ selector: { kind: "about_me" }, content: payload.value.content }], use,
-        ).pipe(Effect.catchTag("PersonaStorageError", () => Effect.fail(faultError)));
+        ).pipe(Effect.catchTags({ PersonaStorageError: () => Effect.fail(faultError) }));
       }
     }
     if (envelope.command === ResetPersonaDocumentCommand) {
-      const payload = Schema.decodeUnknownOption(ResetPersonaDocumentPayload)(envelope.payload);
+      const payload = decodeResetPersonaDocumentPayloadOption(envelope.payload);
       if (Option.isSome(payload) && payload.value.selector.kind !== "public_baseline") {
         return yield* documents.withStagedBlobs(
           [{ selector: payload.value.selector, content: "" }], use,
-        ).pipe(Effect.catchTag("PersonaStorageError", () => Effect.fail(faultError)));
+        ).pipe(Effect.catchTags({ PersonaStorageError: () => Effect.fail(faultError) }));
       }
     }
     return yield* use;

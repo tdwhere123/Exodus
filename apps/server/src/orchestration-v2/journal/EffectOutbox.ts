@@ -175,11 +175,18 @@ const decodeRequest = Schema.decodeUnknownEffect(
 );
 const decodeOutcomeCode = Schema.decodeUnknownEffect(Schema.NullOr(EffectOutboxOutcomeCode));
 
-const rowToEffect = Effect.fn("EffectOutbox.rowToEffect")(function* (row: EffectRow) {
-  if (Option.isNone(DateTime.make(row.created_at))) {
+const rowToEffect = Effect.fn("EffectOutbox.rowToEffect")(function* (
+  row: EffectRow,
+  options?: { readonly allowUnreadableTimestamps?: boolean },
+) {
+  const allowInvalidTimestamps =
+    options?.allowUnreadableTimestamps === true &&
+    row.status === "failed" &&
+    row.outcome_code === "unreadable";
+  if (!allowInvalidTimestamps && Option.isNone(DateTime.make(row.created_at))) {
     return yield* Effect.fail(`Invalid created_at timestamp: ${row.created_at}`);
   }
-  if (Option.isNone(DateTime.make(row.available_at))) {
+  if (!allowInvalidTimestamps && Option.isNone(DateTime.make(row.available_at))) {
     return yield* Effect.fail(`Invalid available_at timestamp: ${row.available_at}`);
   }
   const outcomeCode = yield* decodeOutcomeCode(row.outcome_code);
@@ -283,7 +290,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
     };
 
     const decodeRows = (operation: string, rows: ReadonlyArray<EffectRow>) =>
-      Effect.forEach(rows, rowToEffect).pipe(
+      Effect.forEach(rows, (row) => rowToEffect(row, { allowUnreadableTimestamps: true })).pipe(
         Effect.mapError((cause) => new EffectOutboxError({ operation, cause })),
       );
 
@@ -351,7 +358,9 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           NodeSqliteClient.readOnly,
           Effect.flatMap((rows) => {
             const row = rows[0];
-            return row === undefined ? Effect.succeedNone : rowToEffect(row).pipe(Effect.asSome);
+            return row === undefined
+              ? Effect.succeedNone
+              : rowToEffect(row, { allowUnreadableTimestamps: true }).pipe(Effect.asSome);
           }),
           Effect.mapError((cause) => new EffectOutboxError({ operation: "get", effectId, cause })),
         ),

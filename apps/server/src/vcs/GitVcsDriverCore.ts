@@ -1198,8 +1198,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       }),
     );
 
-  const execute: GitVcsDriver.GitVcsDriver["Service"]["execute"] = (input) =>
-    Effect.gen(function* () {
+  // Untraced: Effect.withSpan(input.operation, ...) below establishes the operation span.
+  const execute: GitVcsDriver.GitVcsDriver["Service"]["execute"] = Effect.fnUntraced(
+    function* (input) {
       const unmanaged = executeRaw(input);
       if (isHeavyGitCommand(input.args)) {
         const admission = Option.isSome(configuredAdmission)
@@ -1217,30 +1218,23 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         return yield* unmanaged;
       const lane = (yield* GitVcsDriver.BackgroundGitWork) ? backgroundGitProcesses : gitProcesses;
       return yield* lane.withPermits(1)(unmanaged);
-    }).pipe(
-      Effect.scoped,
-      Effect.catchTag("ManagedLaunchError", (cause) => Effect.fail(new GitCommandError({
-        ...gitCommandContext(input), detail: cause.message, cause,
-      }))),
-      withMetrics({
-        counter: gitCommandsTotal,
-        timer: gitCommandDuration,
-        attributes: {
-          operation: input.operation,
-        },
-      }),
-      Effect.withSpan(input.operation, {
-        kind: "client",
-        attributes: {
-          "git.operation": input.operation,
-          "git.cwd": input.cwd,
-          "git.args_count": input.args.length,
-        },
-      }),
-      // Outside the process permit: resolving the repository may itself need one.
-      (execution) =>
-        input.writesSharedConfig ? withSharedConfigLock(input.cwd, execution) : execution,
-    );
+    },
+    (effect, input) =>
+      effect.pipe(
+        Effect.scoped,
+        Effect.catchTags({
+          ManagedLaunchError: (cause) =>
+            Effect.fail(new GitCommandError({ ...gitCommandContext(input), detail: cause.message, cause })),
+        }),
+        withMetrics({ counter: gitCommandsTotal, timer: gitCommandDuration, attributes: { operation: input.operation } }),
+        Effect.withSpan(input.operation, {
+          kind: "client",
+          attributes: { "git.operation": input.operation, "git.cwd": input.cwd, "git.args_count": input.args.length },
+        }),
+        // Outside the process permit: resolving the repository may itself need one.
+        (execution) => (input.writesSharedConfig ? withSharedConfigLock(input.cwd, execution) : execution),
+      ),
+  );
 
   const checkoutCache = yield* makeWorktreeCheckoutCache({
     cacheDir: worktreeCheckoutCacheDir,

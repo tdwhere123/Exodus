@@ -199,13 +199,16 @@ const RulePause = Schema.Struct({
   ruleId: ObservationRuleId,
   paused: Schema.Boolean,
 });
+const decodeRuleConfirmation = Schema.decodeUnknownEffect(RuleConfirmation);
+const decodeRulePause = Schema.decodeUnknownEffect(RulePause);
+const decodeGrantInput = Schema.decodeUnknownEffect(GrantInput);
 
 const confirmProposalInTx = Effect.fn("AutomationGrants.confirmProposal")(function* (
   envelope: CommandEnvelope,
   now: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const input = yield* Schema.decodeUnknownEffect(RuleConfirmation)(envelope.payload)
+  const input = yield* decodeRuleConfirmation(envelope.payload)
     .pipe(Effect.mapError(() => invalidated));
   const sub = yield* readSubscriptionInTx(input.subscriptionId).pipe(
     Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }),
@@ -274,7 +277,7 @@ const make = Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const now = DateTime.formatIso(yield* DateTime.now);
         if (envelope.command === "automation.setPaused") {
-          const input = yield* Schema.decodeUnknownEffect(RulePause)(envelope.payload)
+          const input = yield* decodeRulePause(envelope.payload)
             .pipe(Effect.mapError(() => invalidated));
           const rules = yield* listObservationRulesInTx(input.subscriptionId).pipe(
             Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }),
@@ -317,7 +320,7 @@ const make = Effect.gen(function* () {
         }
         if (envelope.command !== "automation.putGrant" && envelope.command !== "automation.revokeGrant")
           return yield* Effect.fail(invalidated);
-        const input = yield* Schema.decodeUnknownEffect(GrantInput)(envelope.payload)
+        const input = yield* decodeGrantInput(envelope.payload)
           .pipe(Effect.mapError(() => invalidated));
         const grants = yield* listAutomationGrantsInTx(input.botId, input.projectId)
           .pipe(Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }));

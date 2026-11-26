@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- unit names and RAM size come from the host.
 import * as NodeCrypto from "node:crypto";
-import * as NodeFs from "node:fs/promises";
+import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 
 import {
@@ -526,7 +526,7 @@ export const drainOperationScope = Effect.fn("AgentScope.drainOperation")(functi
   // rmdir atomically excludes a late attach after the empty observation.
   if (empty) {
     yield* Effect.tryPromise({
-      try: () => NodeFs.rmdir(directory),
+      try: () => NodeFSP.rmdir(directory),
       catch: (cause) => PlatformError.systemError({
         _tag: "Unknown",
         module: "FileSystem",

@@ -299,7 +299,6 @@ export function makeQueuedRunStart({
     queuedRun: OrchestrationV2Run,
     queuedMessage: OrchestrationV2ConversationMessage | undefined,
   ) {
-    const threadId = projection.thread.id;
     // Move queued ordinals after runs that started while they waited to preserve transcript and checkpoint order.
     // Started runs have prompts; cancelled queued messages do not.
     const startedAhead = projection.runs.some(

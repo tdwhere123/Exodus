@@ -460,13 +460,20 @@ export const recordCorrelationInTx = Effect.fn("ObservationStore.recordCorrelati
   return rows.length > 0;
 });
 
+const encodeRuleAction = Schema.encodeEffect(RuleActionJson);
+const decodeRuleAction = Schema.decodeUnknownEffect(RuleActionJson);
+const NullableProposalJson = Schema.NullOr(ProposalJson);
+const encodeNullableProposal = Schema.encodeEffect(NullableProposalJson);
+const decodeNullableProposal = Schema.decodeUnknownEffect(NullableProposalJson);
+const encodeNullableSealedAction = Schema.encodeEffect(Schema.NullOr(SealedActionJson));
+
 export const createRuleInTx = Effect.fn("ObservationStore.createRule")(function* (
   input: Omit<ObservationRule, "version">,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rule = yield* decodeRule({ ...input, version: 1 });
-  const action = yield* Schema.encodeEffect(RuleActionJson)(rule.action);
-  const proposal = yield* Schema.encodeEffect(Schema.NullOr(ProposalJson))(rule.pendingProposal);
+  const action = yield* encodeRuleAction(rule.action);
+  const proposal = yield* encodeNullableProposal(rule.pendingProposal);
   yield* sql`
     INSERT INTO exodus_observation_rules (
       rule_id, subscription_id, executor_kind, responsible_bot_id, creator_kind, grant_id,
@@ -508,8 +515,8 @@ export const listObservationRulesInTx = Effect.fn("ObservationStore.listRules")(
     Effect.gen(function* () {
       return yield* decodeRule({
         ...row,
-        action: yield* Schema.decodeUnknownEffect(RuleActionJson)(actionJson),
-        pendingProposal: yield* Schema.decodeUnknownEffect(Schema.NullOr(ProposalJson))(pendingProposalJson),
+        action: yield* decodeRuleAction(actionJson),
+        pendingProposal: yield* decodeNullableProposal(pendingProposalJson),
         offlineCatchupEnabled: row.offlineCatchupEnabled === 1,
       });
     }),
@@ -523,7 +530,7 @@ export const recordDeliveryInTx = Effect.fn("ObservationStore.recordDelivery")(f
   const delivery = yield* decodeDelivery(input);
   const eventIds = yield* encodeEventIds(delivery.eventIds);
   const sourceRefs = yield* encodeSourceRefs(delivery.sourceRefs);
-  const sealedAction = yield* Schema.encodeEffect(Schema.NullOr(SealedActionJson))(delivery.sealedAction);
+  const sealedAction = yield* encodeNullableSealedAction(delivery.sealedAction);
   const rows = yield* sql`
     INSERT INTO exodus_observation_deliveries (
       delivery_id, subscription_id, rule_id, rule_version, channel, grant_id, grant_revision,
@@ -552,6 +559,8 @@ const DeliveryRow = Schema.Struct({
   sealedAction: Schema.NullOr(SealedActionJson),
 }).pipe(Schema.decodeTo(ObservationDelivery));
 
+const decodeDeliveryRow = Schema.decodeUnknownEffect(DeliveryRow);
+
 export const readObservationDeliveryInTx = Effect.fn("ObservationStore.readDelivery")(function* (
   deliveryId: string,
 ) {
@@ -565,7 +574,7 @@ export const readObservationDeliveryInTx = Effect.fn("ObservationStore.readDeliv
       status, execution_ref AS executionRef, reason, created_at AS createdAt, updated_at AS updatedAt
     FROM exodus_observation_deliveries WHERE delivery_id = ${deliveryId}
   `;
-  return row === undefined ? undefined : yield* Schema.decodeUnknownEffect(DeliveryRow)(row);
+  return row === undefined ? undefined : yield* decodeDeliveryRow(row);
 });
 
 export const appendObservationDeliveryInTx = Effect.fn("ObservationStore.appendDelivery")(function* (

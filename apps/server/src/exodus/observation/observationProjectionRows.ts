@@ -24,9 +24,9 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-export const OBSERVATION_SNAPSHOT_EVENT_LIMIT = 128;
-export const OBSERVATION_SNAPSHOT_DELIVERY_LIMIT = 128;
-export const OBSERVATION_SNAPSHOT_COVERAGE_LIMIT = 256;
+const OBSERVATION_SNAPSHOT_EVENT_LIMIT = 128;
+const OBSERVATION_SNAPSHOT_DELIVERY_LIMIT = 128;
+const OBSERVATION_SNAPSHOT_COVERAGE_LIMIT = 256;
 const PRIVATE_SUMMARY_TITLE = "Private observation event";
 const PRIVATE_REDACTED_PAYLOAD: Schema.Json = { redacted: true, ownerKind: "user_private" };
 
@@ -532,7 +532,7 @@ export const readSnapshotInTx = Effect.fn("ObservationQuery.readSnapshot")(funct
       sql,
       [],
       false,
-      { ...(request.botId === undefined ? {} : { botId: request.botId }) },
+      request.botId === undefined ? {} : { botId: request.botId },
       nowIso,
     );
     return {

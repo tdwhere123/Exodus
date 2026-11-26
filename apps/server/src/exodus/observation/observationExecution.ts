@@ -47,7 +47,7 @@ import {
 const generation = uuidV4Unsafe();
 const monotonicNow = () => NonNegativeInt.make(Math.floor(performance.now()));
 const denied = { _tag: "permission_denied" } as const;
-export const encodeObservationWake = Schema.encodeEffect(
+const encodeObservationWake = Schema.encodeEffect(
   Schema.fromJsonString(ThinObservationWakeHeader),
 );
 const decodeWorkerStart = Schema.decodeUnknownOption(StartWorkerResult);
@@ -376,7 +376,7 @@ const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (deliver
   const sealedAction = {
     schemaVersion: 1,
     targetKind: rule.executorKind,
-    causalRootId: delivery.eventIds[0] ?? delivery.deliveryId,
+    causalRootId: members[0]?.eventId ?? delivery.deliveryId,
     causalParentId: null,
     causalDepth: NonNegativeInt.make(0),
     disclosures,

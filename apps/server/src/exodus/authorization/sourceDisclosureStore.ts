@@ -130,7 +130,7 @@ const requireActiveBotInTx = Effect.fn("SourceDisclosureStore.requireActiveBot")
   return bot !== undefined && bot.lifecycle === "active" && bot.barrier === null;
 });
 
-export const readSourceDisclosureInTx = Effect.fn("SourceDisclosureStore.read")(function* (
+const readSourceDisclosureInTx = Effect.fn("SourceDisclosureStore.read")(function* (
   disclosureId: SourceDisclosureId,
 ) {
   const sql = yield* SqlClient.SqlClient;

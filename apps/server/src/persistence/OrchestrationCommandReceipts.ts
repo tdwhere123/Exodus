@@ -22,6 +22,8 @@ import {
   type PersistenceSqlError,
 } from "./Errors.ts";
 
+const encodeCommandReceiptResultProof = Schema.encodeEffect(CommandReceiptResultProofJson);
+
 export const OrchestrationCommandReceipt = Schema.Struct({
   commandId: CommandId,
   aggregateKind: Schema.Literals(["project", "thread"]),
@@ -135,7 +137,7 @@ const makeOrchestrationCommandReceiptRepository = Effect.gen(function* () {
       yield* upsertReceiptRow(receipt);
       if (receipt.status !== "accepted" || settlement?.commandId !== receipt.commandId) return;
       if (settlement.proof !== undefined) {
-        const json = yield* Schema.encodeEffect(CommandReceiptResultProofJson)(settlement.proof);
+        const json = yield* encodeCommandReceiptResultProof(settlement.proof);
         yield* sql`
           UPDATE orchestration_command_receipts SET result_proof_json = ${json}
           WHERE command_id = ${receipt.commandId}

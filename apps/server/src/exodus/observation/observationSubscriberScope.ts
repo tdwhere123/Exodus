@@ -204,7 +204,7 @@ export class ScopedStreamTracker {
     this.entities.delete(mapKey);
     if (key.entity === "subscription") {
       this.activeSubIds.delete(key.subscriptionId);
-      for (const [childMapKey, entry] of [...this.entities.entries()]) {
+      for (const [childMapKey, entry] of this.entities.entries()) {
         if (entry.subscriptionId === key.subscriptionId) {
           this.entities.delete(childMapKey);
           removed.push({

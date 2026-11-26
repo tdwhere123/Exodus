@@ -276,9 +276,9 @@ const make = Effect.fn("makeHostResources")(function* () {
         previousUsage !== null && usage !== null && elapsedMicros > 0
           ? capacity - (usage - previousUsage) / elapsedMicros
           : null;
-      cgroupCpuUsed = cgroupIdle !== null;
       // Agents can run in sibling cgroups (agentScope.ts), so a busy host still counts.
       const hostIdle = hostUtilization === null ? null : cpu.count * (1 - hostUtilization);
+      cgroupCpuUsed = cgroupIdle !== null && (hostIdle === null || cgroupIdle <= hostIdle);
       const idle =
         cgroupIdle === null || hostIdle === null
           ? (cgroupIdle ?? hostIdle)

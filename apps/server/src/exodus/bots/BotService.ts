@@ -195,7 +195,7 @@ function makeCommitWrite(sql: SqlClient.SqlClient, events: OrchestrationEventSto
     if (seeds === undefined) return commit;
     return withBotSeeds(seeds.documents, seeds.items, commit).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.catchTag("PersonaStorageError", () => Effect.fail({ _tag: "internal_fault" } as const)),
+      Effect.catchTags({ PersonaStorageError: () => Effect.fail({ _tag: "internal_fault" } as const) }),
     );
   };
 }

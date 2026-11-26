@@ -37,22 +37,13 @@ import {
 } from "./observationProjectionStream.ts";
 
 export {
-  OBSERVATION_PROJECTION_AGGREGATE_KIND,
   OBSERVATION_PROJECTION_STREAM_ID,
-  OBSERVATION_PROJECTION_EVENT_TYPE,
-  OBSERVATION_REPLAY_PAGE_SIZE,
   type ObservationProjectionStoredEvent,
   appendObservationEventsInTx,
-  toObservationProjectionUpdates,
 } from "./observationProjectionStream.ts";
-export {
-  OBSERVATION_SNAPSHOT_EVENT_LIMIT,
-  OBSERVATION_SNAPSHOT_DELIVERY_LIMIT,
-  OBSERVATION_SNAPSHOT_COVERAGE_LIMIT,
-} from "./observationProjectionRows.ts";
 
-export const OBSERVATION_HISTORY_DEFAULT_LIMIT = 50;
-export const OBSERVATION_HISTORY_MAX_LIMIT = 200;
+const OBSERVATION_HISTORY_DEFAULT_LIMIT = 50;
+const OBSERVATION_HISTORY_MAX_LIMIT = 200;
 
 export interface ObservationLiveSummary {
   readonly subscriptionsActive: number;
