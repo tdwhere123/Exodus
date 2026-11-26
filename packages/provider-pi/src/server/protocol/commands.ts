@@ -6,7 +6,7 @@ import {
 import type { ProviderAdapterV2AssembledContext } from "@exodus/provider-core/server/ProviderAdapter";
 import * as Predicate from "effect/Predicate";
 
-// Pi RPC get_commands omits TUI builtins. Advertise /compact so T3 can map it to RPC compact.
+// Pi RPC get_commands omits TUI builtins. Advertise /compact so Exodus can map it to RPC compact.
 const PI_COMPACT_SLASH_COMMAND: ServerProviderSlashCommand = {
   name: "compact",
   description: "Summarize the conversation and reduce context usage",

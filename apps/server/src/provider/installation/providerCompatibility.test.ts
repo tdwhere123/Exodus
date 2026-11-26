@@ -23,12 +23,8 @@ import {
   ProviderCompatibilityPolicy,
   resolveProviderCompatibility,
 } from "./providerCompatibility.ts";
-import bundledManifest from "../catalog/model-manifest.json" with { type: "json" };
 
-const decodeCompatibilityPolicies = Schema.decodeUnknownSync(
-  Schema.Array(ProviderCompatibilityPolicy),
-);
-const driver = ProviderDriverKind.make("codex");
+const driver = ProviderDriverKind.make("fixture-provider");
 const policy: ProviderCompatibilityPolicy = {
   driver,
   t3CodeRange: ">=0.0.0",
@@ -43,7 +39,7 @@ const policy: ProviderCompatibilityPolicy = {
 };
 const provider: ServerProvider = {
   driver,
-  instanceId: ProviderInstanceId.make("codex-work"),
+  instanceId: ProviderInstanceId.make("fixture-work"),
   enabled: true,
   installed: true,
   version: "0.9.0",
@@ -59,30 +55,18 @@ const provider: ServerProvider = {
 describe("provider compatibility", () => {
   it("rates Pi versions from the bundled manifest", () => {
     const pi = ProviderDriverKind.make("pi");
-    assert.isUndefined(
-      resolveProviderCompatibility(
-        ModelManifest.BUNDLED_MODEL_MANIFEST.compatibility,
-        pi,
-        "1.0.0",
-        "0.0.45",
-      ),
+    const { compatibility, currentModels, providers } = ModelManifest.BUNDLED_MODEL_MANIFEST;
+    assert.deepEqual(
+      compatibility?.map((entry) => entry.driver),
+      [pi],
     );
-    assert.strictEqual(
-      resolveProviderCompatibility(
-        ModelManifest.BUNDLED_MODEL_MANIFEST.compatibility,
-        pi,
-        "0.84.3",
-      )?.status,
-      "supported",
-    );
-    assert.strictEqual(
-      resolveProviderCompatibility(
-        ModelManifest.BUNDLED_MODEL_MANIFEST.compatibility,
-        pi,
-        "0.84.2",
-      )?.status,
-      "broken",
-    );
+    assert.deepEqual(currentModels, {});
+    assert.deepEqual(providers, {});
+    assert.isUndefined(resolveProviderCompatibility(compatibility, pi, "1.0.0", "0.0.45"));
+    const supported = resolveProviderCompatibility(compatibility, pi, "0.84.3");
+    assert.strictEqual(supported?.status, "supported");
+    assert.strictEqual(supported?.recommendedRange, ">=1.0.0");
+    assert.strictEqual(resolveProviderCompatibility(compatibility, pi, "0.84.2")?.status, "broken");
   });
 
   it("compares dated build versions without treating semver prereleases as stable", () => {
@@ -114,31 +98,6 @@ describe("provider compatibility", () => {
     );
   });
 
-  it("marks Antigravity below 1.5 broken and recommends 1.5.12 in the bundled manifest", () => {
-    const policies = decodeCompatibilityPolicies(bundledManifest.compatibility);
-    const antigravity = ProviderDriverKind.make("antigravity");
-    for (const version of [
-      "1.1.1",
-      "1.3.0",
-      "1.4.1",
-      "1.4.5",
-      "1.4.9",
-      "agy_acp_server_1.4.5",
-      "1.4.5-beta",
-    ]) {
-      const advisory = resolveProviderCompatibility(policies, antigravity, version);
-      assert.strictEqual(advisory?.status, "broken", version);
-    }
-    const supported = resolveProviderCompatibility(policies, antigravity, "1.5.11");
-    assert.strictEqual(supported?.status, "supported");
-    assert.strictEqual(supported?.recommendedRange, ">=1.5.12 <2");
-    // Stable releases before 0.1.10 cannot install the CLI, so they keep the policy they shipped with.
-    assert.strictEqual(
-      resolveProviderCompatibility(policies, antigravity, "1.4.5", "0.1.9")?.status,
-      "supported",
-    );
-  });
-
   it("classifies boundaries and treats unlisted versions and release tags as unknown", () => {
     for (const [version, expected] of [
       ["0.9.9", "broken"],
@@ -154,17 +113,27 @@ describe("provider compatibility", () => {
     }
   });
 
-  it("applies policies only within their T3 Code version range", () => {
-    const scopedPolicy = { ...policy, t3CodeRange: ">=0.0.42 <0.1.0" };
+  it("selects the policy for the running release", () => {
+    const policies: ProviderCompatibilityPolicy[] = [
+      { ...policy, t3CodeRange: ">=0.0.42 <0.1.0" },
+      {
+        driver,
+        t3CodeRange: ">=0.1.0",
+        recommendedRange: ">=0.9.0",
+        ranges: [{ range: ">=0.9.0", status: "supported" }],
+      },
+    ];
     for (const version of ["0.0.42", "0.0.45"]) {
       assert.strictEqual(
-        resolveProviderCompatibility([scopedPolicy], driver, "0.9.0", version)?.status,
+        resolveProviderCompatibility(policies, driver, "0.9.0", version)?.status,
         "broken",
       );
     }
-    for (const version of ["0.0.41", "0.1.0"]) {
-      assert.isUndefined(resolveProviderCompatibility([scopedPolicy], driver, "0.9.0", version));
-    }
+    assert.isUndefined(resolveProviderCompatibility(policies, driver, "0.9.0", "0.0.41"));
+    assert.strictEqual(
+      resolveProviderCompatibility(policies, driver, "0.9.0", "0.1.0")?.status,
+      "supported",
+    );
   });
 
   it("relaxes remote policy without losing probe errors, and falls back when a policy is omitted", () => {
@@ -240,7 +209,7 @@ it.effect("a remote policy refresh preserves a newer health result on the regist
       driverKind: driver,
       enabled: true,
       displayName: undefined,
-      continuationIdentity: { driverKind: driver, continuationKey: "test-codex" },
+      continuationIdentity: { driverKind: driver, continuationKey: "fixture-account" },
       snapshot: {
         getSnapshot: Ref.get(health),
         refresh: Ref.get(health),

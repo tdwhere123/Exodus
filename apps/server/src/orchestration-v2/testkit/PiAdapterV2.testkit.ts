@@ -113,11 +113,12 @@ function replayValueMatches(expected: unknown, actual: unknown): boolean {
   return Object.is(expected, actual);
 }
 
-const ADAPTER_REQUEST_ID = /^t3-(?:prompt-)?\d+$/u;
+const ADAPTER_REQUEST_ID = /^exodus-(?:prompt-)?\d+$/u;
+const RECORDED_ADAPTER_REQUEST_ID = /^(?:exodus|t3)-(?:prompt-)?\d+$/u;
 
-function adapterRequestId(frame: unknown): string | undefined {
+function adapterRequestId(frame: unknown, pattern = ADAPTER_REQUEST_ID): string | undefined {
   const id = isRecord(frame) ? frame.id : undefined;
-  return typeof id === "string" && ADAPTER_REQUEST_ID.test(id) ? id : undefined;
+  return typeof id === "string" && pattern.test(id) ? id : undefined;
 }
 
 /** Rebind adapter request ids without pinning counters; provider ids that responses must echo stay exact. */
@@ -125,7 +126,7 @@ function withRequestId(expected: unknown, actual: unknown): unknown {
   const actualId = adapterRequestId(actual);
   return isRecord(expected) &&
     actualId !== undefined &&
-    (adapterRequestId(expected) !== undefined ||
+    (adapterRequestId(expected, RECORDED_ADAPTER_REQUEST_ID) !== undefined ||
       (expected.type === "prompt" && expected.id === undefined))
     ? { ...expected, id: actualId }
     : expected;
@@ -292,7 +293,7 @@ class PiReplayController {
       if (entry.type !== "expect_outbound") return false;
       if (this.consumed.has(index) || entryProcess(entry) !== process.ordinal) continue;
       if (!replayValueMatches(withRequestId(entry.frame, actual), actual)) continue;
-      const recordedId = adapterRequestId(entry.frame);
+      const recordedId = adapterRequestId(entry.frame, RECORDED_ADAPTER_REQUEST_ID);
       const actualId = adapterRequestId(actual);
       if (recordedId !== undefined && actualId !== undefined) {
         process.ids.set(recordedId, actualId);

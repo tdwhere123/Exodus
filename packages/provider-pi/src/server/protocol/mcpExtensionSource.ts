@@ -3,13 +3,13 @@ import {
   EXECUTION_CONTEXT_ACK_PATH,
   MCP_TOOL_EXPOSURE_HEADER,
 } from "@exodus/provider-core/server/mcpSession";
-// No T3 imports inside the string; resolve Pi and typebox from the user's Pi install.
+// No Exodus imports inside the string; resolve Pi and typebox from the user's Pi install.
 import { EXODUS_ORCHESTRATION_INSTRUCTIONS } from "@exodus/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@exodus/provider-core/server/runtimeInstructions";
 import { canonicalizeToolId, makeIsToolAllowed } from "../execution/toolCeiling.ts";
 import { allowsPiSkillCommand } from "../session/skillFilter.ts";
 
-export const PI_T3_MCP_EXTENSION_FILENAME = "pi-exodus-mcp-extension.ts";
+export const PI_EXODUS_MCP_EXTENSION_FILENAME = "pi-exodus-mcp-extension.ts";
 
 export const EXODUS_MCP_URL_ENV = "EXODUS_MCP_URL";
 export const EXODUS_MCP_BEARER_ENV = "EXODUS_MCP_BEARER_TOKEN";
@@ -19,7 +19,7 @@ export const EXODUS_PI_TOOL_CEILING_ENV = "EXODUS_PI_TOOL_CEILING";
 export const EXODUS_PI_REQUIRE_MCP_ENV = "EXODUS_PI_REQUIRE_MCP";
 export const EXODUS_PI_REQUIRE_GUARD_ENV = "EXODUS_PI_REQUIRE_GUARD";
 export const EXODUS_PI_ALLOWED_SKILLS_ENV = "EXODUS_PI_ALLOWED_SKILLS";
-export const PI_T3_SERVICE_TIER_COMMAND = "exodus-service-tier";
+export const PI_EXODUS_SERVICE_TIER_COMMAND = "exodus-service-tier";
 
 const PERSONA_SELF_WRITE_TOOL_IDS = [
   "mcp__exodus__update_self_agreement",
@@ -29,7 +29,7 @@ const PERSONA_SELF_WRITE_TOOL_IDS = [
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
 export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
 
-export const PI_T3_MCP_EXTENSION_SOURCE = `\
+export const PI_EXODUS_MCP_EXTENSION_SOURCE = `\
 import { stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -48,7 +48,7 @@ const TOOL_EXPOSURE_HEADER = ${JSON.stringify(MCP_TOOL_EXPOSURE_HEADER)};
 const DIRECT_TOOLS_RESPONSE_HEADER = "x-exodus-direct-tools";
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(EXODUS_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
-const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
+const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_EXODUS_SERVICE_TIER_COMMAND)};
 const PERSONA_SELF_WRITE_TOOLS = new Set(${JSON.stringify(PERSONA_SELF_WRITE_TOOL_IDS)});
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
@@ -90,7 +90,7 @@ function runtimeMode(): RuntimeMode {
     : "full-access";
 }
 
-// T3 keys "Always allow this session" on this text, so a cut summary ends with the
+// Exodus keys "Always allow this session" on this text, so a cut summary ends with the
 // full input's hash: calls that differ only past the cut get separate grants.
 function toolInputSummary(input: unknown): string {
   let text: string;
@@ -297,7 +297,7 @@ function createMcpClient(endpoint: string, token: string) {
   };
 }
 
-export default async function t3McpExtension(pi: ExtensionAPI) {
+export default async function exodusMcpExtension(pi: ExtensionAPI) {
   const endpoint = env(URL_ENV);
   const requiresGuard = env(REQUIRE_GUARD_ENV) === "1";
   const guard = (globalThis as typeof globalThis & {
@@ -356,7 +356,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   }
 
   // RPC has no trust prompt, so Pi skips an untrusted folder's protected resources. Session
-  // replacement reruns this factory without project_trust, and T3 drops notices outside a turn,
+  // replacement reruns this factory without project_trust, and Exodus drops notices outside a turn,
   // so check each session's first turn. An explicit --no-approve is deliberate and stays quiet.
   let projectTrustChecked = false;
   pi.on("before_agent_start", (_event, ctx) => {
@@ -407,7 +407,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     };
   });
 
-  // Pi has no service tier setting, so T3 sets one through this command before each turn.
+  // Pi has no service tier setting, so Exodus sets one through this command before each turn.
   // Only a tier the active model advertises is sent; Standard sends none.
   let serviceTier: string | undefined;
   pi.registerCommand(SERVICE_TIER_COMMAND, {
@@ -448,7 +448,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     if (changed) return replacement;
   });
 
-  // Pi deliberately leaves permission policy to extensions. T3's injected
+  // Pi deliberately leaves permission policy to extensions. Exodus's injected
   // bridge uses Pi's public blocking tool hook so the shared runtime modes
   // keep their normal meaning without replacing or shadowing Pi's runtime.
   // Only Pi's own search is known to be read-only. An extension that replaces
@@ -467,7 +467,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     const extensionPath = env(EXTENSION_PATH_ENV);
     if (extensionPath === undefined || !registered.has(name) || typeof pi.getAllTools !== "function") return false;
     // A user extension may own the same name. Only our registered HTTP bridge
-    // may inherit the canonical T3 server's read-only annotation.
+    // may inherit the canonical Exodus server's read-only annotation.
     return pi.getAllTools().some((tool) => tool.name === name &&
       typeof tool.sourceInfo?.path === "string" &&
       NodePath.resolve(tool.sourceInfo.path) === NodePath.resolve(extensionPath));

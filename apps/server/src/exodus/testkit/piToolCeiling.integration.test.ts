@@ -14,7 +14,7 @@ import * as Stream from "effect/Stream";
 
 import {
   buildPiRpcLaunch,
-  materializePiT3McpExtension,
+  materializePiExodusMcpExtension,
   EXODUS_MCP_BEARER_ENV,
   EXODUS_MCP_URL_ENV,
   makePiRpcConnection,
@@ -115,7 +115,7 @@ const fixture = Effect.fn("PiToolCeiling.fixture")(function* (
 ) {
   const harness = yield* makePiTestHarness({ replies });
   const fs = yield* FileSystem.FileSystem;
-  const bridgePath = yield* materializePiT3McpExtension(harness.agentDir);
+  const bridgePath = yield* materializePiExodusMcpExtension(harness.agentDir);
   const toolFixturePath = NodePath.join(harness.agentDir, "fixture-tools.ts");
   if (withToolExtension) yield* fs.writeFileString(toolFixturePath, fixtureTools);
   const marker = NodePath.join(harness.cwd, "unexpected-effect.txt");

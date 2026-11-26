@@ -13,7 +13,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import { acpSelectionTransition } from "@exodus/provider-core/server/selectionTransition";
 import * as ProviderSwitch from "./ProviderSwitchService.ts";
 import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 
@@ -28,6 +27,14 @@ const capabilitiesWithoutModelSwitch = {
     supportsModelSwitchInSession: false,
   },
 };
+
+const planNegotiatedModelSwitch: ProviderAdapter.ProviderAdapterV2["Service"]["planSelectionTransition"] =
+  ({ sessionCapabilities }) =>
+    Effect.succeed(
+      sessionCapabilities.sessions.supportsModelSwitchInSession
+        ? { type: "apply_on_next_turn" }
+        : { type: "reject", reason: "The session does not support model switching." },
+    );
 
 function projection(): OrchestrationV2ThreadProjection {
   return {
@@ -127,9 +134,7 @@ it.effect("releases the newest live session, not the newest record overall", () 
     assert.equal(result.transition.type, "restart_and_resume");
     assert.deepEqual(result.releaseProviderSessionIds, [newerLiveSessionId]);
   }).pipe(
-    Effect.provide(
-      layerTest({ [currentInstanceId]: { continuationKey: "pi:account:primary" } }),
-    ),
+    Effect.provide(layerTest({ [currentInstanceId]: { continuationKey: "pi:account:primary" } })),
   ),
 );
 
@@ -150,9 +155,7 @@ it.effect("creates a fresh session with handoff when every recorded session is d
     assert.equal(result.transition.type, "create_with_handoff");
     assert.deepEqual(result.releaseProviderSessionIds, []);
   }).pipe(
-    Effect.provide(
-      layerTest({ [currentInstanceId]: { continuationKey: "pi:account:primary" } }),
-    ),
+    Effect.provide(layerTest({ [currentInstanceId]: { continuationKey: "pi:account:primary" } })),
   ),
 );
 
@@ -204,9 +207,7 @@ it.effect("falls back to the native provider thread when every recorded session 
     assert.equal(result.transition.type, "restart_and_resume");
     assert.deepEqual(result.releaseProviderSessionIds, []);
   }).pipe(
-    Effect.provide(
-      layerTest({ [currentInstanceId]: { continuationKey: "pi:account:primary" } }),
-    ),
+    Effect.provide(layerTest({ [currentInstanceId]: { continuationKey: "pi:account:primary" } })),
   ),
 );
 
@@ -245,8 +246,9 @@ it.effect.each(["stopped", "error"] as const)(
       assert.deepEqual(result.releaseProviderSessionIds, []);
     }).pipe(
       Effect.provide(
-        layerTest({ [currentInstanceId]: { continuationKey: "pi:account:primary" } }, (input) =>
-          Effect.succeed(acpSelectionTransition(input)),
+        layerTest(
+          { [currentInstanceId]: { continuationKey: "pi:account:primary" } },
+          planNegotiatedModelSwitch,
         ),
       ),
     ),
@@ -263,8 +265,8 @@ it.effect("applies a model change on next turn after a settled thread's session 
     assert.deepEqual(result.releaseProviderSessionIds, []);
   }).pipe(
     Effect.provide(
-      layerTest({ [currentInstanceId]: { continuationKey: "pi:account:primary" } }, (input) =>
-        Effect.succeed(acpSelectionTransition(input)),
+      layerTest({ [currentInstanceId]: { continuationKey: "pi:account:primary" } }, () =>
+        Effect.die("There is no session record with a negotiated selection policy."),
       ),
     ),
   ),
@@ -282,8 +284,9 @@ it.effect("rejects a model change the dead record never negotiated support for",
     assert.instanceOf(result, ProviderSwitch.ProviderSwitchPlanError);
   }).pipe(
     Effect.provide(
-      layerTest({ [currentInstanceId]: { continuationKey: "pi:account:primary" } }, (input) =>
-        Effect.succeed(acpSelectionTransition(input)),
+      layerTest(
+        { [currentInstanceId]: { continuationKey: "pi:account:primary" } },
+        planNegotiatedModelSwitch,
       ),
     ),
   ),
