@@ -1,7 +1,6 @@
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import {
   CommandId,
-  isProviderNativeSubagentThread,
   type OrchestrationV2DomainEvent,
   type ProviderThreadId,
   type RunAttemptId,
@@ -18,12 +17,14 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EffectOutbox from "../journal/EffectOutbox.ts";
 import * as EventSink from "../commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
+import { isRestartBlocked } from "../../exodus/recovery/startupBarriers.ts";
 import {
   restartContinuationBlocked,
   restartContinuationRun,
@@ -175,6 +176,17 @@ export const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
   const outbox = yield* EffectOutbox.EffectOutboxV2;
+  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+  const restartBlocked = (threadId: ThreadId) =>
+    sql === undefined
+      ? Effect.succeed(false)
+      : isRestartBlocked(threadId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError(
+            (cause) =>
+              new ProviderRuntimeRecoveryError({ operation: "reconcile", threadId, cause }),
+          ),
+        );
   type RecoverySession = ProjectionStore.ProjectionRuntimeRecoveryState["providerSessions"][number];
   /** Shared sessions stop on their first recovered thread; later threads still decide wakes from pre-recovery liveness. */
   const sessionsLiveAtStart = (
@@ -252,11 +264,13 @@ export const make = Effect.gen(function* () {
     function* (
       stored: ProjectionStore.ProjectionRuntimeRecoveryState,
       trigger: "startup" | "shutdown",
-      continueAfterRestart: boolean,
+      continuationEnabled: boolean,
       stoppedThisPass: ReadonlyMap<string, RecoverySession> = new Map(),
     ) {
       const now = yield* DateTime.now;
       const projection = yield* rewindUnacceptedRuns(stored);
+      const continueAfterRestart =
+        continuationEnabled && !(yield* restartBlocked(projection.thread.id));
       let runs = [] as Array<OrchestrationV2ThreadProjection["runs"][number]>;
       for (const run of nonterminalRuns(projection)) {
         if (run.status === "waiting") {
@@ -285,34 +299,13 @@ export const make = Effect.gen(function* () {
       const pendingRequests = projection.runtimeRequests.filter(
         (request) => request.status === "pending",
       );
-      // The lost provider callback cannot resume; persisted questions can be
-      // answered by a new user message in threads that accept messages.
-      const questions = pendingRequests.filter(
-        (request) =>
-          request.kind === "user_input" &&
-          request.responseCapability.type === "live" &&
-          projection.turnItems.some(
-            (item) =>
-              item.type === "user_input_request" &&
-              item.requestId === request.id &&
-              item.nodeId === request.nodeId &&
-              item.questions.length > 0 &&
-              item.questions.every((question) => question.question.trim().length > 0),
-          ) &&
-          !isProviderNativeSubagentThread(projection.thread),
-      );
-      const recoveredRequestIds = new Set(questions.map((request) => request.id));
       const messageRequestNodeIds = new Set(
         pendingRequests
-          .filter(
-            (request) =>
-              request.responseCapability.type === "message" || recoveredRequestIds.has(request.id),
-          )
+          .filter((request) => request.responseCapability.type === "message")
           .map((request) => request.nodeId),
       );
       const requests = pendingRequests.filter(
-        (request) =>
-          request.responseCapability.type !== "message" && !recoveredRequestIds.has(request.id),
+        (request) => request.responseCapability.type !== "message",
       );
       // Delegated task rows, items and nodes stay open: the child settles them.
       const delegatedTaskNodeIds = new Set<string>([
@@ -639,16 +632,6 @@ export const make = Effect.gen(function* () {
           },
         });
       }
-      for (const question of questions) {
-        events.push({
-          id: yield* allocateEventId(),
-          type: "runtime-request.updated",
-          threadId: projection.thread.id,
-          nodeId: question.nodeId,
-          occurredAt: now,
-          payload: { ...question, responseCapability: { type: "message" } },
-        });
-      }
       for (const request of requests) {
         events.push({
           id: yield* allocateEventId(),
@@ -658,13 +641,32 @@ export const make = Effect.gen(function* () {
           occurredAt: now,
           payload: {
             ...request,
-            status: trigger === "startup" ? "expired" : "cancelled",
+            status: "expired",
             responseCapability: {
               type: "not_resumable",
               reason: `The server ${trigger === "startup" ? "restarted" : "shut down"} before this runtime request was resolved.`,
             },
             resolvedAt: now,
           },
+        });
+      }
+      // A callback can outlive its Run in the projection. Close its visible
+      // card even when the run-terminalization loop has no owner to visit.
+      const expiredRequestIds = new Set(requests.map(({ id }) => id));
+      const terminalizingRunIds = new Set(runs.map(({ id }) => id));
+      for (const item of projection.turnItems ?? []) {
+        if (item.type !== "approval_request" && item.type !== "user_input_request") continue;
+        if (!expiredRequestIds.has(item.requestId) || !isNonterminalTurnItemStatus(item.status))
+          continue;
+        if (item.runId !== null && terminalizingRunIds.has(item.runId)) continue;
+        events.push({
+          id: yield* allocateEventId(),
+          type: "turn-item.updated",
+          threadId: projection.thread.id,
+          ...(item.runId === null ? {} : { runId: item.runId }),
+          ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
+          occurredAt: now,
+          payload: cancelledItem(item, now),
         });
       }
       for (const run of runs) {
@@ -1192,7 +1194,8 @@ export const make = Effect.gen(function* () {
           const projection = yield* projections.getRuntimeRecoveryProjection(threadId);
           if (
             !resolveProjectSettings(enabled, projection.thread.projectId).settings
-              .continueThreadsAfterServerUpdate
+              .continueThreadsAfterServerUpdate ||
+            (yield* restartBlocked(threadId))
           )
             return;
           const run = restartContinuationRun(
