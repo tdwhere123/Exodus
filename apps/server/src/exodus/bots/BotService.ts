@@ -36,8 +36,8 @@ import { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
 import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import type { ToolExecutionCredential } from "../mcp/personaAccess.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
-import { executeBatchCreateInTx, retryFailedBatchInTx } from "./botBatch.ts";
-import { requireBatchExecutionCaller } from "./botBatchAuth.ts";
+import { executeBatchCreateInTx, readRetryItems, retryFailedBatchInTx } from "./botBatch.ts";
+import { authorizeBatchCreateCaller, requireBatchExecutionCaller } from "./botBatchAuth.ts";
 import { evaluateBotModelReadiness, evaluateBotsModelReadiness } from "./botModelReadiness.ts";
 import {
   readBotSkillConfigs,
@@ -48,6 +48,7 @@ import {
 } from "./botSkills.ts";
 import {
   createBotInTx,
+  withBotSeeds,
   listAllBots,
   readBotById,
   renameBotInTx,
@@ -154,8 +155,12 @@ function makeCommitWrite(sql: SqlClient.SqlClient, events: OrchestrationEventSto
       E | SqlError,
       SqlClient.SqlClient
     >,
-  ): Effect.Effect<A, CommandError> =>
-    Effect.uninterruptibleMask((restore) =>
+    seeds?: {
+      readonly documents: PersonaDocuments["Service"] | undefined;
+      readonly items: Parameters<typeof withBotSeeds>[1];
+    },
+  ): Effect.Effect<A, CommandError> => {
+    const commit = Effect.uninterruptibleMask((restore) =>
       sql
         .withTransaction(
           restore(
@@ -187,6 +192,12 @@ function makeCommitWrite(sql: SqlClient.SqlClient, events: OrchestrationEventSto
           Effect.mapError(mapSqlError),
         ),
     );
+    if (seeds === undefined) return commit;
+    return withBotSeeds(seeds.documents, seeds.items, commit).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.catchTag("PersonaStorageError", () => Effect.fail({ _tag: "internal_fault" } as const)),
+    );
+  };
 }
 
 function makeReadOps(
@@ -277,6 +288,7 @@ function makeCrudOps(
         createBotInTx(input, documents).pipe(
           Effect.map(({ result, changes }) => ({ value: result, changes })),
         ),
+        { documents, items: [input] },
       ),
     ),
     renameBot: Effect.fn("BotService.renameBot")((input) =>
@@ -322,23 +334,30 @@ function makeCrudOps(
 }
 
 function makeBatchOps(
+  sql: SqlClient.SqlClient,
   commitWrite: ReturnType<typeof makeCommitWrite>,
   documents: PersonaDocuments["Service"] | undefined,
   authorization: SourceAuthorization["Service"] | undefined,
 ): Pick<BotService["Service"], "batchCreateBots" | "retryFailedBatch"> {
   return {
-    batchCreateBots: Effect.fn("BotService.batchCreateBots")((input) =>
-      commitWrite(
+    batchCreateBots: Effect.fn("BotService.batchCreateBots")(function* (input) {
+      if (input.sourceRef == null || authorization === undefined) {
+        return yield* Effect.fail({ _tag: "permission_denied" } as const);
+      }
+      const sourceRef = input.sourceRef;
+      const caller = yield* requireBatchExecutionCaller(authorization, input.credential);
+      yield* authorizeBatchCreateCaller(caller, sourceRef, authorization).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(mapSqlError),
+      );
+      return yield* commitWrite(
         input.batchRequestId,
         Effect.gen(function* () {
-          if (input.sourceRef == null || authorization === undefined) {
-            return yield* Effect.fail({ _tag: "permission_denied" as const });
-          }
           const caller = yield* requireBatchExecutionCaller(authorization, input.credential);
           const { card, changes } = yield* executeBatchCreateInTx(
             {
               batchRequestId: input.batchRequestId,
-              initiator: { kind: "bot", caller, sourceRef: input.sourceRef },
+              initiator: { kind: "bot", caller, sourceRef },
               items: input.items,
               ...(input.retryFailedOnly === undefined
                 ? {}
@@ -349,15 +368,17 @@ function makeBatchOps(
           );
           return { value: card, changes };
         }),
-      ),
-    ),
-    retryFailedBatch: Effect.fn("BotService.retryFailedBatch")((input) =>
-      commitWrite(
+        { documents, items: input.items },
+      );
+    }),
+    retryFailedBatch: Effect.fn("BotService.retryFailedBatch")(function* (input) {
+      if (input.actor.kind !== "user") return yield* Effect.fail({ _tag: "permission_denied" } as const);
+      const { failedItems } = yield* readRetryItems(input).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(mapSqlError),
+      );
+      return yield* commitWrite(
         input.batchRequestId,
         Effect.gen(function* () {
-          if (input.actor.kind !== "user") {
-            return yield* Effect.fail({ _tag: "permission_denied" as const });
-          }
           const { card, changes } = yield* retryFailedBatchInTx(
             {
               batchRequestId: input.batchRequestId,
@@ -368,8 +389,9 @@ function makeBatchOps(
           );
           return { value: card, changes };
         }),
-      ),
-    ),
+        { documents, items: failedItems },
+      );
+    }),
   };
 }
 
@@ -422,7 +444,7 @@ const make = Effect.gen(function* () {
   const commitWrite = makeCommitWrite(sql, events);
   return BotService.of({
     ...makeCrudOps(commitWrite, documents),
-    ...makeBatchOps(commitWrite, documents, authorization),
+    ...makeBatchOps(sql, commitWrite, documents, authorization),
     ...makeSkillOps(commitWrite),
     ...makeReadOps(sql, providerRegistry),
   });

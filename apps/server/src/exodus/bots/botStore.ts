@@ -9,6 +9,7 @@ import {
   type Revision,
 } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
@@ -100,6 +101,26 @@ const seedInitialPersonaIfPresent = Effect.fn("ExodusBotStore.seedPersona")(func
   return result.document.revision;
 });
 
+class SeedBotIds extends Context.Reference<ReadonlyMap<string, BotId>>(
+  "exodus/bots/SeedBotIds", { defaultValue: () => new Map() },
+) {}
+
+export const withBotSeeds = Effect.fn("ExodusBotStore.withSeeds")(function* <A, E, R>(
+  documents: PersonaDocuments["Service"] | undefined,
+  items: ReadonlyArray<{ readonly itemKey?: string; readonly personaSeed?: string | null }>,
+  use: Effect.Effect<A, E, R>,
+) {
+  if (documents === undefined) return yield* use;
+  const ids = new Map<string, BotId>();
+  const blobs = items.flatMap(({ itemKey, personaSeed }) => {
+    if (!personaSeed?.trim()) return [];
+    const botId = BotId.make(uuidV4Unsafe());
+    ids.set(itemKey ?? "", botId);
+    return [{ selector: { kind: "self_agreement" as const, botId }, content: personaSeed }];
+  });
+  return yield* documents.withStagedBlobs(blobs, Effect.provideService(use, SeedBotIds, ids));
+});
+
 export const createBotInTx = Effect.fn("ExodusBotStore.createBot")(function* (
   input: {
     readonly name: string;
@@ -109,10 +130,11 @@ export const createBotInTx = Effect.fn("ExodusBotStore.createBot")(function* (
     readonly personaSeed?: string | null;
   },
   documents: PersonaDocuments["Service"] | undefined,
+  itemKey = "",
 ) {
   const sql = yield* SqlClient.SqlClient;
   const now = DateTime.formatIso(yield* DateTime.now);
-  const botId = BotId.make(uuidV4Unsafe());
+  const botId = (yield* SeedBotIds).get(itemKey) ?? BotId.make(uuidV4Unsafe());
   const conversationId = ConversationId.make(uuidV4Unsafe());
   const existingMain = yield* sql<{ readonly botId: string }>`
     SELECT bot_id AS botId FROM exodus_bots WHERE is_main = 1

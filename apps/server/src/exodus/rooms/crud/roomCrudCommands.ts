@@ -27,6 +27,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import type { CommandAdmission } from "../../admission/CommandAdmission.ts";
 import { interruptRemovedMemberRepliesInTx } from "../timeline/roomMemberInterrupt.ts";
 import {
+  RoomRowIntegrityError,
   type RoomStoreError,
   addRoomMemberInTx,
   changeRoomCoordinatorInTx,
@@ -69,7 +70,7 @@ const encodeRemoveMemberResult = Schema.encodeEffect(RemoveRoomMemberResult);
 function mapRoomStoreError(error: RoomStoreError | SqlError): PreconditionError | SqlError {
   switch (error._tag) {
     case "SqlError":
-      return error;
+      return error.reason.cause instanceof RoomRowIntegrityError ? internalFault : error;
     case "version_conflict":
       return {
         _tag: "version_conflict",

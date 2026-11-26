@@ -1,43 +1,57 @@
-import { TrimmedNonEmptyString } from "@exodus/contracts";
+import { IsoDateTime } from "@exodus/contracts";
 import {
   Revision,
   type BotId,
-  type PersonaDocumentKind,
+  PersonaDocumentKind,
   type PersonaOwner,
-  type PersonaTriggerSource,
-  type SourceId,
+  PersonaTriggerSource,
+  PersonaVersionRefs,
+  SourceId,
+  PersonaIntegrityError,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+
+import { blobRelativePath } from "./PersonaFiles.ts";
 
 const ownerIdOf = (owner: PersonaOwner): string => (owner.kind === "bot" ? owner.botId : "");
 
 export const VersionRow = Schema.Struct({
   ownerKind: Schema.Literals(["product", "user", "bot"]),
   ownerId: Schema.String,
-  documentKind: Schema.Literals(["public_baseline", "about_me", "self_agreement", "self_habits"]),
+  documentKind: PersonaDocumentKind,
   revision: Revision,
-  digest: TrimmedNonEmptyString,
-  byteLength: Schema.Number,
-  charLength: Schema.Number,
+  digest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+  byteLength: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  charLength: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   relativePath: Schema.String,
-  createdAt: Schema.String,
-  triggerSource: Schema.Literals([
-    "seed",
-    "user_edit",
-    "bot_self_agreement",
-    "bot_self_habits",
-    "user_revert",
-    "user_reset",
-    "product_release",
-  ]),
-  sourceRef: Schema.NullOr(Schema.String),
+  createdAt: IsoDateTime,
+  triggerSource: PersonaTriggerSource,
+  sourceRef: Schema.NullOr(SourceId),
   previousRevision: Schema.NullOr(Revision),
 });
 export type VersionRow = typeof VersionRow.Type;
 
 const decodeVersion = Schema.decodeUnknownEffect(VersionRow);
+
+const corrupt = (documentKind: PersonaDocumentKind, revision: Revision | null = null) =>
+  new PersonaIntegrityError({ anomaly: "tampered", documentKind, revision });
+
+const persistedVersion = Effect.fn("PersonaStore.decodeVersion")(function* (
+  row: unknown, owner: PersonaOwner, documentKind: PersonaDocumentKind,
+) {
+  const version = yield* decodeVersion(row).pipe(Effect.mapError(() => corrupt(documentKind)));
+  if (version.relativePath !== blobRelativePath(owner, documentKind, version.digest)) {
+    return yield* new PersonaIntegrityError({ anomaly: "escaped", documentKind, revision: version.revision });
+  }
+  return version;
+});
+
+const decodePointer = Schema.decodeUnknownEffect(Schema.Struct({
+  currentRevision: Schema.NullOr(Revision),
+  updatedAt: IsoDateTime,
+}));
 
 export const readPointer = Effect.fn("PersonaStore.readPointer")(function* (
   owner: PersonaOwner,
@@ -55,10 +69,7 @@ export const readPointer = Effect.fn("PersonaStore.readPointer")(function* (
   `;
   return row === undefined
     ? undefined
-    : {
-        currentRevision: row.currentRevision === null ? null : Revision.make(row.currentRevision),
-        updatedAt: row.updatedAt,
-      };
+    : yield* decodePointer(row).pipe(Effect.mapError(() => corrupt(documentKind)));
 });
 
 export const readVersion = Effect.fn("PersonaStore.readVersion")(function* (
@@ -77,12 +88,13 @@ export const readVersion = Effect.fn("PersonaStore.readVersion")(function* (
     WHERE owner_kind = ${owner.kind} AND owner_id = ${ownerIdOf(owner)}
       AND document_kind = ${documentKind} AND revision = ${revision}
   `;
-  return row === undefined ? undefined : yield* decodeVersion(row).pipe(Effect.orDie);
+  return row === undefined ? undefined : yield* persistedVersion(row, owner, documentKind);
 });
 
 export const listHistory = Effect.fn("PersonaStore.listHistory")(function* (
   owner: PersonaOwner,
   documentKind: PersonaDocumentKind,
+  page: { readonly limit?: number; readonly beforeRevision?: Revision } = {},
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql`
@@ -94,9 +106,11 @@ export const listHistory = Effect.fn("PersonaStore.listHistory")(function* (
     FROM exodus_persona_versions
     WHERE owner_kind = ${owner.kind} AND owner_id = ${ownerIdOf(owner)}
       AND document_kind = ${documentKind}
+    ${page.beforeRevision === undefined ? sql`` : sql`AND revision < ${page.beforeRevision}`}
     ORDER BY revision DESC
+    LIMIT ${page.limit === undefined ? -1 : page.limit + 1}
   `;
-  return yield* Effect.forEach(rows, (row) => decodeVersion(row).pipe(Effect.orDie));
+  return yield* Effect.forEach(rows, (row) => persistedVersion(row, owner, documentKind));
 });
 
 export const listRelativePaths = Effect.fn("PersonaStore.listRelativePaths")(function* () {
@@ -195,22 +209,28 @@ export const listBotRevisions = Effect.fn("PersonaStore.listBotRevisions")(funct
     SELECT revision FROM exodus_persona_versions
     WHERE owner_kind = 'bot' AND owner_id = ${botId} AND document_kind = ${documentKind}
   `;
-  return rows.map((row) => Revision.make(row.revision));
+  return yield* Effect.forEach(rows, (row) => Schema.decodeUnknownEffect(Revision)(row.revision).pipe(Effect.mapError(() => corrupt(documentKind))));
 });
 
 export const snapshotPersonaRefs = Effect.fn("PersonaStore.snapshotPersonaRefs")(function* (
   botId: BotId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql<{
-    readonly agreement: number | null;
-    readonly habits: number | null;
-  }>`
-    SELECT json_extract(snapshot_json, '$.personaVersionRefs.selfAgreementVersion') AS agreement,
-           json_extract(snapshot_json, '$.personaVersionRefs.selfHabitsVersion') AS habits
+  const rows = yield* sql<{ readonly json: string }>`
+    SELECT snapshot.snapshot_json AS json
     FROM exodus_execution_snapshots AS snapshot
-    JOIN exodus_execution_bindings AS binding
-      ON binding.binding_id = snapshot.binding_id
+    JOIN exodus_execution_bindings AS binding ON binding.binding_id = snapshot.binding_id
     WHERE binding.bot_id = ${botId}
   `;
+  return yield* Effect.forEach(rows, (row) => decodeSnapshotRefs(row.json).pipe(
+    Effect.map((snapshot) => ({
+      agreement: snapshot.personaVersionRefs.selfAgreementVersion,
+      habits: snapshot.personaVersionRefs.selfHabitsVersion,
+    })),
+    Effect.mapError(() => corrupt("self_agreement")),
+  ));
 });
+
+const decodeSnapshotRefs = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({
+  personaVersionRefs: PersonaVersionRefs,
+})));

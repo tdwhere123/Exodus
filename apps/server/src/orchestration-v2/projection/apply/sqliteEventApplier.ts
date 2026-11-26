@@ -51,20 +51,25 @@ export class ProviderBatchProjectionState extends Context.Reference<
   defaultValue: () => undefined,
 }) {}
 
+export function recordThreadTouch(touches: Map<ThreadId, string>, threadId: ThreadId, updatedAt: string) {
+  const previous = touches.get(threadId);
+  if (previous === undefined || previous < updatedAt) touches.set(threadId, updatedAt);
+}
+
 // Runs per projected event or once per batch; the projection or batch commit span traces it.
 export const writeThreadTouches = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
   touches: ReadonlyMap<ThreadId, string>,
 ) {
-  for (const [threadId, updatedAt] of touches) {
-    yield* sql`
-      UPDATE orchestration_v2_projection_threads
-      SET
-        updated_at = ${updatedAt},
-        payload_json = json_set(payload_json, '$.updatedAt', ${updatedAt})
-      WHERE thread_id = ${threadId}
-    `;
-  }
+  if (touches.size === 0) return;
+  const updates = JSON.stringify(Object.fromEntries(touches));
+  yield* sql`
+    UPDATE orchestration_v2_projection_threads AS thread
+    SET updated_at = touch.value,
+        payload_json = json_set(thread.payload_json, '$.updatedAt', touch.value)
+    FROM json_each(${updates}) AS touch
+    WHERE thread.thread_id = touch.key AND thread.updated_at <= touch.value
+  `;
 });
 
 // Dynamic tool output the client renders inline (HTML, viewed images, delegated
@@ -575,7 +580,7 @@ export function makeSqliteEventApplier(deps: {
 
         if (!event.type.startsWith("thread.")) {
           const updatedAt = yield* encodeThreadUpdatedAt(event.occurredAt);
-          if (batch !== undefined) batch.threadTouches.set(event.threadId, updatedAt);
+          if (batch !== undefined) recordThreadTouch(batch.threadTouches, event.threadId, updatedAt);
           else yield* writeThreadTouches(sql, new Map([[event.threadId, updatedAt]]));
         }
       },

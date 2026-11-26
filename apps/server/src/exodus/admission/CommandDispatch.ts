@@ -35,7 +35,6 @@ import { makeBotCommandHandlers } from "../bots/botCommands.ts";
 import { chapterCommandHandlers } from "../chapters/chapterService.ts";
 import { ForkService } from "../fork/forkService.ts";
 import { LifecycleService } from "../lifecycle/lifecycleService.ts";
-import { mainCommandHandlers } from "../main/mainCommands.ts";
 import { makePersonaCommandHandlers } from "../persona/PersonaCommands.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
 import { RichContentService } from "../rich-content/richContentService.ts";
@@ -110,9 +109,13 @@ const mapRichViewActionError =
     }
   };
 
-type CommandHandler = (
+type Admission = Effect.Effect<CommandReceipt, CommandError>;
+type CommandHandler = ((
   envelope: CommandEnvelope,
-) => Parameters<CommandAdmission["Service"]["admit"]>[1];
+) => Parameters<CommandAdmission["Service"]["admit"]>[1]) & {
+  readonly prepare?: (envelope: CommandEnvelope, use: Admission) =>
+    Effect.Effect<CommandReceipt, CommandError, SqlClient.SqlClient>;
+};
 
 export class CommandHandlers extends Context.Reference<ReadonlyMap<string, CommandHandler>>(
   "@exodus/server/exodus/admission/CommandHandlers",
@@ -179,7 +182,6 @@ export const layerCommandHandlers = Layer.effect(
       ...projectGrantCommandHandlers,
       ...makePersonaCommandHandlers(documents),
       ...makeBotCommandHandlers(documents),
-      ...mainCommandHandlers,
       ...chapterCommandHandlers,
       ...roomCrudCommandHandlers,
     ]);
@@ -264,7 +266,7 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
         envelope.expectedVersion !== null &&
         envelope.expectedVersion !== payload.envelope.sourceVersion
       ) {
-        return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
+        return yield* Effect.fail({ _tag: "version_conflict", expectedVersion: envelope.expectedVersion, actualVersion: payload.envelope.sourceVersion } as const);
       }
       const actionReceipt = yield* richContent
         .submitAction({
@@ -289,9 +291,12 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
     }
     const handler = handlers.get(envelope.command);
     if (handler !== undefined) {
+      const { prepare } = handler;
       const receipt = yield* admission.admit(
         envelope,
         Effect.suspend(() => handler(envelope)),
+        undefined,
+        prepare === undefined ? undefined : (use) => prepare(envelope, use),
       );
       if (envelope.command === RoomRemoveMemberCommand && receipt.outcome.kind === "success") {
         yield* interruptRemovedMemberWithRuntime(removalCleanup, {

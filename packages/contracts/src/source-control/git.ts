@@ -417,6 +417,11 @@ export class GitManagerError extends Schema.TaggedError<GitManagerError>()("GitM
   operation: Schema.String,
   cwd: Schema.String,
   detail: Schema.String,
+  completedSteps: Schema.optionalKey(Schema.Array(Schema.String)),
+  pullRequest: Schema.optionalKey(Schema.Struct({
+    number: Schema.optionalKey(Schema.Int),
+    url: Schema.optionalKey(Schema.String),
+  })),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {

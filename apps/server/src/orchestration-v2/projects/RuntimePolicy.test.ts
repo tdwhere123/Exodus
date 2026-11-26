@@ -463,6 +463,14 @@ it.effect(
         }),
         promotedProjectId,
       );
+      yield* sql`ALTER TABLE projection_projects RENAME TO unavailable_projects`;
+      assert.isUndefined(yield* RuntimePolicy.resolveBusinessProjectId({
+        cwd: promotedDir, projectId: promotedProjectId,
+      }));
+      assert.deepEqual(yield* RuntimePolicy.filterProjectScoped([promotedDir], (cwd) => ({ cwd })), []);
+      assert.equal((yield* Effect.flip(policy.resolve({
+        thread: { ...boundThread, worktreePath: promotedDir }, modelSelection,
+      })))._tag, "RuntimePolicyResolveError");
     }).pipe(
       Effect.scoped,
       Effect.provide(

@@ -179,20 +179,20 @@ const isScratchFolderOwnedByActiveProject = Effect.fn(
   services: ProjectScopeServices,
   pathService: Path.Path,
 ) {
-  let workspaceRoots: ReadonlyArray<string> = [];
-  if (Option.isSome(services.projectsOpt)) {
-    const allProjects = yield* services.projectsOpt.value
-      .list({ includeDeleted: false })
-      .pipe(Effect.orElseSucceed(() => []));
-    workspaceRoots = allProjects.map((project) => project.workspaceRoot);
-  } else if (Option.isSome(services.sqlOpt)) {
-    const rows = yield* services.sqlOpt.value<{ readonly workspaceRoot: string }>`
-      SELECT workspace_root AS workspaceRoot
-      FROM projection_projects
-      WHERE deleted_at IS NULL
-    `.pipe(Effect.orElseSucceed(() => []));
-    workspaceRoots = rows.map((row) => row.workspaceRoot);
-  }
+  const workspaceRoots = Option.isSome(services.projectsOpt)
+    ? yield* services.projectsOpt.value.list({ includeDeleted: false }).pipe(
+        Effect.map((projects) => projects.map((project) => project.workspaceRoot)),
+        Effect.orElseSucceed(() => undefined),
+      )
+    : Option.isSome(services.sqlOpt)
+      ? yield* services.sqlOpt.value<{ readonly workspaceRoot: string }>`
+          SELECT workspace_root AS workspaceRoot FROM projection_projects WHERE deleted_at IS NULL
+        `.pipe(
+          Effect.map((rows) => rows.map((row) => row.workspaceRoot)),
+          Effect.orElseSucceed(() => undefined),
+        )
+      : undefined;
+  if (workspaceRoots === undefined) return undefined;
   for (const rawRoot of workspaceRoots) {
     const projectRoot = yield* canonicalizePathForScope(services.fsOpt, pathService, rawRoot);
     if (projectRoot === scratchRoot) continue;
@@ -201,15 +201,13 @@ const isScratchFolderOwnedByActiveProject = Effect.fn(
   return false;
 });
 
-/**
- * Resolves the business project id for a session, returning `null` when a native thread or cwd
- * belongs to a projectless / managed-scratch session rather than an authorized project.
- */
-export const resolveBusinessProjectId = Effect.fn("RuntimePolicyV2.resolveBusinessProjectId")(
+const deferred = Symbol("project enumeration unavailable");
+
+const resolveBusinessScope = Effect.fn("RuntimePolicyV2.resolveBusinessScope")(
   function* (
     input: BusinessProjectScopeInput,
     capturedServices: ProjectScopeServices = emptyProjectScopeServices,
-  ): Effect.fn.Return<ProjectId | null | undefined> {
+  ): Effect.fn.Return<ProjectId | null | undefined | typeof deferred> {
     if (input.projectId === null) return null;
 
     const services = yield* resolveProjectScopeServices(capturedServices);
@@ -294,12 +292,21 @@ export const resolveBusinessProjectId = Effect.fn("RuntimePolicyV2.resolveBusine
           services,
           services.pathOpt.value,
         );
+        if (promoted === undefined) return deferred;
         if (!promoted) return null;
       }
     }
 
     return candidateProjectId;
   },
+);
+
+/** A confirmed scratch scope is null. An unresolved project identity is undefined. */
+export const resolveBusinessProjectId = (
+  input: BusinessProjectScopeInput,
+  capturedServices?: ProjectScopeServices,
+) => resolveBusinessScope(input, capturedServices).pipe(
+  Effect.map((scope) => scope === deferred ? undefined : scope),
 );
 
 export const isProjectlessSession = (
@@ -321,7 +328,7 @@ export const filterProjectScoped = <T>(
   capturedServices?: ProjectScopeServices,
 ): Effect.Effect<ReadonlyArray<T>> =>
   Effect.filter(items, (item) =>
-    isProjectlessSession(scopeOf(item), capturedServices).pipe(Effect.map((p) => !p)),
+    resolveBusinessScope(scopeOf(item), capturedServices).pipe(Effect.map((scope) => scope !== null && scope !== deferred)),
   );
 
 const filterThreadsByProject = <
@@ -369,8 +376,8 @@ export const whenProjectScoped = <A, E, R>(
   run: () => Effect.Effect<A, E, R>,
   capturedServices?: ProjectScopeServices,
 ): Effect.Effect<void, E, R> =>
-  isProjectlessSession(scope, capturedServices).pipe(
-    Effect.flatMap((projectless) => (projectless ? Effect.void : run().pipe(Effect.asVoid))),
+  resolveBusinessScope(scope, capturedServices).pipe(
+    Effect.flatMap((id) => (id === deferred || id === null ? Effect.void : run().pipe(Effect.asVoid))),
   );
 
 export const resolveWorkspaceIdentity = Effect.fn("RuntimePolicyV2.resolveWorkspaceIdentity")(
@@ -471,7 +478,7 @@ export const layerFromProjectStore: Layer.Layer<
             ? undefined
             : (yield* instance.snapshot.getSnapshot).supportedRuntimeModes;
         const cwd = yield* resolveCwd(projects, input);
-        const projectless = yield* isProjectlessSession(
+        const businessScope = yield* resolveBusinessScope(
           {
             threadId: input.thread.id,
             projectId: input.thread.projectId,
@@ -479,6 +486,13 @@ export const layerFromProjectStore: Layer.Layer<
           },
           scopeServices,
         );
+        if (businessScope === deferred) {
+          return yield* new RuntimePolicyResolveError({
+            projectId: input.thread.projectId, providerInstanceId: input.modelSelection.instanceId,
+            cause: "Active project enumeration failed.",
+          });
+        }
+        const projectless = businessScope === null;
         // The turn can still run in its own cwd, as a single-folder thread does.
         const workspace = projectless
           ? undefined

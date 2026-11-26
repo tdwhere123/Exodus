@@ -41,7 +41,7 @@ import {
 } from "../../../pullRequest/pullRequestTarget.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
-
+import { mutationErrorFields } from "./mutationOutcome.ts";
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
   ThreadManagementService.ThreadManagementService,
@@ -95,19 +95,19 @@ export class PullRequestThreadRequiredError extends Schema.TaggedError<PullReque
 
 export class PullRequestLinkFailedError extends Schema.TaggedError<PullRequestLinkFailedError>()(
   "PullRequestLinkFailedError",
-  { cause: Schema.Defect() },
+  { ...mutationErrorFields, cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Could not link the pull request.";
+    return this.detail ?? "Could not link the pull request.";
   }
 }
 
 export class PullRequestUnlinkFailedError extends Schema.TaggedError<PullRequestUnlinkFailedError>()(
   "PullRequestUnlinkFailedError",
-  { cause: Schema.Defect() },
+  { ...mutationErrorFields, cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Could not unlink the pull request.";
+    return this.detail ?? "Could not unlink the pull request.";
   }
 }
 
@@ -140,7 +140,7 @@ export class PullRequestGuideFailedError extends Schema.TaggedError<PullRequestG
 
 export class PullRequestForgeError extends Schema.TaggedError<PullRequestForgeError>()(
   "PullRequestForgeError",
-  { detail: Schema.optional(Schema.String), cause: Schema.optional(Schema.Defect()) },
+  mutationErrorFields,
 ) {
   override get message(): string {
     return this.detail ?? "Could not read this thread's project.";

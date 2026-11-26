@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
@@ -210,6 +211,13 @@ const linkedEnvironmentsOff = HttpServerResponse.jsonUnsafe(
   { status: 403, headers: { "cache-control": "no-store" } },
 );
 
+export const makeForgeCapabilityCache = <E>(lookup: (id: ThreadId) => Effect.Effect<boolean | undefined, E>) =>
+  Cache.makeWith(lookup, {
+    capacity: 1_000,
+    // The forge service may optimistically report support on host lookup failure.
+    timeToLive: (exit) => Exit.isSuccess(exit) && exit.value === false ? Duration.minutes(1) : Duration.zero,
+  });
+
 const makeMcpAuthMiddleware = Effect.gen(function* () {
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
   const sourceAuthorization = yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization);
@@ -256,10 +264,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
   };
   // Every request reads it, and a remote added mid-thread shows the tools within a minute.
-  const forgeOfThread = yield* Cache.make({
-    capacity: 1_000,
-    timeToLive: Duration.minutes(1),
-    lookup: (threadId: ThreadId): Effect.Effect<boolean | undefined> =>
+  const forgeOfThread = yield* makeForgeCapabilityCache(
+    (threadId: ThreadId) =>
       Option.isNone(pullRequests) || Option.isNone(projections)
         ? Effect.undefined
         : projections.value.findThread(threadId).pipe(
@@ -268,9 +274,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
                 ? Effect.undefined
                 : pullRequests.value.servesProject(thread.projectId),
             ),
-            Effect.orElseSucceed(() => undefined),
           ),
-  });
+  );
   const authenticateRequest = Effect.fn("McpHttpServer.authenticateRequest")(function* (
     request: HttpServerRequest.HttpServerRequest,
   ) {
@@ -337,7 +342,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const forge =
       limited.thread === undefined
         ? undefined
-        : yield* Cache.get(forgeOfThread, limited.thread.threadId);
+        : yield* Cache.get(forgeOfThread, limited.thread.threadId).pipe(Effect.orElseSucceed(() => undefined));
     return {
       ...limited,
       ...(executionToolIds === undefined ? {} : { executionToolIds }),

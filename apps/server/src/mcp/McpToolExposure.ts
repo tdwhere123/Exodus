@@ -2,6 +2,7 @@ import { CreateBotsToolName } from "@exodus/contracts/exodus";
 import { isExodusMcpToolAllowed } from "@exodus/provider-pi/server/toolCeiling";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 import * as Option from "effect/Option";
 
 import * as SourceAuthorization from "../exodus/authorization/SourceAuthorization.ts";
@@ -72,13 +73,10 @@ const resolveProtectedBaseSession = Effect.fnUntraced(function* (
   const sourceAuth = Option.getOrUndefined(
     yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization),
   );
-  if (sourceAuth === undefined) {
-    resolvedBaseSessions.set(scope, FAIL_CLOSED_BASE_SESSION);
-    return FAIL_CLOSED_BASE_SESSION;
-  }
-  const liveCaller = yield* sourceAuth
-    .readLiveCallerByThread(thread.threadId)
-    .pipe(Effect.orElseSucceed(() => undefined));
+  if (sourceAuth === undefined) return FAIL_CLOSED_BASE_SESSION;
+  const lookup = yield* Effect.result(sourceAuth.readLiveCallerByThread(thread.threadId));
+  if (Result.isFailure(lookup)) return FAIL_CLOSED_BASE_SESSION;
+  const liveCaller = lookup.success;
   if (
     liveCaller === undefined ||
     (scope.executionKind !== undefined && scope.executionKind !== liveCaller.kind)
@@ -86,12 +84,12 @@ const resolveProtectedBaseSession = Effect.fnUntraced(function* (
     resolvedBaseSessions.set(scope, FAIL_CLOSED_BASE_SESSION);
     return FAIL_CLOSED_BASE_SESSION;
   }
-  const hasActiveProjectGrant =
-    liveCaller.projectId === null
-      ? false
-      : (yield* sourceAuth
-          .authorizeProjectAccess(liveCaller, liveCaller.projectId)
-          .pipe(Effect.orElseSucceed(() => ({ decision: "deny" as const })))).decision === "allow";
+  let hasActiveProjectGrant = false;
+  if (liveCaller.projectId !== null) {
+    const grant = yield* Effect.result(sourceAuth.authorizeProjectAccess(liveCaller, liveCaller.projectId));
+    if (Result.isFailure(grant)) return FAIL_CLOSED_BASE_SESSION;
+    hasActiveProjectGrant = grant.success.decision === "allow";
+  }
   const resolved: ResolvedBaseSession = {
     kind: liveCaller.kind,
     projectId: liveCaller.projectId,

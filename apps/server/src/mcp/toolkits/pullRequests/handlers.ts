@@ -1,8 +1,7 @@
 import {
   CommandId,
-  NonNegativeInt,
+  GitManagerError,
   type PullRequestActivity,
-  PullRequestListCursors,
   type PullRequestRef,
   type PullRequestReviewCommentDraft,
   type PullRequestCheck,
@@ -13,14 +12,13 @@ import {
   type OrchestrationV2ThreadShell,
   type ThreadId,
   type ThreadPullRequestLink,
-  TrimmedNonEmptyString,
 } from "@exodus/contracts";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
-import * as Base64Url from "effect/encoding/Base64Url";
+import { mutationOutcome } from "./mutationOutcome.ts";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
+import { listCursors, readCursors, type ReadCursor } from "./pagination.ts";
 
 import * as GitManager from "../../../git/GitManager.ts";
 import * as Orchestrator from "../../../orchestration-v2/commands/Orchestrator.ts";
@@ -50,7 +48,6 @@ import { threadNotFound } from "../../threadAccess.ts";
 import {
   type ListThreadPullRequestsResult,
   PullRequestBranchHasNoneError,
-  PullRequestCursorInvalidError,
   PullRequestForgeError,
   PullRequestNothingToDoError,
   type PullRequestReadSection,
@@ -70,47 +67,6 @@ import {
   CHECKS_ALREADY_PASSED_WATCH_NEXT,
   CHILD_PULL_REQUEST_REPORT_NEXT,
 } from "./tools.ts";
-
-const ReadCursor = Schema.Union([
-  Schema.Struct({ diff: TrimmedNonEmptyString }),
-  // Null marks a list the read did not ask for.
-  Schema.Struct({
-    threads: Schema.NullOr(NonNegativeInt),
-    comments: Schema.NullOr(NonNegativeInt),
-    includeResolved: Schema.Boolean,
-  }),
-]);
-type ReadCursor = typeof ReadCursor.Type;
-
-const ReadCursorJson = Schema.fromJsonString(ReadCursor);
-const ListCursorsJson = Schema.fromJsonString(PullRequestListCursors);
-const encodeReadCursorJson = Schema.encodeSync(ReadCursorJson);
-const encodeListCursorsJson = Schema.encodeSync(ListCursorsJson);
-const decodeReadCursorJson = Schema.decodeUnknownEffect(ReadCursorJson);
-const decodeListCursorsJson = Schema.decodeUnknownEffect(ListCursorsJson);
-
-const decodeCursorText = (cursor: string) =>
-  Effect.fromResult(Base64Url.decodeString(cursor)).pipe(
-    Effect.mapError(() => new PullRequestCursorInvalidError({})),
-  );
-
-const readCursors = {
-  encode: (value: ReadCursor) => Base64Url.encode(encodeReadCursorJson(value)),
-  decode: (cursor: string) =>
-    decodeCursorText(cursor).pipe(
-      Effect.flatMap(decodeReadCursorJson),
-      Effect.mapError(() => new PullRequestCursorInvalidError({})),
-    ),
-};
-
-const listCursors = {
-  encode: (value: PullRequestListCursors) => Base64Url.encode(encodeListCursorsJson(value)),
-  decode: (cursor: string) =>
-    decodeCursorText(cursor).pipe(
-      Effect.flatMap(decodeListCursorsJson),
-      Effect.mapError(() => new PullRequestCursorInvalidError({})),
-    ),
-};
 
 /** Keeps one conversation page near the size of a capped CI log. */
 const CONVERSATION_PAGE_CHARS = 32_000;
@@ -808,6 +764,7 @@ const make = Effect.gen(function* () {
           );
         const fresh = targets.filter((target) => !isLinked(target));
         const alreadyLinked = targets.filter(isLinked);
+        const completed: string[] = [];
         yield* Effect.forEach(fresh, (target) =>
           Effect.gen(function* () {
             yield* engine.dispatch({
@@ -820,7 +777,13 @@ const make = Effect.gen(function* () {
               url: target.url,
               source: "agent",
             });
-          }).pipe(Effect.catchCause(dispatchFailure(PullRequestLinkFailedError))),
+            completed.push(`linked ${target.url}`);
+          }).pipe(
+            Effect.catchCause(dispatchFailure(PullRequestLinkFailedError)),
+            Effect.mapError((error) => completed.length === 0 ? error : new PullRequestLinkFailedError({
+              cause: error, ...mutationOutcome(target, completed, error.message),
+            })),
+          ),
         );
         const byRepository = (prs: ReadonlyArray<ResolvedTarget>) =>
           [...Map.groupBy(prs, (pr) => `${pr.host}/${pr.repository}`).values()].map((group) => ({
@@ -887,6 +850,7 @@ const make = Effect.gen(function* () {
             ? [{ ...normalizeThreadPullRequestKey(link), state }]
             : [];
         });
+        const completed: string[] = [];
         yield* Effect.forEach(matching, ({ host, repository, number }) =>
           Effect.gen(function* () {
             yield* engine.dispatch({
@@ -897,7 +861,13 @@ const make = Effect.gen(function* () {
               repository,
               number,
             });
-          }).pipe(Effect.catchCause(dispatchFailure(PullRequestUnlinkFailedError))),
+            completed.push(`unlinked ${host}/${repository}#${number}`);
+          }).pipe(
+            Effect.catchCause(dispatchFailure(PullRequestUnlinkFailedError)),
+            Effect.mapError((error) => completed.length === 0 ? error : new PullRequestUnlinkFailedError({
+              cause: error, ...mutationOutcome({ number }, completed, error.message),
+            })),
+          ),
         );
         // Numbers grouped by repository and state keep a large batch's result small.
         const groups = Map.groupBy(matching, (pr) => `${pr.host}/${pr.repository}/${pr.state}`);
@@ -1098,15 +1068,22 @@ const make = Effect.gen(function* () {
             draft: input.draft,
             private: input.private,
           })
-          .pipe(Effect.mapError(forgeFailure));
+          .pipe(Effect.mapError((error) =>
+            error instanceof GitManagerError && error.completedSteps !== undefined
+              ? new PullRequestForgeError({
+                  ...mutationOutcome(error.pullRequest ?? {}, error.completedSteps, error.message),
+                  cause: error,
+                })
+              : forgeFailure(error),
+          ));
+        const completed = created.completedSteps ?? [created.status];
+        const afterCreation = (error: { readonly message: string }) =>
+          new PullRequestForgeError(mutationOutcome(created, completed, error.message));
         if (created.url === undefined) {
-          return yield* new PullRequestForgeError({
-            detail:
-              "The host accepted the PR but does not list it yet. Find it with pull_request_list.",
-          });
+          return yield* afterCreation({ message: "The host accepted the PR but does not list it yet. Find it with pull_request_list." });
         }
-        const target = yield* resolveTarget({ url: created.url }, project);
-        yield* linkToThread(thread, target);
+        const target = yield* resolveTarget({ url: created.url }, project).pipe(Effect.mapError(afterCreation));
+        yield* linkToThread(thread, target).pipe(Effect.mapError(afterCreation));
         return {
           ...identityOf(target),
           created: created.status === "created",
@@ -1132,6 +1109,10 @@ const make = Effect.gen(function* () {
           });
         }
         const { target, ref } = yield* locate(input);
+        const completed: string[] = [];
+        const onFailure = (error: { readonly message: string }) => completed.length === 0
+          ? forgeFailure(error)
+          : new PullRequestForgeError(mutationOutcome(target, completed, error.message));
         if (input.title !== undefined || input.body !== undefined) {
           yield* pullRequests
             .update({
@@ -1139,7 +1120,8 @@ const make = Effect.gen(function* () {
               ...(input.title === undefined ? {} : { title: input.title }),
               ...(input.body === undefined ? {} : { body: input.body }),
             })
-            .pipe(Effect.mapError(forgeFailure));
+            .pipe(Effect.mapError(onFailure));
+          completed.push("updated details");
         }
         for (const [labels, applied] of [
           [input.addLabels, true],
@@ -1148,26 +1130,30 @@ const make = Effect.gen(function* () {
           if (labels !== undefined) {
             yield* pullRequests
               .setLabels({ ...ref, labels, applied })
-              .pipe(Effect.mapError(forgeFailure));
+              .pipe(Effect.mapError(onFailure));
+            completed.push(applied ? "added labels" : "removed labels");
           }
         }
         if (input.requestReviewers !== undefined) {
           const reviewers = yield* Effect.forEach(input.requestReviewers, (name) =>
-            reviewerNamed(ref, name),
+            reviewerNamed(ref, name).pipe(Effect.mapError(onFailure)),
           );
           yield* pullRequests
             .requestReviewers({ ...ref, reviewers, requested: true })
-            .pipe(Effect.mapError(forgeFailure));
+            .pipe(Effect.mapError(onFailure));
+          completed.push("requested reviewers");
         }
         if (input.ready !== undefined) {
           yield* pullRequests
             .runAction({ ...ref, action: input.ready ? "ready" : "draft" })
-            .pipe(Effect.mapError(forgeFailure));
+            .pipe(Effect.mapError(onFailure));
+          completed.push(input.ready ? "marked ready" : "marked draft");
         }
         if (input.state !== undefined) {
           yield* pullRequests
             .runAction({ ...ref, action: input.state === "closed" ? "close" : "reopen" })
-            .pipe(Effect.mapError(forgeFailure));
+            .pipe(Effect.mapError(onFailure));
+          completed.push(input.state);
         }
         return identityOf(target);
       }),
@@ -1203,11 +1189,9 @@ const make = Effect.gen(function* () {
               Effect.mapError((error) =>
                 input.body === undefined
                   ? forgeFailure(error)
-                  : new PullRequestForgeError({
-                      // A retry with the body would post the reply twice.
-                      detail: `The reply was posted, but setting resolved failed: ${error.message} Retry without body.`,
-                      cause: error,
-                    }),
+                  : new PullRequestForgeError(mutationOutcome(target, ["posted reply"],
+                      `The reply was posted, but setting resolved failed: ${error.message} Retry without body.`,
+                    )),
               ),
             );
         }
@@ -1243,7 +1227,9 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(forgeFailure));
         const after = yield* pullRequests
           .summary({ ...ref, allowStale: false })
-          .pipe(Effect.mapError(forgeFailure));
+          .pipe(Effect.mapError((error) => new PullRequestForgeError(mutationOutcome(
+            target, [input.auto === true ? "enabled auto-merge" : "merged"], error.message,
+          ))));
         return { ...identityOf(target), state: after.state };
       }),
     ),
@@ -1267,7 +1253,7 @@ const make = Effect.gen(function* () {
           .rerunChecks({ ...ref, ...(input.check === undefined ? {} : { check: input.check }) })
           .pipe(Effect.mapError(forgeFailure));
         // Like a push, a rerun makes a watch's finished checks stale, so the thread keeps working
-        // until a read sees them run. The rerun already happened, so a failed reopen only logs.
+        // until a read sees them run.
         if (
           checks.some((check) => check.rerun) &&
           threadPullRequestsOf(thread).some((link) => link.watch?.checksPending !== undefined)
@@ -1279,8 +1265,8 @@ const make = Effect.gen(function* () {
               threadId: thread.id,
             })
             .pipe(
-              Effect.catchCause((cause) =>
-                Effect.logWarning("reopening a watch's checks after a rerun failed", cause),
+              Effect.mapError((cause) =>
+                new PullRequestForgeError({ ...mutationOutcome(target, ["reran checks"], "Reopening the watch failed."), cause }),
               ),
             );
         }

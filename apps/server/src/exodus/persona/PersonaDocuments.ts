@@ -7,7 +7,8 @@ import type {
   PersonaDocumentView,
   PersonaDocumentWriteResult,
   PersonaGcReport,
-  PersonaHistoryEntry,
+  PersonaHistoryQueryRequest,
+  PersonaHistoryQueryResponse,
   PersonaIntegrityError,
   PersonaKindNotWritableError,
   PersonaVersionRefs,
@@ -31,6 +32,7 @@ import {
   PersonaStorageError,
 } from "./PersonaFiles.ts";
 import { deleteBotPersonaRows, sweepUnreferencedFiles } from "./PersonaGc.ts";
+import { publicationGuard } from "./PersonaPublication.ts";
 import { personaReads } from "./PersonaReads.ts";
 import { personaMutations } from "./PersonaMutations.ts";
 
@@ -51,14 +53,16 @@ type PersonaEffect<A> = Effect.Effect<A, PersonaFailure, SqlClient.SqlClient>;
 export class PersonaDocuments extends Context.Service<
   PersonaDocuments,
   {
+    readonly withStagedBlobs: ReturnType<typeof personaMutations>["withStagedBlobs"];
     readonly ensurePublicBaseline: () => PersonaEffect<void>;
     readonly readDocument: (
       selector: PersonaDocumentSelector,
     ) => PersonaEffect<PersonaDocumentView>;
-    readonly readHistory: (selector: PersonaDocumentSelector) => PersonaEffect<{
-      readonly selector: PersonaDocumentSelector;
-      readonly entries: ReadonlyArray<PersonaHistoryEntry>;
-    }>;
+    readonly readHistory: (
+      selector: PersonaDocumentSelector,
+      page?: Omit<PersonaHistoryQueryRequest, "selector">,
+    ) => PersonaEffect<PersonaHistoryQueryResponse>;
+    readonly readRevision: (selector: PersonaDocumentSelector, revision: Revision) => PersonaEffect<string>;
     readonly readBotDocuments: (botId: BotId) => PersonaEffect<PersonaBotDocuments>;
     readonly editAboutMe: (input: {
       readonly expectedRevision: Revision | null;
@@ -118,9 +122,10 @@ const make = Effect.gen(function* () {
 
   const readHistory = Effect.fn("PersonaDocuments.readHistory")(function* (
     selector: PersonaDocumentSelector,
+    page?: Omit<PersonaHistoryQueryRequest, "selector">,
   ) {
     if (selector.kind === "public_baseline") yield* ensurePublicBaseline();
-    return yield* reads.readHistory(selector);
+    return yield* reads.readHistory(selector, page);
   });
 
   const readBotDocuments = Effect.fn("PersonaDocuments.readBotDocuments")(function* (botId: BotId) {
@@ -157,20 +162,23 @@ const make = Effect.gen(function* () {
   const deleteBotPersona = Effect.fn("PersonaDocuments.deleteBotPersona")(function* (botId: BotId) {
     const sql = yield* reclamationConnection();
     const now = DateTime.formatIso(yield* DateTime.now);
-    const retention = yield* sql.withTransaction(deleteBotPersonaRows(botId, now));
-    yield* sql.withTransaction(sweepUnreferencedFiles(files, botId));
-    return retention;
+    return yield* publicationGuard.withPermits(1)(Effect.gen(function* () {
+      const retention = yield* sql.withTransaction(deleteBotPersonaRows(botId, now));
+      yield* sweepUnreferencedFiles(files, botId);
+      return retention;
+    }));
   });
 
   const gcUnreferencedFiles = Effect.fn("PersonaDocuments.gcUnreferencedFiles")(function* () {
-    const sql = yield* reclamationConnection();
-    return yield* sql.withTransaction(sweepUnreferencedFiles(files));
+    yield* reclamationConnection();
+    return yield* publicationGuard.withPermits(1)(sweepUnreferencedFiles(files));
   });
 
   return PersonaDocuments.of({
     ...mutations,
     readDocument,
     readHistory,
+    readRevision: reads.contentAt,
     readBotDocuments,
     resolveVersionRefs,
     readPinned,
@@ -179,4 +187,24 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(PersonaDocuments, make);
+const initialize = Effect.fn("PersonaDocuments.initialize")(function* (
+  documents: PersonaDocuments["Service"],
+) {
+  yield* documents.gcUnreferencedFiles();
+  yield* documents.ensurePublicBaseline();
+  return documents;
+});
+
+export const layer = Layer.effect(PersonaDocuments, Effect.gen(function* () {
+  const documents = yield* make;
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+  return Option.isSome(sql)
+    ? yield* initialize(documents).pipe(Effect.provideService(SqlClient.SqlClient, sql.value))
+    : documents;
+}));
+
+/** Startup runs after schema migration and before accepting execution snapshots. */
+export const initializedLayer = Layer.effect(
+  PersonaDocuments,
+  make.pipe(Effect.flatMap(initialize)),
+);

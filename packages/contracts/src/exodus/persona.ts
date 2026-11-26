@@ -123,7 +123,7 @@ export const PersonaHistoryEntry = Schema.Struct({
   digest: TrimmedNonEmptyString,
   byteLength: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   charLength: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  content: Schema.String,
+  content: Schema.optionalKey(Schema.String),
 });
 export type PersonaHistoryEntry = typeof PersonaHistoryEntry.Type;
 
@@ -211,6 +211,9 @@ export const PersonaCurrentQueryResponse = Schema.Union([PersonaDocumentView, Pe
 export type PersonaCurrentQueryResponse = typeof PersonaCurrentQueryResponse.Type;
 
 export const PersonaHistoryQueryRequest = Schema.Struct({
+  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
+  beforeRevision: Schema.optionalKey(Revision),
+  includeContent: Schema.optionalKey(Schema.Boolean),
   selector: PersonaDocumentSelector,
 });
 export type PersonaHistoryQueryRequest = typeof PersonaHistoryQueryRequest.Type;
@@ -218,6 +221,8 @@ export type PersonaHistoryQueryRequest = typeof PersonaHistoryQueryRequest.Type;
 export const PersonaHistoryQueryResponse = Schema.Struct({
   selector: PersonaDocumentSelector,
   entries: Schema.Array(PersonaHistoryEntry),
+  hasMore: Schema.optionalKey(Schema.Boolean),
+  nextBeforeRevision: Schema.optionalKey(Revision),
 });
 export type PersonaHistoryQueryResponse = typeof PersonaHistoryQueryResponse.Type;
 

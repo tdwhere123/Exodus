@@ -217,6 +217,7 @@ const runBatchItemCreation = Effect.fn("ExodusBotBatch.runItem")(function* (
             personaSeed: item.personaSeed ?? null,
           },
           documents,
+          item.itemKey,
         );
       }),
     ),
@@ -408,6 +409,25 @@ export const executeBatchCreateInTx = Effect.fn("ExodusBotBatch.execute")(functi
   return { card, changes: changes as ReadonlyArray<DomainProjectionChange> };
 });
 
+export const readRetryItems = Effect.fn("ExodusBotBatch.readRetryItems")(function* (
+  input: { readonly batchRequestId: RequestId; readonly items?: ReadonlyArray<BotBatchCreateItem> },
+) {
+  const priorRows = yield* readBatchItems(input.batchRequestId);
+  const overrides = new Map((input.items ?? []).map((item) => [item.itemKey, item]));
+  const failedItems: Array<BotBatchCreateItem> = [];
+  for (const row of priorRows) {
+    if (row.status !== "failed") continue;
+    const override = overrides.get(row.itemKey);
+    failedItems.push(
+      override ??
+        (yield* decodeStoredBatchItem(row.itemPayloadJson).pipe(
+          Effect.mapError(() => unavailable),
+        )),
+    );
+  }
+  return { priorRows, failedItems };
+});
+
 export const retryFailedBatchInTx = Effect.fn("ExodusBotBatch.retryFailed")(function* (
   input: {
     readonly batchRequestId: RequestId;
@@ -427,19 +447,7 @@ export const retryFailedBatchInTx = Effect.fn("ExodusBotBatch.retryFailed")(func
     return yield* Effect.fail(unavailable);
   }
 
-  const priorRows = yield* readBatchItems(input.batchRequestId);
-  const overrides = new Map((input.items ?? []).map((item) => [item.itemKey, item]));
-  const failedItems: Array<BotBatchCreateItem> = [];
-  for (const row of priorRows) {
-    if (row.status !== "failed") continue;
-    const override = overrides.get(row.itemKey);
-    failedItems.push(
-      override ??
-        (yield* decodeStoredBatchItem(row.itemPayloadJson).pipe(
-          Effect.mapError(() => unavailable),
-        )),
-    );
-  }
+  const { priorRows, failedItems } = yield* readRetryItems(input);
   if (failedItems.length === 0) {
     const reusedKeys = new Set(
       priorRows.filter((row) => row.status === "succeeded").map((row) => row.itemKey),

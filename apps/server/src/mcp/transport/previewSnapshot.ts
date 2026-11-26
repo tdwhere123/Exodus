@@ -159,7 +159,7 @@ const boundSnapshotMetadata = (metadata: SnapshotMetadata) => {
 
 export class PreviewScreenshotSaveError extends Schema.TaggedError<PreviewScreenshotSaveError>()(
   "PreviewScreenshotSaveError",
-  { screenshotPath: Schema.String, cause: Schema.Defect() },
+  { screenshotPath: Schema.String, stage: Schema.Literals(["create_directory", "write_file"]), cause: Schema.Defect() },
 ) {
   override get message(): string {
     return `Could not save preview screenshot to ${this.screenshotPath}.`;
@@ -182,10 +182,16 @@ const screenshotSiteSlug = (rawUrl: string): string => {
   }
 };
 
-const saveScreenshot = Effect.fn("McpHttpServer.saveScreenshot")(function* (
+export const saveScreenshot = Effect.fn("McpHttpServer.saveScreenshot")(function* (
   pageUrl: string,
   data: Uint8Array,
 ) {
+  if (data.byteLength === 0) {
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: "Preview snapshot did not contain requested PNG pixels.",
+    });
+  }
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -195,8 +201,10 @@ const saveScreenshot = Effect.fn("McpHttpServer.saveScreenshot")(function* (
   const fileName = `browser-screenshot-${screenshotSiteSlug(pageUrl)}-${millis.toString(36)}-${unique}.png`;
   const screenshotPath = path.join(config.browserArtifactsDir, fileName);
   yield* fileSystem.makeDirectory(config.browserArtifactsDir, { recursive: true }).pipe(
-    Effect.andThen(fileSystem.writeFile(screenshotPath, data)),
-    Effect.mapError((cause) => new PreviewScreenshotSaveError({ screenshotPath, cause })),
+    Effect.mapError((cause) => new PreviewScreenshotSaveError({ screenshotPath, stage: "create_directory", cause })),
+  );
+  yield* fileSystem.writeFile(screenshotPath, data).pipe(
+    Effect.mapError((cause) => new PreviewScreenshotSaveError({ screenshotPath, stage: "write_file", cause })),
   );
   return screenshotPath;
 });
@@ -234,6 +242,7 @@ const previewSnapshotFailure = Effect.fn("previewSnapshotFailure")(function <E>(
         _tag: errorTag,
         operation: "snapshot",
         failureCount: failures.length,
+        ...(isPreviewScreenshotSaveError(firstFailure) ? { stage: firstFailure.stage, screenshotPath: firstFailure.screenshotPath } : {}),
         ...(message === undefined ? {} : { message }),
       },
     },
@@ -283,7 +292,12 @@ export const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewS
           return built.handle("preview_snapshot", payload).pipe(
             Stream.unwrap,
             Stream.run(Sink.last()),
-            Effect.flatMap(Effect.fromOption),
+            Effect.flatMap((result) => Option.isSome(result)
+              ? Effect.succeed(result.value)
+              : Effect.fail(new OrchestratorMcpFailure({
+                  code: "orchestration_error",
+                  message: "Preview snapshot returned no result.",
+                }))),
             Effect.provideService(PreviewAutomationBroker.PreviewAutomationBroker, broker),
             Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
             Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),

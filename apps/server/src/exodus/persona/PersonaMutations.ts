@@ -15,7 +15,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { writePersonaBlob } from "./PersonaBlobs.ts";
+import { personaPublication } from "./PersonaPublication.ts";
 import {
   PersonaRevisionNotFoundError,
   blobRelativePath,
@@ -32,98 +32,100 @@ const assertUserWritable = (selector: PersonaDocumentSelector, operation: "rever
     ? Effect.fail(new PersonaKindNotWritableError({ documentKind: selector.kind, operation }))
     : Effect.void;
 
-export const personaMutations = (
-  files: PersonaFileContext,
-  { materialize, pointerRevision, contentAt }: ReturnType<typeof personaReads>,
-) => {
-  const publishVersion = Effect.fn("PersonaDocuments.publishVersion")(function* (
-    version: Parameters<typeof insertVersion>[0],
-    content: string,
-  ) {
-    const { owner, documentKind, revision, digest, relativePath, triggerSource } = version;
-    const existing = yield* readVersion(owner, documentKind, revision);
-    if (existing !== undefined) {
-      if (existing.digest !== digest || triggerSource !== "product_release") {
-        return yield* new PersonaIntegrityError({ anomaly: "tampered", documentKind, revision });
-      }
-      return;
-    }
-    yield* writePersonaBlob({ files, relativePath, content, digest, documentKind });
-    yield* insertVersion(version);
-  });
+interface CommitInput {
+  readonly selector: PersonaDocumentSelector;
+  readonly expectedRevision: Revision | null;
+  readonly content: string;
+  readonly triggerSource: PersonaTriggerSource;
+  readonly sourceRef: SourceId | null;
+  readonly releaseRevision?: Revision;
+  readonly reuseRevision?: Revision;
+}
 
-  const commit = Effect.fn("PersonaDocuments.commit")(function* (input: {
-    readonly selector: PersonaDocumentSelector;
-    readonly expectedRevision: Revision | null;
-    readonly content: string;
-    readonly triggerSource: PersonaTriggerSource;
-    readonly sourceRef: SourceId | null;
-    readonly releaseRevision?: Revision;
-  }) {
+const commitMetadata = Effect.fn("PersonaDocuments.commitMetadata")(function* (
+  { materialize, pointerRevision }: ReturnType<typeof personaReads>,
+  input: CommitInput,
+  body: Effect.Success<ReturnType<typeof preparePersonaBody>>,
+  relativePath: string,
+) {
+  const owner = ownerFromSelector(input.selector);
+  const documentKind = documentKindFromSelector(input.selector);
+  const actual = yield* pointerRevision(input.selector);
+  const expected = input.releaseRevision === undefined ? input.expectedRevision : actual;
+  if (
+    input.releaseRevision !== undefined &&
+    actual !== null &&
+    actual >= input.releaseRevision
+  ) {
+    const document = yield* materialize(input.selector);
+    if (actual === input.releaseRevision && document.digest !== body.digest) {
+      return yield* new PersonaIntegrityError({
+        anomaly: "tampered",
+        documentKind,
+        revision: actual,
+      });
+    }
+    return { kind: "committed" as const, document };
+  }
+  if (
+    actual !== expected ||
+    (input.triggerSource === "seed" && (yield* hasVersions(owner, documentKind)))
+  ) {
+    return {
+      kind: "conflict" as const,
+      expectedRevision: expected,
+      latest: yield* materialize(input.selector),
+    };
+  }
+  const revision = input.releaseRevision ?? nextRevision(expected);
+  const existing = yield* readVersion(owner, documentKind, revision);
+  if (existing && (existing.digest !== body.digest || input.triggerSource !== "product_release")) {
+    return yield* new PersonaIntegrityError({ anomaly: "tampered", documentKind, revision });
+  }
+  if (input.reuseRevision !== undefined) {
+    const prior = yield* readVersion(owner, documentKind, input.reuseRevision);
+    if (prior?.digest !== body.digest || prior.relativePath !== relativePath) {
+      return yield* new PersonaIntegrityError({ anomaly: "tampered", documentKind, revision: input.reuseRevision });
+    }
+  }
+  const createdAt = DateTime.formatIso(yield* DateTime.now);
+  if (!existing) {
+    const inserted = yield* insertVersion({
+      owner, documentKind, revision, ...body, relativePath, createdAt,
+      triggerSource: input.triggerSource, sourceRef: input.sourceRef, previousRevision: expected,
+    });
+    if (!inserted) return yield* new PersonaIntegrityError({ anomaly: "tampered", documentKind, revision });
+  }
+  const switched = yield* casPointer({
+    owner,
+    documentKind,
+    expectedRevision: expected,
+    nextRevision: revision,
+    updatedAt: createdAt,
+  });
+  if (!switched) {
+    return yield* new PersonaIntegrityError({ anomaly: "missing", documentKind, revision });
+  }
+  return {
+    kind: "committed" as const,
+    document: {
+      selector: input.selector, revision, digest: body.digest, content: body.content,
+      byteLength: body.byteLength, charLength: body.charLength, updatedAt: createdAt,
+      triggerSource: input.triggerSource, sourceRef: input.sourceRef, previousRevision: expected,
+      integrity: "ok" as const,
+    },
+  };
+});
+
+export const personaMutations = (files: PersonaFileContext, reads: ReturnType<typeof personaReads>) => {
+  const { materialize, pointerRevision, contentAt } = reads;
+  const { withStagedBlobs, publish } = personaPublication(files);
+  const commit = Effect.fn("PersonaDocuments.commit")(function* (input: CommitInput) {
     const body = yield* preparePersonaBody(input.content);
     const sql = yield* SqlClient.SqlClient;
-    // The transaction serializes publication and pointer changes with every reclamation pass.
-    return yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const actual = yield* pointerRevision(input.selector);
-        const expected = input.releaseRevision === undefined ? input.expectedRevision : actual;
-        const owner = ownerFromSelector(input.selector);
-        const documentKind = documentKindFromSelector(input.selector);
-        if (
-          input.releaseRevision !== undefined &&
-          actual !== null &&
-          actual >= input.releaseRevision
-        ) {
-          const document = yield* materialize(input.selector);
-          if (actual === input.releaseRevision && document.digest !== body.digest) {
-            return yield* new PersonaIntegrityError({
-              anomaly: "tampered",
-              documentKind,
-              revision: actual,
-            });
-          }
-          return { kind: "committed" as const, document };
-        }
-        if (
-          actual !== expected ||
-          (input.triggerSource === "seed" && (yield* hasVersions(owner, documentKind)))
-        ) {
-          return {
-            kind: "conflict" as const,
-            expectedRevision: expected,
-            latest: yield* materialize(input.selector),
-          };
-        }
-        const revision = input.releaseRevision ?? nextRevision(expected);
-        const relativePath = blobRelativePath(owner, documentKind, body.digest);
-        const createdAt = DateTime.formatIso(yield* DateTime.now);
-        yield* publishVersion(
-          {
-            owner,
-            documentKind,
-            revision,
-            ...body,
-            relativePath,
-            createdAt,
-            triggerSource: input.triggerSource,
-            sourceRef: input.sourceRef,
-            previousRevision: expected,
-          },
-          body.content,
-        );
-        const switched = yield* casPointer({
-          owner,
-          documentKind,
-          expectedRevision: expected,
-          nextRevision: revision,
-          updatedAt: createdAt,
-        });
-        if (!switched) {
-          return yield* new PersonaIntegrityError({ anomaly: "missing", documentKind, revision });
-        }
-        return { kind: "committed" as const, document: yield* materialize(input.selector) };
-      }),
-    );
+    const relativePath = blobRelativePath(ownerFromSelector(input.selector), input.selector.kind, body.digest);
+    const metadata = sql.withTransaction(commitMetadata(reads, input, body, relativePath));
+    return yield* input.reuseRevision === undefined ? publish(input, relativePath, metadata) : metadata;
   });
 
   const ensurePublicBaseline = Effect.fn("PersonaDocuments.ensurePublicBaseline")(function* (
@@ -132,8 +134,20 @@ export const personaMutations = (
       content: PUBLIC_BASELINE_CONTENT,
     },
   ) {
+    const selector = { kind: "public_baseline" } as const;
+    const current = yield* pointerRevision(selector);
+    if (current !== null && current >= release.revision) {
+      const row = yield* readVersion(ownerFromSelector(selector), selector.kind, current);
+      if (row === undefined) {
+        return yield* new PersonaIntegrityError({ anomaly: "missing", documentKind: selector.kind, revision: current });
+      }
+      if (current === release.revision && row.digest !== (yield* preparePersonaBody(release.content)).digest) {
+        return yield* new PersonaIntegrityError({ anomaly: "tampered", documentKind: selector.kind, revision: current });
+      }
+      return;
+    }
     yield* commit({
-      selector: { kind: "public_baseline" },
+      selector,
       expectedRevision: null,
       content: release.content,
       triggerSource: "product_release",
@@ -175,6 +189,7 @@ export const personaMutations = (
       expectedRevision: input.expectedRevision,
       content,
       triggerSource: "user_revert",
+      reuseRevision: targetRevision,
       sourceRef: null,
     });
   });
@@ -243,6 +258,7 @@ export const personaMutations = (
   });
 
   return {
+    withStagedBlobs,
     ensurePublicBaseline,
     editAboutMe,
     revert,
