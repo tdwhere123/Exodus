@@ -203,7 +203,6 @@ export function makeQueuedRunContext({
     const threadId = projection.thread.id;
     const mapStartError = mapDispatchError({ commandId, type: "message.dispatch" });
     const targetCapabilities = yield* targetAdapter.getCapabilities().pipe(mapStartError);
-    const latestCompletedRun = projection.runs.findLast((run) => run.status === "completed");
     const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
     const targetLastCompletedRun = lastDeliveredRunForProviderThread(
       projection,
@@ -233,10 +232,6 @@ export function makeQueuedRunContext({
             nativeMetadata: resumedProviderThread.nativeMetadata,
           };
     const needsFullContext = deliveryProviderThread.nativeThreadRef === null;
-    const legacyImportItems =
-      projection.thread.historyOrigin === "v1_import" && contextBoundary === 0
-        ? yield* readHandoffItems(threadId, [null])
-        : [];
     const handoffStrategy = needsFullContext
       ? ("full_thread_summary" as const)
       : ("delta_since_target_last_seen" as const);
@@ -287,7 +282,6 @@ export function makeQueuedRunContext({
                 ...(needsFullContext && contextBoundary === 0
                   ? yield* readInheritedItems(projection.thread)
                   : []),
-                ...(needsFullContext && latestCompletedRun !== undefined ? legacyImportItems : []),
                 ...(yield* readHandoffItems(
                   threadId,
                   coveredRuns.map((run) => run.id),
@@ -296,20 +290,6 @@ export function makeQueuedRunContext({
               createdAt: now,
             })
             .pipe(mapStartError);
-    const legacyImportRecoveryHandoff =
-      latestCompletedRun === undefined && needsFullContext && legacyImportItems.length > 0
-        ? yield* contextHandoffService
-            .prepareLegacyImport({
-              threadId,
-              targetRunId: queuedRun.id,
-              toProviderThreadId: queuedProviderThread.id,
-              toProviderInstanceId: queuedRun.providerInstanceId,
-              items: legacyImportItems,
-              createdAt: now,
-            })
-            .pipe(mapStartError)
-        : null;
-    const activeHandoff = handoff ?? legacyImportRecoveryHandoff;
     const executionCwd =
       storedCheckpointScope !== undefined &&
       storedCheckpointScope.cwd === projection.thread.worktreePath
@@ -360,10 +340,7 @@ export function makeQueuedRunContext({
       status: deliveryProviderThread.status === "error" ? "error" : "not_loaded",
       firstRunOrdinal: queuedProviderThread.firstRunOrdinal ?? ordinal,
       lastRunOrdinal: ordinal,
-      handoffIds: appendContextHandoffId(
-        appendContextHandoffId(queuedProviderThread.handoffIds, handoff?.id ?? null),
-        legacyImportRecoveryHandoff?.id ?? null,
-      ),
+      handoffIds: appendContextHandoffId(queuedProviderThread.handoffIds, handoff?.id ?? null),
       updatedAt: now,
     };
     const runScope = {
@@ -406,16 +383,9 @@ export function makeQueuedRunContext({
         { ...runScope, type: "context-handoff.updated", payload: handoff },
       );
     }
-    if (legacyImportRecoveryHandoff !== null) {
-      contextEvents.push({
-        ...runScope,
-        type: "context-handoff.updated",
-        payload: legacyImportRecoveryHandoff,
-      });
-    }
     return {
       handoff,
-      activeHandoff,
+      activeHandoff: handoff,
       coveredRuns,
       providerThread,
       checkpointScope,

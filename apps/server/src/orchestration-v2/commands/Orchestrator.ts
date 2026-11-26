@@ -79,10 +79,7 @@ import { startOrchestratorReactions } from "./reactions.ts";
 import { makeOrchestratorReadFacade, type OrchestratorV2ReadShape } from "./readFacade.ts";
 
 export { DispatchTargetProject } from "./context.ts";
-export {
-  providerTurnForRun,
-  shouldPrepareLegacyImportHandoff,
-} from "./thread/contextTransferState.ts";
+export { providerTurnForRun } from "./thread/contextTransferState.ts";
 export type { OrchestratorV2DispatchResult } from "./dispatchPlan.ts";
 export {
   OrchestratorCommandPreviouslyRejectedError,

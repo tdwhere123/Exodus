@@ -87,26 +87,12 @@ export function makeThreadSnapshotQueries(deps: {
           )
         ORDER BY run.ordinal DESC
         LIMIT 1
-      ), effective_boundary AS (
-        SELECT COALESCE(
-          (SELECT ordinal FROM fork_boundary),
-          (
-            SELECT ordinal
-            FROM orchestration_v2_projection_turn_items
-            WHERE thread_id = ${forkedFrom.threadId}
-              AND run_id IS NULL
-              AND json_extract(payload_json, '$.historyOrigin') = 'v1_import'
-            ORDER BY ordinal DESC, turn_item_id DESC
-            LIMIT 1
-          ),
-          -1
-        ) AS ordinal
       )
       SELECT turn_item_id
       FROM orchestration_v2_projection_turn_items
       WHERE thread_id = ${forkedFrom.threadId}
         AND ordinal <= COALESCE(
-          (SELECT ordinal FROM effective_boundary),
+          (SELECT ordinal FROM fork_boundary),
           -1
         )
         AND (
@@ -116,7 +102,7 @@ export function makeThreadSnapshotQueries(deps: {
              WHERE thread_id = ${forkedFrom.threadId}
                AND turn_item_id = ${historyAnchor?.itemId ?? null}
              LIMIT 1),
-            (SELECT ordinal FROM effective_boundary),
+            (SELECT ordinal FROM fork_boundary),
             -1
           )
         )

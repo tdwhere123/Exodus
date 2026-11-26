@@ -256,7 +256,7 @@ describe("timelineVisibility", () => {
   });
 
   it("distinguishes run forks from side chats and builds inherited timelines across rollbacks", () => {
-    const sourceThread = makeThread("thread:source", { historyOrigin: "v1_import" });
+    const sourceThread = makeThread("thread:source");
     const run1 = makeRun(sourceThread.id, "run:source:1", 1, { completedAt: t1 });
     // Rolled back BEFORE fork creation (t2): excluded from fork inheritance.
     const rolledBackBefore = makeRun(sourceThread.id, "run:source:before", 2, {
@@ -305,7 +305,7 @@ describe("timelineVisibility", () => {
     });
     assert.deepEqual(inheritedRunFork(forkThread), forkThread.forkedFrom);
 
-    const runlessImport = makeUserItem(sourceThread.id, "item:import", null, 0);
+    const runlessItem = makeUserItem(sourceThread.id, "item:runless", null, 0);
     const itemRun1 = makeUserItem(sourceThread.id, "item:run1", run1.id, 1);
     const itemBefore = makeUserItem(sourceThread.id, "item:before", rolledBackBefore.id, 2);
     const itemAfter = makeUserItem(sourceThread.id, "item:after", rolledBackAfter.id, 3);
@@ -313,7 +313,7 @@ describe("timelineVisibility", () => {
 
     const sourceProjection = makeEmptyProjection(sourceThread, {
       runs: [run1, rolledBackBefore, rolledBackAfter],
-      turnItems: [runlessImport, itemRun1, itemBefore, itemAfter],
+      turnItems: [runlessItem, itemRun1, itemBefore, itemAfter],
     });
     const forkProjection = makeEmptyProjection(forkThread, {
       turnItems: [localForkItem],
@@ -326,11 +326,10 @@ describe("timelineVisibility", () => {
     assert.deepEqual(
       visible.map((row) => [row.position, row.visibility, row.sourceThreadId, row.sourceItemId]),
       [
-        [0, "inherited", sourceThread.id, runlessImport.id],
-        [1, "inherited", sourceThread.id, itemRun1.id],
-        [2, "inherited", sourceThread.id, itemAfter.id],
-        [3, "synthetic", sourceThread.id, TurnItemId.make(`turn-item:fork:${forkThread.id}`)],
-        [4, "local", forkThread.id, localForkItem.id],
+        [0, "inherited", sourceThread.id, itemRun1.id],
+        [1, "inherited", sourceThread.id, itemAfter.id],
+        [2, "synthetic", sourceThread.id, TurnItemId.make(`turn-item:fork:${forkThread.id}`)],
+        [3, "local", forkThread.id, localForkItem.id],
       ],
     );
 

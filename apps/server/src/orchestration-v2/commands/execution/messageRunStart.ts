@@ -37,13 +37,11 @@ import {
 } from "../errors.ts";
 import { WORKSPACE_PREPARATION_INPUT } from "../thread/threadLifecycle.ts";
 import {
-  appendContextHandoffId,
   forkTransferSupersededEvent,
   isHandoffSourceRun,
   latestContextTransfer,
   pendingForkTransferForThread,
   sessionsReleasedByFreshContext,
-  shouldPrepareLegacyImportHandoff,
   uniqueSessions,
 } from "../thread/contextTransferState.ts";
 import type { MessageDispatchCommand } from "./messageDispatchPlanning.ts";
@@ -77,12 +75,10 @@ export function makeMessageRunStart(
 ) {
   const {
     idAllocator,
-    readHandoffItems,
     providerSwitchService,
     sessionHasBackgroundWork,
     providerAdapters,
     providerSessionIdFor,
-    contextHandoffService,
     runtimePolicy,
     checkpointService,
     nextRunOrdinal,
@@ -103,8 +99,6 @@ export function makeMessageRunStart(
     runId,
     freshContext,
     activeProviderThread,
-    latestCompletedRun,
-    legacyImportItems,
     deferred,
   }: {
     readonly command: MessageDispatchCommand;
@@ -115,8 +109,6 @@ export function makeMessageRunStart(
     readonly runId: RunId;
     readonly freshContext: boolean;
     readonly activeProviderThread: OrchestrationV2ProviderThread | undefined;
-    readonly latestCompletedRun: OrchestrationV2Run | undefined;
-    readonly legacyImportItems: ReadonlyArray<OrchestrationV2TurnItem>;
     readonly deferred: boolean;
   }) {
     const reusableProviderThread = freshContext ? undefined : activeProviderThread;
@@ -145,24 +137,6 @@ export function makeMessageRunStart(
         driver: adapter.driver,
         nativeThreadId: `pending:${runId}`,
       });
-    const legacyImportHandoff = shouldPrepareLegacyImportHandoff({
-      hasNativeHistory:
-        activeProviderThread !== undefined && activeProviderThread.nativeThreadRef !== null,
-      historyOrigin: projection.thread.historyOrigin,
-      hasCompletedRun: latestCompletedRun !== undefined,
-      legacyImportItemCount: legacyImportItems.length,
-    })
-      ? yield* contextHandoffService
-          .prepareLegacyImport({
-            threadId: command.threadId,
-            targetRunId: runId,
-            toProviderThreadId: providerThreadId,
-            toProviderInstanceId: modelSelection.instanceId,
-            items: legacyImportItems,
-            createdAt: now,
-          })
-          .pipe(mapDispatchError(command))
-      : null;
     const providerThread: OrchestrationV2ProviderThread =
       reusableProviderThread === undefined
         ? {
@@ -177,7 +151,7 @@ export function makeMessageRunStart(
             status: "not_loaded",
             firstRunOrdinal: ordinal,
             lastRunOrdinal: ordinal,
-            handoffIds: legacyImportHandoff === null ? [] : [legacyImportHandoff.id],
+            handoffIds: [],
             forkedFrom: null,
             createdAt: now,
             updatedAt: now,
@@ -186,10 +160,6 @@ export function makeMessageRunStart(
             ...reusableProviderThread,
             providerSessionId,
             lastRunOrdinal: ordinal,
-            handoffIds: appendContextHandoffId(
-              reusableProviderThread.handoffIds,
-              legacyImportHandoff?.id ?? null,
-            ),
             updatedAt: now,
           };
     const attemptId = idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 });
@@ -222,7 +192,6 @@ export function makeMessageRunStart(
       attemptId,
       rootNodeId,
       checkpointScope,
-      legacyImportHandoff,
       driver: adapter.driver,
     };
   });
@@ -315,12 +284,7 @@ export function makeMessageRunStart(
     const runId = idAllocator.derive.run({ threadId: command.threadId, ordinal });
 
     const contextBoundary = freshContext ? ordinal : contextBoundaryOrdinal(projection);
-    const latestCompletedRun = projection.runs.findLast((run) => run.status === "completed");
     const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
-    const legacyImportItems =
-      projection.thread.historyOrigin === "v1_import" && contextBoundary === 0
-        ? yield* readHandoffItems(command.threadId, [null])
-        : [];
     const isProviderSwitch =
       activeProviderThread !== undefined &&
       activeProviderThread.providerInstanceId !== modelSelection.instanceId;
@@ -381,8 +345,6 @@ export function makeMessageRunStart(
       ordinal,
       runId,
       activeProviderThread,
-      latestCompletedRun,
-      legacyImportItems,
     };
     const direct =
       pendingForkTransfer === undefined &&
@@ -440,8 +402,7 @@ export function makeMessageRunStart(
       startedAt: null,
       completedAt: null,
       checkpointId: null,
-      contextHandoffId:
-        start.kind === "direct" ? (start.legacyImportHandoff?.id ?? null) : start.contextHandoffId,
+      contextHandoffId: start.kind === "direct" ? null : start.contextHandoffId,
       ...(command.sourcePlanRef === undefined ? {} : { sourcePlanRef: command.sourcePlanRef }),
       ...(command.restartContinuationOfRunId === undefined
         ? {}
@@ -601,16 +562,6 @@ export function makeMessageRunStart(
         occurredAt: now,
         payload: providerThread,
       });
-      if (start.legacyImportHandoff !== null) {
-        yield* emitEvent({
-          type: "context-handoff.updated",
-          threadId: command.threadId,
-          runId,
-          providerInstanceId: modelSelection.instanceId,
-          occurredAt: now,
-          payload: start.legacyImportHandoff,
-        });
-      }
     }
     yield* emitEvent({ ...runEvent, type: "run.created", payload: run });
     yield* completeSourcePlan(now);

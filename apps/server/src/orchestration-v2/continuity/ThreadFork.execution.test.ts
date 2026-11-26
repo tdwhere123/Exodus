@@ -780,29 +780,19 @@ const writeParentRun = (input: {
     });
   });
 
-/** Marks `threadId` as imported from V1 and gives it one runless imported user message. */
-const writeImportedHistory = (threadId: ThreadId, text: string) =>
+const writeRunlessMessage = (threadId: ThreadId, text: string) =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
     const eventSink = yield* EventSink.EventSinkV2;
     const now = yield* DateTime.now;
-    const { thread } = yield* orchestrator.getThreadProjection(threadId);
     yield* eventSink.write({
       events: [
         {
-          id: EventId.make(`${threadId}:imported`),
-          type: "thread.metadata-updated",
-          threadId,
-          occurredAt: now,
-          payload: { ...thread, historyOrigin: "v1_import" },
-        },
-        {
-          id: EventId.make(`${threadId}:imported-item`),
+          id: EventId.make(`${threadId}:runless-item`),
           type: "turn-item.updated",
           threadId,
           occurredAt: now,
           payload: {
-            id: TurnItemId.make(`${threadId}:imported-item`),
+            id: TurnItemId.make(`${threadId}:runless-item`),
             threadId,
             runId: null,
             nodeId: null,
@@ -820,7 +810,7 @@ const writeImportedHistory = (threadId: ThreadId, text: string) =>
             createdBy: "user",
             creationSource: "web",
             inputIntent: "turn_start",
-            messageId: MessageId.make(`${threadId}:imported-message`),
+            messageId: MessageId.make(`${threadId}:runless-message`),
             text,
             attachments: [],
           },
@@ -1497,7 +1487,7 @@ it.effect("a side chat opened during the parent's first turn starts from a diges
       createdBy: "user",
       creationSource: "web",
     });
-    yield* writeImportedHistory(parentId, "PARENT_IMPORTED_MARKER");
+    yield* writeRunlessMessage(parentId, "PARENT_RUNLESS_MARKER");
     yield* writeParentRun({
       threadId: parentId,
       runId: RunId.make("side-chat-rewound-parent-run"),
@@ -1599,13 +1589,13 @@ it.effect("a side chat opened during the parent's first turn starts from a diges
     assert.include(handoff!.summaryText, "You are in a side chat beside the main thread.");
     // Inherited rows come first, so the cap truncates them first.
     assert.isAbove(
-      handoff!.summaryText.indexOf("- User: PARENT_IMPORTED_MARKER"),
+      handoff!.summaryText.indexOf("- User: PARENT_RUNNING_MARKER"),
       handoff!.summaryText.indexOf("- User: GRANDPARENT_MARKER"),
     );
     assert.include(handoff!.summaryText, "- User: GRANDPARENT_MARKER");
     assert.notInclude(handoff!.summaryText, "PARENT_ROLLED_BACK_MARKER");
     assert.notInclude(handoff!.summaryText, "PARENT_QUEUED_MARKER");
-    assert.include(handoff!.summaryText, "- User: PARENT_IMPORTED_MARKER");
+    assert.notInclude(handoff!.summaryText, "PARENT_RUNLESS_MARKER");
     assert.include(handoff!.summaryText, "- User: PARENT_RUNNING_MARKER");
     assert.include(handoff!.summaryText, `exodus_thread_read on thread ${parentId}`);
     assert.equal(

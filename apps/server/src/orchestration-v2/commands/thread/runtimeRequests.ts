@@ -185,7 +185,7 @@ function isSameResolvedRuntimeResponse(
 }
 
 const RUNTIME_REQUEST_DELIVERY_FAILED_MESSAGE =
-  "T3 Code could not confirm that your answer reached the agent. If the run stays stuck, stop it and try again.";
+  "Exodus could not confirm that your answer reached the agent. If the run stays stuck, stop it and try again.";
 
 export interface RuntimeRequestCommandDeps {
   readonly projectionStore: ProjectionStoreV2["Service"];

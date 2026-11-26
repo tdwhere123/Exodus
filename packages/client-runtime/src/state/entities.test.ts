@@ -98,17 +98,16 @@ describe("V2 client presentation", () => {
     ).toBeNull();
   });
 
-  it("keeps an imported thread that never ran out of Working", () => {
-    const imported = presentThreadShell(environmentId, {
+  it("keeps an idle thread without runs out of Working", () => {
+    const idle = presentThreadShell(environmentId, {
       ...v2ThreadShell,
-      historyOrigin: "v1_import",
-      activeProviderThreadId: ProviderThreadId.make("provider-thread-imported"),
+      activeProviderThreadId: ProviderThreadId.make("provider-thread-idle"),
       latestRunId: null,
       activeRunId: null,
       status: "idle",
       pendingBackgroundTasks: [],
     });
-    expect(isThreadWorking(imported)).toBe(false);
+    expect(isThreadWorking(idle)).toBe(false);
   });
 
   it.each([

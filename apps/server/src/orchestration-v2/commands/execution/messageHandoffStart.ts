@@ -61,7 +61,7 @@ export function makeMessageHandoffStart({
   readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">;
   readonly contextHandoffService: Pick<
     ContextHandoffServiceV2["Service"],
-    "prepareLegacyImport" | "prepareForkDelta" | "prepareProviderHandoff" | "prepareSideChatContext"
+    "prepareForkDelta" | "prepareProviderHandoff" | "prepareSideChatContext"
   >;
   readonly providerAdapters: Pick<ProviderAdapterRegistryV2["Service"], "get">;
   readonly runtimePolicy: Pick<RuntimePolicyV2["Service"], "resolve">;
@@ -110,9 +110,7 @@ export function makeMessageHandoffStart({
     pendingForkTransfer,
     pendingMergeBackTransfer,
     supersededMergeBackTransfers,
-    latestCompletedRun,
     latestHandoffRun,
-    legacyImportItems,
     isProviderSwitch,
     canResumeAcrossInstances,
   }: Pick<CommandDispatchContext, "events"> & {
@@ -127,9 +125,7 @@ export function makeMessageHandoffStart({
     readonly pendingForkTransfer: OrchestrationV2ContextTransfer | undefined;
     readonly pendingMergeBackTransfer: OrchestrationV2ContextTransfer | undefined;
     readonly supersededMergeBackTransfers: ReadonlyArray<OrchestrationV2ContextTransfer>;
-    readonly latestCompletedRun: OrchestrationV2Run | undefined;
     readonly latestHandoffRun: OrchestrationV2Run | undefined;
-    readonly legacyImportItems: ReadonlyArray<OrchestrationV2TurnItem>;
     readonly isProviderSwitch: boolean;
     readonly canResumeAcrossInstances: boolean;
   }) {
@@ -307,15 +303,10 @@ export function makeMessageHandoffStart({
               createdAt: now,
             })
             .pipe(mapDispatchError(command));
-    // Without a source run the digest covers the parent's whole history: inherited fork rows
-    // first, so the cap truncates them first, then imported and run items.
-    const sideChatParentRunIds = [
-      // Queued messages have not reached the main thread yet.
-      ...sourceRunsAfterFork.filter((run) => run.status !== "queued").map((run) => run.id),
-      ...(sourceRun === null && sourceProjection?.thread.historyOrigin === "v1_import"
-        ? [null]
-        : []),
-    ];
+    // Queued messages have not reached the main thread yet.
+    const sideChatParentRunIds = sourceRunsAfterFork
+      .filter((run) => run.status !== "queued")
+      .map((run) => run.id);
     const sideChatParentItems =
       !sideChatFork || sourceProjection === null
         ? []
@@ -375,9 +366,6 @@ export function makeMessageHandoffStart({
             ...(providerSwitchNeedsFullContext && contextBoundary === 0
               ? yield* readInheritedItems(projection.thread)
               : []),
-            ...(latestCompletedRun !== undefined && providerSwitchNeedsFullContext
-              ? legacyImportItems
-              : []),
             ...(yield* readHandoffItems(
               command.threadId,
               providerSwitchCoveredRuns.map((run) => run.id),
@@ -434,23 +422,6 @@ export function makeMessageHandoffStart({
               createdAt: now,
             })
             .pipe(mapDispatchError(command));
-    const legacyImportRecoveryHandoff =
-      isProviderSwitch &&
-      !canResumeAcrossInstances &&
-      ensuredProviderThread.nativeThreadRef === null &&
-      latestCompletedRun === undefined &&
-      legacyImportItems.length > 0
-        ? yield* contextHandoffService
-            .prepareLegacyImport({
-              threadId: command.threadId,
-              targetRunId: runId,
-              toProviderThreadId: ensuredProviderThread.id,
-              toProviderInstanceId: modelSelection.instanceId,
-              items: legacyImportItems,
-              createdAt: now,
-            })
-            .pipe(mapDispatchError(command))
-        : null;
     const providerThread: OrchestrationV2ProviderThread = {
       ...ensuredProviderThread,
       status: ensuredProviderThread.status === "error" ? "error" : "active",
@@ -458,12 +429,9 @@ export function makeMessageHandoffStart({
       lastRunOrdinal: ordinal,
       handoffIds: [
         ...ensuredProviderThread.handoffIds,
-        ...[
-          portableForkHandoff,
-          sideChatContextHandoff,
-          providerSwitchHandoff,
-          legacyImportRecoveryHandoff,
-        ].flatMap((handoff) => (handoff === null ? [] : [handoff.id])),
+        ...[portableForkHandoff, sideChatContextHandoff, providerSwitchHandoff].flatMap(
+          (handoff) => (handoff === null ? [] : [handoff.id]),
+        ),
       ],
       updatedAt: now,
     };
@@ -619,11 +587,7 @@ export function makeMessageHandoffStart({
         occurredAt: now,
         payload: providerThread,
       });
-      for (const handoff of [
-        portableForkHandoff,
-        sideChatContextHandoff,
-        legacyImportRecoveryHandoff,
-      ]) {
+      for (const handoff of [portableForkHandoff, sideChatContextHandoff]) {
         if (handoff !== null) {
           yield* publishHandoff(handoff);
         }
@@ -719,11 +683,7 @@ export function makeMessageHandoffStart({
         projection.thread.worktreePath ??
         process.cwd(),
       contextHandoffId:
-        portableForkHandoff?.id ??
-        providerSwitchHandoff?.id ??
-        mergeBackHandoff?.id ??
-        legacyImportRecoveryHandoff?.id ??
-        null,
+        portableForkHandoff?.id ?? providerSwitchHandoff?.id ?? mergeBackHandoff?.id ?? null,
       sourceModelSelection: sideChatFork ? undefined : sourceRun?.modelSelection,
       activeHandoff,
       handoffSourceRuns,
