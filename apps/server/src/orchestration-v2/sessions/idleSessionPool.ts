@@ -594,6 +594,13 @@ export function shouldStopCriticalEviction(
 }
 
 function compareLruCandidates(left: IdleSessionCandidate, right: IdleSessionCandidate): number {
+  if (left.idleSeq !== undefined && right.idleSeq !== undefined) {
+    return (
+      left.idleSeq - right.idleSeq ||
+      left.lastIdleAtMs - right.lastIdleAtMs ||
+      String(left.providerSessionId).localeCompare(String(right.providerSessionId))
+    );
+  }
   return (
     left.lastIdleAtMs - right.lastIdleAtMs ||
     (left.idleSeq ?? 0) - (right.idleSeq ?? 0) ||

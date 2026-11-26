@@ -140,8 +140,13 @@ const deliverPullRequestWatchUpdate = Effect.fn("PullRequestWatchDelivery.delive
     }>;
     readonly main: MainAdmission;
     readonly suppressionReason: string | null;
+    readonly wakeAdmission: "main" | "none";
   }) {
-    if (input.binding.projectId !== input.projectId || input.updates.length === 0) return;
+    if (
+      (input.binding.projectId !== null && input.binding.projectId !== input.projectId) ||
+      input.updates.length === 0
+    )
+      return;
     const sql = yield* SqlClient.SqlClient;
     const now = DateTime.formatIso(yield* DateTime.now);
     const projectId = input.projectId;
@@ -196,14 +201,24 @@ const deliverPullRequestWatchUpdate = Effect.fn("PullRequestWatchDelivery.delive
           });
           events.push(result.event);
         }
+        if (input.wakeAdmission !== "main") return;
+        const live = yield* readPullRequestWatchBinding(sql, input.threadId);
         const binding = yield* readCurrentMainBindingInTx(input.binding.conversationId);
+        const authorizedMain =
+          live !== undefined &&
+          live.status === "valid" &&
+          live.kind === "bot_main" &&
+          live.bindingId === input.binding.bindingId &&
+          live.botId === input.binding.botId &&
+          (live.projectId === null || live.projectId === projectId) &&
+          binding !== undefined &&
+          binding.status === "valid" &&
+          binding.bindingId === live.bindingId &&
+          binding.botId === live.botId &&
+          binding.threadId === input.threadId;
         const reason =
           input.suppressionReason ??
-          (binding?.status !== "valid" ||
-          binding.bindingId !== input.binding.bindingId ||
-          binding.botId !== input.binding.botId ||
-          binding.threadId !== input.threadId ||
-          binding.projectId !== projectId
+          (!authorizedMain
             ? "The watched thread is no longer the authorized Main binding"
             : input.main === undefined
               ? "Main admission is unavailable"
@@ -257,20 +272,20 @@ export const dispatchPullRequestWatchBatch = Effect.fn("PullRequestWatchDelivery
     const { id: threadId, projectId } = first.target.thread;
     const binding =
       sql === undefined ? undefined : yield* readPullRequestWatchBinding(sql, threadId);
-    const decision =
-      first.wake === undefined
-        ? undefined
-        : yield* verifyAndRecordWakeAuthorization({
-            threadId,
-            projectId,
-            pullRequestKey: threadPullRequestKeyOf(first.target.link),
-            authorization,
-            sql,
-            onSuppressed: input.onSuppressed,
-          });
-    const native =
-      binding === undefined && decision?.allowed === true && decision.subject === "native";
-    const command = watchSyncCommand(items, native, commandId, input.messageId);
+    const wantsWake = first.wake !== undefined;
+    const decision = wantsWake
+      ? yield* verifyAndRecordWakeAuthorization({
+          threadId,
+          projectId,
+          pullRequestKey: threadPullRequestKeyOf(first.target.link),
+          authorization,
+          sql,
+          onSuppressed: input.onSuppressed,
+        })
+      : undefined;
+    const includeNativeWake =
+      wantsWake && decision?.allowed === true && binding?.kind !== "bot_main";
+    const command = watchSyncCommand(items, includeNativeWake, commandId, input.messageId);
     const dispatch = input.dispatch(command);
     const withAuth =
       authorization === undefined
@@ -290,12 +305,13 @@ export const dispatchPullRequestWatchBatch = Effect.fn("PullRequestWatchDelivery
       );
       return committed === undefined ? [] : [{ key, payload, eventKey: committed.event.id }];
     });
-    const suppressionReason =
-      decision === undefined
-        ? "The watched pull request was closed by the thread"
+    const suppressionReason = !wantsWake
+      ? null
+      : decision === undefined
+        ? "Wake authorization was not evaluated"
         : !decision.allowed
           ? decision.reason
-          : decision.subject === "exodus"
+          : decision.subject === "exodus" || includeNativeWake
             ? null
             : "The watch binding changed";
     // The baseline has committed. A delivery fault must not trigger the split-command retry.
@@ -307,6 +323,7 @@ export const dispatchPullRequestWatchBatch = Effect.fn("PullRequestWatchDelivery
       updates,
       main: input.main,
       suppressionReason,
+      wakeAdmission: wantsWake && binding.kind === "bot_main" ? "main" : "none",
     }).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.provideService(SqlClient.SafeIntegers, false),
@@ -316,6 +333,6 @@ export const dispatchPullRequestWatchBatch = Effect.fn("PullRequestWatchDelivery
           : Effect.logWarning("pull request watch delivery failed", { threadId, cause }),
       ),
     );
-    return admitted != null;
+    return command.wake !== undefined || admitted != null;
   },
 );

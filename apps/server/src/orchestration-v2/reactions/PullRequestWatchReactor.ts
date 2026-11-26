@@ -168,12 +168,7 @@ export const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const pullRequests = yield* PullRequestService.PullRequestService;
   const random = yield* SecureRandom.SecureRandom;
-  const sharedObservationOption = yield* Effect.serviceOption(
-    PullRequestSharedObservation.PullRequestSharedObservation,
-  );
-  const observation = Option.isSome(sharedObservationOption)
-    ? sharedObservationOption.value
-    : yield* PullRequestSharedObservation.makePullRequestSharedObservation();
+  const observation = yield* PullRequestSharedObservation.PullRequestSharedObservation;
   const authorization = Option.getOrUndefined(
     yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization),
   );

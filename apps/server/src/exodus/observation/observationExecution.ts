@@ -128,61 +128,6 @@ export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.que
   }
 });
 
-export const recoverObservationExecutionInTx = Effect.fn("ObservationExecution.recover")(function* (
-  startedAt: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql.withTransaction(
-    Effect.gen(function* () {
-      const persisted = sql`
-        delivery.status = 'pending' AND delivery.rule_id IS NOT NULL
-          AND json_valid(delivery.coalesce_key) AND delivery.created_at <= ${startedAt}
-      `;
-      yield* sql`
-        UPDATE exodus_observation_deliveries AS delivery
-        SET status = 'suppressed_offline', reason = 'Offline catch-up is disabled',
-            updated_at = ${startedAt}
-        WHERE ${persisted} AND EXISTS (
-          SELECT 1 FROM exodus_observation_rules AS rule
-          WHERE rule.rule_id = delivery.rule_id AND rule.offline_catchup_enabled = 0
-        )
-      `;
-      const groups = yield* sql<{
-        ids: string;
-        events: string;
-        sources: string;
-        expiresAt: number;
-        dueAt: number;
-      }>`
-        SELECT json_group_array(delivery_id ORDER BY created_at, delivery_id) AS ids,
-          json_group_array(json(event_ids_json) ORDER BY created_at, delivery_id) AS events,
-          json_group_array(json(source_refs_json) ORDER BY created_at, delivery_id) AS sources,
-          min(json_extract(coalesce_key, '$.expiresAt')) AS expiresAt,
-          max(json_extract(coalesce_key, '$.dueAt')) AS dueAt
-        FROM exodus_observation_deliveries AS delivery
-        WHERE ${persisted}
-        GROUP BY rule_id, json_extract(coalesce_key, '$.version')
-      `;
-      for (const { ids, events, sources, expiresAt, dueAt } of groups) {
-        yield* sql`
-          UPDATE exodus_observation_deliveries
-          SET event_ids_json = (SELECT json_group_array(item.value)
-                FROM json_each(${events}) AS bucket, json_each(bucket.value) AS item),
-              source_refs_json = (SELECT json_group_array(json(item.value))
-                FROM json_each(${sources}) AS bucket, json_each(bucket.value) AS item),
-              coalesce_key = json_set(coalesce_key, '$.expiresAt', ${expiresAt},
-                '$.dueAt', ${dueAt}, '$.group', ${`offline:${startedAt}`}, '$.offline', 1)
-          WHERE delivery_id = json_extract(${ids}, '$[0]')
-        `;
-        yield* sql`
-          DELETE FROM exodus_observation_deliveries
-          WHERE delivery_id IN (SELECT value FROM json_each(${ids}) WHERE key > 0)
-        `;
-      }
-    }),
-  );
-});
-
 const executionTarget = Effect.fn("ObservationExecution.authorizeTarget")(function* (
   subscription: ObservationSubscription,
   rule: ObservationRule,

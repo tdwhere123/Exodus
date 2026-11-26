@@ -1794,9 +1794,10 @@ export const layerWithOptions = (
               ),
             );
           if (hasPendingWork) {
-            const now = yield* Clock.currentTimeMillis;
-            const pinnedSinceMs = entry.pinnedSinceMs ?? now;
-            if (now - pinnedSinceMs < maxIdlePinMs) {
+            const nowMs = Number((yield* Clock.monotonicTimeNanos) / 1_000_000n);
+            const pinnedSinceMs = entry.pinnedSinceMs ?? nowMs;
+            const pinnedForMs = Math.max(0, nowMs - pinnedSinceMs);
+            if (pinnedForMs < maxIdlePinMs) {
               const shouldContinuePin = yield* Ref.modify(sessions, (latest) => {
                 const latestEntry = latest.get(key);
                 if (
@@ -1812,7 +1813,7 @@ export const layerWithOptions = (
               if (!shouldContinuePin) return;
               yield* Effect.logInfo("orchestration-v2.driver-session.idle-release-deferred", {
                 providerSessionId: input.providerSessionId,
-                pinnedForMs: now - pinnedSinceMs,
+                pinnedForMs,
               });
               // Recheck on this fiber; scheduleIdleReleaseInternal would interrupt it and self-deadlock.
               yield* Effect.sleep(Duration.millis(entryTimeoutMs));
@@ -1820,7 +1821,7 @@ export const layerWithOptions = (
             }
             yield* Effect.logWarning("orchestration-v2.driver-session.idle-release-pin-expired", {
               providerSessionId: input.providerSessionId,
-              pinnedForMs: now - pinnedSinceMs,
+              pinnedForMs,
             });
           }
           // Closing skips the threads' own idle unloads, so archive delivered children first.

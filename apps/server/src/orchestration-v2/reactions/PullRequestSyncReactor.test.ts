@@ -203,6 +203,7 @@ interface HarnessOptions {
     input: PullRequestRef,
   ) => Effect.Effect<PullRequestStack | null, PullRequestOperationError>;
   readonly onSync?: (command: SyncCommand) => Effect.Effect<unknown>;
+  readonly observation?: { readonly capacity?: number; readonly ttlMs?: number };
 }
 
 const makeHarness = Effect.fn("makePullRequestSyncHarness")(function* (options: HarnessOptions) {
@@ -256,6 +257,10 @@ const makeHarness = Effect.fn("makePullRequestSyncHarness")(function* (options: 
   };
 
   const layerDependencies = Layer.mergeAll(
+    Layer.effect(
+      PullRequestSharedObservation,
+      makePullRequestSharedObservation(options.observation),
+    ),
     Layer.mock(PullRequestService.PullRequestService)({
       withSharedProjectReads: (effect) => effect,
       batchesReads: (input) => Effect.succeed(options.batchesReads?.(input) ?? true),
@@ -2635,15 +2640,8 @@ describe("PullRequestSyncReactor", () => {
         const fixture = yield* makeHarness({
           snapshot: makeSnapshot([]),
           summary: (input) => Effect.succeed(makeSummary(input)),
+          observation: { capacity: 2, ttlMs: 10_000 },
         });
-        const boundedLayer = fixture.layer.pipe(
-          Layer.provideMerge(
-            Layer.effect(
-              PullRequestSharedObservation,
-              makePullRequestSharedObservation({ capacity: 2, ttlMs: 10_000 }),
-            ),
-          ),
-        );
 
         yield* Effect.gen(function* () {
           const reactor = yield* PullRequestSyncReactor.PullRequestSyncReactor;
@@ -2695,7 +2693,7 @@ describe("PullRequestSyncReactor", () => {
           const stats = yield* reactor.sharedCacheStats();
           assert.strictEqual(stats.size, 2);
           assert.isAbove(stats.evictions, 0);
-        }).pipe(Effect.provide(boundedLayer));
+        }).pipe(Effect.provide(fixture.layer));
       }),
   );
 });

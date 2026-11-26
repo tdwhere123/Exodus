@@ -48,7 +48,7 @@ type PendingWake = {
   readonly status: "pending" | "unknown";
   readonly deliveryId: string;
   readonly subscriptionId: ObservationSubscriptionId;
-  readonly ruleId: string;
+  readonly ruleId: string | null;
   readonly version: number | null;
   readonly expiresAt: number | null;
   readonly dueAt: number | null;
@@ -69,9 +69,15 @@ const recoverPendingWakes = Effect.fn("ObservationRecovery.recoverPendingWakes")
         json_extract(coalesce_key, '$.dueAt') AS dueAt,
         event_ids_json AS eventIds, source_refs_json AS sourceRefs
     FROM exodus_observation_deliveries
-    WHERE status IN ('pending', 'unknown') AND channel = 'bot_wake' AND json_valid(coalesce_key)
-      AND (status = 'unknown' OR created_at < ${startedAt}
-        OR json_extract(coalesce_key, '$.group') = ${offlineGroup})
+    WHERE status IN ('pending', 'unknown') AND channel = 'bot_wake'
+      AND (
+        status = 'unknown'
+        OR (
+          json_valid(coalesce_key)
+          AND (created_at < ${startedAt}
+            OR json_extract(coalesce_key, '$.group') = ${offlineGroup})
+        )
+      )
     ORDER BY (json_extract(coalesce_key, '$.group') IS ${offlineGroup}) DESC,
       created_at, delivery_id
   `;
@@ -96,7 +102,7 @@ const recoverPendingWakes = Effect.fn("ObservationRecovery.recoverPendingWakes")
       settledReceipts++;
       continue;
     }
-    if (wake.status === "unknown") continue;
+    if (wake.status === "unknown" || wake.ruleId === null) continue;
 
     const subscription = yield* readSubscriptionInTx(wake.subscriptionId);
     const rule = (yield* listObservationRulesInTx(wake.subscriptionId)).find(
