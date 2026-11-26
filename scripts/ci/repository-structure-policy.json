@@ -103,9 +103,7 @@
       "includeTests": false,
       "checkRuntime": true,
       "checkType": true,
-      "allowedRuntimeCycles": [
-        "packages/client-runtime/src/state/projectEntities.ts <-> packages/client-runtime/src/state/projects.ts"
-      ],
+      "allowedRuntimeCycles": [],
       "allowedTypeCycles": [
         "packages/client-runtime/src/device/duoControl.ts <-> packages/client-runtime/src/device/stream.ts",
         "packages/client-runtime/src/state/shell.ts <-> packages/client-runtime/src/state/snapshots.ts <-> packages/client-runtime/src/state/steadyShells.ts"
@@ -230,7 +228,7 @@
         },
         {
           "rank": 11,
-          "buckets": ["transport/", "runtimeLayer.ts", "testkit/"]
+          "buckets": ["transport/"]
         }
       ],
       "forbiddenEdges": [
@@ -477,8 +475,7 @@
         "packages/shared/src/host/observability/observability.ts",
         "packages/shared/src/host/observability/otelEnvironment.ts",
         "packages/shared/src/persistence/**",
-        "packages/shared/src/relay/relayClient.ts",
-        "packages/shared/src/testing/**"
+        "packages/shared/src/relay/relayClient.ts"
       ],
       "includeTests": false,
       "forbidBuiltins": true,
@@ -500,8 +497,7 @@
         "packages/shared/src/host/observability/observability.ts",
         "packages/shared/src/host/observability/otelEnvironment.ts",
         "packages/shared/src/persistence/**",
-        "packages/shared/src/relay/relayClient.ts",
-        "packages/shared/src/testing/**"
+        "packages/shared/src/relay/relayClient.ts"
       ],
       "allowedEdges": []
     },
@@ -655,7 +651,7 @@
       "apps/server/src/preview/PortScanner.ts": 1271,
       "apps/server/src/preview/ServerBrowser.ts": 3569,
       "apps/server/src/preview/ServerBrowserPage.ts": 1383,
-      "apps/server/src/process/externalLauncher.ts": 1022,
+      "apps/server/src/host/process/externalLauncher.ts": 1022,
       "apps/server/src/project/ProjectService.ts": 867,
       "apps/server/src/provider/registry/ProviderRegistry.ts": 1276,
       "apps/server/src/pullRequest/PullRequestService.ts": 4186,
@@ -764,7 +760,7 @@
       "packages/client-runtime/src/connection/registry.ts": 1219,
       "packages/client-runtime/src/connection/supervisor.ts": 1458,
       "packages/client-runtime/src/device/stream.ts": 1505,
-      "packages/client-runtime/src/githubEmojiAliases.ts": 1917,
+      "packages/client-runtime/src/formatting/githubEmojiAliases.ts": 1917,
       "packages/client-runtime/src/operations/commands.ts": 1277,
       "packages/client-runtime/src/relay/managedRelay.ts": 1119,
       "packages/client-runtime/src/state/pullRequests.ts": 1581,
@@ -885,10 +881,9 @@
       "apps/web/src/routes": 47,
       "apps/web/src/speech": 16,
       "apps/web/src/state": 60,
-      "packages/client-runtime/src": 67,
       "packages/client-runtime/src/connection": 21,
       "packages/client-runtime/src/device": 19,
-      "packages/client-runtime/src/state": 113,
+      "packages/client-runtime/src/state": 111,
       "packages/contracts/src/exodus": 15,
       "packages/source-control-azure-devops/src/server": 13,
       "packages/source-control-github/src/server": 26,
@@ -1327,8 +1322,8 @@
         "pattern": "\\b(?:(?:(?:VITE|EXPO_PUBLIC)_)?(?:T3CODE|T3_MCP|T3_PI|T3_ACP|T3_WORKTREE|T3_SCENARIO|T3_SERVICE_LAUNCHER|T3_BOOT_SERVICE|T3_MOBILE_TEST|T3_SHOWCASE_CAPTURE|T3_NATIVE_CLIENT|T3_EVAL|T3_E2E|T3_TEST)_[A-Z0-9_]+|EXPO_PUBLIC_T3_[A-Z0-9_]+|T3_PROJECT_ROOT|T3_SSH_AUTH_SECRET|T3_UNINSTALL_RUNTIME|T3_SET|T3_PATH)\\b",
         "excludePaths": [
           "packages/shared/src/host/process/subprocessEnvironment.ts",
-          "packages/shared/src/testing/subprocessEnvironment.ts",
-          "packages/shared/src/host/process/subprocessEnvironment.test.ts"
+          "packages/shared/test/testing/subprocessEnvironment.ts",
+          "packages/shared/test/host/process/subprocessEnvironment.test.ts"
         ]
       },
       {

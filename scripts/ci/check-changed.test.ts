@@ -218,7 +218,7 @@ describe("check:changed", () => {
     for (const file of [
       "apps/server/src/orchestration-v2/reactions/ThreadSettlementService.ts",
       "apps/server/src/orchestration-v2/projection/shell/shellQueries.ts",
-      "apps/server/src/persistence/Migrations/001_EngineBaseline.ts",
+      "apps/server/src/persistence/Migrations/001_EngineBaselineV2.ts",
       "apps/server/src/persistence/Migrations/engine/indexesAndTriggers.ts",
       "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
       "apps/desktop/src/backend/DesktopBackendManager.ts",
@@ -244,10 +244,10 @@ describe("check:changed", () => {
   });
 
   it.each([
-    "packages/shared/src/testing/longTempDir.ts",
-    "packages/shared/src/testing/providerEnv.ts",
-    "packages/shared/src/testing/gitEnv.ts",
-    "packages/shared/src/testing/gitRepositoryEnv.ts",
+    "packages/shared/test/testing/longTempDir.ts",
+    "packages/shared/test/testing/providerEnv.ts",
+    "packages/shared/test/testing/gitEnv.ts",
+    "packages/shared/test/testing/gitRepositoryEnv.ts",
   ])("tests every package when the shared test setup file %s changes", (file) => {
     assert.strictEqual(decide([file], readWorkspace(), false).outputs.test_packages, "");
   });
