@@ -408,14 +408,14 @@ export function layer<E, R>(input: {
                   );
                   let offset = 0;
                   return Effect.succeed({
-                    readAlloc: (size) =>
+                    readAlloc: (size: Parameters<FileSystem.File["readAlloc"]>[0]) =>
                       Effect.sync(() => {
                         if (offset >= encoded.length) return Option.none();
                         const slice = encoded.subarray(offset, offset + Number(size));
                         offset += slice.length;
                         return Option.some(slice);
                       }),
-                  } as FileSystem.File);
+                  } as unknown as FileSystem.File);
                 }
                 return base.open(filePath, options);
               },

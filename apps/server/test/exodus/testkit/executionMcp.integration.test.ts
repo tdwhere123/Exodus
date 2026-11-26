@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   EventId,
+  GitCommandError,
   MessageId,
   CommandId,
   ProviderInstanceId,
@@ -268,8 +269,16 @@ const layerTargets = Layer.mergeAll(
   }),
   Layer.mock(SourceControlRepository.SourceControlRepositoryService)({}),
   Layer.mock(GitVcsDriver.GitVcsDriver)({
-    resolvePrimaryRemoteName: () => Effect.succeed(null),
-    resolveCommit: () => Effect.succeed("0000000000000000000000000000000000000000"),
+    resolvePrimaryRemoteName: () =>
+      Effect.fail(
+        new GitCommandError({
+          operation: "remote",
+          command: "git",
+          cwd: "/fixture",
+          detail: "no remote",
+        }),
+      ),
+    resolveCommit: () => Effect.succeed({ commitSha: "0000000000000000000000000000000000000000" }),
   }),
   Layer.mock(GitManager.GitManager)({}),
   Layer.mock(IssueService.IssueService)({}),
@@ -309,191 +318,196 @@ const layerProjectServices = RuntimeLayer.layerProjectService.pipe(
   ),
 );
 
-it.live("limits Bot schedule management and manual firing to the owner and requires Automation approval to start work", () =>
-  Effect.gen(function* () {
-    yield* seedMainBot();
-    yield* seedOtherBot();
-    yield* seedWorker();
-    yield* grantProject("grant-bound-schedule");
-    yield* grantProject("grant-peer-schedule", { botId: otherCaller.botId });
-    const sql = yield* SqlClient.SqlClient;
-    const now = "2026-11-26T00:00:00.000Z";
-    for (const caller of [mainCaller, otherCaller]) {
-      yield* sql`
+it.live(
+  "limits Bot schedule management and manual firing to the owner and requires Automation approval to start work",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* seedOtherBot();
+      yield* seedWorker();
+      yield* grantProject("grant-bound-schedule");
+      yield* grantProject("grant-peer-schedule", { botId: otherCaller.botId });
+      const sql = yield* SqlClient.SqlClient;
+      const now = "2026-11-26T00:00:00.000Z";
+      for (const caller of [mainCaller, otherCaller]) {
+        yield* sql`
           INSERT INTO exodus_current_bindings (
             binding_id, conversation_id, bot_id, binding_kind, version, updated_at
           ) VALUES (${caller.bindingId}, ${caller.conversationId}, ${caller.botId}, 'bot_main', 1, ${now})
         `;
-    }
-    const nativeId = ThreadId.make("thread:native-schedule");
-    const noWorkerAdmission = Layer.succeed(ObservationExecutionAdmission, {
-      work: {
-        startWorker: () => Effect.die("A schedule without Automation approval must not start work"),
-      },
-    });
-    const threadLayer = Layer.mock(ThreadManagement.ThreadManagementService)({
-      getThreadShell: (id) => Effect.succeed(shellFor(id)),
-      getThreadRecords: (id) => Effect.succeed(idleThreadProjection(shellFor(id))),
-    });
-    const services = yield* Layer.build(
-      Layer.merge(
-        ScheduledTasks.layer.pipe(
-          Layer.provide(Layer.mergeAll(Scheduler.layer, threadLayer, noWorkerAdmission)),
-        ),
-        layerProjectServices,
-      ).pipe(Layer.provide(layerTargets)),
-    );
-    const tasks = Context.get(services, ScheduledTasks.ScheduledTaskService);
-    const projects = Context.get(services, ProjectService.ProjectService);
-    const fs = yield* FileSystem.FileSystem;
-    yield* projects.create({
-      projectId: projectA,
-      commandId: CommandId.make("create-scheduled-task-project"),
-      title: "Scheduled task project",
-      workspaceRoot: yield* fs.makeTempDirectoryScoped(),
-    });
-    const http = yield* makeExecutionHttp(
-      Layer.merge(McpHttpServer.layerOrchestratorToolkit, McpHttpServer.layerThreadToolkit).pipe(
-        Layer.provide(Layer.mergeAll(layerTargets, threadLayer, Layer.succeedContext(services))),
-      ),
-    );
-    const runId = RunId.make("protected-scheduler-run");
-    const allowedToolIds = [
-      "schedule_task",
-      "list_scheduled_tasks",
-      "delete_scheduled_task",
-      "run_scheduled_task_now",
-    ].map((name) => `mcp__exodus__${name}`);
-    yield* seedExecutionRun({
-      runId,
-      ordinal: 1,
-      cwd: "/workspace",
-      modelSelection,
-      allowedToolIds,
-    });
-    const { config } = yield* http.issue(runId, instanceId);
-    const session = yield* initializeMcp(config);
-    const schedule = { type: "interval", everyMs: 60_000 } as const;
-    const save = (title: string, target: ThreadId, owner?: typeof mainCaller) =>
-      tasks.upsert(
-        {
-          title,
-          prompt: title,
-          projectId: shellFor(target).projectId,
-          threadId: owner === undefined ? target : null,
-          enabled: false,
-          schedule,
-          workspaceStrategy: { type: "root" },
-          modelSelection: shellFor(target).modelSelection,
-          runtimeMode: "full-access",
-          interactionMode: "default",
+      }
+      const nativeId = ThreadId.make("thread:native-schedule");
+      const noWorkerAdmission = Layer.succeed(ObservationExecutionAdmission, {
+        work: {
+          startWorker: () =>
+            Effect.die("A schedule without Automation approval must not start work"),
         },
-        undefined,
-        owner,
+      });
+      const threadLayer = Layer.mock(ThreadManagement.ThreadManagementService)({
+        getThreadShell: (id) => Effect.succeed(shellFor(id)),
+        getThreadRecords: (id) => Effect.succeed(idleThreadProjection(shellFor(id))),
+      });
+      const services = yield* Layer.build(
+        Layer.merge(
+          ScheduledTasks.layer.pipe(
+            Layer.provide(Layer.mergeAll(Scheduler.layer, threadLayer, noWorkerAdmission)),
+          ),
+          layerProjectServices,
+        ).pipe(Layer.provide(layerTargets)),
       );
-    const { task: native } = yield* save("User-private schedule", nativeId);
-    yield* createSubscriptionInTx({
-      subscriptionId: scheduledTaskSubscriptionId(native),
-      ownerKind: "user_private",
-      ownerId: "user",
-      sourceKind: "schedule",
-      targetKey: native.id,
-      credentialScopeKey: native.id,
-      filterDigest: "interval",
-      projectId: null,
-      exclusiveBotId: null,
-      schedule,
-      nextDueAt: null,
-      status: "active",
-      createdAt: now,
-      updatedAt: now,
-    });
-    const { task: peer } = yield* save("Other Bot schedule", otherThreadId, otherCaller);
-    const { task: ungranted } = yield* save("Ungrantable schedule", foreignThreadId);
-    const created = yield* invoke(config, session, "schedule_task", {
-      title: "Own schedule",
-      prompt: "Inspect the schedule",
-      schedule,
-      enabled: false,
-    });
-    expect(created).toContain("Own schedule");
-    const { tasks: saved } = yield* tasks.list();
-    const task = saved.find(({ title }) => title === "Own schedule");
-    expect(task).toBeDefined();
-    if (task === undefined) return yield* Effect.die("Scheduled MCP fixture was not created.");
-    expect(task.threadId).toBeNull();
-    expect(yield* (tasks.readObservation?.(task) ?? Effect.undefined)).toMatchObject({
-      rules: [{ executorKind: "bot_worker", status: "awaiting_approval", grantId: null }],
-    });
-    const list = yield* invoke(config, session, "list_scheduled_tasks", { projectId: projectA });
-    expect(list).toContain(task.title);
-    expect(list).not.toContain(native.title);
-    expect(list).not.toContain(peer.title);
-    expect(
-      yield* invoke(config, session, "list_scheduled_tasks", { projectId: projectB }),
-    ).toContain("project_grant_missing");
-    expect(
-      yield* invoke(config, session, "schedule_task", {
-        scheduledTaskId: task.id,
-        title: "Updated schedule",
-      }),
-    ).toContain("Updated schedule");
-    // Unapproved Bot schedules remain awaiting human Automation approval and cannot be fired early.
-    expect(yield* invoke(config, session, "run_scheduled_task_now", { taskId: task.id })).toContain(
-      "capability_denied",
-    );
-    for (const target of [native, peer, ungranted]) {
+      const tasks = Context.get(services, ScheduledTasks.ScheduledTaskService);
+      const projects = Context.get(services, ProjectService.ProjectService);
+      const fs = yield* FileSystem.FileSystem;
+      yield* projects.create({
+        projectId: projectA,
+        commandId: CommandId.make("create-scheduled-task-project"),
+        title: "Scheduled task project",
+        workspaceRoot: yield* fs.makeTempDirectoryScoped(),
+      });
+      const http = yield* makeExecutionHttp(
+        Layer.merge(McpHttpServer.layerOrchestratorToolkit, McpHttpServer.layerThreadToolkit).pipe(
+          Layer.provide(Layer.mergeAll(layerTargets, threadLayer, Layer.succeedContext(services))),
+        ),
+      );
+      const runId = RunId.make("protected-scheduler-run");
+      const allowedToolIds = [
+        "schedule_task",
+        "list_scheduled_tasks",
+        "delete_scheduled_task",
+        "run_scheduled_task_now",
+      ].map((name) => `mcp__exodus__${name}`);
+      yield* seedExecutionRun({
+        runId,
+        ordinal: 1,
+        cwd: "/workspace",
+        modelSelection,
+        allowedToolIds,
+      });
+      const { config } = yield* http.issue(runId, instanceId);
+      const session = yield* initializeMcp(config);
+      const schedule = { type: "interval", everyMs: 60_000 } as const;
+      const save = (title: string, target: ThreadId, owner?: typeof mainCaller) =>
+        tasks.upsert(
+          {
+            title,
+            prompt: title,
+            projectId: shellFor(target).projectId,
+            threadId: owner === undefined ? target : null,
+            enabled: false,
+            schedule,
+            workspaceStrategy: { type: "root" },
+            modelSelection: shellFor(target).modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          },
+          undefined,
+          owner,
+        );
+      const { task: native } = yield* save("User-private schedule", nativeId);
+      yield* createSubscriptionInTx({
+        subscriptionId: scheduledTaskSubscriptionId(native),
+        ownerKind: "user_private",
+        ownerId: "user",
+        sourceKind: "schedule",
+        targetKey: native.id,
+        credentialScopeKey: native.id,
+        filterDigest: "interval",
+        projectId: null,
+        exclusiveBotId: null,
+        schedule,
+        nextDueAt: null,
+        status: "active",
+        createdAt: now,
+        updatedAt: now,
+      });
+      const { task: peer } = yield* save("Other Bot schedule", otherThreadId, otherCaller);
+      const { task: ungranted } = yield* save("Ungrantable schedule", foreignThreadId);
+      const created = yield* invoke(config, session, "schedule_task", {
+        title: "Own schedule",
+        prompt: "Inspect the schedule",
+        schedule,
+        enabled: false,
+      });
+      expect(created).toContain("Own schedule");
+      const { tasks: saved } = yield* tasks.list();
+      const task = saved.find(({ title }) => title === "Own schedule");
+      expect(task).toBeDefined();
+      if (task === undefined) return yield* Effect.die("Scheduled MCP fixture was not created.");
+      expect(task.threadId).toBeNull();
+      expect(yield* tasks.readObservation?.(task) ?? Effect.undefined).toMatchObject({
+        rules: [{ executorKind: "bot_worker", status: "awaiting_approval", grantId: null }],
+      });
+      const list = yield* invoke(config, session, "list_scheduled_tasks", { projectId: projectA });
+      expect(list).toContain(task.title);
+      expect(list).not.toContain(native.title);
+      expect(list).not.toContain(peer.title);
       expect(
-        yield* invoke(config, session, "list_scheduled_tasks", { scheduledTaskId: target.id }),
-      ).toContain("capability_denied");
+        yield* invoke(config, session, "list_scheduled_tasks", { projectId: projectB }),
+      ).toContain("project_grant_missing");
       expect(
         yield* invoke(config, session, "schedule_task", {
-          scheduledTaskId: target.id,
-          enabled: true,
+          scheduledTaskId: task.id,
+          title: "Updated schedule",
         }),
-      ).toContain("capability_denied");
+      ).toContain("Updated schedule");
+      // Unapproved Bot schedules remain awaiting human Automation approval and cannot be fired early.
       expect(
-        yield* invoke(config, session, "delete_scheduled_task", { scheduledTaskId: target.id }),
+        yield* invoke(config, session, "run_scheduled_task_now", { taskId: task.id }),
       ).toContain("capability_denied");
-      expect(
-        yield* invoke(config, session, "run_scheduled_task_now", { taskId: target.id }),
-      ).toContain("capability_denied");
-    }
-    const workerRunId = RunId.make("worker-scheduler-run");
-    yield* seedExecutionRun({
-      runId: workerRunId,
-      ordinal: 1,
-      cwd: "/workspace",
-      modelSelection,
-      allowedToolIds,
-      caller: workerCaller,
-    });
-    const worker = yield* http.issue(workerRunId, instanceId, workerCaller);
-    const workerSession = yield* initializeMcp(worker.config);
-    for (const [name, args] of [
-      ["schedule_task", { scheduledTaskId: task.id, enabled: true }],
-      ["delete_scheduled_task", { scheduledTaskId: task.id }],
-      ["run_scheduled_task_now", { taskId: task.id }],
-    ] as const) {
-      expect(yield* invoke(worker.config, workerSession, name, args)).toContain(
-        "capability_denied",
+      for (const target of [native, peer, ungranted]) {
+        expect(
+          yield* invoke(config, session, "list_scheduled_tasks", { scheduledTaskId: target.id }),
+        ).toContain("capability_denied");
+        expect(
+          yield* invoke(config, session, "schedule_task", {
+            scheduledTaskId: target.id,
+            enabled: true,
+          }),
+        ).toContain("capability_denied");
+        expect(
+          yield* invoke(config, session, "delete_scheduled_task", { scheduledTaskId: target.id }),
+        ).toContain("capability_denied");
+        expect(
+          yield* invoke(config, session, "run_scheduled_task_now", { taskId: target.id }),
+        ).toContain("capability_denied");
+      }
+      const workerRunId = RunId.make("worker-scheduler-run");
+      yield* seedExecutionRun({
+        runId: workerRunId,
+        ordinal: 1,
+        cwd: "/workspace",
+        modelSelection,
+        allowedToolIds,
+        caller: workerCaller,
+      });
+      const worker = yield* http.issue(workerRunId, instanceId, workerCaller);
+      const workerSession = yield* initializeMcp(worker.config);
+      for (const [name, args] of [
+        ["schedule_task", { scheduledTaskId: task.id, enabled: true }],
+        ["delete_scheduled_task", { scheduledTaskId: task.id }],
+        ["run_scheduled_task_now", { taskId: task.id }],
+      ] as const) {
+        expect(yield* invoke(worker.config, workerSession, name, args)).toContain(
+          "capability_denied",
+        );
+      }
+      yield* revokeProject("revoke-bound-schedule");
+      const revokedResponse = yield* mcpRequest(
+        config,
+        "tools/call",
+        { name: "run_scheduled_task_now", arguments: { taskId: task.id } },
+        session,
       );
-    }
-    yield* revokeProject("revoke-bound-schedule");
-    const revokedResponse = yield* mcpRequest(
-      config,
-      "tools/call",
-      { name: "run_scheduled_task_now", arguments: { taskId: task.id } },
-      session,
-    );
-    expect(revokedResponse.status).toBe(403);
-    expect(
-      yield* sql`
+      expect(revokedResponse.status).toBe(403);
+      expect(
+        yield* sql`
         SELECT channel FROM exodus_observation_deliveries
         WHERE subscription_id = ${scheduledTaskSubscriptionId(task)} AND channel <> 'notification_view'
       `,
-    ).toEqual([]);
-  }).pipe(Effect.provide(Layer.mergeAll(authorizationLayer, NodeServices.layer, NodeCrypto.layer))),
+      ).toEqual([]);
+    }).pipe(
+      Effect.provide(Layer.mergeAll(authorizationLayer, NodeServices.layer, NodeCrypto.layer)),
+    ),
 );
 
 it.live(

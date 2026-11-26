@@ -1052,7 +1052,7 @@ it("readThread and sendToThread reach threads in other projects", async () => {
                 } as never,
               ],
             }),
-          readObservation: () => Effect.succeed(undefined),
+          readObservation: () => Effect.undefined,
         } satisfies Partial<ScheduledTaskService.ScheduledTaskService["Service"]>),
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
           list: () => Effect.succeed([]),

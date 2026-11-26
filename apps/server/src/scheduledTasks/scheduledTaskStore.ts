@@ -517,18 +517,19 @@ export const loadStartupDueOccurrences = Effect.fn(
   `.pipe(NodeSqliteClient.readOnly);
   for (const row of startupRows) {
     const task = yield* decodeRow(row).pipe(Effect.option);
-    if (
-      Option.isNone(task) ||
-      task.value.nextRunAt === null ||
-      task.value.schedule.type === "webhook"
-    ) {
-      continue;
-    }
+    if (Option.isNone(task) || task.value.nextRunAt === null) continue;
+    const schedule = task.value.schedule;
+    if (schedule.type === "webhook") continue;
     const nextRun = DateTime.makeZoned(task.value.nextRunAt, { timeZone: startupTime.zone });
     if (Option.isNone(nextRun)) continue;
-    const plan = yield* Effect.try(() =>
-      planScheduledOccurrences(task.value.schedule, nextRun.value, startupTime),
-    ).pipe(Effect.option);
+    const plan = yield* Effect.try({
+      try: () => planScheduledOccurrences(schedule, nextRun.value, startupTime),
+      catch: (cause) =>
+        taskError("Could not plan startup scheduled occurrences.", {
+          taskId: task.value.id,
+          cause,
+        }),
+    }).pipe(Effect.option);
     if (Option.isSome(plan)) startupDue.set(task.value.id, new Set(plan.value.due.map(iso)));
   }
   return startupDue;

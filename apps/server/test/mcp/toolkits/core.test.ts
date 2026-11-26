@@ -1059,7 +1059,7 @@ it.effect("a caller cannot rewrite a scheduled task that runs above its own mode
                   scheduledTask("task-auto", "auto"),
                 ],
               }),
-            readObservation: () => Effect.succeed(undefined),
+            readObservation: () => Effect.undefined,
             upsert: (input) =>
               Effect.succeed({
                 task: { ...(scheduledTask(input.id ?? "task-auto", "auto") as object), ...input },

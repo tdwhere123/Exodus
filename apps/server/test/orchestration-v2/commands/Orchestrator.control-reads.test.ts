@@ -463,7 +463,9 @@ it.effect("marks a never-visited thread's first completion unread", () =>
       type: "queue.resume",
       commandId: CommandId.make("continue-completion-watermark"),
       threadId,
-      expectedPauseVersion: ended?.queuePause?.version,
+      ...(ended?.queuePause?.version === undefined
+        ? {}
+        : { expectedPauseVersion: ended.queuePause.version }),
     });
     yield* dispatch("second-completion-watermark");
     assert.deepEqual(

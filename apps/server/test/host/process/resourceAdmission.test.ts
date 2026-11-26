@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Path from "effect/Path";
 
@@ -129,16 +130,18 @@ it.effect("fences a competing owner and a cancelled launch, and promotes the FIF
       },
     }),
     Effect.provide(
-      FileSystem.layerNoop({
-        exists: () => Effect.succeed(true),
-        readDirectory: () => Effect.succeed([]),
-        makeDirectory: () => Effect.void,
-        writeFileString: () => Effect.void,
-        readFileString: (file) =>
-          Effect.succeed(file.endsWith("/memory.max") ? String(GiB) : "memory"),
-      }),
+      Layer.merge(
+        FileSystem.layerNoop({
+          exists: () => Effect.succeed(true),
+          readDirectory: () => Effect.succeed([]),
+          makeDirectory: () => Effect.void,
+          writeFileString: () => Effect.void,
+          readFileString: (file) =>
+            Effect.succeed(file.endsWith("/memory.max") ? String(GiB) : "memory"),
+        }),
+        Path.layer,
+      ),
     ),
-    Effect.provide(Path.layer),
     Effect.scoped,
   ),
 );
@@ -159,17 +162,15 @@ it.effect("quarantines a surviving prior scope until its empty drain is verified
       [{ phase: "cleanup_unknown", reason: "unverified_drain" }],
     );
     assert.equal(
-      (
-        yield* broker.handle({
-          action: "finish",
-          workload: { kind: "shell" },
-          cwd: "/work",
-          operationId: initial.operations[0]!.operationId,
-          sessionId: "",
-          runId: "",
-          epoch: "prior",
-        })
-      ).status,
+      (yield* broker.handle({
+        action: "finish",
+        workload: { kind: "shell" },
+        cwd: "/work",
+        operationId: initial.operations[0]!.operationId,
+        sessionId: "",
+        runId: "",
+        epoch: "prior",
+      })).status,
       409,
     );
     const request = {
@@ -218,21 +219,23 @@ it.effect("quarantines a surviving prior scope until its empty drain is verified
       },
     }),
     Effect.provide(
-      FileSystem.layerNoop({
-        exists: () => Effect.succeed(true),
-        readDirectory: (path) =>
-          Effect.succeed(
-            path.endsWith("/user.slice")
-              ? ["user-1000.slice"]
-              : ["operation-01234567-1234-4321-8123-123456789abc"],
-          ),
-        readFileString: (path) =>
-          Effect.succeed(path.endsWith("/memory.max") ? String(GiB) : "memory"),
-        makeDirectory: () => Effect.void,
-        writeFileString: () => Effect.void,
-      }),
+      Layer.merge(
+        FileSystem.layerNoop({
+          exists: () => Effect.succeed(true),
+          readDirectory: (path) =>
+            Effect.succeed(
+              path.endsWith("/user.slice")
+                ? ["user-1000.slice"]
+                : ["operation-01234567-1234-4321-8123-123456789abc"],
+            ),
+          readFileString: (path) =>
+            Effect.succeed(path.endsWith("/memory.max") ? String(GiB) : "memory"),
+          makeDirectory: () => Effect.void,
+          writeFileString: () => Effect.void,
+        }),
+        Path.layer,
+      ),
     ),
-    Effect.provide(Path.layer),
     Effect.scoped,
   ),
 );
