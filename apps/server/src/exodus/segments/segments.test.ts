@@ -172,3 +172,86 @@ it.effect("keeps versioned Main pointers isolated across project and projectless
     ),
   ),
 );
+
+it.effect.each(["segment.switchProject", "segment.restore"] as const)(
+  "%s replaces a binding whose delivered handoff can no longer be replayed",
+  (command) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.makeTempDirectoryScoped();
+      yield* insertBot(botId);
+      yield* insertConversation(mainCaller.conversationId, "main", botId, null);
+      yield* grantProject("grant-a");
+      yield* grantProject("grant-b", { projectId: projectB });
+      const now = "2026-11-20T00:00:00.000Z";
+      for (const projectId of [projectA, projectB]) {
+        yield* sql`
+          INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+          VALUES (${projectId}, ${projectId}, ${cwd}, '[]', ${now}, ${now})
+        `;
+      }
+      const dispatch = yield* makeSegmentDispatch();
+      const opened = yield* dispatch(
+        request("enter-a", null, "segment.switchProject", { botId, projectId: projectA }),
+      );
+      assert(opened.outcome.kind === "success");
+      const original = decodeSwitch(opened.outcome.value);
+      assert(original.kind === "switched");
+      const left = yield* dispatch(
+        request("enter-b", 1, "segment.switchProject", { botId, projectId: projectB }),
+      );
+      assert(left.outcome.kind === "success");
+      yield* sql`
+        INSERT INTO exodus_handoff_evidence (
+          handoff_id, conversation_id, target_binding_id, target_run_id, reason,
+          included_sources_json, created_at, delivered_at
+        ) VALUES (
+          'delivered-unsafe', ${mainCaller.conversationId}, ${original.binding.bindingId},
+          'run-that-saw-source', 'project_switch_resume',
+          '[{"sourceId":"deleted-source","revision":1}]', ${now}, ${now}
+        )
+      `;
+
+      const switched = yield* dispatch(
+        request(
+          "return-a",
+          2,
+          command,
+          command === "segment.restore"
+            ? { botId, bindingId: original.binding.bindingId }
+            : { botId, projectId: projectA },
+        ),
+      );
+      assert(switched.outcome.kind === "success");
+      const replacement = decodeSwitch(switched.outcome.value);
+      assert(replacement.kind === "switched");
+      assert.equal(replacement.action, "created");
+      assert.equal(replacement.binding.projectId, projectA);
+      assert.notEqual(replacement.binding.bindingId, original.binding.bindingId);
+      assert.notEqual(replacement.binding.threadId, original.binding.threadId);
+      assert.isTrue(replacement.handoffPrepared);
+      assert.deepEqual(
+        yield* sql`
+          SELECT status, invalidation_reason FROM exodus_execution_bindings
+          WHERE binding_id = ${original.binding.bindingId}
+        `,
+        [{ status: "invalidated", invalidation_reason: "handoff_source_changed" }],
+      );
+      assert.deepEqual(
+        yield* sql`
+          SELECT binding_id FROM exodus_current_bindings WHERE conversation_id = ${mainCaller.conversationId}
+        `,
+        [{ binding_id: replacement.binding.bindingId }],
+      );
+      assert.deepEqual(
+        yield* sql`
+          SELECT target_binding_id FROM exodus_handoff_evidence WHERE handoff_id = ${replacement.handoffId}
+        `,
+        [{ target_binding_id: replacement.binding.bindingId }],
+      );
+    }).pipe(
+      Effect.provide(layerWithManagedFolders(scratchFolders)),
+      Effect.provide(NodeServices.layer),
+    ),
+);

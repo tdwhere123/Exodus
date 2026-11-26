@@ -1,4 +1,4 @@
-import { EventId } from "@exodus/contracts";
+import { EventId, type OrchestrationV2DomainEvent } from "@exodus/contracts";
 import {
   ReceiptId,
   type CommandEnvelope,
@@ -20,6 +20,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import * as EffectOutbox from "../../orchestration-v2/journal/EffectOutbox.ts";
+import type { EventSinkV2Shape } from "../../orchestration-v2/commit/EventSink.ts";
 import * as EventStore from "../../persistence/OrchestrationEventStore.ts";
 import { fingerprintRequest, insertReceipt, readReceipt } from "../persistence/CommandReceipts.ts";
 import {
@@ -40,6 +41,7 @@ type AdmissionWrite = {
   readonly value: Schema.Json;
   readonly attemptId?: WorkAttemptId | null;
   readonly changes: ReadonlyArray<DomainProjectionChange>;
+  readonly agentEvents?: ReadonlyArray<OrchestrationV2DomainEvent>;
   readonly effects: ReadonlyArray<
     | {
         readonly threadId: EffectOutbox.PendingOrchestrationEffectV2["threadId"];
@@ -109,6 +111,7 @@ export class CommandAdmission extends Context.Service<
     readonly admit: (
       envelope: CommandEnvelope,
       write: Effect.Effect<AdmissionWrite, PreconditionError | SqlError, SqlClient.SqlClient>,
+      eventSink?: Pick<EventSinkV2Shape, "withProviderBatch" | "write">,
     ) => Effect.Effect<CommandReceipt, CommandError>;
   }
 >()("@exodus/server/exodus/admission/CommandAdmission") {}
@@ -120,7 +123,7 @@ const make = Effect.gen(function* () {
   const documents = yield* Effect.serviceOption(PersonaDocuments);
 
   const admit: CommandAdmission["Service"]["admit"] = Effect.fn("ExodusCommandAdmission.admit")(
-    function* (envelope, write) {
+    function* (envelope, write, eventSink) {
       // Nested admission would notify subscribers before the outer commit.
       if (
         yield* Effect.serviceOption(sql.transactionService).pipe(
@@ -163,6 +166,15 @@ const make = Effect.gen(function* () {
           outcome = { kind: "error", error: result.failure };
         } else {
           outcome = { kind: "success", value: result.success.value };
+          const agentEvents = result.success.agentEvents ?? [];
+          if (agentEvents.length > 0) {
+            if (eventSink === undefined)
+              return yield* Effect.fail({ _tag: "internal_fault" } as const);
+            yield* eventSink.write({
+              commandId: admissionEffectCommandId(receiptId),
+              events: agentEvents,
+            });
+          }
           yield* events.appendExodusEvents(
             result.success.changes.map((change) => ({
               eventId: EventId.make(uuidV4Unsafe()),
@@ -192,7 +204,11 @@ const make = Effect.gen(function* () {
       });
 
       return yield* Effect.uninterruptibleMask((restore) =>
-        sql.withTransaction(restore(commit)).pipe(
+        // The event sink supplies the outer transaction and publishes agent events after commit.
+        (eventSink === undefined
+          ? sql.withTransaction(restore(commit))
+          : eventSink.withProviderBatch(restore(commit))
+        ).pipe(
           Effect.tap(({ changed, effectCount }) =>
             Effect.andThen(
               changed ? events.notifyExodusCommitted : Effect.void,

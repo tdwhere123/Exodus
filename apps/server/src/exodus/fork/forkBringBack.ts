@@ -1,6 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Hash passive citation text synchronously at commit.
 import * as NodeCrypto from "node:crypto";
-import { MessageId, TurnItemId } from "@exodus/contracts";
+import { EventId, MessageId, TurnItemId, type OrchestrationV2DomainEvent } from "@exodus/contracts";
 import {
   BindingId,
   type BotId,
@@ -17,12 +17,12 @@ import {
 } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
+import type { TurnItemPositionStoreV2 } from "../../orchestration-v2/journal/TurnItemPositionStore.ts";
+import type { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import { readBotById } from "../bots/botStore.ts";
 import { authorizePinnedSource } from "../context/dynamicContext.ts";
 import { lookupFormalSource } from "../sources/SourceReader.ts";
@@ -37,21 +37,15 @@ import {
 
 const decodePayload = Schema.decodeUnknownEffect(ForkBringBackConclusionPayload);
 const encodeResult = Schema.encodeEffect(ForkBringBackConclusionResult);
-const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 const targetInvalidated = { _tag: "target_invalidated" } as const;
 const permissionDenied = { _tag: "permission_denied" } as const;
-const unavailable = { _tag: "configuration_unavailable" } as const;
 const internalFault = { _tag: "internal_fault" } as const;
 
 type WritePreconditionError = Extract<
   CommandError,
   {
-    readonly _tag:
-      | "target_invalidated"
-      | "permission_denied"
-      | "configuration_unavailable"
-      | "internal_fault";
+    readonly _tag: "target_invalidated" | "permission_denied" | "internal_fault";
   }
 >;
 
@@ -222,6 +216,7 @@ const appendPassiveOriginCitationInTx = Effect.fn(
   "ExodusForkBringBack.appendPassiveOriginCitation",
 )(function* (
   sql: SqlClient.SqlClient,
+  positions: TurnItemPositionStoreV2["Service"],
   input: {
     readonly bringBackId: string;
     readonly fork: ForkProjection;
@@ -229,13 +224,14 @@ const appendPassiveOriginCitationInTx = Effect.fn(
     readonly citedSource: SourceRevisionRef;
     readonly createdSourceId: SourceId;
     readonly summaryText: string;
-    readonly now: string;
+    readonly at: DateTime.Utc;
   },
 ) {
   const noticeMessageId = MessageId.make(`bring-back-msg:${input.bringBackId}`);
   const turnItemId = TurnItemId.make(`bring-back-item:${input.bringBackId}`);
   const ownerKind = input.targetBinding.projectId === null ? "bot_private" : "project";
   const ownerId: BotId | string = input.targetBinding.projectId ?? input.fork.botId;
+  const now = DateTime.formatIso(input.at);
 
   yield* sql`
     INSERT INTO exodus_source_refs (
@@ -244,7 +240,7 @@ const appendPassiveOriginCitationInTx = Effect.fn(
     ) VALUES (
       ${input.createdSourceId}, ${ownerKind}, ${ownerId}, 'thread_message',
       ${input.targetBinding.threadId}, ${noticeMessageId}, 'system', NULL, 1,
-      ${sha256Hex(input.summaryText)}, 'committed', ${input.now}
+      ${sha256Hex(input.summaryText)}, 'committed', ${now}
     )
   `;
   yield* sql`
@@ -254,78 +250,79 @@ const appendPassiveOriginCitationInTx = Effect.fn(
     ) VALUES (
       ${input.bringBackId}, ${input.fork.forkConversationId}, ${input.targetBinding.conversationId},
       ${input.targetBinding.bindingId}, ${input.citedSource.sourceId}, ${input.citedSource.revision},
-      ${input.summaryText}, ${input.createdSourceId}, ${input.now}
+      ${input.summaryText}, ${input.createdSourceId}, ${now}
     )
   `;
-  const msgPayload = yield* encodeJsonString({
-    id: noticeMessageId,
-    threadId: input.targetBinding.threadId,
-    role: "system",
-    text: input.summaryText,
-    attachments: [],
-    createdAt: input.now,
-    updatedAt: input.now,
-    citation: {
-      forkConversationId: input.fork.forkConversationId,
-      citedSource: input.citedSource,
-      createdSourceId: input.createdSourceId,
-    },
-  });
-  yield* sql`
-    INSERT INTO orchestration_v2_projection_messages (
-      message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
-    ) VALUES (
-      ${noticeMessageId}, ${input.targetBinding.threadId}, NULL, NULL, 'system', 0,
-      ${input.now}, ${input.now}, ${msgPayload}
-    )
+  const threadId = input.targetBinding.threadId;
+  const [head] = yield* sql<{ readonly ordinal: number | null }>`
+    SELECT MAX(ordinal) AS ordinal FROM orchestration_v2_projection_runs WHERE thread_id = ${threadId}
   `;
-  const [ordinalRow] = yield* sql<{ readonly nextOrdinal: number }>`
-    SELECT COALESCE(MAX(ordinal), 0) + 1 AS nextOrdinal
-    FROM orchestration_v2_projection_turn_items
-    WHERE thread_id = ${input.targetBinding.threadId}
-  `;
-  const ordinal = ordinalRow?.nextOrdinal ?? 1;
-  const itemPayload = yield* encodeJsonString({
-    id: turnItemId,
-    threadId: input.targetBinding.threadId,
+  // Place the notice after the existing Run items while keeping it independent of any Run.
+  const ordinal = yield* positions.allocate({
+    threadId,
+    turnItemId,
     runId: null,
-    nodeId: null,
-    providerThreadId: null,
-    providerTurnId: null,
-    nativeItemRef: null,
-    parentItemId: null,
-    ordinal,
-    status: "completed",
-    title: input.fork.title,
-    startedAt: input.now,
-    completedAt: input.now,
-    updatedAt: input.now,
-    type: "system_notice",
-    message: input.summaryText,
-    level: "info",
+    ...(head?.ordinal == null ? {} : { runOrdinal: head.ordinal }),
   });
-  yield* sql`
-    INSERT INTO orchestration_v2_projection_turn_items (
-      turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-      parent_item_id, ordinal, type, status, updated_at, payload_json, inline_work_output
-    ) VALUES (
-      ${turnItemId}, ${input.targetBinding.threadId}, NULL, NULL, NULL, NULL,
-      NULL, ${ordinal}, 'system_notice', 'completed', ${input.now}, ${itemPayload}, 0
-    )
-  `;
+  return [
+    {
+      id: EventId.make(`fork-citation-message:${input.bringBackId}`),
+      threadId,
+      occurredAt: input.at,
+      type: "message.updated",
+      payload: {
+        id: noticeMessageId,
+        threadId,
+        runId: null,
+        nodeId: null,
+        role: "system",
+        createdBy: "system",
+        creationSource: "server",
+        text: input.summaryText,
+        attachments: [],
+        streaming: false,
+        createdAt: input.at,
+        updatedAt: input.at,
+      },
+    },
+    {
+      id: EventId.make(`fork-citation-notice:${input.bringBackId}`),
+      threadId,
+      occurredAt: input.at,
+      type: "turn-item.updated",
+      payload: {
+        id: turnItemId,
+        threadId,
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal,
+        status: "completed",
+        title: input.fork.title,
+        startedAt: input.at,
+        completedAt: input.at,
+        updatedAt: input.at,
+        type: "system_notice",
+        message: input.summaryText,
+        level: "info",
+      },
+    },
+  ] satisfies ReadonlyArray<OrchestrationV2DomainEvent>;
 });
 
 export const writeBringBackConclusionInTx = Effect.fn("ExodusForkBringBack.writeConclusionInTx")(
-  function* (envelope: CommandEnvelope) {
+  function* (
+    envelope: CommandEnvelope,
+    authorization: SourceAuthorization["Service"],
+    positions: TurnItemPositionStoreV2["Service"],
+  ) {
     const payload = yield* decodePayload(envelope.payload).pipe(
       Effect.mapError(() => targetInvalidated),
     );
     const sql = yield* SqlClient.SqlClient;
-    const authorizationOption = yield* Effect.serviceOption(SourceAuthorization);
-    if (Option.isNone(authorizationOption)) {
-      return yield* Effect.fail(unavailable);
-    }
-    const authorization = authorizationOption.value;
 
     const forkContext = yield* readForkAndBindingInTx(sql, payload.forkConversationId).pipe(
       Effect.mapError(() => internalFault),
@@ -356,21 +353,21 @@ export const writeBringBackConclusionInTx = Effect.fn("ExodusForkBringBack.write
       payload.citedSource,
     );
 
-    const now = DateTime.formatIso(yield* DateTime.now);
+    const at = yield* DateTime.now;
     const bringBackId = `bring-back-${uuidV4Unsafe()}`;
     const createdSourceId = SourceId.make(`fork-bring-back:${bringBackId}`);
     const summaryText =
       payload.note?.trim() ||
       `Conclusion referenced from fork "${forkContext.fork.title}" (${payload.citedSource.sourceId} rev ${payload.citedSource.revision}).`;
 
-    yield* appendPassiveOriginCitationInTx(sql, {
+    const agentEvents = yield* appendPassiveOriginCitationInTx(sql, positions, {
       bringBackId,
       fork: forkContext.fork,
       targetBinding,
       citedSource: payload.citedSource,
       createdSourceId,
       summaryText,
-      now,
+      at,
     }).pipe(Effect.mapError(() => internalFault));
 
     const record: ForkBringBackRecord = {
@@ -381,7 +378,7 @@ export const writeBringBackConclusionInTx = Effect.fn("ExodusForkBringBack.write
       citedSource: payload.citedSource,
       summaryText,
       createdSourceId,
-      createdAt: now,
+      createdAt: DateTime.formatIso(at),
     };
     const encoded = yield* encodeResult({
       kind: "brought_back",
@@ -392,6 +389,7 @@ export const writeBringBackConclusionInTx = Effect.fn("ExodusForkBringBack.write
     return {
       value: encoded as CommandEnvelope["payload"],
       changes: [],
+      agentEvents,
       effects: [],
     };
   },

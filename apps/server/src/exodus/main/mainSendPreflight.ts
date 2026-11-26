@@ -29,7 +29,6 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
@@ -46,7 +45,6 @@ import * as ThreadManagement from "../../orchestration-v2/threads/ThreadManageme
 import { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
-import * as TaskFolderStore from "../../workspace/TaskFolderStore.ts";
 import * as WorkspaceFoldersModule from "../../workspace/WorkspaceFolders.ts";
 import type { CommandAdmission } from "../admission/CommandAdmission.ts";
 import { evaluateBotModelReadiness } from "../bots/botModelReadiness.ts";
@@ -167,46 +165,6 @@ function buildProspectiveMainThread(input: {
     lastVisitedAt: null,
     deletedAt: null,
   };
-}
-
-function resolveRuntimePolicyLayer(services: AmbientRuntimeServices) {
-  if (Option.isSome(services.runtimePolicy)) {
-    return Layer.succeed(RuntimePolicy.RuntimePolicyV2, services.runtimePolicy.value);
-  }
-  if (Option.isNone(services.providerInstances)) return null;
-  if (Option.isSome(services.projectStore) && Option.isSome(services.workspaceFolders)) {
-    return RuntimePolicy.layerFromProjectStore.pipe(
-      Layer.provide(Layer.succeed(ProjectStore.ProjectStoreV2, services.projectStore.value)),
-      Layer.provide(Layer.succeed(ProviderInstanceRegistry, services.providerInstances.value)),
-      Layer.provide(
-        Layer.succeed(WorkspaceFoldersModule.WorkspaceFolders, services.workspaceFolders.value),
-      ),
-    );
-  }
-  if (
-    Option.isSome(services.sql) &&
-    Option.isSome(services.fileSystem) &&
-    Option.isSome(services.path)
-  ) {
-    const sqlLayer = Layer.succeed(SqlClient.SqlClient, services.sql.value);
-    const projectStoreLayer = Option.isSome(services.projectStore)
-      ? Layer.succeed(ProjectStore.ProjectStoreV2, services.projectStore.value)
-      : ProjectStore.layer.pipe(Layer.provide(sqlLayer));
-    const taskFolderStoreLayer = TaskFolderStore.layer.pipe(Layer.provide(sqlLayer));
-    const workspaceFoldersLayer = Option.isSome(services.workspaceFolders)
-      ? Layer.succeed(WorkspaceFoldersModule.WorkspaceFolders, services.workspaceFolders.value)
-      : WorkspaceFoldersModule.layer.pipe(
-          Layer.provide(Layer.merge(projectStoreLayer, taskFolderStoreLayer)),
-          Layer.provide(Layer.succeed(FileSystem.FileSystem, services.fileSystem.value)),
-          Layer.provide(Layer.succeed(Path.Path, services.path.value)),
-        );
-    return RuntimePolicy.layerFromProjectStore.pipe(
-      Layer.provide(projectStoreLayer),
-      Layer.provide(Layer.succeed(ProviderInstanceRegistry, services.providerInstances.value)),
-      Layer.provide(workspaceFoldersLayer),
-    );
-  }
-  return null;
 }
 
 export const cleanupMainScratchFolder = (
@@ -450,15 +408,11 @@ const resolveWorkspaceDetails = Effect.fn("ExodusMainPreflight.resolveWorkspace"
       mainError("configuration_unavailable", { _tag: "configuration_unavailable" }),
     ),
   );
-  const path = yield* Effect.fromOption(services.path).pipe(
+  const runtimePolicy = yield* Effect.fromOption(services.runtimePolicy).pipe(
     Effect.mapError(() =>
       mainError("configuration_unavailable", { _tag: "configuration_unavailable" }),
     ),
   );
-  const policyLayer = resolveRuntimePolicyLayer(services);
-  if (policyLayer === null) {
-    return yield* mainError("configuration_unavailable", { _tag: "configuration_unavailable" });
-  }
   const now = yield* DateTime.now;
   const thread =
     input.existingThread ??
@@ -482,9 +436,7 @@ const resolveWorkspaceDetails = Effect.fn("ExodusMainPreflight.resolveWorkspace"
   ).pipe(
     Effect.provideService(ProviderInstanceRegistry, providerInstances),
     Effect.provideService(FileSystem.FileSystem, fileSystem),
-    Effect.provideService(Path.Path, path),
-    Effect.provide(policyLayer),
-    Effect.scoped,
+    Effect.provideService(RuntimePolicy.RuntimePolicyV2, runtimePolicy),
     Effect.mapError((failure) =>
       mainError(
         "configuration_unavailable",
