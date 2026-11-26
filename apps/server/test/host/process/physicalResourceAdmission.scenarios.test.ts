@@ -25,7 +25,7 @@ import {
   decideReservation,
   type ResourceRequest,
 } from "../../../src/host/process/resourceAdmission.ts";
-import { isHeavyGitCommand } from "../../../src/vcs/gitResourceAdmission.ts";
+import { isHeavyGitCommand } from "../../../src/vcs/admission/gitResourceAdmission.ts";
 import { withCheckpointRestoreReservation } from "../../../src/workspace/workspaceLease.ts";
 import { makePhysicalResourceQueryHandlers } from "../../../src/ws/handlers/exodusQueryHandlers.ts";
 

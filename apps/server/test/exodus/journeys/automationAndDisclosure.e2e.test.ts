@@ -59,8 +59,8 @@ import { readWorkAttemptInTx, readWorkItemInTx } from "../../../src/exodus/work/
 import { dispatchPullRequestWatchBatch } from "../../../src/pullRequest/observation/pullRequestWatchDelivery.ts";
 import { PullRequestSharedObservation } from "../../../src/pullRequest/observation/PullRequestSharedObservation.ts";
 import { authorizePullRequestWake, readPullRequestWatchBinding } from "../../../src/pullRequest/observation/PullRequestWakeAuthorization.ts";
-import { makeWorkflowCausality } from "../../../src/workflows/workflowCausality.ts";
-import { workflowTargetProblem } from "../../../src/workflows/workflowTargetValidation.ts";
+import { makeWorkflowCausality } from "../../../src/workflows/authorization/workflowCausality.ts";
+import { workflowTargetProblem } from "../../../src/workflows/authorization/workflowTargetValidation.ts";
 import type { WorkflowStore } from "../../../src/workflows/WorkflowStore.ts";
 import {
   DEFAULT_MODEL_A,
