@@ -2,22 +2,15 @@ import { OrchestratorMcpFailure } from "@exodus/contracts";
 import {
   CreateBotsToolName,
   type BotBatchCreateItem,
-  type ExecutionCallerContext,
   type RequestId,
   PersonaDocumentTooLargeError,
   type Revision,
   RichViewCreateError,
-  RoomId,
   type SourceId,
   StartWorkerResult,
-  WorkItemId,
   WorkStartWorkerCommand,
   RequestId as WorkRequestId,
 } from "@exodus/contracts/exodus";
-import {
-  isExodusMcpToolAllowed,
-  resolvePiToolCeiling,
-} from "@exodus/provider-pi/server/toolCeiling";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -28,15 +21,14 @@ import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import { BotService } from "../bots/BotService.ts";
 import * as PersonaDocuments from "../persona/PersonaDocuments.ts";
-import { requireHumanSourceRef, requirePersonaCaller } from "./personaAccess.ts";
-import { RichContentService } from "../rich-content/richContentService.ts";
-import { readConversationState } from "../rich-content/richContentStore.ts";
+import { ExodusUiToolName, RichContentService } from "../rich-content/richContentService.ts";
 import {
-  ExodusToolkit,
-  ExodusUiToolName,
-  StartWorkerToolName,
-  WorkerGrantRequired,
-} from "./tools.ts";
+  readToolExecutionCaller,
+  requireHumanSourceRef,
+  requirePersonaCaller,
+  type ToolExecutionCredential,
+} from "./personaAccess.ts";
+import { ExodusToolkit, StartWorkerToolName, WorkerGrantRequired } from "./tools.ts";
 import { WorkService } from "../work/workService.ts";
 
 const isMcpFailure = Schema.is(OrchestratorMcpFailure);
@@ -103,35 +95,29 @@ const batchDenied = new OrchestratorMcpFailure({
     "Creating Bots requires an authorized Main Bot binding and a readable human user message sourceRef.",
 });
 
+const requireExecutionCredential = Effect.fn("ExodusMcp.requireExecutionCredential")(function* (
+  toolName: string,
+  denied: OrchestratorMcpFailure,
+) {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  const { thread } = yield* McpInvocationContext.requireThreadScope(scope, toolName);
+  if (thread.execution === undefined) return yield* denied;
+  return {
+    threadId: thread.threadId,
+    providerInstanceId: thread.providerInstanceId,
+    execution: thread.execution,
+  } satisfies ToolExecutionCredential;
+});
+
 const createBots = Effect.fn("ExodusMcp.createBots")(function* (input: {
   readonly batchRequestId: RequestId;
   readonly sourceRef: SourceId;
   readonly items: ReadonlyArray<BotBatchCreateItem>;
   readonly retryFailedOnly?: boolean;
 }) {
-  const scope = yield* McpInvocationContext.McpInvocationContext;
-  const { thread } = yield* McpInvocationContext.requireThreadScope(scope, "Create Bots");
-  if (thread.execution === undefined) return yield* batchDenied;
-  const authorization = yield* SourceAuthorization;
-  const allowedToolIds = yield* authorization.readAuthorizedToolIds({
-    ...thread,
-    execution: thread.execution,
-  });
-  if (allowedToolIds === undefined) return yield* batchDenied;
-  const ceiling = yield* Effect.try({
-    try: () => resolvePiToolCeiling({ allowedToolIds }),
-    catch: () => batchDenied,
-  });
-  if (!isExodusMcpToolAllowed(ceiling, CreateBotsToolName)) return yield* batchDenied;
-  const caller = yield* authorization.readLiveCallerByThread(thread.threadId);
-  if (
-    caller?.bindingId !== thread.execution.bindingId ||
-    caller.generation !== thread.execution.bindingGeneration
-  ) {
-    return yield* batchDenied;
-  }
+  const credential = yield* requireExecutionCredential(CreateBotsToolName, batchDenied);
   const bots = yield* BotService;
-  return yield* bots.batchCreateBots({ ...input, caller });
+  return yield* bots.batchCreateBots({ ...input, credential });
 });
 
 const uiDenied = new OrchestratorMcpFailure({
@@ -139,71 +125,14 @@ const uiDenied = new OrchestratorMcpFailure({
   message: "Creating a structured view requires a live authorized Bot Run.",
 });
 
-const resolveViewAudience = Effect.fn("ExodusMcp.resolveViewAudience")(function* (
-  caller: ExecutionCallerContext,
-) {
-  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-  if (Option.isNone(sql)) return { roomId: null, workItemId: null };
-  let roomId: RoomId | null = null;
-  let workItemId: WorkItemId | null = null;
-  if (caller.kind === "room_member") {
-    const conversation = yield* readConversationState(caller.conversationId).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql.value),
-    );
-    roomId = conversation?.roomId == null ? null : RoomId.make(conversation.roomId);
-  }
-  if (caller.kind === "ephemeral_worker") {
-    const [row] = yield* sql.value<{ readonly workItemId: string }>`
-      SELECT work_item_id AS workItemId
-      FROM exodus_work_attempts
-      WHERE child_thread_id = ${caller.threadId}
-      LIMIT 1
-    `;
-    if (row !== undefined) workItemId = WorkItemId.make(row.workItemId);
-  }
-  return { roomId, workItemId };
-});
-
 const createUiView = Effect.fn("ExodusMcp.createUiView")(function* (input: {
   readonly title: string | null;
   readonly components: ReadonlyArray<unknown>;
 }) {
-  const scope = yield* McpInvocationContext.McpInvocationContext;
-  const { thread } = yield* McpInvocationContext.requireThreadScope(scope, ExodusUiToolName);
-  const execution = thread.execution;
-  if (execution === undefined) return yield* uiDenied;
-  const auth = yield* SourceAuthorization;
-  const ids = yield* auth
-    .readAuthorizedToolIds({ ...thread, execution })
-    .pipe(Effect.mapError(() => uiDenied));
-  if (ids === undefined) return yield* uiDenied;
-  const ceiling = yield* Effect.try({
-    try: () => resolvePiToolCeiling({ allowedToolIds: ids }),
-    catch: () => uiDenied,
-  });
-  if (!isExodusMcpToolAllowed(ceiling, ExodusUiToolName)) return yield* uiDenied;
-  const caller = yield* auth
-    .readLiveCallerByThread(thread.threadId)
-    .pipe(Effect.mapError(() => uiDenied));
-  if (
-    caller === undefined ||
-    caller.bindingId !== execution.bindingId ||
-    caller.generation !== execution.bindingGeneration
-  ) {
-    return yield* uiDenied;
-  }
+  const credential = yield* requireExecutionCredential(ExodusUiToolName, uiDenied);
   const rich = yield* Effect.serviceOption(RichContentService);
   if (Option.isNone(rich)) return yield* failWrite("Structured views are unavailable.");
-  const audience = yield* resolveViewAudience(caller);
-  const created = yield* rich.value.createView({
-    author: { kind: "bot", botId: caller.botId, originBindingId: caller.bindingId },
-    conversationId: caller.conversationId,
-    roomId: audience.roomId,
-    workItemId: audience.workItemId,
-    projectId: caller.projectId,
-    title: input.title,
-    components: input.components,
-  });
+  const created = yield* rich.value.createView({ ...input, credential });
   return {
     viewId: created.view.viewId,
     version: created.view.sourceVersion,
@@ -223,33 +152,17 @@ const createUiView = Effect.fn("ExodusMcp.createUiView")(function* (input: {
 export const layer = McpToolAccess.toLayer(ExodusToolkit, {
   [StartWorkerToolName]: McpToolAccess.actsAsCaller(({ requestId, ...input }) =>
     Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      const { thread } = yield* McpInvocationContext.requireThreadScope(scope, StartWorkerToolName);
       const unauthorized = new OrchestratorMcpFailure({
         code: "capability_denied",
         message: "Worker admission requires a live authorized Bot Run.",
       });
-      const execution = thread.execution;
-      if (execution === undefined) return yield* unauthorized;
+      const credential = yield* requireExecutionCredential(StartWorkerToolName, unauthorized);
+      const { execution } = credential;
       const auth = yield* SourceAuthorization;
-      const ids = yield* auth
-        .readAuthorizedToolIds({ ...thread, execution })
-        .pipe(Effect.mapError(() => unauthorized));
-      if (
-        ids === undefined ||
-        !isExodusMcpToolAllowed(resolvePiToolCeiling({ allowedToolIds: ids }), StartWorkerToolName)
-      )
-        return yield* unauthorized;
-      const caller = yield* auth
-        .readLiveCallerByThread(thread.threadId)
-        .pipe(Effect.mapError(() => unauthorized));
-      if (
-        caller === undefined ||
-        caller.kind === "ephemeral_worker" ||
-        caller.bindingId !== execution.bindingId ||
-        caller.generation !== execution.bindingGeneration
-      )
-        return yield* unauthorized;
+      const caller = yield* readToolExecutionCaller(auth, credential, StartWorkerToolName).pipe(
+        Effect.mapError(() => unauthorized),
+      );
+      if (caller === undefined || caller.kind === "ephemeral_worker") return yield* unauthorized;
       const workers = yield* Effect.serviceOption(WorkService);
       if (Option.isNone(workers)) return yield* failWrite("Worker admission is unavailable.");
       const receipt = yield* workers.value
@@ -288,6 +201,7 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
     createUiView({ title: input.title ?? null, components: input.components }).pipe(
       Effect.mapError((error) => {
         if (isMcpFailure(error)) return error;
+        if (error._tag === "permission_denied") return uiDenied;
         if (isCreateViewError(error) && error._tag === "invalid_view") {
           return new OrchestratorMcpFailure({
             code: "invalid_request",

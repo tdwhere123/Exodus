@@ -133,10 +133,11 @@ import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
 import { BotService } from "../bots/BotService.ts";
 import * as ContextAssembler from "../context/ContextAssembler.ts";
 import * as PersonaLoader from "../context/personaLoader.ts";
+import { noPersonaVersions } from "../context/stableContext.ts";
 import { bindExodusTurnSession, getExodusTurnServices } from "../context/turnSession.ts";
-import { ExodusToolkit, ExodusUiToolName } from "../mcp/tools.ts";
+import { ExodusToolkit } from "../mcp/tools.ts";
 import * as PersonaDocuments from "../persona/PersonaDocuments.ts";
-import { RichContentService } from "../rich-content/richContentService.ts";
+import { ExodusUiToolName, RichContentService } from "../rich-content/richContentService.ts";
 import { executionDispatchSelection } from "../runtime/executionStart.ts";
 import { lookupFormalSource, openSourceReader } from "../sources/SourceReader.ts";
 import {
@@ -156,6 +157,32 @@ const excerptSourceId = SourceId.make("source:excerpt-notes");
 const previewSourceId = SourceId.make("source:preview-report");
 const decodeCaller = Schema.decodeUnknownSync(ExecutionCallerContext);
 const dbServiceLayer = RichContentService.layer.pipe(Layer.provideMerge(authorizationLayer));
+
+const seedViewCredential = Effect.fn("RichContentFixture.seedViewCredential")(function* (
+  caller: ExecutionCallerContext,
+) {
+  const runId = RunId.make(`run:${caller.threadId}`);
+  const providerInstanceId = ProviderInstanceId.make("fixture-pi");
+  yield* seedExecutionRun({
+    caller,
+    runId,
+    ordinal: 1,
+    cwd: "/fixture",
+    modelSelection: { instanceId: providerInstanceId, model: "local/fixture", effort: "high" },
+    allowedToolIds: [ExodusUiToolName],
+  }).pipe(
+    Effect.provide(
+      Layer.mock(PersonaDocuments.PersonaDocuments)({
+        resolveVersionRefs: () => Effect.succeed(noPersonaVersions),
+      }),
+    ),
+  );
+  return {
+    threadId: caller.threadId,
+    providerInstanceId,
+    execution: { runId, bindingId: caller.bindingId, bindingGeneration: caller.generation },
+  };
+});
 
 const call = (id: string, name: string, args: Readonly<Record<string, unknown>> = {}) => ({
   id,
@@ -708,9 +735,7 @@ it.effect(
       const viewId = RichViewId.make("view-actions");
       yield* service.createView({
         viewId,
-        author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
-        conversationId: mainCaller.conversationId,
-        projectId: projectA,
+        credential: yield* seedViewCredential(mainCaller),
         components: [sampleChecklist, sampleForm],
       });
       const choiceActionId = RichActionId.make("act-choice-1");
@@ -771,8 +796,8 @@ it.effect(
           binding_id, conversation_id, bot_id, kind, generation, project_id,
           cwd, thread_id, status, version, created_at, updated_at
         ) VALUES (
-          ${roomBindId}, ${roomConvId}, ${botId}, 'room_member', 1, NULL,
-          '/scratch', ${roomThreadId}, 'valid', 1, ${timestamp}, ${timestamp}
+          ${roomBindId}, ${roomConvId}, ${botId}, 'room_member', 1, ${projectA},
+          '/fixture', ${roomThreadId}, 'valid', 1, ${timestamp}, ${timestamp}
         )
       `;
       yield* sql`
@@ -789,14 +814,12 @@ it.effect(
         botId,
         kind: "room_member",
         generation: 1,
-        projectId: null,
+        projectId: projectA,
         threadId: roomThreadId,
       });
       yield* service.createView({
         viewId: roomViewId,
-        author: { kind: "bot", botId, originBindingId: roomBindId },
-        conversationId: roomConvId,
-        roomId,
+        credential: yield* seedViewCredential(roomActor),
         components: [sampleChecklist],
       });
       yield* sql`UPDATE exodus_room_members SET status = 'removed', removed_at = ${timestamp} WHERE room_id = ${roomId} AND bot_id = ${botId}`;

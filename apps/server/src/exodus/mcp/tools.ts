@@ -34,6 +34,20 @@ import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { RICH_CONTENT_CHANNEL_SELECTION } from "../../mcp/toolkits/html/tools.ts";
 import { BotService } from "../bots/BotService.ts";
 import * as PersonaDocuments from "../persona/PersonaDocuments.ts";
+import { ExodusUiToolName } from "../rich-content/richContentService.ts";
+
+const enabledForExecution = (toolName: string, { allowWorker }: { allowWorker: boolean }) =>
+  McpToolAccess.onlyFromCallingThreadWhen(() => {
+    const fiber = Fiber.getCurrent();
+    const scope =
+      fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
+    return (
+      scope?.thread?.execution !== undefined &&
+      (allowWorker || scope.executionKind !== "ephemeral_worker") &&
+      scope.executionToolIds !== undefined &&
+      isExodusMcpToolAllowed(scope.executionToolIds, toolName)
+    );
+  });
 
 const personaWriteDependencies = [
   McpInvocationContext.McpInvocationContext,
@@ -86,29 +100,14 @@ const CreateBotsTool = Tool.make(CreateBotsToolName, {
   dependencies: [
     McpInvocationContext.McpInvocationContext,
     ThreadManagementService.ThreadManagementService,
-    SourceAuthorization.SourceAuthorization,
     BotService,
   ],
 })
   .annotate(Tool.Title, "Create Bots")
   .annotate(Tool.Strict, true)
   .annotate(Tool.Destructive, true)
-  .annotate(
-    McpSchema.EnabledWhen,
-    McpToolAccess.onlyFromCallingThreadWhen(() => {
-      const fiber = Fiber.getCurrent();
-      const scope =
-        fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
-      return (
-        scope?.thread?.execution !== undefined &&
-        scope.executionKind !== "ephemeral_worker" &&
-        scope.executionToolIds !== undefined &&
-        isExodusMcpToolAllowed(scope.executionToolIds, CreateBotsToolName)
-      );
-    }),
-  );
+  .annotate(McpSchema.EnabledWhen, enabledForExecution(CreateBotsToolName, { allowWorker: false }));
 
-export const ExodusUiToolName = "exodus_ui";
 export const StartWorkerToolName = "exodus_start_worker";
 export const WorkerGrantRequired = Schema.Struct({
   kind: Schema.Literal("project_grant_required"),
@@ -143,17 +142,7 @@ const StartWorkerTool = Tool.make(StartWorkerToolName, {
   .annotate(Tool.Strict, true)
   .annotate(
     McpSchema.EnabledWhen,
-    McpToolAccess.onlyFromCallingThreadWhen(() => {
-      const fiber = Fiber.getCurrent();
-      const scope =
-        fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
-      return (
-        scope?.thread?.execution !== undefined &&
-        scope.executionKind !== "ephemeral_worker" &&
-        scope.executionToolIds !== undefined &&
-        isExodusMcpToolAllowed(scope.executionToolIds, StartWorkerToolName)
-      );
-    }),
+    enabledForExecution(StartWorkerToolName, { allowWorker: false }),
   );
 
 const ExodusUiTool = Tool.make(ExodusUiToolName, {
@@ -191,7 +180,6 @@ const ExodusUiTool = Tool.make(ExodusUiToolName, {
   dependencies: [
     McpInvocationContext.McpInvocationContext,
     ThreadManagementService.ThreadManagementService,
-    SourceAuthorization.SourceAuthorization,
   ],
 })
   .annotate(Tool.Title, "Create structured UI view")
@@ -199,19 +187,7 @@ const ExodusUiTool = Tool.make(ExodusUiToolName, {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, false)
-  .annotate(
-    McpSchema.EnabledWhen,
-    McpToolAccess.onlyFromCallingThreadWhen(() => {
-      const fiber = Fiber.getCurrent();
-      const scope =
-        fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
-      return (
-        scope?.thread?.execution !== undefined &&
-        scope.executionToolIds !== undefined &&
-        isExodusMcpToolAllowed(scope.executionToolIds, ExodusUiToolName)
-      );
-    }),
-  );
+  .annotate(McpSchema.EnabledWhen, enabledForExecution(ExodusUiToolName, { allowWorker: true }));
 
 export const ExodusToolkit = Toolkit.make(
   UpdateSelfAgreementTool,

@@ -8,6 +8,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunId,
   ScheduledTaskId,
   ThreadId,
   type ServerProvider,
@@ -18,6 +19,7 @@ import {
   BotUserCommands,
   ConversationId,
   CreateBotCommand,
+  CreateBotsToolName,
   PERSONA_DOCUMENT_MAX_BYTES,
   RenameBotCommand,
   RequestId,
@@ -34,6 +36,7 @@ import {
   type BotBatchCreateResultCard,
   type CommandEnvelope,
   type CreateBotResult,
+  type ExecutionCallerContext,
   type SetMainBotResult,
 } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
@@ -69,6 +72,7 @@ import {
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
 import * as PersonaDocuments from "../persona/PersonaDocuments.ts";
 import { makeProjectionSubscription } from "../projections/ProjectionStream.ts";
+import { seedExecutionRun } from "../testkit/executionHttpTestkit.ts";
 import * as BotService from "./BotService.ts";
 import { resolveBotSkills } from "./botSkills.ts";
 
@@ -78,6 +82,25 @@ const readyModel = {
   model: "anthropic/claude-sonnet",
   effort: "high",
 } as const;
+
+const seedBatchExecution = Effect.fn("BotTest.seedBatchExecution")(function* (
+  caller: ExecutionCallerContext,
+) {
+  const runId = RunId.make(`run:${caller.threadId}`);
+  yield* seedExecutionRun({
+    caller,
+    runId,
+    ordinal: 1,
+    cwd: "/fixture",
+    modelSelection: readyModel,
+    allowedToolIds: [CreateBotsToolName],
+  });
+  return {
+    threadId: caller.threadId,
+    providerInstanceId: piInstance,
+    execution: { runId, bindingId: caller.bindingId, bindingGeneration: caller.generation },
+  };
+});
 
 const makePiProvider = (overrides: Partial<ServerProvider> = {}): ServerProvider => ({
   instanceId: piInstance,
@@ -482,7 +505,7 @@ it.effect(
         conversationId: main.mainConversation.conversationId,
         botId: main.bot.botId,
         kind: "bot_main",
-        projectId: null,
+        projectId: projectA,
         threadId: mainThreadId,
       });
       yield* insertBinding(mainBinding);
@@ -494,7 +517,7 @@ it.effect(
         conversationId: workerConvId,
         botId: main.bot.botId,
         kind: "ephemeral_worker",
-        projectId: null,
+        projectId: projectA,
         threadId: workerThreadId,
       });
       yield* insertBinding(workerBinding);
@@ -504,10 +527,15 @@ it.effect(
         conversationId: other.mainConversation.conversationId,
         botId: other.bot.botId,
         kind: "bot_main",
-        projectId: null,
+        projectId: projectA,
         threadId: otherThreadId,
       });
       yield* insertBinding(otherBinding);
+      yield* grantProject("grant-main", { botId: main.bot.botId, projectId: projectA });
+      yield* grantProject("grant-other", { botId: other.bot.botId, projectId: projectA });
+      const mainCredential = yield* seedBatchExecution(mainBinding);
+      const workerCredential = yield* seedBatchExecution(workerBinding);
+      const otherCredential = yield* seedBatchExecution(otherBinding);
 
       const validUserSource = yield* persistUserMessageSource({
         sourceId: "source:user-valid",
@@ -540,17 +568,21 @@ it.effect(
 
       // Reject non-main Bot, Worker binding, missing sourceRef, and non-user / scheduled / cross-bot sourceRefs.
       for (const bad of [
-        { batchRequestId: "b:non-main", caller: otherBinding, sourceRef: otherUserSource },
-        { batchRequestId: "b:worker", caller: workerBinding, sourceRef: validUserSource },
-        { batchRequestId: "b:missing-src", caller: mainBinding, sourceRef: null },
-        { batchRequestId: "b:bot-src", caller: mainBinding, sourceRef: botAuthoredSource },
-        { batchRequestId: "b:sched-src", caller: mainBinding, sourceRef: scheduledSource },
-        { batchRequestId: "b:cross-bot-src", caller: mainBinding, sourceRef: otherUserSource },
+        { batchRequestId: "b:non-main", credential: otherCredential, sourceRef: otherUserSource },
+        { batchRequestId: "b:worker", credential: workerCredential, sourceRef: validUserSource },
+        { batchRequestId: "b:missing-src", credential: mainCredential, sourceRef: null },
+        { batchRequestId: "b:bot-src", credential: mainCredential, sourceRef: botAuthoredSource },
+        { batchRequestId: "b:sched-src", credential: mainCredential, sourceRef: scheduledSource },
+        {
+          batchRequestId: "b:cross-bot-src",
+          credential: mainCredential,
+          sourceRef: otherUserSource,
+        },
       ] as const) {
         const err = yield* bots
           .batchCreateBots({
             batchRequestId: RequestId.make(bad.batchRequestId),
-            caller: bad.caller,
+            credential: bad.credential,
             sourceRef: bad.sourceRef,
             items: sampleItems,
           })
@@ -562,7 +594,7 @@ it.effect(
       const batchId = RequestId.make("batch:mixed");
       const firstCard = yield* bots.batchCreateBots({
         batchRequestId: batchId,
-        caller: mainBinding,
+        credential: mainCredential,
         sourceRef: validUserSource,
         items: [
           { itemKey: "alpha", name: "Alpha", identityColor: "emerald", personaSeed: "Be brief." },
@@ -593,6 +625,8 @@ it.effect(
         SELECT COUNT(*) AS count FROM exodus_bots
       `;
       assert.equal(countAfterPartial?.count, 4); // Main + Helper + Alpha + Gamma
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'
+        WHERE run_id = ${mainCredential.execution.runId}`;
 
       // Non-user actor cannot call retryFailedBatch.
       const deniedRetry = yield* dispatch(
@@ -879,6 +913,7 @@ it.effect("allows Main Bot room_member binding with granted project user sourceR
       threadId: ThreadId.make("thread:main-room"),
     });
     yield* insertBinding(roomBinding);
+    const credential = yield* seedBatchExecution(roomBinding);
     const projectUserSource = yield* persistUserMessageSource({
       sourceId: "source:room-project-user",
       botId: main.bot.botId,
@@ -892,7 +927,7 @@ it.effect("allows Main Bot room_member binding with granted project user sourceR
     const deniedNoGrant = yield* bots
       .batchCreateBots({
         batchRequestId: RequestId.make("batch:room-no-grant"),
-        caller: roomBinding,
+        credential,
         sourceRef: projectUserSource,
         items: [{ itemKey: "a", name: "Alpha", identityColor: "blue" }],
       })
@@ -903,7 +938,7 @@ it.effect("allows Main Bot room_member binding with granted project user sourceR
     yield* grantProject("req:grant-room-main", { botId: main.bot.botId, projectId: projectA });
     const card = yield* bots.batchCreateBots({
       batchRequestId: RequestId.make("batch:room-granted"),
-      caller: roomBinding,
+      credential,
       sourceRef: projectUserSource,
       items: [{ itemKey: "a", name: "Alpha", identityColor: "blue" }],
     });

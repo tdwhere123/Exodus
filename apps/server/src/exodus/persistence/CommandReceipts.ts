@@ -25,22 +25,30 @@ const encodeNativeCommands = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Array(NativeCommandReference)),
 );
 
-function canonicalJson(value: Schema.Json): string {
+function canonicalJson(value: unknown): string | undefined {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  const record = value as Readonly<Record<string, Schema.Json>>;
-  return `{${Object.keys(record)
-    .sort()
-    .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key]!)}`)
-    .join(",")}}`;
+  if (Array.isArray(value)) {
+    return `[${Array.from(value, (item) => canonicalJson(item) ?? "null").join(",")}]`;
+  }
+  const record = value as Readonly<Record<string, unknown>>;
+  const entries: string[] = [];
+  for (const key of Object.keys(record).sort()) {
+    const entry = canonicalJson(record[key]);
+    if (entry !== undefined) entries.push(`${JSON.stringify(key)}:${entry}`);
+  }
+  return `{${entries.join(",")}}`;
 }
 
-const sha256 = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("hex");
+export function canonicalJsonDigest(value: unknown): string {
+  const json = canonicalJson(value);
+  if (json === undefined) throw new TypeError("A JSON digest requires a serializable value.");
+  return NodeCrypto.createHash("sha256").update(json).digest("hex");
+}
 
 export function fingerprintRequest({ command, expectedVersion, payload }: CommandEnvelope) {
-  const payloadHash = sha256(canonicalJson(payload));
+  const payloadHash = canonicalJsonDigest(payload);
   return {
-    requestDigest: sha256(canonicalJson([command, expectedVersion, payloadHash])),
+    requestDigest: canonicalJsonDigest([command, expectedVersion, payloadHash]),
     payloadHash,
   };
 }

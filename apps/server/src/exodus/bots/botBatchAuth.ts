@@ -1,41 +1,28 @@
-import type { ExecutionCallerContext, SourceId } from "@exodus/contracts/exodus";
+import {
+  CreateBotsToolName,
+  type ExecutionCallerContext,
+  type SourceId,
+} from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
-import { lookupFormalSource } from "../sources/SourceReader.ts";
+import {
+  readAuthorizedHumanMessage,
+  readToolExecutionCaller,
+  type ToolExecutionCredential,
+} from "../mcp/personaAccess.ts";
 
 const denied = { _tag: "permission_denied" as const };
 const fault = { _tag: "internal_fault" as const };
 
-const authorizeCallerReadFallback = Effect.fn("ExodusBotBatch.authorizeSourceFallback")(function* (
-  caller: ExecutionCallerContext,
-  source: NonNullable<Effect.Success<ReturnType<typeof lookupFormalSource>>>,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  switch (source.owner.kind) {
-    case "bot_private":
-      return caller.kind !== "room_member" && caller.botId === source.owner.botId;
-    case "project": {
-      if (caller.kind !== "bot_main" && caller.projectId !== source.owner.projectId) return false;
-      const [grant] = yield* sql<{ readonly status: string }>`
-        SELECT status FROM exodus_bot_project_grants
-        WHERE bot_id = ${caller.botId} AND project_id = ${source.owner.projectId}
-      `;
-      return grant?.status === "active";
-    }
-    case "room": {
-      if (caller.kind !== "room_member") return false;
-      const [conv] = yield* sql<{ readonly roomId: string | null }>`
-        SELECT room_id AS roomId FROM exodus_conversations
-        WHERE conversation_id = ${caller.conversationId}
-      `;
-      return conv?.roomId === source.owner.roomId;
-    }
-    case "restricted_work":
-      return false;
-  }
-});
+export const requireBatchExecutionCaller = Effect.fn("ExodusBotBatch.requireExecutionCaller")(
+  function* (authorization: SourceAuthorization["Service"], credential: ToolExecutionCredential) {
+    const caller = yield* readToolExecutionCaller(authorization, credential, CreateBotsToolName);
+    if (caller === undefined) return yield* Effect.fail(denied);
+    return caller;
+  },
+);
 
 const requireMainBotBinding = Effect.fn("ExodusBotBatch.requireMainBinding")(function* (
   caller: ExecutionCallerContext,
@@ -83,36 +70,12 @@ export const authorizeBatchCreateCaller = Effect.fn("ExodusBotBatch.authorizeCal
   sourceRef: SourceId | null | undefined,
   authorization: SourceAuthorization["Service"] | undefined,
 ) {
-  yield* requireMainBotBinding(caller);
-  if (sourceRef === undefined || sourceRef === null) return yield* Effect.fail(denied);
-  const source = yield* lookupFormalSource(sourceRef).pipe(Effect.mapError(() => fault));
-  if (
-    source === undefined ||
-    source.deletedAt !== null ||
-    source.author.kind !== "user" ||
-    source.publicationStatus !== "committed" ||
-    source.locator.kind !== "thread_message"
-  ) {
+  if (authorization === undefined || sourceRef == null) {
     return yield* Effect.fail(denied);
   }
-  const sql = yield* SqlClient.SqlClient;
-  const [message] = yield* sql<{ readonly message_id: string }>`
-    SELECT message.message_id
-    FROM orchestration_v2_projection_messages AS message
-    JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = message.thread_id
-    WHERE message.thread_id = ${source.locator.threadId}
-      AND message.message_id = ${source.locator.messageId}
-      AND message.role = 'user'
-      AND json_extract(message.payload_json, '$.createdBy') = 'user'
-      AND json_extract(message.payload_json, '$.scheduledTaskId') IS NULL
-      AND json_extract(message.payload_json, '$.senderThreadId') IS NULL
-      AND json_extract(message.payload_json, '$.linkedSender') IS NULL
-      AND thread.deleted_at IS NULL
-  `;
-  if (message === undefined) return yield* Effect.fail(denied);
-  const canRead =
-    authorization !== undefined
-      ? (yield* authorization.authorizeSourceRead(caller, source)).decision === "allow"
-      : yield* authorizeCallerReadFallback(caller, source);
-  if (!canRead) return yield* Effect.fail(denied);
+  yield* requireMainBotBinding(caller);
+  const source = yield* readAuthorizedHumanMessage(authorization, caller, sourceRef).pipe(
+    Effect.mapError(() => fault),
+  );
+  if (source === undefined) return yield* Effect.fail(denied);
 });

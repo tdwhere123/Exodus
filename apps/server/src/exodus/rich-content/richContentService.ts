@@ -42,6 +42,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { deleteThreadHtmlAttachments } from "../../attachments/managedAttachment.ts";
 import { ServerConfig } from "../../config.ts";
 import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
+import { readToolExecutionCaller, type ToolExecutionCredential } from "../mcp/personaAccess.ts";
 import { lookupFormalSource } from "../sources/SourceReader.ts";
 import {
   type BotCleanupDbResult,
@@ -58,6 +59,7 @@ import {
   isRoomMemberActive,
   listViewsByConversation,
   readBotState,
+  readBotViewContext,
   readCallerFromBinding,
   readConversationState,
   readProjectGrantStatus,
@@ -74,17 +76,26 @@ const isRichViewActionError = Schema.is(RichViewActionError);
 const isRichViewCreateError = Schema.is(RichViewCreateError);
 
 const internalFault = { _tag: "internal_fault" } as const;
+const createDenied = { _tag: "permission_denied" } as const;
 
-export interface CreateRichViewInput {
+export const ExodusUiToolName = "exodus_ui";
+
+type CreateRichViewInput = {
   readonly viewId?: RichViewId;
-  readonly author: RichViewAuthor;
-  readonly conversationId: ConversationId;
-  readonly roomId?: RoomId | null;
-  readonly workItemId?: WorkItemId | null;
-  readonly projectId?: ProjectId | null;
   readonly title?: string | null;
   readonly components: unknown;
-}
+} & (
+  | { readonly credential: ToolExecutionCredential }
+  | {
+      readonly author: Extract<RichViewAuthor, { readonly kind: "system" }>;
+      readonly conversationId: ConversationId;
+      readonly roomId?: RoomId | null;
+      readonly workItemId?: WorkItemId | null;
+      readonly projectId?: ProjectId | null;
+    }
+);
+
+type CreateViewFailure = RichViewCreateError | typeof createDenied;
 
 export interface CreateRichViewResult {
   readonly view: RichViewRecord;
@@ -474,27 +485,40 @@ const cleanupAttachmentFiles = Effect.fn("RichContentService.cleanupAttachmentFi
   } satisfies CleanupRichContentResult;
 });
 
+const resolveViewAuthor = Effect.fn("RichContentService.resolveViewAuthor")(function* (
+  input: CreateRichViewInput,
+  sourceAuth: Context.Service.Shape<typeof SourceAuthorization>,
+) {
+  if (!("credential" in input)) {
+    if (input.author.kind !== "system") return yield* Effect.fail(createDenied);
+    const { author, conversationId, projectId = null, roomId = null, workItemId = null } = input;
+    return { author, conversationId, projectId, roomId, workItemId };
+  }
+  const caller = yield* readToolExecutionCaller(sourceAuth, input.credential, ExodusUiToolName);
+  if (caller === undefined) return yield* Effect.fail(createDenied);
+  const context = yield* readBotViewContext(caller);
+  if (context === undefined || (yield* checkLiveBotAuthorStatus(context.author)) !== null) {
+    return yield* Effect.fail(createDenied);
+  }
+  return context;
+});
+
 const runCreateView = Effect.fn("RichContentService.createView")(function* (
   input: CreateRichViewInput,
   sourceAuth: Context.Service.Shape<typeof SourceAuthorization>,
 ) {
   const validated = validateRichViewWriteInput(input);
   if (!validated.ok) return yield* Effect.fail<RichViewCreateError>(validated.error);
-  const roomId = input.roomId ?? null;
-  const projectId = input.projectId ?? null;
+  const viewContext = yield* resolveViewAuthor(input, sourceAuth);
   const verifiedComponents = yield* verifyComponentsOnWrite(
     validated.components,
-    { author: input.author, roomId, projectId },
+    viewContext,
     sourceAuth,
   );
   const now = DateTime.formatIso(yield* DateTime.now);
   const view = yield* insertView({
     viewId: input.viewId ?? RichViewId.make(`view-${uuidV4Unsafe()}`),
-    author: input.author,
-    conversationId: input.conversationId,
-    roomId,
-    workItemId: input.workItemId ?? null,
-    projectId,
+    ...viewContext,
     sourceVersion: EntityVersion.make(1),
     title: validated.title,
     components: verifiedComponents,
@@ -611,7 +635,7 @@ const commitActionReceiptInTx = Effect.fn("RichContentService.commitActionReceip
     }
   }
 
-  const existingReceipt = yield* findActionReceipt(envelope.actionId);
+  const existingReceipt = yield* findActionReceipt(envelope.actionId, payloadDigest);
   if (existingReceipt !== undefined) {
     if (
       existingReceipt.viewId !== envelope.viewId ||
@@ -701,7 +725,12 @@ const make = Effect.gen(function* () {
 
   return {
     createView: (input: CreateRichViewInput) =>
-      runCreateView(input, sourceAuth).pipe(provideSql, Effect.mapError(mapCreateFailure)),
+      sql.withTransaction(runCreateView(input, sourceAuth)).pipe(
+        provideSql,
+        Effect.mapError((error): CreateViewFailure =>
+          error === createDenied ? createDenied : mapCreateFailure(error),
+        ),
+      ),
     reviseView: (input: ReviseRichViewInput) =>
       runReviseView(input, sourceAuth).pipe(provideSql, Effect.mapError(mapCreateFailure)),
     invalidateView: (viewId: RichViewId) =>
@@ -737,7 +766,7 @@ export class RichContentService extends Context.Service<
   {
     readonly createView: (
       input: CreateRichViewInput,
-    ) => Effect.Effect<CreateRichViewResult, RichViewCreateError>;
+    ) => Effect.Effect<CreateRichViewResult, CreateViewFailure>;
     readonly reviseView: (
       input: ReviseRichViewInput,
     ) => Effect.Effect<RichViewRecord | undefined, RichViewCreateError>;
