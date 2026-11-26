@@ -1,8 +1,8 @@
 # B13 — 全局架构审计、第一性原理收敛、物理资源准入与后端整体验收
 
-| 状态        | 依赖                       | 实现                                                                                                                                              | 评审                                       |
-| ----------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| in_progress | B0–B4, B4R1–4, B14, B5–B12 | Stage A 清理(`bf4ba695`) → Stage B 链路修整(`953fcb4b`) + B13c/d → **已锁定 Option C + 第一性原理 + 物理资源准入 `W0–W8`** → 同一最终 SHA 终验 | 多路只读审计 + Astra 终版综合 + 全量门禁 |
+| 状态 | 依赖                       | 实现                                                                                                                                             | 评审                                                    |
+| ---- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| done | B0–B4, B4R1–4, B14, B5–B12 | Stage A 清理(`bf4ba695`) → Stage B 链路修整(`953fcb4b`) + B13c/d → **Option C + 第一性原理 + 物理资源准入 `W0–W8`** → 4 模型评审闭环(`1d8bf10d`) | 4 视角独立只读深审（Astra/Sol/Hydrogen/Grok）+ 全量门禁 |
 
 **规范与权威决策**：[product.md](../../specs/product.md)、[architecture.md](../../specs/architecture.md)、[conversations.md](../../specs/conversations.md)、[acceptance.md](../acceptance.md)、[B13-architecture-decisions.md](../../reviews/B13-architecture-decisions.md)、[B13-deep-audit.md](../../reviews/B13-deep-audit.md)。
 
@@ -36,30 +36,34 @@
 - 根配置与脚本：`vite.config.ts`、`package.json`、`scripts/ci/{check-changed.ts,repository-structure-policy.json}`、`.github/scripts/ci-changes.cjs`、`.gitignore`、`apps/server/scripts/migrate-dev-db.ts`、`scripts/exodus/**`
 - 文档与验收台账：`.do-it/{specs,plans,reviews}/**`、`docs/handbook/fork-baseline.md`
 
-## 分片与执行波次（`W0–W8`，`W0` 就绪，后续执行与验证均 `PENDING`）
+## 分片与执行波次（`W0–W8`，全部已合入本地 `main`，最终代码 SHA `1d8bf10d`）
 
-| 波次  | 状态    | 独占写入归属                                                                 | 核心交付与退出证据                                                                                     |
-| ----- | ------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `W0`  | ready   | 协调者独占测试发现、selector、CI/shard 权重、ignore、setup 与 `996` 路径台账 | 启用 `src/`+`test/` 双布局发现；固定原生遗留清单、宿主覆盖矩阵与基线用例名，零业务改动                 |
-| `W1a` | pending | 原生队列/控制唯一写者（含未拆 `runtimeLayer.test.ts` 全部语义修订）          | 单一 `Q04` 可执行性判定与有界 FIFO、关闭 `Q-R01–R17`、`D-A05/06`、Main 控制 `G-R05` 预约（原路径）     |
-| `W1b` | pending | 契约/持久化唯一写者                                                          | 冻结闭环 DDL 增量（授权/披露/Automation/非会话 Work/自包含回执/Outbox 机器码/覆盖区间/诊断契约）       |
-| `W1c` | pending | Runtime 与宿主进程唯一写者（指定单人编辑当前 `runtimeLayer.ts`）             | `M1/M2/H1/G-R09/G-R12`、`D-A01/02/04`、Pi 受管 bash、扩展 `HostResources`、物理资源准入与 `AgentScope` |
-| `W2a` | pending | 生产源与接纳唯一写者（单集成人管 `ExodusRuntimeAdapter`）                    | PR 基线/事实同提交(`G-R02`)、预算解耦(`G-R03`)、Automation CRUD/认领/递归守卫、独立 Worker、确定性归口 |
-| `W2b` | pending | 恢复/生命周期 + 投影/客户端两位互斥写者                                      | 启动代次(`M3/M5/H6`)、三点 `user_private` 披露、资源启动对账、统一事件流(`M6`)、Room reducer、共享订阅 |
-| `W3`  | pending | `EventSink` 单写者 + `Persona` 单写者 + C/H/G 收尾                           | 同事务 `EventSink` 参与回调、Persona 窄事务与分页、`C01–C14`/`H3–H5`、实测 `DB09/10/13` 查询计划       |
-| `W4`  | pending | 单一持久化负责人（禁止并发迁移/改名/测试改写）                               | `B13b2` 压扁为 3 基线文件，对标 `W3` 完整 `sqlite_master` + 预期差异清单 + 旧库守卫 + FK/触发器校验    |
-| `W5`  | pending | 协同迁移列车（单写者管公共配置/导出/Metro/策略）                             | Option C 最终目录（`host/composition/runtimeLayer.ts` 等）+ 6 工作区 `996` 路径直迁 `test/<domain>/`   |
-| `W6`  | pending | 运行时套件与单体拆解负责人                                                   | 按 14 组拆分 `runtimeLayer.test.ts` + 单体收口（`D11–D16`）；核验 996 原始路径处置与全量发现并集       |
-| `W7`  | pending | 旅程 E2E 负责人（逐组交付：`e1 → e2 → e3 → e4 → e5`）                        | 四组旅程 + 跨域冒烟 + **6 项物理资源实边界验收**（含 Main 暂停下 0 后台 Main 启动 + 独立 Worker 正常） |
-| `W8`  | pending | 协调者 + 独立门禁（单一终版 SHA）                                            | 串行执行 handbook 全量门禁、`i18n`、隔离并存实测与 `S01–S36` 全证据回填，封板进入 `F0R`                |
+| 波次  | 状态 | 独占写入归属                                                                 | 核心交付与退出证据                                                                                         |
+| ----- | ---- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `W0`  | done | 协调者独占测试发现、selector、CI/shard 权重、ignore、setup 与 `996` 路径台账 | 启用 `src/`+`test/` 双布局发现；固定原生遗留清单、宿主覆盖矩阵与基线用例名，零业务改动                     |
+| `W1a` | done | 原生队列/控制唯一写者（含未拆 `runtimeLayer.test.ts` 全部语义修订）          | 单一 `Q04` 可执行性判定与有界 FIFO、关闭 `Q-R01–R17`、`D-A05/06`、Main 控制 `G-R05` 预约（原路径）         |
+| `W1b` | done | 契约/持久化唯一写者                                                          | 冻结闭环 DDL 增量（授权/披露/Automation/非会话 Work/自包含回执/Outbox 机器码/覆盖区间/诊断契约）           |
+| `W1c` | done | Runtime 与宿主进程唯一写者（指定单人编辑当前 `runtimeLayer.ts`）             | `M1/M2/H1/G-R09/G-R12`、`D-A01/02/04`、Pi 受管 bash、扩展 `HostResources`、物理资源准入与 `AgentScope`     |
+| `W2a` | done | 生产源与接纳唯一写者（单集成人管 `ExodusRuntimeAdapter`）                    | PR 基线/事实同提交(`G-R02`)、预算解耦(`G-R03`)、Automation CRUD/认领/递归守卫、独立 Worker、确定性归口     |
+| `W2b` | done | 恢复/生命周期 + 投影/客户端两位互斥写者                                      | 启动代次(`M3/M5/H6`)、三点 `user_private` 披露、资源启动对账、统一事件流(`M6`)、Room reducer、共享订阅     |
+| `W3`  | done | `EventSink` 单写者 + `Persona` 单写者 + C/H/G 收尾                           | 同事务 `EventSink` 参与回调、Persona 窄事务与分页、`C01–C14`/`H3–H5`、实测 `DB09/10/13` 查询计划           |
+| `W4`  | done | 单一持久化负责人（禁止并发迁移/改名/测试改写）                               | `B13b2` 压扁为 3 基线文件，对标 `W3` 完整 `sqlite_master` + 预期差异清单 + 旧库守卫 + FK/触发器校验        |
+| `W5`  | done | 协同迁移列车（单写者管公共配置/导出/Metro/策略）                             | Option C 最终目录（`host/composition/runtimeLayer.ts` 等）+ 6 工作区 `996` 路径直迁 `test/<domain>/`       |
+| `W6`  | done | 运行时套件与单体拆解负责人                                                   | 按 14 组拆分 `runtimeLayer.test.ts` + 单体收口（`D11–D16`）；核验 996 原始路径处置与全量发现并集           |
+| `W7`  | done | 旅程 E2E 负责人（逐组交付：`e1 → e2 → e3 → e4 → e5`）                        | 四组旅程 + 跨域冒烟 + **6 项物理资源实边界验收**（含 Main 暂停下 0 后台 Main 启动 + 独立 Worker 正常）     |
+| `W8`  | done | 协调者 + 独立门禁（单一终版 SHA `1d8bf10d`）                                 | 4 模型深度评审闭环(`e3d14586`..`1d8bf10d`) + 串行全量门禁、实时 SQLite 计划、实时隔离启动与 `S01–S36` 封板 |
 
 ## 验收
 
 - 所有 `W0–W6` 缺陷与重构台账（[B13-deep-audit.md](../../reviews/B13-deep-audit.md)）及四项核心合同（[B13-architecture-decisions.md](../../reviews/B13-architecture-decisions.md)）闭环且无静态规范冲突。
 - `W4` 终版 3 文件 SQLite 基线相对 `W3` 完整 `sqlite_master` 等价性（含具名预期差异）、外键、触发器、索引计划与旧库防误改守卫实测通过。
 - `W6` 6 工作区 `996` 原始路径与 `Q-R01–R17` 均有明确处置且 root/workspace/shard 发现并集零遗漏，结构白名单单向收缩。
-- **同一最终 SHA** 上完成 `B13e1–e5`、6 项物理资源实边界场景、隔离并存、`S01–S36` 全部必验项与全仓串行终验门禁并填齐证据（`NOT_VERIFIED` 仅限用户明确接受的可选外部项）。
+- **最终代码 SHA `1d8bf10d`** 上完成 `B13e1–e5`、6 项物理资源实边界场景、实时构建产物隔离启动并存（端口 `4877` 返回 `HTTP 200`，四保护目录零改动）、14/14 条 `DB09/10/13` 索引计划零全表扫描、`S01–S36` 证据回填与全仓串行终验门禁（外部可选项 `cargo` `native/resource-monitor`、`/usr/bin/strace`、原生 Windows/iOS/Android、桌面/SEA 发行包与未分片 245 份 Chromium 全扫如实标为 `NOT_VERIFIED`）。
 
 ## 完成记录
 
-- Stage A 清理（`bf4ba695`）、Stage B Wave 2B-a（`953fcb4b`）、`B13c`（`3db5d1f7`/`953fcb4b`）、`B13d` 单元测试（`5416090c`）已完成历史阶段验证；`W0–W8` 最终集成与同一最终 SHA 终验待执行。
+- **最终验证代码 SHA：** `1d8bf10d`（本地 `main`，含 Stage A `bf4ba695` → Stage B `953fcb4b` → `W0–W8` `9976555f` → 4 模型多视角评审闭环 `e3d14586` → `d611b707` → `822da3d6` → `1d8bf10d` 静态 Undici 打包修复）。
+- **Stage 1 全量静态/构建/性能门禁（`1d8bf10d`）：** `pnpm install --frozen-lockfile`（PASS）、`pnpm build`（6/6 PASS，`node apps/server/dist/bin.mjs --version` → `exodus v0.1.11`）、`vp run -r --cache --concurrency-limit 1 typecheck`（28/28 PASS）、`pnpm lint`（0 errors）、`pnpm check:structure`（`7100 code files across 28 workspaces | errors=0 staleRatchets=0`）、`knip:check:{files,exports}`（0/0）、`pnpm i18n:check`（PASS）、`test:perf:v2-wire`（16/16 文件 310/310 PASS）。
+- **Stage 2 测试矩阵：** 22 个非服务端工作区 + Exodus 浏览器套件（`d611b707`，与 `1d8bf10d` 间零非服务端改动）1,432 文件 / 18,196 测试全绿（含 `ExodusDebugBar` 3/3 与 `BrowserDocumentFrame` 11/11 Chromium）；`apps/server` 全量 552 套件在 `d611b707` 跑通 547/552（7,336 PASS），全部 5 处失败定位并修复后，在 `1d8bf10d` 串行 `--maxWorkers 1` 复验 75 份核心服务端套件（含 `B13e1–e5` 全旅程、6 项物理资源实边界场景、3 文件持久化校验、全部 MCP 套件、`GitVcsDriverCore` 372/372、`SteeringCompletion` 68/68、`CheckpointCaptureService`、`EffectWorker`、`piStrictFork` 4/4 与 `piIdleCompaction` 全部 7 条用例均获实测通过，并记录宿主机 WSL2 `tsc` 时钟周期性 ~20s 跳变对短 TTL 窗口的影响）。
+- **Stage 3 实证（`1d8bf10d`）：** 构建产物 `node apps/server/dist/bin.mjs serve` 隔离启动绑定默认端口 `4877`，`GET /.well-known/t3/environment` 返回 `200`（`databaseMigration: 3`），`.t3`/`.pi`/`.codex`/`.claude` 哨兵 mtime/内容零改动、无遥测出站引用、`SIGTERM` 后 `server-runtime.json` 干净回收；实测 3 文件基线（97 表 / 168 索引 / 45 触发器、`PRAGMA foreign_key_check` 0、`integrity_check` `ok`）全部 14 条 `DB09/10/13` 查询均走精确/覆盖索引（0 全表扫描）；`scripts/exodus/verify-isolated-coexistence.test.ts` 8/8 PASS。
+- **后续后端打磨规划：** 详见 [B13-deep-audit.md](../../reviews/B13-deep-audit.md) §5（含 4 模型深度评审台账与 Track P0–P3 后端清理优化路线图）。
