@@ -14,7 +14,7 @@ const INERT = [
 
 // Shared test setup and vendored mobile dependencies affect every package.
 const RUNS_EVERYTHING = [
-  /^packages\/shared\/src\/(host\/process\/HostProcess|testing\/(longTempDir|providerEnv|gitEnv|gitRepositoryEnv))\.ts$/,
+  /^packages\/shared\/(?:src|test)\/(host\/process\/HostProcess|testing\/(longTempDir|providerEnv|gitEnv|gitRepositoryEnv))\.ts$/,
   /^apps\/mobile\/deps\//,
 ];
 
@@ -163,7 +163,9 @@ function decide(files, packages, full) {
   const desktopLaunch =
     everything ||
     files.some(
-      (file) => !/\.test\.tsx?$/.test(file) && DESKTOP_LAUNCH.some((pattern) => pattern.test(file)),
+      (file) =>
+        !/(?:^|\/)test\/|\.test\.tsx?$/.test(file) &&
+        DESKTOP_LAUNCH.some((pattern) => pattern.test(file)),
     );
 
   return {

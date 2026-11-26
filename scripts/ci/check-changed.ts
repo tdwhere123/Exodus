@@ -264,6 +264,15 @@ const override = Effect.fn("checkChanged.override")(function* (
   return value;
 });
 
+// Maps `<workspace>/src(/sub)` to its `<workspace>/test(/sub)` mirror so source-only edits
+// continue selecting tests across both collocated and separated `test/` layouts.
+export const mirroredTestDir = (dir: string): string | undefined => {
+  const normalized = dir.replaceAll("\\", "/");
+  const match = /^((?:apps|packages)\/[^/]+)\/src(\/.*)?$/.exec(normalized);
+  if (!match) return undefined;
+  return `${match[1]}/test${match[2] ?? ""}`;
+};
+
 // Tests that read a doc; a changed doc has no test beside it to select them.
 export const docReaderTests = (files: ReadonlyArray<string>) =>
   files.includes("docs/user/t3-connect-troubleshooting.md")
@@ -366,22 +375,37 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   const packages = readWorkspace();
   const { affected, outputs } = decide(files, packages, false);
 
+  const resolveDualLayoutPath = Effect.fnUntraced(function* (candidate: string) {
+    if (yield* fs.exists(inRoot(candidate))) return candidate;
+    const mirror = mirroredTestDir(path.dirname(candidate));
+    if (mirror !== undefined) {
+      const mirroredPath = path.join(mirror, path.basename(candidate));
+      if (yield* fs.exists(inRoot(mirroredPath))) return mirroredPath;
+    }
+    return candidate;
+  });
+
   // Changed test files, and the test files beside a changed source file
-  // (foo.ts -> foo.test.ts, foo.browser.test.tsx). Vitest's import-graph
-  // `related` reaches most of a package: one leaf server file pulled in 252 of
-  // 406 server test files and took 7 minutes. CI runs the rest.
+  // (foo.ts -> foo.test.ts, foo.browser.test.tsx) under either `src/` or mirrored `test/`.
+  // Vitest's import-graph `related` reaches most of a package: one leaf server file pulled in
+  // 252 of 406 server test files and took 7 minutes. CI runs the rest.
   const tests = new Set(code.filter((file) => TEST.test(file)));
   for (const file of code) {
     const dir = path.dirname(file);
     const prefix = `${path.basename(file).replace(CODE, "")}.`;
-    for (const entry of yield* fs.readDirectory(inRoot(dir))) {
-      if (entry.startsWith(prefix) && TEST.test(entry)) tests.add(path.join(dir, entry));
+    const candidateDirs = [dir];
+    const mirror = mirroredTestDir(dir);
+    if (mirror !== undefined && (yield* fs.exists(inRoot(mirror)))) candidateDirs.push(mirror);
+    for (const candidateDir of candidateDirs) {
+      for (const entry of yield* fs.readDirectory(inRoot(candidateDir))) {
+        if (entry.startsWith(prefix) && TEST.test(entry)) tests.add(path.join(candidateDir, entry));
+      }
     }
   }
-  for (const test of docReaderTests(files)) tests.add(test);
+  for (const test of docReaderTests(files)) tests.add(yield* resolveDualLayoutPath(test));
   // It reads files other than the ones beside it, so no changed file selects it.
   if (affected.includes("@exodus/server"))
-    tests.add("apps/server/src/provider/host/AgentContextBudget.test.ts");
+    tests.add(yield* resolveDualLayoutPath("apps/server/src/provider/host/AgentContextBudget.test.ts"));
   const { vitestTests, nodeTests } = splitTests(tests);
 
   // React Compiler coverage compiles every client source file, so run only the

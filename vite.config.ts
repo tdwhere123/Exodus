@@ -341,7 +341,7 @@ export default defineConfig({
         rules: { "exodus/no-frame-waits-in-browser-tests": "error" },
       },
       {
-        files: ["apps/**/src/**", "packages/**/src/**"],
+        files: ["apps/**/src/**", "apps/**/test/**", "packages/**/src/**", "packages/**/test/**"],
         rules: { "exodus/no-dom-test-environment": "error" },
       },
       {
@@ -376,6 +376,7 @@ export default defineConfig({
       {
         files: [
           "packages/client-runtime/src/rpc/**",
+          "packages/client-runtime/test/**",
           "**/*.{test,spec}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
         ],
         rules: { "exodus/no-rpc-permission-bypass": "off" },

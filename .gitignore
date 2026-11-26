@@ -15,6 +15,8 @@ build/
 .logs/
 release/
 !scripts/distribution/release/
+!packages/shared/src/host/release/
+!packages/shared/test/host/release/
 release-mock/
 .t3
 .idea/

@@ -21,6 +21,7 @@ import {
   docReaderTests,
   gitLines,
   ignoredCheckInputs,
+  mirroredTestDir,
   runSteps,
   shouldRunStructureCheck,
   splitTests,
@@ -37,6 +38,20 @@ describe("check:changed", () => {
     assert.strictEqual(defaultConcurrency(4, 15 * GiB), 2);
     assert.strictEqual(defaultConcurrency(4, 2 * GiB), 1);
     assert.strictEqual(defaultConcurrency(1, 64 * GiB), 1);
+  });
+
+  it("maps workspace src directories to their mirrored test directories", () => {
+    assert.strictEqual(mirroredTestDir("apps/server/src"), "apps/server/test");
+    assert.strictEqual(
+      mirroredTestDir("apps/server/src/exodus/main"),
+      "apps/server/test/exodus/main",
+    );
+    assert.strictEqual(
+      mirroredTestDir("packages/client-runtime/src/exodus/observation"),
+      "packages/client-runtime/test/exodus/observation",
+    );
+    assert.strictEqual(mirroredTestDir("apps/server/test/exodus/main"), undefined);
+    assert.strictEqual(mirroredTestDir("scripts/ci"), undefined);
   });
 
   it("runs the server tests for the one guide they read and leaves other docs inert", () => {
