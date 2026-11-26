@@ -1,20 +1,31 @@
-import { expect, it } from "@effect/vitest";
-import { CommandId, MessageId, ProviderThreadId, RunId, ThreadId } from "@exodus/contracts";
+import { assert, expect, it } from "@effect/vitest";
+import { CommandId, MessageId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
 import {
   BindingId,
   CompactionId,
   ConversationId,
-  EntityVersion,
+  ForkCreateResult,
+  type MainSendResult,
   ExecutionSnapshotId,
   ForkBringBackConclusionCommand,
   ForkCreateSummaryContinuationCommand,
   ForkUpdateModelOverrideCommand,
+  GrantBotProjectCommand,
   RequestId,
   Revision,
   RoomId,
   SourceId,
   type CommandEnvelope,
 } from "@exodus/contracts/exodus";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import * as Schema from "effect/Schema";
+import { ProjectService } from "../../../src/project/ProjectService.ts";
+import { OrchestratorV2 } from "../../../src/orchestration-v2/commands/Orchestrator.ts";
+import { runDaemonWithOptions } from "../../../src/orchestration-v2/effects/EffectWorker.ts";
+import { makePiTestHarness, piTestServices } from "../testkit/piTestHarness.ts";
+import { productionPiLayer } from "../testkit/executionRuntime.testkit.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -32,12 +43,12 @@ import {
   prepareSegmentHandoffDelivery,
   selectSegmentHandoffInTx,
 } from "../../../src/exodus/handoff/handoffService.ts";
+import { mainMessageSourceId } from "../../../src/exodus/sources/mainMessageSources.ts";
 import { MainService } from "../../../src/exodus/main/MainService.ts";
 import { readExecutionSnapshot } from "../../../src/exodus/runtime/executionSnapshots.ts";
 import {
   DEFAULT_MODEL_A,
-  DEFAULT_MODEL_B,
-  DEFAULT_PI_INSTANCE,
+  makeReadyProvider,
   JOURNEY_TIME,
   JourneyHarness,
   PROJECT_ALPHA,
@@ -45,16 +56,72 @@ import {
   dispatchAsHuman,
   grantBotProjectInTx,
   makeJourneyLayer,
-  recordNativeCommandReceipt,
-  seedNativeThread,
   seedProject,
   sha256Hex,
 } from "./journeyTestkit.ts";
 
 const rev1 = Revision.make(1);
-const v1 = EntityVersion.make(1);
+const decodeCreateResult = Schema.decodeUnknownSync(ForkCreateResult);
+const baseline = {
+  instanceId: ProviderInstanceId.make("pi-local-contract"),
+  model: "local-contract/baseline",
+  effort: "off",
+};
+const conclusionText = "Conclusion: isolate physical admission per cgroup slice.";
 
-it.effect(
+const forkRuntime = Layer.unwrap(
+  Effect.gen(function* () {
+    const pi = yield* makePiTestHarness({
+      replies: [
+        { chunks: [{ text: "Completed origin turn." }] },
+        { chunks: [{ text: "Completed post-cut turn." }] },
+        { chunks: [{ text: conclusionText }] },
+      ],
+    });
+    return productionPiLayer(pi, {
+      provider: makeReadyProvider({
+        instanceId: pi.instanceId,
+        models: [baseline.model, pi.model].map((slug) => ({
+          slug,
+          name: slug,
+          isCustom: false,
+          capabilities: null,
+        })),
+      }),
+    });
+  }),
+).pipe(Layer.provideMerge(piTestServices));
+
+const completedRun = Effect.fn("ForkJourney.completedRun")(function* (
+  threadId: ThreadId,
+  messageId: MessageId,
+) {
+  const orchestrator = yield* OrchestratorV2;
+  const found = yield* orchestrator.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
+    Stream.filter(({ event }) =>
+      (event.type === "run.updated" || event.type === "run.created") &&
+      event.payload.userMessageId === messageId &&
+      ["completed", "failed", "cancelled", "interrupted"].includes(event.payload.status)
+    ),
+    Stream.runHead,
+    Effect.timeout("40 seconds"),
+  );
+  const { event } = Option.getOrThrow(found);
+  assert(event.type === "run.created" || event.type === "run.updated");
+  expect(event.payload.status).toBe("completed");
+  return event.payload;
+});
+
+const establishForkCut = Effect.fn("ForkJourney.establishForkCut")(function* (first: MainSendResult) {
+  const main = yield* MainService;
+  const cut = yield* completedRun(first.threadId, first.messageId);
+  // Pi locates the end of the cut by the next user entry in the same session.
+  const next = yield* main.send({ botId: first.botId, text: "Post-cut message excluded from Fork" });
+  yield* completedRun(next.result.threadId, next.result.messageId);
+  return cut;
+});
+
+it.live(
   "creates same-identity native and summary Forks with ancestry proof, rejects Room origins, and freezes per-Fork model overrides",
   () =>
     Effect.gen(function* () {
@@ -63,26 +130,47 @@ it.effect(
       const forks = yield* ForkService.ForkService;
       const auth = yield* SourceAuthorization.SourceAuthorization;
       const sql = yield* SqlClient.SqlClient;
-      const harness = yield* JourneyHarness;
+      yield* runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
+      const fs = yield* FileSystem.FileSystem;
+      const projectRootA = yield* fs.makeTempDirectoryScoped();
 
-      yield* seedProject({
-        projectId: PROJECT_ALPHA,
-        workspaceRoot: harness.paths.projectRootA,
-      });
-      yield* seedProject({
-        projectId: PROJECT_BETA,
-        workspaceRoot: harness.paths.projectRootB,
-      });
+      const projects = yield* ProjectService;
+      for (const [projectId, workspaceRoot] of [
+        [PROJECT_ALPHA, projectRootA],
+        [PROJECT_BETA, yield* fs.makeTempDirectoryScoped()],
+      ] as const) {
+        yield* projects.create({
+          commandId: CommandId.make(`fork:create:${projectId}`),
+          projectId,
+          workspaceRoot,
+          title: projectId,
+        });
+      }
 
       const { bot, mainConversation } = yield* bots.createBot({
         name: "Fork Explorer",
         identityColor: "sage",
-        defaultModel: DEFAULT_MODEL_A,
+        defaultModel: baseline,
       });
-      yield* grantBotProjectInTx({ botId: bot.botId, projectId: PROJECT_ALPHA });
-      yield* grantBotProjectInTx({ botId: bot.botId, projectId: PROJECT_BETA });
+      for (const projectId of [PROJECT_ALPHA, PROJECT_BETA]) {
+        const grant = yield* dispatchAsHuman({
+          command: GrantBotProjectCommand,
+          requestId: RequestId.make(`fork:grant:${projectId}`),
+          expectedVersion: null,
+          payload: {
+            botId: bot.botId, projectId, reason: "Allow Fork in project", actor: { kind: "user" },
+          },
+        });
+        expect(grant.outcome.kind).toBe("success");
+      }
 
-      // Establish Main binding on Project Alpha + settled cut run.
+      const switched = yield* dispatchAsHuman({
+        command: "segment.switchProject",
+        requestId: RequestId.make("fork:select-alpha"),
+        expectedVersion: null,
+        payload: { botId: bot.botId, projectId: PROJECT_ALPHA },
+      });
+      expect(switched.outcome).toMatchObject({ kind: "success", value: { kind: "switched" } });
       const sendRes = yield* main.send({
         requestId: RequestId.make("journey:fork:main-send"),
         botId: bot.botId,
@@ -91,23 +179,8 @@ it.effect(
       const mainCaller = yield* auth.readLiveCallerByThread(sendRes.result.threadId);
       expect(mainCaller).toBeDefined();
 
-      const originCutRunId = RunId.make("run:fork:cut-1");
-      yield* seedNativeThread({
-        threadId: sendRes.result.threadId,
-        projectId: PROJECT_ALPHA,
-        cwd: sendRes.result.projectId === null ? harness.paths.scratchDir : harness.paths.projectRootA,
-        activeProviderThreadId: "provider-thread-cut-1",
-      });
-      yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
-          run_id, thread_id, ordinal, provider, provider_thread_id, status,
-          requested_at, completed_at, payload_json, provider_instance_id
-        ) VALUES (
-          ${originCutRunId}, ${sendRes.result.threadId}, 1, 'pi', 'provider-thread-cut-1',
-          'completed', ${JOURNEY_TIME}, ${JOURNEY_TIME}, '{}', ${DEFAULT_PI_INSTANCE}
-        )
-      `;
-
+      const cut = yield* establishForkCut(sendRes.result);
+      const originCutRunId = cut.id;
       // Room bindings are explicitly refused for native forks and summary continuations.
       const roomConv = ConversationId.make("conv:fork-room-reject");
       const roomBind = BindingId.make("bind:fork-room-reject");
@@ -122,7 +195,7 @@ it.effect(
           cwd, thread_id, status, version, created_at, updated_at
         ) VALUES (
           ${roomBind}, ${roomConv}, ${bot.botId}, 'room_member', 1, NULL,
-          ${harness.paths.scratchDir}, ${ThreadId.make("thread:room-reject")}, 'valid', 1,
+          ${projectRootA}, ${ThreadId.make("thread:room-reject")}, 'valid', 1,
           ${JOURNEY_TIME}, ${JOURNEY_TIME}
         )
       `;
@@ -139,35 +212,19 @@ it.effect(
         originBindingId: sendRes.result.bindingId,
         originCutRunId,
         title: "Strict Native Side-Branch",
-        modelOverride: DEFAULT_MODEL_B,
+        modelOverride: { ...baseline, model: "local-contract/deliberate" },
       });
-      expect(nativeFork.result.kind).toBe("created");
-      if (nativeFork.result.kind !== "created") return;
+      assert(nativeFork.result.kind === "created");
       expect(nativeFork.result.fork.botId).toBe(bot.botId);
-      expect(nativeFork.result.fork.modelOverride).toEqual(DEFAULT_MODEL_B);
-      expect(harness.dispatchedCommands.some((cmd) => cmd.type === "thread.fork")).toBe(true);
+      expect(nativeFork.result.fork.modelOverride).toEqual({ ...baseline, model: "local-contract/deliberate" });
+      const receipts = yield* sql`
+        SELECT 1 FROM orchestration_command_receipts
+        WHERE command_type = 'thread.fork' AND aggregate_id = ${nativeFork.result.fork.threadId} AND status = 'accepted'
+      `;
+      expect(receipts).toHaveLength(1);
 
       // Summary continuation across projects + per-Fork model override frozen into execution snapshot.
-      const originMsgId = MessageId.make("msg:fork-origin-1");
-      const originSourceId = SourceId.make("src:fork-origin-1");
-      yield* sql`
-        INSERT INTO exodus_source_refs (
-          source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
-          author_kind, author_bot_id, revision, digest, publication_status, created_at
-        ) VALUES (
-          ${originSourceId}, 'bot_private', ${bot.botId}, 'thread_message', ${sendRes.result.threadId},
-          ${originMsgId}, 'user', NULL, 1, ${sha256Hex("Verified summary constituent")},
-          'committed', ${JOURNEY_TIME}
-        )
-      `;
-      yield* sql`
-        INSERT INTO orchestration_v2_projection_messages (
-          message_id, thread_id, role, streaming, created_at, updated_at, payload_json
-        ) VALUES (
-          ${originMsgId}, ${sendRes.result.threadId}, 'user', 0, ${JOURNEY_TIME}, ${JOURNEY_TIME},
-          ${JSON.stringify({ id: originMsgId, threadId: sendRes.result.threadId, role: "user", text: "Verified summary constituent" })}
-        )
-      `;
+      const originSourceId = mainMessageSourceId(sendRes.result.messageId);
       const compactionId = CompactionId.make("comp:fork-summary-1");
       yield* insertCompactionRecordInTx(sql, {
         compactionId,
@@ -175,7 +232,7 @@ it.effect(
         bindingId: sendRes.result.bindingId,
         threadId: sendRes.result.threadId,
         settledRunId: originCutRunId,
-        providerThreadId: ProviderThreadId.make("provider-thread-cut-1"),
+        providerThreadId: cut.providerThreadId!,
         sessionFile: null,
         piEntryId: "entry-fork-comp-1",
         firstKeptEntryId: null,
@@ -200,44 +257,34 @@ it.effect(
           confirmedCompactionId: compactionId,
         },
       } satisfies CommandEnvelope);
-      expect(summaryForkReceipt.outcome.kind).toBe("success");
-      const summaryVal = summaryForkReceipt.outcome as {
-        readonly kind: "success";
-        readonly value: {
-          readonly kind: "created";
-          readonly fork: {
-            readonly forkConversationId: ConversationId;
-            readonly bindingId: BindingId;
-            readonly threadId: ThreadId;
-            readonly modelOverride: unknown;
-          };
-        };
-      };
-      expect(summaryVal.value.kind).toBe("created");
+      assert(summaryForkReceipt.outcome.kind === "success");
+      const summary = decodeCreateResult(summaryForkReceipt.outcome.value);
+      assert(summary.kind === "created");
 
-      // Update Fork model override and verify Fork send freezes that override instead of Main's default.
-      yield* dispatchAsHuman({
+      const override = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:fork-model-override"),
-        expectedVersion: v1,
+        expectedVersion: summary.fork.version,
         command: ForkUpdateModelOverrideCommand,
         payload: {
-          forkConversationId: summaryVal.value.fork.forkConversationId,
-          modelOverride: DEFAULT_MODEL_B,
-          expectedVersion: v1,
+          forkConversationId: summary.fork.forkConversationId,
+          modelOverride: { ...baseline, model: "local-contract/deliberate" },
+          expectedVersion: summary.fork.version,
         },
       });
+      expect(override.outcome.kind).toBe("success");
       const forkSend = yield* forks.sendMessage({
         requestId: RequestId.make("journey:fork-send-1"),
-        forkConversationId: summaryVal.value.fork.forkConversationId,
+        forkConversationId: summary.fork.forkConversationId,
         text: "Execute under Beta override model",
       });
+      assert(forkSend.result.kind === "accepted");
       const forkSnapshot = yield* readExecutionSnapshot({ snapshotId: forkSend.result.snapshotId });
-      expect(forkSnapshot?.modelSelection).toMatchObject(DEFAULT_MODEL_B);
-      expect(forkSnapshot?.bindingId).toBe(summaryVal.value.fork.bindingId);
-      const forkState = yield* forks.getFork(summaryVal.value.fork.forkConversationId);
-      expect(forkState?.effectiveModel).toEqual(DEFAULT_MODEL_B);
+      expect(forkSnapshot?.modelSelection).toMatchObject({ ...baseline, model: "local-contract/deliberate" });
+      expect(forkSnapshot?.bindingId).toBe(summary.fork.bindingId);
+      const forkState = yield* forks.getFork(summary.fork.forkConversationId);
+      expect(forkState?.effectiveModel).toEqual({ ...baseline, model: "local-contract/deliberate" });
       expect(mainCaller?.botId).toBe(bot.botId);
-    }).pipe(Effect.provide(makeJourneyLayer())),
+    }).pipe(Effect.provide(forkRuntime)),
 );
 
 it.effect(
@@ -353,13 +400,13 @@ it.effect(
       // Corrupt SQL snapshot lookup inside delivery preparation to confirm internal_fault isolation.
       const faultySqlAuth = {
         ...auth,
-        authorizeSourceRead: () => Effect.die(new Error("Synthetic auth fault")),
-      } as unknown as SourceAuthorization.SourceAuthorization["Service"];
+        authorizeSourceRead: () => Effect.fail({ _tag: "internal_fault" } as const),
+      } satisfies SourceAuthorization.SourceAuthorization["Service"];
       yield* persistHandoffIntentInTx({
         conversationId: mainConversation.conversationId,
         sourceBindingId: originCaller!.bindingId,
         targetBindingId: targetCaller!.bindingId,
-        reason: "manual",
+        reason: "restart_with_summary",
         selection: {
           compaction: null,
           summaryDroppedReason: null,
@@ -387,7 +434,7 @@ it.effect(
     }).pipe(Effect.provide(makeJourneyLayer())),
 );
 
-it.effect(
+it.live(
   "atomically writes fork bring-back conclusions into orchestration_events while preserving causal lineage and guarding unsafe handoff replays",
   () =>
     Effect.gen(function* () {
@@ -396,16 +443,18 @@ it.effect(
       const forks = yield* ForkService.ForkService;
       const auth = yield* SourceAuthorization.SourceAuthorization;
       const sql = yield* SqlClient.SqlClient;
-      const harness = yield* JourneyHarness;
+      yield* runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
+      const fs = yield* FileSystem.FileSystem;
+      const projectRootA = yield* fs.makeTempDirectoryScoped();
 
       yield* seedProject({
         projectId: PROJECT_ALPHA,
-        workspaceRoot: harness.paths.projectRootA,
+        workspaceRoot: projectRootA,
       });
       const { bot, mainConversation } = yield* bots.createBot({
         name: "BringBack Strategist",
         identityColor: "sage",
-        defaultModel: DEFAULT_MODEL_A,
+        defaultModel: baseline,
       });
       yield* grantBotProjectInTx({ botId: bot.botId, projectId: PROJECT_ALPHA });
 
@@ -414,54 +463,30 @@ it.effect(
         botId: bot.botId,
         text: "Start Main timeline",
       });
-      const cutRunId = RunId.make("run:bringback:origin");
-      yield* seedNativeThread({
-        threadId: first.result.threadId,
-        projectId: PROJECT_ALPHA,
-        cwd: harness.paths.scratchDir,
-        activeProviderThreadId: "pi-bringback-origin",
-      });
-      yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
-          run_id, thread_id, ordinal, provider, provider_thread_id, status,
-          requested_at, completed_at, payload_json, provider_instance_id
-        ) VALUES (
-          ${cutRunId}, ${first.result.threadId}, 1, 'pi', 'pi-bringback-origin',
-          'completed', ${JOURNEY_TIME}, ${JOURNEY_TIME}, '{}', ${DEFAULT_PI_INSTANCE}
-        )
-      `;
-
+      const cutRunId = (yield* establishForkCut(first.result)).id;
       const forked = yield* forks.createNative({
         originConversationId: mainConversation.conversationId,
         originBindingId: first.result.bindingId,
         originCutRunId: cutRunId,
         title: "Conclusion Branch",
       });
-      expect(forked.result.kind).toBe("created");
-      if (forked.result.kind !== "created") return;
-
-      // Seed a cited formal assistant message authored in the Fork thread.
-      const citedMsgId = MessageId.make("msg:fork-conclusion-1");
-      const citedSourceId = SourceId.make("src:fork-conclusion-1");
-      const conclusionText = "Conclusion: isolate physical admission per cgroup slice.";
-      yield* sql`
-        INSERT INTO orchestration_v2_projection_messages (
-          message_id, thread_id, role, streaming, created_at, updated_at, payload_json
-        ) VALUES (
-          ${citedMsgId}, ${forked.result.fork.threadId}, 'assistant', 0, ${JOURNEY_TIME}, ${JOURNEY_TIME},
-          ${JSON.stringify({ id: citedMsgId, threadId: forked.result.fork.threadId, role: "assistant", text: conclusionText })}
-        )
-      `;
-      yield* sql`
-        INSERT INTO exodus_source_refs (
-          source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
-          author_kind, author_bot_id, revision, digest, publication_status, created_at
-        ) VALUES (
-          ${citedSourceId}, 'bot_private', ${bot.botId}, 'thread_message', ${forked.result.fork.threadId},
-          ${citedMsgId}, 'bot', ${bot.botId}, 1, ${sha256Hex(conclusionText)}, 'committed', ${JOURNEY_TIME}
-        )
-      `;
-
+      assert(forked.result.kind === "created");
+      const fork = forked.result.fork;
+      const sent = yield* forks.sendMessage({
+        forkConversationId: fork.forkConversationId,
+        text: "Report the verified conclusion",
+      });
+      assert(sent.result.kind === "accepted");
+      const forkRun = yield* completedRun(fork.threadId, sent.result.messageId);
+      const orchestrator = yield* OrchestratorV2;
+      const projection = yield* orchestrator.getThreadProjection(fork.threadId);
+      const reply = projection.messages.find((message) =>
+        message.runId === forkRun.id && message.role === "assistant" && !message.streaming
+      );
+      assert(reply !== undefined);
+      expect(reply.text).toBe(conclusionText);
+      const citedSourceId = SourceId.make(`main-reply:${reply.id}`);
+      const before = yield* orchestrator.getThreadProjection(first.result.threadId);
       const bringBackReceipt = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:bringback:commit"),
         expectedVersion: null,
@@ -478,48 +503,58 @@ it.effect(
       const [bringBackRow] = yield* sql<{
         readonly forkConversationId: string;
         readonly targetConversationId: string;
-        readonly createdSourceId: string;
+        readonly bringBackId: string;
+        readonly citedSourceId: string;
       }>`
         SELECT fork_conversation_id AS forkConversationId,
                target_conversation_id AS targetConversationId,
-               created_source_id AS createdSourceId
+               bring_back_id AS bringBackId, cited_source_id AS citedSourceId
         FROM exodus_fork_bring_backs
         WHERE fork_conversation_id = ${forked.result.fork.forkConversationId}
       `;
       expect(bringBackRow).toMatchObject({
         forkConversationId: forked.result.fork.forkConversationId,
         targetConversationId: mainConversation.conversationId,
+        citedSourceId,
       });
 
-      const nativeNoticeEvents = yield* sql<{ readonly eventType: string; readonly payloadJson: string }>`
-        SELECT event_type AS eventType, payload_json AS payloadJson
+      const nativeNoticeEvents = yield* sql<{
+        readonly eventType: string;
+        readonly itemType: string | null;
+        readonly runId: string | null;
+      }>`
+        SELECT event_type AS eventType, json_extract(payload_json, '$.type') AS itemType,
+               json_extract(payload_json, '$.runId') AS runId
         FROM orchestration_events
         WHERE stream_id = ${first.result.threadId}
-          AND event_type IN ('message.updated', 'turn-item.updated')
+          AND event_id IN (
+            ${`fork-citation-message:${bringBackRow!.bringBackId}`},
+            ${`fork-citation-notice:${bringBackRow!.bringBackId}`}
+          )
         ORDER BY sequence ASC
       `;
-      expect(nativeNoticeEvents.length).toBeGreaterThanOrEqual(2);
-      expect(nativeNoticeEvents.some((ev) => ev.payloadJson.includes("system_notice"))).toBe(true);
+      expect(nativeNoticeEvents).toEqual([
+        { eventType: "message.updated", itemType: null, runId: null },
+        { eventType: "turn-item.updated", itemType: "system_notice", runId: null },
+      ]);
 
-      // Verify unsafe handoff replay check flags cross-conversation handoff belonging to another Bot/conversation.
-      const victimBot = (
-        yield* bots.createBot({ name: "Other Bot", identityColor: "rose", defaultModel: DEFAULT_MODEL_A })
-      ).bot;
-      const otherConv = ConversationId.make("conv:unsafe-handoff-check");
+      const after = yield* orchestrator.getThreadProjection(first.result.threadId);
+      expect(after.runs.map((run) => run.id)).toEqual(before.runs.map((run) => run.id));
+
+      // A source withdrawn after delivery must prevent replay of the recorded handoff.
+      const { bot: victimBot, mainConversation: otherMain } = yield* bots.createBot({
+        name: "Other Bot", identityColor: "rose", defaultModel: baseline,
+      });
+      const otherConv = otherMain.conversationId;
       const otherBinding = BindingId.make("bind:unsafe-handoff-check");
       const otherThread = ThreadId.make("thread:unsafe-handoff-check");
-      yield* sql`
-        INSERT INTO exodus_conversations (
-          conversation_id, kind, bot_id, version, created_at, updated_at
-        ) VALUES (${otherConv}, 'main', ${victimBot.botId}, 1, ${JOURNEY_TIME}, ${JOURNEY_TIME})
-      `;
       yield* sql`
         INSERT INTO exodus_execution_bindings (
           binding_id, conversation_id, bot_id, kind, generation, cwd, thread_id,
           status, version, created_at, updated_at
         ) VALUES (
           ${otherBinding}, ${otherConv}, ${victimBot.botId}, 'bot_main', 1,
-          ${harness.paths.scratchDir}, ${otherThread}, 'valid', 1, ${JOURNEY_TIME}, ${JOURNEY_TIME}
+          ${projectRootA}, ${otherThread}, 'valid', 1, ${JOURNEY_TIME}, ${JOURNEY_TIME}
         )
       `;
       const otherCaller = yield* auth.readLiveCallerByThread(otherThread);
@@ -548,13 +583,13 @@ it.effect(
         },
         now: JOURNEY_TIME,
       });
-      const unsafe = yield* hasUnsafeHandoffReplay(otherCaller!);
+      yield* sql`UPDATE exodus_handoff_evidence SET target_run_id = 'run:replayed',
+        included_sources_json = json_array(json_object('sourceId', ${citedSourceId}, 'revision', 1))
+        WHERE target_binding_id = ${otherBinding}`;
+      expect(yield* hasUnsafeHandoffReplay(otherBinding)).toBe(false);
+      yield* sql`UPDATE exodus_source_refs SET deleted_at = ${JOURNEY_TIME}, revision = revision + 1
+        WHERE source_id = ${citedSourceId}`;
+      const unsafe = yield* hasUnsafeHandoffReplay(otherCaller!.bindingId);
       expect(unsafe).toBe(true);
-      yield* recordNativeCommandReceipt({
-        commandId: CommandId.make("cmd:bringback:check"),
-        threadId: otherThread,
-        commandType: "message.dispatch",
-        status: "accepted",
-      });
-    }).pipe(Effect.provide(makeJourneyLayer())),
+    }).pipe(Effect.provide(forkRuntime)),
 );

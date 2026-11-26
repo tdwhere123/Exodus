@@ -10,7 +10,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
-import { OrchestrationEventStore } from "../../../src/persistence/OrchestrationEventStore.ts";
+import * as OrchestrationEventStore from "../../../src/persistence/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/persistence/Sqlite.ts";
 import {
   HostResources,
@@ -140,7 +140,6 @@ function makeScenarioHarness(options: {
   readonly acquire?: () => Promise<{ close(): Promise<void> } | null>;
   readonly drainScope?: Parameters<typeof __testing.make>[1];
   readonly fsOptions?: Parameters<typeof makeControlledCgroupFs>[1];
-  readonly withDb?: boolean;
 }) {
   return Effect.gen(function* () {
     const baseFs = yield* FileSystem.FileSystem;
@@ -173,15 +172,12 @@ function makeScenarioHarness(options: {
         setHeavyActivity: () => Effect.void,
       },
     });
-    const dbLayer =
-      options.withDb === false
-        ? Layer.empty
-        : Layer.mergeAll(
-            OrchestrationEventStore.layer,
-            Sqlite.layerFromPath(dbPath),
-          ).pipe(Layer.provide(NodeServices.layer));
+    const dbLayer = OrchestrationEventStore.layer.pipe(
+      Layer.provideMerge(Sqlite.layerFromPath(dbPath)),
+      Layer.provide(NodeServices.layer),
+    );
 
-    const serviceLayer = Layer.scoped(
+    const serviceLayer = Layer.effect(
       PhysicalResourceAdmission,
       __testing.make(acquire, drainScope),
     ).pipe(
@@ -663,7 +659,6 @@ it.effect(
       // Missing bwrap binary causes protected heavy admission to fail closed with 503 containment_unavailable.
       const degradedHarness = yield* makeScenarioHarness({
         fsOptions: { hasBwrap: false },
-        withDb: false,
       });
       yield* Effect.gen(function* () {
         const admission = yield* PhysicalResourceAdmission;
@@ -723,10 +718,10 @@ it.effect(
               epoch: r.epoch,
             });
           }
-          yield* Effect.yieldNow();
+          yield* Effect.yieldNow;
         }
         yield* TestClock.adjust("20 millis");
-        yield* Effect.yieldNow();
+        yield* Effect.yieldNow;
 
         const querySnap = yield* handlers.snapshot();
         expect(querySnap.hostResources.measurementScope.containment).toBe("cgroup_and_host");

@@ -16,12 +16,10 @@ import {
   RevertPersonaDocumentCommand,
   Revision,
   SegmentSwitchProjectCommand,
-  SourceId,
   deriveBotSkillId,
   type BotBatchCreateResultCard,
   type ExecutionCallerContext,
 } from "@exodus/contracts/exodus";
-import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -34,6 +32,7 @@ import { IdleCompactionSink } from "../../../src/orchestration-v2/reactions/Idle
 import * as SourceAuthorization from "../../../src/exodus/authorization/SourceAuthorization.ts";
 import * as BotService from "../../../src/exodus/bots/BotService.ts";
 import { readConversationAnchorsInTx } from "../../../src/exodus/chapters/chapterStore.ts";
+import { mainMessageSourceId } from "../../../src/exodus/sources/mainMessageSources.ts";
 import { MainService } from "../../../src/exodus/main/MainService.ts";
 import * as PersonaDocuments from "../../../src/exodus/persona/PersonaDocuments.ts";
 import { blobRelativePath, PERSONA_DIRECTORY } from "../../../src/exodus/persona/PersonaFiles.ts";
@@ -46,6 +45,7 @@ import {
   JOURNEY_TIME,
   JourneyHarness,
   PROJECT_ALPHA,
+  SCRATCH_PROJECT_ID,
   dispatchAsHuman,
   grantBotProjectInTx,
   makeJourneyLayer,
@@ -54,7 +54,6 @@ import {
   recordNativeCommandReceipt,
   seedNativeThread,
   seedProject,
-  sha256Hex,
 } from "./journeyTestkit.ts";
 
 const rev1 = Revision.make(1);
@@ -126,14 +125,14 @@ it.effect(
         runId: null,
         nodeId: null,
       });
-      const msgSourceId = SourceId.make(`main-user:${initialSend.result.messageId}`);
+      const msgSourceId = mainMessageSourceId(initialSend.result.messageId);
       yield* sql`
         INSERT OR IGNORE INTO orchestration_v2_projection_threads (
           thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
           active_provider_thread_id, created_at, updated_at, archived_at, deleted_at,
           payload_json, provider_instance_id
         ) VALUES (
-          ${initialSend.result.threadId}, ${PROJECT_ALPHA}, 'Main', 'pi', 'full-access',
+          ${initialSend.result.threadId}, ${SCRATCH_PROJECT_ID}, 'Main', 'pi', 'full-access',
           'default', NULL, ${JOURNEY_TIME}, ${JOURNEY_TIME}, NULL, NULL, '{}', ${DEFAULT_PI_INSTANCE}
         )
       `;
@@ -143,16 +142,6 @@ it.effect(
         ) VALUES (
           ${initialSend.result.messageId}, ${initialSend.result.threadId}, 'user', 0,
           ${JOURNEY_TIME}, ${JOURNEY_TIME}, ${msgJson}
-        )
-      `;
-      yield* sql`
-        INSERT OR IGNORE INTO exodus_source_refs (
-          source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
-          author_kind, author_bot_id, revision, digest, publication_status, created_at
-        ) VALUES (
-          ${msgSourceId}, 'bot_private', ${created.bot.botId}, 'thread_message',
-          ${initialSend.result.threadId}, ${initialSend.result.messageId}, 'user', NULL,
-          1, ${sha256Hex("Spawn two helper bots.")}, 'committed', ${JOURNEY_TIME}
         )
       `;
       yield* seedExecutionRun({
@@ -260,7 +249,7 @@ it.effect(
       });
 
       // Scoped skills freshness + no project skill leak when projectId is null.
-      const nowMs = yield* Clock.currentTimeMillis;
+      const checked = yield* DateTime.now;
       harness.setProviders([
         makeReadyProvider({
           catalogDigest: "cat-1",
@@ -272,15 +261,14 @@ it.effect(
           workspaceSnapshots: [
             {
               cwd: harness.paths.projectRootA,
-              catalogDigest: "ws-1",
-              loadedCatalogDigest: "ws-stale",
+              slashCommands: [],
               slashCommandsPending: true,
               models: makeReadyProvider().models,
               skills: [
                 { name: "global-plan", scope: "user", path: "/skills/global/plan/SKILL.md", enabled: true },
                 { name: "proj-lint", scope: "project", path: "/repo/.agents/skills/lint/SKILL.md", enabled: true },
               ],
-              refreshedAt: new Date(nowMs - 600_000).toISOString(),
+              checkedAt: DateTime.formatIso(DateTime.subtract(checked, { minutes: 10 })),
             },
           ],
         }),
@@ -377,20 +365,21 @@ it.effect(
         sessionFile: `${harness.paths.stateDir}/compaction-session.json`,
         entryId: "entry-compact-1",
         firstKeptEntryId: null,
-        summary: "User agreed on local-first workflow architecture.",
-        tokensBefore: 2400,
-        tokensAfter: 320,
+        completedAt: yield* DateTime.now,
+        summaryText: "User agreed on local-first workflow architecture.",
+        beforeTokenCount: 2400,
+        afterTokenCount: 320,
         coveredRunOrdinalFrom: 1,
         coveredRunOrdinalTo: 1,
       });
       const anchors = yield* readConversationAnchorsInTx(sql, mainConversation.conversationId);
-      expect(anchors.some((anchor) => anchor.kind === "compaction")).toBe(true);
+      expect(anchors.some((anchor) => anchor.kind === "compaction_hint")).toBe(true);
 
       // Grant project access and switch segment: same conversationId, generation increments.
       yield* grantBotProjectInTx({ botId: bot.botId, projectId: PROJECT_ALPHA });
       const switchReceipt = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:switch-alpha"),
-        expectedVersion: null,
+        expectedVersion: pos1,
         command: SegmentSwitchProjectCommand,
         payload: { botId: bot.botId, projectId: PROJECT_ALPHA },
       });
@@ -407,8 +396,8 @@ it.effect(
         botId: bot.botId,
         defaultModel: DEFAULT_MODEL_B,
       });
-      expect(updatedModel.result.bot.defaultModel).toEqual(DEFAULT_MODEL_B);
-      expect(updatedModel.result.binding?.generation).toBe(2);
+      expect(updatedModel.result.defaultModel).toEqual(DEFAULT_MODEL_B);
+      expect((yield* main.getState(bot.botId))?.binding?.generation).toBe(2);
 
       // Set up binding-wide Stop pause + queued run + pre-action native control reservation.
       const switchedThreadId = afterSwitch!.binding!.threadId;
@@ -493,7 +482,7 @@ it.effect(
             });
           }
           return out;
-        }),
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie),
       );
 
       // Row-local queue edit succeeds independently of the binding-wide Stop hold.
@@ -521,6 +510,7 @@ it.effect(
         botId: bot.botId,
         runId: activeRunId,
         expectedVersion: activeAttemptId,
+        reason: "User interrupted active run",
       });
       expect(stopReplay.receipt.receiptId).toBe(stopResult.receipt.receiptId);
 
@@ -605,13 +595,6 @@ it.effect(
       expect(selfWrite1.kind).toBe("committed");
       if (selfWrite1.kind !== "committed") return;
 
-      const selfWrite2 = yield* docs.updateSelfAgreement({
-        botId: bot.botId,
-        expectedRevision: rev2,
-        change: "Newer agreement revision three",
-      });
-      expect(selfWrite2.kind).toBe("committed");
-
       const bindingId = "binding:persona-pin" as ExecutionCallerContext["bindingId"];
       const threadId = ThreadId.make("thread:persona-pin");
       yield* sql`
@@ -623,7 +606,6 @@ it.effect(
           ${harness.paths.scratchDir}, ${threadId}, 'valid', 1, ${JOURNEY_TIME}, ${JOURNEY_TIME}
         )
       `;
-      const refs = yield* docs.resolveVersionRefs(bot.botId);
       yield* freezeExecutionSnapshot({
         snapshotId: "snap:persona-pin" as never,
         bindingId,
@@ -639,13 +621,19 @@ it.effect(
         },
         modelSelection: { instanceId: DEFAULT_PI_INSTANCE, model: DEFAULT_MODEL_A.model, effort: "medium" },
         allowedToolIds: [],
-        toolPolicyRevision: pos1,
+        toolPolicyRevision: rev1,
         allowedSkillIds: [],
-        personaVersionRefs: { ...refs, selfAgreementVersion: rev2 },
         createdAt: JOURNEY_TIME,
       });
       const pinned = yield* readExecutionSnapshot({ snapshotId: "snap:persona-pin" as never });
       expect(pinned?.personaVersionRefs.selfAgreementVersion).toBe(rev2);
+
+      const selfWrite2 = yield* docs.updateSelfAgreement({
+        botId: bot.botId,
+        expectedRevision: rev2,
+        change: "Newer agreement revision three",
+      });
+      expect(selfWrite2.kind).toBe("committed");
 
       // Revert & Reset on self_habits / about_me preserve monotonic versions.
       yield* docs.updateSelfHabits({
@@ -706,13 +694,15 @@ it.effect(
       expect(page1.entries[0]).not.toHaveProperty("content");
       const page2 = yield* docs.readHistory(
         { kind: "about_me" },
-        { limit: 2, beforeRevision: page1.nextBeforeRevision, includeContent: false },
+        { limit: 2, beforeRevision: page1.nextBeforeRevision!, includeContent: false },
       );
       expect(page2.hasMore).toBe(false);
       expect(page2.entries[0]?.revision).toBe(rev1);
       expect(yield* docs.readRevision({ kind: "about_me" }, rev1)).toBe("Human profile v1");
 
       // Tamper persisted row digest -> PersonaIntegrityError (tampered).
+      // Simulate an already-corrupted database under the real migrated schema.
+      yield* sql`DROP TRIGGER exodus_persona_versions_immutable`;
       yield* sql`PRAGMA ignore_check_constraints = ON`;
       yield* sql`UPDATE exodus_persona_versions SET digest = 'corrupt-digest' WHERE document_kind = 'about_me'`;
       const integrityErr = yield* Effect.flip(

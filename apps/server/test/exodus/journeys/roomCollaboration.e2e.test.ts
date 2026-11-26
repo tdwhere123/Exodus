@@ -22,6 +22,7 @@ import {
   GrantSourceDisclosureCommand,
 } from "../../../src/exodus/authorization/sourceDisclosureStore.ts";
 import * as BotService from "../../../src/exodus/bots/BotService.ts";
+import { lookupFormalSource } from "../../../src/exodus/sources/SourceReader.ts";
 import { RoomContextProvider } from "../../../src/exodus/rooms/context/roomContextProvider.ts";
 import { RoomCrudService } from "../../../src/exodus/rooms/crud/roomCrudService.ts";
 import {
@@ -104,7 +105,7 @@ it.effect(
       });
       expect(sendReceipt.outcome.kind).toBe("success");
 
-      const timelineAfterSend = yield* listRoomTimelineMessages(created.room.roomId);
+      const timelineAfterSend = yield* listRoomTimelineMessages({ roomId: created.room.roomId });
       expect(timelineAfterSend.map((item) => item.seq)).toEqual([1]);
 
       const deliveries = yield* sql<{
@@ -199,7 +200,7 @@ it.effect(
           effort: "medium" as const,
         },
         allowedToolIds: [],
-        toolPolicyRevision: pos1,
+        toolPolicyRevision: rev1,
         allowedSkillIds: [],
         personaVersionRefs: {
           publicBaselineVersion: rev1,
@@ -215,10 +216,9 @@ it.effect(
         threadId: birchCaller!.threadId,
         userMessageId: NativeMessageId.make(birchTarget.nativeMessageId),
       });
-      expect(contextRefs.length).toBeGreaterThanOrEqual(2);
-      expect(contextRefs.map((ref) => ref.seq)).toEqual(
-        contextRefs.map((ref) => ref.seq).sort((a, b) => a - b),
-      );
+      expect(contextRefs.map((ref) => ref.source.sourceId)).toEqual([
+        timelineAfterSend[0]!.sourceId, cedarReply.message.sourceId,
+      ]);
 
       // Start an in-flight publishing reply from Cedar, then remove Cedar via RoomRemoveMemberCommand.
       const cedarRun2 = RunId.make("run:room-cedar-inflight");
@@ -276,7 +276,7 @@ it.effect(
 
       // Historical committed facts remain in the Room timeline while removed partial reply is interrupted.
       const finalTimeline: ReadonlyArray<RoomMessage> = yield* listRoomTimelineMessages(
-        created.room.roomId,
+        { roomId: created.room.roomId },
       );
       expect(
         finalTimeline.some(
@@ -335,12 +335,15 @@ it.effect(
         readonly threadId: string;
         readonly effectId: string;
       }>`
-        SELECT d.delivery_id AS deliveryId, d.command_id AS commandId, b.thread_id AS threadId,
+        SELECT d.delivery_id AS deliveryId, json_extract(native.value, '$.commandId') AS commandId, b.thread_id AS threadId,
                e.effect_id AS effectId
         FROM exodus_recipient_deliveries AS d
         JOIN exodus_execution_bindings AS b ON b.binding_id = d.binding_id
         JOIN orchestration_v2_effect_outbox AS e ON e.thread_id = b.thread_id
           AND e.effect_type = 'exodus.native.dispatch'
+        JOIN exodus_command_receipts AS r ON r.request_id = ${sendReceipt.requestId}
+        JOIN json_each(r.native_commands_json) AS native ON json_extract(native.value, '$.messageId') = d.command_id
+          AND json_extract(e.payload_json, '$.message.messageId') = d.command_id
         WHERE d.room_id = ${room.room.roomId}
       `;
       expect(row).toBeDefined();
@@ -384,12 +387,25 @@ it.effect(
         roomId: room.room.roomId,
         deliveryId: row!.deliveryId as never,
       });
-      yield* sql`
-        UPDATE exodus_recipient_deliveries
-        SET status = 'native_accepted', native_run_id = ${acceptedRunId},
-            native_thread_id = ${row!.threadId}, version = version + 1
-        WHERE delivery_id = ${row!.deliveryId}
+      const [retryNative] = yield* sql<{ commandId: string }>`
+        SELECT json_extract(native.value, '$.commandId') AS commandId
+        FROM exodus_command_receipts r, json_each(r.native_commands_json) native
+        WHERE r.request_id = ${retryReceipt.requestId} AND json_extract(native.value, '$.messageId') = ${retried!.commandId}
       `;
+      yield* recordNativeCommandReceipt({
+        commandId: CommandId.make(retryNative!.commandId),
+        threadId: retried!.threadId,
+        commandType: "message.dispatch",
+        status: "accepted",
+      });
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_runs (
+          run_id, thread_id, ordinal, provider, status, requested_at, completed_at, payload_json, provider_instance_id
+        ) VALUES (${acceptedRunId}, ${retried!.threadId}, 1, 'pi', 'failed', ${JOURNEY_TIME}, ${JOURNEY_TIME},
+          json_object('userMessageId', ${retried!.commandId}), ${DEFAULT_PI_INSTANCE})
+      `;
+      yield* recovery.reconcile({ roomId: room.room.roomId });
+      expect((yield* readRoomDelivery({ commandId: retried!.commandId }))?.status).toBe("native_accepted");
       const transitionedCount = yield* markRoomDeliveryRejectedByRun({
         threadId: row!.threadId as never,
         runId: acceptedRunId,
@@ -524,13 +540,10 @@ it.effect(
         subscriptionId: null,
         expiresAt: null,
         commandRequestId: RequestId.make("req:seed-disclosure"),
-        createdAt: JOURNEY_TIME,
+        now: JOURNEY_TIME,
       });
 
-      const decision = yield* auth.authorizeSourceRead(roomCaller!, {
-        sourceId: privSourceId,
-        revision: rev1,
-      });
+      const decision = yield* auth.authorizeSourceRead(roomCaller!, (yield* lookupFormalSource(privSourceId))!);
       expect(decision.decision).toBe("deny");
     }).pipe(Effect.provide(makeJourneyLayer())),
 );

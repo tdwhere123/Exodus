@@ -5,7 +5,7 @@ import {
   AuthOrchestrationReadScope,
   CommandId,
   type CommandReceiptResultProof,
-  type OrchestrationV2Command,
+  type OrchestrationV2ServerCommand,
   PI_DRIVER_KIND,
   ProjectId,
   ProviderInstanceId,
@@ -25,6 +25,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Schema from "effect/Schema";
+import type { OrchestratorV2DispatchResult } from "../../../src/orchestration-v2/commands/dispatchPlan.ts";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../../src/config.ts";
@@ -35,18 +38,20 @@ import * as EffectOutbox from "../../../src/orchestration-v2/journal/EffectOutbo
 import * as AgentEventStore from "../../../src/orchestration-v2/journal/EventStore.ts";
 import * as TurnItemPositionStore from "../../../src/orchestration-v2/journal/TurnItemPositionStore.ts";
 import * as ProjectStore from "../../../src/orchestration-v2/projects/ProjectStore.ts";
-import { RuntimePolicyV2 } from "../../../src/orchestration-v2/projects/RuntimePolicy.ts";
+import * as TaskFolderStore from "../../../src/workspace/TaskFolderStore.ts";
+import * as WorkspaceFolders from "../../../src/workspace/WorkspaceFolders.ts";
+import * as RuntimePolicy from "../../../src/orchestration-v2/projects/RuntimePolicy.ts";
 import * as ProjectionStore from "../../../src/orchestration-v2/projection/ProjectionStore.ts";
 import { ProviderRuntimeRecoveryService } from "../../../src/orchestration-v2/reactions/ProviderRuntimeRecoveryService.ts";
 import { ThreadManagementService } from "../../../src/orchestration-v2/threads/ThreadManagementService.ts";
-import { OrchestrationEventStore } from "../../../src/persistence/OrchestrationEventStore.ts";
+import * as OrchestrationEventStore from "../../../src/persistence/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/persistence/Sqlite.ts";
 import { ManagedProjectFolders } from "../../../src/project/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../../src/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../src/provider/registry/ProviderRegistry.ts";
 import { HostResources, toHostResourcesSnapshot, type ResourceSample } from "../../../src/resourceTelemetry/HostResources.ts";
-import { PullRequestSharedObservation } from "../../../src/pullRequest/observation/PullRequestSharedObservation.ts";
-import { CommandAdmission } from "../../../src/exodus/admission/CommandAdmission.ts";
+import * as PullRequestSharedObservation from "../../../src/pullRequest/observation/PullRequestSharedObservation.ts";
+import * as CommandAdmission from "../../../src/exodus/admission/CommandAdmission.ts";
 import {
   layerCommandHandlers,
   layerRoomDeliveryDispatch,
@@ -67,7 +72,7 @@ import * as PersonaDocuments from "../../../src/exodus/persona/PersonaDocuments.
 import * as ExodusRecoveryService from "../../../src/exodus/recovery/exodusRecoveryService.ts";
 import * as StartupBarriers from "../../../src/exodus/recovery/startupBarriers.ts";
 import { RichContentService } from "../../../src/exodus/rich-content/richContentService.ts";
-import * as RoomContextProvider from "../../../src/exodus/rooms/context/roomContextProvider.ts";
+import { RoomContextProvider } from "../../../src/exodus/rooms/context/roomContextProvider.ts";
 import * as RoomCrudService from "../../../src/exodus/rooms/crud/roomCrudService.ts";
 import * as RoomRecoveryService from "../../../src/exodus/rooms/recovery/roomRecoveryService.ts";
 import * as ExodusRuntimeAdapter from "../../../src/exodus/runtime/ExodusRuntimeAdapter.ts";
@@ -178,15 +183,15 @@ export interface JourneyPaths {
 }
 
 export type ThreadDispatchOverride = (
-  command: OrchestrationV2Command,
-  defaultHandle: () => Effect.Effect<{ readonly eventSequence: number }, never>,
-) => Effect.Effect<{ readonly eventSequence: number }, unknown>;
+  command: OrchestrationV2ServerCommand,
+  defaultHandle: () => Effect.Effect<OrchestratorV2DispatchResult, never>,
+) => Effect.Effect<OrchestratorV2DispatchResult>;
 
 export class JourneyHarness extends Context.Service<
   JourneyHarness,
   {
     readonly paths: JourneyPaths;
-    readonly dispatchedCommands: Array<OrchestrationV2Command>;
+    readonly dispatchedCommands: Array<OrchestrationV2ServerCommand>;
     readonly setProviders: (next: ReadonlyArray<ServerProvider>) => void;
     readonly getProviders: () => ReadonlyArray<ServerProvider>;
     readonly setThreadProjection: (threadId: ThreadId, projection: Record<string, unknown> | undefined) => void;
@@ -194,7 +199,7 @@ export class JourneyHarness extends Context.Service<
     readonly setDispatchOverride: (handler: ThreadDispatchOverride | undefined) => void;
     readonly setHostSample: (sample: ResourceSample) => void;
   }
->()("@exodus/test/journeys/JourneyHarness") {}
+>()("@exodus/server/test/exodus/journeys/journeyTestkit/JourneyHarness") {}
 
 export function makeHumanReadPrincipal(
   sessionId = "journey-human-session",
@@ -248,6 +253,8 @@ export const grantBotProjectInTx = Effect.fn("JourneyTestkit.grantBotProject")(f
   `;
 });
 
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
 export const seedNativeThread = Effect.fn("JourneyTestkit.seedNativeThread")(function* (input: {
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
@@ -258,7 +265,7 @@ export const seedNativeThread = Effect.fn("JourneyTestkit.seedNativeThread")(fun
   readonly activeProviderThreadId?: string | null;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  const payloadJson = JSON.stringify({
+  const payloadJson = yield* encodeJson({
     id: input.threadId,
     projectId: input.projectId,
     title: input.title ?? "Journey Thread",
@@ -305,14 +312,14 @@ export const recordNativeCommandReceipt = Effect.fn("JourneyTestkit.recordNative
         command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, error, command_type, result_proof_json
       ) VALUES (
         ${input.commandId}, 'thread', ${input.threadId}, ${JOURNEY_TIME}, ${input.resultSequence ?? 1},
-        ${input.status}, ${input.error ?? null}, ${input.commandType}, ${input.proof == null ? null : JSON.stringify(input.proof)}
+        ${input.status}, ${input.error ?? null}, ${input.commandType}, ${input.proof == null ? null : yield* encodeJson(input.proof)}
       )
     `;
   },
 );
 
 export const makeRequestId = (prefix: string) =>
-  RequestId.make(`${prefix}:${Math.random().toString(36).slice(2, 10)}`);
+  RequestId.make(`${prefix}:${NodeCrypto.randomUUID()}`);
 
 export interface JourneyLayerOptions {
   readonly initialProviders?: ReadonlyArray<ServerProvider>;
@@ -341,7 +348,7 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
       let currentSample = options.initialSample ?? makeDefaultResourceSample();
       let dispatchOverride: ThreadDispatchOverride | undefined;
       let eventSequence = 0;
-      const dispatchedCommands: Array<OrchestrationV2Command> = [];
+      const dispatchedCommands: Array<OrchestrationV2ServerCommand> = [];
       const threadProjections = new Map<string, Record<string, unknown>>();
 
       const dbLayer = Sqlite.layerFromPath(dbPath);
@@ -398,17 +405,6 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
           }),
       });
 
-      const runtimePolicyLayer = Layer.succeed(RuntimePolicyV2, {
-        resolve: ({ thread }: { readonly thread: { readonly runtimeMode: unknown; readonly worktreePath: string | null } }) =>
-          Effect.succeed({
-            cwd: thread.worktreePath,
-            runtimeMode: thread.runtimeMode,
-            interactionMode: "default",
-            workspaceResolution: { cwdSource: "worktreePath", multiRootDegraded: false },
-            workspace: { folders: [], extraRoots: [] },
-          } as never),
-      } as never);
-
       const threadMgmtLayer = Layer.mock(ThreadManagementService)({
         getThreadProjection: (threadId) => {
           const found = threadProjections.get(threadId);
@@ -420,9 +416,9 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
           const runDefault = Effect.sync(() => {
             dispatchedCommands.push(command);
             eventSequence += 1;
-            return { eventSequence };
+            return { sequence: eventSequence, storedEvents: [] };
           });
-          return dispatchOverride === undefined ? runDefault : dispatchOverride(command, () => runDefault).pipe(Effect.orDie);
+          return dispatchOverride === undefined ? runDefault : dispatchOverride(command, () => runDefault);
         },
       });
 
@@ -449,14 +445,8 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
       );
       const personas = PersonaDocuments.initializedLayer.pipe(Layer.provideMerge(baseEnv));
       const authorization = SourceAuthorization.layer.pipe(Layer.provideMerge(baseEnv));
-      const admission = CommandAdmission.layer.pipe(
-        Layer.provideMerge(personas),
-        Layer.provideMerge(stores),
-        Layer.provideMerge(eventSinkLayer),
-      );
-
       const mocks = Layer.mergeAll(
-        providerRegistryLayer, providerInstancesLayer, runtimePolicyLayer, threadMgmtLayer, hostResourcesLayer,
+        providerRegistryLayer, providerInstancesLayer, threadMgmtLayer, hostResourcesLayer,
         Layer.mock(OrchestratorV2)({}),
         Layer.succeed(ExecutionSkillCatalog, options.skillCatalog ?? []),
         Layer.mock(ProviderRuntimeRecoveryService)({
@@ -466,24 +456,28 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
         }),
       );
 
-      const foundation = Layer.mergeAll(baseEnv, stores, eventSinkLayer, personas, authorization, admission, mocks);
-      const coreExodus = Layer.mergeAll(
-        PersonaLoader.layer, ContextAssembler.layer.pipe(Layer.provideMerge(PersonaLoader.layer)),
-        ChapterService.layer, RichContentService.layer, MilestoneDeepLink.layer, ObservationQuery.layer,
-        layerAutomationGrants, BotService.layer, LifecycleService.layer, RoomCrudService.layer,
-        layerRoomDeliveryDispatch, RoomContextProvider.layer, RoomRecoveryService.layer,
-        WorkService.layer, WorkReconciler.layer, ForkService.layer, ExodusRuntimeAdapter.layer,
-        Layer.fresh(PullRequestSharedObservation.layer),
-      ).pipe(Layer.provideMerge(foundation));
-
-      const withSinks = Layer.mergeAll(
-        coreExodus,
-        CompactionSink.layer.pipe(Layer.provideMerge(coreExodus)),
-        layerCommandHandlers.pipe(Layer.provideMerge(coreExodus)),
-        ExodusRecoveryService.layer.pipe(Layer.provideMerge(coreExodus)),
+      const workspace = WorkspaceFolders.layer.pipe(
+        Layer.provideMerge(TaskFolderStore.layer),
+        Layer.provideMerge(stores),
       );
-
-      return MainService.layer.pipe(Layer.provideMerge(withSinks));
+      const policy = RuntimePolicy.layerFromProjectStore.pipe(
+        Layer.provideMerge(workspace), Layer.provideMerge(providerInstancesLayer),
+      );
+      const foundation = Layer.merge(CommandAdmission.layer, ChapterService.layer).pipe(
+        Layer.provideMerge(Layer.mergeAll(policy, mocks, personas, authorization, eventSinkLayer)),
+      );
+      const domain = Layer.mergeAll(
+        PersonaLoader.layer, RichContentService.layer,
+        MilestoneDeepLink.layer, ObservationQuery.layer, layerAutomationGrants,
+        RoomContextProvider.layer, RoomRecoveryService.layer, ExodusRuntimeAdapter.layer,
+        PullRequestSharedObservation.layer, CompactionSink.layer, layerCommandHandlers,
+      ).pipe(Layer.provideMerge(foundation));
+      const services = Layer.mergeAll(
+        ContextAssembler.layer, BotService.layer, LifecycleService.layer, RoomCrudService.layer,
+        layerRoomDeliveryDispatch, WorkService.layer, ForkService.layer,
+      ).pipe(Layer.provideMerge(domain));
+      return Layer.mergeAll(MainService.layer, WorkReconciler.layer, ExodusRecoveryService.layer)
+        .pipe(Layer.provideMerge(services));
     }),
-  ).pipe(Layer.provideMerge(NodeServices.layer));
+  ).pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, SecureRandom.layerWebCrypto)));
 }

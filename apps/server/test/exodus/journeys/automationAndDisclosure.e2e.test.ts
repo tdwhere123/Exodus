@@ -1,4 +1,4 @@
-import { expect, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import { CommandId, MessageId, RunId, ThreadId } from "@exodus/contracts";
 import {
   AutomationGrantId,
@@ -12,7 +12,6 @@ import {
   Revision,
   RoomId,
   SourceDisclosureId,
-  SourceId,
   type ObservationRule,
   ThinObservationWakeHeader,
 } from "@exodus/contracts/exodus";
@@ -44,7 +43,6 @@ import {
   appendObservationChangeInTx,
   createRuleInTx,
   createSubscriptionInTx,
-  observationPayloadDigest,
   recordObservationFactInTx,
 } from "../../../src/exodus/observation/observationStore.ts";
 import { cleanupBotObservationsOnDeleteInTx } from "../../../src/exodus/observation/ruleLifecycle.ts";
@@ -52,7 +50,7 @@ import { bindScheduledTaskOwnerInTx } from "../../../src/exodus/observation/sche
 import { recordScheduledObservationInTx } from "../../../src/exodus/observation/webhookObservation.ts";
 import { canonicalJsonDigest } from "../../../src/exodus/persistence/CommandReceipts.ts";
 import { reconcileObservationSubscriptionsOnStartup } from "../../../src/exodus/recovery/observationRecovery.ts";
-import { openHumanSourceReader } from "../../../src/exodus/sources/SourceReader.ts";
+import { openHumanSourceReader, lookupFormalSource } from "../../../src/exodus/sources/SourceReader.ts";
 
 const decodeThinObservationWakeHeader = Schema.decodeUnknownSync(
   Schema.fromJsonString(ThinObservationWakeHeader),
@@ -62,7 +60,7 @@ import { WorkService } from "../../../src/exodus/work/workService.ts";
 import { readWorkAttemptInTx, readWorkItemInTx } from "../../../src/exodus/work/workStore.ts";
 import { dispatchPullRequestWatchBatch } from "../../../src/pullRequest/observation/pullRequestWatchDelivery.ts";
 import { PullRequestSharedObservation } from "../../../src/pullRequest/observation/PullRequestSharedObservation.ts";
-import { authorizePullRequestWake, readPullRequestWatchBinding } from "../../../src/pullRequest/observation/PullRequestWakeAuthorization.ts";
+import { readPullRequestWatchBinding } from "../../../src/pullRequest/observation/PullRequestWakeAuthorization.ts";
 import { makeWorkflowCausality } from "../../../src/workflows/authorization/workflowCausality.ts";
 import { workflowTargetProblem } from "../../../src/workflows/authorization/workflowTargetValidation.ts";
 import type { WorkflowStore } from "../../../src/workflows/WorkflowStore.ts";
@@ -111,11 +109,11 @@ it.effect(
       const suppressed: Array<{ readonly threadId: ThreadId; readonly reason: string }> = [];
       const dispatchedPrCmds: Array<Record<string, unknown>> = [];
 
-      // Seed one native thread without Exodus binding and verify shared PR fact + watch baseline commit.
+      // Native and Exodus threads receive different wake dispositions for the same watch update.
       const nativePrThread = ThreadId.make("thread:native-pr-watch");
-      const suppressionsAndAuth = yield* dispatchPullRequestWatchBatch({
-        commandId: CommandId.make("cmd:pr-watch-1"),
-        messageId: MessageId.make("msg:pr-watch-1"),
+      const dispatchWatch = (threadId: ThreadId) => dispatchPullRequestWatchBatch({
+        commandId: CommandId.make(`cmd:pr-watch:${threadId}`),
+        messageId: MessageId.make(`msg:pr-watch:${threadId}`),
         authorization: auth,
         sql,
         onSuppressed: (item) =>
@@ -123,17 +121,17 @@ it.effect(
             suppressed.push({ threadId: item.threadId, reason: item.reason });
           }),
         dispatch: (cmd) =>
-          Effect.gen(function* () {
+          Effect.sync(() => {
             dispatchedPrCmds.push(cmd as unknown as Record<string, unknown>);
             return {
               sequence: 1,
               storedEvents: [],
-            } as never;
+            };
           }),
         items: [
           {
             target: {
-              thread: { id: mainSend.result.threadId, projectId: PROJECT_ALPHA },
+              thread: { id: threadId, projectId: PROJECT_ALPHA },
               link: {
                 host: "github.com",
                 repository: "acme/exodus",
@@ -148,6 +146,7 @@ it.effect(
                 startedAt: JOURNEY_TIME,
                 headSha: "abc123",
                 failedChecks: [],
+                passedChecks: [],
                 passed: false,
                 remarksThrough: JOURNEY_TIME,
                 remarkIds: [],
@@ -156,11 +155,20 @@ it.effect(
               },
             },
             next: null,
+            wake: () => ({
+              text: "CI passed",
+              notification: {
+                source: { kind: "monitor" },
+                outcome: "completed",
+                summary: "Checks passed",
+              },
+            }),
             payload: { checksPassed: true },
           },
         ],
       }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-      expect(typeof suppressionsAndAuth).toBe("boolean");
+      yield* dispatchWatch(nativePrThread);
+      expect(dispatchedPrCmds.at(-1)).toHaveProperty("wake");
 
       // Authored workflow target: main fails explicitly with migration guidance naming definition & step.
       const mainTargetErr = workflowTargetProblem(
@@ -214,13 +222,9 @@ it.effect(
       for (const entry of bindings) {
         const seen = yield* readPullRequestWatchBinding(sql, entry.threadId);
         expect(seen?.kind).toBe(entry.kind);
-        const wakeDecision = yield* authorizePullRequestWake({
-          threadId: entry.threadId,
-          projectId: PROJECT_ALPHA,
-          authorization: auth,
-          sql,
-        });
-        expect(wakeDecision.allowed).toBe(false);
+        yield* dispatchWatch(entry.threadId);
+        expect(dispatchedPrCmds.at(-1)).toHaveProperty("threadId", entry.threadId);
+        expect(dispatchedPrCmds.at(-1)).not.toHaveProperty("wake");
         const caller = yield* auth.readLiveCallerByThread(entry.threadId);
         if (caller !== undefined) {
           const scheduleErr = yield* Effect.flip(
@@ -233,7 +237,7 @@ it.effect(
                 schedule: { type: "interval", everyMs: 60_000 },
                 projectId: PROJECT_ALPHA,
                 threadId: entry.threadId,
-                threadMode: "fresh",
+                threadMode: "fresh_session",
                 workspaceStrategy: { type: "root" },
                 modelSelection: { instanceId: DEFAULT_PI_INSTANCE, model: DEFAULT_MODEL_A.model },
                 runtimeMode: "full-access",
@@ -287,8 +291,8 @@ it.effect(
       const snap = yield* query.snapshot({ subscriptionId: sharedSub.subscriptionId });
       expect(snap.coverageIntervals?.[0]?.coverageMode).toBe("history_gap");
       expect(snap.cursors?.[0]?.coverageMode).toBe("latest_snapshot");
-      expect(mainConversation.botId).toBe(bot.botId);
-      expect(nativePrThread).toBeDefined();
+      expect(mainConversation).toMatchObject({ kind: "main", botId: bot.botId });
+
     }).pipe(Effect.provide(makeJourneyLayer())),
 );
 
@@ -455,22 +459,20 @@ it.effect(
         updatedAt: JOURNEY_TIME,
       });
 
-      const mismatchedConfirm = yield* Effect.flip(
-        grants.dispatchHuman({
-          requestId: RequestId.make("confirm:mismatch"),
-          expectedVersion: EntityVersion.make(1),
-          command: "automation.confirmProposal",
-          payload: {
-            subscriptionId: sub.subscriptionId,
-            ruleId: outOfBoundsRule.ruleId,
-            proposalDigest: "wrong-digest",
-            proposalRequestId: RequestId.make("proposal:req-1"),
-            grantId,
-            expectedGrantRevision: rev1,
-          },
-        }),
-      );
-      expect(mismatchedConfirm._tag).toBe("target_invalidated");
+      const mismatchedConfirm = yield* grants.dispatchHuman({
+        requestId: RequestId.make("confirm:mismatch"),
+        expectedVersion: EntityVersion.make(1),
+        command: "automation.confirmProposal",
+        payload: {
+          subscriptionId: sub.subscriptionId,
+          ruleId: outOfBoundsRule.ruleId,
+          proposalDigest: "wrong-digest",
+          proposalRequestId: RequestId.make("proposal:req-1"),
+          grantId,
+          expectedGrantRevision: rev1,
+        },
+      });
+      expect(mismatchedConfirm.outcome).toMatchObject({ kind: "error", error: { _tag: "target_invalidated" } });
 
       const confirmOk = yield* grants.dispatchHuman({
         requestId: RequestId.make("confirm:ok"),
@@ -551,7 +553,7 @@ it.effect(
       // Without matching deterministic_execution delivery in allowedActions, broadcast claim refuses safely!
       const claimed = yield* causality.claimBroadcast(
         "wf:causal-root",
-        { run_id: "wf:wait-target", name: "w1", workflow: "wf-fanout", token: "tok1", schema_json: "{}", request_json: null, deadline: null, opened_at: JOURNEY_TIME, signalled_at: null, watch_json: null, woke_json: null, key: null },
+        { run_id: "wf:wait-target", name: "w1", token: "tok1", schema_json: "{}", request_json: null, deadline: null, opened_at: JOURNEY_TIME, watch_json: null, woke_json: null },
         { expired: false, value: null },
         fakeDefs,
       );
@@ -596,22 +598,15 @@ it.effect(
       });
 
       // Collection commits user_private event with zero implicit Bot permission.
-      const privSourceId = SourceId.make("src:journey:priv-secret");
-      const privPayload = JSON.stringify({ secretToken: "PRIVATE-VALUE-999" });
-      yield* sql`
-        INSERT INTO exodus_source_refs (
-          source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
-          author_kind, author_bot_id, revision, digest, publication_status, created_at
-        ) VALUES (
-          ${privSourceId}, 'user_private', 'user', 'environment_event', ${subPrivate.subscriptionId},
-          'evt:priv-999', 'system', NULL, 1, ${observationPayloadDigest(privPayload)}, 'committed', ${JOURNEY_TIME}
-        )
-      `;
       const fact = yield* recordObservationFactInTx({
-        subscription: subPrivate,
+        subscriptionId: subPrivate.subscriptionId,
+        expectedSubscriptionVersion: subPrivate.version,
         dedupeKey: "priv-999",
-        sourceId: privSourceId,
-        sourceRevision: rev1,
+        createdAt: JOURNEY_TIME,
+        cursor: {
+          expectedVersion: null, cursorValue: "priv-999", coverageMode: "full_catchup",
+          coveredFromAt: JOURNEY_TIME, coveredThroughAt: JOURNEY_TIME, gapReason: null, lastSyncAt: JOURNEY_TIME,
+        },
         occurredAt: JOURNEY_TIME,
         receivedAt: JOURNEY_TIME,
         relayReceivedAt: null,
@@ -626,7 +621,9 @@ it.effect(
       expect(snapEvt?.payload).toEqual({ redacted: true, ownerKind: "user_private" });
 
       const humanPrincipal = makeHumanReadPrincipal();
-      const humanDecision = yield* auth.authorizeHumanSourceRead(humanPrincipal, fact.event.sourceRef);
+      const source = yield* lookupFormalSource(fact.event.sourceRef.sourceId);
+      assert(source !== undefined && auth.authorizeHumanSourceRead !== undefined);
+      const humanDecision = yield* auth.authorizeHumanSourceRead(humanPrincipal, source);
       expect(humanDecision.decision).toBe("allow");
       const reader = yield* openHumanSourceReader({
         principal: humanPrincipal,
@@ -634,7 +631,7 @@ it.effect(
           readObservationEventBody(source, range).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       }).pipe(Effect.provideService(SourceAuthorization.SourceAuthorization, auth));
       const readRes = yield* reader.read({
-        sourceRef: privSourceId,
+        sourceRef: fact.event.sourceRef.sourceId,
         revision: rev1,
         cursor: null,
         limit: 4096,

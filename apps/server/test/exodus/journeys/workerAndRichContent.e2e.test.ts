@@ -1,4 +1,4 @@
-import { expect, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   OrchestrationV2ConversationMessageJson,
@@ -50,9 +50,12 @@ import {
 import {
   bindScheduledTaskOwnerInTx,
 } from "../../../src/exodus/observation/scheduledTaskObservation.ts";
+import { insertView } from "../../../src/exodus/rich-content/richContentStore.ts";
 import { RichContentService } from "../../../src/exodus/rich-content/richContentService.ts";
 import { readExecutionSnapshot } from "../../../src/exodus/runtime/executionSnapshots.ts";
 import { workerToolPolicy } from "../../../src/exodus/work/workAdmission.ts";
+import { admissionEffectCommandId } from "../../../src/exodus/effects/DispatchEffect.ts";
+import { EffectOutboxV2 } from "../../../src/orchestration-v2/journal/EffectOutbox.ts";
 import { WorkReconciler } from "../../../src/exodus/work/workReconciler.ts";
 import { WorkService } from "../../../src/exodus/work/workService.ts";
 import {
@@ -72,6 +75,7 @@ import {
   grantBotProjectInTx,
   makeHumanReadPrincipal,
   makeJourneyLayer,
+  seedNativeThread,
   seedProject,
   sha256Hex,
 } from "./journeyTestkit.ts";
@@ -134,12 +138,12 @@ it.effect(
       if (convStart.outcome.kind !== "success") return;
       const convWork = decodeStartWorkerResult(convStart.outcome.value);
 
-      // Ephemeral Worker binding lives in exodus_execution_bindings with conversation_id = NULL and stays out of current bindings.
+      // The conversational Worker retains its origin without taking over the current binding.
       const [convBindingRow] = yield* sql<{ readonly kind: string; readonly conversationId: string | null }>`
         SELECT kind, conversation_id AS conversationId FROM exodus_execution_bindings
         WHERE binding_id = ${convWork.workerBindingId}
       `;
-      expect(convBindingRow).toEqual({ kind: "ephemeral_worker", conversationId: null });
+      expect(convBindingRow).toEqual({ kind: "ephemeral_worker", conversationId: mainConversation.conversationId });
       const [inCurrentBindings] = yield* sql`
         SELECT 1 FROM exodus_current_bindings WHERE binding_id = ${convWork.workerBindingId}
       `;
@@ -148,7 +152,7 @@ it.effect(
       const convSnapshot = yield* readExecutionSnapshot({
         snapshotId: convWork.attempt.executionSnapshotId!,
       });
-      expect(convSnapshot?.conversationId).toBeNull();
+      expect(convSnapshot?.conversationId).toBe(mainConversation.conversationId);
       expect(convSnapshot?.projectId).toBe(PROJECT_ALPHA);
 
       // Reconcile completion of the conversational Worker -> result publication + UI/user delivery receipts.
@@ -198,18 +202,11 @@ it.effect(
         UPDATE exodus_execution_snapshots SET run_id = ${childRunId}
         WHERE snapshot_id = ${convWork.attempt.executionSnapshotId}
       `;
-      yield* reconciler.dispatch(
-        {
-          id: "effect:worker-conv-1",
-          threadId: convWork.childThreadId,
-          request: {
-            type: "exodus.native.dispatch",
-            threadId: convWork.childThreadId,
-            snapshotId: convWork.attempt.executionSnapshotId!,
-          } as never,
-        },
-        false,
-      );
+      const outbox = yield* EffectOutboxV2;
+      const effects = yield* outbox.listByCommandId(admissionEffectCommandId(convStart.receiptId));
+      const effect = effects.find((item) => item.threadId === convWork.childThreadId);
+      assert(effect?.request.type === "exodus.native.dispatch");
+      yield* reconciler.dispatch({ id: effect.id, threadId: effect.threadId, request: effect.request }, false);
       const settledConvItem = yield* readWorkItemInTx(convWork.workItem.workItemId);
       expect(settledConvItem?.status).toBe("completed");
       expect(settledConvItem?.result?.sourceId).toBe(`worker-result:${childMsgId}`);
@@ -235,15 +232,6 @@ it.effect(
       const subId = ObservationSubscriptionId.make("sub:work:detached");
       const ruleId = ObservationRuleId.make("rule:work:detached");
       const obsDelId = ObservationDeliveryId.make("obs-del:work:detached");
-      yield* sql`
-        INSERT INTO exodus_source_refs (
-          source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
-          author_kind, author_bot_id, revision, digest, publication_status, created_at
-        ) VALUES (
-          'src:work:obs-evt', 'project', ${PROJECT_ALPHA}, 'environment_event', ${subId}, 'evt-1',
-          'system', NULL, 1, ${sha256Hex("obs payload")}, 'committed', ${JOURNEY_TIME}
-        )
-      `;
       const sub = yield* createSubscriptionInTx({
         subscriptionId: subId,
         sourceKind: "webhook",
@@ -289,10 +277,14 @@ it.effect(
         updatedAt: JOURNEY_TIME,
       });
       const fact = yield* recordObservationFactInTx({
-        subscription: sub,
+        subscriptionId: sub.subscriptionId,
+        expectedSubscriptionVersion: sub.version,
         dedupeKey: "evt-1",
-        sourceId: SourceId.make("src:work:obs-evt"),
-        sourceRevision: Revision.make(1),
+        createdAt: JOURNEY_TIME,
+        cursor: {
+          expectedVersion: null, cursorValue: "evt-1", coverageMode: "full_catchup",
+          coveredFromAt: JOURNEY_TIME, coveredThroughAt: JOURNEY_TIME, gapReason: null, lastSyncAt: JOURNEY_TIME,
+        },
         occurredAt: JOURNEY_TIME,
         receivedAt: JOURNEY_TIME,
         relayReceivedAt: null,
@@ -333,7 +325,7 @@ it.effect(
               bindingId: null,
               messageId: null,
               initiator: { kind: "automation", deliveryId: obsDelId },
-              audience: { kind: "restricted_work" },
+              audience: { kind: "bot_private", botId: bot.botId },
             },
             responsibleBotId: bot.botId,
             projectId: PROJECT_ALPHA,
@@ -348,7 +340,6 @@ it.effect(
           authorize: () =>
             Effect.succeed({
               disclosures: [],
-              automationGrant: undefined,
               runtimeCeiling: { maxRuntimeMode: "approval-required" },
             }),
         },
@@ -424,8 +415,8 @@ it.effect(
           workItemId: autoWork.workItem.workItemId,
           expectedVersion: afterCancelItem!.version,
         },
-      });
-      expect(retryDetached.outcome.kind).toBe("error");
+      }).pipe(Effect.flip);
+      expect(retryDetached._tag).toBe("permission_denied");
     }).pipe(Effect.provide(makeJourneyLayer())),
 );
 
@@ -494,6 +485,16 @@ it.effect(
 
       // Associate snapshot with a Run and confirm schedule/automation MCP fences block ephemeral_worker.
       const runId = RunId.make("run:projectless-worker-fence");
+      yield* seedNativeThread({
+        threadId: started.childThreadId,
+        projectId: SCRATCH_PROJECT_ID,
+        cwd: snap!.workspaceIdentity.cwd!,
+      });
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_runs (
+          run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at, payload_json
+        ) VALUES (${runId}, ${started.childThreadId}, 1, 'pi', ${DEFAULT_PI_INSTANCE}, 'running', ${JOURNEY_TIME}, '{}')
+      `;
       yield* sql`
         UPDATE exodus_execution_snapshots SET run_id = ${runId}
         WHERE snapshot_id = ${started.attempt.executionSnapshotId}
@@ -542,6 +543,7 @@ it.effect(
       expect(callerErr.code).toBe("capability_denied");
 
       // Scratch project ID must also be refused by bindScheduledTaskOwnerInTx & Worker start.
+      yield* grantBotProjectInTx({ botId: bot.botId, projectId: SCRATCH_PROJECT_ID });
       const scratchAttempt = yield* work.startWorker(
         {
           requestId: RequestId.make("journey:scratch-rejected"),
@@ -576,7 +578,7 @@ it.effect(
             schedule: { type: "interval", everyMs: 60_000 },
             projectId: PROJECT_ALPHA,
             threadId: ThreadId.make("thread:wrong-attach"),
-            threadMode: "fresh",
+            threadMode: "fresh_session",
             workspaceStrategy: { type: "root" },
             modelSelection: { instanceId: DEFAULT_PI_INSTANCE, model: DEFAULT_MODEL_A.model },
             runtimeMode: "full-access",
@@ -641,8 +643,17 @@ it.effect(
         )
       `;
       const privViewId = RichViewId.make("view:journey:private-excerpt");
-      yield* rich.createView({
+      // Replay must reauthorize a persisted excerpt for each reader.
+      yield* insertView({
         viewId: privViewId,
+        sourceVersion: EntityVersion.make(1),
+        roomId: null,
+        workItemId: null,
+        status: "active",
+        createdAt: JOURNEY_TIME,
+        updatedAt: JOURNEY_TIME,
+        deletedAt: null,
+        referencedSources: [{ sourceId: privSrcId, revision: Revision.make(1) }],
         author: { kind: "system", originBindingId: null },
         conversationId: mainConversation.conversationId,
         projectId: null,
@@ -825,7 +836,7 @@ it.effect(
               bindingId: null,
               messageId: null,
               initiator: { kind: "workflow_step", runId: wfRunId, stepName: wfStep },
-              audience: { kind: "restricted_work" },
+              audience: { kind: "bot_private", botId: bot.botId },
             },
             responsibleBotId: bot.botId,
             projectId: PROJECT_ALPHA,
