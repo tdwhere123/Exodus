@@ -1,17 +1,10 @@
-import {
-  ProviderSetupError,
-  ProviderUploadFeedbackError,
-  RpcClientId,
-  WS_METHODS,
-} from "@exodus/contracts";
+import { ProviderSetupError, RpcClientId, WS_METHODS } from "@exodus/contracts";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as FeatureFlags from "@exodus/shared/FeatureFlags";
 import * as RelayClient from "@exodus/shared/relayClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
 import type { Rpc, RpcGroup } from "effect/rpc";
 
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
@@ -34,8 +27,6 @@ import * as EnvironmentTheme from "../../settings/environmentTheme.ts";
 import * as Keybindings from "../../settings/keybindings.ts";
 import * as EventLoopMonitor from "../../observability/EventLoopMonitor.ts";
 import * as OtlpEndpointCheck from "../../observability/OtlpEndpointCheck.ts";
-import * as ProviderSessionManager from "../../orchestration-v2/sessions/ProviderSessionManager.ts";
-import * as ThreadManagementService from "../../orchestration-v2/threads/ThreadManagementService.ts";
 import * as DatabaseStorage from "../../persistence/DatabaseStorage.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
@@ -47,7 +38,6 @@ import { threadWorkspaceRoot } from "../../project/threadWorkspaceRoot.ts";
 import * as ProviderAuthService from "../../provider/credentials/ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "../../provider/registry/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../../provider/registry/ProviderRegistry.ts";
-import * as ProviderInstallation from "../../provider/installation/providerInstallation.ts";
 import * as ProviderMaintenanceRunner from "../../provider/installation/providerMaintenanceRunner.ts";
 import * as HostResources from "../../resourceTelemetry/HostResources.ts";
 import * as ResourceTelemetry from "../../resourceTelemetry/ResourceTelemetry.ts";
@@ -93,8 +83,6 @@ type SystemDevicePreviewRpcTag = Extract<
   | typeof WS_METHODS.subscribeResourceTelemetry
 >;
 
-const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
-
 export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevicePreview")(
   function* (deps: {
     readonly currentSession: EnvironmentAuth.AuthenticatedSession;
@@ -103,11 +91,9 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
     readonly settingsClient: { readonly secretReferences: boolean };
   }) {
     const currentSessionId = deps.currentSession.sessionId;
-    const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const projectService = yield* ProjectService.ProjectService;
     const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
     const eventLoopMonitor = yield* EventLoopMonitor.EventLoopMonitor;
-    const providerSessionsV2 = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const deviceService = yield* DeviceService.DeviceService;
     const deviceHostContext =
       yield* Effect.context<Effect.Services<ReturnType<typeof remoteSshDeviceHosts>>>();
@@ -124,7 +110,6 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
-    const providerInstallation = yield* ProviderInstallation.ProviderInstallation;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
     const npmRelease = yield* NpmRelease.NpmRelease;
     const config = yield* ServerConfig.ServerConfig;
@@ -195,54 +180,6 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
           secretResolver,
           serverSettings,
         }),
-      [WS_METHODS.providerUploadFeedback]:
-        /* Request instrumentation already owns the span; keep this helper in that context. */
-        Effect.fnUntraced(
-          function* (input) {
-            const projection = yield* threadManagement.getThreadRecords(input.threadId, [
-              "providerThreads",
-            ]);
-            const providerThread =
-              projection.providerThreads.find(
-                (candidate) => candidate.id === projection.thread.activeProviderThreadId,
-              ) ?? projection.providerThreads.at(-1);
-            const providerSessionId = providerThread?.providerSessionId ?? null;
-            if (providerThread === undefined || providerSessionId === null) {
-              return yield* new ProviderUploadFeedbackError({
-                threadId: input.threadId,
-                cause: "No provider session has run in this thread yet.",
-              });
-            }
-            const runtime = Option.getOrNull(yield* providerSessionsV2.get(providerSessionId));
-            if (runtime === null) {
-              return yield* new ProviderUploadFeedbackError({
-                threadId: input.threadId,
-                cause: "The provider session is no longer running. Send a message first.",
-              });
-            }
-            if (runtime.uploadFeedback === undefined) {
-              return yield* new ProviderUploadFeedbackError({
-                threadId: input.threadId,
-                cause: `Provider '${runtime.driver}' does not support feedback uploads.`,
-              });
-            }
-            return yield* runtime.uploadFeedback({
-              providerThread,
-              ...(input.reason === undefined ? {} : { reason: input.reason }),
-            });
-          },
-          (effect, input) =>
-            effect.pipe(
-              Effect.mapError((cause) =>
-                isProviderUploadFeedbackError(cause)
-                  ? cause
-                  : new ProviderUploadFeedbackError({
-                      threadId: input.threadId,
-                      cause,
-                    }),
-              ),
-            ),
-        ),
       [WS_METHODS.serverUpdateProvider]: (input) => providerMaintenanceRunner.updateProvider(input),
       [WS_METHODS.providerConsumeResetCredit]:
         /* Request instrumentation already owns the span; keep this helper in that context. */
@@ -286,10 +223,6 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
       [WS_METHODS.providerAuthLogout]: (input) => providerAuth.logout(input),
       [WS_METHODS.providerAuthSubscribe]: (input) =>
         providerAuth.subscribe(input, currentSessionId),
-      [WS_METHODS.providerInstallStart]: (input) => providerInstallation.start(input),
-      [WS_METHODS.providerInstallCancel]: (input) => providerInstallation.cancel(input),
-      [WS_METHODS.providerInstallSubscribe]: (input) => providerInstallation.subscribe(input),
-      [WS_METHODS.providerInstallRemove]: (input) => providerInstallation.remove(input),
       [WS_METHODS.serverUpdateServer]: (input) => serverSelfUpdate.update(input),
       [WS_METHODS.serverGetNpmRelease]: (input) => npmRelease.get(input),
       [WS_METHODS.serverUpdateServerWithProgress]: (input) =>

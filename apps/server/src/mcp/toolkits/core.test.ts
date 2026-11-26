@@ -1199,17 +1199,16 @@ function scheduledTask(id: string, runtimeMode: "auto" | "full-access"): never {
   } as never;
 }
 
-it.effect.each(["exodus_thread_interrupt", "exodus_workflow_stop"])(
-  "a caller cannot use %s on a thread that runs above its own modes",
-  (toolName) =>
+it.effect(
+  "a caller cannot use exodus_thread_interrupt on a thread that runs above its own modes",
+  () =>
     Effect.gen(function* () {
       const server = yield* McpServer.McpServer;
       const result = yield* server
         .callTool({
-          name: toolName,
+          name: "exodus_thread_interrupt",
           arguments: {
             threadId: "full-access-thread",
-            ...(toolName === "exodus_workflow_stop" ? { subagentId: "workflow-coordinator" } : {}),
           },
         })
         .pipe(
@@ -1242,7 +1241,6 @@ it.effect.each(["exodus_thread_interrupt", "exodus_workflow_stop"])(
                   },
                   runs: [],
                 } as never),
-              stopWorkflow: () => Effect.die("workflow stop must not dispatch above the ceiling"),
               interruptThread: () => Effect.die("interrupt must not dispatch above the ceiling"),
             }),
           ),
@@ -1307,103 +1305,107 @@ it.effect(
     ),
 );
 
-it.effect("discovers workflow stop targets and requires orchestration capability", () => {
-  const threadId = ThreadId.make("workflow-parent");
-  const shell = McpToolAccessTestkit.liveThreadShell(threadId);
-  const subagentId = NodeId.make("workflow-coordinator");
-  const itemId = TurnItemId.make("workflow-coordinator-activity");
-  const row: OrchestrationV2ProjectedTurnItem = {
-    position: 0,
-    visibility: "local",
-    sourceThreadId: threadId,
-    sourceItemId: itemId,
-    item: {
-      id: itemId,
-      threadId,
-      runId: shell.activeRunId,
-      nodeId: subagentId,
-      providerThreadId: null,
-      providerTurnId: null,
-      nativeItemRef: null,
-      parentItemId: null,
-      ordinal: 0,
-      status: "running",
-      title: "Workflow: checkout review",
-      startedAt: shell.createdAt,
-      completedAt: null,
-      updatedAt: shell.updatedAt,
-      type: "subagent",
-      subagentId,
-      origin: "provider_native",
-      driver: ProviderDriverKind.make("claudeAgent"),
-      providerInstanceId: ProviderInstanceId.make("claudeAgent"),
-      childThreadId: ThreadId.make("workflow-child"),
-      prompt: "Review checkout",
-      result: null,
-    },
-  };
-  const stopped: Array<{ readonly threadId: ThreadId; readonly subagentId: string }> = [];
-  return Effect.gen(function* () {
-    const server = yield* McpServer.McpServer;
-    const scope = clientScope("full-access");
-    const read = yield* server
-      .callTool({ name: "exodus_thread_read", arguments: { threadId, view: "activity" } })
-      .pipe(
-        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
-        Effect.provideService(McpSchema.McpServerClient, client),
-      );
-    expect(read.isError).toBe(false);
-    const result = yield* decodeThreadReadResult(read.structuredContent);
-    expect(result.items[0]?.subagentId).toBe(subagentId);
-    const call = (invocation: McpInvocationContext.McpInvocationScope) =>
-      server
-        .callTool({
-          name: "exodus_workflow_stop",
-          arguments: { threadId, subagentId: result.items[0]?.subagentId },
-        })
+it.effect(
+  "reads subagent activity targets and requires orchestration capability to interrupt",
+  () => {
+    const threadId = ThreadId.make("workflow-parent");
+    const shell = McpToolAccessTestkit.liveThreadShell(threadId);
+    const subagentId = NodeId.make("workflow-coordinator");
+    const itemId = TurnItemId.make("workflow-coordinator-activity");
+    const row: OrchestrationV2ProjectedTurnItem = {
+      position: 0,
+      visibility: "local",
+      sourceThreadId: threadId,
+      sourceItemId: itemId,
+      item: {
+        id: itemId,
+        threadId,
+        runId: shell.activeRunId,
+        nodeId: subagentId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 0,
+        status: "running",
+        title: "Workflow: checkout review",
+        startedAt: shell.createdAt,
+        completedAt: null,
+        updatedAt: shell.updatedAt,
+        type: "subagent",
+        subagentId,
+        origin: "provider_native",
+        driver: ProviderDriverKind.make("claudeAgent"),
+        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        childThreadId: ThreadId.make("workflow-child"),
+        prompt: "Review checkout",
+        result: null,
+      },
+    };
+    const interrupted: Array<ThreadId> = [];
+    return Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const scope = clientScope("full-access");
+      const read = yield* server
+        .callTool({ name: "exodus_thread_read", arguments: { threadId, view: "activity" } })
         .pipe(
-          Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
           Effect.provideService(McpSchema.McpServerClient, client),
         );
-    const denied = yield* call({ ...scope, capabilities: new Set(["worktree"]) });
-    expect(declaredFailure(denied)).toMatchObject({ code: "capability_denied" });
-    expect(stopped).toEqual([]);
-    const allowed = yield* call(scope);
-    expect(allowed.isError).toBe(false);
-    expect(stopped).toEqual([{ threadId: "workflow-parent", subagentId: "workflow-coordinator" }]);
-  }).pipe(
-    Effect.provide(
-      layerOrchestratorToolkit.pipe(
-        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-        Layer.provide(NodeCrypto.layer),
-        Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)({
-            getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
-            getProjectThreadRecords: () =>
-              Effect.succeed(McpToolAccessTestkit.idleThreadProjection(shell)),
-            getRunCount: () => Effect.succeed(1),
-            getTimelinePage: () =>
-              Effect.succeed({ items: [row], totalItems: 1, hasMore: false, hasEarlier: false }),
-            stopWorkflow: (input) =>
-              Effect.sync(() => {
-                stopped.push(input);
-              }),
-          }),
+      expect(read.isError).toBe(false);
+      const result = yield* decodeThreadReadResult(read.structuredContent);
+      expect(result.items[0]?.subagentId).toBe(subagentId);
+      const call = (invocation: McpInvocationContext.McpInvocationScope) =>
+        server
+          .callTool({
+            name: "exodus_thread_interrupt",
+            arguments: { threadId },
+          })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+      const denied = yield* call({ ...scope, capabilities: new Set(["worktree"]) });
+      expect(declaredFailure(denied)).toMatchObject({ code: "capability_denied" });
+      expect(interrupted).toEqual([]);
+      const allowed = yield* call(scope);
+      expect(allowed.isError).toBe(false);
+      expect(interrupted).toEqual([threadId]);
+    }).pipe(
+      Effect.provide(
+        layerOrchestratorToolkit.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provide(NodeCrypto.layer),
+          Layer.provide(
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+              getProjectThreadRecords: () =>
+                Effect.succeed(McpToolAccessTestkit.idleThreadProjection(shell)),
+              getRunCount: () => Effect.succeed(1),
+              getTimelinePage: () =>
+                Effect.succeed({ items: [row], totalItems: 1, hasMore: false, hasEarlier: false }),
+              interruptThread: (input) =>
+                Effect.sync(() => {
+                  interrupted.push(input.threadId);
+                  return { type: "no_active_run" as const };
+                }),
+            }),
+          ),
+          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
+          Layer.provide(Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({})),
+          Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
+          Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
+          Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
+          Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
+          Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
+          Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
+          Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
         ),
-        Layer.provide(ServerSettings.layerTest()),
-        Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
-        Layer.provide(Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({})),
-        Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
-        Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
-        Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
-        Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
-        Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
-        Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
-        Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
       ),
-    ),
-  );
-});
+    );
+  },
+);
 
 it.effect("only the caller that prepared a pending upload can discard it", () =>
   Effect.gen(function* () {

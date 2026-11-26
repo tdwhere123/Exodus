@@ -44,7 +44,6 @@ import * as CheckpointDiffQuery from "../../checkpointing/CheckpointDiffQuery.ts
 import * as ServerRuntimeStartup from "../../host/startup/serverRuntimeStartup.ts";
 import * as Orchestrator from "../../orchestration-v2/commands/Orchestrator.ts";
 import * as EffectWorker from "../../orchestration-v2/effects/EffectWorker.ts";
-import * as NativeChildWorkQuery from "../../orchestration-v2/execution/NativeChildWorkQuery.ts";
 import * as ThreadViewers from "../../orchestration-v2/live/ThreadViewers.ts";
 import * as ProjectionStore from "../../orchestration-v2/projection/ProjectionStore.ts";
 import * as IdleCompactionService from "../../orchestration-v2/reactions/IdleCompactionService.ts";
@@ -148,7 +147,6 @@ const makeRuntimeTestLayer = (pi: Effect.Success<ReturnType<typeof makePiTestHar
     }),
     Layer.mock(ThreadSearch.ThreadSearch)({}),
     Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
-    Layer.mock(NativeChildWorkQuery.NativeChildWorkQuery)({}),
     Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({}),
   ).pipe(Layer.provideMerge(productionPiLayer(pi, { provider: readyProvider(pi) })));
 

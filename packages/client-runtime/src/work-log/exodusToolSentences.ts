@@ -142,14 +142,6 @@ const EXODUS_TOOL_SENTENCES: ReadonlyMap<string, ExodusToolSentence> = new Map<
     },
   ],
   [
-    "Stop\nStopping\nRequested a stop for\na workflow",
-    {
-      detail: msg(
-        "{status, select, inProgress {Stopping a workflow} completed {Requested a stop for a workflow} failed {Failed to stop a workflow} declined {Declined to stop a workflow} stopped {Stopped stopping a workflow} other {Stopping a workflow}}",
-      ),
-    },
-  ],
-  [
     "Update\nUpdating\nUpdated\nbackground waits",
     {
       detail: msg(

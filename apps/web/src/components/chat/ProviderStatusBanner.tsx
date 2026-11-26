@@ -93,11 +93,7 @@ export function useProviderStatusBannerDismissed(bannerKey: string | null): bool
 }
 
 export function hasProviderSetup(status: ServerProvider): boolean {
-  return (
-    status.driver === "antigravity" ||
-    status.setup?.canAuthenticate === true ||
-    status.setup?.canInstall === true
-  );
+  return status.driver === "antigravity" || status.setup?.canAuthenticate === true;
 }
 
 /** Components pass `useMessages()` so the message follows a language switch. */
@@ -114,13 +110,6 @@ export function getProviderStatusMessage(
   }
   if (status.message) return status.message;
   const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
-  if (!status.installed && hasProviderSetup(status)) {
-    return resolve(
-      msg("Open provider setup to install {provider} on this environment.", {
-        provider: formatProviderDriverKindLabel(status.driver),
-      }),
-    );
-  }
   if (status.auth.status === "unauthenticated") {
     if (hasProviderSetup(status)) {
       return status.driver === "antigravity"

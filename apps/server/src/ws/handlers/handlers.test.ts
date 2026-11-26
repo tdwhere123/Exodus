@@ -60,7 +60,6 @@ import * as EventLoopMonitor from "../../observability/EventLoopMonitor.ts";
 import * as OtlpEndpointCheck from "../../observability/OtlpEndpointCheck.ts";
 import { rpcInstrumentationLayer } from "../../observability/RpcInstrumentation.ts";
 import * as CommandOutputHub from "../../orchestration-v2/sessions/CommandOutputHub.ts";
-import * as NativeChildWorkQuery from "../../orchestration-v2/execution/NativeChildWorkQuery.ts";
 import * as Orchestrator from "../../orchestration-v2/commands/Orchestrator.ts";
 import * as ProjectStore from "../../orchestration-v2/projects/ProjectStore.ts";
 import * as ProviderSessionManager from "../../orchestration-v2/sessions/ProviderSessionManager.ts";
@@ -92,7 +91,6 @@ import * as DocumentText from "../../attachments/DocumentText.ts";
 import * as ProviderAuthService from "../../provider/credentials/ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "../../provider/registry/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../../provider/registry/ProviderRegistry.ts";
-import * as ProviderInstallation from "../../provider/installation/providerInstallation.ts";
 import * as ProviderMaintenanceRunner from "../../provider/installation/providerMaintenanceRunner.ts";
 import * as PullRequestMutationCoordinator from "../../pullRequest/PullRequestMutationCoordinator.ts";
 import * as PullRequestService from "../../pullRequest/PullRequestService.ts";
@@ -147,7 +145,6 @@ const layerBaseMocks = Layer.mergeAll(
   ThreadViewers.layer,
   Layer.mock(SecretRequests.SecretRequests)({}),
   Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
-  Layer.mock(NativeChildWorkQuery.NativeChildWorkQuery)({}),
   Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({}),
   Layer.mock(ProjectService.ProjectService)({}),
   Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
@@ -197,7 +194,6 @@ const layerBaseMocks = Layer.mergeAll(
   Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({}),
   Layer.mock(ProviderMaintenanceRunner.ProviderMaintenanceRunner)({}),
   Layer.mock(ProviderAuthService.ProviderAuthService)({}),
-  Layer.mock(ProviderInstallation.ProviderInstallation)({}),
   Layer.mock(ServerSelfUpdate.ServerSelfUpdate)({}),
   Layer.mock(NpmRelease.NpmRelease)({}),
   Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({}),

@@ -1,7 +1,6 @@
 import {
   OrchestratorMcpCapabilitiesInput,
   OrchestratorMcpCapabilitiesResult,
-  OrchestrationV2StopWorkflowInput,
   OrchestratorMcpEnvironmentLinkInput,
   OrchestratorMcpEnvironmentLinkResult,
   OrchestratorMcpEnvironmentLinksResult,
@@ -127,21 +126,6 @@ const TaskCancelTool = Tool.make("task_cancel", {
   .annotate(Tool.Title, "Cancel delegated task")
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-
-const WorkflowStopTool = Tool.make("exodus_workflow_stop", {
-  description:
-    "Stop a running Claude workflow in a thread. `subagentId`: coordinator from `exodus_thread_read` 'activity'. Stops only the workflow, not the thread.",
-  parameters: Schema.Struct({
-    environmentId: OrchestratorMcpEnvironmentTarget,
-    ...OrchestrationV2StopWorkflowInput.fields,
-  }),
-  success: Schema.Struct({}),
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Title, "Stop a workflow")
-  .annotate(Tool.Destructive, true);
 
 const BackgroundWaitTool = Tool.make("exodus_background_wait", {
   description:
@@ -367,7 +351,6 @@ export const OrchestratorToolkit = Toolkit.make(
   DelegateTaskTool,
   TaskStatusTool,
   TaskCancelTool,
-  WorkflowStopTool,
   BackgroundWaitTool,
   ScheduleTaskTool,
   ListScheduledTasksTool,

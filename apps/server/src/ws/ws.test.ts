@@ -72,10 +72,8 @@ import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "../assets/WorkspacePreviewRevisions.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
 import * as ServerBrowser from "../preview/ServerBrowser.ts";
-import * as ProviderInstallation from "../provider/installation/providerInstallation.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as CheckpointDiffQuery from "../checkpointing/CheckpointDiffQuery.ts";
-import * as NativeChildWorkQuery from "../orchestration-v2/execution/NativeChildWorkQuery.ts";
 import * as CommandOutputHub from "../orchestration-v2/sessions/CommandOutputHub.ts";
 import * as ThreadViewers from "../orchestration-v2/live/ThreadViewers.ts";
 import * as DeviceService from "../device/DeviceService.ts";
@@ -815,7 +813,6 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ProjectEnrichment.ProjectEnrichmentService)({}),
   Layer.mock(BackgroundPolicy.BackgroundPolicy)({}),
   Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
-  Layer.mock(NativeChildWorkQuery.NativeChildWorkQuery)({}),
   Layer.mock(CommandOutputHub.CommandOutputHub)({}),
   ThreadViewers.layer,
   Layer.mock(DeviceService.DeviceService)({}),
@@ -841,7 +838,6 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
   Layer.mock(ProjectStore.ProjectStoreV2)({}),
   Layer.mock(ProviderAuthService.ProviderAuthService)({}),
-  Layer.mock(ProviderInstallation.ProviderInstallation)({}),
   Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({}),
   Layer.mock(ProviderLatestVersions.ProviderLatestVersions)({}),
   Layer.mock(ProviderMaintenanceRunner.ProviderMaintenanceRunner)({}),

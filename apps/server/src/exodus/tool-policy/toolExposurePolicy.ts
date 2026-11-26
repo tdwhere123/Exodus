@@ -71,7 +71,6 @@ const TOOL_GROUPS: Readonly<Record<ToolCategory, ReadonlyArray<string>>> = {
     "delegate_task",
     "task_status",
     "task_cancel",
-    "exodus_workflow_stop",
     "exodus_background_wait",
     "schedule_task",
     "list_scheduled_tasks",

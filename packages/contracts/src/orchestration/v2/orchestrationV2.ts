@@ -23,11 +23,6 @@ import { ModelSelection } from "../../providers/modelSelection.ts";
 import {
   OrchestrationV2DelegationCommandMembers,
   OrchestrationV2DelegationInternalCommandMembers,
-  OrchestrationV2GetNativeChildWorkInput,
-  OrchestrationV2GetNativeChildWorkResult,
-  OrchestrationV2GetWorkflowScriptInput,
-  OrchestrationV2GetWorkflowScriptResult,
-  OrchestrationV2StopWorkflowInput,
 } from "./v2Delegation.ts";
 import {
   OrchestrationV2DispatchCommandResult,
@@ -105,31 +100,20 @@ export {
 } from "./v2Primitives.ts";
 
 export {
-  OrchestrationGetWorkflowScriptError,
   OrchestrationV2DelegatedCompletionCohort,
   OrchestrationV2DelegatedCompletionDelivery,
   OrchestrationV2DelegatedCompletionTaskDelivery,
   OrchestrationV2DelegatedCompletionTaskDeliveryState,
   OrchestrationV2DelegatedCompletionWake,
-  OrchestrationV2GetNativeChildWorkError,
-  OrchestrationV2GetNativeChildWorkInput,
-  OrchestrationV2GetNativeChildWorkResult,
-  OrchestrationV2GetWorkflowScriptInput,
-  OrchestrationV2GetWorkflowScriptResult,
-  OrchestrationV2NativeChildStep,
-  OrchestrationV2NativeChildWork,
   OrchestrationV2PendingBackgroundTask,
   OrchestrationV2RemoteTaskChild,
   OrchestrationV2RestartCancelledBackgroundWork,
   OrchestrationV2RunBackgroundWorkCancelled,
-  OrchestrationV2StopWorkflowError,
-  OrchestrationV2StopWorkflowInput,
   OrchestrationV2Subagent,
   OrchestrationV2SubagentWorkflow,
   OrchestrationV2WorkflowAgent,
   OrchestrationV2WorkflowPhase,
   OrchestrationV2WorkflowRunHandles,
-  OrchestrationWorkflowFileError,
 } from "./v2Delegation.ts";
 
 export * from "./v2ThreadRecords.ts";
@@ -249,9 +233,6 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getWorktreeThreadIds: "orchestration.getWorktreeThreadIds",
   getOlderSettledThreads: "orchestration.getOlderSettledThreads",
   getThreadProjection: "orchestration.getThreadProjection",
-  getWorkflowScript: "orchestration.getWorkflowScript",
-  getNativeChildWork: "orchestration.getNativeChildWork",
-  stopWorkflow: "orchestration.stopWorkflow",
   forceStopThread: "orchestration.forceStopThread",
   getTurnItem: "orchestration.getTurnItem",
   launchThread: "orchestration.launchThread",
@@ -545,21 +526,9 @@ export const OrchestrationV2RpcSchemas = {
     input: OrchestrationV2GetThreadProjectionInput,
     output: OrchestrationV2ThreadProjection,
   },
-  stopWorkflow: {
-    input: OrchestrationV2StopWorkflowInput,
-    output: Schema.Void,
-  },
   forceStopThread: {
     input: OrchestrationV2ForceStopThreadInput,
     output: OrchestrationV2ForceStopThreadResult,
-  },
-  getWorkflowScript: {
-    input: OrchestrationV2GetWorkflowScriptInput,
-    output: OrchestrationV2GetWorkflowScriptResult,
-  },
-  getNativeChildWork: {
-    input: OrchestrationV2GetNativeChildWorkInput,
-    output: OrchestrationV2GetNativeChildWorkResult,
   },
   getTurnItem: {
     input: OrchestrationV2GetTurnItemInput,
