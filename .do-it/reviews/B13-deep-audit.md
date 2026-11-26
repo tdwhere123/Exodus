@@ -1219,7 +1219,32 @@ Five single-writer slices. Paths below are repository-relative. `S`, `O`, `C`, `
 
 ### 1.3 Wave 1B Purge Execution Log
 
-_(Pending Stage A synthesis.)_
+Completed cleanly across 5 single-writer worktree slices with **zero merge conflicts** and **-4,687 net LOC removed** (integrated baseline SHA `bf4ba695`):
+
+| Slice   | Model                                 | Commit → Merge SHA      | Diff (Files / +/- / Net)             | Key Purges & Repairs                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------- | ------------------------------------- | ----------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `W1B-1` | `antigravity/gemini-4-hydrogen xhigh` | `c327e67f` → `2e8d23db` | 75 files, +361 / −2,350 (**−1,989**) | Deleted Claude `workflow-files/` (8 files), no-op `NativeChildWorkQuery`, `stopWorkflow` / `exodus_workflow_stop`, Codex `/feedback` transcript upload chain, always-unavailable managed-install endpoints/atoms, unused `sourceControl.cloneRepository` WS method; rebound mobile `SubagentStopButton` to `AuthOrchestrationOperateScope` + tests.                                                                                          |
+| `W1B-2` | `codex/gpt-6.2-sol high`              | `3219ab1c` → `0a93a8c2` | 33 files, +125 / −840 (**−715**)     | Deleted `Orchestrator.migration.test.ts` and unreachable `v1_import` / `prepareLegacyImport` runtime branches & fixtures (preserving native-attempt recovery & retention predicates); fixed `DelegatedChildTerminalRetry.test.ts` (`queuePause.hold`), `observation.test.ts` live `orchestration_events` journal check, and turn-start/runtime-request copy.                                                                                 |
+| `W1B-3` | `codex/gpt-6.2-sol high`              | `8cffb3b6` → `ebec51ae` | 33 files, +227 / −931 (**−704**)     | Retired non-Pi rows in `model-manifest.json`, retired ACP/Claude prompt wrappers & error tags, test-only ACP transition helper, startup SQLite subagent derivation lookup, 3 unused Claude error classes; unified Pi-local `exodus*` identifiers, event types, request IDs, and copy.                                                                                                                                                        |
+| `W1B-4` | `grok/grok-4.6 xhigh`                 | `a8bee47a` → `8d739b07` | 52 files, +130 / −369 (**−239**)     | Deleted shadow `ChapterAnchor`, 3 persona aliases, 8 duplicate `create*DispatchCommand` clones (tests migrated to `createExodusDispatchCommand`), `exodus/mcp/index.ts`, `PersonaViews.ts` (inlined into `PersonaReads.ts`); moved `usageTestFormats.ts` to `testUtils/`; pruned dead `ProviderSettingsForm.tsx` `PACKAGE_FIELD_TEXT`; cleaned bounded T3 product copy & mobile copy-link output.                                            |
+| `W1B-5` | `grok/grok-4.6 xhigh`                 | `854ccd87` → `bf4ba695` | 35 files, +213 / −1,253 (**−1,040**) | Dropped zero-consumer `v1_import`/`importedNativeSession` contracts & `queuedRunRecovery.ts` unreachable label; fixed `ProviderRegistry.test.ts` / `DeviceService.test.ts` copy assertions & `fork-baseline.md` B11 DDL wording; regenerated & translated web/mobile i18n catalogs; re-measured `agentContextBudget.json` (`65922`, Δ `+2983`); tightened 13 ratchets (1 removed), dropped `guest/` + `mcpApps/` & deleted barrel allowlist. |
+
+**Stage A Integrated Serial Gate on `854ccd87` / `bf4ba695`**:
+
+- `GOMAXPROCS=4 GOMEMLIMIT=4GiB pnpm typecheck`: **28/28** PASS
+- `pnpm lint`: **0 errors** (13 warnings)
+- `pnpm check:structure`: **PASS** (`6,989` files / `28` workspaces, `errors=0 staleRatchets=0`)
+- `pnpm run knip:check:files` & `knip:check:exports`: **0 issues**
+- `pnpm i18n:check`: **PASS** (web, mobile, desktop)
+- `GOMAXPROCS=4 GOMEMLIMIT=4GiB pnpm build`: **6/6** PASS
+- Isolated Pi suite (`--maxWorkers 1`, empty temp `HOME`, `TMPDIR=/tmp`): **5 files / 142 tests passed** (`roomCollaboration` 3, `observationEndToEnd` 8, `AgentContextBudget` 2, `ProviderRegistry` 59, `DeviceService` 70).
+
+**Pre-Existing Baseline Test Failures Surfaced During Wave 1B (Assigned to Wave 2A Root-Cause Audit)**:
+
+1. `apps/server/src/orchestration-v2/projection/ProjectionStore.test.ts:135` (9 cases failing `COUNT(*)|GROUP BY` SQL tracer assertion in `getAgentAwarenessSnapshot()`).
+2. `apps/server/src/orchestration-v2/testkit/ProviderSwitch.integration.test.ts` (4 cases: 3 Claude steer/PR-update cases + 1 fresh-session steer message check).
+3. `apps/server/src/orchestration-v2/testkit/PiReplayFixtures.integration.test.ts` (2 cases: `turn_interrupt_mid_tool`, `thread_rollback_after_stop`).
+4. `apps/server/src/mcp/toolkits/core.test.ts:551` (1 case: `queue edits keep the queued image without reading thread history`).
 
 ---
 
