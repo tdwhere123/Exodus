@@ -15,7 +15,7 @@ import {
   followLinkedThread,
   keepLinkedThreadView,
   type LinkedThreadView,
-} from "../linkedThread.ts";
+} from "../threads/links/linkedThread.ts";
 import { request, subscribe } from "../rpc/client.ts";
 import {
   createEnvironmentRpcCommand,

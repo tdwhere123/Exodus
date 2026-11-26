@@ -12,7 +12,7 @@ import {
 import {
   v2ShellSnapshot,
   v2ThreadShell,
-} from "../../../../packages/client-runtime/src/state/orchestrationV2TestFixtures";
+} from "../../../../packages/client-runtime/test/state/orchestrationV2TestFixtures";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { afterEach, describe, expect, it } from "@effect/vitest";

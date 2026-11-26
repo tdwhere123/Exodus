@@ -49,7 +49,7 @@ import {
   withoutEnvironmentThemes,
 } from "../state/serverConfigProjection.ts";
 import { environmentMismatchError } from "../connection/errors.ts";
-import { recordServerClock } from "../clock.ts";
+import { recordServerClock } from "../formatting/clock.ts";
 
 const SOCKET_OPEN_TIMEOUT = "15 seconds";
 

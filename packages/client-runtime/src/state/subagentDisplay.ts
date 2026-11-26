@@ -7,7 +7,7 @@ import type {
 } from "@exodus/contracts";
 import { formatModelSlugName, resolveSelectableModel } from "@exodus/shared/model";
 import { fileDisplayName } from "@exodus/shared/path";
-import { resolveModelShortName } from "../providerClients.ts";
+import { resolveModelShortName } from "../providers/providerClients.ts";
 import { isTerminalSubagentStatus } from "./subagentRuntime.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";

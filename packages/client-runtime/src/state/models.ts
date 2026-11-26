@@ -1,5 +1,5 @@
 import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
-import { threadPullRequestsOf } from "../threadPullRequests.ts";
+import { threadPullRequestsOf } from "../source-control/links/threadPullRequests.ts";
 import type {
   ThreadLinkedPullRequest,
   EnvironmentId,

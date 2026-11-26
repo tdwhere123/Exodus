@@ -6,7 +6,7 @@ import { replaceComposerContextReferences } from "@exodus/shared/composerContext
 import { composerFileLinksToPlainText } from "@exodus/shared/composerInlineTokens";
 import { truncate } from "@exodus/shared/String";
 
-import { collectComposerModelMentions } from "../composerModelMentions.ts";
+import { collectComposerModelMentions } from "../threads/composerModelMentions.ts";
 
 export interface ThreadTitleSeedInput {
   readonly text: string;

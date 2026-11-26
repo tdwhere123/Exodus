@@ -28,11 +28,11 @@ import {
   resolveProjectPathForDispatch,
 } from "../state/projects.ts";
 import type { EnvironmentProject } from "../state/models.ts";
-import { sourceControlClients } from "../sourceControlClients.ts";
-import type { SourceControlDefinition } from "../sourceControlClients.ts";
+import { sourceControlClients } from "../source-control/sourceControlClients.ts";
+import type { SourceControlDefinition } from "../source-control/sourceControlClients.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
-import { sourceControlInstallHintText } from "../contractLabels.ts";
+import { sourceControlInstallHintText } from "../formatting/contractLabels.ts";
 
 export type AddProjectRemoteSource = SourceControlProviderKind | "url";
 
