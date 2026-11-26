@@ -2,7 +2,7 @@ import { ProjectId, SourceControlProviderKind } from "@exodus/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { appSignInTargetForRemote, sourceControlClients } from "../../src/source-control/sourceControlClients.ts";
-import { normalizeThreadPullRequestKey } from "../../src/source-control/threadPullRequests.ts";
+import { normalizeThreadPullRequestKey } from "../../src/source-control/links/threadPullRequests.ts";
 
 const parse = (url: string) => {
   const parsed = sourceControlClients.parseChangeRequestUrl(url);

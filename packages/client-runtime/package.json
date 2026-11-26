@@ -4,8 +4,8 @@
   "type": "module",
   "exports": {
     "./pull-request-diff-fold": {
-      "types": "./src/source-control/pullRequestDiffFold.ts",
-      "default": "./src/source-control/pullRequestDiffFold.ts"
+      "types": "./src/source-control/pull-requests/pullRequestDiffFold.ts",
+      "default": "./src/source-control/pull-requests/pullRequestDiffFold.ts"
     },
     "./assembly-highlighting": {
       "types": "./src/formatting/assemblyHighlighting.ts",
@@ -64,8 +64,8 @@
       "default": "./src/media/imageAttachmentSize.ts"
     },
     "./diff-file-order": {
-      "types": "./src/source-control/diffFileOrder.ts",
-      "default": "./src/source-control/diffFileOrder.ts"
+      "types": "./src/source-control/diff/diffFileOrder.ts",
+      "default": "./src/source-control/diff/diffFileOrder.ts"
     },
     "./handoff": {
       "types": "./src/threads/handoff.ts",
@@ -100,24 +100,24 @@
       "default": "./src/threads/userMessage.ts"
     },
     "./prompt-links": {
-      "types": "./src/threads/promptLinks.ts",
-      "default": "./src/threads/promptLinks.ts"
+      "types": "./src/threads/links/promptLinks.ts",
+      "default": "./src/threads/links/promptLinks.ts"
     },
     "./secret-request": {
       "types": "./src/threads/secretRequest.ts",
       "default": "./src/threads/secretRequest.ts"
     },
     "./link-batch": {
-      "types": "./src/threads/linkBatch.ts",
-      "default": "./src/threads/linkBatch.ts"
+      "types": "./src/threads/links/linkBatch.ts",
+      "default": "./src/threads/links/linkBatch.ts"
     },
     "./link-request": {
-      "types": "./src/threads/linkRequest.ts",
-      "default": "./src/threads/linkRequest.ts"
+      "types": "./src/threads/links/linkRequest.ts",
+      "default": "./src/threads/links/linkRequest.ts"
     },
     "./linked-thread": {
-      "types": "./src/threads/linkedThread.ts",
-      "default": "./src/threads/linkedThread.ts"
+      "types": "./src/threads/links/linkedThread.ts",
+      "default": "./src/threads/links/linkedThread.ts"
     },
     "./side-thread": {
       "types": "./src/threads/sideThread.ts",
@@ -516,28 +516,28 @@
       "default": "./src/work-log/scrollAnchor.ts"
     },
     "./pull-request-link-input": {
-      "types": "./src/source-control/pullRequestLinkInput.ts",
-      "default": "./src/source-control/pullRequestLinkInput.ts"
+      "types": "./src/source-control/links/pullRequestLinkInput.ts",
+      "default": "./src/source-control/links/pullRequestLinkInput.ts"
     },
     "./change-request-links": {
-      "types": "./src/source-control/changeRequestLinks.ts",
-      "default": "./src/source-control/changeRequestLinks.ts"
+      "types": "./src/source-control/links/changeRequestLinks.ts",
+      "default": "./src/source-control/links/changeRequestLinks.ts"
     },
     "./thread-pull-requests": {
-      "types": "./src/source-control/threadPullRequests.ts",
-      "default": "./src/source-control/threadPullRequests.ts"
+      "types": "./src/source-control/links/threadPullRequests.ts",
+      "default": "./src/source-control/links/threadPullRequests.ts"
     },
     "./thread-reference": {
-      "types": "./src/threads/threadReference.ts",
-      "default": "./src/threads/threadReference.ts"
+      "types": "./src/threads/links/threadReference.ts",
+      "default": "./src/threads/links/threadReference.ts"
     },
     "./pull-request-project-filter": {
-      "types": "./src/source-control/pullRequestProjectFilter.ts",
-      "default": "./src/source-control/pullRequestProjectFilter.ts"
+      "types": "./src/source-control/pull-requests/pullRequestProjectFilter.ts",
+      "default": "./src/source-control/pull-requests/pullRequestProjectFilter.ts"
     },
     "./thread-pull-request-compatibility": {
-      "types": "./src/source-control/threadPullRequestCompatibility.ts",
-      "default": "./src/source-control/threadPullRequestCompatibility.ts"
+      "types": "./src/source-control/links/threadPullRequestCompatibility.ts",
+      "default": "./src/source-control/links/threadPullRequestCompatibility.ts"
     },
     "./file-preview": {
       "types": "./src/projects/filePreview.ts",
@@ -576,72 +576,72 @@
       "default": "./src/device/duoControl.ts"
     },
     "./diff-count": {
-      "types": "./src/source-control/diffCount.ts",
-      "default": "./src/source-control/diffCount.ts"
+      "types": "./src/source-control/diff/diffCount.ts",
+      "default": "./src/source-control/diff/diffCount.ts"
     },
     "./source-control-clients": {
       "types": "./src/source-control/sourceControlClients.ts",
       "default": "./src/source-control/sourceControlClients.ts"
     },
     "./review-guide-tour": {
-      "types": "./src/source-control/reviewGuideTour.ts",
-      "default": "./src/source-control/reviewGuideTour.ts"
+      "types": "./src/source-control/pull-requests/reviewGuideTour.ts",
+      "default": "./src/source-control/pull-requests/reviewGuideTour.ts"
     },
     "./state/query-persistence": {
       "types": "./src/state/queryPersistence.ts",
       "default": "./src/state/queryPersistence.ts"
     },
     "./pull-request-markdown": {
-      "types": "./src/source-control/pullRequestMarkdown.ts",
-      "default": "./src/source-control/pullRequestMarkdown.ts"
+      "types": "./src/source-control/pull-requests/pullRequestMarkdown.ts",
+      "default": "./src/source-control/pull-requests/pullRequestMarkdown.ts"
     },
     "./pull-request-checks": {
-      "types": "./src/source-control/pullRequestChecks.ts",
-      "default": "./src/source-control/pullRequestChecks.ts"
+      "types": "./src/source-control/pull-requests/pullRequestChecks.ts",
+      "default": "./src/source-control/pull-requests/pullRequestChecks.ts"
     },
     "./pull-request-editing": {
-      "types": "./src/source-control/pullRequestEditing.ts",
-      "default": "./src/source-control/pullRequestEditing.ts"
+      "types": "./src/source-control/pull-requests/pullRequestEditing.ts",
+      "default": "./src/source-control/pull-requests/pullRequestEditing.ts"
     },
     "./pull-request-reactions": {
-      "types": "./src/source-control/pullRequestReactions.ts",
-      "default": "./src/source-control/pullRequestReactions.ts"
+      "types": "./src/source-control/pull-requests/pullRequestReactions.ts",
+      "default": "./src/source-control/pull-requests/pullRequestReactions.ts"
     },
     "./pull-request-reply": {
-      "types": "./src/source-control/pullRequestReply.ts",
-      "default": "./src/source-control/pullRequestReply.ts"
+      "types": "./src/source-control/pull-requests/pullRequestReply.ts",
+      "default": "./src/source-control/pull-requests/pullRequestReply.ts"
     },
     "./issue-presentation": {
-      "types": "./src/source-control/issuePresentation.ts",
-      "default": "./src/source-control/issuePresentation.ts"
+      "types": "./src/source-control/issues/issuePresentation.ts",
+      "default": "./src/source-control/issues/issuePresentation.ts"
     },
     "./issue-list": {
-      "types": "./src/source-control/issueList.ts",
-      "default": "./src/source-control/issueList.ts"
+      "types": "./src/source-control/issues/issueList.ts",
+      "default": "./src/source-control/issues/issueList.ts"
     },
     "./pull-request-query": {
-      "types": "./src/source-control/pullRequestQuery.ts",
-      "default": "./src/source-control/pullRequestQuery.ts"
+      "types": "./src/source-control/pull-requests/pullRequestQuery.ts",
+      "default": "./src/source-control/pull-requests/pullRequestQuery.ts"
     },
     "./model-traits": {
       "types": "./src/providers/modelTraits.ts",
       "default": "./src/providers/modelTraits.ts"
     },
     "./pull-request-reviewers": {
-      "types": "./src/source-control/pullRequestReviewers.ts",
-      "default": "./src/source-control/pullRequestReviewers.ts"
+      "types": "./src/source-control/pull-requests/pullRequestReviewers.ts",
+      "default": "./src/source-control/pull-requests/pullRequestReviewers.ts"
     },
     "./issue-links": {
-      "types": "./src/source-control/issueLinks.ts",
-      "default": "./src/source-control/issueLinks.ts"
+      "types": "./src/source-control/issues/issueLinks.ts",
+      "default": "./src/source-control/issues/issueLinks.ts"
     },
     "./issue-selection": {
-      "types": "./src/source-control/issueSelection.ts",
-      "default": "./src/source-control/issueSelection.ts"
+      "types": "./src/source-control/issues/issueSelection.ts",
+      "default": "./src/source-control/issues/issueSelection.ts"
     },
     "./pull-request-selection": {
-      "types": "./src/source-control/pullRequestSelection.ts",
-      "default": "./src/source-control/pullRequestSelection.ts"
+      "types": "./src/source-control/pull-requests/pullRequestSelection.ts",
+      "default": "./src/source-control/pull-requests/pullRequestSelection.ts"
     },
     "./provider-clients": {
       "types": "./src/providers/providerClients.ts",
@@ -652,8 +652,8 @@
       "default": "./src/providers/providerInstanceIds.ts"
     },
     "./pull-request-references": {
-      "types": "./src/source-control/pullRequestReferences.ts",
-      "default": "./src/source-control/pullRequestReferences.ts"
+      "types": "./src/source-control/links/pullRequestReferences.ts",
+      "default": "./src/source-control/links/pullRequestReferences.ts"
     },
     "./exodus": {
       "types": "./src/exodus/index.ts",

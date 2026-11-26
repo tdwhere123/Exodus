@@ -20,7 +20,7 @@ import { TestClock } from "effect/testing";
 
 import { EnvironmentRegistry } from "../../src/connection/registry.ts";
 import { EnvironmentSupervisor } from "../../src/connection/supervisor.ts";
-import type { LinkedThreadView } from "../../src/threads/linkedThread.ts";
+import type { LinkedThreadView } from "../../src/threads/links/linkedThread.ts";
 import type { RpcSession } from "../../src/rpc/session.ts";
 import { v2MessageRow, v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
 import { createPeerLinkEnvironmentAtoms, linkThroughRoutes } from "../../src/state/peerLinks.ts";
