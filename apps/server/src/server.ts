@@ -32,7 +32,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
-import * as NonBlockingSpawner from "./process/NonBlockingSpawner.ts";
+import * as NonBlockingSpawner from "./host/process/NonBlockingSpawner.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as ServerConfig from "./config.ts";
 import { withRootRequestSpans, withUntracedRequests } from "./http/http.ts";
@@ -43,11 +43,11 @@ import {
   rejectRequestsUntilServing,
 } from "./http/httpResponseErrorGuard.ts";
 import { resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
-import { fixPath } from "./process/os-jank.ts";
+import { fixPath } from "./host/process/os-jank.ts";
 import * as Ws from "./ws/ws.ts";
-import * as AgentScopeLive from "./process/agentScope.ts";
-import * as ExternalLauncher from "./process/externalLauncher.ts";
-import * as SpawnWorker from "./process/SpawnWorker.ts";
+import * as AgentScopeLive from "./host/process/agentScope.ts";
+import * as ExternalLauncher from "./host/process/externalLauncher.ts";
+import * as SpawnWorker from "./host/process/SpawnWorker.ts";
 import * as NodePtyAdapter from "./terminal/NodePtyAdapter.ts";
 import * as PullRequestHttp from "./pullRequest/http.ts";
 import * as SpeechModelStore from "./speech/SpeechModelStore.ts";
@@ -103,7 +103,7 @@ import * as PreviewAgentActivity from "./preview/PreviewAgentActivity.ts";
 import * as DesktopBrowserChannel from "./preview/DesktopBrowserChannel.ts";
 import * as ServerBrowserStream from "./preview/ServerBrowserStream.ts";
 import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
-import * as ProcessRunner from "./process/processRunner.ts";
+import * as ProcessRunner from "./host/process/processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as EnvironmentTheme from "./settings/environmentTheme.ts";
 import * as Keybindings from "./settings/keybindings.ts";
@@ -199,7 +199,7 @@ import * as ResourceMonitorBinary from "./resourceTelemetry/ResourceMonitorBinar
 import * as ProcessGroupMetrics from "./resourceTelemetry/ProcessGroupMetrics.ts";
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as UsageService from "./usage/UsageService.ts";
-import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
+import * as RuntimeLayer from "./host/composition/runtimeLayer.ts";
 import * as ExodusRecoveryService from "./exodus/recovery/exodusRecoveryService.ts";
 import * as StartupBarrierRegistry from "./exodus/recovery/startupBarriers.ts";
 import * as ThreadViewers from "./orchestration-v2/live/ThreadViewers.ts";

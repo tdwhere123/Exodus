@@ -41,7 +41,7 @@ import { planThreadDeletion } from "../orchestration-v2/commands/ThreadDeletion.
 import * as ServerSettings from "../settings/serverSettings.ts";
 import { deletedProjectOverridePatch } from "../provider/installation/ProjectSettingsOverrideSweep.ts";
 import { makeIsManagedWorktreePath } from "../workspace/worktreesDirectory.ts";
-import * as ProcessRunner from "../process/processRunner.ts";
+import * as ProcessRunner from "../host/process/processRunner.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import { makeIsWorktreeContainer } from "./worktreeContainer.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";

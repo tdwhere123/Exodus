@@ -22,7 +22,7 @@ import {
 } from "../cloud/pinnedRuntime.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import * as CliService from "./service.ts";
-import { awaitDetachedSpawn } from "../process/windowsVerbatimSpawn.ts";
+import { awaitDetachedSpawn } from "../host/process/windowsVerbatimSpawn.ts";
 import { findWindowsShim } from "./update.ts";
 
 export class CliUninstallError extends Schema.TaggedError<CliUninstallError>()(

@@ -24,7 +24,7 @@ import { scrubNonModelSubprocessEnvironment } from "@exodus/shared/host/env";
 import type { SourceControlProcessInput } from "@exodus/source-control-core/server/SourceControlHost";
 
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
-import * as ProcessRunner from "../process/processRunner.ts";
+import * as ProcessRunner from "../host/process/processRunner.ts";
 
 export interface VcsProcessInput {
   readonly operation: string;

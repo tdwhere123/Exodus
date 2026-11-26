@@ -45,7 +45,7 @@ import * as ServerConfig from "../../config.ts";
 import { parseBase64DataUrl } from "../../attachments/imageMime.ts";
 import * as ProjectStore from "../../orchestration-v2/projects/ProjectStore.ts";
 import * as ThreadManagementService from "../../orchestration-v2/threads/ThreadManagementService.ts";
-import * as ExternalLauncher from "../../process/externalLauncher.ts";
+import * as ExternalLauncher from "../../host/process/externalLauncher.ts";
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import * as ProjectCloneTracker from "../../project/ProjectCloneTracker.ts";
 import * as ProjectEnrichmentService from "../../project/ProjectEnrichmentService.ts";

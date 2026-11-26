@@ -23,7 +23,7 @@ import type * as DirectEndpoints from "../environment/DirectEndpoints.ts";
 import type * as RemoteOpenTargets from "../environment/RemoteOpenTargets.ts";
 import type * as EnvironmentTheme from "../settings/environmentTheme.ts";
 import type * as Keybindings from "../settings/keybindings.ts";
-import type * as ExternalLauncher from "../process/externalLauncher.ts";
+import type * as ExternalLauncher from "../host/process/externalLauncher.ts";
 import type * as ProviderInstanceRegistry from "../provider/registry/ProviderInstanceRegistry.ts";
 import type * as ProviderRegistry from "../provider/registry/ProviderRegistry.ts";
 import type * as ResourceTelemetry from "../resourceTelemetry/ResourceTelemetry.ts";

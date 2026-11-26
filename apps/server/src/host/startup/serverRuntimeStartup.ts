@@ -31,7 +31,7 @@ import * as ServerConfig from "../../config.ts";
 import * as ServiceLauncherClient from "../../cloud/serviceLauncherClient.ts";
 import { flushCompileCache } from "../../cli/compileCache.ts";
 import * as Keybindings from "../../settings/keybindings.ts";
-import * as ExternalLauncher from "../../process/externalLauncher.ts";
+import * as ExternalLauncher from "../process/externalLauncher.ts";
 import * as EffectWorker from "../../orchestration-v2/effects/EffectWorker.ts";
 import { ExodusRecoveryService } from "../../exodus/recovery/exodusRecoveryService.ts";
 import { StartupBarrierRegistry } from "../../exodus/recovery/startupBarriers.ts";

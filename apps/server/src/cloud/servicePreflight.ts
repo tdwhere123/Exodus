@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 import packageJson from "../../package.json" with { type: "json" };
 import { BUILD_MIGRATION_HEAD, recordedMigrations } from "../persistence/databaseMigrationHead.ts";
 import { migrationHistoryConflicts } from "../persistence/Migrations.ts";
-import type * as ProcessRunner from "../process/processRunner.ts";
+import type * as ProcessRunner from "../host/process/processRunner.ts";
 import {
   pinnedRuntimeCommand,
   PinnedRuntimeInstallError,

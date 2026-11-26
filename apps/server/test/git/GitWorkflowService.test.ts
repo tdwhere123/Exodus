@@ -1,0 +1,142 @@
+import { assert, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FileSystem from "effect/FileSystem";
+
+import * as ServerConfig from "../../src/config.ts";
+import * as VcsProcess from "../../src/vcs/VcsProcess.ts";
+import * as GitManager from "../../src/git/GitManager.ts";
+import * as GitWorkflowService from "../../src/git/GitWorkflowService.ts";
+import * as GitVcsDriver from "../../src/vcs/GitVcsDriver.ts";
+import * as VcsDriverRegistry from "../../src/vcs/VcsDriverRegistry.ts";
+
+it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowService", (it) => {
+  it.effect("finds a name among the refs of every namespace", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-ref-named-" });
+      const workflow = yield* GitWorkflowService.GitWorkflowService;
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      for (const args of [
+        ["init", "-b", "main"],
+        ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "-m", "init"],
+        ["update-ref", "refs/remotes/upstream/feature/topic", "HEAD"],
+        ["symbolic-ref", "refs/remotes/origin/alias", "refs/heads/main"],
+        ["update-ref", "refs/mirror/origin/mirrored", "HEAD"],
+      ]) {
+        yield* driver.execute({ operation: "test.setupRepo", cwd, args });
+      }
+      const found = yield* Effect.forEach(
+        ["main", "feature/topic", "alias", "mirrored", "t3/renamed", "feature/*"],
+        (refName) => workflow.hasRefNamed({ cwd, refName }),
+      );
+      assert.deepEqual(found, [true, true, true, true, false, false]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        GitWorkflowService.layer.pipe(
+          Layer.provide(
+            Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({
+              resolve: () => Effect.succeed({ kind: "git" } as VcsDriverRegistry.VcsDriverHandle),
+            }),
+          ),
+          Layer.provide(Layer.mock(GitManager.GitManager)({})),
+          Layer.provideMerge(GitVcsDriver.layer),
+          Layer.provideMerge(VcsProcess.layer),
+          Layer.provideMerge(
+            ServerConfig.layerTest(process.cwd(), { prefix: "t3-ref-named-" }).pipe(
+              Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            ),
+          ),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("reads no HEAD path from a removed worktree without spawning Git", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const parent = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-removed-wt-" });
+      const removed = `${parent}/removed`;
+      const workflow = yield* GitWorkflowService.GitWorkflowService;
+      assert.strictEqual(yield* workflow.headPath(removed), null);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        GitWorkflowService.layer.pipe(
+          Layer.provide(Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({})),
+          Layer.provide(Layer.mock(GitManager.GitManager)({})),
+          Layer.provide(
+            Layer.mock(GitVcsDriver.GitVcsDriver)({
+              execute: (input) => Effect.die(`spawned Git in ${input.cwd}`),
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("returns non-repository results without probing Git for managed scratch folders", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const config = yield* ServerConfig.ServerConfig;
+      const scratchRoot = `${config.baseDir}/scratch`;
+      const scratchFolder = `${scratchRoot}/chat-1`;
+      yield* fileSystem.makeDirectory(`${scratchFolder}/.git`, { recursive: true });
+      const workflow = yield* GitWorkflowService.GitWorkflowService;
+      assert.strictEqual(yield* workflow.repositoryRoot(scratchRoot), null);
+      assert.strictEqual(yield* workflow.repositoryRoot(scratchFolder), null);
+      assert.isFalse((yield* workflow.status({ cwd: scratchFolder })).isRepo);
+      assert.isFalse((yield* workflow.localStatus({ cwd: scratchFolder })).isRepo);
+      assert.strictEqual(yield* workflow.currentBranch(scratchFolder), null);
+      assert.strictEqual(yield* workflow.upstreamDivergence(scratchFolder), null);
+      assert.strictEqual(yield* workflow.remoteStatus({ cwd: scratchFolder }), null);
+      assert.strictEqual(yield* workflow.headPath(scratchFolder), null);
+      assert.strictEqual(yield* workflow.readLocalStatusRefSnapshot(scratchFolder), null);
+      assert.strictEqual(yield* workflow.readRefSnapshot(scratchFolder), null);
+      assert.isFalse((yield* workflow.listRefs({ cwd: scratchFolder })).isRepo);
+      assert.strictEqual(yield* workflow.repositoryRoot(config.baseDir), "parent-root");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        GitWorkflowService.layer.pipe(
+          Layer.provide(
+            Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({
+              detect: ({ cwd }) =>
+                cwd.includes("/scratch")
+                  ? Effect.die(`probed VCS registry for scratch cwd: ${cwd}`)
+                  : Effect.succeed({
+                      kind: "git",
+                      repository: { rootPath: "parent-root" },
+                    } as VcsDriverRegistry.VcsDriverHandle),
+            }),
+          ),
+          Layer.provide(
+            Layer.mock(GitManager.GitManager)({
+              status: () => Effect.die("probed GitManager.status for scratch cwd"),
+              localStatus: () => Effect.die("probed GitManager.localStatus for scratch cwd"),
+              remoteStatus: () => Effect.die("probed GitManager.remoteStatus for scratch cwd"),
+            }),
+          ),
+          Layer.provide(
+            Layer.mock(GitVcsDriver.GitVcsDriver)({
+              execute: (input) => Effect.die(`spawned Git in ${input.cwd}`),
+              statusDetailsRemote: (cwd) => Effect.die(`probed remote status in ${cwd}`),
+              readLocalStatusRefSnapshot: (cwd) => Effect.die(`read local ref snapshot in ${cwd}`),
+              readRefSnapshot: (cwd) => Effect.die(`read ref snapshot in ${cwd}`),
+            }),
+          ),
+          Layer.provideMerge(
+            ServerConfig.layerTest(process.cwd(), { prefix: "t3-scratch-git-" }).pipe(
+              Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+});

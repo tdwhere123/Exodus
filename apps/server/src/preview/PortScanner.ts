@@ -26,8 +26,8 @@ import * as Semaphore from "effect/Semaphore";
 import { FetchHttpClient, HttpClient } from "effect/http";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
-import * as WindowsTcpListeners from "../process/windowsTcpListeners.ts";
-import * as ProcessRunner from "../process/processRunner.ts";
+import * as WindowsTcpListeners from "../host/process/windowsTcpListeners.ts";
+import * as ProcessRunner from "../host/process/processRunner.ts";
 
 export class PortDiscovery extends Context.Service<
   PortDiscovery,

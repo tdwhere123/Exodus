@@ -20,7 +20,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ProjectionStore from "../orchestration-v2/projection/ProjectionStore.ts";
-import { PhysicalResourceAdmission } from "../process/resourceAdmission.ts";
+import { PhysicalResourceAdmission } from "../host/process/resourceAdmission.ts";
 import * as ServerSettings from "../settings/serverSettings.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import { ManagedLaunchError, prepareManagedLaunch, quotePosix } from "../vcs/gitResourceAdmission.ts";

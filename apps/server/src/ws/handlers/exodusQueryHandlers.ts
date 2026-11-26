@@ -67,7 +67,7 @@ import {
   UsageAttribution,
   type AttributedUsageFilter,
 } from "../../exodus/usage/UsageAttribution.ts";
-import { PhysicalResourceAdmission } from "../../process/resourceAdmission.ts";
+import { PhysicalResourceAdmission } from "../../host/process/resourceAdmission.ts";
 import { HostResources } from "../../resourceTelemetry/HostResources.ts";
 
 export class VerifiedHostWsSession extends Context.Service<

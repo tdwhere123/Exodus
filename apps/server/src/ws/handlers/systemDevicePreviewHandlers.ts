@@ -31,7 +31,7 @@ import * as DatabaseStorage from "../../persistence/DatabaseStorage.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import type * as ServerBrowser from "../../preview/ServerBrowser.ts";
-import * as ExternalLauncher from "../../process/externalLauncher.ts";
+import * as ExternalLauncher from "../../host/process/externalLauncher.ts";
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import { threadWorkspaceRoot } from "../../project/threadWorkspaceRoot.ts";

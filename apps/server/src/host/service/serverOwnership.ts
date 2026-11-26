@@ -27,7 +27,7 @@ import {
   compareExactServiceVersions,
   serviceStateActiveVersion,
 } from "../../cloud/serviceProtocol.ts";
-import * as ProcessRunner from "../../process/processRunner.ts";
+import * as ProcessRunner from "../process/processRunner.ts";
 import {
   clearPersistedServerRuntimeState,
   persistServerRuntimeState,

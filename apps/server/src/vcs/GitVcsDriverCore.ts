@@ -44,7 +44,7 @@ import { decodeJsonResult } from "@exodus/shared/schemaJson";
 import { parseExodusProjectFile } from "@exodus/shared/exodusProjectFile";
 import { resolveProjectFileBackedSetting } from "@exodus/shared/projectSettings";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
-import { PhysicalResourceAdmission } from "../process/resourceAdmission.ts";
+import { PhysicalResourceAdmission } from "../host/process/resourceAdmission.ts";
 import {
   gitCommandContext,
   isHeavyGitCommand,
