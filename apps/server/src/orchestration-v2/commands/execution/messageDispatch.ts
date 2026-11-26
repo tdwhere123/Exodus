@@ -20,6 +20,7 @@ import {
   isActiveRun,
   isNativeMaintenanceCommand,
 } from "../../policy/CommandPolicy.ts";
+import { bindingQueueBarrier, hasUserStopHold } from "../../policy/QueuedRunExecutability.ts";
 import { applyToProjection, type ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { type CommandDispatchContext, emitCommandEvent } from "../context.ts";
 import type { CancelUnsettledEffectsSpec } from "../dispatchPlan.ts";
@@ -56,7 +57,7 @@ function hasTitleSetBeforeFirstMessage(
 export function makeMessageDispatchCommands(
   dependencies: Parameters<typeof makeMessageAdmission>[0] &
     Parameters<typeof makeMessageRunStart>[0] & {
-      readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getMessageCount">;
+      readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getMessageCount" | "getThread">;
       readonly commandPolicy: Pick<CommandPolicyV2["Service"], "ensureQueuedMessages">;
       readonly releaseUserStopPause: ReturnType<
         typeof makeQueueMutationCommands
@@ -379,7 +380,7 @@ export function makeMessageDispatchCommands(
       // A restart cancels its run; nobody knows whether the provider read the steer, so a person decides.
       ...(worktreeMissingRun !== undefined ||
       steerFollowUpSource?.status === "cancelled" ||
-      (queueIsHeld && !wakeSkipsHold)
+      (activeRun !== undefined && queueIsHeld && !wakeSkipsHold)
         ? { queueHeld: true }
         : {}),
       queuePosition: ordinal,
@@ -539,8 +540,21 @@ export function makeMessageDispatchCommands(
     events: CommandDispatchContext["events"],
     effects: CommandDispatchContext["effects"],
   ) {
+    if (command.usageLimitContinuationOfRunId !== undefined) {
+      const thread = yield* projectionStore
+        .getThread(command.threadId)
+        .pipe(mapDispatchError(command));
+      if (hasUserStopHold(thread)) return;
+    }
     let loadedProjection = yield* loadMessageProjection(command, events);
     if (loadedProjection === undefined) return;
+    // Admission checked the persisted request, run, and reset under the thread lock.
+    if (
+      command.usageLimitContinuationOfRunId !== undefined &&
+      bindingQueueBarrier(loadedProjection) !== undefined
+    ) {
+      return;
+    }
     const hold = loadedProjection.thread.queuePause?.hold;
     const returningStop = (yield* ReturnUnreadSteer)?.interruptCommandId;
     const isReturningSteer =
@@ -569,6 +583,9 @@ export function makeMessageDispatchCommands(
         runs: loadedProjection.runs.map((run) =>
           released.cancelledRuns.has(run.id) ? { ...run, status: "cancelled" } : run,
         ),
+        turnItems: loadedProjection.turnItems.filter(
+          (item) => !released.reconciledSteerIds.has(item.id),
+        ),
       };
       command = {
         ...command,
@@ -581,6 +598,25 @@ export function makeMessageDispatchCommands(
         commandType: command.type,
         cause: "The user-stop pause has already been resolved.",
       });
+    }
+    if (command.manualContinuationOfRunId !== undefined) {
+      const source = loadedProjection.runs.find(
+        (run) => run.id === command.manualContinuationOfRunId,
+      );
+      const latestAttempt = loadedProjection.attempts
+        .filter((attempt) => attempt.runId === source?.id)
+        .reduce<OrchestrationV2RunAttempt | undefined>(
+          (latest, attempt) =>
+            latest === undefined || attempt.attemptOrdinal > latest.attemptOrdinal ? attempt : latest,
+          undefined,
+        );
+      if (latestAttempt === undefined || latestAttempt.id !== source?.activeAttemptId) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "The source run no longer has its latest execution attempt.",
+        });
+      }
     }
     const { projection, continuedTaskId } = yield* prepareDispatchThread(
       command,
@@ -604,6 +640,7 @@ export function makeMessageDispatchCommands(
       delegatedCompletion,
       steerWhenReadyRunId,
       stopsActiveRun: queuedRunStop !== undefined,
+      now: yield* DateTime.now,
     });
     const modelSelection = queue.queuedModelSelection ?? admitted.modelSelection;
     const pendingMergeBackTransfers = pendingMergeBackTransfersForThread(projection);
@@ -620,6 +657,13 @@ export function makeMessageDispatchCommands(
         queueBehindRun: queue.queueBehindRun,
         modelSelection,
         pendingMergeBackTransfers,
+      });
+    }
+    if (queue.barrier !== undefined) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The thread is not ready to start a new run.",
       });
     }
     yield* startMessageRun({

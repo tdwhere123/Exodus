@@ -46,7 +46,11 @@ import {
   type OrchestratorProjectionError,
   type OrchestratorV2Error,
 } from "../errors.ts";
-import { worktreeSetupPending } from "./queueMutations.ts";
+import {
+  hasUserStopHold,
+  pendingUnreadSteer,
+  unresolvedWorktreeRun,
+} from "../../policy/QueuedRunExecutability.ts";
 
 export type WriteQueueEvents = (
   events: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">>,
@@ -451,7 +455,7 @@ export function makeQueuedRunRecovery({
       projection.thread.queuePause?.hold != null ||
       latestExecutedRun(projection.runs)?.id !== completedRunId ||
       projection.turnItems.length > 0 ||
-      worktreeSetupPending(projection)
+      unresolvedWorktreeRun(projection) !== undefined
     )
       return;
     const { messages } = projection;
@@ -514,11 +518,10 @@ export function makeQueuedRunRecovery({
       turnItemStatuses: ["pending"],
       ...(runIds === undefined ? {} : { turnItemRunIds: runIds }),
     });
-    if (thread.queuePause?.hold != null) return;
+    if (hasUserStopHold(thread)) return;
     const unread = turnItems.filter(
       (item): item is Extract<OrchestrationV2TurnItem, { type: "user_message" }> =>
-        item.type === "user_message" &&
-        (item.inputIntent === "steer" || item.inputIntent === "promoted_queued_to_steer"),
+        item.type === "user_message" && pendingUnreadSteer(item),
     );
     if (unread.length === 0) return;
     const projection = yield* projectionStore.getThreadRecords(threadId, ["runs", "messages"], {
@@ -554,18 +557,24 @@ export function makeQueuedRunRecovery({
       const threadIds = yield* projectionStore.getRecoveryThreadIds("queued-runs");
       let resumed = 0;
       for (const threadId of threadIds) {
-        const resumedThread = yield* Effect.gen(function* () {
-          if (!(yield* projectionStore.canStartQueuedRun(threadId))) return false;
-          yield* threadDispatch.withLock(threadId, startNextQueuedRun(threadId));
-          return true;
-        }).pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Failed to resume queued V2 run after recovery", {
-              threadId,
-              cause,
-            }).pipe(Effect.as(false)),
-          ),
-        );
+        const resumedThread = yield* threadDispatch
+          .withLock(
+            threadId,
+            Effect.gen(function* () {
+              yield* requeueUnreadSteers(threadId);
+              if (!(yield* projectionStore.canStartQueuedRun(threadId))) return false;
+              yield* startNextQueuedRun(threadId);
+              return true;
+            }),
+          )
+          .pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Failed to resume queued V2 run after recovery", {
+                threadId,
+                cause,
+              }).pipe(Effect.as(false)),
+            ),
+          );
         if (resumedThread) {
           resumed += 1;
         }

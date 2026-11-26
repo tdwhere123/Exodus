@@ -15,8 +15,7 @@ export function queuedRunsInDeliveryOrder(
     .toSorted((left, right) => left.ordinal - right.ordinal);
 }
 
-// Delegated completions, monitor notifications and queued messages that name no model never choose a
-// model, so a queued one runs on the thread's current pick rather than the one frozen at queue time.
+// These deliveries follow the latest compatible context with their admitted model.
 export function followsCurrentConversation(
   message:
     | Pick<
@@ -37,13 +36,10 @@ export function followsCurrentConversation(
 }
 
 export function queuedRunModelSelection(
-  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "messages">,
+  _projection: Pick<OrchestrationV2ThreadProjection, "thread" | "messages">,
   run: OrchestrationV2Run,
 ): ModelSelection {
-  const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
-  return followsCurrentConversation(message)
-    ? projection.thread.modelSelection
-    : run.modelSelection;
+  return run.modelSelection;
 }
 
 /** The selection the thread will be on once every queued run has started. */

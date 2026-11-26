@@ -1,5 +1,6 @@
 import {
   CommandId,
+  OrchestrationV2Command,
   type OrchestrationV2Run,
   PositiveInt,
   RunId,
@@ -22,6 +23,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { isActiveRun } from "../../orchestration-v2/policy/CommandPolicy.ts";
@@ -42,8 +44,6 @@ const decodeStopPayload = Schema.decodeUnknownEffect(MainStopRunPayload);
 const decodeEditPayload = Schema.decodeUnknownEffect(MainEditQueuedItemPayload);
 const decodeCancelPayload = Schema.decodeUnknownEffect(MainCancelQueuedItemPayload);
 const decodePromotePayload = Schema.decodeUnknownEffect(MainPromoteQueuedItemToSteerPayload);
-const encodeStopResult = Schema.encodeEffect(MainStopRunResult);
-const encodeQueueResult = Schema.encodeEffect(MainQueueMutationResult);
 
 export type MainPreconditionError = Extract<
   CommandError,
@@ -280,75 +280,224 @@ export const recordRejectedMainReceipt = Effect.fn("ExodusMainControl.recordReje
   },
 );
 
-const commitControlReceipt = Effect.fn("ExodusMainControl.commitControlReceipt")(function* <T>(
-  deps: MainControlDeps,
-  envelope: CommandEnvelope,
-  value: Schema.Json,
-  result: T,
-) {
-  const receipt = yield* deps.admission
-    .admit(envelope, Effect.succeed({ value, changes: [], effects: [] }))
-    .pipe(Effect.mapError((commandError) => mainError("internal_fault", commandError)));
-  if (receipt.outcome.kind === "error") {
-    return yield* mainError(reasonFromCommandError(receipt.outcome.error), receipt.outcome.error);
+type NativeMainControl = Extract<
+  OrchestrationV2Command,
+  {
+    readonly type:
+      | "run.interrupt"
+      | "queued-run.edit"
+      | "queued-run.cancel"
+      | "queued-message.promote-to-steer";
   }
-  return { receipt, result };
-});
+>;
 
-const loadControlBinding = Effect.fn("ExodusMainControl.loadControlBinding")(function* (
-  deps: MainControlDeps,
+const ReservedMainControl = Schema.Struct({
+  command: OrchestrationV2Command,
+  target: MainQueueMutationResult,
+});
+const decodeReservedMainControl = Schema.decodeUnknownEffect(ReservedMainControl);
+const encodeReservedMainControl = Schema.encodeEffect(ReservedMainControl);
+
+const resolveControlTarget = Effect.fn("ExodusMainControl.resolveTarget")(function* (
   botId: BotId,
   runId: RunId,
-  options: { readonly requireActiveBot: boolean; readonly requireActiveGrant: boolean },
+  stopping: boolean,
+) {
+  const bot = yield* readBotById(botId);
+  if (bot === undefined) return yield* mainError("bot_missing", { _tag: "target_invalidated" });
+  if (stopping ? bot.lifecycle === "deleted" : bot.lifecycle !== "active") {
+    return yield* mainError("bot_not_active", { _tag: "target_invalidated" });
+  }
+  const conversation = yield* readMainConversationInTx(botId);
+  if (conversation === undefined) {
+    return yield* mainError("conversation_missing", { _tag: "target_invalidated" });
+  }
+  const binding =
+    (yield* readMainRunBindingInTx(conversation.conversationId, botId, runId)) ??
+    (yield* readCurrentMainBindingInTx(conversation.conversationId));
+  if (binding === undefined || (!stopping && binding.status !== "valid")) {
+    return yield* mainError("binding_invalidated", { _tag: "target_invalidated" });
+  }
+  if (
+    !stopping &&
+    binding.projectId !== null &&
+    !(yield* hasActiveProjectGrantInTx(botId, binding.projectId))
+  ) {
+    return yield* mainError("project_grant_required", { _tag: "permission_denied" });
+  }
+  return {
+    botId,
+    conversationId: conversation.conversationId,
+    bindingId: binding.bindingId,
+    threadId: binding.threadId,
+  } satisfies MainQueueMutationResult;
+});
+
+function controlRunId(command: NativeMainControl): RunId {
+  return command.type === "queued-message.promote-to-steer" ? command.queuedRunId : command.runId;
+}
+
+const validateNativeTarget = Effect.fn("ExodusMainControl.validateNativeTarget")(function* (
+  threads: ThreadManagement.ThreadManagementService["Service"],
+  command: NativeMainControl,
+) {
+  const { runs, attempts } = yield* threads.getThreadProjection(command.threadId).pipe(
+    Effect.mapError(() => mainError("binding_missing", { _tag: "target_invalidated" })),
+  );
+  const runId = controlRunId(command);
+  if (command.type === "run.interrupt") {
+    const run = runs.find((candidate) => candidate.id === runId);
+    if (run === undefined) return yield* mainError("run_not_active", { _tag: "target_invalidated" });
+    if (run.activeAttemptId !== command.expectedVersion) {
+      const expected = attempts.find((attempt) => attempt.id === command.expectedVersion);
+      const actual = attempts.find((attempt) => attempt.id === run.activeAttemptId);
+      return yield* mainError("version_conflict", {
+        _tag: "version_conflict",
+        expectedVersion: asPositiveInt(expected?.attemptOrdinal ?? 1),
+        actualVersion: asPositiveInt(actual?.attemptOrdinal ?? 1),
+      });
+    }
+    return;
+  }
+  yield* requireQueuedRun(runs, runId, command.expectedRevision);
+  if (command.type === "queued-message.promote-to-steer") {
+    const target = runs.find((candidate) => candidate.id === command.targetRunId);
+    if (target === undefined || !isActiveRun(target)) {
+      return yield* mainError("invalid_steer_target", { _tag: "target_invalidated" });
+    }
+  }
+});
+
+const readNativeControlReceipt = Effect.fn("ExodusMainControl.readNativeReceipt")(function* (
+  sql: SqlClient.SqlClient,
+  command: NativeMainControl,
+) {
+  const [receipt] = yield* sql<{
+    readonly aggregateKind: string;
+    readonly aggregateId: string;
+    readonly commandType: string;
+    readonly status: string;
+    readonly error: string | null;
+  }>`
+    SELECT aggregate_kind AS aggregateKind, aggregate_id AS aggregateId,
+      command_type AS commandType, status, error
+    FROM orchestration_command_receipts WHERE command_id = ${command.commandId}
+  `;
+  if (receipt === undefined) return;
+  if (
+    receipt.aggregateKind !== "thread" ||
+    receipt.aggregateId !== command.threadId ||
+    receipt.commandType !== command.type ||
+    (receipt.status !== "accepted" && receipt.status !== "rejected")
+  ) {
+    return yield* Effect.fail({ _tag: "internal_fault" } as const);
+  }
+  return { status: receipt.status, error: receipt.error };
+});
+
+const executeReservedControl = Effect.fn("ExodusMainControl.executeReserved")(function* (
+  sql: SqlClient.SqlClient,
+  threads: ThreadManagement.ThreadManagementService["Service"],
+  intent: Schema.Json,
+) {
+  const { command, target } = yield* decodeReservedMainControl(intent).pipe(
+    Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
+  );
+  if (
+    (command.type !== "run.interrupt" &&
+      command.type !== "queued-run.edit" &&
+      command.type !== "queued-run.cancel" &&
+      command.type !== "queued-message.promote-to-steer") ||
+    command.threadId !== target.threadId
+  ) {
+    return yield* Effect.fail({ _tag: "internal_fault" } as const);
+  }
+  const result = command.type === "run.interrupt" ? { ...target, runId: command.runId } : target;
+  const write = Effect.succeed({ value: result, changes: [] });
+
+  // The reserved command id belongs to this fingerprint and frozen target.
+  // Its native receipt remains usable after event retention prunes the command events.
+  const recorded = yield* readNativeControlReceipt(sql, command);
+  if (recorded?.status === "accepted") return write;
+  if (recorded?.status === "rejected") {
+    return Effect.fail(mapOrchestratorFailureToMainError({ cause: recorded.error }).commandError);
+  }
+
+  const preflight = yield* Effect.result(
+    Effect.gen(function* () {
+      const current = yield* resolveControlTarget(
+        target.botId,
+        controlRunId(command),
+        command.type === "run.interrupt",
+      );
+      if (current.bindingId !== target.bindingId || current.threadId !== target.threadId) {
+        return yield* mainError("binding_invalidated", { _tag: "target_invalidated" });
+      }
+      yield* validateNativeTarget(threads, command);
+    }),
+  );
+  if (Result.isFailure(preflight)) {
+    if (!isMainCommandError(preflight.failure)) return yield* preflight.failure;
+    return Effect.fail(preflight.failure.commandError);
+  }
+  const dispatched = yield* Effect.result(threads.dispatch(command));
+  if (Result.isSuccess(dispatched)) return write;
+
+  const reconciled = yield* readNativeControlReceipt(sql, command);
+  if (reconciled?.status === "accepted") return write;
+  if (reconciled?.status === "rejected") {
+    return Effect.fail(mapOrchestratorFailureToMainError(dispatched.failure).commandError);
+  }
+  // Transport and persistence faults leave the durable reservation unresolved.
+  return undefined;
+});
+
+const runReservedMainControl = Effect.fn("ExodusMainControl.runReserved")(function* <T>(
+  deps: MainControlDeps,
+  envelope: CommandEnvelope,
+  botId: BotId,
+  runId: RunId,
+  stopping: boolean,
+  makeCommand: (threadId: ThreadId, commandId: CommandId) => NativeMainControl,
+  decodeResult: (value: unknown) => Effect.Effect<T, Schema.SchemaError>,
 ) {
   const sql = yield* requireSql(deps.sql);
-  const threadManagement = yield* Effect.fromOption(deps.threadManagement).pipe(
+  const threads = yield* Effect.fromOption(deps.threadManagement).pipe(
     Effect.mapError(() =>
       mainError("configuration_unavailable", { _tag: "configuration_unavailable" }),
     ),
   );
-  const resolved = yield* Effect.gen(function* () {
-    const bot = yield* readBotById(botId);
-    if (bot === undefined) return yield* mainError("bot_missing", { _tag: "target_invalidated" });
-    if (options.requireActiveBot ? bot.lifecycle !== "active" : bot.lifecycle === "deleted") {
-      return yield* mainError("bot_not_active", { _tag: "target_invalidated" });
-    }
-    const conversation = yield* readMainConversationInTx(bot.botId);
-    if (conversation === undefined) {
-      return yield* mainError("conversation_missing", { _tag: "target_invalidated" });
-    }
-    const binding =
-      (yield* readMainRunBindingInTx(conversation.conversationId, botId, runId)) ??
-      (yield* readCurrentMainBindingInTx(conversation.conversationId));
-    if (binding === undefined || (options.requireActiveGrant && binding.status !== "valid")) {
-      return yield* mainError("binding_invalidated", { _tag: "target_invalidated" });
-    }
-    if (
-      options.requireActiveGrant &&
-      binding.projectId !== null &&
-      !(yield* hasActiveProjectGrantInTx(bot.botId, binding.projectId))
-    ) {
-      return yield* mainError("project_grant_required", { _tag: "permission_denied" });
-    }
-    return { bot, conversation, binding };
-  }).pipe(
-    Effect.provideService(SqlClient.SqlClient, sql),
-    Effect.mapError((error) =>
-      isMainCommandError(error) ? error : mainError("internal_fault", { _tag: "internal_fault" }),
+  const reserve = deps.admission.admitWithNativeControl;
+  if (reserve === undefined) {
+    return yield* mainError("configuration_unavailable", { _tag: "configuration_unavailable" });
+  }
+  const receipt = yield* reserve(
+    envelope,
+    Effect.gen(function* () {
+      const target = yield* resolveControlTarget(botId, runId, stopping);
+      const command = makeCommand(
+        target.threadId,
+        CommandId.make(`server:exodus:main-control:${uuidV4Unsafe()}`),
+      );
+      const intent = yield* encodeReservedMainControl({ command, target }).pipe(
+        Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
+      );
+      return {
+        intent: intent as Schema.Json,
+        nativeCommands: [{ commandId: command.commandId, messageId: null }],
+      };
+    }).pipe(
+      Effect.mapError((error) => (isMainCommandError(error) ? error.commandError : error)),
     ),
+    (intent) => executeReservedControl(sql, threads, intent),
+  ).pipe(Effect.mapError((error) => mainError(reasonFromCommandError(error), error)));
+  if (receipt.outcome.kind === "error") {
+    return yield* mainError(reasonFromCommandError(receipt.outcome.error), receipt.outcome.error);
+  }
+  const result = yield* decodeResult(receipt.outcome.value).pipe(
+    Effect.mapError(() => mainError("internal_fault", { _tag: "internal_fault" })),
   );
-  const projection = yield* threadManagement.getThreadProjection(resolved.binding.threadId).pipe(
-    Effect.mapError(() =>
-      mainError(
-        "binding_missing",
-        { _tag: "target_invalidated" },
-        {
-          detail: "Main thread projection is not initialized.",
-        },
-      ),
-    ),
-  );
-  return { ...resolved, sql, projection, threadManagement };
+  return { receipt, result };
 });
 
 const stopMainRunWithDeps = Effect.fn("ExodusMainControl.stopMainRun")(function* (
@@ -358,409 +507,74 @@ const stopMainRunWithDeps = Effect.fn("ExodusMainControl.stopMainRun")(function*
   const payload = yield* decodeStopPayload(envelope.payload).pipe(
     Effect.mapError(() => mainError("invalid_payload", { _tag: "target_invalidated" })),
   );
-  const existing = yield* checkExistingMainReceipt(
+  return yield* runReservedMainControl(
     deps,
     envelope,
+    payload.botId,
+    payload.runId,
+    true,
+    (threadId, commandId) => ({
+      type: "run.interrupt",
+      threadId,
+      commandId,
+      runId: payload.runId,
+      expectedVersion: payload.expectedVersion,
+      ...(payload.reason === undefined ? {} : { reason: payload.reason }),
+    }),
     Schema.decodeUnknownEffect(MainStopRunResult),
   );
-  if (Option.isSome(existing)) return existing.value;
-
-  const outcome = yield* Effect.result(
-    Effect.gen(function* () {
-      const { conversation, binding, projection, threadManagement } = yield* loadControlBinding(
-        deps,
-        payload.botId,
-        payload.runId,
-        { requireActiveBot: false, requireActiveGrant: false },
-      );
-      const run = projection.runs.find((candidate) => candidate.id === payload.runId);
-      if (run === undefined)
-        return yield* mainError("run_not_active", { _tag: "target_invalidated" });
-      if (run.activeAttemptId !== payload.expectedVersion) {
-        const expectedAttempt = projection.attempts.find((a) => a.id === payload.expectedVersion);
-        const actualAttempt = projection.attempts.find((a) => a.id === run.activeAttemptId);
-        return yield* mainError("version_conflict", {
-          _tag: "version_conflict",
-          expectedVersion: asPositiveInt(expectedAttempt?.attemptOrdinal ?? 1),
-          actualVersion: asPositiveInt(actualAttempt?.attemptOrdinal ?? 1),
-        });
-      }
-      yield* threadManagement
-        .dispatch({
-          type: "run.interrupt",
-          commandId: CommandId.make(`server:exodus:main:${envelope.requestId}`),
-          threadId: binding.threadId,
-          runId: payload.runId,
-          expectedVersion: payload.expectedVersion,
-          ...(payload.reason === undefined ? {} : { reason: payload.reason }),
-        })
-        .pipe(Effect.mapError((err) => mapOrchestratorFailureToMainError(err)));
-      const resultValue: MainStopRunResult = {
-        botId: payload.botId,
-        conversationId: conversation.conversationId,
-        bindingId: binding.bindingId,
-        threadId: binding.threadId,
-        runId: payload.runId,
-      };
-      const encoded = yield* encodeStopResult(resultValue).pipe(
-        Effect.mapError(() => mainError("internal_fault", { _tag: "internal_fault" })),
-      );
-      return { resultValue, encoded: encoded as Schema.Json };
-    }),
-  );
-  if (Result.isFailure(outcome)) {
-    return yield* recordRejectedMainReceipt(deps, envelope, outcome.failure);
-  }
-  return yield* commitControlReceipt(
-    deps,
-    envelope,
-    outcome.success.encoded,
-    outcome.success.resultValue,
-  );
-});
-
-interface CommittedNativeEventRow {
-  readonly eventType: string;
-  readonly metadataJson: string;
-  readonly payloadJson: string;
-}
-
-interface ParsedCommittedNativeEvent {
-  readonly eventType: string;
-  readonly runId: string | undefined;
-  readonly payload: Record<string, unknown> | undefined;
-}
-
-interface QueueMutationSpec<P> {
-  readonly commandType: "queued-run.edit" | "queued-run.cancel" | "queued-message.promote-to-steer";
-  readonly matchesEvents: (
-    payload: P,
-    events: ReadonlyArray<ParsedCommittedNativeEvent>,
-  ) => boolean;
-}
-
-function parseJsonRecord(raw: string): Record<string, unknown> | undefined {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return typeof parsed === "object" && parsed !== null
-      ? (parsed as Record<string, unknown>)
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function hasCancelledRunEvent(
-  events: ReadonlyArray<ParsedCommittedNativeEvent>,
-  runId: RunId,
-  expectedRevision: number,
-): boolean {
-  return events.some((event) => {
-    if (event.eventType !== "run.updated" || event.runId !== runId) return false;
-    return (
-      event.payload?.id === runId &&
-      event.payload.status === "cancelled" &&
-      (typeof event.payload.queueRevision === "number" ? event.payload.queueRevision : 0) ===
-        expectedRevision + 1
-    );
-  });
-}
-
-const checkCommittedNativeQueueReceipt = Effect.fn(
-  "ExodusMainControl.checkCommittedNativeQueueReceipt",
-)(function* <P extends { readonly expectedRevision: number }>(input: {
-  readonly sql: SqlClient.SqlClient;
-  readonly requestId: CommandEnvelope["requestId"];
-  readonly commandId: CommandId;
-  readonly threadId: ThreadId;
-  readonly payload: P;
-  readonly spec: QueueMutationSpec<P>;
-}): Effect.fn.Return<boolean, MainCommandError> {
-  const { sql, requestId, commandId, threadId, payload, spec } = input;
-  const [receiptRow] = yield* sql<{
-    readonly aggregateKind: string;
-    readonly aggregateId: string;
-    readonly commandType: string;
-    readonly status: string;
-    readonly error: string | null;
-  }>`
-    SELECT
-      aggregate_kind AS aggregateKind,
-      aggregate_id AS aggregateId,
-      command_type AS commandType,
-      status,
-      error
-    FROM orchestration_command_receipts
-    WHERE command_id = ${commandId}
-  `.pipe(Effect.mapError(() => mainError("internal_fault", { _tag: "internal_fault" })));
-
-  if (receiptRow === undefined) return false;
-  if (
-    receiptRow.aggregateKind !== "thread" ||
-    receiptRow.aggregateId !== threadId ||
-    receiptRow.commandType !== spec.commandType
-  ) {
-    return yield* mainError("request_conflict", {
-      _tag: "request_conflict",
-      requestId,
-    });
-  }
-  if (receiptRow.status === "rejected") {
-    return yield* mapOrchestratorFailureToMainError(
-      { cause: receiptRow.error ?? "Orchestrator command rejected." },
-      { expected: payload.expectedRevision + 1, actual: payload.expectedRevision + 1 },
-    );
-  }
-  if (receiptRow.status !== "accepted") {
-    return yield* mainError("internal_fault", { _tag: "internal_fault" });
-  }
-
-  const eventRows = yield* sql<CommittedNativeEventRow>`
-    SELECT
-      event_type AS eventType,
-      metadata_json AS metadataJson,
-      payload_json AS payloadJson
-    FROM orchestration_events
-    WHERE command_id = ${commandId}
-      AND aggregate_kind = 'thread'
-      AND stream_id = ${threadId}
-      AND application_event_version = 2
-    ORDER BY sequence ASC
-  `.pipe(Effect.mapError(() => mainError("internal_fault", { _tag: "internal_fault" })));
-
-  const parsedEvents: ReadonlyArray<ParsedCommittedNativeEvent> = eventRows.map((row) => {
-    const metadata = parseJsonRecord(row.metadataJson);
-    const payloadRecord = parseJsonRecord(row.payloadJson);
-    const runId =
-      typeof metadata?.runId === "string"
-        ? metadata.runId
-        : typeof payloadRecord?.runId === "string"
-          ? payloadRecord.runId
-          : undefined;
-    return {
-      eventType: row.eventType,
-      runId,
-      payload: payloadRecord,
-    };
-  });
-
-  if (!spec.matchesEvents(payload, parsedEvents)) {
-    return yield* mainError("request_conflict", {
-      _tag: "request_conflict",
-      requestId,
-    });
-  }
-  return true;
 });
 
 const runQueueMutation = Effect.fn("ExodusMainControl.runQueueMutation")(function* <
-  P extends { readonly botId: BotId; readonly expectedRevision: number } & (
-    | { readonly runId: RunId }
-    | { readonly queuedRunId: RunId }
-  ),
+  P extends { readonly botId: BotId } & ({ readonly runId: RunId } | { readonly queuedRunId: RunId }),
 >(
   deps: MainControlDeps,
   envelope: CommandEnvelope,
   decode: (value: unknown) => Effect.Effect<P, Schema.SchemaError>,
-  spec: QueueMutationSpec<P>,
-  execute: (input: {
-    readonly payload: P;
-    readonly runs: ReadonlyArray<OrchestrationV2Run>;
-    readonly threadId: ThreadId;
-    readonly commandId: CommandId;
-    readonly threadManagement: ThreadManagement.ThreadManagementService["Service"];
-  }) => Effect.Effect<void, MainCommandError>,
+  makeCommand: (payload: P, threadId: ThreadId, commandId: CommandId) => NativeMainControl,
 ) {
   const payload = yield* decode(envelope.payload).pipe(
     Effect.mapError(() => mainError("invalid_payload", { _tag: "target_invalidated" })),
   );
-  const existing = yield* checkExistingMainReceipt(
+  return yield* runReservedMainControl(
     deps,
     envelope,
+    payload.botId,
+    "runId" in payload ? payload.runId : payload.queuedRunId,
+    false,
+    (threadId, commandId) => makeCommand(payload, threadId, commandId),
     Schema.decodeUnknownEffect(MainQueueMutationResult),
   );
-  if (Option.isSome(existing)) return existing.value;
-
-  const outcome = yield* Effect.result(
-    Effect.gen(function* () {
-      const { conversation, binding, sql, projection, threadManagement } =
-        yield* loadControlBinding(
-          deps,
-          payload.botId,
-          "runId" in payload ? payload.runId : payload.queuedRunId,
-          {
-            requireActiveBot: true,
-            requireActiveGrant: true,
-          },
-        );
-      const commandId = CommandId.make(`server:exodus:main:${envelope.requestId}`);
-      // A process stop between native dispatch and Main receipt commit leaves the native
-      // command receipt and events committed while projection already reflects the mutation.
-      const alreadyCommitted = yield* checkCommittedNativeQueueReceipt({
-        sql,
-        requestId: envelope.requestId,
-        commandId,
-        threadId: binding.threadId,
-        payload,
-        spec,
-      });
-      if (!alreadyCommitted) {
-        yield* execute({
-          payload,
-          runs: projection.runs,
-          threadId: binding.threadId,
-          commandId,
-          threadManagement,
-        });
-      }
-      const resultValue: MainQueueMutationResult = {
-        botId: payload.botId,
-        conversationId: conversation.conversationId,
-        bindingId: binding.bindingId,
-        threadId: binding.threadId,
-      };
-      const encoded = yield* encodeQueueResult(resultValue).pipe(
-        Effect.mapError(() => mainError("internal_fault", { _tag: "internal_fault" })),
-      );
-      return { resultValue, encoded: encoded as Schema.Json };
-    }),
-  );
-  if (Result.isFailure(outcome)) {
-    return yield* recordRejectedMainReceipt(deps, envelope, outcome.failure);
-  }
-  return yield* commitControlReceipt(
-    deps,
-    envelope,
-    outcome.success.encoded,
-    outcome.success.resultValue,
-  );
 });
-
-const editQueueMutationSpec: QueueMutationSpec<MainEditQueuedItemPayload> = {
-  commandType: "queued-run.edit",
-  matchesEvents: (payload, events) => {
-    const runUpdated = events.some(
-      (event) =>
-        event.eventType === "run.updated" &&
-        event.runId === payload.runId &&
-        event.payload?.id === payload.runId &&
-        (typeof event.payload?.queueRevision === "number" ? event.payload.queueRevision : 0) ===
-          payload.expectedRevision + 1,
-    );
-    const messageUpdated = events.some(
-      (event) =>
-        event.eventType === "message.updated" &&
-        event.runId === payload.runId &&
-        event.payload?.text === payload.text,
-    );
-    return runUpdated && messageUpdated;
-  },
-};
-
-const cancelQueueMutationSpec: QueueMutationSpec<MainCancelQueuedItemPayload> = {
-  commandType: "queued-run.cancel",
-  matchesEvents: (payload, events) =>
-    hasCancelledRunEvent(events, payload.runId, payload.expectedRevision),
-};
-
-const promoteQueueMutationSpec: QueueMutationSpec<MainPromoteQueuedItemToSteerPayload> = {
-  commandType: "queued-message.promote-to-steer",
-  matchesEvents: (payload, events) =>
-    hasCancelledRunEvent(events, payload.queuedRunId, payload.expectedRevision) &&
-    events.some(
-      (event) => event.eventType === "message.updated" && event.runId === payload.targetRunId,
-    ),
-};
 
 export function makeMainControlHandlers(deps: MainControlDeps) {
   return {
     stopMainRun: (envelope: CommandEnvelope) => stopMainRunWithDeps(deps, envelope),
     editMainQueuedItem: (envelope: CommandEnvelope) =>
-      runQueueMutation(
-        deps,
-        envelope,
-        decodeEditPayload,
-        editQueueMutationSpec,
-        ({ payload, runs, threadId, commandId, threadManagement }) =>
-          Effect.gen(function* () {
-            yield* requireQueuedRun(runs, payload.runId, payload.expectedRevision);
-            yield* threadManagement
-              .dispatch({
-                type: "queued-run.edit",
-                commandId,
-                threadId,
-                runId: payload.runId,
-                expectedRevision: payload.expectedRevision,
-                text: payload.text,
-              })
-              .pipe(
-                Effect.mapError((err) =>
-                  mapOrchestratorFailureToMainError(err, {
-                    expected: payload.expectedRevision + 1,
-                    actual: payload.expectedRevision + 1,
-                  }),
-                ),
-              );
-          }),
-      ),
+      runQueueMutation(deps, envelope, decodeEditPayload, (payload, threadId, commandId) => ({
+        type: "queued-run.edit",
+        commandId,
+        threadId,
+        runId: payload.runId,
+        expectedRevision: payload.expectedRevision,
+        text: payload.text,
+      })),
     cancelMainQueuedItem: (envelope: CommandEnvelope) =>
-      runQueueMutation(
-        deps,
-        envelope,
-        decodeCancelPayload,
-        cancelQueueMutationSpec,
-        ({ payload, runs, threadId, commandId, threadManagement }) =>
-          Effect.gen(function* () {
-            yield* requireQueuedRun(runs, payload.runId, payload.expectedRevision);
-            yield* threadManagement
-              .dispatch({
-                type: "queued-run.cancel",
-                commandId,
-                threadId,
-                runId: payload.runId,
-                expectedRevision: payload.expectedRevision,
-              })
-              .pipe(
-                Effect.mapError((err) =>
-                  mapOrchestratorFailureToMainError(err, {
-                    expected: payload.expectedRevision + 1,
-                    actual: payload.expectedRevision + 1,
-                  }),
-                ),
-              );
-          }),
-      ),
+      runQueueMutation(deps, envelope, decodeCancelPayload, (payload, threadId, commandId) => ({
+        type: "queued-run.cancel",
+        commandId,
+        threadId,
+        runId: payload.runId,
+        expectedRevision: payload.expectedRevision,
+      })),
     promoteMainQueuedItemToSteer: (envelope: CommandEnvelope) =>
-      runQueueMutation(
-        deps,
-        envelope,
-        decodePromotePayload,
-        promoteQueueMutationSpec,
-        ({ payload, runs, threadId, commandId, threadManagement }) =>
-          Effect.gen(function* () {
-            yield* requireQueuedRun(runs, payload.queuedRunId, payload.expectedRevision);
-            const target = runs.find((candidate) => candidate.id === payload.targetRunId);
-            if (target === undefined || !isActiveRun(target)) {
-              return yield* mainError("invalid_steer_target", { _tag: "target_invalidated" });
-            }
-            yield* threadManagement
-              .dispatch({
-                type: "queued-message.promote-to-steer",
-                commandId,
-                threadId,
-                queuedRunId: payload.queuedRunId,
-                targetRunId: payload.targetRunId,
-                expectedRevision: payload.expectedRevision,
-              })
-              .pipe(
-                Effect.mapError((err) =>
-                  mapOrchestratorFailureToMainError(err, {
-                    expected: payload.expectedRevision + 1,
-                    actual: payload.expectedRevision + 1,
-                  }),
-                ),
-              );
-          }),
-      ),
+      runQueueMutation(deps, envelope, decodePromotePayload, (payload, threadId, commandId) => ({
+        type: "queued-message.promote-to-steer",
+        commandId,
+        threadId,
+        queuedRunId: payload.queuedRunId,
+        targetRunId: payload.targetRunId,
+        expectedRevision: payload.expectedRevision,
+      })),
   };
 }

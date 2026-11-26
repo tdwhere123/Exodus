@@ -33,6 +33,7 @@ import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as TaskFolderStore from "../../workspace/TaskFolderStore.ts";
 import { CheckpointServiceV2 } from "../checkpoints/CheckpointService.ts";
 import { CommandPolicyV2 } from "../policy/CommandPolicy.ts";
+import { hasUserStopHold } from "../policy/QueuedRunExecutability.ts";
 import { CommandReceiptStoreV2, type CommandReceiptV2 } from "../journal/CommandReceiptStore.ts";
 import { ContextHandoffServiceV2 } from "../continuity/ContextHandoffService.ts";
 import { DispatchModeLimit } from "../policy/DispatchModeLimit.ts";
@@ -146,7 +147,8 @@ const provideDispatchContext =
   ) =>
   <A, E>(dispatch: Effect.Effect<A, E>) => {
     const withSnapshot = Effect.provideService(dispatch, DispatchExecutionSnapshot, snapshotId);
-    return command.type === "thread.pull-request-watch.sync" && Option.isSome(sql)
+    return (command.type === "thread.pull-request-watch.sync" || command.type === "thread.stop") &&
+      Option.isSome(sql)
       ? Effect.provideService(withSnapshot, SqlClient.SqlClient, sql.value)
       : withSnapshot;
   };
@@ -560,8 +562,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             );
           // Stop or an explicit recovery choice can commit after the sweep reads its candidate.
           if (
-            thread.limitRecovery?.runId === input.limitRecovery.runId &&
-            thread.limitRecovery.resetAt === input.limitRecovery.resetAt
+            hasUserStopHold(thread) ||
+            (thread.limitRecovery?.runId === input.limitRecovery.runId &&
+              thread.limitRecovery.resetAt === input.limitRecovery.resetAt)
           )
             return;
           const command = { type: "thread.metadata.update", ...input } as const;

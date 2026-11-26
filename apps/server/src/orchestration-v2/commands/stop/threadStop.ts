@@ -22,6 +22,8 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as SqlClient from "effect/sql/SqlClient";
+import { readPullRequestWatchBinding } from "../../../pullRequest/observation/PullRequestWakeAuthorization.ts";
 
 import { isActiveRun } from "../../policy/CommandPolicy.ts";
 import type {
@@ -294,7 +296,10 @@ export function makeStopCommands({
       }
     }
     const pullRequests = thread.pullRequests ?? [];
-    if (pullRequests.some((link) => link.watch !== undefined)) {
+    if (
+      pullRequests.some((link) => link.watch !== undefined) &&
+      (yield* isNativeWatchThread(thread.id))
+    ) {
       yield* emitEvent({
         type: "thread.pull-request-synced",
         threadId: thread.id,
@@ -338,6 +343,22 @@ export function makeStopCommands({
       });
     }
     yield* closePendingLinkRequests({ ...input, threadId: thread.id });
+  });
+
+  const isNativeWatchThread = Effect.fn("Orchestrator.isNativeWatchThread")(function* (
+    threadId: ThreadId,
+  ) {
+    const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+    if (Option.isNone(sql)) return false;
+    return yield* readPullRequestWatchBinding(sql.value, threadId).pipe(
+      Effect.map((binding) => binding === undefined),
+      Effect.catch((cause) =>
+        Effect.logWarning("Stop could not resolve the pull request watch binding", {
+          threadId,
+          cause,
+        }).pipe(Effect.as(false)),
+      ),
+    );
   });
 
   const { dispatchRunInterrupt, dispatchRunTermination, dispatchSubagentStop } =

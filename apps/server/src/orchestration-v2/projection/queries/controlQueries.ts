@@ -15,6 +15,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
+import { hasUserStopHold } from "../../policy/QueuedRunExecutability.ts";
 
 import {
   decodeMessagePayload,
@@ -646,12 +647,13 @@ export function makeControlQueries(deps: {
     sql
       .withTransaction(
         Effect.gen(function* () {
-          yield* requireThread(threadId);
+          const thread = yield* getThread(threadId);
+          if (hasUserStopHold(thread) || thread.archivedAt !== null || thread.deletedAt !== null) {
+            return false;
+          }
           const rows = yield* sql<{ readonly ready: number }>`
-          SELECT 1 AS ready FROM orchestration_v2_projection_threads AS thread
-          WHERE thread.thread_id = ${threadId} AND thread.archived_at IS NULL AND thread.deleted_at IS NULL
-            AND json_type(thread.payload_json, '$.queuePause.hold') IS NOT 'object'
-            AND EXISTS (SELECT 1 FROM orchestration_v2_projection_runs
+          SELECT 1 AS ready
+          WHERE EXISTS (SELECT 1 FROM orchestration_v2_projection_runs
               WHERE thread_id = ${threadId} AND status = 'queued'
                 AND json_extract(payload_json, '$.queueHeld') IS NOT 1)
             AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_runs

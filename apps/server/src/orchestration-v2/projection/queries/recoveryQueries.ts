@@ -11,6 +11,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
+import { hasUserStopHold } from "../../policy/QueuedRunExecutability.ts";
 
 import {
   booleanInt,
@@ -172,6 +173,7 @@ export function makeRecoveryQueries(
             LIMIT 1
           )
           WHERE t.deleted_at IS NULL
+            AND json_type(t.payload_json, '$.queuePause.hold') IS NOT 'object'
             -- The sweep runs every scheduler tick. Without this list the latest-run
             -- lookup above sorts every run of every thread, tens of milliseconds
             -- for one long thread; only threads with a usage-limit failure qualify.
@@ -231,6 +233,7 @@ export function makeRecoveryQueries(
       const candidates: Array<ProjectionLimitRecoveryCandidate> = [];
       for (const row of rows) {
         const thread = yield* decodeThreadPayload(row.payload_json);
+        if (hasUserStopHold(thread)) continue;
         const item = yield* decodeTurnItemPayload(row.failure_payload_json);
         const summary = threadErrorSummary(
           item.type === "error" ? item.failure : null,
@@ -274,6 +277,7 @@ export function makeRecoveryQueries(
               json_extract(payload_json, '$.snoozedUntil') AS snoozed_until
             FROM orchestration_v2_projection_threads
             WHERE deleted_at IS NULL
+              AND json_type(payload_json, '$.queuePause.hold') IS NOT 'object'
               AND json_extract(payload_json, '$.limitRecovery.autoResume') = 1
           )
         `;
