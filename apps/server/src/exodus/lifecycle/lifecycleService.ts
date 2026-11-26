@@ -44,8 +44,8 @@ import {
 import {
   checkedAttachmentConfig,
   deleteAttachmentsAndAvatar,
+  deleteBotSnapshotsInTx,
   deletePrivateSessions,
-  deletePrivateSnapshotsInTx,
   stopActiveRuns,
 } from "./deletionResources.ts";
 import {
@@ -164,8 +164,8 @@ const make = Effect.gen(function* () {
         yield* deleteAttachmentsAndAvatar(job.botId);
         return;
       case "cleanup_execution_snapshots":
-        yield* sql.withTransaction(deletePrivateSnapshotsInTx(job.botId)).pipe(provideSql);
-        // Private snapshots can pin immutable bot persona files until this step.
+        yield* sql.withTransaction(deleteBotSnapshotsInTx(job.botId)).pipe(provideSql);
+        // Execution snapshots, including Room turns, pin persona revisions until this step.
         yield* deletePersona(job.botId);
         return;
     }

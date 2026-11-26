@@ -24,6 +24,7 @@ import {
   workerDelegationCommandId,
   type ExodusDispatchEffect,
 } from "../effects/DispatchEffect.ts";
+import { awaitStartupRecovery } from "../recovery/startupBarriers.ts";
 import { DispatchExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import { workerContinuationSnapshotPrefix } from "../runtime/executionDispatch.ts";
 import { mainMessageDigest } from "../sources/mainMessageSources.ts";
@@ -429,6 +430,8 @@ const make = Effect.gen(function* () {
   const afterSequence = yield* events.latestApplicationSequence.pipe(Effect.orDie);
   yield* Effect.forkScoped(
     Effect.gen(function* () {
+      // Native recovery must downgrade durable questions before terminal Runs settle.
+      yield* awaitStartupRecovery;
       const unresolved = yield* sql<{ readonly threadId: ThreadId }>`
       SELECT snapshot.thread_id AS threadId
       FROM exodus_work_attempts attempt

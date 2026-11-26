@@ -15,6 +15,7 @@ import {
   type BotId,
   type CommandEnvelope,
   ConversationId,
+  ExecutionSnapshotId,
   type ExecutionCallerContext,
   BindingId,
   MessageId,
@@ -56,6 +57,7 @@ import * as Persona from "../persona/PersonaDocuments.ts";
 import { personaRootFromStateDir } from "../persona/PersonaFiles.ts";
 import { RichContentService } from "../rich-content/richContentService.ts";
 import { createRoomInTx } from "../rooms/crud/roomStore.ts";
+import { associateExecutionRun, freezeExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import { createFormalSource } from "../sources/sourceStore.ts";
 import { LifecycleService, layer } from "./lifecycleService.ts";
 import { listDeletionStepsForJobInTx, readDeletionJobInTx } from "./lifecycleStore.ts";
@@ -255,6 +257,9 @@ it.effect(
       const external = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-external-project-" });
       const userFile = path.join(external, "project.jsonl");
       yield* fs.writeFileString(userFile, "untouched project data");
+      assert.equal(config.stateDir, path.join(config.baseDir, "userdata"));
+      const sessionsDir = path.join(config.baseDir, "pi", "agent", "sessions");
+      yield* fs.makeDirectory(sessionsDir, { recursive: true });
       yield* fs.makeDirectory(path.join(config.stateDir, "avatars"));
       const avatar = path.join(config.stateDir, "avatars", "first.png");
       yield* fs.writeFileString(avatar, "avatar");
@@ -391,7 +396,7 @@ it.effect(
       for (const binding of [main, fork, worker, roomActor, sibling]) {
         const isPrivate = [main, fork, worker].includes(binding);
         const ownedFiles = isPrivate ? removeFiles : keepFiles;
-        const sessionFile = path.join(config.stateDir, `${binding.threadId}.jsonl`);
+        const sessionFile = path.join(sessionsDir, `${binding.threadId}.jsonl`);
         const htmlId = createAttachmentId(binding.threadId, "html")!;
         const htmlFile = path.join(config.attachmentsDir, `${htmlId}.html`);
         yield* fs.writeFileString(sessionFile, "Pi session");
@@ -406,7 +411,7 @@ it.effect(
         )
       `;
       }
-      const redirect = path.join(config.stateDir, "linked.jsonl");
+      const redirect = path.join(sessionsDir, "linked.jsonl");
       yield* fs.symlink(userFile, redirect);
       yield* sql`
       INSERT INTO orchestration_v2_projection_provider_threads (
@@ -436,15 +441,42 @@ it.effect(
           t3ThreadId: main.threadId,
           personaVersionRefs: { selfAgreementVersion: 1 },
         })}, ${runId}
-      ), (
-        'room-execution', ${JSON.stringify({
-          snapshotId: "room-execution",
-          bindingId: roomActor.bindingId,
-          bindingGeneration: 1,
-          t3ThreadId: roomActor.threadId,
-        })}, 'room-run'
       )
     `;
+      const snapshotId = ExecutionSnapshotId.make("room-execution");
+      assert.isTrue(
+        yield* freezeExecutionSnapshot({
+          snapshotId,
+          bindingId: roomActor.bindingId,
+          bindingGeneration: roomActor.generation,
+          conversationId: roomActor.conversationId,
+          projectId: null,
+          t3ThreadId: roomActor.threadId,
+          workspaceIdentity: {
+            cwdSource: "override",
+            cwd: external,
+            trackedRoots: [],
+            extraRoots: [],
+          },
+          modelSelection: { instanceId: providerInstanceId, model: "local/fixture", effort: "off" },
+          allowedToolIds: [],
+          allowedSkillIds: [],
+          toolPolicyRevision: Revision.make(1),
+          createdAt: timestamp,
+        }),
+      );
+      yield* associateExecutionRun({
+        snapshotId,
+        threadId: roomActor.threadId,
+        runId: RunId.make("room-run"),
+      });
+      assert.deepStrictEqual(
+        yield* sql`
+        SELECT json_extract(snapshot_json, '$.personaVersionRefs.selfAgreementVersion') AS agreement
+        FROM exodus_execution_snapshots WHERE snapshot_id = ${snapshotId}
+      `,
+        [{ agreement: 1 }],
+      );
       yield* sql`
       INSERT INTO exodus_execution_adoptions (run_id, adoption_json)
       VALUES (${runId}, ${JSON.stringify({ runId })})
@@ -542,7 +574,7 @@ it.effect(
     `,
         [
           { id: "private-pending", status: "cancelled" },
-          { id: "room-running", status: "cancelled" },
+          { id: "room-running", status: "running" },
           { id: "sibling-pending", status: "pending" },
         ],
       );
@@ -660,9 +692,10 @@ it.effect(
       assert.deepStrictEqual(yield* sql`SELECT binding_id AS id FROM exodus_current_bindings`, [
         { id: sibling.bindingId },
       ]);
-      assert.deepStrictEqual(yield* sql`SELECT snapshot_id AS id FROM exodus_execution_snapshots`, [
-        { id: "room-execution" },
-      ]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT snapshot_id AS id FROM exodus_execution_snapshots`,
+        [],
+      );
       assert.deepStrictEqual(yield* sql`SELECT * FROM exodus_execution_adoptions`, []);
       for (const binding of [main, fork, worker]) {
         assert.isNotNull((yield* projections.getThread(binding.threadId)).deletedAt);

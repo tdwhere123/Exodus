@@ -51,7 +51,6 @@ import { OrchestratorV2 } from "../../orchestration-v2/commands/Orchestrator.ts"
 import { EventSinkV2 } from "../../orchestration-v2/commit/EventSink.ts";
 import { runDaemonWithOptions } from "../../orchestration-v2/effects/EffectWorker.ts";
 import * as EffectOutbox from "../../orchestration-v2/journal/EffectOutbox.ts";
-import * as ProjectionStore from "../../orchestration-v2/projection/ProjectionStore.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
 import { makeCommandDispatch } from "../admission/CommandDispatch.ts";
 import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
@@ -258,13 +257,9 @@ it.live(
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const config = yield* ServerConfig;
-        // The programmable Pi harness uses its own isolated session directory.
-        const stateDir = path.dirname(pi.sessionDir);
-        const attachmentsDir = path.join(stateDir, "attachments");
-        yield* fs.makeDirectory(attachmentsDir);
-        const lifecycleLayer = Layer.fresh(Lifecycle.layer).pipe(
-          Layer.provide(Layer.succeed(ServerConfig, { ...config, stateDir, attachmentsDir })),
-        );
+        expect(config.stateDir).toBe(path.join(config.baseDir, "userdata"));
+        const sessionsDir = path.join(config.baseDir, "pi", "agent", "sessions");
+        yield* fs.makeDirectory(sessionsDir, { recursive: true });
         yield* Effect.gen(function* () {
           const dispatch = yield* makeCommandDispatch();
           const model = {
@@ -327,8 +322,10 @@ it.live(
           )?.nativeThreadRef?.nativeId;
           if (sessionFile == null) return yield* Effect.die("Pi did not expose its session file");
           expect(yield* fs.exists(sessionFile)).toBe(true);
-          const userFile = path.join(pi.cwd, "user-project.txt");
+          const userFile = path.join(pi.cwd, "user-project.jsonl");
           yield* fs.writeFileString(userFile, "project file");
+          const escapedSession = path.join(sessionsDir, "escaped.jsonl");
+          yield* fs.symlink(userFile, escapedSession);
           const projects = yield* ProjectService;
           const projectId = ProjectId.make("shared-project");
           yield* projects.create({
@@ -377,8 +374,17 @@ it.live(
             ${caller.conversationId}, 1, '[]', 'active', ${now}, ${now})
         `;
           const htmlId = createAttachmentId(active.threadId, "html");
-          const htmlFile = path.join(attachmentsDir, `${htmlId}.html`);
+          const htmlFile = path.join(config.attachmentsDir, `${htmlId}.html`);
           yield* fs.writeFileString(htmlFile, "<p>Managed private HTML</p>");
+          yield* sql`
+            INSERT INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json,
+              project_id, thread_id, workspace_strategy_json, model_selection_json,
+              runtime_mode, interaction_mode, created_by, creation_source,
+              created_at, updated_at, last_run_status, run_count)
+            VALUES ('owned-schedule', 'Owned schedule', 'Run later', 0, '{}',
+              ${projectId}, ${active.threadId}, '{}', '{}', 'full-access', 'default',
+              'user', 'web', ${now}, ${now}, 'never', 0)
+          `;
           yield* sql`
           CREATE TRIGGER fail_persona_cleanup BEFORE UPDATE ON exodus_persona_pointers
           WHEN OLD.owner_kind = 'bot'
@@ -419,6 +425,48 @@ it.live(
           release.resolve();
           yield* Fiber.interrupt(daemon);
           yield* sql`DROP TRIGGER fail_persona_cleanup`;
+          // The Pi harness writes to an isolated session root. Put the persisted
+          // fixture file where the production server manages Pi sessions.
+          const managedSession = path.join(sessionsDir, path.basename(sessionFile));
+          yield* fs.copyFile(sessionFile, managedSession);
+          yield* sql`
+            UPDATE orchestration_v2_projection_provider_threads
+            SET payload_json = json_set(payload_json, '$.nativeThreadRef.nativeId', ${managedSession})
+            WHERE provider_thread_id = ${turn.providerThreadId}
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_provider_threads (
+              provider_thread_id, thread_id, provider, driver, status, updated_at, payload_json
+            )
+            SELECT 'escaped-session', thread_id, provider, driver, 'unloaded', updated_at,
+              json_set(payload_json, '$.id', 'escaped-session', '$.status', 'unloaded',
+                '$.nativeThreadRef.nativeId', ${escapedSession})
+            FROM orchestration_v2_projection_provider_threads
+            WHERE provider_thread_id = ${turn.providerThreadId}
+          `;
+          yield* sql`
+            CREATE TRIGGER fail_scheduled_cleanup BEFORE DELETE ON scheduled_tasks
+            WHEN OLD.task_id = 'owned-schedule'
+            BEGIN SELECT RAISE(ABORT, 'Injected scheduled cleanup fault'); END
+          `;
+          const lifecycle = yield* Lifecycle.LifecycleService;
+          const interrupted = yield* lifecycle.runDeletionJob(failed.jobId);
+          expect(interrupted?.job.lastError).toContain("Injected scheduled cleanup fault");
+          expect(
+            yield* sql`
+            SELECT 1 AS deleted FROM orchestration_v2_projection_threads
+            WHERE thread_id = ${active.threadId} AND deleted_at IS NOT NULL
+          `,
+          ).toEqual([{ deleted: 1 }]);
+          const cleanupEffect = sql`
+            SELECT status FROM orchestration_v2_effect_outbox
+            WHERE thread_id = ${active.threadId} AND effect_type = 'scheduled-tasks.cleanup'
+          `;
+          expect(yield* cleanupEffect).toEqual([{ status: "pending" }]);
+          expect(
+            yield* sql`SELECT task_id FROM scheduled_tasks WHERE thread_id = ${active.threadId}`,
+          ).toEqual([{ task_id: "owned-schedule" }]);
+          yield* sql`DROP TRIGGER fail_scheduled_cleanup`;
 
           const recovered = yield* Effect.flatMap(Recovery.ExodusRecoveryService, (service) =>
             service.recoverOnStartup(),
@@ -429,8 +477,13 @@ it.live(
           ).toEqual([{ botId: primary.botId, jobId: failed.jobId, status: "completed" }]);
           expect(
             (yield* listDeletionStepsForJobInTx(failed.jobId)).map(({ attempts }) => attempts),
-          ).toEqual([1, 1, 1, 2, 1, 1, 1, 1]);
-          expect(yield* fs.exists(sessionFile), sessionFile).toBe(false);
+          ).toEqual([1, 1, 1, 2, 2, 1, 1, 1]);
+          expect(yield* cleanupEffect).toEqual([{ status: "pending" }]);
+          expect(
+            yield* sql`SELECT task_id FROM scheduled_tasks WHERE thread_id = ${active.threadId}`,
+          ).toEqual([]);
+          expect(yield* fs.exists(managedSession), managedSession).toBe(false);
+          expect(yield* fs.exists(escapedSession)).toBe(true);
           expect(yield* fs.exists(htmlFile)).toBe(false);
           expect(yield* readBotById(primary.botId)).toMatchObject({ lifecycle: "deleted" });
           expect(yield* readBotById(sibling.botId)).toMatchObject({
@@ -469,7 +522,7 @@ it.live(
           expect(yield* sql`PRAGMA foreign_key_check`).toEqual([]);
           expect(yield* fs.readFileString(userFile)).toBe("project file");
           expect(pi.endpoint.requests).toHaveLength(2);
-        }).pipe(Effect.provide(lifecycleLayer.pipe(Layer.provide(ProjectionStore.layer))));
+        });
       }).pipe(Effect.provide(productionPiLayer(pi)));
     }).pipe(Effect.provide(piTestServices)),
 );

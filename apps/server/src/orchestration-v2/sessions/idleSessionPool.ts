@@ -667,7 +667,7 @@ export function planIdleSessionEvictions(
   }
 
   const remainingAfterLowMemory = idlePool.length - plannedIds.size;
-  if (remainingAfterLowMemory > policy.maxWarmIdleSessions) {
+  if (pressure !== "critical" && remainingAfterLowMemory > policy.maxWarmIdleSessions) {
     const excess = remainingAfterLowMemory - policy.maxWarmIdleSessions;
     const poolCapCandidates = evictable
       .filter((candidate) => !plannedIds.has(candidate.providerSessionId))
@@ -678,7 +678,7 @@ export function planIdleSessionEvictions(
           compareLruCandidates(left, right),
       );
     for (const candidate of poolCapCandidates.slice(0, excess)) {
-      select(candidate, "pool_cap", candidate.compactionPending);
+      select(candidate, "pool_cap", false);
     }
   }
 

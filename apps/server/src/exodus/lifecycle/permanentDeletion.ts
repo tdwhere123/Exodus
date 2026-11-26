@@ -20,7 +20,7 @@ import {
   resolveArchiveSuccessor,
 } from "./archiveLifecycle.ts";
 import {
-  cancelDeletionEffectsInTx,
+  cancelDeletionWorkInTx,
   insertDeletionJobInTx,
   invalidateBotBindingsInTx,
   listDeletionStepsForJobInTx,
@@ -90,7 +90,10 @@ export const establishDeletionBarrierInTx = Effect.fn("ExodusLifecycle.establish
         for (const value of yield* revokeDeletionGrantsInTx(bot.botId, now)) {
           changes.push({ kind: "upsert", entity: { entity: "grant", value } });
         }
-        yield* cancelDeletionEffectsInTx(bot.botId, now);
+        const workChanges = yield* cancelDeletionWorkInTx(bot.botId, now).pipe(
+          Effect.catchIf((error) => error._tag !== "SqlError", Effect.die),
+        );
+        changes.push(...workChanges);
         const job = yield* insertDeletionJobInTx(
           BotDeletionJobId.make(uuidV4Unsafe()),
           bot.botId,

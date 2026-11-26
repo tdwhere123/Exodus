@@ -238,6 +238,31 @@ describe("idleSessionPool", () => {
     ]);
   });
 
+  it.each([8 * GiB, GiB])(
+    "preserves optional compaction when capping the pool at %i bytes available",
+    (availableMemoryBytes) => {
+      const plan = planIdleSessionEvictions(
+        [
+          candidate("pending-old", { compactionPending: true, lastIdleAtMs: 100 }),
+          candidate("regular", { lastIdleAtMs: 200 }),
+          candidate("pending-new", { compactionPending: true, lastIdleAtMs: 300 }),
+        ],
+        {
+          maxWarmIdleSessions: 1,
+          memory: { availableMemoryBytes, totalMemoryBytes: 16 * GiB },
+        },
+      );
+      assert.deepEqual(
+        plan.map((item) => [item.providerSessionId, item.skipOptionalCompaction]),
+        [
+          [sid("regular"), false],
+          [sid("pending-old"), false],
+        ],
+      );
+      assert.equal(plan[1]?.reason, "pool_cap");
+    },
+  );
+
   it("evicts non-compaction-pending sessions first under critical memory, then compactionPending with skipOptionalCompaction, while never evicting busy or compactionInFlight sessions", () => {
     const plan = planIdleSessionEvictions(
       [
@@ -253,7 +278,7 @@ describe("idleSessionPool", () => {
         candidate("regular-new", { compactionPending: false, lastIdleAtMs: 300, idleSeq: 3 }),
       ],
       {
-        maxWarmIdleSessions: 4,
+        maxWarmIdleSessions: 1,
         memory: { availableMemoryBytes: 256 * MiB, totalMemoryBytes: 16 * GiB },
       },
     );
