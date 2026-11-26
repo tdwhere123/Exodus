@@ -198,6 +198,7 @@ export const makeSendRoomMessageEnvelope = (input: {
   readonly replyToMessageId?: MessageId | null;
   readonly attachments?: ReadonlyArray<ChatAttachment>;
   readonly composerContext?: OrchestrationMessageContext;
+  readonly heldQueueDispositions?: SendRoomMessagePayload["heldQueueDispositions"];
 }): CommandEnvelope =>
   makeCommandEnvelope({
     requestId: input.requestId,
@@ -210,6 +211,9 @@ export const makeSendRoomMessageEnvelope = (input: {
       ...(input.replyToMessageId === undefined ? {} : { replyToMessageId: input.replyToMessageId }),
       ...(input.attachments === undefined ? {} : { attachments: [...input.attachments] }),
       ...(input.composerContext === undefined ? {} : { composerContext: input.composerContext }),
+      ...(input.heldQueueDispositions === undefined
+        ? {}
+        : { heldQueueDispositions: input.heldQueueDispositions }),
     }) as CommandEnvelope["payload"],
   });
 

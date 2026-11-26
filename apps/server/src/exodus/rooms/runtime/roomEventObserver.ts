@@ -204,7 +204,7 @@ export const reconcileFinishedRoomReplies = Effect.fn("RoomEventObserver.reconci
             AND official.native_run_id = m.run_id AND official.native_message_id = m.message_id
             AND official.publication_status <> 'publishing'
         )
-      ORDER BY m.created_at, m.rowid
+      ORDER BY m.rowid
     `;
     for (const reply of replies) {
       yield* publishRoomReply(reply, reply, true);

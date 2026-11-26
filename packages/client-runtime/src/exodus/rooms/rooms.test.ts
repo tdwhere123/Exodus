@@ -1,5 +1,6 @@
 import {
   AuthOrchestrationOperateScope,
+  PositiveInt,
   ProjectId,
   ProviderInstanceId,
   RunAttemptId,
@@ -230,6 +231,14 @@ describe("Exodus Room client-runtime envelopes and selectors", () => {
           { kind: "resource", resourceKind: "file", path: "src/index.ts" },
         ],
         replyToMessageId: msg1,
+        heldQueueDispositions: [
+          {
+            botId: botReviewer,
+            bindingId: BindingId.make("binding-reviewer"),
+            action: "resume_then_send",
+            expectedPauseVersion: PositiveInt.make(3),
+          },
+        ],
       }),
       makeRetryRoomDeliveryEnvelope({
         requestId: "req-retry",
@@ -281,6 +290,16 @@ describe("Exodus Room client-runtime envelopes and selectors", () => {
     expect(envelopes[0]?.payload).toMatchObject({ name: "Architecture Lounge" });
     expect(envelopes[1]?.expectedVersion).toBe(1);
     expect(envelopes[9]?.expectedVersion).toBeNull();
+    expect(envelopes[6]?.payload).toMatchObject({
+      heldQueueDispositions: [
+        {
+          botId: botReviewer,
+          bindingId: "binding-reviewer",
+          action: "resume_then_send",
+          expectedPauseVersion: 3,
+        },
+      ],
+    });
     expect(envelopes[9]?.payload).toMatchObject({ expectedVersion: "attempt-1" });
 
     expect(() => makeCreateRoomEnvelope({ requestId: "req-bad", name: "   " })).toThrow();

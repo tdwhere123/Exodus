@@ -17,6 +17,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { runMigrations } from "../../persistence/Migrations.ts";
+import { publishCompletedWorkResultInTx } from "./workResultPublication.ts";
 import {
   appendRetryAttempt,
   cancelWorkItem,
@@ -263,6 +264,54 @@ describe("workState pure state machine", () => {
 });
 
 describe("workStore SQLite persistence", () => {
+  it.effect("publishes the final complete Worker block in projection order", () =>
+    Effect.gen(function* () {
+      const sql = yield* setupDatabase;
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const { workItem } = yield* createWorkItemWithInitialAttemptInTx({
+            goal: "Produce a result",
+            completionCondition: "Result available",
+            origin,
+            responsibleBotId: botId,
+            projectId,
+            bindingId: workerBinding1,
+            childThreadId: workerThread1,
+            launchMode: "idle_standalone",
+            parentRunId: null,
+            delegatedTaskId: null,
+            now: t1,
+          });
+          const runId = RunId.make("worker-result-run");
+          yield* sql`
+          INSERT INTO orchestration_v2_projection_messages
+            (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
+          VALUES
+            ('worker-first', ${workerThread1}, ${runId}, 'assistant', 0, ${t3}, ${t4}, json_object('text', 'First block')),
+            ('worker-final', ${workerThread1}, ${runId}, 'assistant', 0, ${t1}, ${t2}, json_object('text', 'Final block')),
+            ('worker-empty', ${workerThread1}, ${runId}, 'assistant', 0, ${t2}, ${t2}, json_object('text', ' ')),
+            ('worker-streaming', ${workerThread1}, ${runId}, 'assistant', 1, ${t2}, ${t2}, json_object('text', 'Partial'))
+        `;
+          const result = yield* publishCompletedWorkResultInTx(workerThread1, workItem, runId, t4);
+          expect(result).toEqual({ sourceId: "worker-result:worker-final", revision: 1 });
+          expect(
+            yield* sql`
+          SELECT owner_id, native_scope_id, native_id, publication_status
+          FROM exodus_source_refs WHERE source_id = ${result!.sourceId}
+        `,
+          ).toEqual([
+            {
+              owner_id: workItem.workItemId,
+              native_scope_id: workerThread1,
+              native_id: "worker-final",
+              publication_status: "committed",
+            },
+          ]);
+        }),
+      );
+    }).pipe(Effect.provide(sqlite)),
+  );
+
   it.effect("moves a failed retry to waiting after its last superseded Run settles", () =>
     Effect.gen(function* () {
       const sql = yield* setupDatabase;

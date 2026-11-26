@@ -2,7 +2,6 @@ import {
   CommandId,
   EventId,
   type MessageId as NativeMessageId,
-  NonNegativeInt,
   RunId,
   type ThreadId,
 } from "@exodus/contracts";
@@ -402,48 +401,6 @@ const appendDeliveryProjection = Effect.fn("RoomDelivery.appendProjection")(func
   ]);
 });
 
-const decodeQueuePause = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      version: Schema.Number,
-      hold: Schema.Unknown,
-    }),
-  ),
-);
-
-const withHeldQueueResumeIfPaused = Effect.fn("RoomDelivery.withHeldQueueResume")(
-  function* (effect: {
-    readonly id: string;
-    readonly threadId: ThreadId;
-    readonly request: ExodusDispatchEffect;
-  }) {
-    if (effect.request.message.heldQueueDisposition !== undefined) return effect;
-    const sql = yield* SqlClient.SqlClient;
-    const [row] = yield* sql<{ readonly pauseJson: string | null }>`
-    SELECT json_extract(payload_json, '$.queuePause') AS pauseJson
-    FROM orchestration_v2_projection_threads
-    WHERE thread_id = ${effect.threadId}
-    LIMIT 1
-  `;
-    if (row?.pauseJson == null) return effect;
-    const parsed = decodeQueuePause(row.pauseJson);
-    if (Option.isNone(parsed) || parsed.value.hold == null) return effect;
-    return {
-      ...effect,
-      request: {
-        ...effect.request,
-        message: {
-          ...effect.request.message,
-          heldQueueDisposition: {
-            action: "resume_then_send" as const,
-            expectedPauseVersion: NonNegativeInt.make(parsed.value.version),
-          },
-        },
-      },
-    };
-  },
-);
-
 export const dispatchRoomDelivery = Effect.fn("RoomDelivery.dispatch")(function* <E, R>(
   effect: { id: string; threadId: ThreadId; request: ExodusDispatchEffect },
   native: Parameters<typeof dispatchNative<E, R>>[0],
@@ -466,11 +423,7 @@ export const dispatchRoomDelivery = Effect.fn("RoomDelivery.dispatch")(function*
     Effect.gen(function* () {
       if ((yield* recordDispatchStatus(commandId, "claim")) !== "dispatch") return;
       yield* restore(
-        withHeldQueueResumeIfPaused(effect).pipe(
-          Effect.flatMap((dispatchEffect) => dispatchNative(native, dispatchEffect)),
-          Effect.timeout(timeout),
-          Effect.result,
-        ),
+        dispatchNative(native, effect).pipe(Effect.timeout(timeout), Effect.result),
       ).pipe(Effect.ensuring(recordDispatchStatus(commandId, "settle").pipe(Effect.orDie)));
     }),
   );

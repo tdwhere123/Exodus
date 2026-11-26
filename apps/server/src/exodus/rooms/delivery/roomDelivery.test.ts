@@ -166,7 +166,8 @@ const seed = Effect.fn("RoomDeliveryTest.seed")(function* () {
             'roomRevision', 1, 'memberRevision', 1, 'coordinatorBotId', ${a},
             'modelSelection', json_object('instanceId', ${pi}, 'model', 'fixture/model', 'effort', 'medium'),
             'sources', json_array(json_object('sourceId', ${sourceId}, 'revision', 1)),
-            'inputs', json_object()),
+            'inputs', json_object(),
+            'queueControl', json_object('observedPauseVersion', NULL, 'disposition', NULL)),
           'accepted', 1, ${when}, ${when})
       `;
       }
@@ -319,65 +320,154 @@ it.effect("rejects a stop request naming another member's active run", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("stops one binding and cancels only its unstarted native queue item", () =>
+const startRecipient = Effect.fn("RoomDeliveryTest.startRecipient")(function* ({
+  threadId,
+  request,
+}: Effect.Success<ReturnType<typeof seed>>["first"]) {
+  const native = yield* OrchestratorV2;
+  const modelSelection = { instanceId: pi, model: "fixture/model" };
+  yield* native.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make(`create:${threadId}`),
+    threadId,
+    title: threadId,
+    projectId: ProjectId.make("room-fixture"),
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
+  });
+  const messageId = NativeMessageId.make(`active:${threadId}`);
+  yield* native.dispatch({
+    ...request.message,
+    commandId: CommandId.make(`start:${threadId}`),
+    threadId,
+    messageId,
+    modelSelection,
+    dispatchMode: { type: "start_immediately" },
+  });
+  const projection = yield* native.getThreadProjection(threadId);
+  return projection.runs.find((run) => run.userMessageId === messageId)!;
+});
+
+it.effect("reserves Room control requests before native effects and reconciles replay", () =>
   Effect.gen(function* () {
-    const { first, second, command } = yield* seed();
+    const { sql, first, second, command } = yield* seed();
+    const admission = yield* CommandAdmission;
     const native = yield* OrchestratorV2;
-    const modelSelection = { instanceId: pi, model: "fixture/model" };
-    for (const { threadId, request } of [first, second]) {
-      yield* native.dispatch({
-        type: "thread.create",
-        commandId: CommandId.make(`create:${threadId}`),
-        threadId,
-        title: threadId,
-        projectId: ProjectId.make("room-fixture"),
-        modelSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-        createdBy: "user",
-        creationSource: "web",
-      });
-      yield* native.dispatch({
-        ...request.message,
-        commandId: CommandId.make(`start:${threadId}`),
-        threadId,
-        messageId: NativeMessageId.make(`active:${threadId}`),
-        modelSelection,
-        dispatchMode: { type: "start_immediately" },
-      });
-    }
+    const running = yield* startRecipient(first);
+    yield* startRecipient(second);
     for (const effect of yield* effects())
       yield* dispatchRoomDelivery(effect, native.dispatch, "30 seconds");
     const firstBefore = yield* native.getThreadProjection(first.threadId);
     const secondBefore = yield* native.getThreadProjection(second.threadId);
-    const running = firstBefore.runs.find(
-      (run) => run.userMessageId === `active:${first.threadId}`,
-    )!;
     const queued = firstBefore.runs.find(
       (run) => run.userMessageId === first.request.message.messageId,
     )!;
     assert.equal(queued.status, "queued");
-    const dependencies = Layer.mock(ThreadManagementService)({ dispatch: native.dispatch });
+    const stopRequest = command(RoomStopMemberRunCommand, { botId: a, runId: running.id });
+    const cancelRequest = command(RoomCancelDeliveryCommand, { deliveryId: first.deliveryId });
+    const dispatched: string[] = [];
+    const dependencies = Layer.mock(ThreadManagementService)({
+      dispatch: Effect.fn("RoomDeliveryTest.dispatchControl")(function* (
+        nativeCommand: Parameters<typeof native.dispatch>[0],
+      ) {
+        const request = nativeCommand.type === "run.interrupt" ? stopRequest : cancelRequest;
+        // Race another command at the last boundary before the native mutation.
+        const conflict = yield* admission
+          .admit(
+            { ...request, command: "fixture.conflict" },
+            Effect.die("A different fingerprint may not enter its write"),
+          )
+          .pipe(Effect.flip, Effect.orDie);
+        assert.deepEqual(conflict, { _tag: "request_conflict", requestId: request.requestId });
+        const [nativeReceipt] = yield* sql`
+          SELECT 1 FROM orchestration_command_receipts WHERE command_id = ${nativeCommand.commandId}
+        `.pipe(Effect.orDie);
+        assert.isUndefined(nativeReceipt);
+        dispatched.push(nativeCommand.type);
+        return yield* native.dispatch(nativeCommand);
+      }),
+    });
     const stop = roomDeliveryCommandHandlers.get(RoomStopMemberRunCommand)!;
-    const receipt = yield* stop(
-      command(RoomStopMemberRunCommand, { botId: a, runId: running.id }),
-    ).pipe(Effect.provide(dependencies));
+    const receipt = yield* stop(stopRequest).pipe(Effect.provide(dependencies));
     assert.equal(receipt.outcome.kind, "success");
     assert.equal(
       (yield* native.getThreadProjection(first.threadId)).thread.queuePause?.hold?.reason,
       "user_stop",
     );
+    assert.deepEqual(yield* stop(stopRequest).pipe(Effect.provide(dependencies)), receipt);
     const cancel = roomDeliveryCommandHandlers.get(RoomCancelDeliveryCommand)!;
-    const cancelled = yield* cancel(
-      command(RoomCancelDeliveryCommand, { deliveryId: first.deliveryId }),
-    ).pipe(Effect.provide(dependencies));
+    yield* sql`
+      CREATE TRIGGER fail_room_control_finalization
+      BEFORE UPDATE OF outcome_json ON exodus_command_receipts
+      WHEN json_type(OLD.outcome_json, '$.nativeControlIntent') = 'object'
+      BEGIN SELECT RAISE(ABORT, 'simulated receipt finalization failure'); END;
+    `;
+    const failed = yield* cancel(cancelRequest).pipe(Effect.provide(dependencies), Effect.flip);
+    assert.equal(failed._tag, "internal_fault");
+    assert.equal((yield* readRoomDelivery(first))?.status, "native_accepted");
+    const [pending] = yield* sql<{ receiptId: string }>`
+      SELECT receipt_id AS receiptId FROM exodus_command_receipts
+      WHERE request_id = ${cancelRequest.requestId}
+        AND json_extract(outcome_json, '$.error._tag') = 'unknown_outcome'
+    `;
+    assert.isDefined(pending);
+    yield* sql`DROP TRIGGER fail_room_control_finalization`;
+    const cancelled = yield* cancel(cancelRequest).pipe(Effect.provide(dependencies));
     assert.equal(cancelled.outcome.kind, "success");
+    assert.equal(cancelled.receiptId, pending!.receiptId);
+    assert.deepEqual(yield* cancel(cancelRequest).pipe(Effect.provide(dependencies)), cancelled);
+    assert.deepEqual(dispatched, ["run.interrupt", "queued-run.cancel"]);
     const firstAfter = yield* native.getThreadProjection(first.threadId);
     assert.equal(firstAfter.runs.find((run) => run.id === queued.id)?.status, "cancelled");
     assert.deepEqual(yield* native.getThreadProjection(second.threadId), secondBefore);
     assert.equal((yield* readRoomDelivery(first))?.status, "cancelled");
+    assert.equal((yield* readRoomDelivery(second))?.status, "native_accepted");
+  }).pipe(Effect.provide(nativeLayer)),
+);
+
+it.effect("keeps a hold established after a Room delivery was admitted", () =>
+  Effect.gen(function* () {
+    const { first, second, command } = yield* seed();
+    const native = yield* OrchestratorV2;
+    const active = yield* startRecipient(first);
+    yield* startRecipient(second);
+    yield* native.dispatch({
+      ...first.request.message,
+      commandId: CommandId.make("prior-queued-message"),
+      messageId: NativeMessageId.make("prior-queued-message"),
+      threadId: first.threadId,
+      modelSelection: { instanceId: pi, model: "fixture/model" },
+    });
+    const stop = roomDeliveryCommandHandlers.get(RoomStopMemberRunCommand)!;
+    const receipt = yield* stop(
+      command(RoomStopMemberRunCommand, { botId: a, runId: active.id }),
+    ).pipe(Effect.provide(Layer.mock(ThreadManagementService)({ dispatch: native.dispatch })));
+    assert.equal(receipt.outcome.kind, "success");
+    const paused = yield* native.getThreadProjection(first.threadId);
+    assert.isNotNull(paused.thread.queuePause?.hold);
+    assert.deepEqual((yield* readRoomDelivery(first))?.frozenInput.queueControl, {
+      observedPauseVersion: null,
+      disposition: null,
+    });
+
+    for (const effect of yield* effects())
+      yield* dispatchRoomDelivery(effect, native.dispatch, "30 seconds");
+
+    const after = yield* native.getThreadProjection(first.threadId);
+    assert.deepEqual(after.thread.queuePause, paused.thread.queuePause);
+    assert.equal(
+      after.runs.find((run) => run.userMessageId === "prior-queued-message")?.status,
+      "queued",
+    );
+    assert.isUndefined(
+      after.runs.find((run) => run.userMessageId === first.request.message.messageId),
+    );
+    assert.equal((yield* readRoomDelivery(first))?.status, "rejected");
     assert.equal((yield* readRoomDelivery(second))?.status, "native_accepted");
   }).pipe(Effect.provide(nativeLayer)),
 );

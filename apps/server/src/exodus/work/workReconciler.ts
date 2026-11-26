@@ -1,11 +1,6 @@
 import { EventId, RunId, ThreadId, type OrchestrationV2Run } from "@exodus/contracts";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
-import {
-  Revision,
-  SourceId,
-  type DomainProjectionChange,
-  type WorkAttempt,
-} from "@exodus/contracts/exodus";
+import { type DomainProjectionChange, type WorkAttempt } from "@exodus/contracts/exodus";
 import type { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -27,8 +22,8 @@ import {
 import { awaitStartupRecovery } from "../recovery/startupBarriers.ts";
 import { DispatchExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import { workerContinuationSnapshotPrefix } from "../runtime/executionDispatch.ts";
-import { mainMessageDigest } from "../sources/mainMessageSources.ts";
 import { hasWorkerGrant, readWorkerOrigin } from "./workAdmission.ts";
+import { publishCompletedWorkResultInTx } from "./workResultPublication.ts";
 import { workerStopCommand } from "./workService.ts";
 import {
   attachAttemptRunIdInTx,
@@ -196,28 +191,15 @@ const make = Effect.gen(function* () {
             changes: [...attached.changes, ...requestChanges],
           };
         }
-        let source = null;
-        if (run.status === "completed") {
-          const [message] = yield* sql<{ readonly id: string; readonly text: string }>`
-          SELECT message_id AS id, json_extract(payload_json, '$.text') AS text
-          FROM orchestration_v2_projection_messages
-          WHERE run_id = ${runId} AND thread_id = ${threadId} AND role = 'assistant' AND streaming = 0
-            AND length(trim(json_extract(payload_json, '$.text'))) > 0
-          ORDER BY updated_at DESC, message_id DESC LIMIT 1
-        `;
-          if (message !== undefined) {
-            const sourceId = SourceId.make(`worker-result:${message.id}`);
-            const timestamp = DateTime.formatIso(yield* DateTime.now);
-            yield* sql`
-            INSERT INTO exodus_source_refs (source_id, owner_kind, owner_id, native_kind, native_scope_id,
-              native_id, author_kind, author_bot_id, revision, digest, publication_status, created_at)
-            VALUES (${sourceId}, 'restricted_work', ${attempt.workItemId}, 'thread_message', ${threadId},
-              ${message.id}, 'bot', ${attached.workItem.responsibleBotId}, 1, ${mainMessageDigest(message.text)},
-              'committed', ${timestamp})
-          `;
-            source = { sourceId, revision: Revision.make(1) };
-          }
-        }
+        const source =
+          run.status === "completed"
+            ? yield* publishCompletedWorkResultInTx(
+                threadId,
+                attached.workItem,
+                runId,
+                DateTime.formatIso(yield* DateTime.now),
+              )
+            : null;
         const settled = yield* recordAttemptTerminalInTx({
           attemptId: attempt.attemptId,
           outcome: run.status === "completed" && source === null ? "failed" : run.status,
