@@ -52,6 +52,13 @@ import * as RemoteOpenTargets from "../../environment/RemoteOpenTargets.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as EnvironmentTheme from "../../settings/environmentTheme.ts";
 import { CommandAdmission } from "../../exodus/admission/CommandAdmission.ts";
+import * as LifecycleService from "../../exodus/lifecycle/lifecycleService.ts";
+import * as MilestoneDeepLink from "../../exodus/notifications/milestoneDeepLink.ts";
+import { AutomationGrants } from "../../exodus/observation/automationGrants.ts";
+import { ObservationQuery } from "../../exodus/observation/observationQuery.ts";
+import { RichContentService } from "../../exodus/rich-content/richContentService.ts";
+import { UsageAttribution } from "../../exodus/usage/UsageAttribution.ts";
+import { PhysicalResourceAdmission } from "../../process/resourceAdmission.ts";
 import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
 import * as IssueService from "../../issue/IssueService.ts";
 import * as IssueTrackerConnections from "../../issue/IssueTrackerConnections.ts";
@@ -134,6 +141,13 @@ import { makeSystemDevicePreviewHandlers } from "./systemDevicePreviewHandlers.t
 
 const layerBaseMocks = Layer.mergeAll(
   Layer.mock(CommandAdmission)({}),
+  Layer.mock(AutomationGrants)({}),
+  Layer.mock(LifecycleService.LifecycleService)({}),
+  Layer.mock(MilestoneDeepLink.MilestoneDeepLink)({}),
+  Layer.mock(ObservationQuery)({}),
+  Layer.mock(RichContentService)({}),
+  Layer.mock(UsageAttribution)({}),
+  Layer.mock(PhysicalResourceAdmission)({}),
   Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({}),
   Layer.mock(ThreadManagementService.ThreadManagementService)({}),
   Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
@@ -257,7 +271,7 @@ const buildHandlerGroups = Effect.fn("test.buildHandlerGroups")(function* (
 ) {
   const refreshGitStatus = (_cwd: string) => Effect.void;
   return [
-    yield* makeOrchestrationHandlers(),
+    yield* makeOrchestrationHandlers({ currentSession: session }),
     yield* makeProjectWorkspaceHandlers({ refreshGitStatus }),
     yield* makeGitTerminalHandlers({ refreshGitStatus }),
     yield* makeCollaborationHandlers({ currentSession: session, refreshGitStatus }),

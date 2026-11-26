@@ -15,6 +15,7 @@ import {
 } from "@exodus/contracts/exodus";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -137,6 +138,10 @@ export class MilestoneDeepLink extends Context.Service<
       target: DeepLinkTarget,
       caller: ExecutionCallerContext,
     ) => Effect.Effect<DeepLinkResolution, InternalFault>;
+    readonly openForPrincipal: (
+      target: DeepLinkTarget,
+      principal: SourceAuthorization.VerifiedHumanPrincipal,
+    ) => Effect.Effect<DeepLinkResolution, InternalFault>;
   }
 >()("@exodus/server/exodus/notifications/milestoneDeepLink") {}
 
@@ -232,33 +237,102 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const verifyWorkItemDisclosuresLiveInTx = Effect.fn(
+    "MilestoneDeepLink.verifyWorkDisclosures",
+  )(function* (workItemId: WorkItemId, targetBotId: BotId, audienceKind: SourceOwner["kind"]) {
+    const [attempt] = yield* sql<{ readonly snapshotJson: string | null }>`
+      SELECT snap.snapshot_json AS snapshotJson
+      FROM exodus_work_items AS wi
+      JOIN exodus_work_attempts AS att ON att.attempt_id = wi.current_attempt_id
+      JOIN exodus_execution_snapshots AS snap ON snap.snapshot_id = att.execution_snapshot_id
+      WHERE wi.work_item_id = ${workItemId}
+      LIMIT 1
+    `;
+    if (attempt?.snapshotJson == null) return true;
+    let parsed: { disclosures?: ReadonlyArray<{ disclosureId: string; revision: number }> };
+    try {
+      parsed = JSON.parse(attempt.snapshotJson) as typeof parsed;
+    } catch {
+      return false;
+    }
+    const disclosures = parsed.disclosures ?? [];
+    if (disclosures.length === 0) return true;
+    if (audienceKind === "room" || audienceKind === "project") return false;
+    const now = DateTime.formatIso(yield* DateTime.now);
+    for (const pinned of disclosures) {
+      const [row] = yield* sql`
+        SELECT 1 FROM exodus_source_disclosure_grants
+        WHERE disclosure_id = ${pinned.disclosureId}
+          AND target_bot_id = ${targetBotId}
+          AND revision = ${pinned.revision}
+          AND revoked_at IS NULL
+          AND (expires_at IS NULL OR expires_at > ${now})
+        LIMIT 1
+      `;
+      if (row === undefined) return false;
+    }
+    return true;
+  });
+
   const openWorkItem = Effect.fn("MilestoneDeepLink.openWorkItem")(function* (
     caller: ExecutionCallerContext,
     workItemId: WorkItemId,
   ) {
     const [item] = yield* sql<{
-      readonly originConversationId: string;
+      readonly originConversationId: string | null;
       readonly originAudienceJson: string;
+      readonly responsibleBotId: string;
       readonly projectId: string | null;
     }>`
       SELECT origin_conversation_id AS originConversationId,
-             origin_audience_json AS originAudienceJson, project_id AS projectId
+             origin_audience_json AS originAudienceJson,
+             responsible_bot_id AS responsibleBotId,
+             project_id AS projectId
       FROM exodus_work_items WHERE work_item_id = ${workItemId}
     `;
     if (item === undefined) return deny("not_found");
-    if (item.originConversationId !== caller.conversationId) {
-      const [attempt] = yield* sql<{ readonly attemptId: string }>`
-        SELECT attempt_id AS attemptId FROM exodus_work_attempts
-        WHERE work_item_id = ${workItemId} AND child_thread_id = ${caller.threadId}
-      `;
-      if (attempt === undefined) {
-        const audience = decodeAudience(item.originAudienceJson);
-        if (Option.isNone(audience) || audience.value.kind !== "room") {
+    const audience = decodeAudience(item.originAudienceJson);
+    if (Option.isNone(audience)) return deny("source_scope_denied");
+    const [attempt] = yield* sql<{ readonly attemptId: string }>`
+      SELECT attempt_id AS attemptId FROM exodus_work_attempts
+      WHERE work_item_id = ${workItemId} AND child_thread_id = ${caller.threadId}
+    `;
+    if (attempt === undefined) {
+      if (item.originConversationId === null) {
+        if (audience.value.kind === "bot_private") {
+          if (
+            caller.botId !== audience.value.botId ||
+            (caller.kind !== "bot_main" && caller.kind !== "bot_fork")
+          ) {
+            return deny("source_scope_denied");
+          }
+        } else if (audience.value.kind === "room") {
+          const membership = yield* authorizeRoomMember(caller.botId, audience.value.roomId);
+          if (membership !== undefined) return membership;
+        } else {
+          return deny("source_scope_denied");
+        }
+      } else if (item.originConversationId !== caller.conversationId) {
+        if (audience.value.kind !== "room") {
           return deny("source_scope_denied");
         }
         const membership = yield* authorizeRoomMember(caller.botId, audience.value.roomId);
         if (membership !== undefined) return membership;
+      } else if (audience.value.kind === "bot_private" && caller.botId !== audience.value.botId) {
+        return deny("source_scope_denied");
       }
+      if (caller.botId !== item.responsibleBotId && audience.value.kind !== "room") {
+        return deny("source_scope_denied");
+      }
+    }
+    if (
+      !(yield* verifyWorkItemDisclosuresLiveInTx(
+        workItemId,
+        BotId.make(item.responsibleBotId),
+        audience.value.kind,
+      ))
+    ) {
+      return deny("source_scope_denied");
     }
     const grant = yield* authorizeGrant(
       caller.botId,
@@ -267,7 +341,10 @@ const make = Effect.gen(function* () {
     if (grant !== undefined) return grant;
     return allow({
       workItemId,
-      conversationId: ConversationId.make(item.originConversationId),
+      ...(item.originConversationId === null
+        ? {}
+        : { conversationId: ConversationId.make(item.originConversationId) }),
+      ...(audience.value.kind === "room" ? { roomId: audience.value.roomId } : {}),
       botId: caller.botId,
       projectId: item.projectId === null ? null : ProjectId.make(item.projectId),
     });
@@ -278,17 +355,211 @@ const make = Effect.gen(function* () {
     sourceId: SourceId,
   ) {
     const source = yield* lookupFormalSource(sourceId).pipe(Effect.catch(asFault));
-    if (source === undefined) return deny("not_found");
+    if (source === undefined || source.deletedAt !== null) return deny("not_found");
     const access = yield* authorization.authorizeSourceRead(caller, source);
     if (access.decision === "deny") return deny(access.reason);
     const owner = source.owner;
     return allow({
       sourceId,
-      botId: owner.kind === "bot_private" ? owner.botId : caller.botId,
+      ...(owner.kind === "user_private"
+        ? {}
+        : { botId: owner.kind === "bot_private" ? owner.botId : caller.botId }),
       ...(owner.kind === "room" ? { roomId: owner.roomId } : {}),
       ...(owner.kind === "restricted_work" ? { workItemId: owner.workItemId } : {}),
-      projectId: owner.kind === "project" ? owner.projectId : caller.projectId,
+      projectId:
+        owner.kind === "project"
+          ? owner.projectId
+          : owner.kind === "user_private"
+            ? null
+            : caller.projectId,
     });
+  });
+
+  const openThreadForPrincipalInTx = Effect.fn("MilestoneDeepLink.openPrincipalThread")(
+    function* (target: Extract<DeepLinkTarget, { kind: "thread" }>) {
+      const [row] = yield* sql<{
+        readonly bindingId: string;
+        readonly conversationId: string | null;
+        readonly botId: string;
+        readonly projectId: string | null;
+        readonly status: string;
+        readonly lifecycle: string;
+      }>`
+        SELECT b.binding_id AS bindingId, b.conversation_id AS conversationId, b.bot_id AS botId,
+               b.project_id AS projectId, b.status, bot.lifecycle
+        FROM exodus_execution_bindings AS b
+        JOIN exodus_bots AS bot ON bot.bot_id = b.bot_id
+        WHERE b.thread_id = ${target.threadId}
+        ORDER BY b.generation DESC, b.rowid DESC
+        LIMIT 1
+      `;
+      if (row === undefined) return deny("not_found");
+      if (row.lifecycle !== "active") return deny("bot_not_active");
+      if (row.status !== "valid") return deny("binding_invalidated");
+      return allow({
+        ...(row.conversationId === null
+          ? {}
+          : { conversationId: ConversationId.make(row.conversationId) }),
+        threadId: target.threadId,
+        botId: BotId.make(row.botId),
+        bindingId: BindingId.make(row.bindingId),
+        projectId: row.projectId === null ? null : ProjectId.make(row.projectId),
+      });
+    },
+  );
+
+  const openRoomForPrincipalInTx = Effect.fn("MilestoneDeepLink.openPrincipalRoom")(function* (
+    target: Extract<DeepLinkTarget, { kind: "room" }>,
+  ) {
+    const [room] = yield* sql<{
+      readonly conversationId: string;
+      readonly coordinatorBotId: string;
+      readonly projectId: string | null;
+      readonly lifecycle: string;
+    }>`
+      SELECT r.conversation_id AS conversationId, r.coordinator_bot_id AS coordinatorBotId,
+             r.project_id AS projectId, bot.lifecycle
+      FROM exodus_rooms AS r
+      JOIN exodus_bots AS bot ON bot.bot_id = r.coordinator_bot_id
+      WHERE r.room_id = ${target.roomId}
+    `;
+    if (room === undefined) return deny("not_found");
+    if (room.lifecycle === "deleted") return deny("bot_not_active");
+    return allow({
+      roomId: target.roomId,
+      conversationId: ConversationId.make(room.conversationId),
+      botId: BotId.make(room.coordinatorBotId),
+      projectId: room.projectId === null ? null : ProjectId.make(room.projectId),
+    });
+  });
+
+  const openConversationForPrincipalInTx = Effect.fn(
+    "MilestoneDeepLink.openPrincipalConversation",
+  )(function* (target: Extract<DeepLinkTarget, { kind: "conversation" }>) {
+    const [conv] = yield* sql<{
+      readonly kind: string;
+      readonly botId: string | null;
+      readonly roomId: string | null;
+      readonly projectId: string | null;
+      readonly lifecycle: string | null;
+    }>`
+      SELECT c.kind, c.bot_id AS botId, c.room_id AS roomId, c.project_id AS projectId,
+             b.lifecycle
+      FROM exodus_conversations AS c
+      LEFT JOIN exodus_bots AS b ON b.bot_id = c.bot_id
+      WHERE c.conversation_id = ${target.conversationId}
+    `;
+    if (conv === undefined) return deny("not_found");
+    if (conv.kind === "room") {
+      return conv.roomId === null
+        ? deny("not_found")
+        : allow({
+            roomId: RoomId.make(conv.roomId),
+            conversationId: target.conversationId,
+            projectId: conv.projectId === null ? null : ProjectId.make(conv.projectId),
+          });
+    }
+    if (conv.lifecycle !== "active") return deny("bot_not_active");
+    const [binding] = yield* sql<{
+      readonly bindingId: string;
+      readonly threadId: string;
+      readonly projectId: string | null;
+    }>`
+      SELECT binding_id AS bindingId, thread_id AS threadId, project_id AS projectId
+      FROM exodus_execution_bindings
+      WHERE conversation_id = ${target.conversationId} AND status = 'valid'
+      ORDER BY generation DESC, rowid DESC
+      LIMIT 1
+    `;
+    return allow({
+      conversationId: target.conversationId,
+      ...(binding === undefined
+        ? { projectId: conv.projectId === null ? null : ProjectId.make(conv.projectId) }
+        : {
+            threadId: binding.threadId as ThreadId,
+            bindingId: BindingId.make(binding.bindingId),
+            projectId: binding.projectId === null ? null : ProjectId.make(binding.projectId),
+          }),
+      ...(conv.botId === null ? {} : { botId: BotId.make(conv.botId) }),
+    });
+  });
+
+  const openWorkItemForPrincipalInTx = Effect.fn("MilestoneDeepLink.openPrincipalWorkItem")(
+    function* (target: Extract<DeepLinkTarget, { kind: "workItem" }>) {
+      const [item] = yield* sql<{
+        readonly originConversationId: string | null;
+        readonly originAudienceJson: string;
+        readonly responsibleBotId: string;
+        readonly projectId: string | null;
+        readonly lifecycle: string;
+      }>`
+        SELECT wi.origin_conversation_id AS originConversationId,
+               wi.origin_audience_json AS originAudienceJson,
+               wi.responsible_bot_id AS responsibleBotId,
+               wi.project_id AS projectId,
+               bot.lifecycle
+        FROM exodus_work_items AS wi
+        JOIN exodus_bots AS bot ON bot.bot_id = wi.responsible_bot_id
+        WHERE wi.work_item_id = ${target.workItemId}
+      `;
+      if (item === undefined) return deny("not_found");
+      if (item.lifecycle !== "active") return deny("bot_not_active");
+      const audience = decodeAudience(item.originAudienceJson);
+      return allow({
+        workItemId: target.workItemId,
+        ...(item.originConversationId === null
+          ? {}
+          : { conversationId: ConversationId.make(item.originConversationId) }),
+        ...(Option.isSome(audience) && audience.value.kind === "room"
+          ? { roomId: audience.value.roomId }
+          : {}),
+        botId: BotId.make(item.responsibleBotId),
+        projectId: item.projectId === null ? null : ProjectId.make(item.projectId),
+      });
+    },
+  );
+
+  const openSourceForPrincipalInTx = Effect.fn("MilestoneDeepLink.openPrincipalSource")(
+    function* (
+      target: Extract<DeepLinkTarget, { kind: "source" }>,
+      principal: SourceAuthorization.VerifiedHumanPrincipal,
+    ) {
+      const source = yield* lookupFormalSource(target.sourceId).pipe(Effect.catch(asFault));
+      if (source === undefined || source.deletedAt !== null) return deny("not_found");
+      const access = yield* authorization.authorizeHumanSourceRead(principal, source);
+      if (access.decision === "deny") return deny(access.reason);
+      const { owner } = source;
+      return allow({
+        sourceId: target.sourceId,
+        ...(owner.kind === "bot_private" ? { botId: owner.botId } : {}),
+        ...(owner.kind === "room" ? { roomId: owner.roomId } : {}),
+        ...(owner.kind === "restricted_work" ? { workItemId: owner.workItemId } : {}),
+        ...(owner.kind === "project" ? { projectId: owner.projectId } : {}),
+      });
+    },
+  );
+
+  const openForPrincipalInTx = Effect.fn("MilestoneDeepLink.openForPrincipalInTx")(function* (
+    target: DeepLinkTarget,
+    principal: SourceAuthorization.VerifiedHumanPrincipal,
+  ) {
+    if (!SourceAuthorization.isVerifiedHumanPrincipal(principal)) {
+      return deny("source_scope_denied");
+    }
+    switch (target.kind) {
+      case "thread":
+        return yield* openThreadForPrincipalInTx(target);
+      case "room":
+        return yield* openRoomForPrincipalInTx(target);
+      case "conversation":
+        return yield* openConversationForPrincipalInTx(target);
+      case "workItem":
+        return yield* openWorkItemForPrincipalInTx(target);
+      case "source":
+        return yield* openSourceForPrincipalInTx(target, principal);
+      default:
+        return deny("not_found");
+    }
   });
 
   // Route carries identity pointers only; this path never dispatches a model or orchestration command.
@@ -330,6 +601,9 @@ const make = Effect.gen(function* () {
   return MilestoneDeepLink.of({
     open: Effect.fn("MilestoneDeepLink.open")((target, caller) =>
       run(open(target, caller), target.kind !== "source"),
+    ),
+    openForPrincipal: Effect.fn("MilestoneDeepLink.openForPrincipal")((target, principal) =>
+      run(openForPrincipalInTx(target, principal), true),
     ),
   });
 });

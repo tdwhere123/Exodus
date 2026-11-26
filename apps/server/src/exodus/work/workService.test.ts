@@ -1,29 +1,51 @@
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { RunId, RuntimeRequestId, ThreadId } from "@exodus/contracts";
+import {
+  PI_DRIVER_KIND,
+  ProviderInstanceId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  type ServerProvider,
+} from "@exodus/contracts";
 import {
   BindingId,
+  ExecutionSnapshot,
   RequestId,
   Revision,
+  SourceDisclosureId,
   SourceId,
+  StartWorkerResult,
   WorkAnswerRuntimeRequestCommand,
+  WorkStartWorkerCommand,
   type CommandEnvelope,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { ServerConfig } from "../../config.ts";
 import {
+  grantProject,
   insertBinding,
   insertSource,
   layer,
   layerNoScratchProjects,
   mainCaller,
+  projectA,
+  roomCaller,
+  roomId,
   seedMainBot,
+  seedRoomMember,
   seedWorker,
   workerCaller,
 } from "../authorization/Authorization.testkit.ts";
+import { createSourceDisclosureInTx } from "../authorization/sourceDisclosureStore.ts";
+import { readExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import { RuntimePolicyV2 } from "../../orchestration-v2/projects/RuntimePolicy.ts";
 import { ProjectStoreV2 } from "../../orchestration-v2/projects/ProjectStore.ts";
 import { ThreadManagementService } from "../../orchestration-v2/threads/ThreadManagementService.ts";
@@ -273,4 +295,187 @@ it.effect("reserves a Worker answer key and commits a single native outbox effec
       ),
     ),
   ),
+);
+
+it.effect(
+  "admits a projectless isolated Worker with live user_private disclosure and rejects missing disclosure or Room laundering",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* seedRoomMember();
+      yield* grantProject("grant-work-room-origin");
+      const sql = yield* SqlClient.SqlClient;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig;
+      const service = yield* WorkService;
+      const now = "2026-11-26T00:00:00.000Z";
+      const privId = SourceId.make("src-work-user-priv");
+      const instanceId = ProviderInstanceId.make("pi-main");
+      yield* sql`
+        UPDATE exodus_bots
+        SET default_provider_instance_id = ${instanceId},
+            default_model = 'openai/gpt-5',
+            default_effort = 'off'
+        WHERE bot_id = ${mainCaller.botId}
+      `;
+      yield* sql`
+        UPDATE exodus_execution_bindings
+        SET project_id = NULL
+        WHERE binding_id = ${mainCaller.bindingId}
+      `;
+      yield* sql`
+        INSERT INTO exodus_rooms (
+          room_id, conversation_id, name, coordinator_bot_id, project_id, next_seq, revision,
+          created_at, updated_at
+        ) VALUES (${roomId}, ${roomCaller.conversationId}, 'Room', ${mainCaller.botId}, ${projectA}, 1, 1, ${now}, ${now})
+      `;
+      yield* sql`
+        INSERT INTO exodus_room_members (
+          room_id, bot_id, status, revision, joined_at, removed_at, updated_at
+        ) VALUES (${roomId}, ${mainCaller.botId}, 'active', 1, ${now}, NULL, ${now})
+      `;
+      yield* sql`
+        INSERT INTO exodus_source_refs (
+          source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+          author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
+        ) VALUES (
+          ${privId}, 'user_private', 'user', 'environment_event', 'sub:work-priv', 'evt:work-priv',
+          'system', NULL, 1, 'priv-digest', 'committed', ${now}, NULL
+        )
+      `;
+      yield* sql`
+        INSERT INTO exodus_command_receipts (
+          request_id, receipt_id, command_type, request_digest, payload_hash,
+          outcome_kind, outcome_json, attempt_id, native_commands_json, created_at
+        ) VALUES (
+          'req-work-disc', 'rec-work-disc', 'exodus.disclosure.grant', 'd1', 'p1',
+          'success', 'null', NULL, '[]', ${now}
+        )
+      `;
+
+      const startPrivateWorker = (requestId: string, originCaller: typeof mainCaller) =>
+        service.startWorker(
+          {
+            requestId: RequestId.make(requestId),
+            expectedVersion: null,
+            command: WorkStartWorkerCommand,
+            payload: {
+              origin: {
+                conversationId: originCaller.conversationId,
+                bindingId: originCaller.bindingId,
+                messageId: null,
+                initiator: { kind: "user" },
+                audience:
+                  originCaller.kind === "room_member"
+                    ? { kind: "room", roomId }
+                    : { kind: "bot_private", botId: mainCaller.botId },
+              },
+              responsibleBotId: mainCaller.botId,
+              projectId: null,
+              goal: "Analyze private observation",
+              completionCondition: "Summarize insights privately",
+              prompt: "Analyze the disclosed private source.",
+              explicitSources: [{ sourceId: privId, revision: Revision.make(1) }],
+            },
+          },
+          { kind: "user" },
+        );
+
+      // Without a disclosure grant, starting a projectless Worker referencing user_private denies.
+      const deniedMissing = yield* startPrivateWorker("req-start-missing-disc", mainCaller);
+      expect(deniedMissing.outcome).toEqual({
+        kind: "error",
+        error: { _tag: "permission_denied" },
+      });
+
+      const disclosureId = SourceDisclosureId.make("disc-work-1");
+      yield* sql.withTransaction(
+        createSourceDisclosureInTx({
+          disclosureId,
+          targetBotId: mainCaller.botId,
+          sourceId: privId,
+          sourceRevision: Revision.make(1),
+          commandRequestId: RequestId.make("req-work-disc"),
+        }),
+      );
+
+      // Room anti-laundering: Room origin cannot access user_private even when bot holds disclosure.
+      const deniedRoom = yield* startPrivateWorker("req-start-room-launder", roomCaller);
+      expect(deniedRoom.outcome).toEqual({
+        kind: "error",
+        error: { _tag: "permission_denied" },
+      });
+
+      // Live disclosure + private audience starts in isolated non-project cwd and pins disclosure.
+      const admitted = yield* startPrivateWorker("req-start-allowed", mainCaller);
+      expect(admitted.outcome.kind).toBe("success");
+      if (admitted.outcome.kind !== "success") return;
+      const decoded = Schema.decodeUnknownSync(StartWorkerResult)(admitted.outcome.value);
+      expect(decoded.workItem.projectId).toBeNull();
+      expect(decoded.attempt.executionSnapshotId).not.toBeNull();
+      const snapshot = yield* readExecutionSnapshot({
+        snapshotId: decoded.attempt.executionSnapshotId!,
+      });
+      expect(snapshot).toBeDefined();
+      expect(snapshot?.workspaceIdentity.cwdSource).toBe("override");
+      const expectedIsolatedCwd = yield* fs.realPath(
+        path.join(config.stateDir, "exodus-isolated-workers", decoded.attempt.attemptId),
+      );
+      expect(snapshot?.workspaceIdentity.cwd).toBe(expectedIsolatedCwd);
+      expect(snapshot?.disclosures?.map((d) => d.disclosureId)).toEqual([disclosureId]);
+      expect(snapshot?.sourceDependencies).toEqual([{ sourceId: privId, revision: 1 }]);
+      const [outboxEffect] = yield* sql<{ readonly payloadJson: string }>`
+        SELECT payload_json AS payloadJson FROM orchestration_v2_effect_outbox
+        WHERE effect_type = 'exodus.native.dispatch'
+      `;
+      expect(JSON.parse(outboxEffect!.payloadJson)).toMatchObject({
+        create: {
+          projectId: `exodus-isolated-worker:${decoded.attempt.attemptId}`,
+          workspaceRoot: snapshot?.workspaceIdentity.cwd,
+        },
+      });
+      // Keep ExecutionSnapshot schema referenced for strict type check verification.
+      expect(Schema.is(ExecutionSnapshot)(snapshot)).toBe(true);
+    }).pipe(
+      Effect.provide(
+        Layer.unwrap(
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "work-svc-isolated-" });
+            const piProvider: ServerProvider = {
+              provider: "openai",
+              driver: PI_DRIVER_KIND,
+              instanceId: ProviderInstanceId.make("pi-main"),
+              enabled: true,
+              installed: true,
+              availability: "available",
+              status: "ready",
+              auth: { status: "authenticated" },
+              models: [{ slug: "openai/gpt-5", name: "GPT-5" }],
+            } as unknown as ServerProvider;
+            const infra = Layer.mergeAll(
+              Layer.mock(ServerConfig)({ stateDir } as never),
+              Layer.mock(ThreadManagementService)({}),
+              Layer.mock(RuntimePolicyV2)({}),
+              Layer.mock(ProjectStoreV2)({}),
+              Layer.mock(ProviderInstanceRegistry)({
+                getInstance: (id) =>
+                  Effect.succeed(
+                    id === ProviderInstanceId.make("pi-main")
+                      ? ({ driverKind: PI_DRIVER_KIND, enabled: true } as never)
+                      : undefined,
+                  ),
+              }),
+              Layer.mock(ProviderRegistry)({
+                getProviders: Effect.succeed([piProvider]),
+              }),
+              layerNoScratchProjects,
+              NodeServices.layer,
+            );
+            return workLayer.pipe(Layer.provide(infra), Layer.provideMerge(infra), Layer.provideMerge(layer));
+          }),
+        ).pipe(Effect.provide(NodeServices.layer)),
+      ),
+    ),
 );

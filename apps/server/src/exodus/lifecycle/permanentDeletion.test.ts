@@ -204,11 +204,23 @@ const seedRule = Effect.fn("PermanentDeletionTest.seedRule")(function* (
   yield* createRuleInTx({
     ruleId: ObservationRuleId.make(name),
     subscriptionId,
-    executorKind: "bot_conversation",
+    executorKind: "bot_worker",
     responsibleBotId: caller.botId,
-    targetConversationId: caller.conversationId,
     targetProjectId: ProjectId.make("test-project"),
     workflowName: null,
+    creatorKind: "user",
+    grantId: null,
+    grantRevision: null,
+    action: {
+      schemaVersion: 1,
+      executorKind: "bot_worker",
+      subject: `Observe ${name}`,
+      params: {},
+      toolIds: [],
+      audience: { kind: "bot_private", botId: caller.botId },
+    },
+    pendingProposal: null,
+    resumeAfterSequence: null,
     coalesceWindowMs: 0,
     offlineCatchupEnabled: false,
     maxWakesPerWindow: 1,
@@ -486,6 +498,76 @@ it.effect(
       VALUES (${botA}, 'test-project', 'active', 1, ${timestamp}, ${timestamp})
     `;
       yield* sql`
+      INSERT INTO exodus_source_refs (
+        source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+        author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
+      ) VALUES (
+        'user-private-src', 'user_private', 'user', 'environment_event', 'sub:up', 'evt:up',
+        'system', NULL, 1, 'up-digest', 'committed', ${timestamp}, NULL
+      )
+    `;
+      yield* sql`
+      INSERT INTO exodus_command_receipts (
+        request_id, receipt_id, command_type, request_digest, payload_hash,
+        outcome_kind, outcome_json, attempt_id, native_commands_json, created_at
+      ) VALUES
+        ('req-del-ag', 'rec-del-ag', 'automation.putGrant', 'd1', 'p1', 'success', 'null', NULL, '[]', ${timestamp}),
+        ('req-del-dg', 'rec-del-dg', 'exodus.disclosure.grant', 'd2', 'p2', 'success', 'null', NULL, '[]', ${timestamp})
+    `;
+      yield* sql`
+      INSERT INTO exodus_automation_grants (
+        grant_id, bot_id, project_id, ceiling_json, revision, revoked_at,
+        command_request_id, created_at, updated_at
+      ) VALUES (
+        'grant-del-a', ${botA}, 'test-project',
+        ${JSON.stringify({
+          schemaVersion: 1,
+          sourceSelectors: [{ ownerKind: "project", projectId: ProjectId.make("test-project") }],
+          triggers: ["webhook"],
+          allowedActions: [
+            {
+              schemaVersion: 1,
+              executorKind: "bot_worker",
+              toolIds: [],
+              audience: { kind: "bot_private", botId: botA },
+            },
+          ],
+          allowedToolIds: [],
+          runtimeCeiling: { maxRuntimeMode: "approval-required" },
+          allowedAudiences: [{ kind: "bot_private", botId: botA }],
+          minIntervalMs: 0,
+          quotaWindowMs: 60_000,
+          maxRunsPerWindow: 1,
+          maxCostUnitsPerWindow: null,
+          maxConcurrency: 1,
+          maxDepth: 0,
+          maxFanOut: 1,
+          allowWebhook: true,
+          allowOfflineCatchup: false,
+        })},
+        1, NULL, 'req-del-ag', ${timestamp}, ${timestamp}
+      )
+    `;
+      yield* sql`
+      INSERT INTO exodus_source_disclosure_grants (
+        disclosure_id, target_bot_id, rule_id, source_id, source_revision,
+        subscription_id, expires_at, revoked_at, revision, command_request_id,
+        created_at, updated_at
+      ) VALUES (
+        'disc-del-a', ${botA}, 'private-shared-rule', 'user-private-src', 1,
+        NULL, NULL, NULL, 1, 'req-del-dg', ${timestamp}, ${timestamp}
+      )
+    `;
+      yield* sql`
+      INSERT INTO exodus_observation_deliveries (
+        delivery_id, subscription_id, rule_id, rule_version, channel, coalesce_key,
+        event_ids_json, source_refs_json, status, created_at, updated_at
+      ) VALUES (
+        'del-shared-hist', ${shared}, 'private-shared-rule', 1, 'worker_execution',
+        'del-shared-hist', '[]', '[]', 'admitted', ${timestamp}, ${timestamp}
+      )
+    `;
+      yield* sql`
       UPDATE exodus_execution_bindings SET status = 'invalidated', invalidation_reason = 'bot_archived'
       WHERE binding_id = ${fork.bindingId}
     `;
@@ -668,9 +750,24 @@ it.effect(
       assert.equal((yield* readSubscriptionInTx(shared))?.status, "active");
       assert.deepStrictEqual(
         yield* sql`
-      SELECT rule_id AS id FROM exodus_observation_rules
+      SELECT rule_id AS id, status FROM exodus_observation_rules ORDER BY rule_id
     `,
-        [{ id: "sibling-rule" }],
+        [
+          { id: "private-shared-rule", status: "unbound" },
+          { id: "sibling-rule", status: "active" },
+        ],
+      );
+      assert.deepStrictEqual(
+        yield* sql`
+      SELECT count(*) AS cnt FROM exodus_automation_grants WHERE bot_id = ${botA} AND revoked_at IS NULL
+    `,
+        [{ cnt: 0 }],
+      );
+      assert.deepStrictEqual(
+        yield* sql`
+      SELECT count(*) AS cnt FROM exodus_source_disclosure_grants WHERE target_bot_id = ${botA} AND revoked_at IS NULL
+    `,
+        [{ cnt: 0 }],
       );
       assert.deepStrictEqual(
         yield* sql`

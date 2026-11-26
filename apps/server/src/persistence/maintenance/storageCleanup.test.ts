@@ -823,7 +823,7 @@ describe("checkpoint ref cleanup", () => {
         })}`;
         yield* service.runNow;
         expect(yield* listRefs()).toEqual(refs.toSorted());
-        yield* sql`UPDATE orchestration_v2_effect_outbox SET status = 'succeeded'`;
+        yield* sql`UPDATE orchestration_v2_effect_outbox SET status = 'succeeded', outcome_code = 'succeeded'`;
         yield* service.runNow;
         expect(yield* listRefs()).toEqual([]);
       }).pipe(Effect.provide(Sqlite.layerMemory)),

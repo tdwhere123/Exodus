@@ -169,6 +169,7 @@ export class PhysicalResourceAdmission extends Context.Service<
   {
     readonly snapshot: SubscriptionRef.SubscriptionRef<AdmissionSnapshot>;
     readonly handle: (request: ResourceRequest) => Effect.Effect<PermitResponse>;
+    readonly reconcileStartup: () => Effect.Effect<boolean>;
   }
 >()("@exodus/server/process/PhysicalResourceAdmission") {}
 
@@ -231,6 +232,7 @@ const recordOperationalNotices = Effect.fn("PhysicalResourceAdmission.observeNot
       "wait_entry",
       "wait_recovered",
       "workspace_conflict",
+      "unverified_drain",
     ]);
     yield* SubscriptionRef.changes(snapshot).pipe(
       Stream.runForEach(
@@ -351,11 +353,14 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
   yield* Effect.addFinalizer(() =>
     lock === null ? Effect.void : Effect.promise(() => lock!.close()),
   );
+  const quarantinedOps = new Set<string>();
   const drain = Effect.fn("PhysicalResourceAdmission.drain")(function* (
     op: Operation,
     exitSignal?: "SIGKILL",
   ) {
-    if (op.phase !== "cleanup_unknown") transition(op, "draining", "release");
+    if (op.phase !== "cleanup_unknown" && op.phase !== "draining") {
+      transition(op, "draining", "release");
+    }
     const result = op.scopeCreated
       ? yield* drainScope(op.directory, op.epoch === epoch).pipe(
           Effect.provideService(FileSystem.FileSystem, fs),
@@ -363,6 +368,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
         )
       : { empty: true, oomKilled: false };
     if (result.empty) {
+      quarantinedOps.delete(op.operationId);
       yield* op.workspaceRelease ?? Effect.void;
       const reason = result.oomKilled
         ? "confirmed_oom"
@@ -372,7 +378,8 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       transition(op, "terminal", reason);
       operations.delete(op.operationId);
       return reason;
-    } else if (op.phase !== "cleanup_unknown") {
+    } else if (!quarantinedOps.has(op.operationId)) {
+      quarantinedOps.add(op.operationId);
       transition(op, "cleanup_unknown", "unverified_drain");
     }
     return "cleanup_unknown";
@@ -397,13 +404,17 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
           if ((yield* fs.stat(domain + "/" + entry)).type === "Directory") return false;
           continue;
         }
+        const directory = domain + "/" + entry;
+        if ([...operations.values()].some((existing) => existing.directory === directory)) {
+          continue;
+        }
         const op: Operation = {
-          operationId: domain + "/" + entry,
+          operationId: directory,
           epoch: "prior",
           runId: "",
           sessionId: "",
           requestedBytes: GiB,
-          directory: domain + "/" + entry,
+          directory,
           phase: "cleanup_unknown",
           expiresAt: 0,
           waitReason: null,
@@ -456,7 +467,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
           );
     let drained = false;
     const leaseNow = yield* monotonicMillis;
-    for (const op of operations.values()) {
+    for (const op of [...operations.values()]) {
       if (op.expiresAt <= leaseNow || op.phase === "cleanup_unknown") {
         const before = op.phase;
         yield* drain(op);
@@ -578,8 +589,15 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
         }
         if (op.expiresAt <= leaseNow || req.action === "finish") {
           const reason = yield* drain(op, req.action === "finish" ? req.exitSignal : undefined);
+          if (op.phase === "terminal") yield* updateWaiters(sample, sampleEpoch);
           yield* publish();
           return response(op.phase === "terminal" && req.action === "finish" ? 200 : 409, reason);
+        }
+        if (op.phase === "cleanup_unknown" || op.phase === "draining") {
+          const reason = yield* drain(op);
+          if (op.phase === "terminal") yield* updateWaiters(sample, sampleEpoch);
+          yield* publish();
+          return response(409, reason);
         }
         op.expiresAt = leaseNow + leaseMs;
         if (req.action === "reserve") {
@@ -655,7 +673,19 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       ),
     );
   }
-  return PhysicalResourceAdmission.of({ snapshot, handle });
+  const reconcileStartup = () =>
+    guard.withPermits(1)(
+      Effect.gen(function* () {
+        if (!owned) yield* claim;
+        else owned = yield* reconcile;
+        if (owned && host !== undefined && sampleEpoch !== undefined && operations.size > 0) {
+          const sample = yield* host.latest;
+          yield* updateWaiters(sample, sampleEpoch);
+        }
+        return owned;
+      }).pipe(Effect.uninterruptible),
+    );
+  return PhysicalResourceAdmission.of({ snapshot, handle, reconcileStartup });
 });
 
 export const layer = Layer.effect(PhysicalResourceAdmission, make());

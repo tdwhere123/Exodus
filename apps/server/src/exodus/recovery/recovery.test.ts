@@ -13,6 +13,7 @@ import {
   type OrchestrationV2AppThread,
 } from "@exodus/contracts";
 import {
+  AutomationGrantId,
   BotId,
   BindingId,
   ConversationId,
@@ -55,7 +56,7 @@ import {
   seedWorker,
   workerCaller,
 } from "../authorization/Authorization.testkit.ts";
-import type { MainService } from "../main/MainService.ts";
+import type { WorkService } from "../work/workService.ts";
 import { nativeCommandReferences } from "../effects/DispatchEffect.ts";
 import { establishDeletionBarrierInTx } from "../lifecycle/permanentDeletion.ts";
 import { makeObservationExecution } from "../observation/observationExecution.ts";
@@ -417,14 +418,73 @@ const seedWake = Effect.fn("RecoveryFixture.seedWake")(function* (
       nextDueAt: null,
     }),
   );
+  const grantId = AutomationGrantId.make(`grant:${id}`);
+  const grantEnvelope = {
+    requestId: RequestId.make(`grant-req:${id}`),
+    command: "automation.putGrant",
+    expectedVersion: null,
+    payload: { id },
+  };
+  yield* insertReceipt(
+    sql,
+    grantEnvelope.command,
+    fingerprintRequest(grantEnvelope),
+    {
+      requestId: grantEnvelope.requestId,
+      receiptId: ReceiptId.make(`receipt-grant:${id}`),
+      createdAt: at,
+      outcome: { kind: "success", value: { grantId } },
+    },
+    { attemptId: null, nativeCommands: [] },
+  );
+  const audience = { kind: "bot_private" as const, botId };
+  yield* sql`
+    INSERT INTO exodus_automation_grants (
+      grant_id, bot_id, project_id, ceiling_json, revision, revoked_at,
+      command_request_id, created_at, updated_at
+    ) VALUES (
+      ${grantId}, ${botId}, ${projectA},
+      ${JSON.stringify({
+        schemaVersion: 1,
+        sourceSelectors: [{ ownerKind: "project", projectId: projectA }],
+        triggers: ["webhook"],
+        allowedActions: [{ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience }],
+        allowedToolIds: [],
+        runtimeCeiling: { maxRuntimeMode: "approval-required" },
+        allowedAudiences: [audience],
+        minIntervalMs: 0,
+        quotaWindowMs: 60_000,
+        maxRunsPerWindow: 10,
+        maxCostUnitsPerWindow: null,
+        maxConcurrency: 5,
+        maxDepth: 0,
+        maxFanOut: 10,
+        allowWebhook: true,
+        allowOfflineCatchup: true,
+      })},
+      1, NULL, ${grantEnvelope.requestId}, ${at}, ${at}
+    )
+  `;
   const rule = yield* createRuleInTx({
     ruleId: ObservationRuleId.make(`rule:${id}`),
     subscriptionId: sub.subscriptionId,
-    executorKind: "bot_conversation",
+    executorKind: "bot_worker",
     responsibleBotId: botId,
-    targetConversationId: mainCaller.conversationId,
     targetProjectId: projectA,
     workflowName: null,
+    creatorKind: "user",
+    grantId,
+    grantRevision: Revision.make(1),
+    action: {
+      schemaVersion: 1,
+      executorKind: "bot_worker",
+      subject: "Inspect recovered observation",
+      params: {},
+      toolIds: [],
+      audience,
+    },
+    pendingProposal: null,
+    resumeAfterSequence: null,
     coalesceWindowMs: 0,
     offlineCatchupEnabled,
     maxWakesPerWindow: 10,
@@ -469,25 +529,30 @@ it.effect("suppresses offline wakes by default and only admits one authorized op
     yield* TestClock.setTime(Date.parse(startedAt));
     const previousCursor = yield* readCursorInTx(off.subscriptionId);
     const report = yield* reconcileObservationSubscriptionsOnStartup(startedAt);
-    assert.include(report, { eligibleWakes: 1, suppressedOffline: 3, deniedAuth: 2 });
+    assert.include(report, {
+      eligibleWakes: 1,
+      suppressedOffline: 3,
+      withheldPaused: 2,
+      deniedAuth: 0,
+    });
     assert.include(yield* readCursorInTx(off.subscriptionId), {
       coverageMode: "history_gap",
       coveredThroughAt: previousCursor?.coveredThroughAt ?? null,
     });
     const calls: string[] = [];
-    const main = {
-      send: (input) =>
+    const work: Pick<WorkService["Service"], "startWorker"> = {
+      startWorker: (envelope) =>
         Effect.sync(() => {
-          calls.push(input.text);
+          calls.push(JSON.stringify(envelope.payload));
           return {
-            result: {
-              snapshotId: ExecutionSnapshotId.make("snapshot:recovered"),
-              threadId: mainCaller.threadId,
-            },
-          } as Effect.Success<ReturnType<MainService["Service"]["send"]>>;
+            requestId: envelope.requestId,
+            receiptId: ReceiptId.make("receipt:worker-mock"),
+            createdAt: startedAt,
+            outcome: { kind: "error", error: { _tag: "internal_fault" } },
+          };
         }),
-    } satisfies Pick<MainService["Service"], "send">;
-    const execution = makeObservationExecution({ main });
+    };
+    const execution = makeObservationExecution({ work });
     yield* execution.drain();
     yield* execution.drain();
     assert.lengthOf(calls, 1);
@@ -511,7 +576,7 @@ it.effect("suppresses offline wakes by default and only admits one authorized op
   }).pipe(Effect.provide(services)),
 );
 
-it.effect("settles an unknown observation wake only when admission has a durable receipt", () =>
+it.effect("settles an unknown observation wake from a durable receipt or execution record", () =>
   Effect.gen(function* () {
     yield* seedMainBot();
     yield* grantProject("observations-grant");
@@ -519,12 +584,12 @@ it.effect("settles an unknown observation wake only when admission has a durable
     const rule = yield* seedWake("unknown-wakes", true);
     const [admitted, unproven] = yield* sql<{ id: string }>`
       UPDATE exodus_observation_deliveries SET status = 'unknown'
-      WHERE rule_id = ${rule.ruleId} AND channel = 'bot_wake' RETURNING delivery_id AS id
+      WHERE rule_id = ${rule.ruleId} AND channel = 'worker_execution' RETURNING delivery_id AS id
     `;
     if (admitted === undefined || unproven === undefined) return yield* Effect.die("Missing wakes");
     const envelope = {
       requestId: RequestId.make(`observation:${admitted.id}`),
-      command: "main.send",
+      command: "exodus.work.startWorker",
       expectedVersion: null,
       payload: {},
     };
@@ -540,30 +605,73 @@ it.effect("settles an unknown observation wake only when admission has a durable
       },
       { attemptId: null, nativeCommands: [] },
     );
-    yield* sql`UPDATE exodus_observation_rules SET status = 'paused' WHERE rule_id = ${rule.ruleId}`;
+
+    // Also test restoring a receiptless unknown delivery from its durable Worker attempt.
+    const restoredRule = yield* seedWake("unknown-restored", true);
+    const [restoredDelivery] = yield* sql<{ id: string }>`
+      UPDATE exodus_observation_deliveries SET status = 'unknown'
+      WHERE rule_id = ${restoredRule.ruleId} AND channel = 'worker_execution'
+      RETURNING delivery_id AS id
+    `;
+    if (restoredDelivery === undefined) return yield* Effect.die("Missing restored delivery");
+    yield* sql`
+      UPDATE exodus_observation_deliveries SET status = 'suppressed_offline'
+      WHERE rule_id = ${restoredRule.ruleId} AND delivery_id <> ${restoredDelivery.id}
+    `;
+    yield* seedWorker();
+    const seededWork = yield* createWorkItemWithInitialAttemptInTx({
+      goal: "Recovered observation work",
+      completionCondition: "Report recovered result",
+      origin: {
+        conversationId: null,
+        bindingId: null,
+        initiator: { kind: "automation", deliveryId: restoredDelivery.id },
+        audience: { kind: "bot_private", botId },
+        messageId: null,
+      },
+      responsibleBotId: botId,
+      projectId: projectA,
+      bindingId: workerCaller.bindingId,
+      childThreadId: workerCaller.threadId,
+      launchMode: "idle_standalone",
+      parentRunId: null,
+      delegatedTaskId: null,
+    });
+
+    yield* sql`UPDATE exodus_observation_rules SET status = 'paused'
+      WHERE rule_id IN (${rule.ruleId}, ${restoredRule.ruleId})`;
     const startedAt = "2026-11-26T00:00:05.000Z";
     yield* TestClock.setTime(Date.parse(startedAt));
     assert.include(yield* reconcileObservationSubscriptionsOnStartup(startedAt), {
       settledReceipts: 1,
+      restoredExecutions: 1,
       eligibleWakes: 0,
     });
     assert.deepEqual(
       yield* sql`
-      SELECT delivery_id AS id, status FROM exodus_observation_deliveries
-      WHERE delivery_id IN (${admitted.id}, ${unproven.id}) ORDER BY status
+      SELECT delivery_id AS id, status, execution_ref AS executionRef FROM exodus_observation_deliveries
+      WHERE delivery_id IN (${admitted.id}, ${unproven.id}, ${restoredDelivery.id}) ORDER BY delivery_id
     `,
-      [
-        { id: admitted.id, status: "admitted" },
-        { id: unproven.id, status: "unknown" },
-      ],
+      [admitted, unproven, { id: restoredDelivery.id }]
+        .map((row) => ({
+          id: row.id,
+          status:
+            row.id === unproven.id
+              ? "unknown"
+              : "admitted",
+          executionRef:
+            row.id === restoredDelivery.id ? seededWork.attempt.attemptId : null,
+        }))
+        .sort((l, r) => (l.id < r.id ? -1 : l.id > r.id ? 1 : 0)),
     );
   }).pipe(Effect.provide(services)),
 );
 
 it.effect(
-  "settles an unknown pull-request watch wake from a durable receipt and leaves an unproven row unknown",
+  "settles an unknown pull-request watch wake from a durable receipt without mutating opaque keys",
   () =>
     Effect.gen(function* () {
+      yield* seedMainBot();
       const sql = yield* SqlClient.SqlClient;
       const created = yield* createSubscriptionInTx(
         subscription("pull-request-watches:recovery", {
@@ -573,22 +681,50 @@ it.effect(
           nextDueAt: null,
         }),
       );
+      const prRule = yield* createRuleInTx({
+        ruleId: ObservationRuleId.make("rule:pr-recovery"),
+        subscriptionId: created.subscriptionId,
+        executorKind: "bot_worker",
+        responsibleBotId: botId,
+        targetProjectId: null,
+        workflowName: null,
+        creatorKind: "user",
+        grantId: null,
+        grantRevision: null,
+        action: {
+          schemaVersion: 1,
+          executorKind: "bot_worker",
+          subject: "Review PR update",
+          params: {},
+          toolIds: [],
+          audience: { kind: "bot_private", botId },
+        },
+        pendingProposal: null,
+        resumeAfterSequence: null,
+        coalesceWindowMs: 0,
+        offlineCatchupEnabled: false,
+        maxWakesPerWindow: 5,
+        quotaWindowMs: 60_000,
+        status: "active",
+        createdAt: at,
+        updatedAt: at,
+      });
       const admittedId = "delivery:pr-watch-admitted";
       const unprovenId = "delivery:pr-watch-unproven";
       for (const deliveryId of [admittedId, unprovenId]) {
         yield* sql`
           INSERT INTO exodus_observation_deliveries (
-            delivery_id, subscription_id, rule_id, channel, coalesce_key, event_ids_json,
-            source_refs_json, status, reason, created_at, updated_at
+            delivery_id, subscription_id, rule_id, rule_version, channel, coalesce_key,
+            event_ids_json, source_refs_json, status, reason, created_at, updated_at
           ) VALUES (
-            ${deliveryId}, ${created.subscriptionId}, NULL, 'bot_wake', ${deliveryId},
-            '[]', '[]', 'unknown', 'Native admission outcome is unsettled', ${at}, ${at}
+            ${deliveryId}, ${created.subscriptionId}, ${prRule.ruleId}, 1, 'worker_execution',
+            ${deliveryId}, '[]', '[]', 'unknown', 'Native admission outcome is unsettled', ${at}, ${at}
           )
         `;
       }
       const envelope = {
         requestId: RequestId.make(`observation:${admittedId}`),
-        command: "main.send",
+        command: "exodus.work.startWorker",
         expectedVersion: null,
         payload: {},
       };
@@ -612,12 +748,13 @@ it.effect(
       });
       assert.deepEqual(
         yield* sql`
-          SELECT delivery_id AS id, status FROM exodus_observation_deliveries
+          SELECT delivery_id AS id, status, coalesce_key AS coalesceKey
+          FROM exodus_observation_deliveries
           WHERE delivery_id IN (${admittedId}, ${unprovenId}) ORDER BY status
         `,
         [
-          { id: admittedId, status: "admitted" },
-          { id: unprovenId, status: "unknown" },
+          { id: admittedId, status: "admitted", coalesceKey: admittedId },
+          { id: unprovenId, status: "unknown", coalesceKey: unprovenId },
         ],
       );
     }).pipe(Effect.provide(services)),
@@ -671,12 +808,13 @@ it.effect.each(["pending", "running", "admitted"] as const)(
         terminalOutcome: dispatchState === "pending" ? "cancelled" : null,
       });
       const effectState = sql`
-      SELECT status, last_error AS reason FROM orchestration_v2_effect_outbox WHERE effect_id = ${effect.id}
+      SELECT status, outcome_code AS outcomeCode, last_error AS reason
+      FROM orchestration_v2_effect_outbox WHERE effect_id = ${effect.id}
     `;
       assert.deepEqual(yield* effectState, [
         dispatchState === "pending"
-          ? { status: "cancelled", reason: Barriers.blockedEffectReason }
-          : { status: "running", reason: null },
+          ? { status: "cancelled", outcomeCode: "cancelled", reason: Barriers.blockedEffectReason }
+          : { status: "running", outcomeCode: null, reason: null },
       ]);
 
       const recovery = yield* Recovery.ExodusRecoveryService;
@@ -684,9 +822,10 @@ it.effect.each(["pending", "running", "admitted"] as const)(
       assert.equal(report.unknownEffectsHeld, dispatchState === "running" ? 1 : 0);
       assert.deepEqual(yield* effectState, [
         dispatchState === "admitted"
-          ? { status: "succeeded", reason: null }
+          ? { status: "succeeded", outcomeCode: "succeeded", reason: null }
           : {
               status: "cancelled",
+              outcomeCode: dispatchState === "running" ? "unknown_native_effect" : "cancelled",
               reason:
                 dispatchState === "running"
                   ? Barriers.blockedUnknownEffectReason

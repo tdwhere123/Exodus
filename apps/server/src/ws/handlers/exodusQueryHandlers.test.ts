@@ -5,22 +5,27 @@ import {
   AuthSessionId,
   EventId,
   MessageId,
+  ProjectId,
   ProviderInstanceId,
   RpcScopeAuthorization,
   RunId,
   ThreadId,
 } from "@exodus/contracts";
 import {
+  AutomationGrantId,
   BindingId,
   BotDeletionJobId,
   BotDeletionStepKinds,
   BotId,
   type CommandEnvelope,
+  EXODUS_AUTOMATION_COMMAND_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_PERSONA_QUERY_METHODS,
+  EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_RICH_CONTENT_QUERY_METHODS,
+  EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS,
   EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
   EXODUS_WS_METHODS,
@@ -31,10 +36,12 @@ import {
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
+  Revision,
   RichActionId,
   RichComponentId,
   RichViewActionCommand,
   RichViewId,
+  SourceDisclosureId,
 } from "@exodus/contracts/exodus";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Deferred from "effect/Deferred";
@@ -71,6 +78,7 @@ import {
 import * as LifecycleService from "../../exodus/lifecycle/lifecycleService.ts";
 import { insertDeletionJobInTx } from "../../exodus/lifecycle/lifecycleStore.ts";
 import * as MilestoneDeepLink from "../../exodus/notifications/milestoneDeepLink.ts";
+import { layerAutomationGrants } from "../../exodus/observation/automationGrants.ts";
 import * as ObservationQuery from "../../exodus/observation/observationQuery.ts";
 import { RichContentService } from "../../exodus/rich-content/richContentService.ts";
 import { layer as personaRuntimeLayer } from "../../exodus/testkit/personaRuntime.testkit.ts";
@@ -79,6 +87,7 @@ import { PhysicalResourceAdmission } from "../../process/resourceAdmission.ts";
 import { HostResources, HOST_RESOURCE_MAX_STALENESS_MS } from "../../resourceTelemetry/HostResources.ts";
 import {
   VerifiedHostWsSession,
+  makeExodusHumanCommandHandlers,
   makeExodusQueryHandlers,
   makePhysicalResourceQueryHandlers,
 } from "./exodusQueryHandlers.ts";
@@ -117,11 +126,62 @@ const nativeLayer = EventSink.layer.pipe(
   Layer.provideMerge(Layer.merge(NativeEvents.layer, ProjectionStore.layer)),
 );
 
+const baseHostResourcesLayer = Layer.succeed(HostResources, {
+  read: Effect.succeed({
+    epoch: "host-epoch-base",
+    revision: 0,
+    sampledAt: 1_000,
+    freshness: { status: "fresh", maxStalenessMs: HOST_RESOURCE_MAX_STALENESS_MS },
+    measurementScope: {
+      containment: "cgroup_and_host",
+      cgroupPath: "/sys/fs/cgroup/exodus",
+      memoryDomain: "cgroup_clamped_host",
+    },
+    provenance: {
+      cpuUtilization: "cgroup_v2",
+      cpuCount: "cgroup_v2",
+      availableMemoryBytes: "cgroup_v2",
+      totalMemoryBytes: "cgroup_v2",
+      cgroupHeadroom: "cgroup_v2",
+    },
+    cpuUtilization: 0.1,
+    cpuCount: 4,
+    availableMemoryBytes: 2 * 1024 * 1024 * 1024,
+    totalMemoryBytes: 4 * 1024 * 1024 * 1024,
+    limitingHeadroomBytes: 2 * 1024 * 1024 * 1024,
+    swapFreeBytes: null,
+    cpuQuotaPercent: null,
+  }),
+});
+
+const basePhysicalAdmissionLayer = Layer.effect(
+  PhysicalResourceAdmission,
+  SubscriptionRef.make({
+    epoch: "epoch-res-base",
+    revision: 0,
+    operations: [],
+    notices: [],
+    reservedBytes: 0,
+    availableBytes: null,
+  }).pipe(
+    Effect.map((snapshot) =>
+      PhysicalResourceAdmission.of({
+        snapshot,
+        handle: () => Effect.succeed({ status: 200, reason: "ok", epoch: "epoch-res-base" }),
+        reconcileStartup: () => Effect.succeed(true),
+      }),
+    ),
+  ),
+);
+
 const serviceLayer = Layer.mergeAll(
   RichContentService.layer,
   ObservationQuery.layer,
   UsageAttribution.layer,
   MilestoneDeepLink.layer,
+  layerAutomationGrants,
+  baseHostResourcesLayer,
+  basePhysicalAdmissionLayer,
   LifecycleService.layer.pipe(
     Layer.provide(Layer.mergeAll(RichContentService.layer, nativeLayer, IdAllocator.layer)),
   ),
@@ -130,6 +190,7 @@ const serviceLayer = Layer.mergeAll(
 const buildRpcClients = Effect.fn("ExodusQueryHandlersTest.clients")(function* () {
   const dispatch = yield* makeCommandDispatch();
   const queryHandlers = yield* makeExodusQueryHandlers();
+  const commandHandlers = yield* makeExodusHumanCommandHandlers();
   const group = ExodusRpcGroup.middleware(RpcScopeAuthorization);
   const handlers = group.toLayer({
     [EXODUS_WS_METHODS.subscribeProjection]: () => Stream.fail({ _tag: "internal_fault" as const }),
@@ -141,6 +202,7 @@ const buildRpcClients = Effect.fn("ExodusQueryHandlersTest.clients")(function* (
     [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: unavailable,
     [EXODUS_TIMELINE_QUERY_METHODS.search]: unavailable,
     ...queryHandlers,
+    ...commandHandlers,
   });
 
   const makeClient = (
@@ -563,7 +625,135 @@ it.effect(
       const obsUpdates = Array.from(yield* Fiber.join(obsFiber));
       expect(obsUpdates[0]?.kind).toBe("snapshot");
       expect(obsUpdates[1]?.kind).toBe("synchronized");
-      expect(obsUpdates[2]?.kind).toBe("upsert_cursor");
+      expect(obsUpdates[2]?.kind).toBe("delta");
+      if (obsUpdates[2]?.kind === "delta") {
+        expect(obsUpdates[2].delta.change).toMatchObject({
+          kind: "upsert",
+          entity: { entity: "cursor", value: nextCursor },
+        });
+      }
+
+      const obsSummary = yield* readOnly[EXODUS_OBSERVATION_QUERY_METHODS.summary]({ botId });
+      expect(obsSummary.rulesActive).toBe(1);
+      const obsHistory = yield* readOnly[EXODUS_OBSERVATION_QUERY_METHODS.history]({
+        kind: "events",
+        subscriptionId: subId,
+      });
+      expect(obsHistory.kind).toBe("events");
+
+      const physSnap = yield* readOnly[EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot]({});
+      expect(physSnap.epoch).toBe("epoch-res-base");
+
+      // Human principal replay & list works on user_private views without forged caller; unverified sessions fail closed.
+      const privateViewId = RichViewId.make("view-rpc-private");
+      yield* richContent.createView({
+        viewId: privateViewId,
+        author: { kind: "system", originBindingId: mainCaller.bindingId },
+        conversationId: mainCaller.conversationId,
+        projectId: null,
+        title: "Private Review",
+        components: [
+          {
+            kind: "choice_checklist",
+            componentId: RichComponentId.make("choice-priv"),
+            selectionMode: "single",
+            minSelections: 1,
+            maxSelections: 1,
+            allowContinue: false,
+            options: [{ optionId: "opt-p", label: "Confirm", selected: false }],
+            sourceRef: { sourceId: privateSourceId, revision: Revision.make(1) },
+          },
+        ],
+      });
+      expect(
+        (yield* readOnly[EXODUS_RICH_CONTENT_QUERY_METHODS.replay]({ viewId: privateViewId }))
+          .kind,
+      ).toBe("ready");
+      expect(
+        (
+          yield* unverifiedSession[EXODUS_RICH_CONTENT_QUERY_METHODS.replay]({
+            viewId: privateViewId,
+          })
+        ).kind,
+      ).toBe("unavailable");
+
+      // Disclosure and Automation human commands enforce operate scope + persist live grants.
+      const disclosureId = SourceDisclosureId.make("disc:rpc-1");
+      yield* expectUnauthorized(
+        readOnly[EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.grant]({
+          requestId: RequestId.make("req-disc-denied"),
+          disclosureId,
+          targetBotId: botId,
+          sourceId: privateSourceId,
+          sourceRevision: Revision.make(1),
+        }),
+      );
+      const grantedDisclosure = yield* operator[EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.grant]({
+        requestId: RequestId.make("req-disc-grant"),
+        disclosureId,
+        targetBotId: botId,
+        sourceId: privateSourceId,
+        sourceRevision: Revision.make(1),
+      });
+      expect(grantedDisclosure.outcome).toMatchObject({
+        kind: "success",
+        value: { disclosureId, revision: 1 },
+      });
+      const revokedDisclosure = yield* operator[EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.revoke]({
+        requestId: RequestId.make("req-disc-revoke"),
+        disclosureId,
+        expectedRevision: Revision.make(1),
+      });
+      expect(revokedDisclosure.outcome).toMatchObject({
+        kind: "success",
+        value: { disclosureId, revision: 2 },
+      });
+
+      const grantId = AutomationGrantId.make("grant:rpc-1");
+      const putGrant = yield* operator[EXODUS_AUTOMATION_COMMAND_METHODS.putGrant]({
+        requestId: RequestId.make("req-grant-put"),
+        expectedVersion: null,
+        grantId,
+        botId,
+        projectId: ProjectId.make(projectA),
+        ceiling: {
+          schemaVersion: 1,
+          sourceSelectors: [{ ownerKind: "project", projectId: ProjectId.make(projectA) }],
+          triggers: ["webhook"],
+          allowedActions: [
+            {
+              schemaVersion: 1,
+              executorKind: "bot_worker",
+              toolIds: [],
+              audience: { kind: "bot_private", botId },
+            },
+          ],
+          allowedToolIds: [],
+          runtimeCeiling: { maxRuntimeMode: "approval-required" },
+          allowedAudiences: [{ kind: "bot_private", botId }],
+          minIntervalMs: 0,
+          quotaWindowMs: 60_000,
+          maxRunsPerWindow: 2,
+          maxCostUnitsPerWindow: null,
+          maxConcurrency: 1,
+          maxDepth: 0,
+          maxFanOut: 1,
+          allowWebhook: true,
+          allowOfflineCatchup: false,
+        },
+      });
+      expect(putGrant.outcome).toMatchObject({ kind: "success", value: { grantId, revision: 1 } });
+      const revokedGrant = yield* operator[EXODUS_AUTOMATION_COMMAND_METHODS.revokeGrant]({
+        requestId: RequestId.make("req-grant-revoke"),
+        expectedVersion: Revision.make(1),
+        grantId,
+        botId,
+        projectId: ProjectId.make(projectA),
+      });
+      expect(revokedGrant.outcome).toMatchObject({
+        kind: "success",
+        value: { grantId, revision: 2 },
+      });
 
       // lifecycle.archiveImpact + lifecycle.deletionJob
       const impact = yield* readOnly[EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]({ botId });
@@ -674,6 +864,7 @@ it.effect(
         snapshot: admissionRef,
         handle: () =>
           Effect.succeed({ status: 200, reason: "ok", epoch: "epoch-res-1" }),
+        reconcileStartup: () => Effect.succeed(true),
       });
 
       const queryHandlers = yield* makePhysicalResourceQueryHandlers().pipe(

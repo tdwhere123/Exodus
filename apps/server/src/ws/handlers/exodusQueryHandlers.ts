@@ -1,7 +1,9 @@
 import {
+  AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   PHYSICAL_RESOURCE_NOTICE_MAX_RETENTION_COUNT,
   PHYSICAL_RESOURCE_NOTICE_RETENTION_MS,
+  PositiveInt,
   type HostResourcesSnapshot,
   type PhysicalResourceContainmentLevel,
   type PhysicalResourceOperationPhase,
@@ -9,28 +11,26 @@ import {
   type PhysicalResourceOperationWaitReason,
   type PhysicalResourceOperationalNotice,
   type PhysicalResourceOperationalNoticeKind,
-  type ProjectId,
-  type ThreadId,
 } from "@exodus/contracts";
 import {
-  BindingId,
   BotId,
-  ConversationId,
+  EntityVersion,
+  EXODUS_AUTOMATION_COMMAND_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
+  EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_RICH_CONTENT_QUERY_METHODS,
+  EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
-  type DeepLinkResolution,
-  type DeepLinkRoute,
-  type DeepLinkTarget,
+  ObservationHistoryResponse,
+  ObservationSummaryResponse,
+  type CommandEnvelope,
   type ExodusQueryRpcGroup,
+  type ExodusRpcGroup,
   type InternalFault,
   type LifecycleArchiveImpactError,
-  RoomId,
-  SourceId,
-  SourceOwner,
-  WorkItemId,
+  type ObservationRule,
 } from "@exodus/contracts/exodus";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
@@ -44,11 +44,25 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import type * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
+import { rpcAuthorizationError } from "../../auth/RpcAuthorization.ts";
+import { CommandAdmission } from "../../exodus/admission/CommandAdmission.ts";
+import { verifyHumanReadPrincipal } from "../../exodus/authorization/SourceAuthorization.ts";
+import {
+  dispatchHumanSourceDisclosureCommand,
+  GrantSourceDisclosureCommand,
+  RevokeSourceDisclosureCommand,
+} from "../../exodus/authorization/sourceDisclosureStore.ts";
 import { LifecycleService } from "../../exodus/lifecycle/lifecycleService.ts";
 import { MilestoneDeepLink } from "../../exodus/notifications/milestoneDeepLink.ts";
+import { AutomationGrants, listAutomationGrantsInTx } from "../../exodus/observation/automationGrants.ts";
 import { ObservationQuery } from "../../exodus/observation/observationQuery.ts";
+import {
+  appendObservationChangeInTx,
+  listObservationRulesInTx,
+  notifyObservationCommitted,
+  readSubscriptionInTx,
+} from "../../exodus/observation/observationStore.ts";
 import { RichContentService } from "../../exodus/rich-content/richContentService.ts";
-import { lookupFormalSource } from "../../exodus/sources/SourceReader.ts";
 import {
   UsageAttribution,
   type AttributedUsageFilter,
@@ -73,7 +87,8 @@ export interface PhysicalResourceAdmissionProjectionSnapshot {
 
 const internalFault: InternalFault = { _tag: "internal_fault" };
 const asInternalFault = () => Effect.fail(internalFault);
-const decodeSourceOwner = Schema.decodeUnknownOption(Schema.fromJsonString(SourceOwner));
+const decodeObservationSummary = Schema.decodeUnknownEffect(ObservationSummaryResponse);
+const decodeObservationHistory = Schema.decodeUnknownEffect(ObservationHistoryResponse);
 
 const toLifecycleArchiveImpactError = (error: unknown): LifecycleArchiveImpactError => {
   if (
@@ -99,18 +114,6 @@ const toLifecycleArchiveImpactError = (error: unknown): LifecycleArchiveImpactEr
   return internalFault;
 };
 
-const denyDeepLink = (
-  reason: Extract<DeepLinkResolution, { readonly status: "denied" }>["reason"],
-): DeepLinkResolution => ({
-  status: "denied",
-  reason,
-});
-
-const allowDeepLink = (route: DeepLinkRoute): DeepLinkResolution => ({
-  status: "allowed",
-  route,
-});
-
 function hasVerifiedHumanReadSession(
   session: EnvironmentAuth.AuthenticatedSession | undefined,
 ): session is EnvironmentAuth.AuthenticatedSession {
@@ -122,165 +125,19 @@ function hasVerifiedHumanReadSession(
   );
 }
 
-const resolveHumanDeepLinkInTx = Effect.fn("ws.handlers.exodusQuery.resolveHumanDeepLink")(
-  function* (sql: SqlClient.SqlClient, target: DeepLinkTarget) {
-    switch (target.kind) {
-      case "thread": {
-        const [row] = yield* sql<{
-          readonly bindingId: string;
-          readonly conversationId: string | null;
-          readonly botId: string;
-          readonly projectId: string | null;
-          readonly status: string;
-          readonly lifecycle: string;
-        }>`
-          SELECT b.binding_id AS bindingId, b.conversation_id AS conversationId, b.bot_id AS botId,
-                 b.project_id AS projectId, b.status, bot.lifecycle
-          FROM exodus_execution_bindings AS b
-          JOIN exodus_bots AS bot ON bot.bot_id = b.bot_id
-          WHERE b.thread_id = ${target.threadId}
-          ORDER BY b.generation DESC, b.rowid DESC
-          LIMIT 1
-        `;
-        if (row === undefined) return denyDeepLink("not_found");
-        if (row.lifecycle !== "active") return denyDeepLink("bot_not_active");
-        if (row.status !== "valid") return denyDeepLink("binding_invalidated");
-        return allowDeepLink({
-          ...(row.conversationId === null
-            ? {}
-            : { conversationId: ConversationId.make(row.conversationId) }),
-          threadId: target.threadId as ThreadId,
-          botId: BotId.make(row.botId),
-          bindingId: BindingId.make(row.bindingId),
-          projectId: row.projectId as ProjectId | null,
-        });
-      }
-      case "room": {
-        const [room] = yield* sql<{
-          readonly conversationId: string;
-          readonly coordinatorBotId: string;
-          readonly projectId: string | null;
-          readonly lifecycle: string;
-        }>`
-          SELECT r.conversation_id AS conversationId, r.coordinator_bot_id AS coordinatorBotId,
-                 r.project_id AS projectId, bot.lifecycle
-          FROM exodus_rooms AS r
-          JOIN exodus_bots AS bot ON bot.bot_id = r.coordinator_bot_id
-          WHERE r.room_id = ${target.roomId}
-        `;
-        if (room === undefined) return denyDeepLink("not_found");
-        if (room.lifecycle === "deleted") return denyDeepLink("bot_not_active");
-        return allowDeepLink({
-          roomId: RoomId.make(target.roomId),
-          conversationId: ConversationId.make(room.conversationId),
-          botId: BotId.make(room.coordinatorBotId),
-          projectId: room.projectId as ProjectId | null,
-        });
-      }
-      case "conversation": {
-        const [conv] = yield* sql<{
-          readonly kind: string;
-          readonly botId: string | null;
-          readonly roomId: string | null;
-          readonly projectId: string | null;
-          readonly lifecycle: string | null;
-        }>`
-          SELECT c.kind, c.bot_id AS botId, c.room_id AS roomId, c.project_id AS projectId,
-                 b.lifecycle
-          FROM exodus_conversations AS c
-          LEFT JOIN exodus_bots AS b ON b.bot_id = c.bot_id
-          WHERE c.conversation_id = ${target.conversationId}
-        `;
-        if (conv === undefined) return denyDeepLink("not_found");
-        if (conv.kind === "room") {
-          if (conv.roomId === null) return denyDeepLink("not_found");
-          return allowDeepLink({
-            roomId: RoomId.make(conv.roomId),
-            conversationId: target.conversationId,
-            projectId: conv.projectId as ProjectId | null,
-          });
-        }
-        if (conv.lifecycle !== "active") return denyDeepLink("bot_not_active");
-        const [binding] = yield* sql<{
-          readonly bindingId: string;
-          readonly threadId: string;
-          readonly projectId: string | null;
-        }>`
-          SELECT binding_id AS bindingId, thread_id AS threadId, project_id AS projectId
-          FROM exodus_execution_bindings
-          WHERE conversation_id = ${target.conversationId} AND status = 'valid'
-          ORDER BY generation DESC, rowid DESC
-          LIMIT 1
-        `;
-        return allowDeepLink({
-          conversationId: target.conversationId,
-          ...(binding === undefined
-            ? { projectId: conv.projectId as ProjectId | null }
-            : {
-                threadId: binding.threadId as ThreadId,
-                bindingId: BindingId.make(binding.bindingId),
-                projectId: binding.projectId as ProjectId | null,
-              }),
-          ...(conv.botId === null ? {} : { botId: BotId.make(conv.botId) }),
-        });
-      }
-      case "workItem": {
-        const [item] = yield* sql<{
-          readonly originConversationId: string | null;
-          readonly originAudienceJson: string;
-          readonly responsibleBotId: string;
-          readonly projectId: string | null;
-          readonly lifecycle: string;
-        }>`
-          SELECT wi.origin_conversation_id AS originConversationId,
-                 wi.origin_audience_json AS originAudienceJson,
-                 wi.responsible_bot_id AS responsibleBotId,
-                 wi.project_id AS projectId,
-                 bot.lifecycle
-          FROM exodus_work_items AS wi
-          JOIN exodus_bots AS bot ON bot.bot_id = wi.responsible_bot_id
-          WHERE wi.work_item_id = ${target.workItemId}
-        `;
-        if (item === undefined) return denyDeepLink("not_found");
-        if (item.lifecycle !== "active") return denyDeepLink("bot_not_active");
-        const audience = decodeSourceOwner(item.originAudienceJson);
-        return allowDeepLink({
-          workItemId: WorkItemId.make(target.workItemId),
-          ...(item.originConversationId === null
-            ? {}
-            : { conversationId: ConversationId.make(item.originConversationId) }),
-          ...(Option.isSome(audience) && audience.value.kind === "room"
-            ? { roomId: audience.value.roomId }
-            : {}),
-          botId: BotId.make(item.responsibleBotId),
-          projectId: item.projectId as ProjectId | null,
-        });
-      }
-      case "source": {
-        const source = yield* lookupFormalSource(target.sourceId);
-        if (source === undefined || source.deletedAt !== null) return denyDeepLink("not_found");
-        const { owner } = source;
-        if (owner.kind === "bot_private") {
-          const [bot] = yield* sql<{ readonly lifecycle: string }>`
-            SELECT lifecycle FROM exodus_bots WHERE bot_id = ${owner.botId}
-          `;
-          if (bot === undefined || bot.lifecycle !== "active") {
-            return denyDeepLink("bot_not_active");
-          }
-        }
-        return allowDeepLink({
-          sourceId: SourceId.make(target.sourceId),
-          ...(owner.kind === "bot_private" ? { botId: owner.botId } : {}),
-          ...(owner.kind === "room" ? { roomId: owner.roomId } : {}),
-          ...(owner.kind === "restricted_work" ? { workItemId: owner.workItemId } : {}),
-          ...(owner.kind === "project" ? { projectId: owner.projectId } : {}),
-        });
-      }
-      default:
-        return denyDeepLink("not_found");
-    }
-  },
-);
+function hasVerifiedHumanOperateSession(
+  session: EnvironmentAuth.AuthenticatedSession | undefined,
+): session is EnvironmentAuth.AuthenticatedSession {
+  return (
+    hasVerifiedHumanReadSession(session) && session.scopes.includes(AuthOrchestrationOperateScope)
+  );
+}
+
+const resolveSession = (deps?: { readonly currentSession?: EnvironmentAuth.AuthenticatedSession }) =>
+  Effect.map(
+    Effect.serviceOption(VerifiedHostWsSession),
+    (contextSession) => deps?.currentSession ?? Option.getOrUndefined(contextSession),
+  );
 
 function mapOperationPhase(
   phase: "waiting" | "reserved" | "launching" | "running" | "draining" | "cleanup_unknown" | "terminal",
@@ -511,18 +368,74 @@ export const makePhysicalResourceQueryHandlers = Effect.fn("ws.handlers.physical
 export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(function* (deps?: {
   readonly currentSession?: EnvironmentAuth.AuthenticatedSession;
 }) {
-  const sql = yield* SqlClient.SqlClient;
   const richContent = yield* RichContentService;
   const observationQuery = yield* ObservationQuery;
   const usageAttribution = yield* UsageAttribution;
   const lifecycle = yield* LifecycleService;
-  yield* MilestoneDeepLink;
+  const milestoneDeepLink = yield* MilestoneDeepLink;
+  const physicalResourceHandlers = yield* makePhysicalResourceQueryHandlers();
 
   return {
-    [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: (input) => richContent.listViews(input),
-    [EXODUS_RICH_CONTENT_QUERY_METHODS.replay]: (input) => richContent.replayView(input),
-    [EXODUS_OBSERVATION_QUERY_METHODS.snapshot]: (input) => observationQuery.snapshot(input),
-    [EXODUS_OBSERVATION_QUERY_METHODS.subscribe]: (input) => observationQuery.subscribe(input),
+    [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: (input) =>
+      Effect.gen(function* () {
+        const principal = verifyHumanReadPrincipal(yield* resolveSession(deps));
+        return yield* richContent.listViews({
+          ...input,
+          ...(input.caller === undefined && principal !== undefined ? { principal } : {}),
+        });
+      }),
+    [EXODUS_RICH_CONTENT_QUERY_METHODS.replay]: (input) =>
+      Effect.gen(function* () {
+        const principal = verifyHumanReadPrincipal(yield* resolveSession(deps));
+        return yield* richContent.replayView({
+          ...input,
+          ...(input.caller === undefined && principal !== undefined ? { principal } : {}),
+        });
+      }),
+    [EXODUS_OBSERVATION_QUERY_METHODS.snapshot]: (input) =>
+      observationQuery
+        .snapshot({
+          ...(input.botId === undefined ? {} : { botId: input.botId }),
+          ...(input.subscriptionId === undefined ? {} : { subscriptionId: input.subscriptionId }),
+        })
+        .pipe(
+          Effect.map((snap) => {
+            if (input.limit === undefined && (input.cursor === undefined || input.cursor === null)) {
+              return snap;
+            }
+            const cursor = input.cursor ?? null;
+            const filterAfter = <A>(
+              items: ReadonlyArray<A> | undefined,
+              keyOf: (item: A) => string,
+            ) => {
+              if (items === undefined) return undefined;
+              const filtered = cursor === null ? items : items.filter((item) => keyOf(item) > cursor);
+              return input.limit === undefined ? filtered : filtered.slice(0, input.limit);
+            };
+            const events = filterAfter(snap.events, (item) => item.eventId);
+            const deliveries = filterAfter(snap.deliveries, (item) => item.deliveryId);
+            return {
+              ...snap,
+              ...(events === undefined ? {} : { events }),
+              ...(deliveries === undefined ? {} : { deliveries }),
+            };
+          }),
+        ),
+    [EXODUS_OBSERVATION_QUERY_METHODS.subscribe]: (input) => observationQuery.subscribeStream(input),
+    [EXODUS_OBSERVATION_QUERY_METHODS.summary]: (input) =>
+      observationQuery
+        .summary(input)
+        .pipe(Effect.flatMap((res) => decodeObservationSummary(res).pipe(Effect.mapError(() => internalFault)))),
+    [EXODUS_OBSERVATION_QUERY_METHODS.history]: (input) =>
+      observationQuery
+        .queryHistory({
+          kind: input.kind,
+          ...(input.subscriptionId === undefined ? {} : { subscriptionId: input.subscriptionId }),
+          ...(input.botId === undefined ? {} : { botId: input.botId }),
+          ...(input.after === undefined ? {} : { after: input.after }),
+          ...(input.limit === undefined ? {} : { limit: input.limit }),
+        })
+        .pipe(Effect.flatMap((page) => decodeObservationHistory(page).pipe(Effect.mapError(() => internalFault)))),
     [EXODUS_USAGE_QUERY_METHODS.query]: (input) => {
       const filter: AttributedUsageFilter = {
         ...(input.botId === undefined ? {} : { botId: input.botId }),
@@ -536,24 +449,285 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
     },
     [EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]: (input) =>
       lifecycle
-        .archiveImpact(input.botId)
+        .inspectArchiveImpact(input.botId)
         .pipe(Effect.mapError(toLifecycleArchiveImpactError)),
     [EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob]: (input) =>
       lifecycle
-        .getDeletionJob(input.botId)
+        .getDeletionJobProgress({ botId: input.botId })
         .pipe(Effect.map((progress) => ({ progress })), Effect.catch(asInternalFault)),
     [EXODUS_MILESTONE_DEEP_LINK_METHODS.open]: (input) =>
       Effect.gen(function* () {
-        const contextSession = Option.getOrUndefined(
-          yield* Effect.serviceOption(VerifiedHostWsSession),
-        );
-        const session = deps?.currentSession ?? contextSession;
-        if (!hasVerifiedHumanReadSession(session)) {
-          return denyDeepLink("source_scope_denied");
+        const principal = verifyHumanReadPrincipal(yield* resolveSession(deps));
+        if (principal === undefined) {
+          return { status: "denied", reason: "source_scope_denied" } as const;
         }
-        return yield* sql
-          .withTransaction(resolveHumanDeepLinkInTx(sql, input.target))
-          .pipe(Effect.provideService(SqlClient.SqlClient, sql), NodeSqliteClient.readOnly);
+        return yield* milestoneDeepLink.openForPrincipal(input.target, principal);
       }).pipe(Effect.catch(asInternalFault)),
+    [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot]: physicalResourceHandlers.snapshot,
+    [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe]: physicalResourceHandlers.subscribe,
   } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ExodusQueryRpcGroup>>;
 });
+
+export type ExodusHumanCommandTag =
+  | (typeof EXODUS_AUTOMATION_COMMAND_METHODS)[keyof typeof EXODUS_AUTOMATION_COMMAND_METHODS]
+  | (typeof EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS)[keyof typeof EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS];
+
+type ExodusRpcHandlers = RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ExodusRpcGroup>>;
+type RevokeGrantInput = Parameters<
+  ExodusRpcHandlers[typeof EXODUS_AUTOMATION_COMMAND_METHODS.revokeGrant]
+>[0];
+type RejectProposalInput = Parameters<
+  ExodusRpcHandlers[typeof EXODUS_AUTOMATION_COMMAND_METHODS.rejectProposal]
+>[0];
+
+const revokeAutomationGrantForHuman = Effect.fn("ws.handlers.exodusCommands.revokeGrant")(
+  function* (
+    sql: SqlClient.SqlClient,
+    commandAdmission: CommandAdmission["Service"],
+    automationGrants: AutomationGrants["Service"],
+    input: RevokeGrantInput,
+  ) {
+    const baseEnvelope = {
+      requestId: input.requestId,
+      expectedVersion: input.expectedVersion,
+      command: "automation.revokeGrant",
+    } as const;
+    if (input.ceiling !== undefined) {
+      return yield* automationGrants.dispatchHuman({
+        ...baseEnvelope,
+        payload: {
+          grantId: input.grantId,
+          botId: input.botId,
+          projectId: input.projectId,
+          ceiling: input.ceiling,
+        },
+      });
+    }
+    const grants = yield* sql
+      .withTransaction(listAutomationGrantsInTx(input.botId, input.projectId))
+      .pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        NodeSqliteClient.readOnly,
+        Effect.mapError(() => internalFault),
+      );
+    const existing = grants.find((grant) => grant.grantId === input.grantId);
+    if (existing === undefined) {
+      return yield* commandAdmission.admit(
+        {
+          ...baseEnvelope,
+          payload: { grantId: input.grantId, botId: input.botId, projectId: input.projectId },
+        },
+        Effect.fail({ _tag: "target_invalidated" } as const),
+      );
+    }
+    return yield* automationGrants.dispatchHuman({
+      ...baseEnvelope,
+      payload: {
+        grantId: input.grantId,
+        botId: input.botId,
+        projectId: input.projectId,
+        ceiling: existing.ceiling,
+      },
+    });
+  },
+);
+
+const rejectAutomationProposalForHuman = Effect.fn("ws.handlers.exodusCommands.rejectProposal")(
+  function* (
+    sql: SqlClient.SqlClient,
+    commandAdmission: CommandAdmission["Service"],
+    input: RejectProposalInput,
+  ) {
+    const envelope: CommandEnvelope = {
+      requestId: input.requestId,
+      expectedVersion: input.expectedVersion,
+      command: EXODUS_AUTOMATION_COMMAND_METHODS.rejectProposal,
+      payload: {
+        subscriptionId: input.subscriptionId,
+        ruleId: input.ruleId,
+        proposalDigest: input.proposalDigest,
+        proposalRequestId: input.proposalRequestId,
+      },
+    };
+    const receipt = yield* commandAdmission.admit(
+      envelope,
+      Effect.gen(function* () {
+        const txSql = yield* SqlClient.SqlClient;
+        const now = DateTime.formatIso(yield* DateTime.now);
+        const sub = yield* readSubscriptionInTx(input.subscriptionId).pipe(
+          Effect.catchTags({ SchemaError: () => Effect.fail({ _tag: "target_invalidated" } as const) }),
+        );
+        const rules = yield* listObservationRulesInTx(input.subscriptionId).pipe(
+          Effect.catchTags({ SchemaError: () => Effect.fail({ _tag: "target_invalidated" } as const) }),
+        );
+        const rule = rules.find((candidate) => candidate.ruleId === input.ruleId);
+        const proposal = rule?.pendingProposal;
+        if (
+          sub?.status !== "active" ||
+          rule === undefined ||
+          rule.status === "revoked" ||
+          rule.status === "unbound" ||
+          proposal == null ||
+          proposal.requestId !== input.proposalRequestId ||
+          proposal.proposalDigest !== input.proposalDigest
+        ) {
+          return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+        }
+        if (rule.version !== input.expectedVersion || proposal.expectedRuleVersion !== rule.version) {
+          return yield* Effect.fail({
+            _tag: "version_conflict",
+            expectedVersion: PositiveInt.make(rule.version),
+            actualVersion: input.expectedVersion,
+          } as const);
+        }
+        const nextStatus: ObservationRule["status"] =
+          rule.creatorKind === "bot" && rule.grantId === null
+            ? "revoked"
+            : rule.status === "awaiting_approval"
+              ? "paused"
+              : rule.status;
+        const updated: ObservationRule = {
+          ...rule,
+          pendingProposal: null,
+          status: nextStatus,
+          version: EntityVersion.make(rule.version + 1),
+          updatedAt: now,
+        };
+        const updatedRows = yield* txSql`
+          UPDATE exodus_observation_rules
+          SET pending_proposal_json = NULL,
+              status = ${updated.status},
+              version = ${updated.version},
+              updated_at = ${now}
+          WHERE rule_id = ${rule.ruleId} AND version = ${rule.version}
+          RETURNING rule_id
+        `;
+        if (updatedRows.length !== 1) {
+          return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+        }
+        yield* appendObservationChangeInTx(
+          { kind: "upsert", entity: { entity: "rule", value: updated } },
+          now,
+          envelope.requestId,
+        ).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) }));
+        return {
+          value: { ruleId: rule.ruleId, version: updated.version, status: updated.status },
+          changes: [],
+          effects: [],
+        };
+      }),
+    );
+    if (receipt.outcome.kind === "success") {
+      yield* notifyObservationCommitted.pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    }
+    return receipt;
+  },
+);
+
+export const makeExodusHumanCommandHandlers = Effect.fn("ws.handlers.exodusCommands")(
+  function* (deps?: { readonly currentSession?: EnvironmentAuth.AuthenticatedSession }) {
+    const sql = yield* SqlClient.SqlClient;
+    const commandAdmission = yield* CommandAdmission;
+    const automationGrants = yield* AutomationGrants;
+    const provideCommandDeps = <A, E>(
+      effect: Effect.Effect<A, E, CommandAdmission | SqlClient.SqlClient>,
+    ) =>
+      effect.pipe(
+        Effect.provideService(CommandAdmission, commandAdmission),
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+
+    const requireHumanOperator = () =>
+      Effect.gen(function* () {
+        const session = yield* resolveSession(deps);
+        if (!hasVerifiedHumanOperateSession(session)) {
+          return yield* Effect.fail(rpcAuthorizationError(AuthOrchestrationOperateScope));
+        }
+        return session;
+      });
+
+    return {
+      [EXODUS_AUTOMATION_COMMAND_METHODS.putGrant]: (input) =>
+        Effect.gen(function* () {
+          yield* requireHumanOperator();
+          return yield* automationGrants.dispatchHuman({
+            requestId: input.requestId,
+            expectedVersion: input.expectedVersion,
+            command: "automation.putGrant",
+            payload: {
+              grantId: input.grantId,
+              botId: input.botId,
+              projectId: input.projectId,
+              ceiling: input.ceiling,
+            },
+          });
+        }),
+      [EXODUS_AUTOMATION_COMMAND_METHODS.revokeGrant]: (input) =>
+        Effect.gen(function* () {
+          yield* requireHumanOperator();
+          return yield* revokeAutomationGrantForHuman(sql, commandAdmission, automationGrants, input);
+        }),
+      [EXODUS_AUTOMATION_COMMAND_METHODS.confirmProposal]: (input) =>
+        Effect.gen(function* () {
+          yield* requireHumanOperator();
+          return yield* automationGrants.dispatchHuman({
+            requestId: input.requestId,
+            expectedVersion: input.expectedVersion,
+            command: "automation.confirmProposal",
+            payload: {
+              subscriptionId: input.subscriptionId,
+              ruleId: input.ruleId,
+              proposalDigest: input.proposalDigest,
+              proposalRequestId: input.proposalRequestId,
+              grantId: input.grantId,
+              expectedGrantRevision: input.expectedGrantRevision,
+            },
+          });
+        }),
+      [EXODUS_AUTOMATION_COMMAND_METHODS.rejectProposal]: (input) =>
+        Effect.gen(function* () {
+          yield* requireHumanOperator();
+          return yield* rejectAutomationProposalForHuman(sql, commandAdmission, input);
+        }),
+      [EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.grant]: (input) =>
+        Effect.gen(function* () {
+          yield* requireHumanOperator();
+          return yield* provideCommandDeps(
+            dispatchHumanSourceDisclosureCommand({
+              requestId: input.requestId,
+              expectedVersion: null,
+              command: GrantSourceDisclosureCommand,
+              payload: {
+                ...(input.disclosureId === undefined ? {} : { disclosureId: input.disclosureId }),
+                targetBotId: input.targetBotId,
+                ...(input.ruleId === undefined ? {} : { ruleId: input.ruleId }),
+                ...(input.sourceId === undefined ? {} : { sourceId: input.sourceId }),
+                ...(input.sourceRevision === undefined
+                  ? {}
+                  : { sourceRevision: input.sourceRevision }),
+                ...(input.subscriptionId === undefined
+                  ? {}
+                  : { subscriptionId: input.subscriptionId }),
+                ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
+              },
+            }),
+          );
+        }),
+      [EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.revoke]: (input) =>
+        Effect.gen(function* () {
+          yield* requireHumanOperator();
+          return yield* provideCommandDeps(
+            dispatchHumanSourceDisclosureCommand({
+              requestId: input.requestId,
+              expectedVersion:
+                input.expectedRevision === undefined || input.expectedRevision === null
+                  ? null
+                  : EntityVersion.make(input.expectedRevision),
+              command: RevokeSourceDisclosureCommand,
+              payload: { disclosureId: input.disclosureId },
+            }),
+          );
+        }),
+    } satisfies Pick<ExodusRpcHandlers, ExodusHumanCommandTag>;
+  },
+);

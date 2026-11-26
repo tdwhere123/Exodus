@@ -1,42 +1,73 @@
-import { RequestId } from "@exodus/contracts/exodus";
-import type { ObservationSubscriptionId } from "@exodus/contracts/exodus";
+import { NonNegativeInt } from "@exodus/contracts";
+import {
+  ObservationDeliveryId,
+  RequestId,
+  StartWorkerResult,
+  type CommandReceipt,
+  type ObservationSubscriptionId,
+} from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
 import { authorizeObservationRuleTarget } from "../observation/observationExecution.ts";
 import {
+  appendObservationDeliveryInTx,
   listObservationRulesInTx,
   nextBotlessScheduleDueAt,
+  notifyObservationCommitted,
   readSubscriptionInTx,
 } from "../observation/observationStore.ts";
 import { makeScheduledObservation } from "../observation/scheduledObservation.ts";
 import { readReceipt } from "../persistence/CommandReceipts.ts";
 
-const encodeBuckets = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
+const BucketJson = Schema.fromJsonString(
+  Schema.Struct({
+    id: ObservationDeliveryId,
+    group: Schema.String,
+    offline: Schema.Boolean,
+    expiries: Schema.Record(Schema.String, Schema.NullOr(Schema.Finite)),
+  }),
+);
+type ObservationBucket = typeof BucketJson.Type;
+
+const decodeBucket = Schema.decodeUnknownOption(BucketJson);
+const encodeBucket = Schema.encodeEffect(BucketJson);
+const decodeEventIds = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
+const decodeWorkerStart = Schema.decodeUnknownOption(StartWorkerResult);
+const encodeStringArray = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 const reconcileExternalCursors = Effect.fn("ObservationRecovery.reconcileExternalCursors")(
-  function* (startedAt: string) {
+  function* (startedAt: string, preExistingExternalSubscriptionIds: ReadonlySet<string>) {
+    if (preExistingExternalSubscriptionIds.size === 0) return;
     const sql = yield* SqlClient.SqlClient;
-    // A persisted snapshot proves the state only at its original checkpoint. For
-    // push sources we cannot establish continuity during the offline interval.
+    const preExistingJson = yield* encodeStringArray([...preExistingExternalSubscriptionIds]);
+    // A persisted snapshot proves state only at its original checkpoint. For
+    // push sources we cannot establish continuity across an unverified restart gap.
     yield* sql`
       INSERT INTO exodus_observation_cursors (
         subscription_id, cursor_value, coverage_mode, covered_from_at, covered_through_at,
         gap_reason, last_sync_at, version
       )
-      SELECT subscription_id, NULL, 'history_gap', NULL, NULL,
+      SELECT subscription.subscription_id, NULL, 'history_gap', NULL, NULL,
         'Source continuity across process loss is unverified.', ${startedAt}, 1
-      FROM exodus_observation_subscriptions
-      WHERE status = 'active' AND source_kind <> 'schedule' AND created_at < ${startedAt}
+      FROM exodus_observation_subscriptions AS subscription
+      JOIN json_each(${preExistingJson}) AS cohort
+        ON cohort.value = subscription.subscription_id
+      WHERE subscription.status = 'active' AND subscription.source_kind <> 'schedule'
       ON CONFLICT(subscription_id) DO UPDATE SET
         coverage_mode = 'history_gap',
         gap_reason = COALESCE(gap_reason, excluded.gap_reason),
-        last_sync_at = excluded.last_sync_at, version = version + 1
+        last_sync_at = excluded.last_sync_at,
+        version = version + 1
       WHERE last_sync_at < excluded.last_sync_at AND EXISTS (
-        SELECT 1 FROM exodus_observation_subscriptions subscription
+        SELECT 1 FROM exodus_observation_subscriptions AS subscription
         WHERE subscription.subscription_id = excluded.subscription_id
           AND (subscription.source_kind NOT IN ('pull_request', 'issue')
             OR exodus_observation_cursors.coverage_mode <> 'latest_snapshot')
@@ -45,162 +76,551 @@ const reconcileExternalCursors = Effect.fn("ObservationRecovery.reconcileExterna
   },
 );
 
-type PendingWake = {
+type PendingWakeRow = {
   readonly status: "pending" | "unknown";
   readonly deliveryId: string;
   readonly subscriptionId: ObservationSubscriptionId;
   readonly ruleId: string | null;
-  readonly version: number | null;
-  readonly expiresAt: number | null;
-  readonly dueAt: number | null;
+  readonly ruleVersion: number | null;
+  readonly grantId: string | null;
+  readonly grantRevision: number | null;
+  readonly channel: "worker_execution" | "deterministic_execution";
+  readonly coalesceKey: string;
+  readonly claimGeneration: string | null;
+  readonly executionRef: string | null;
   readonly eventIds: string;
   readonly sourceRefs: string;
+  readonly createdAt: string;
 };
 
-const recoverPendingWakes = Effect.fn("ObservationRecovery.recoverPendingWakes")(function* (
-  startedAt: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const nowMs = DateTime.toEpochMillis(DateTime.makeUnsafe(startedAt));
-  const offlineGroup = `offline:${startedAt}`;
-  const wakes = yield* sql<PendingWake>`
-    SELECT status, delivery_id AS deliveryId, subscription_id AS subscriptionId, rule_id AS ruleId,
-        CASE WHEN json_valid(coalesce_key) THEN json_extract(coalesce_key, '$.version') END AS version,
-        CASE WHEN json_valid(coalesce_key) THEN json_extract(coalesce_key, '$.expiresAt') END AS expiresAt,
-        CASE WHEN json_valid(coalesce_key) THEN json_extract(coalesce_key, '$.dueAt') END AS dueAt,
-        event_ids_json AS eventIds, source_refs_json AS sourceRefs
-    FROM exodus_observation_deliveries
-    WHERE status IN ('pending', 'unknown') AND channel = 'bot_wake'
-      AND (
-        status = 'unknown'
-        OR (
-          json_valid(coalesce_key)
-          AND (created_at < ${startedAt}
-            OR json_extract(coalesce_key, '$.group') = ${offlineGroup})
-        )
-      )
-    ORDER BY (CASE WHEN json_valid(coalesce_key) AND json_extract(coalesce_key, '$.group') = ${offlineGroup} THEN 1 ELSE 0 END) DESC,
-      created_at, delivery_id
-  `;
-  const eligible = new Map<string, PendingWake[]>();
-  let suppressedOffline = 0;
-  let deniedAuth = 0;
-  let settledReceipts = 0;
-  const settle = (deliveryId: string, status: string, reason: string) => sql`
-    UPDATE exodus_observation_deliveries SET status = ${status}, reason = ${reason},
-      updated_at = ${startedAt}
-    WHERE delivery_id = ${deliveryId} AND status IN ('pending', 'unknown')
-  `;
-  for (const wake of wakes) {
-    const receipt = yield* readReceipt(sql, RequestId.make(`observation:${wake.deliveryId}`));
-    if (receipt !== undefined) {
-      // Admission is durable evidence even if authorization changed after submission.
-      yield* settle(
-        wake.deliveryId,
-        receipt.outcome.kind === "success" ? "admitted" : "denied_auth",
-        "Observation admission already has a durable receipt",
-      );
-      settledReceipts++;
-      continue;
-    }
-    if (wake.status === "unknown" || wake.ruleId === null) continue;
+type ClassifiedOutcome = {
+  readonly status: "admitted" | "denied_auth" | "failed" | "unknown";
+  readonly reason: string;
+  readonly executionRef: string | null;
+};
 
+function classifyReceiptOutcome(
+  receipt: CommandReceipt,
+  currentExecutionRef: string | null,
+): ClassifiedOutcome {
+  if (receipt.outcome.kind === "success") {
+    const value = receipt.outcome.value;
+    if (
+      typeof value === "object" &&
+      value !== null &&
+      "kind" in value &&
+      value.kind === "project_grant_required"
+    ) {
+      return {
+        status: "denied_auth",
+        reason: "The Worker project grant is unavailable",
+        executionRef: null,
+      };
+    }
+    const started = decodeWorkerStart(value);
+    return {
+      status: "admitted",
+      reason: "Observation admission already has a durable receipt",
+      executionRef: Option.isSome(started) ? started.value.attempt.attemptId : currentExecutionRef,
+    };
+  }
+  switch (receipt.outcome.error._tag) {
+    case "permission_denied":
+    case "target_invalidated":
+    case "version_conflict":
+      return {
+        status: "denied_auth",
+        reason: "Worker authorization changed before admission",
+        executionRef: null,
+      };
+    case "internal_fault":
+    case "unknown_outcome":
+      return {
+        status: "unknown",
+        reason: "Worker admission outcome is unsettled",
+        executionRef: currentExecutionRef,
+      };
+    default:
+      return {
+        status: "failed",
+        reason: `Worker admission failed (${receipt.outcome.error._tag})`,
+        executionRef: currentExecutionRef,
+      };
+  }
+}
+
+const restoreDurableExecutionRefInTx = Effect.fn("ObservationRecovery.restoreDurableExecutionRef")(
+  function* (wake: PendingWakeRow) {
+    const sql = yield* SqlClient.SqlClient;
+    if (wake.channel === "worker_execution") {
+      const [row] = yield* sql<{ executionRef: string }>`
+        SELECT attempt.attempt_id AS executionRef
+        FROM exodus_work_items AS work
+        JOIN exodus_work_attempts AS attempt ON attempt.work_item_id = work.work_item_id
+        WHERE work.origin_delivery_id = ${wake.deliveryId}
+           OR (${wake.executionRef} IS NOT NULL AND attempt.attempt_id = ${wake.executionRef})
+        ORDER BY attempt.attempt_ordinal DESC
+        LIMIT 1
+      `;
+      return row?.executionRef ?? null;
+    }
+    const idempotencyKey = `observation:${wake.deliveryId}`;
+    const [row] = yield* sql<{ executionRef: string }>`
+      SELECT run_id AS executionRef
+      FROM workflow_runs
+      WHERE idempotency_key = ${idempotencyKey}
+         OR (${wake.executionRef} IS NOT NULL AND run_id = ${wake.executionRef})
+      ORDER BY started_at DESC
+      LIMIT 1
+    `;
+    return row?.executionRef ?? null;
+  },
+);
+
+const loadPendingWakeCohort = Effect.fn("ObservationRecovery.loadPendingWakeCohort")(
+  function* (offlineGroup: string, preExistingDeliveryIds: ReadonlySet<string>) {
+    const sql = yield* SqlClient.SqlClient;
+    const allRows = yield* sql<PendingWakeRow>`
+      SELECT status, delivery_id AS deliveryId, subscription_id AS subscriptionId, rule_id AS ruleId,
+        rule_version AS ruleVersion, grant_id AS grantId, grant_revision AS grantRevision,
+        channel, coalesce_key AS coalesceKey, claim_generation AS claimGeneration,
+        execution_ref AS executionRef, event_ids_json AS eventIds, source_refs_json AS sourceRefs,
+        created_at AS createdAt
+      FROM exodus_observation_deliveries
+      WHERE status IN ('pending', 'unknown')
+        AND channel IN ('worker_execution', 'deterministic_execution')
+      ORDER BY created_at, delivery_id
+    `;
+    return allRows
+      .map((row) => ({ row, bucket: decodeBucket(row.coalesceKey) }))
+      .filter(
+        ({ row, bucket }) =>
+          row.status === "unknown" ||
+          preExistingDeliveryIds.has(row.deliveryId) ||
+          (Option.isSome(bucket) && bucket.value.group === offlineGroup),
+      )
+      .sort((left, right) => {
+        const leftOffline = Option.isSome(left.bucket) && left.bucket.value.group === offlineGroup;
+        const rightOffline =
+          Option.isSome(right.bucket) && right.bucket.value.group === offlineGroup;
+        if (leftOffline !== rightOffline) return leftOffline ? -1 : 1;
+        if (left.row.createdAt !== right.row.createdAt) {
+          return left.row.createdAt < right.row.createdAt ? -1 : 1;
+        }
+        return left.row.deliveryId < right.row.deliveryId
+          ? -1
+          : left.row.deliveryId > right.row.deliveryId
+            ? 1
+            : 0;
+      });
+  },
+);
+
+const settlePendingWakeRow = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  startedAt: string,
+  deliveryId: string,
+  status: string,
+  reason: string,
+  executionRef: string | null = null,
+) {
+  const updated = yield* sql`
+    UPDATE exodus_observation_deliveries
+    SET status = ${status},
+        reason = ${reason},
+        execution_ref = COALESCE(${executionRef}, execution_ref),
+        updated_at = ${startedAt}
+    WHERE delivery_id = ${deliveryId} AND status IN ('pending', 'unknown')
+    RETURNING delivery_id
+  `;
+  if (updated.length > 0) {
+    yield* appendObservationDeliveryInTx(deliveryId);
+    return true;
+  }
+  return false;
+});
+
+const trySettleWakeReceiptOrUnknown = Effect.fn(
+  "ObservationRecovery.settleWakeReceiptOrUnknown",
+)(function* (startedAt: string, wake: PendingWakeRow) {
+  const sql = yield* SqlClient.SqlClient;
+  const receipt = yield* readReceipt(sql, RequestId.make(`observation:${wake.deliveryId}`));
+  if (receipt !== undefined) {
+    const classified = classifyReceiptOutcome(receipt, wake.executionRef);
+    if (classified.status === "unknown") {
+      const restoredRef = yield* restoreDurableExecutionRefInTx(wake);
+      if (restoredRef !== null) {
+        const changed = yield* settlePendingWakeRow(
+          sql,
+          startedAt,
+          wake.deliveryId,
+          "admitted",
+          "Restored from durable execution record",
+          restoredRef,
+        );
+        return { handled: true, settledReceipts: 0, restoredExecutions: 1, changed };
+      }
+      const changed =
+        wake.status === "pending"
+          ? yield* settlePendingWakeRow(
+              sql,
+              startedAt,
+              wake.deliveryId,
+              "unknown",
+              classified.reason,
+              classified.executionRef,
+            )
+          : false;
+      return { handled: true, settledReceipts: 0, restoredExecutions: 0, changed };
+    }
+    const boundedStatus =
+      wake.claimGeneration !== null && classified.status === "denied_auth"
+        ? "failed"
+        : classified.status;
+    const changed = yield* settlePendingWakeRow(
+      sql,
+      startedAt,
+      wake.deliveryId,
+      boundedStatus,
+      classified.reason,
+      classified.executionRef,
+    );
+    return { handled: true, settledReceipts: 1, restoredExecutions: 0, changed };
+  }
+  if (wake.status === "unknown") {
+    const restoredRef = yield* restoreDurableExecutionRefInTx(wake);
+    if (restoredRef !== null) {
+      const changed = yield* settlePendingWakeRow(
+        sql,
+        startedAt,
+        wake.deliveryId,
+        "admitted",
+        "Restored from durable execution record",
+        restoredRef,
+      );
+      return { handled: true, settledReceipts: 0, restoredExecutions: 1, changed };
+    }
+    return { handled: true, settledReceipts: 0, restoredExecutions: 0, changed: false };
+  }
+  return { handled: false, settledReceipts: 0, restoredExecutions: 0, changed: false };
+});
+
+const evaluateOfflinePendingWake = Effect.fn("ObservationRecovery.evaluateOfflinePendingWake")(
+  function* (
+    startedAt: string,
+    nowMs: number,
+    wake: PendingWakeRow,
+    bucket: Option.Option<ObservationBucket>,
+  ) {
+    const sql = yield* SqlClient.SqlClient;
+    if (wake.ruleId === null) return { outcome: "skip" as const, changed: false };
+    if (Option.isNone(bucket)) {
+      const changed = yield* settlePendingWakeRow(
+        sql,
+        startedAt,
+        wake.deliveryId,
+        "suppressed_offline",
+        "Pre-existing delivery has no structured timing provenance",
+      );
+      return { outcome: "suppressed_offline" as const, changed };
+    }
     const subscription = yield* readSubscriptionInTx(wake.subscriptionId);
     const rule = (yield* listObservationRulesInTx(wake.subscriptionId)).find(
       ({ ruleId }) => ruleId === wake.ruleId,
     );
+    const matchesVersions =
+      rule !== undefined &&
+      rule.version === wake.ruleVersion &&
+      rule.grantId === wake.grantId &&
+      rule.grantRevision === wake.grantRevision;
+
+    if (subscription?.status === "active" && matchesVersions && rule.status === "paused") {
+      const changed = yield* settlePendingWakeRow(
+        sql,
+        startedAt,
+        wake.deliveryId,
+        "withheld_rule_paused",
+        "The Automation rule is paused",
+      );
+      return { outcome: "withheld_rule_paused" as const, changed };
+    }
+
+    let scheduledTaskActive = true;
+    if (
+      subscription !== undefined &&
+      subscription.credentialScopeKey === subscription.subscriptionId &&
+      subscription.subscriptionId.startsWith('["scheduled-task",')
+    ) {
+      const [activeTask] = yield* sql`
+        SELECT 1 FROM scheduled_tasks
+        WHERE task_id = ${subscription.targetKey} AND project_id IS ${subscription.projectId}
+          AND json_array('scheduled-task', task_id, created_at) = ${subscription.subscriptionId}
+          AND enabled = 1
+      `;
+      scheduledTaskActive = activeTask !== undefined;
+    }
+
     if (
       subscription?.status !== "active" ||
-      rule?.status !== "active" ||
-      rule.version !== wake.version ||
+      !matchesVersions ||
+      rule.status !== "active" ||
+      !scheduledTaskActive ||
+      subscription.sourceKind === "workflow" ||
       (yield* authorizeObservationRuleTarget(subscription, rule)) === undefined
     ) {
-      yield* settle(
+      const changed = yield* settlePendingWakeRow(
+        sql,
+        startedAt,
         wake.deliveryId,
         "denied_auth",
         "Observation execution is no longer authorized",
       );
-      deniedAuth++;
-      continue;
+      return { outcome: "denied_auth" as const, changed };
     }
-    if (
-      !rule.offlineCatchupEnabled ||
-      wake.expiresAt === null ||
-      wake.expiresAt <= nowMs ||
-      wake.dueAt === null
-    ) {
-      yield* settle(
+    if (!rule.offlineCatchupEnabled) {
+      const changed = yield* settlePendingWakeRow(
+        sql,
+        startedAt,
         wake.deliveryId,
         "suppressed_offline",
-        rule.offlineCatchupEnabled
-          ? "Offline wake expired before startup"
-          : "Offline catch-up is disabled",
+        "Offline catch-up is disabled",
       );
-      suppressedOffline++;
+      return { outcome: "suppressed_offline" as const, changed };
+    }
+
+    const memberIds = decodeEventIds(wake.eventIds);
+    const eventList = Option.isSome(memberIds) ? memberIds.value : [];
+    const liveEventIds = eventList.filter((eventId) => {
+      if (!Object.hasOwn(bucket.value.expiries, eventId)) return false;
+      const expiry = bucket.value.expiries[eventId];
+      return expiry === null || (expiry !== undefined && expiry > nowMs);
+    });
+    if (liveEventIds.length === 0) {
+      const changed = yield* settlePendingWakeRow(
+        sql,
+        startedAt,
+        wake.deliveryId,
+        "expired",
+        "Offline wake expired before startup",
+      );
+      return { outcome: "suppressed_offline" as const, changed };
+    }
+    return { outcome: "eligible" as const, bucket: bucket.value, liveEventIds };
+  },
+);
+
+const recoverPendingWakes = Effect.fn("ObservationRecovery.recoverPendingWakes")(function* (
+  startedAt: string,
+  preExistingDeliveryIds: ReadonlySet<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const nowMs = DateTime.toEpochMillis(DateTime.makeUnsafe(startedAt));
+  const offlineGroup = `offline:${startedAt}`;
+  const recoveryGeneration = `recovery:${startedAt}:${uuidV4Unsafe()}`;
+  const cohort = yield* loadPendingWakeCohort(offlineGroup, preExistingDeliveryIds);
+
+  const eligible = new Map<
+    string,
+    Array<{
+      readonly wake: PendingWakeRow;
+      readonly bucket: ObservationBucket;
+      readonly liveEventIds: ReadonlyArray<string>;
+    }>
+  >();
+  let suppressedOffline = 0;
+  let deniedAuth = 0;
+  let withheldPaused = 0;
+  let settledReceipts = 0;
+  let restoredExecutions = 0;
+  let changedDeliveries = false;
+
+  const settle = (
+    deliveryId: string,
+    status: string,
+    reason: string,
+    executionRef: string | null = null,
+  ) =>
+    settlePendingWakeRow(sql, startedAt, deliveryId, status, reason, executionRef).pipe(
+      Effect.tap((updated) => {
+        if (updated) changedDeliveries = true;
+      }),
+      Effect.asVoid,
+    );
+
+  for (const { row: wake, bucket } of cohort) {
+    const receiptPhase = yield* trySettleWakeReceiptOrUnknown(startedAt, wake);
+    if (receiptPhase.changed) changedDeliveries = true;
+    settledReceipts += receiptPhase.settledReceipts;
+    restoredExecutions += receiptPhase.restoredExecutions;
+    if (receiptPhase.handled) continue;
+
+    const evaluated = yield* evaluateOfflinePendingWake(startedAt, nowMs, wake, bucket);
+    if (evaluated.outcome === "eligible") {
+      if (wake.ruleId === null) continue;
+      const group = eligible.get(wake.ruleId);
+      const entry = { wake, bucket: evaluated.bucket, liveEventIds: evaluated.liveEventIds };
+      if (group === undefined) eligible.set(wake.ruleId, [entry]);
+      else group.push(entry);
       continue;
     }
-    const group = eligible.get(wake.ruleId);
-    if (group === undefined) eligible.set(wake.ruleId, [wake]);
-    else group.push(wake);
+    if (evaluated.changed) changedDeliveries = true;
+    if (evaluated.outcome === "suppressed_offline") suppressedOffline++;
+    else if (evaluated.outcome === "denied_auth") deniedAuth++;
+    else if (evaluated.outcome === "withheld_rule_paused") withheldPaused++;
   }
-  for (const [wake, ...collapsed] of eligible.values()) {
-    if (wake === undefined) continue;
-    suppressedOffline += yield* collapseEligibleWakeGroup(sql, settle, wake, collapsed);
+
+  for (const entries of eligible.values()) {
+    const [survivor, ...duplicates] = entries;
+    if (survivor === undefined) continue;
+    const result = yield* collapseEligibleWakeGroup(
+      sql,
+      settle,
+      startedAt,
+      recoveryGeneration,
+      survivor,
+      duplicates,
+    );
+    suppressedOffline += result.collapsedCount;
+    if (result.updated) changedDeliveries = true;
   }
-  return { suppressedOffline, deniedAuth, settledReceipts, eligibleWakes: eligible.size };
+
+  return {
+    suppressedOffline,
+    deniedAuth,
+    withheldPaused,
+    settledReceipts,
+    restoredExecutions,
+    eligibleWakes: eligible.size,
+    changedDeliveries,
+  };
 });
 
 const collapseEligibleWakeGroup = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
-  settle: (deliveryId: string, status: string, reason: string) => Effect.Effect<unknown, SqlError>,
-  wake: PendingWake,
-  collapsed: ReadonlyArray<PendingWake>,
+  settle: (
+    deliveryId: string,
+    status: string,
+    reason: string,
+    executionRef?: string | null,
+  ) => Effect.Effect<void, SqlError | Schema.SchemaError>,
+  startedAt: string,
+  recoveryGeneration: string,
+  survivor: {
+    readonly wake: PendingWakeRow;
+    readonly bucket: ObservationBucket;
+    readonly liveEventIds: ReadonlyArray<string>;
+  },
+  duplicates: ReadonlyArray<{
+    readonly wake: PendingWakeRow;
+    readonly bucket: ObservationBucket;
+    readonly liveEventIds: ReadonlyArray<string>;
+  }>,
 ) {
-  const group = [wake, ...collapsed];
-  const eventBuckets = yield* encodeBuckets(group.map(({ eventIds }) => eventIds));
-  const sourceBuckets = yield* encodeBuckets(group.map(({ sourceRefs }) => sourceRefs));
-  let expiresAt = wake.expiresAt!;
-  let dueAt = wake.dueAt!;
-  for (const item of collapsed) {
-    expiresAt = Math.min(expiresAt, item.expiresAt!);
-    dueAt = Math.max(dueAt, item.dueAt!);
+  const group = [survivor, ...duplicates];
+  const mergedExpiries: Record<string, number | null> = {};
+  const liveIds: string[] = [];
+  for (const item of group) {
+    for (const eventId of item.liveEventIds) {
+      liveIds.push(eventId);
+      const candidate = item.bucket.expiries[eventId] ?? null;
+      const current = mergedExpiries[eventId];
+      if (current === undefined) mergedExpiries[eventId] = candidate;
+      else if (current !== null && candidate !== null) {
+        mergedExpiries[eventId] = Math.min(current, candidate);
+      } else {
+        mergedExpiries[eventId] = current ?? candidate;
+      }
+    }
   }
-  yield* sql`
+  const liveIdsJson = yield* encodeStringArray(liveIds);
+  const nextCoalesceKey = yield* encodeBucket({
+    id: ObservationDeliveryId.make(survivor.wake.deliveryId),
+    group: survivor.bucket.group,
+    offline: true,
+    expiries: mergedExpiries,
+  });
+  const [updated] = yield* sql`
     UPDATE exodus_observation_deliveries
-    SET event_ids_json = (
-      SELECT json_group_array(value) FROM (
-        SELECT DISTINCT item.value FROM json_each(${eventBuckets}) bucket
-        JOIN json_each(bucket.value) item
-        JOIN exodus_observation_events event ON event.event_id = item.value
-        ORDER BY event.occurred_at, event.event_id
-      )
-    ), source_refs_json = (
-      SELECT json_group_array(json(value)) FROM (
-        SELECT DISTINCT item.value FROM json_each(${sourceBuckets}) bucket, json_each(bucket.value) item
-        ORDER BY bucket.key, item.key
-      )
-    ), coalesce_key = json_set(coalesce_key, '$.offline', 1, '$.expiresAt', ${expiresAt}, '$.dueAt', ${dueAt})
-    WHERE delivery_id = ${wake.deliveryId}
+    SET event_ids_json = COALESCE(
+          (
+            SELECT json_group_array(event_id) FROM (
+              SELECT DISTINCT event.event_id
+              FROM json_each(${liveIdsJson}) AS member
+              JOIN exodus_observation_events AS event ON event.event_id = member.value
+              WHERE event.subscription_id = ${survivor.wake.subscriptionId}
+              ORDER BY event.occurred_at, event.event_id
+            )
+          ),
+          event_ids_json
+        ),
+        source_refs_json = COALESCE(
+          (
+            SELECT json_group_array(json_object('sourceId', source_id, 'revision', source_revision)) FROM (
+              SELECT DISTINCT event.event_id, event.occurred_at, event.source_id, event.source_revision
+              FROM json_each(${liveIdsJson}) AS member
+              JOIN exodus_observation_events AS event ON event.event_id = member.value
+              WHERE event.subscription_id = ${survivor.wake.subscriptionId}
+              ORDER BY event.occurred_at, event.event_id
+            )
+          ),
+          source_refs_json
+        ),
+        coalesce_key = ${nextCoalesceKey},
+        timing_generation = ${recoveryGeneration},
+        due_mono_ms = 0,
+        updated_at = ${startedAt}
+    WHERE delivery_id = ${survivor.wake.deliveryId} AND status = 'pending'
+    RETURNING delivery_id
   `;
-  for (const duplicate of collapsed) {
-    yield* settle(duplicate.deliveryId, "suppressed_offline", "Collapsed into the startup wake");
+  if (updated !== undefined) {
+    yield* appendObservationDeliveryInTx(survivor.wake.deliveryId);
   }
-  return collapsed.length;
+  for (const duplicate of duplicates) {
+    yield* settle(
+      duplicate.wake.deliveryId,
+      "suppressed_offline",
+      "Collapsed into the startup wake",
+    );
+  }
+  return { collapsedCount: duplicates.length, updated: updated !== undefined };
 });
 
 export const reconcileObservationSubscriptionsOnStartup = Effect.fn(
   "ObservationRecovery.reconcile",
 )(function* (startedAt: string) {
   const sql = yield* SqlClient.SqlClient;
+  // Snapshot the pre-existing cohort before running the scheduler so recovery
+  // never relies on startedAt wall-clock ordering.
+  const preExistingExternalSubscriptionIds = new Set(
+    (
+      yield* sql<{ subscriptionId: string }>`
+        SELECT subscription_id AS subscriptionId
+        FROM exodus_observation_subscriptions
+        WHERE status = 'active' AND source_kind <> 'schedule'
+      `
+    ).map(({ subscriptionId }) => subscriptionId),
+  );
+  const preExistingDeliveryIds = new Set(
+    (
+      yield* sql<{ deliveryId: string }>`
+        SELECT delivery_id AS deliveryId
+        FROM exodus_observation_deliveries
+        WHERE status IN ('pending', 'unknown')
+          AND channel IN ('worker_execution', 'deterministic_execution')
+      `
+    ).map(({ deliveryId }) => deliveryId),
+  );
+
   // Reuse the scheduler's bounded occurrence planner and transactional fact/cursor writer.
   const scheduled = makeScheduledObservation({ startupAt: startedAt });
   yield* scheduled.runDueWork();
   const wakes = yield* sql.withTransaction(
     Effect.gen(function* () {
-      yield* reconcileExternalCursors(startedAt);
-      return yield* recoverPendingWakes(startedAt);
+      yield* reconcileExternalCursors(startedAt, preExistingExternalSubscriptionIds);
+      return yield* recoverPendingWakes(startedAt, preExistingDeliveryIds);
     }),
   );
+  if (wakes.changedDeliveries) yield* notifyObservationCommitted;
   const cursorCounts = yield* sql<{
     coverageMode: "full_catchup" | "latest_snapshot" | "history_gap";
     count: number;
@@ -209,5 +629,6 @@ export const reconcileObservationSubscriptionsOnStartup = Effect.fn(
       JOIN exodus_observation_subscriptions USING (subscription_id) WHERE status = 'active'
       GROUP BY coverage_mode ORDER BY coverage_mode
     `;
-  return { ...wakes, cursorCounts, nextDueAt: yield* nextBotlessScheduleDueAt() };
+  const { changedDeliveries: _changed, ...summary } = wakes;
+  return { ...summary, cursorCounts, nextDueAt: yield* nextBotlessScheduleDueAt() };
 });

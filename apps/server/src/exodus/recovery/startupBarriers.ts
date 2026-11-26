@@ -10,6 +10,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import type { Fragment } from "effect/sql/Statement";
+import { REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS, RECONCILE_BEFORE_RETRY_EFFECT_TYPES } from "../../orchestration-v2/journal/EffectOutbox.ts";
 
 type BarrierTarget = {
   readonly botId?: BotId;
@@ -35,14 +36,16 @@ const projectGrantKey = (botId: BotId, projectId: ProjectId) => JSON.stringify([
 export const blockedEffectReason = "Startup barrier blocked dispatch.";
 export const blockedUnknownEffectReason =
   "Startup barrier blocked dispatch. Previous execution outcome may be unknown.";
-export const teardownEffects = [
-  "provider-session.detach",
-  "scheduled-tasks.cleanup",
-  "terminal.cleanup",
-  "preview.cleanup",
-  "attachment.cleanup",
-  "delegated-tasks.stop",
-];
+const teardownEffects = REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS.filter(
+  (type) =>
+    type === "provider-session.detach" ||
+    type === "scheduled-tasks.cleanup" ||
+    type === "terminal.cleanup" ||
+    type === "preview.cleanup" ||
+    type === "attachment.cleanup" ||
+    type === "delegated-tasks.stop",
+);
+export { teardownEffects };
 
 export class StartupBarrierRegistry extends Context.Service<
   StartupBarrierRegistry,
@@ -127,10 +130,17 @@ const readBarriers = Effect.fn("StartupBarrierRegistry.read")(function* (
   `;
   const cancelled = yield* sql<{ effect_id: string }>`
     UPDATE orchestration_v2_effect_outbox AS effect
-    SET status = 'cancelled', lease_owner = NULL, lease_expires_at = NULL, completed_at = ${loadedAt},
+    SET status = 'cancelled',
+        outcome_code = CASE
+          WHEN (attempt_count > 0 OR status = 'running')
+            AND effect_type IN ${sql.in(RECONCILE_BEFORE_RETRY_EFFECT_TYPES)}
+          THEN 'unknown_native_effect'
+          ELSE 'cancelled'
+        END,
+        lease_owner = NULL, lease_expires_at = NULL, completed_at = ${loadedAt},
         updated_at = ${loadedAt}, last_error = CASE
           WHEN (attempt_count > 0 OR status = 'running')
-            AND effect_type IN ('exodus.native.dispatch', 'exodus.worker.answer')
+            AND effect_type IN ${sql.in(RECONCILE_BEFORE_RETRY_EFFECT_TYPES)}
           THEN ${blockedUnknownEffectReason}
           ELSE ${blockedEffectReason}
         END

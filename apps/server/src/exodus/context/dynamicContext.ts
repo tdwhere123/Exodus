@@ -111,6 +111,9 @@ export const authorizePinnedSource = Effect.fn("ContextAssembler.authorizePinned
   if (live.revision !== source.revision) return "revision_mismatch" as const;
   if (source.digest !== undefined && live.digest !== source.digest)
     return "digest_mismatch" as const;
+  if (live.owner.kind === "user_private" && caller.kind === "room_member") {
+    return "source_scope_denied" as const;
+  }
   const result = yield* Effect.result(authorization.authorizeSourceRead(caller, live));
   if (Result.isFailure(result)) return "internal_fault" as const;
   if (result.success.decision === "deny") return result.success.reason;

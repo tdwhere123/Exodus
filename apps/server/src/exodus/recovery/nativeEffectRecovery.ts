@@ -4,11 +4,14 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 import {
+  RECONCILE_BEFORE_RETRY_EFFECT_TYPES,
+} from "../../orchestration-v2/journal/EffectOutbox.ts";
+import {
   ExodusDispatchEffect,
   ExodusWorkerAnswerEffect,
   nativeCommandReferences,
 } from "../effects/DispatchEffect.ts";
-import { blockedRestartThread, blockedUnknownEffectReason } from "./startupBarriers.ts";
+import { blockedRestartThread } from "./startupBarriers.ts";
 
 export const unknownNativeEffectReason = "Native effect outcome is unknown after process loss.";
 export const nativeRejectionPrefix = "Native command was rejected.";
@@ -30,8 +33,8 @@ const reconcileNativeEffectsInTx = Effect.fn("NativeEffectRecovery.reconcileNati
       (status = 'cancelled') AS held
     FROM orchestration_v2_effect_outbox effect
     WHERE (status = 'running' OR (status = 'pending' AND attempt_count > 0)
-      OR (status = 'cancelled' AND last_error IN (${unknownNativeEffectReason}, ${blockedUnknownEffectReason})))
-      AND effect_type IN ('exodus.native.dispatch', 'exodus.worker.answer')
+      OR (status = 'cancelled' AND outcome_code = 'unknown_native_effect'))
+      AND effect_type IN ${sql.in(RECONCILE_BEFORE_RETRY_EFFECT_TYPES)}
       AND NOT (effect_type = 'exodus.native.dispatch' AND EXISTS (
         SELECT 1 FROM exodus_recipient_deliveries delivery
         JOIN exodus_execution_bindings binding ON binding.binding_id = delivery.binding_id
@@ -90,9 +93,15 @@ const reconcileNativeEffectsInTx = Effect.fn("NativeEffectRecovery.reconcileNati
           ? nativeRejectionPrefix
           : `${nativeRejectionPrefix} ${receipt.error}`
         : unknownNativeEffectReason;
+    const outcomeCode = accepted
+      ? "succeeded"
+      : rejected
+        ? "failed"
+        : "unknown_native_effect";
     yield* sql`
       UPDATE orchestration_v2_effect_outbox
-      SET status = ${accepted ? "succeeded" : rejected ? "failed" : "cancelled"}, lease_owner = NULL,
+      SET status = ${accepted ? "succeeded" : rejected ? "failed" : "cancelled"},
+        outcome_code = ${outcomeCode}, lease_owner = NULL,
         updated_at = ${now}, completed_at = ${now}, last_error = ${reason}
       WHERE effect_id = ${id}
     `;
@@ -115,7 +124,8 @@ export const reconcileEffectsAfterProcessLoss = Effect.fn("NativeEffectRecovery.
       Effect.gen(function* () {
         const cancelled = yield* sql<{ effect_id: string }>`
         UPDATE orchestration_v2_effect_outbox AS effect
-        SET status = 'cancelled', lease_owner = NULL, completed_at = ${now}, updated_at = ${now},
+        SET status = 'cancelled', outcome_code = 'cancelled', lease_owner = NULL, completed_at = ${now},
+          updated_at = ${now},
           last_error = 'Cancelled because the server process ended before the effect completed.'
         WHERE status IN ('pending', 'running') AND (
           effect_type IN ${sql.in(types.processBound)}
@@ -131,7 +141,8 @@ export const reconcileEffectsAfterProcessLoss = Effect.fn("NativeEffectRecovery.
       `;
         const requeued = yield* sql<{ effect_id: string }>`
         UPDATE orchestration_v2_effect_outbox
-        SET status = 'pending', lease_owner = NULL, available_at = ${now}, updated_at = ${now},
+        SET status = 'pending', outcome_code = NULL, lease_owner = NULL, available_at = ${now},
+          updated_at = ${now},
           last_error = 'Requeued after the previous server process ended.'
         WHERE status = 'running' AND effect_type IN ${sql.in(types.replaySafe)}
         RETURNING effect_id

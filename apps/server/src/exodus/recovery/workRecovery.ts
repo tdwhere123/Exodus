@@ -1,4 +1,4 @@
-import { EventId, type RunId } from "@exodus/contracts";
+import { EventId, type EffectOutboxOutcomeCode, type RunId } from "@exodus/contracts";
 import { type DomainProjectionChange, type WorkAttemptId } from "@exodus/contracts/exodus";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
@@ -18,28 +18,34 @@ import {
   settleUnstartedCancellationInTx,
   workAttemptChange,
 } from "../work/workStore.ts";
-import { nativeRejectionPrefix, unknownNativeEffectReason } from "./nativeEffectRecovery.ts";
-import { blockedEffectReason, blockedUnknownEffectReason } from "./startupBarriers.ts";
+import { blockedEffectReason } from "./startupBarriers.ts";
 
 const reconcileAttempt = Effect.fn("WorkStartupRecovery.reconcileAttempt")(function* (
   attemptId: WorkAttemptId,
   now: string,
   workCancelled: boolean,
   effectStatus: string | null,
+  effectOutcomeCode: EffectOutboxOutcomeCode | null,
   effectError: string | null,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const attempt = yield* readWorkAttemptInTx(attemptId);
   if (attempt === undefined || attempt.phase === "result_committed") return [];
-  const dispatchUnknown =
-    (effectStatus === "failed" && !effectError?.startsWith(nativeRejectionPrefix)) ||
+  const definitivelyFailed =
+    (effectStatus === "failed" &&
+      (effectOutcomeCode === "failed" ||
+        effectOutcomeCode === "denied" ||
+        effectOutcomeCode === "unreadable")) ||
     (effectStatus === "cancelled" &&
-      (effectError === unknownNativeEffectReason || effectError === blockedUnknownEffectReason));
+      (effectOutcomeCode === "cancelled" || effectOutcomeCode === "denied"));
+  const dispatchUnknown =
+    effectStatus === "running" ||
+    (effectStatus === "cancelled" && effectOutcomeCode === "unknown_native_effect");
   if (
     workCancelled &&
     !dispatchUnknown &&
     effectStatus !== "succeeded" &&
-    (attempt.phase !== "dispatch_unknown" || effectError?.startsWith(nativeRejectionPrefix))
+    (attempt.phase !== "dispatch_unknown" || definitivelyFailed)
   ) {
     const cancelled = yield* settleUnstartedCancellationInTx(attemptId, now);
     if (cancelled !== null) return [workAttemptChange(cancelled)];
@@ -53,16 +59,13 @@ const reconcileAttempt = Effect.fn("WorkStartupRecovery.reconcileAttempt")(funct
       AND thread_id = ${attempt.childThreadId}
   `;
   if (admission?.runId == null) {
-    if (
-      (effectStatus === "failed" && effectError?.startsWith(nativeRejectionPrefix)) ||
-      (effectStatus === "cancelled" && effectError === blockedEffectReason)
-    ) {
+    if (definitivelyFailed) {
       return (yield* recordAttemptTerminalInTx({
         attemptId,
         outcome: "failed",
         result: null,
         now,
-        failureReason: effectError ?? "Native Worker dispatch failed.",
+        failureReason: effectError ?? blockedEffectReason,
       })).changes;
     }
     if (dispatchUnknown && attempt.phase !== "result_pending")
@@ -137,10 +140,12 @@ export const reconcileWorkOnStartup = Effect.fn("WorkStartupRecovery.reconcile")
     attemptId: WorkAttemptId;
     workStatus: string;
     effectStatus: string | null;
+    effectOutcomeCode: EffectOutboxOutcomeCode | null;
     effectError: string | null;
   }>`
     SELECT attempt.attempt_id AS attemptId, work.status AS workStatus,
-      effect.status AS effectStatus, effect.last_error AS effectError
+      effect.status AS effectStatus, effect.outcome_code AS effectOutcomeCode,
+      effect.last_error AS effectError
     FROM exodus_work_attempts attempt
     JOIN exodus_work_items work ON work.work_item_id = attempt.work_item_id
     LEFT JOIN orchestration_v2_effect_outbox effect ON effect.effect_id = (
@@ -162,6 +167,7 @@ export const reconcileWorkOnStartup = Effect.fn("WorkStartupRecovery.reconcile")
           now,
           row.workStatus === "cancelled",
           row.effectStatus,
+          row.effectOutcomeCode,
           row.effectError,
         );
         if (changes.length === 0) return false;
