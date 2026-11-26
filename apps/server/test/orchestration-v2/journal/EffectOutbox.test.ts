@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import { nativeCommandReferences } from "../../../src/exodus/effects/DispatchEffect.ts";
 import { unknownNativeEffectReason } from "../../../src/exodus/recovery/nativeEffectRecovery.ts";
@@ -16,6 +17,7 @@ it.effect(
   "tracks outcome codes across transitions, unblocks corrupt timestamp rows as unreadable, and retains unknown_native_effect",
   () =>
     Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-26T00:00:00.000Z"));
       const outbox = yield* EffectOutboxV2;
       const sql = yield* SqlClient.SqlClient;
       assert.equal(EFFECT_RECOVERY_CLASS["exodus.native.dispatch"], "reconcile_before_retry");
@@ -118,6 +120,7 @@ it.effect(
   "settles receipt-backed native effects and keeps ambiguous sends outside the claim queue",
   () =>
     Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-26T00:00:00.000Z"));
       const outbox = yield* EffectOutboxV2;
       const sql = yield* SqlClient.SqlClient;
       const effect = (id: string) => ({

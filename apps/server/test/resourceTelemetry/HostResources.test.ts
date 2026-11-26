@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import type * as NodeOS from "node:os";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -264,46 +265,83 @@ describe("HostResources.layer", () => {
     const target = HostResources.workloadControlGroup;
     const parent = target.slice(0, target.lastIndexOf("/"));
     return Effect.gen(function* () {
-      setup(0.25);
-      const host = yield* HostResources.HostResources;
-      yield* TestClock.adjust("200 millis");
-      const freshSnapshot = yield* host.read;
+      const stallSecondSample = yield* Deferred.make<void>();
+      let cgroupReads = 0;
+      const files: Record<string, ReadonlyArray<string>> = {
+        ...unlimitedCgroup,
+        [`${cgroup}/cpu.max`]: ["200000 100000\n"],
+        [`${cgroup}/memory.max`]: [`${GiB}\n`],
+        [parent + "/memory.max"]: [String(512 * MiB)],
+        [parent + "/memory.current"]: [String(256 * MiB)],
+      };
+      const reads = new Map<string, number>();
+      const stalledLinuxHost = HostResources.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            FileSystem.layerNoop({
+              readFileString: (path) => {
+                if (path === "/proc/self/cgroup" && cgroupReads++ >= 1) {
+                  return Deferred.await(stallSecondSample).pipe(
+                    Effect.as(files[path]![0]!),
+                  );
+                }
+                const values = files[path];
+                if (!values) {
+                  return Effect.fail(
+                    PlatformError.systemError({
+                      _tag: "NotFound",
+                      module: "FileSystem",
+                      method: "readFileString",
+                      pathOrDescriptor: path,
+                    }),
+                  );
+                }
+                const index = reads.get(path) ?? 0;
+                reads.set(path, index + 1);
+                return Effect.succeed(values[Math.min(index, values.length - 1)]!);
+              },
+            }),
+            Layer.succeed(HostProcess.Platform, "linux"),
+            Layer.succeed(
+              ChildProcessSpawner.ChildProcessSpawner,
+              ChildProcessSpawner.make(() => Effect.die("HostResources spawned on linux")),
+            ),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        setup(0.25);
+        const host = yield* HostResources.HostResources;
+        yield* TestClock.adjust("200 millis");
+        const freshSnapshot = yield* host.read;
 
-      assert.strictEqual(freshSnapshot.epoch, host.perception?.epoch);
-      assert.isAtLeast(freshSnapshot.revision, 1);
-      assert.deepEqual(freshSnapshot.freshness, {
-        status: "fresh",
-        maxStalenessMs: HostResources.HOST_RESOURCE_MAX_STALENESS_MS,
-      });
-      assert.deepEqual(freshSnapshot.measurementScope, {
-        containment: "cgroup_and_host",
-        cgroupPath: cgroup,
-        memoryDomain: "cgroup_clamped_host",
-      });
-      assert.deepEqual(freshSnapshot.provenance, {
-        cpuUtilization: "os_sysinfo",
-        cpuCount: "cgroup_v2",
-        availableMemoryBytes: "cgroup_v2",
-        totalMemoryBytes: "cgroup_v2",
-        cgroupHeadroom: "cgroup_v2",
-      });
-      assert.strictEqual(freshSnapshot.cpuQuotaPercent, 200);
-      assert.strictEqual(freshSnapshot.limitingHeadroomBytes, 256 * MiB);
-      assert.strictEqual(freshSnapshot.swapFreeBytes, null);
+        assert.strictEqual(freshSnapshot.epoch, host.perception?.epoch);
+        assert.isAtLeast(freshSnapshot.revision, 1);
+        assert.deepEqual(freshSnapshot.freshness, {
+          status: "fresh",
+          maxStalenessMs: HostResources.HOST_RESOURCE_MAX_STALENESS_MS,
+        });
+        assert.deepEqual(freshSnapshot.measurementScope, {
+          containment: "cgroup_and_host",
+          cgroupPath: cgroup,
+          memoryDomain: "cgroup_clamped_host",
+        });
+        assert.deepEqual(freshSnapshot.provenance, {
+          cpuUtilization: "cgroup_v2",
+          cpuCount: "cgroup_v2",
+          availableMemoryBytes: "cgroup_v2",
+          totalMemoryBytes: "cgroup_v2",
+          cgroupHeadroom: "cgroup_v2",
+        });
+        assert.strictEqual(freshSnapshot.cpuQuotaPercent, 200);
+        assert.strictEqual(freshSnapshot.limitingHeadroomBytes, 256 * MiB);
+        assert.strictEqual(freshSnapshot.swapFreeBytes, null);
 
-      yield* TestClock.adjust("10 seconds");
-      const staleSnapshot = yield* host.read;
-      assert.strictEqual(staleSnapshot.freshness.status, "stale");
-    }).pipe(
-      Effect.provide(
-        linuxHost({
-          ...unlimitedCgroup,
-          [`${cgroup}/cpu.max`]: ["200000 100000\n"],
-          [`${cgroup}/memory.max`]: [`${GiB}\n`],
-          [parent + "/memory.max"]: [String(512 * MiB)],
-          [parent + "/memory.current"]: [String(256 * MiB)],
-        }),
-      ),
-    );
+        // When the next background sample stalls past the freshness window, reads surface stale without blocking.
+        yield* TestClock.adjust("10 seconds");
+        const staleSnapshot = yield* host.read;
+        assert.strictEqual(staleSnapshot.freshness.status, "stale");
+      }).pipe(Effect.provide(stalledLinuxHost));
+    });
   });
 });
