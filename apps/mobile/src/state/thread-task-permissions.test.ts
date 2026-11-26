@@ -19,7 +19,7 @@ import {
 import {
   v2Now,
   v2Projection,
-} from "../../../../packages/client-runtime/src/state/orchestrationV2TestFixtures";
+} from "../../../../packages/client-runtime/test/state/orchestrationV2TestFixtures";
 import type { DraftComposerImageAttachment } from "../lib/composerImages";
 import type { PendingThreadRequests } from "@exodus/client-runtime/state/thread-requests";
 import {

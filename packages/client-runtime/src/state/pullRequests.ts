@@ -54,8 +54,8 @@ import { createPullRequestRouter } from "./pullRequestRouting.ts";
 import * as PullRequestDiffLoader from "./pullRequestDiffHttp.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
-import { isStalePullRequestReply } from "../pullRequestReply.ts";
-import { parsePullRequestQuery } from "../pullRequestQuery.ts";
+import { isStalePullRequestReply } from "../source-control/pullRequestReply.ts";
+import { parsePullRequestQuery } from "../source-control/pullRequestQuery.ts";
 import { reuseUnchanged } from "./serverConfigProjection.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
 

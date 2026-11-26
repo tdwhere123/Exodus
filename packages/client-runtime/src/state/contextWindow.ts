@@ -11,7 +11,7 @@ import {
 import { isCompactionThresholdMet } from "@exodus/shared/contextCompaction";
 import * as DateTime from "effect/DateTime";
 
-import { resolvePendingHandoff } from "../handoff.ts";
+import { resolvePendingHandoff } from "../threads/handoff.ts";
 import type { ThreadStructure, ThreadStructureTurnItem } from "./models.ts";
 
 // A typed `/compact`, with or without instructions, is already the compaction. Queueing a

@@ -24,7 +24,7 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { request } from "../rpc/client.ts";
-import type { ProjectFaviconCache, ProjectFaviconTarget } from "../projectFaviconCache.ts";
+import type { ProjectFaviconCache, ProjectFaviconTarget } from "../projects/projectFaviconCache.ts";
 import { createEnvironmentQueryAtomFamily } from "./runtime.ts";
 
 const ASSET_URL_REFRESH_INTERVAL_MS = 30 * 60_000;

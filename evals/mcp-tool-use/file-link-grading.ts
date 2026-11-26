@@ -16,7 +16,7 @@ import {
 import {
   needsWorkspaceBasenameLookup,
   pickWorkspaceLinkMatch,
-} from "../../packages/client-runtime/src/workspaceBasenameLookup.ts";
+} from "../../packages/client-runtime/src/projects/workspaceBasenameLookup.ts";
 
 export const FileLinksExpect = Schema.Struct({
   /** The final answer has at least this many file pills that open a world file. */

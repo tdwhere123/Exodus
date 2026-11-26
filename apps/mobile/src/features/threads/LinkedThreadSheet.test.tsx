@@ -11,7 +11,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { vi } from "vite-plus/test";
 
-import { v2Projection } from "../../../../../packages/client-runtime/src/state/orchestrationV2TestFixtures";
+import { v2Projection } from "../../../../../packages/client-runtime/test/state/orchestrationV2TestFixtures";
 import { useLinkedThreadView } from "../../state/linkedThread";
 import { LinkedThreadView } from "./LinkedThreadSheet";
 
