@@ -26,6 +26,8 @@ const threadId = ThreadId.make("command-policy-thread");
 const activeRunId = RunId.make("command-policy-active-run");
 const activeAttemptId = RunAttemptId.make("command-policy-active-attempt");
 const userMessageId = MessageId.make("command-policy-user-message");
+const activeInstanceId = ProviderInstanceId.make("command-policy-instance");
+const otherInstanceId = ProviderInstanceId.make("command-policy-other-instance");
 
 const baseCapabilities: OrchestrationV2ProviderCapabilities = CodexProviderCapabilitiesV2;
 
@@ -48,6 +50,7 @@ function dispatchProjection(
             {
               id: activeRunId,
               status: "running",
+              providerInstanceId: activeInstanceId,
               providerThreadId,
               activeAttemptId,
               userMessageId,
@@ -267,6 +270,57 @@ it.each([
     );
   }
 });
+
+it.each(["auto", "steer"] as const)(
+  "queues a %s follow-up when the message targets a different provider instance",
+  (deliveryIntent) => {
+    const projection = dispatchProjection(baseCapabilities);
+    assert.deepEqual(
+      CommandPolicy.resolveMessageDispatchIntent(
+        projection,
+        { type: "start_immediately" },
+        deliveryIntent,
+        otherInstanceId,
+      ),
+      { type: "queue_after_active" },
+    );
+    assert.deepEqual(
+      CommandPolicy.resolveMessageDispatch(projection, {
+        dispatchMode: { type: "start_immediately" },
+        deliveryIntent,
+        text: "Continue on the other instance",
+        attachments: [],
+        modelSelection: { instanceId: otherInstanceId, model: "gpt-5.1-codex" },
+      }),
+      { type: "queue_after_active" },
+    );
+    assert.deepEqual(
+      CommandPolicy.resolveMessageDispatchIntent(
+        projection,
+        { type: "start_immediately" },
+        deliveryIntent,
+        activeInstanceId,
+      ),
+      { type: "steer_active", targetRunId: activeRunId },
+    );
+  },
+);
+
+it.each(["preparing", "starting"] as const)(
+  "queues a steered provider switch while the target run is %s",
+  (status) => {
+    const projection = dispatchProjection(baseCapabilities);
+    assert.deepEqual(
+      CommandPolicy.resolveMessageDispatchIntent(
+        { ...projection, runs: projection.runs.map((run) => ({ ...run, status })) },
+        { type: "start_immediately" },
+        "steer",
+        otherInstanceId,
+      ),
+      { type: "queue_after_active" },
+    );
+  },
+);
 
 it.each(["/compact", " /LOGOUT "])("queues a steer sent while %s runs", (text) => {
   const projection = dispatchProjection(baseCapabilities);

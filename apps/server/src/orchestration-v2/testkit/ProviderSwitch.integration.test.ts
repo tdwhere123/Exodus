@@ -4074,7 +4074,10 @@ describe("orchestration v2 provider switching", () => {
               })
               .pipe(Effect.flip);
             assert.instanceOf(promoted, Orchestrator.OrchestratorDispatchError);
-            assert.include(String(promoted.cause), "fresh session");
+            assert.include(
+              String(promoted.cause),
+              "The queued message cannot steer the active run.",
+            );
             yield* Deferred.succeed(release, undefined);
           }
           yield* worker.drain();

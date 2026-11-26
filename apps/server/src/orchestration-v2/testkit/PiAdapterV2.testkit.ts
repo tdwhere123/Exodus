@@ -113,8 +113,8 @@ function replayValueMatches(expected: unknown, actual: unknown): boolean {
   return Object.is(expected, actual);
 }
 
-const ADAPTER_REQUEST_ID = /^exodus-(?:prompt-)?\d+$/u;
-const RECORDED_ADAPTER_REQUEST_ID = /^(?:exodus|t3)-(?:prompt-)?\d+$/u;
+const ADAPTER_REQUEST_ID = /^(?:exodus-(?:prompt-)?\d+|clear-queue:.+)$/u;
+const RECORDED_ADAPTER_REQUEST_ID = /^(?:(?:exodus|t3)-(?:prompt-)?\d+|clear-queue:.+)$/u;
 
 function adapterRequestId(frame: unknown, pattern = ADAPTER_REQUEST_ID): string | undefined {
   const id = isRecord(frame) ? frame.id : undefined;

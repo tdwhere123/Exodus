@@ -9,6 +9,7 @@ import {
   type ModelSelection,
   type OrchestrationV2Command,
   type OrchestrationV2ExecutionNode,
+  type OrchestrationV2HeldQueueDisposition,
   type OrchestrationV2RunStatus,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
@@ -54,6 +55,7 @@ export type OrchestratorFixtureInputStep =
       readonly type: "message";
       readonly text: string;
       readonly attachments?: ReadonlyArray<ChatAttachment>;
+      readonly heldQueueDisposition?: OrchestrationV2HeldQueueDisposition;
     }
   | {
       /** Forks the thread at a run into a second thread, then sends `text` there. */
@@ -250,6 +252,7 @@ function dispatchMessageCommand(input: {
     OrchestrationV2Command,
     { readonly type: "message.dispatch" }
   >["dispatchMode"];
+  readonly heldQueueDisposition?: OrchestrationV2HeldQueueDisposition;
 }): OrchestrationV2Command {
   return {
     type: "message.dispatch",
@@ -262,6 +265,9 @@ function dispatchMessageCommand(input: {
     attachments: [...(input.attachments ?? [])],
     modelSelection: input.modelSelection,
     dispatchMode: input.dispatchMode ?? { type: "start_immediately" },
+    ...(input.heldQueueDisposition === undefined
+      ? {}
+      : { heldQueueDisposition: input.heldQueueDisposition }),
   };
 }
 
@@ -373,6 +379,9 @@ export function materializeFixtureInput(input: {
                 }),
                 text: step.text,
                 ...(step.attachments === undefined ? {} : { attachments: step.attachments }),
+                ...(step.heldQueueDisposition === undefined
+                  ? {}
+                  : { heldQueueDisposition: step.heldQueueDisposition }),
               }),
               shouldRunInBackground ? { await: false, key } : undefined,
             );

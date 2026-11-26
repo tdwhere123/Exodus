@@ -78,10 +78,31 @@ function matchesQueuedRunTarget(runId: RunId, targets: QueuedRunTargets = {}): b
 }
 
 function nextQueuedRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages"> &
+    Partial<Pick<OrchestrationV2ThreadProjection, "thread" | "turnItems" | "providerSessions">>,
   targets?: QueuedRunTargets,
+  now?: DateTime.Utc,
 ): OrchestrationV2Run | undefined {
-  const head = queuedRunsInDeliveryOrder(projection).find((run) => run.queueHeld !== true);
+  const { thread, turnItems, providerSessions } = projection;
+  const head = queuedRunsInDeliveryOrder(projection).find((run) => {
+    if (run.queueHeld === true) return false;
+    return (
+      thread === undefined ||
+      turnItems === undefined ||
+      providerSessions === undefined ||
+      !usageLimitHoldsThreadFollowingRun(
+        {
+          thread,
+          runs: projection.runs,
+          messages: projection.messages,
+          turnItems,
+          providerSessions,
+        },
+        run,
+        now,
+      )
+    );
+  });
   return head !== undefined && matchesQueuedRunTarget(head.id, targets) ? head : undefined;
 }
 
@@ -114,6 +135,22 @@ export function queuedRunModelSelection(
   return followsCurrentConversation(message)
     ? projection.thread.modelSelection
     : run.modelSelection;
+}
+
+/** A thread-following wake sitting on a usage-limited provider cannot start until the thread moves. */
+export function usageLimitHoldsThreadFollowingRun(
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "thread" | "runs" | "messages" | "turnItems" | "providerSessions"
+  >,
+  run: OrchestrationV2Run,
+  now?: DateTime.Utc,
+): boolean {
+  return (
+    followsCurrentConversation(
+      projection.messages.find((message) => message.id === run.userMessageId),
+    ) && usageLimitHoldsQueue(projection, queuedRunModelSelection(projection, run).instanceId, now)
+  );
 }
 
 /** The selection the thread will be on once every queued run has started. */
@@ -201,7 +238,7 @@ export function makeQueuedRunStart({
   ) {
     const projection = yield* projectionStore.getThreadRecords(
       threadId,
-      ["runs", "nodes", "attempts", "providerThreads", "turnItems", "messages"],
+      ["runs", "nodes", "attempts", "providerThreads", "turnItems", "messages", "providerSessions"],
       { turnItemTypes: ["user_message"], messageRoles: ["user"] },
     );
     const queuedRun = nextQueuedRun(projection, targets);
@@ -663,12 +700,12 @@ export function makeQueuedRunStart({
       )
         return;
 
-      const firstRun = nextQueuedRun(projection, options);
+      const now = yield* DateTime.now;
+      const firstRun = nextQueuedRun(projection, options, now);
       if (firstRun === undefined) return;
       const scoped = options?.queuedRunId !== undefined || options?.allowedRunIds !== undefined;
       if (scoped && worktreeSetupPending(projection)) return;
       const replayingReceipt = options?.replayingReceipt === true;
-      const now = yield* DateTime.now;
       if (
         replayingReceipt &&
         usageLimitHoldsQueue(
@@ -683,11 +720,11 @@ export function makeQueuedRunStart({
       // Discover stale wakes without writing: skipping one can expose a different provider.
       const staleWakes = yield* findStaleQuestionWakes(projection, options);
       let remaining = projection.runs.filter((run) => !staleWakes.has(run.id));
-      let candidate = nextQueuedRun({ runs: remaining, messages: projection.messages }, options);
+      let candidate = nextQueuedRun({ ...projection, runs: remaining }, options, now);
       while (candidate !== undefined && isStalePullRequestWatchWake(projection, candidate)) {
         staleWakes.add(candidate.id);
         remaining = remaining.filter((run) => !staleWakes.has(run.id));
-        candidate = nextQueuedRun({ runs: remaining, messages: projection.messages }, options);
+        candidate = nextQueuedRun({ ...projection, runs: remaining }, options, now);
       }
       if (candidate === undefined && replayingReceipt) return;
       const run = candidate ?? firstRun;
