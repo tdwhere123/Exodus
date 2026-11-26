@@ -9920,15 +9920,15 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     Effect.gen(function* () {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
       const now = yield* DateTime.now;
-      const projectId = ProjectId.make("project:projection-imported-fork-shell");
-      const sourceThreadId = ThreadId.make("thread:projection-imported-fork-shell:source");
-      const targetThreadId = ThreadId.make("thread:projection-imported-fork-shell:target");
-      const sideChatThreadId = ThreadId.make("thread:projection-imported-fork-shell:side-chat");
-      const sourceRunId = RunId.make("run:projection-imported-fork-shell:source");
-      const rootNodeId = NodeId.make("node:projection-imported-fork-shell:source");
+      const projectId = ProjectId.make("project:projection-fork-shell");
+      const sourceThreadId = ThreadId.make("thread:projection-fork-shell:source");
+      const targetThreadId = ThreadId.make("thread:projection-fork-shell:target");
+      const sideChatThreadId = ThreadId.make("thread:projection-fork-shell:side-chat");
+      const sourceRunId = RunId.make("run:projection-fork-shell:source");
+      const rootNodeId = NodeId.make("node:projection-fork-shell:source");
 
       yield* projectionStore.apply({
-        id: EventId.make("event:projection-imported-fork-shell:source-thread"),
+        id: EventId.make("event:projection-fork-shell:source-thread"),
         type: "thread.created",
         threadId: sourceThreadId,
         occurredAt: now,
@@ -9937,7 +9937,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           creationSource: "server",
           id: sourceThreadId,
           projectId,
-          title: "Imported fork source",
+          title: "Fork source",
           providerInstanceId,
           modelSelection,
           runtimeMode: "full-access",
@@ -9945,7 +9945,6 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           branch: null,
           worktreePath: null,
           activeProviderThreadId: null,
-          historyOrigin: "v1_import",
           lineage: {
             parentThreadId: null,
             relationshipToParent: null,
@@ -9966,7 +9965,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         [sideChatThreadId, true],
       ] as const) {
         yield* projectionStore.apply({
-          id: EventId.make(`event:projection-imported-fork-shell:created:${threadId}`),
+          id: EventId.make(`event:projection-fork-shell:created:${threadId}`),
           type: "thread.created",
           threadId,
           occurredAt: now,
@@ -9975,7 +9974,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             creationSource: "web",
             id: threadId,
             projectId,
-            title: "Imported fork target",
+            title: "Fork target",
             providerInstanceId,
             modelSelection,
             runtimeMode: "full-access",
@@ -10005,7 +10004,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         });
       }
       yield* projectionStore.apply({
-        id: EventId.make("event:projection-imported-fork-shell:source-run"),
+        id: EventId.make("event:projection-fork-shell:source-run"),
         type: "run.created",
         threadId: sourceThreadId,
         runId: sourceRunId,
@@ -10019,7 +10018,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           providerInstanceId,
           modelSelection,
           providerThreadId: null,
-          userMessageId: MessageId.make("message:projection-imported-fork-shell:run"),
+          userMessageId: MessageId.make("message:projection-fork-shell:run"),
           rootNodeId,
           activeAttemptId: null,
           status: "completed",
@@ -10033,13 +10032,13 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
 
       const applyAssistantItem = (suffix: string, runId: RunId | null, ordinal: number) =>
         projectionStore.apply({
-          id: EventId.make(`event:projection-imported-fork-shell:item:${suffix}`),
+          id: EventId.make(`event:projection-fork-shell:item:${suffix}`),
           type: "turn-item.updated",
           threadId: sourceThreadId,
           ...(runId === null ? {} : { runId }),
           occurredAt: now,
           payload: {
-            id: TurnItemId.make(`turn-item:projection-imported-fork-shell:${suffix}`),
+            id: TurnItemId.make(`turn-item:projection-fork-shell:${suffix}`),
             threadId: sourceThreadId,
             runId,
             nodeId: null,
@@ -10054,15 +10053,14 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             completedAt: now,
             updatedAt: now,
             type: "assistant_message",
-            messageId: MessageId.make(`message:projection-imported-fork-shell:${suffix}`),
+            messageId: MessageId.make(`message:projection-fork-shell:${suffix}`),
             text: suffix,
             streaming: false,
           },
         });
 
-      yield* applyAssistantItem("imported-one", null, 1);
-      yield* applyAssistantItem("imported-two", null, 2);
-      yield* applyAssistantItem("native-run", sourceRunId, 3);
+      yield* applyAssistantItem("runless", null, 1);
+      yield* applyAssistantItem("native-run", sourceRunId, 2);
 
       const shell = yield* projectionStore.getShellSnapshot();
       const targetShell = shell.threads.find((thread) => thread.id === targetThreadId);
@@ -10070,8 +10068,14 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
 
       assert.isDefined(targetShell);
       assert.equal(targetShell.itemCount, 0);
-      assert.equal(targetShell.visibleItemCount, 4);
-      assert.equal(targetProjection.visibleTurnItems.length, 4);
+      assert.equal(shell.threads.find((thread) => thread.id === sourceThreadId)?.itemCount, 2);
+      assert.equal(targetShell.visibleItemCount, 2);
+      assert.deepEqual(
+        targetProjection.visibleTurnItems.map(({ item }) =>
+          item.type === "assistant_message" ? item.text : item.type,
+        ),
+        ["native-run", "fork"],
+      );
 
       const sideChatShell = shell.threads.find((thread) => thread.id === sideChatThreadId);
       assert.equal(sideChatShell?.visibleItemCount, 0);
@@ -11366,15 +11370,15 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         DELETE FROM orchestration_v2_projection_turn_items
         WHERE run_id IN (${sourceRun1Id}, ${sourceRun2Id})
       `;
-      const importedItemId = "turn-item:projection-fork-source-rollback:legacy-import";
+      const runlessItemId = "turn-item:projection-fork-source-rollback:runless";
       yield* sql`
         INSERT INTO orchestration_v2_projection_turn_items (
           turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
           parent_item_id, ordinal, type, status, updated_at, payload_json
         ) VALUES (
-          ${importedItemId}, ${sourceThreadId}, NULL, NULL, NULL, NULL, NULL, 50,
+          ${runlessItemId}, ${sourceThreadId}, NULL, NULL, NULL, NULL, NULL, 50,
           'assistant_message', 'completed', ${nowIso}, ${encodeUnknownJsonString({
-            id: importedItemId,
+            id: runlessItemId,
             threadId: sourceThreadId,
             runId: null,
             nodeId: null,
@@ -11389,34 +11393,27 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             completedAt: nowIso,
             updatedAt: nowIso,
             type: "assistant_message",
-            messageId: MessageId.make("message:projection-fork-source-rollback:legacy-import"),
-            text: "legacy import before empty fork",
+            messageId: MessageId.make("message:projection-fork-source-rollback:runless"),
+            text: "runless message at empty fork boundary",
             streaming: false,
-            historyOrigin: "v1_import",
           })}
         )
-      `;
-      yield* sql`
-        UPDATE orchestration_v2_projection_threads
-        SET payload_json = json_set(payload_json, '$.historyOrigin', 'v1_import')
-        WHERE thread_id = ${sourceThreadId}
       `;
       yield* sql`
         UPDATE orchestration_v2_projection_threads
         SET payload_json = json_set(payload_json, '$.forkedFrom.runId', ${emptyBoundaryRunId})
         WHERE thread_id = ${targetThreadId}
       `;
-      const importedEmptyBoundary = yield* projectionStore.getThreadSnapshotWindow(targetThreadId, {
+      const runlessEmptyBoundary = yield* projectionStore.getThreadSnapshotWindow(targetThreadId, {
         rowLimit: 2,
       });
       assert.deepEqual(
-        importedEmptyBoundary.projection.visibleTurnItems.map((row) => [
+        runlessEmptyBoundary.projection.visibleTurnItems.map((row) => [
           row.visibility,
           row.sourceThreadId,
           row.item.type === "assistant_message" ? row.item.text : row.item.type,
         ]),
         [
-          ["inherited", sourceThreadId, "legacy import before empty fork"],
           ["synthetic", sourceThreadId, "fork"],
           ["local", targetThreadId, "command_execution"],
           ["local", targetThreadId, "command_execution"],

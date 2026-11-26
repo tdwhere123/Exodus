@@ -84,15 +84,6 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                   AND (
                     ${window.requiredRunId ?? null} IS NULL
                     OR (
-                      item.run_id IS NULL
-                      AND EXISTS (
-                        SELECT 1
-                        FROM orchestration_v2_projection_threads AS source_thread
-                        WHERE source_thread.thread_id = item.thread_id
-                          AND json_extract(source_thread.payload_json, '$.historyOrigin') = 'v1_import'
-                      )
-                    )
-                    OR (
                       run.ordinal <= (
                         SELECT required_run.ordinal
                         FROM orchestration_v2_projection_runs AS required_run

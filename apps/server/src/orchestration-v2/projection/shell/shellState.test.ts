@@ -349,8 +349,8 @@ describe("shellState", () => {
     });
 
     const rootState = makeState(
-      makeThread(rootId, { historyOrigin: "v1_import", createdAt: t0 }),
-      10,
+      makeThread(rootId, { createdAt: t0 }),
+      7,
       3,
       new Map([
         [r1, { ordinal: 1, rolledBackAt: null }],
@@ -387,10 +387,14 @@ describe("shellState", () => {
       [midId, midState],
       [leafId, leafState],
     ]);
-    // root inherited into mid: 3 (v1_import runless) + 4 (r1) + 0 (r2 rolled back at t1 < t2) + 1 (fork marker) = 8
-    assert.strictEqual(visibleItemCountForShell({ threadId: midId, statesByThreadId }), 8 + 2);
-    // leaf inherits mid's 8 inherited + 2 (r3) + 1 (fork marker) + 6 (own) = 17
-    assert.strictEqual(visibleItemCountForShell({ threadId: leafId, statesByThreadId }), 17);
+    assert.strictEqual(visibleItemCountForShell({ threadId: rootId, statesByThreadId }), 7);
+    // Mid inherits four items from r1 and a fork marker. Runless rows stay local, and r2 was rolled back.
+    assert.strictEqual(visibleItemCountForShell({ threadId: midId, statesByThreadId }), 5 + 2);
+    // Leaf also inherits the two items from r3 and another fork marker.
+    assert.strictEqual(
+      visibleItemCountForShell({ threadId: leafId, statesByThreadId }),
+      5 + 2 + 1 + 6,
+    );
   });
 
   it("maps stored run statuses, shell lineage, and awareness threads", () => {

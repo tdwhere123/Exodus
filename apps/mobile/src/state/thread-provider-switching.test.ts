@@ -36,12 +36,12 @@ describe("threadAllowsProviderSwitch", () => {
     ).toBe(false);
   });
 
-  it("allows an imported thread to hand off before opening a provider session", () => {
+  it("allows a thread with zero runs to switch before opening a provider session", () => {
     expect(
       threadAllowsProviderSwitch({
         thread: startedThread,
         projection: {
-          thread: { id: "thread", activeProviderThreadId: null, historyOrigin: "v1_import" },
+          thread: { id: "thread", activeProviderThreadId: null },
           runs: [],
           providerThreads: [],
           providerSessions: [],
@@ -55,7 +55,7 @@ describe("threadAllowsProviderSwitch", () => {
       threadAllowsProviderSwitch({
         thread: startedThread,
         projection: {
-          thread: { id: "thread", activeProviderThreadId: null, historyOrigin: "v1_import" },
+          thread: { id: "thread", activeProviderThreadId: null },
           runs: [{ status: "preparing", providerThreadId: "provider-thread" }],
           providerThreads: [],
           providerSessions: [],

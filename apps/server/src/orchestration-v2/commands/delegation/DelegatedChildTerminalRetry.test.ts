@@ -583,9 +583,10 @@ it.effect("stopping a delegated child with a queued message does not report the 
         child.runs.map((run) => [run.ordinal, run.status, run.queueHeld ?? false]),
         [
           [1, "interrupted", false],
-          [2, "queued", true],
+          [2, "queued", false],
         ],
       );
+      assert.equal(child.thread.queuePause?.hold?.reason, "user_stop");
       const parent = yield* orchestrator.getThreadProjection(stopRaceParentId);
       const wakes = parent.messages.filter(
         (message) => message.delegatedCompletion?.taskIds.includes(task.id) === true,

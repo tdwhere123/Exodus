@@ -545,7 +545,7 @@ describe("orchestration v2 provider switching", () => {
     "screenshot-exhausted-target-background-native",
     "screenshot-exhausted-target-subagent-native",
     "prior-images-reasoning-change-replacement-small-native",
-    "imported-prior-images-fallback",
+    "source-prior-images-fallback",
     "prior-images-telemetry-native",
     "prior-images-unsent-native",
     "prior-images-legacy-replacement-native",
@@ -564,6 +564,7 @@ describe("orchestration v2 provider switching", () => {
       const generation = yield* Ref.make(0);
       const pendingBackgroundWork = yield* Ref.make(false);
       const priorImages = scenario.includes("prior-images");
+      const sourcePriorImages = scenario === "source-prior-images-fallback";
       const exhaustedTarget = scenario.includes("exhausted-target");
       const replaceNative = scenario.includes("replacement");
       const capacityScenario = modelScenario || scenario.includes("reported-capacity");
@@ -691,7 +692,7 @@ describe("orchestration v2 provider switching", () => {
                       ordinal >= targetOrdinal &&
                       (!exhaustedTarget || ordinal === targetOrdinal)
                     ? screenshots
-                    : priorImages && ordinal === (scenario.startsWith("imported") ? 1 : 2)
+                    : priorImages && ordinal === (sourcePriorImages ? 1 : 2)
                       ? [screenshot]
                       : [],
             modelSelection: selection,
@@ -965,7 +966,7 @@ describe("orchestration v2 provider switching", () => {
             : (yield* Ref.get(capturedTurns)).at(-1)!.text;
           const shouldFit =
             turnUsageScenario ||
-            scenario.startsWith("imported") ||
+            sourcePriorImages ||
             scenario.includes("telemetry") ||
             scenario.includes("unsent") ||
             replaceNative;
@@ -1356,224 +1357,6 @@ describe("orchestration v2 provider switching", () => {
     }),
   );
 
-  const importedNativeSessionScenario = (
-    scenario: "first-send" | "after-failed-switch" | "resume-fails",
-  ) =>
-    Effect.gen(function* () {
-      const cwd = yield* checkpointWorkspace(`imported-native-session-${scenario}`);
-      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-      const claudeOrdinal = scenario === "after-failed-switch" ? 2 : 1;
-      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
-        makeTestAdapter({
-          instanceId: PI_WORK_MODEL_SELECTION.instanceId,
-          driver: PI_DRIVER,
-          capabilities: PiProviderCapabilitiesV2,
-          modelSelection: PI_WORK_MODEL_SELECTION,
-          responseByRunOrdinal: { [claudeOrdinal]: "PELICAN" },
-          capturedTurns,
-          failResume: scenario === "resume-fails",
-        }),
-        makeTestAdapter({
-          instanceId: PI_MODEL_SELECTION.instanceId,
-          driver: PI_DRIVER,
-          capabilities: PiProviderCapabilitiesV2,
-          modelSelection: PI_MODEL_SELECTION,
-          responseByRunOrdinal: {},
-          capturedTurns,
-          failedRunOrdinals: new Set([1]),
-        }),
-      ]);
-      yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        yield* orchestrator.dispatch({
-          type: "thread.create",
-          commandId: CommandId.make("imported-native:create"),
-          threadId,
-          projectId,
-          createdBy: "system",
-          creationSource: "server",
-          title: "Imported Claude Code session",
-          modelSelection: PI_WORK_MODEL_SELECTION,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: null,
-        });
-        // The rows AgentSessionImporter writes: imported messages without a run,
-        // bound to the strong native session they came from.
-        const created = yield* orchestrator.getThreadProjection(threadId);
-        const at = created.thread.createdAt;
-        const providerThread: OrchestrationV2ProviderThread = {
-          id: ProviderThreadId.make("provider-thread:imported-native"),
-          driver: PI_DRIVER,
-          providerInstanceId: PI_WORK_MODEL_SELECTION.instanceId,
-          providerSessionId: null,
-          appThreadId: threadId,
-          ownerNodeId: null,
-          nativeThreadRef: {
-            driver: PI_DRIVER,
-            nativeId: "native-session",
-            strength: "strong",
-          },
-          nativeConversationHeadRef: null,
-          status: "idle",
-          firstRunOrdinal: null,
-          lastRunOrdinal: null,
-          handoffIds: [],
-          forkedFrom: null,
-          createdAt: at,
-          updatedAt: at,
-        };
-        const common = {
-          threadId,
-          runId: null,
-          nodeId: null,
-          providerThreadId: null,
-          providerTurnId: null,
-          nativeItemRef: null,
-          parentItemId: null,
-          status: "completed" as const,
-          title: null,
-          startedAt: at,
-          completedAt: at,
-          updatedAt: at,
-        };
-        yield* (yield* EventSink.EventSinkV2).write({
-          events: [
-            {
-              id: EventId.make("imported-native:thread"),
-              type: "thread.metadata-updated",
-              threadId,
-              providerInstanceId: PI_WORK_MODEL_SELECTION.instanceId,
-              occurredAt: at,
-              payload: {
-                ...created.thread,
-                historyOrigin: "v1_import",
-                activeProviderThreadId: providerThread.id,
-              },
-            },
-            {
-              id: EventId.make("imported-native:user"),
-              type: "turn-item.updated",
-              threadId,
-              occurredAt: at,
-              payload: {
-                ...common,
-                id: TurnItemId.make("imported-native:user"),
-                ordinal: 1,
-                createdBy: "user",
-                creationSource: "server",
-                type: "user_message",
-                messageId: MessageId.make("imported-native:user"),
-                inputIntent: "turn_start",
-                text: "Remember the code word PELICAN.",
-                attachments: [],
-              },
-            },
-            {
-              id: EventId.make("imported-native:assistant"),
-              type: "turn-item.updated",
-              threadId,
-              occurredAt: at,
-              payload: {
-                ...common,
-                id: TurnItemId.make("imported-native:assistant"),
-                ordinal: 2,
-                type: "assistant_message",
-                messageId: MessageId.make("imported-native:assistant"),
-                text: "OK",
-                streaming: false,
-              },
-            },
-            {
-              id: EventId.make("imported-native:provider-thread"),
-              type: "provider-thread.updated",
-              threadId,
-              driver: PI_DRIVER,
-              providerInstanceId: PI_WORK_MODEL_SELECTION.instanceId,
-              occurredAt: at,
-              payload: providerThread,
-            },
-          ],
-        });
-        const send = (ordinal: number, modelSelection: ModelSelection) =>
-          Effect.gen(function* () {
-            yield* orchestrator.dispatch({
-              type: "message.dispatch",
-              commandId: CommandId.make(`imported-native:${ordinal}`),
-              threadId,
-              messageId: MessageId.make(`imported-native:${ordinal}`),
-              createdBy: "user",
-              creationSource: "web",
-              text: "What was the code word?",
-              attachments: [],
-              modelSelection,
-              dispatchMode: { type: "start_immediately" },
-            });
-            yield* orchestrator.streamStoredEvents.pipe(
-              Stream.filter(
-                ({ event }) =>
-                  event.type === "run.updated" &&
-                  event.payload.ordinal === ordinal &&
-                  (event.payload.status === "completed" || event.payload.status === "failed"),
-              ),
-              Stream.runHead,
-            );
-            yield* worker.drain();
-          });
-        if (scenario === "after-failed-switch") yield* send(1, PI_MODEL_SELECTION);
-        yield* send(claudeOrdinal, PI_WORK_MODEL_SELECTION);
-
-        const projection = yield* orchestrator.getThreadProjection(threadId);
-        assert.equal(projection.runs.at(-1)?.status, "completed");
-        const claudeTurn = (yield* Ref.get(capturedTurns)).findLast(
-          (turn) => turn.driver === PI_DRIVER,
-        );
-        const importHandoffTargets = projection.contextHandoffs
-          .filter((handoff) => handoff.strategy === "manual_context")
-          .map((handoff) => handoff.toProviderThreadId);
-        if (scenario === "resume-fails") {
-          // The replacement session is empty, so the recovery summary carries the import.
-          assert.notEqual(claudeTurn?.nativeThreadId, "native-session");
-          assert.deepEqual(
-            projection.contextHandoffs.map((handoff) => handoff.strategy),
-            ["full_thread_summary"],
-          );
-          assert.include(claudeTurn?.text ?? "", "Remember the code word PELICAN.");
-          return;
-        }
-        assert.equal(claudeTurn?.nativeThreadId, "native-session");
-        assert.notInclude(importHandoffTargets, providerThread.id);
-        assert.lengthOf(importHandoffTargets, scenario === "after-failed-switch" ? 1 : 0);
-        if (scenario === "first-send") assert.deepEqual(projection.contextHandoffs, []);
-        assert.notInclude(claudeTurn?.text ?? "", "Remember the code word PELICAN.");
-      }).pipe(
-        Effect.provide(
-          ProviderReplayHarness.layerWithRegistry(
-            {
-              name: `imported-native-session-${scenario}`,
-              runtimePolicyOverride: {
-                cwd,
-                approvalPolicy: "never",
-                sandboxPolicy: { type: "readOnly" },
-              },
-            },
-            layerRegistry,
-          ),
-        ),
-      );
-    });
-  it.live("resumes an imported native session without resending its history", () =>
-    importedNativeSessionScenario("first-send"),
-  );
-  it.live("returns to an imported native session without resending its history", () =>
-    importedNativeSessionScenario("after-failed-switch"),
-  );
-  it.live("recovers an imported native session's history when its resume fails", () =>
-    importedNativeSessionScenario("resume-fails"),
-  );
-
   it.live.each(["native", "legacy"] as const)(
     "starts a replacement native thread as new after the resume fallback with %s attempts",
     (attempts) =>
@@ -1679,6 +1462,8 @@ describe("orchestration v2 provider switching", () => {
           assert.isFalse(turns[1]?.nativeThreadHasTurns);
           assert.equal(turns[2]?.nativeThreadId, turns[1]?.nativeThreadId);
           assert.isTrue(turns[2]?.nativeThreadHasTurns);
+          assert.notInclude(turns[2]!.text, "Request 1");
+          assert.notInclude(turns[2]!.text, "Request 2");
 
           const projection = yield* orchestrator.getThreadProjection(threadId);
           const run2 = projection.runs[1]!;
@@ -5650,7 +5435,13 @@ describe("orchestration v2 provider switching", () => {
           assert.equal(updatedHandoff?.delivery?.status, "inline");
         } else if (variant === "switch-away-and-return") {
           // Run 4: bounce back to Claude, then Run 5: return to Codex.
-          yield* send("Continue on Claude", PI_WORK_MODEL_SELECTION);
+          const afterRun4 = yield* send("Continue on Claude", PI_WORK_MODEL_SELECTION);
+          assert.equal(afterRun4.runs[3]?.status, "completed");
+          const [, priorTurn, , returnedTurn] = yield* Ref.get(capturedTurns);
+          assert.isString(priorTurn?.nativeThreadId);
+          assert.equal(returnedTurn?.nativeThreadId, priorTurn?.nativeThreadId);
+          assert.equal(returnedTurn?.providerThreadId, priorTurn?.providerThreadId);
+          assert.notInclude(returnedTurn!.text, "Build live draft b63");
           const afterRun5 = yield* send("Back to Codex", PI_MODEL_SELECTION);
           const run5 = afterRun5.runs.find((run) => run.ordinal === 5)!;
           const run5Handoff = afterRun5.contextHandoffs.find(

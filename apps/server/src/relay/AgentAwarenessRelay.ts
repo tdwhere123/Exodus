@@ -80,15 +80,6 @@ function isTurnItemPayload(
 function shouldPublishAgentAwarenessEvent(
   event: Pick<OrchestrationV2DomainEvent, "type"> & { readonly payload?: unknown },
 ): boolean {
-  if (
-    event.type === "thread.created" &&
-    typeof event.payload === "object" &&
-    event.payload !== null &&
-    "historyOrigin" in event.payload &&
-    event.payload.historyOrigin === "v1_import"
-  ) {
-    return false;
-  }
   switch (event.type) {
     case "thread.created":
     case "thread.archived":

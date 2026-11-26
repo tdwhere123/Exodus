@@ -96,9 +96,7 @@ export function makeMessageDispatchCommands(
     const emitEvent = emit(events, command);
     if (projection.thread.lastVisitedAt === null && !isNativeMaintenanceCommand(command)) {
       const now = yield* DateTime.now;
-      // Null keeps imported history read. The first fresh dispatch establishes
-      // a read watermark so its completion can be unread on every client.
-      // Offset it so a completion in the same millisecond is still unread.
+      // Backdate the first dispatch watermark so same-millisecond completions still count as unread.
       const event = yield* emitEvent({
         type: "thread.metadata-updated",
         threadId: command.threadId,
@@ -357,7 +355,7 @@ export function makeMessageDispatchCommands(
     const queueIsHeld = projection.runs.some(
       (candidate) => candidate.status === "queued" && candidate.queueHeld === true,
     );
-    // Buffered wakes need a T3 run for output the CLI already started producing.
+    // Buffered wakes need an Exodus run for output the CLI already started producing.
     // Stop still holds wakes that arrive before the active run settles.
     const wakeSkipsHold =
       !worktreeSetupUnresolved &&

@@ -124,8 +124,7 @@ const make = Effect.gen(function* () {
       const forkOrdinal = ordinals.get(runId);
       if (forkOrdinal === undefined) return undefined;
       const messages = source.messages.filter((message) => {
-        if (message.streaming) return false;
-        if (message.runId === null) return source.thread.historyOrigin === "v1_import";
+        if (message.streaming || message.runId === null) return false;
         return (ordinals.get(message.runId) ?? Infinity) <= forkOrdinal;
       });
       return { thread: source.thread, messages };

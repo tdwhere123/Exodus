@@ -165,7 +165,6 @@ function buildInheritedForkRows(input: {
       (row) =>
         isInheritedVisible(row.item) &&
         isTurnItemAtOrBeforeRun({
-          historyOrigin: sourceRecords.thread.historyOrigin,
           itemRunId: row.item.runId,
           runOrdinalById: ordinals,
           sourceRunOrdinal: sourceRun.ordinal,

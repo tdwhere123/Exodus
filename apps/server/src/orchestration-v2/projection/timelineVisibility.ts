@@ -126,13 +126,12 @@ export function makeForkMarkerTurnItem(input: {
 }
 
 export function isTurnItemAtOrBeforeRun(input: {
-  readonly historyOrigin: OrchestrationV2ThreadProjection["thread"]["historyOrigin"];
   readonly itemRunId: OrchestrationV2TurnItem["runId"];
   readonly runOrdinalById: ReadonlyMap<NonNullable<OrchestrationV2TurnItem["runId"]>, number>;
   readonly sourceRunOrdinal: number;
 }): boolean {
   if (input.itemRunId === null) {
-    return input.historyOrigin === "v1_import";
+    return false;
   }
   const ordinal = input.runOrdinalById.get(input.itemRunId);
   return ordinal !== undefined && ordinal <= input.sourceRunOrdinal;
@@ -214,7 +213,6 @@ function visibleTurnItemsThroughRun(input: {
       (item) =>
         isVisible(item) &&
         isTurnItemAtOrBeforeRun({
-          historyOrigin: input.sourceProjection.thread.historyOrigin,
           itemRunId: item.runId,
           runOrdinalById,
           sourceRunOrdinal: sourceRun.ordinal,

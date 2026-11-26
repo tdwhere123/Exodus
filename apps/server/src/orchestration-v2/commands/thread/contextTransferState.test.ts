@@ -47,7 +47,6 @@ import {
   rootProviderThreadsForProvider,
   runForSourcePoint,
   sessionsReleasedByFreshContext,
-  shouldPrepareLegacyImportHandoff,
   uniqueSessions,
 } from "./contextTransferState.ts";
 
@@ -294,23 +293,6 @@ describe("commands/contextTransferState", () => {
     });
     assert.equal(pendingMergeBacks.length, 2);
     assert.equal(latestContextTransfer(pendingMergeBacks)?.id, mergeNewer.id);
-
-    assert.isTrue(
-      shouldPrepareLegacyImportHandoff({
-        historyOrigin: "v1_import",
-        hasNativeHistory: false,
-        hasCompletedRun: false,
-        legacyImportItemCount: 2,
-      }),
-    );
-    assert.isFalse(
-      shouldPrepareLegacyImportHandoff({
-        historyOrigin: "v1_import",
-        hasNativeHistory: true,
-        hasCompletedRun: false,
-        legacyImportItemCount: 2,
-      }),
-    );
 
     const h1 = ContextHandoffId.make("handoff:1");
     assert.deepEqual(appendContextHandoffId([h1], h1), [h1]);
