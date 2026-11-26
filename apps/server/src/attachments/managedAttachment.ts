@@ -24,7 +24,7 @@ export class AttachmentWriteError extends Schema.TaggedError<AttachmentWriteErro
 /** Publish a replacement only after all of its bytes are staged on the same filesystem. */
 export const writeManagedAttachmentText = Effect.fn("AttachmentStore.writeText")(function* (
   fs: FileSystem.FileSystem,
-  path: Path.Path,
+  path: Pick<Path.Path, "dirname" | "basename">,
   destination: string,
   content: string,
 ) {
@@ -35,6 +35,53 @@ export const writeManagedAttachmentText = Effect.fn("AttachmentStore.writeText")
   }).pipe(Effect.mapError((cause) => new AttachmentWriteError({ operation: "stage", cause })));
   // File system cancellation can stop waiting for I/O while the OS is still writing.
   yield* fs.writeFileString(pending, content).pipe(
+    Effect.mapError((cause) => new AttachmentWriteError({ operation: "write", cause })),
+    Effect.uninterruptible,
+  );
+  yield* fs.rename(pending, destination).pipe(
+    Effect.mapError((cause) => new AttachmentWriteError({ operation: "promote", cause })),
+    Effect.uninterruptible,
+  );
+}, Effect.scoped);
+
+/** Publish binary attachment bytes atomically via a same-directory staged temporary file. */
+export const writeManagedAttachmentBytes = Effect.fn("AttachmentStore.writeBytes")(function* (
+  fs: FileSystem.FileSystem,
+  path: Pick<Path.Path, "dirname" | "basename">,
+  destination: string,
+  bytes: Uint8Array,
+) {
+  yield* fs.makeDirectory(path.dirname(destination), { recursive: true }).pipe(
+    Effect.mapError((cause) => new AttachmentWriteError({ operation: "stage", cause })),
+  );
+  const pending = yield* fs.makeTempFileScoped({
+    directory: path.dirname(destination),
+    prefix: path.basename(destination) + ".",
+    suffix: ".part",
+  }).pipe(Effect.mapError((cause) => new AttachmentWriteError({ operation: "stage", cause })));
+  yield* fs.writeFile(pending, bytes).pipe(
+    Effect.mapError((cause) => new AttachmentWriteError({ operation: "write", cause })),
+    Effect.uninterruptible,
+  );
+  yield* fs.rename(pending, destination).pipe(
+    Effect.mapError((cause) => new AttachmentWriteError({ operation: "promote", cause })),
+    Effect.uninterruptible,
+  );
+}, Effect.scoped);
+
+/** Copy an attachment or sidecar through a same-directory staged file so failures never leave partial targets. */
+export const copyManagedAttachmentFile = Effect.fn("AttachmentStore.copyFile")(function* (
+  fs: FileSystem.FileSystem,
+  path: Pick<Path.Path, "dirname" | "basename">,
+  source: string,
+  destination: string,
+) {
+  const pending = yield* fs.makeTempFileScoped({
+    directory: path.dirname(destination),
+    prefix: path.basename(destination) + ".",
+    suffix: ".part",
+  }).pipe(Effect.mapError((cause) => new AttachmentWriteError({ operation: "stage", cause })));
+  yield* fs.copyFile(source, pending).pipe(
     Effect.mapError((cause) => new AttachmentWriteError({ operation: "write", cause })),
     Effect.uninterruptible,
   );

@@ -172,7 +172,7 @@ export const layerSourceAuthorization = Layer.effect(
   Layer.provide(layerManagedProjectFoldersProvided),
 );
 
-export const layerPersonaDocuments = PersonaDocuments.layer;
+export const layerPersonaDocuments = PersonaDocuments.initializedLayer;
 
 export const layerContextAssembler = ContextAssembler.layer.pipe(
   Layer.provide(PersonaLoader.layer),

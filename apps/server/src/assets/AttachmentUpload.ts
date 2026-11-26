@@ -221,6 +221,12 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
             }),
         }).pipe(
           Effect.as(true),
+          Effect.tapError((error) =>
+            error.reason._tag === "AlreadyExists"
+              ? Effect.void
+              : fileSystem.remove(finalPath, { force: true }).pipe(Effect.ignore),
+          ),
+          Effect.uninterruptible,
           Effect.catchIf(
             (error) => error.reason._tag === "AlreadyExists",
             () => Effect.succeed(false),

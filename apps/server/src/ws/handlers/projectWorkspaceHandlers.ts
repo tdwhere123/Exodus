@@ -40,6 +40,7 @@ import {
   chatAttachmentStableKey,
   createDeterministicAttachmentId,
 } from "../../attachments/attachmentStore.ts";
+import { writeManagedAttachmentBytes } from "../../attachments/managedAttachment.ts";
 import * as ServerConfig from "../../config.ts";
 import { parseBase64DataUrl } from "../../attachments/imageMime.ts";
 import * as ProjectStore from "../../orchestration-v2/projects/ProjectStore.ts";
@@ -131,17 +132,20 @@ const persistChatAttachments = Effect.fn("ws.assets.persistChatAttachments")(fun
         mimeType: attachment.mimeType,
         sizeBytes: attachment.sizeBytes,
       };
-      yield* fileSystem
-        .writeFile(path.join(config.attachmentsDir, attachmentRelativePath(persisted)!), bytes)
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new PersistChatAttachmentsError({
-                message: `Could not persist attachment ${attachment.name}.`,
-                cause,
-              }),
-          ),
-        );
+      yield* writeManagedAttachmentBytes(
+        fileSystem,
+        path,
+        path.join(config.attachmentsDir, attachmentRelativePath(persisted)!),
+        bytes,
+      ).pipe(
+        Effect.mapError(
+          (cause) =>
+            new PersistChatAttachmentsError({
+              message: `Could not persist attachment ${attachment.name}.`,
+              cause,
+            }),
+        ),
+      );
       return persisted;
     }),
     { concurrency: 2 },

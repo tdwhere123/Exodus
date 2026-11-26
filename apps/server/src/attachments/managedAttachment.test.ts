@@ -11,8 +11,10 @@ import * as ServerConfig from "../config.ts";
 import { createAttachmentId } from "./attachmentStore.ts";
 import {
   AttachmentWriteError,
+  copyManagedAttachmentFile,
   deleteThreadAttachments,
   deleteThreadHtmlAttachments,
+  writeManagedAttachmentBytes,
   writeManagedAttachmentText,
 } from "./managedAttachment.ts";
 
@@ -42,6 +44,52 @@ it.effect("cleans partial writes and failed promotions and preserves the publish
     expect(yield* fs.readDirectory(directory)).toEqual(["document.pdf.txt"]);
     yield* writeManagedAttachmentText(fs, path, destination, "replacement");
     expect(yield* fs.readFileString(destination)).toBe("replacement");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("stages binary writes and copies without leaving partial destination files on error", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "attachment-binary-" });
+    const destination = path.join(directory, "image.png");
+    const source = path.join(directory, "source.png");
+    yield* fs.writeFile(source, new Uint8Array([1, 2, 3, 4]));
+    const failure = PlatformError.systemError({
+      _tag: "Unknown",
+      module: "FileSystem",
+      method: "write",
+      pathOrDescriptor: destination,
+    });
+    const failedBytes = yield* writeManagedAttachmentBytes(
+      {
+        ...fs,
+        writeFile: (file) =>
+          fs.writeFile(file, new Uint8Array([9])).pipe(Effect.andThen(Effect.fail(failure))),
+      },
+      path,
+      destination,
+      new Uint8Array([5, 6]),
+    ).pipe(Effect.flip);
+    expect(failedBytes).toBeInstanceOf(AttachmentWriteError);
+    expect(failedBytes.operation).toBe("write");
+    const failedCopy = yield* copyManagedAttachmentFile(
+      {
+        ...fs,
+        copyFile: (_src, dst) =>
+          fs.writeFile(dst, new Uint8Array([9])).pipe(Effect.andThen(Effect.fail(failure))),
+      },
+      path,
+      source,
+      destination,
+    ).pipe(Effect.flip);
+    expect(failedCopy).toBeInstanceOf(AttachmentWriteError);
+    expect(failedCopy.operation).toBe("write");
+    expect(yield* fs.readDirectory(directory)).toEqual(["source.png"]);
+    yield* copyManagedAttachmentFile(fs, path, source, destination);
+    expect(Array.from(yield* fs.readFile(destination))).toEqual([1, 2, 3, 4]);
+    yield* writeManagedAttachmentBytes(fs, path, destination, new Uint8Array([7, 8, 9]));
+    expect(Array.from(yield* fs.readFile(destination))).toEqual([7, 8, 9]);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

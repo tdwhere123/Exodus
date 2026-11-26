@@ -289,11 +289,47 @@ const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (deliver
     action: rule.action,
     target: { botId: target.botId, projectId: target.projectId, workflowName: rule.workflowName },
   } satisfies SealedObservationAction & Record<string, unknown>;
-  const [fanOut] = yield* sql<{ count: number }>`
-    SELECT count(*) AS count FROM exodus_observation_deliveries
-    WHERE claim_generation IS NOT NULL
-      AND json_extract(sealed_action_json, '$.causalRootId') = ${sealedAction.causalRootId}
+  const broadcastEdgePrefix = "automation/broadcast/";
+  const broadcastEdgeSuffix = "/parent";
+  const broadcastEdgePattern = `${broadcastEdgePrefix}*${broadcastEdgeSuffix}`;
+  const [workflowTables] = yield* sql<{ count: number }>`
+    SELECT count(*) AS count FROM sqlite_schema
+    WHERE type = 'table' AND name IN ('workflow_runs', 'workflow_marks')
   `;
+  const [fanOut] =
+    (workflowTables?.count ?? 0) === 2
+      ? yield* sql<{ count: number }>`
+          WITH RECURSIVE roots(execution_ref) AS (
+            SELECT CASE WHEN channel = 'deterministic_execution' THEN execution_ref END
+            FROM exodus_observation_deliveries
+            WHERE claim_generation IS NOT NULL
+              AND json_extract(sealed_action_json, '$.causalRootId') = ${sealedAction.causalRootId}
+          ), edges(child_id, parent_id) AS (
+            SELECT run_id, parent_run_id FROM workflow_runs WHERE parent_run_id IS NOT NULL
+            UNION ALL
+            SELECT run_id, substr(
+              name,
+              ${broadcastEdgePrefix.length + 1},
+              length(name) - ${broadcastEdgePrefix.length + broadcastEdgeSuffix.length}
+            )
+            FROM workflow_marks WHERE name GLOB ${broadcastEdgePattern}
+          ), descendants(run_id) AS (
+            SELECT execution_ref FROM roots WHERE execution_ref IS NOT NULL
+            UNION
+            SELECT edges.child_id FROM edges JOIN descendants ON edges.parent_id = descendants.run_id
+          )
+          SELECT (
+            (SELECT count(*) FROM roots) +
+            (SELECT count(*) FROM descendants WHERE run_id NOT IN (
+              SELECT execution_ref FROM roots WHERE execution_ref IS NOT NULL
+            ))
+          ) AS count
+        `
+      : yield* sql<{ count: number }>`
+          SELECT count(*) AS count FROM exodus_observation_deliveries
+          WHERE claim_generation IS NOT NULL
+            AND json_extract(sealed_action_json, '$.causalRootId') = ${sealedAction.causalRootId}
+        `;
   if ((fanOut?.count ?? 0) >= ceiling.maxFanOut)
     return refused("suppressed_quota", "The occurrence fan-out limit is exhausted");
   const cursor = yield* readCursorInTx(delivery.subscriptionId);

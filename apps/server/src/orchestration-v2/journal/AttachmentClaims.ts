@@ -1,3 +1,4 @@
+import * as NodePath from "node:path";
 import * as FileSystem from "effect/FileSystem";
 import {
   ChatAttachmentId,
@@ -14,6 +15,7 @@ import {
   planAttachmentClaim,
   resolveAttachmentPath,
 } from "../../attachments/attachmentStore.ts";
+import { copyManagedAttachmentFile } from "../../attachments/managedAttachment.ts";
 import * as ServerConfig from "../../config.ts";
 import * as DocumentText from "../../attachments/DocumentText.ts";
 
@@ -136,9 +138,14 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
               message: `Attachment '${attachment.name}' cannot be sent: attachment type does not match the upload.`,
             });
           }
-          // Copies isolate edits from the retry source. Keep the uncancellable copy and rollback registration
-          // uninterruptible so cleanup always sees completed writes.
-          yield* fileSystem.copyFile(claim.currentPath, claim.finalPath).pipe(
+          // Copies isolate edits from the retry source. Stage through a temporary file and keep
+          // promotion + rollback registration uninterruptible so partial writes never survive.
+          yield* copyManagedAttachmentFile(
+            fileSystem,
+            NodePath,
+            claim.currentPath,
+            claim.finalPath,
+          ).pipe(
             Effect.mapError(
               (cause) =>
                 new AttachmentClaimError({
@@ -151,7 +158,12 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
           );
           const sidecar = `${claim.currentPath}.txt`;
           if (yield* fileSystem.exists(sidecar).pipe(Effect.orElseSucceed(() => false))) {
-            yield* fileSystem.copyFile(sidecar, `${claim.finalPath}.txt`).pipe(
+            yield* copyManagedAttachmentFile(
+              fileSystem,
+              NodePath,
+              sidecar,
+              `${claim.finalPath}.txt`,
+            ).pipe(
               Effect.andThen(Effect.sync(() => claimedPaths.push(`${claim.finalPath}.txt`))),
               Effect.onError(() =>
                 fileSystem.remove(`${claim.finalPath}.txt`, { force: true }).pipe(Effect.ignore),
