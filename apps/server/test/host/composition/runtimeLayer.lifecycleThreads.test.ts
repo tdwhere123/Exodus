@@ -6,6 +6,8 @@ import {
   MessageId,
   NodeId,
   TurnItemId,
+  type OrchestrationV2Run,
+  type OrchestrationV2ShellSnapshot,
   ProjectId,
   ProviderTurnId,
   RunId,

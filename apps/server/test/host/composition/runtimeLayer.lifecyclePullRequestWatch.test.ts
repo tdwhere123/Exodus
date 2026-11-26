@@ -7,6 +7,9 @@ import {
   MessageId,
   type OrchestrationV2DomainEvent,
   ProjectId,
+  type PullRequestCheck,
+  type PullRequestComment,
+  type PullRequestDetail,
   PullRequestOperationError,
   ThreadId,
 } from "@exodus/contracts";

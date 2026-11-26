@@ -9,10 +9,8 @@ import {
   SourceId,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { admissionLayer } from "../admission/Admission.testkit.ts";
 import { createRuleInTx, createSubscriptionInTx } from "../../../src/exodus/observation/observationStore.ts";
 import { createFormalSource } from "../../../src/exodus/sources/sourceStore.ts";
 import {
@@ -40,7 +38,6 @@ const now = "2026-11-26T00:00:00.000Z";
 const future = "2026-12-01T00:00:00.000Z";
 const expired = "2026-11-20T00:00:00.000Z";
 
-const testLayer = Layer.mergeAll(authorizationLayer, admissionLayer);
 
 const seedReceiptInTx = Effect.fn("DisclosureStoreTest.seedReceipt")(function* (requestId: RequestId) {
   const sql = yield* SqlClient.SqlClient;
@@ -292,5 +289,5 @@ it.effect("grants, lists, verifies, and terminally revokes user_private disclosu
     `;
     expect(Number(events[0]?.cnt ?? 0)).toBe(4);
     void [mainCaller, roomCaller, workerCaller, createSourceDisclosureInTx];
-  }).pipe(Effect.provide(testLayer)),
+  }).pipe(Effect.provide(authorizationLayer)),
 );

@@ -83,6 +83,7 @@ function restartEffect(
     updatedAt: timestamp,
     completedAt: null,
     lastError: null,
+    outcomeCode: null,
   };
 }
 
@@ -371,6 +372,7 @@ it.effect("requeues a claim when a pre-execution worker check fails", () =>
       updatedAt: now,
       completedAt: null,
       lastError: null,
+      outcomeCode: null,
     };
     const retries = yield* Ref.make<
       ReadonlyArray<{
@@ -442,6 +444,7 @@ it.effect("keeps requeueing a failed claim while the database is locked", () =>
       updatedAt: now,
       completedAt: null,
       lastError: null,
+      outcomeCode: null,
     };
     const lockedWrites = yield* Ref.make(3);
     const requeued = yield* Ref.make(false);
@@ -574,6 +577,7 @@ it.effect("arms cancellation before the durable pre-execution check", () =>
       updatedAt: now,
       completedAt: null,
       lastError: null,
+      outcomeCode: null,
     };
     const signal = yield* Deferred.make<void>();
     let cancellationArmed = false;
@@ -641,6 +645,7 @@ it.effect("terminalizes a process-bound claim when success settlement fails", ()
       updatedAt: now,
       completedAt: null,
       lastError: null,
+      outcomeCode: null,
     };
     const retries = yield* Ref.make(0);
     const terminalErrors = yield* Ref.make<ReadonlyArray<string>>([]);
@@ -715,6 +720,7 @@ it.effect("settles a delegated child once its restart continuation fails for goo
       updatedAt: timestamp,
       completedAt: null,
       lastError: null,
+      outcomeCode: null,
     };
     yield* Effect.gen(function* () {
       const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;

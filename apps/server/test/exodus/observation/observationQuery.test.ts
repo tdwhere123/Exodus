@@ -30,10 +30,12 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from "../../../src/orchestration-v2/projection/ProjectionStore.ts";
 import { runMigrations } from "../../../src/persistence/Migrations.ts";
 import {
   EVENT_LOG_PRUNED_THROUGH,
   OrchestrationEventStore,
+  layer as orchestrationEventStoreLayer,
 } from "../../../src/persistence/OrchestrationEventStore.ts";
 import * as ObservationQuery from "../../../src/exodus/observation/observationQuery.ts";
 
@@ -64,7 +66,7 @@ const decodeDisclosure = Schema.decodeUnknownSync(SourceDisclosureGrant);
 const decodeEvent = Schema.decodeUnknownSync(ObservationEvent);
 
 const testLayer = ObservationQuery.layer.pipe(
-  Layer.provideMerge(OrchestrationEventStore.layer),
+  Layer.provideMerge(orchestrationEventStoreLayer),
   Layer.provideMerge(NodeSqliteClient.layer({ filename: ":memory:" })),
 );
 
@@ -123,7 +125,7 @@ const insertBaseFixtures = Effect.gen(function* () {
         triggers: ["pull_request"],
         allowedActions: [{ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience: { kind: "project", projectId: projectA } }],
         allowedToolIds: [],
-        runtimeCeiling: { maxToolCalls: 8, allowNetwork: false, allowShell: false },
+        runtimeCeiling: { maxRuntimeMode: "approval-required", allowNetwork: false },
         allowedAudiences: [{ kind: "project", projectId: projectA }],
         minIntervalMs: 0,
         quotaWindowMs: 60_000,
@@ -201,7 +203,7 @@ it.effect(
       const query = yield* ObservationQuery.ObservationQuery;
 
       const full = yield* query.snapshot();
-      expect(full.subscriptions?.map((s) => s.subscriptionId)).toEqual([subProject, subPrivate, subBotB]);
+      expect(full.subscriptions?.map((s) => s.subscriptionId)).toEqual([subBotB, subProject, subPrivate]);
       expect(full.coverageIntervals).toHaveLength(1);
       expect(full.coverageIntervals?.[0]?.coverageMode).toBe("history_gap");
       expect(full.automationGrants?.map((g) => g.grantId)).toEqual([grantA]);
@@ -284,7 +286,7 @@ it.effect(
           triggers: ["pull_request"],
           allowedActions: [],
           allowedToolIds: [],
-          runtimeCeiling: { maxToolCalls: 8, allowNetwork: false, allowShell: false },
+          runtimeCeiling: { maxRuntimeMode: "approval-required", allowNetwork: false },
           allowedAudiences: [{ kind: "project", projectId: projectA }],
           minIntervalMs: 0,
           quotaWindowMs: 60_000,
@@ -478,9 +480,11 @@ it.effect(
       expect(wrongStream[0]).toEqual({ kind: "snapshot_required", reason: "stream_changed" });
 
       yield* sql`
-        INSERT INTO orchestration_v2_projection_metadata (projection_name, last_sequence, updated_at)
-        VALUES (${EVENT_LOG_PRUNED_THROUGH}, 99, ${t2})
-        ON CONFLICT(projection_name) DO UPDATE SET last_sequence = 99
+        INSERT INTO orchestration_v2_projection_metadata (
+          projection_name, schema_version, last_sequence, updated_at
+        )
+        VALUES (${EVENT_LOG_PRUNED_THROUGH}, ${ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION}, 99, ${t2})
+        ON CONFLICT(projection_name) DO UPDATE SET last_sequence = excluded.last_sequence
       `;
       const expired = Array.from(
         yield* query
@@ -504,6 +508,9 @@ it.effect(
         after: page1.nextCursor,
       });
       expect(page2.items).toHaveLength(1);
+      if (page1.kind !== "events" || page2.kind !== "events") {
+        return yield* Effect.die("Expected event history pages");
+      }
       expect(page2.items[0]?.eventId).not.toBe(page1.items[0]?.eventId);
       assert.isTrue(newRule.ruleId !== undefined && newDelivery.deliveryId !== undefined && newDisclosure.disclosureId !== undefined);
     }).pipe(Effect.provide(testLayer)),

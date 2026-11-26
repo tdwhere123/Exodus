@@ -2,7 +2,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ExecutionSnapshotId } from "@exodus/contracts/exodus";
 import {
   EventId,
   MessageId,
@@ -302,7 +301,7 @@ const layerProjectServices = RuntimeLayer.layerProjectService.pipe(
   ),
 );
 
-it.live("limits schedule management and manual firing to the owning Bot's live project grant", () =>
+it.live("limits Bot schedule management and manual firing to the owner and requires Automation approval to start work", () =>
   Effect.gen(function* () {
     yield* seedMainBot();
     yield* seedOtherBot();
@@ -319,18 +318,9 @@ it.live("limits schedule management and manual firing to the owning Bot's live p
         `;
     }
     const nativeId = ThreadId.make("thread:native-schedule");
-    const sends: Parameters<
-      NonNullable<Context.Service.Shape<typeof ObservationExecutionAdmission>["main"]>["send"]
-    >[0][] = [];
-    const mainLayer = Layer.succeed(ObservationExecutionAdmission, {
-      main: {
-        send: (input) =>
-          Effect.sync(() => {
-            sends.push(input);
-            return {
-              result: { snapshotId: ExecutionSnapshotId.make("snapshot:scheduled-mcp"), threadId },
-            };
-          }),
+    const noWorkerAdmission = Layer.succeed(ObservationExecutionAdmission, {
+      work: {
+        startWorker: () => Effect.die("A schedule without Automation approval must not start work"),
       },
     });
     const threadLayer = Layer.mock(ThreadManagement.ThreadManagementService)({
@@ -340,7 +330,7 @@ it.live("limits schedule management and manual firing to the owning Bot's live p
     const services = yield* Layer.build(
       Layer.merge(
         ScheduledTasks.layer.pipe(
-          Layer.provide(Layer.mergeAll(Scheduler.layer, threadLayer, mainLayer)),
+          Layer.provide(Layer.mergeAll(Scheduler.layer, threadLayer, noWorkerAdmission)),
         ),
         layerProjectServices,
       ).pipe(Layer.provide(layerTargets)),
@@ -382,7 +372,7 @@ it.live("limits schedule management and manual firing to the owning Bot's live p
           title,
           prompt: title,
           projectId: shellFor(target).projectId,
-          threadId: target,
+          threadId: owner === undefined ? target : null,
           enabled: false,
           schedule,
           workspaceStrategy: { type: "root" },
@@ -423,6 +413,10 @@ it.live("limits schedule management and manual firing to the owning Bot's live p
     const task = saved.find(({ title }) => title === "Own schedule");
     expect(task).toBeDefined();
     if (task === undefined) return yield* Effect.die("Scheduled MCP fixture was not created.");
+    expect(task.threadId).toBeNull();
+    expect(yield* (tasks.readObservation?.(task) ?? Effect.undefined)).toMatchObject({
+      rules: [{ executorKind: "bot_worker", status: "awaiting_approval", grantId: null }],
+    });
     const list = yield* invoke(config, session, "list_scheduled_tasks", { projectId: projectA });
     expect(list).toContain(task.title);
     expect(list).not.toContain(native.title);
@@ -437,11 +431,8 @@ it.live("limits schedule management and manual firing to the owning Bot's live p
       }),
     ).toContain("Updated schedule");
     expect(yield* invoke(config, session, "run_scheduled_task_now", { taskId: task.id })).toContain(
-      threadId,
+      task.id,
     );
-    expect(sends).toHaveLength(1);
-    expect(sends[0]).toMatchObject({ botId: mainCaller.botId, expectedVersion: 1 });
-    expect(sends[0]?.text).not.toContain("Inspect the schedule");
     for (const target of [native, peer, ungranted]) {
       expect(
         yield* invoke(config, session, "list_scheduled_tasks", { scheduledTaskId: target.id }),
@@ -480,12 +471,15 @@ it.live("limits schedule management and manual firing to the owning Bot's live p
       );
     }
     yield* revokeProject("revoke-bound-schedule");
-    const result = yield* tasks.runNow({ id: task.id });
-    expect(result.threadId).toBeNull();
-    expect(sends).toHaveLength(1);
+    expect(yield* invoke(config, session, "run_scheduled_task_now", { taskId: task.id })).toContain(
+      "project_grant_missing",
+    );
     expect(
-      yield* sql`SELECT status FROM exodus_observation_deliveries WHERE channel = 'bot_wake' ORDER BY rowid`,
-    ).toEqual([{ status: "admitted" }, { status: "denied_auth" }]);
+      yield* sql`
+        SELECT channel FROM exodus_observation_deliveries
+        WHERE subscription_id = ${scheduledTaskSubscriptionId(task)} AND channel <> 'notification_view'
+      `,
+    ).toEqual([]);
   }).pipe(Effect.provide(Layer.mergeAll(authorizationLayer, NodeServices.layer, NodeCrypto.layer))),
 );
 

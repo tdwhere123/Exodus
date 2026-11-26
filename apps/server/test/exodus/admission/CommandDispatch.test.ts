@@ -1,13 +1,16 @@
 import { AuthOrchestrationReadScope, PositiveInt } from "@exodus/contracts";
-import { RequestId, RichViewActionCommand, type CommandEnvelope } from "@exodus/contracts/exodus";
+import { RequestId, RichViewActionCommand, RichViewServerActionEnvelope, type CommandEnvelope } from "@exodus/contracts/exodus";
 import { expect, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import { verifyHumanReadPrincipal } from "../../../src/exodus/authorization/SourceAuthorization.ts";
 import { RichContentService } from "../../../src/exodus/rich-content/richContentService.ts";
 import { CommandAdmission } from "../../../src/exodus/admission/CommandAdmission.ts";
 import { makeCommandDispatch } from "../../../src/exodus/admission/CommandDispatch.ts";
+
+const decodeServerEnvelope = Schema.decodeUnknownSync(RichViewServerActionEnvelope);
 
 const action: CommandEnvelope = {
   requestId: RequestId.make("action-version"),
@@ -39,7 +42,8 @@ it.effect("preserves the stale view reason and the identity of a conflicting act
     });
     const dispatch = yield* makeCommandDispatch(principal).pipe(Effect.provide(
       Layer.mock(RichContentService)({
-        submitAction: ({ envelope, principal: received }) => {
+        submitAction: ({ envelope: input, principal: received }) => {
+          const envelope = decodeServerEnvelope(input);
           expect(received).toBeDefined();
           expect(received).toBe(principal);
           return stale

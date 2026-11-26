@@ -5,7 +5,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
-import { PhysicalResourceAdmission, type ResourceRequest } from "../../src/host/process/resourceAdmission.ts";
+import { PhysicalResourceAdmission, type ResourceRequest } from "../../../src/host/process/resourceAdmission.ts";
+import { makeEmptyAdmissionSnapshot } from "../../host/process/resourceAdmission.testkit.ts";
 import { isHeavyGitCommand, prepareManagedLaunch } from "../../../src/vcs/admission/gitResourceAdmission.ts";
 
 it("distinguishes expensive Git launches from lookups and help probes", () => {
@@ -23,8 +24,10 @@ it.effect("never releases the bootstrap before confirmation and finishes a rejec
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const requests: ResourceRequest[] = [];
+    const snapshot = yield* makeEmptyAdmissionSnapshot();
     const broker = yield* PhysicalResourceAdmission.pipe(Effect.provide(
       Layer.mock(PhysicalResourceAdmission)({
+        snapshot,
         handle: (request) => Effect.sync(() => {
           requests.push(request);
           switch (request.action) {

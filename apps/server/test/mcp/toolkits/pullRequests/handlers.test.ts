@@ -1,7 +1,6 @@
 import { PullRequestOperationError, type PullRequestActionInput, type PullRequestDiffResult, type PullRequestSubmitReviewInput, type PullRequestActivity, type PullRequestListInput, type PullRequestDetail, type PullRequestRef } from "@exodus/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Ref from "effect/Ref";
 import { draftOpenedPullRequest } from "../../../../src/git/draftOpenedPullRequest.ts";
@@ -435,7 +434,7 @@ describe("source control tools", () => {
       const harness = yield* makeHarness({
         thread: branchThread,
         git: { createPullRequest: (input) => draftOpenedPullRequest(
-          input, opened, Effect.succeed(false), { getShell: () => Effect.succeed(Option.none()) },
+          input, opened, Effect.succeed(false), { getShell: () => Effect.succeedNone },
           {
             summary: () => Effect.die("Unexpected summary for a new pull request"),
             runAction: () => Effect.fail(new PullRequestOperationError({ operation: "draft", detail: "Locked." })),

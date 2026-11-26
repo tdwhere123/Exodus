@@ -71,6 +71,7 @@ import { RoomCrudService } from "../../../src/exodus/rooms/crud/roomCrudService.
 import { openObservationSourceReader } from "../../../src/exodus/observation/observationSourceReader.ts";
 import { createRuleInTx, createSubscriptionInTx, readCursorInTx } from "../../../src/exodus/observation/observationStore.ts";
 import { makeScheduledObservation } from "../../../src/exodus/observation/scheduledObservation.ts";
+import { grantObservationWorker } from "./observationWorker.testkit.ts";
 import {
   recordScheduledObservationInTx,
   scheduledTaskSubscriptionId,
@@ -243,40 +244,58 @@ const observationMain = Effect.fn("ObservationFixture.main")(function* (pi: Pi) 
 });
 
 type Main = Effect.Success<ReturnType<typeof observationMain>>;
-const addRule = (
+const addRule = Effect.fn("ObservationFixture.addRule")(function* (
   subscriptionId: ObservationSubscriptionId,
   target: Main,
   options: Partial<ObservationRule> = {},
-) =>
-  Effect.flatMap(nowIso, (now) =>
-    createRuleInTx({
-      ruleId: ObservationRuleId.make(subscriptionId),
-      subscriptionId,
-      executorKind: "bot_conversation",
-      responsibleBotId: target.botId,
-      targetConversationId: target.conversationId,
-      targetProjectId: target.projectId,
-      workflowName: null,
-      coalesceWindowMs: 0,
-      offlineCatchupEnabled: false,
-      maxWakesPerWindow: 10,
-      quotaWindowMs: 60_000,
-      status: "active",
-      createdAt: now,
-      updatedAt: now,
-      ...options,
-    }),
-  );
+) {
+  const now = yield* nowIso;
+  const { grantId, audience } = yield* grantObservationWorker({
+    id: `grant:${subscriptionId}`,
+    botId: target.botId,
+    projectId: target.projectId,
+    triggers: ["webhook"],
+    allowOfflineCatchup: options.offlineCatchupEnabled ?? false,
+  });
+  return yield* createRuleInTx({
+    ruleId: ObservationRuleId.make(subscriptionId),
+    subscriptionId,
+    executorKind: "bot_worker",
+    responsibleBotId: target.botId,
+    targetProjectId: target.projectId,
+    workflowName: null,
+    creatorKind: "user",
+    grantId,
+    grantRevision: Revision.make(1),
+    action: {
+      schemaVersion: 1,
+      executorKind: "bot_worker",
+      subject: "Inspect observation",
+      params: {},
+      toolIds: [],
+      audience,
+    },
+    pendingProposal: null,
+    resumeAfterSequence: null,
+    coalesceWindowMs: 1_000,
+    offlineCatchupEnabled: false,
+    maxWakesPerWindow: 10,
+    quotaWindowMs: 60_000,
+    status: "active",
+    createdAt: now,
+    updatedAt: now,
+    ...options,
+  });
+});
 
 const wakeStates = (id: ObservationSubscriptionId) =>
   Effect.flatMap(
     SqlClient.SqlClient,
     (sql) =>
-      sql<{ status: string; executionRef: string | null; dueAt: number | null }>`
-    SELECT status, execution_ref AS executionRef,
-      CASE WHEN json_valid(coalesce_key) THEN json_extract(coalesce_key, '$.dueAt') END AS dueAt
+      sql<{ status: string; executionRef: string | null }>`
+    SELECT status, execution_ref AS executionRef
     FROM exodus_observation_deliveries
-    WHERE subscription_id = ${id} AND channel = 'bot_wake' ORDER BY rowid
+    WHERE subscription_id = ${id} AND channel = 'worker_execution' ORDER BY rowid
   `,
   );
 
@@ -562,7 +581,11 @@ it.live("records relay-held webhooks and wakes Pi once only with offline catch-u
           hook.send(`${prefix}-${offset}`, body, iso(Date.parse(stale) + offset)),
         );
       yield* recover(off, "default");
-      yield* waitForWake(off.subscriptionId, ["suppressed_offline"]);
+      yield* waitForWake(off.subscriptionId, [
+        "suppressed_offline",
+        "suppressed_offline",
+        "suppressed_offline",
+      ]);
       expect(yield* factsFor(off.subscriptionId)).toHaveLength(3);
       expect(pi.endpoint.requestCount).toBe(0);
 
@@ -602,7 +625,7 @@ it.live("admits an authorized Worker with frozen execution and attributes its na
       const attribution = yield* UsageAttribution.UsageAttribution;
       const sql = yield* SqlClient.SqlClient;
       const hook = yield* webhook(target, "worker-observation");
-      yield* addRule(hook.subscriptionId, target, { executorKind: "bot_worker" });
+      yield* addRule(hook.subscriptionId, target);
       const reply = Promise.withResolvers<void>();
       pi.endpoint.enqueue({ ...done, promptTokens: 0, beforeReply: () => reply.promise });
       const secret = "WORKER_RAW_WEBHOOK_PAYLOAD";
@@ -663,14 +686,9 @@ it.live("admits an authorized Worker with frozen execution and attributes its na
 );
 
 const workflowSource = (target: Main) => {
-  const main = {
-    botId: target.botId,
-    projectId: target.projectId,
-    target: { kind: "main", threadId: target.threadId },
-  };
   const worker = { botId: target.botId, projectId: target.projectId, target: { kind: "worker" } };
   return `
-    for (const [name, agent] of Object.entries(${JSON.stringify({ main, worker, unassigned: null })})) {
+    for (const [name, agent] of Object.entries(${JSON.stringify({ worker, unassigned: null })})) {
       T3.workflow(name, {
         version: 1, payload: T3.WebhookRequest, triggers: [T3.webhook("opened")],
         ...(agent === null ? {} : { agent }),
@@ -861,7 +879,7 @@ it.live(
     }).pipe(Effect.provide(piTestServices)),
 );
 
-it.live("shares PR reads and admits a thin project-scoped Pi wake", () =>
+it.live("shares PR reads and publishes a project fact without starting Main", () =>
   withPi((pi) =>
     Effect.gen(function* () {
       const { threadId, projectId, caller } = yield* observationMain(pi);
@@ -999,7 +1017,6 @@ it.live("shares PR reads and admits a thin project-scoped Pi wake", () =>
       expect(pi.endpoint.requestCount).toBe(0);
 
       const sentinel = "EXTERNAL_PR_REVIEWER_COMMENT_SENTINEL";
-      pi.endpoint.enqueue(done);
       comments.push({
         id: "review-comment-1",
         kind: "review-comment",
@@ -1033,21 +1050,11 @@ it.live("shares PR reads and admits a thin project-scoped Pi wake", () =>
       });
       expect(page.kind).toBe("page");
       expect(JSON.stringify(page)).toContain(sentinel);
-      const baselineAndRun = engine.getThreadProjection(threadId);
-      const projection = yield* until(baselineAndRun, ({ runs }) =>
-        runs.some(({ status }) => status === "completed" || status === "failed"),
-      );
+      const projection = yield* engine.getThreadProjection(threadId);
       expect(projection.thread.pullRequests?.[0]?.watch?.remarkIds).toContain("review-comment-1");
-      expect(projection.runs).toMatchObject([{ status: "completed" }]);
-      const [wake] = yield* waitForWake(subscriptionId, ["admitted"]);
-      const [execution] = yield* sql`
-        SELECT run_id AS runId, thread_id AS threadId,
-          json_extract(snapshot_json, '$.projectId') AS projectId,
-          json_extract(snapshot_json, '$.modelSelection.model') AS model
-        FROM exodus_execution_snapshots WHERE snapshot_id = ${wake!.executionRef}
-      `;
-      expect(execution).toEqual({ runId: projection.runs[0]!.id, threadId, projectId, model });
-      assertThinWake(yield* waitForRequest(pi, 1), subscriptionId, events, [sentinel]);
+      expect(projection.runs).toEqual([]);
+      expect(yield* wakeStates(subscriptionId)).toEqual([]);
+      expect(pi.endpoint.requestCount).toBe(0);
     }),
   ),
 );
@@ -1141,7 +1148,7 @@ it.live(
             /explicitly assigned Bot/,
           );
           expect(
-            (yield* deliver("main", "forged-thread", {
+            (yield* deliver("worker", "forged-thread", {
               ...forged,
               threadId: "thread:chosen-by-webhook",
             })).result,
@@ -1152,24 +1159,22 @@ it.live(
           ).toMatch(/cannot override/);
           expect(pi.endpoint.requestCount).toBe(0);
 
-          for (const [index, workflow] of ["main", "worker"].entries()) {
-            pi.endpoint.enqueue(done);
-            expect((yield* deliver(workflow, "trusted-target", forged)).result).toBe("reported");
-            const request = yield* waitForRequest(pi, index + 1);
-            expect(request.rawBody).toContain("Review the workflow observation.");
-            expect(request.rawBody).not.toContain(forged.botId);
-            expect(request.rawBody).not.toContain(forged.projectId);
-          }
+          pi.endpoint.enqueue(done);
+          expect((yield* deliver("worker", "trusted-target", forged)).result).toBe("reported");
+          const request = yield* waitForRequest(pi, 1);
+          expect(request.rawBody).toContain("Review the workflow observation.");
+          expect(request.rawBody).not.toContain(forged.botId);
+          expect(request.rawBody).not.toContain(forged.projectId);
           const usage = yield* (yield* UsageAttribution.UsageAttribution).queryAttributedUsage();
-          expect(usage.entries).toHaveLength(2);
-          expect(usage.entries.every(({ botId }) => botId === target.botId)).toBe(true);
-          expect(usage.entries.filter(({ attemptId }) => attemptId !== null)).toHaveLength(1);
+          expect(usage.entries).toMatchObject([
+            { botId: target.botId, attemptId: expect.any(String) },
+          ]);
 
           yield* target.grant(RevokeBotProjectCommand);
           expect((yield* deliver("worker", "revoked", {})).result).toMatch(/no active grant/);
           yield* sql`UPDATE exodus_bots SET lifecycle = 'archived', is_main = 0 WHERE bot_id = ${target.botId}`;
           expect((yield* deliver("worker", "archived", {})).result).toMatch(/no longer active/);
-          expect(pi.endpoint.requestCount).toBe(2);
+          expect(pi.endpoint.requestCount).toBe(1);
 
           const held = yield* workflows.start(
             "hold",
@@ -1192,7 +1197,7 @@ it.live(
           );
           expect((yield* workflows.get(held.runId)).run.result).toBe("settled");
           expect(boots).toBe(1);
-          expect(pi.endpoint.requestCount).toBe(2);
+          expect(pi.endpoint.requestCount).toBe(1);
         }).pipe(Effect.provide(Layer.effectContext(runtime)));
       }),
     ),

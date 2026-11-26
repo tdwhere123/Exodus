@@ -7,6 +7,7 @@ import {
   DeliveryId,
   EntityVersion,
   ExecutionSnapshotId,
+  ObservationDeliveryId,
   ObservationRuleId,
   ObservationSubscriptionId,
   Revision,
@@ -675,7 +676,7 @@ describe("workStore SQLite persistence", () => {
         const privSourceId = SourceId.make("src-user-priv");
         const subId = ObservationSubscriptionId.make("sub-pub");
         const ruleId = ObservationRuleId.make("rule-pub");
-        const deliveryId = "del-pub";
+        const deliveryId = ObservationDeliveryId.make("del-pub");
         const discId = SourceDisclosureId.make("disc-pub-1");
         const discRoomId = SourceDisclosureId.make("disc-pub-room");
         const snapId = ExecutionSnapshotId.make("snap-pub-1");

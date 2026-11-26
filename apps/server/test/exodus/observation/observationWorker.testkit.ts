@@ -1,0 +1,53 @@
+import type { ProjectId } from "@exodus/contracts";
+import {
+  AutomationGrantId,
+  type AutomationGrant,
+  type BotId,
+  RequestId,
+} from "@exodus/contracts/exodus";
+import * as Effect from "effect/Effect";
+
+import { AutomationGrants } from "../../../src/exodus/observation/automationGrants.ts";
+
+export const grantObservationWorker = Effect.fn("ObservationFixture.grantWorker")(function* (input: {
+  readonly id: string;
+  readonly botId: BotId;
+  readonly projectId: ProjectId;
+  readonly triggers: AutomationGrant["ceiling"]["triggers"];
+  readonly allowOfflineCatchup: boolean;
+}) {
+  const { id, botId, projectId, triggers, allowOfflineCatchup } = input;
+  const grants = yield* AutomationGrants;
+  const grantId = AutomationGrantId.make(id);
+  const audience = { kind: "bot_private", botId } as const;
+  const receipt = yield* grants.dispatchHuman({
+    command: "automation.putGrant",
+    requestId: RequestId.make(id),
+    expectedVersion: null,
+    payload: {
+      grantId,
+      botId,
+      projectId,
+      ceiling: {
+        schemaVersion: 1,
+        sourceSelectors: [{ ownerKind: "project", projectId }],
+        triggers,
+        allowedActions: [{ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience }],
+        allowedToolIds: [],
+        runtimeCeiling: { maxRuntimeMode: "approval-required" },
+        allowedAudiences: [audience],
+        minIntervalMs: 0,
+        quotaWindowMs: 60_000,
+        maxRunsPerWindow: 10,
+        maxCostUnitsPerWindow: null,
+        maxConcurrency: 1,
+        maxDepth: 0,
+        maxFanOut: 10,
+        allowWebhook: triggers.includes("webhook"),
+        allowOfflineCatchup,
+      },
+    },
+  });
+  if (receipt.outcome.kind !== "success") return yield* Effect.die(receipt.outcome.error);
+  return { grantId, audience };
+});

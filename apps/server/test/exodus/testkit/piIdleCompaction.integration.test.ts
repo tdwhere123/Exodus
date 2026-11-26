@@ -209,15 +209,16 @@ it.live.each(cases)("$name", (scenario) =>
       }
       if ("invalidate" in scenario) {
         const registry = yield* McpSessionRegistry.McpSessionRegistry;
-        const check = registry.authorizeMaintenance!;
+        const check = registry.authorizeMaintenance;
+        if (check === undefined) return yield* Effect.die("Missing maintenance authorization");
         const entered = yield* Deferred.make<void>();
         const proceed = yield* Deferred.make<void>();
         const decision = yield* Deferred.make<boolean>();
-        const spy = vi.spyOn(registry, "authorizeMaintenance").mockImplementation((...args) =>
+        const spy = vi.spyOn(registry, "authorizeMaintenance").mockImplementation(<E>(caller: Parameters<typeof check>[0], operationId: string, authorize: Effect.Effect<boolean, E>) =>
           Effect.gen(function* () {
             yield* Deferred.succeed(entered, undefined);
             yield* Deferred.await(proceed);
-            const allowed = yield* check(...args);
+            const allowed = yield* check(caller, operationId, authorize);
             yield* Deferred.succeed(decision, allowed);
             return allowed;
           }),

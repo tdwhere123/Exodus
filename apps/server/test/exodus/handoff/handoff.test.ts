@@ -486,7 +486,7 @@ it.effect(
         conversationId: mainCaller.conversationId,
         sourceBindingId: originCaller.bindingId,
         targetBindingId: targetCaller.bindingId,
-        reason: "manual",
+        reason: "restart_with_summary",
         selection: {
           compaction: null,
           summaryDroppedReason: null,
