@@ -383,10 +383,10 @@ export function withoutSkippedCompaction(
 }
 
 export function updateMapEntry<K, V>(
-  current: ReadonlyMap<K, V>,
+  current: Map<K, V>,
   key: K,
   update: (entry: V) => V,
-): ReadonlyMap<K, V> {
+): Map<K, V> {
   const entry = current.get(key);
   if (entry === undefined) return current;
   const next = update(entry);
