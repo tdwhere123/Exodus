@@ -1,6 +1,3 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Hash canonical action payloads synchronously with SHA-256.
-import * as NodeCrypto from "node:crypto";
-
 import type { IsoDateTime, ProjectId, ThreadId } from "@exodus/contracts";
 import {
   type BindingId,
@@ -16,10 +13,11 @@ import {
   type RichViewId,
   RichViewRecord,
   type RichViewStatus,
-  type RoomId,
+  RoomId,
   SourceRevisionRef,
   type WorkItemId,
 } from "@exodus/contracts/exodus";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -29,6 +27,8 @@ import {
   threadHtmlRenderAttachmentIds,
   toSafeThreadAttachmentSegment,
 } from "../../attachments/attachmentStore.ts";
+import { canonicalJsonDigest } from "../persistence/CommandReceipts.ts";
+import { readWorkAttemptByChildThreadInTx } from "../work/workStore.ts";
 
 const decodeViewRecord = Schema.decodeUnknownSync(RichViewRecord);
 const encodePersistedComponentsJson = Schema.encodeSync(
@@ -47,7 +47,8 @@ const encodeActionReceiptJson = Schema.encodeSync(Schema.fromJsonString(RichView
 const decodeActionReceiptJson = Schema.decodeUnknownSync(
   Schema.fromJsonString(RichViewActionReceipt),
 );
-const encodeUnknownJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const encodePayloadJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const decodePayloadJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
 const decodeTurnPayloadJsonOption = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
@@ -83,6 +84,7 @@ interface ActionReceiptRow {
   readonly sourceVersion: number;
   readonly payloadDigest: string;
   readonly actionKind: string;
+  readonly payloadJson: string;
   readonly resultJson: string;
 }
 
@@ -137,28 +139,7 @@ const VIEW_SELECT_COLUMNS = `
   deleted_at AS deletedAt
 `;
 
-function canonicalizeValue(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map((item) => (item === undefined ? null : canonicalizeValue(item)));
-  }
-  if (typeof value === "object" && value !== null) {
-    const record = value as Record<string, unknown>;
-    const normalized: Record<string, unknown> = {};
-    for (const key of Object.keys(record).sort()) {
-      const entry = record[key];
-      if (entry !== undefined) {
-        normalized[key] = canonicalizeValue(entry);
-      }
-    }
-    return normalized;
-  }
-  return value;
-}
-
-export function computePayloadDigest(payload: unknown): string {
-  const canonicalJson = encodeUnknownJson(canonicalizeValue(payload));
-  return NodeCrypto.createHash("sha256").update(canonicalJson).digest("hex");
-}
+export const computePayloadDigest = canonicalJsonDigest;
 
 function decodeViewRow(row: RichViewRow): RichViewRecord {
   const author =
@@ -313,6 +294,7 @@ export const updateViewStatus = Effect.fn("RichContentStore.updateViewStatus")(f
 
 export const findActionReceipt = Effect.fn("RichContentStore.findActionReceipt")(function* (
   actionId: RichActionId,
+  expectedDigest: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<ActionReceiptRow>`
@@ -322,6 +304,7 @@ export const findActionReceipt = Effect.fn("RichContentStore.findActionReceipt")
       source_version AS sourceVersion,
       payload_digest AS payloadDigest,
       action_kind AS actionKind,
+      payload_json AS payloadJson,
       result_json AS resultJson
     FROM exodus_ui_action_receipts
     WHERE action_id = ${actionId}
@@ -329,11 +312,22 @@ export const findActionReceipt = Effect.fn("RichContentStore.findActionReceipt")
   `;
   if (row === undefined) return undefined;
   const receipt = decodeActionReceiptJson(row.resultJson);
+  // Older receipts serialized integer-like object keys in numeric order.
+  const payloadDigest =
+    row.payloadDigest === expectedDigest
+      ? row.payloadDigest
+      : canonicalJsonDigest({
+          viewId: receipt.viewId,
+          componentId: receipt.componentId,
+          sourceVersion: receipt.sourceVersion,
+          kind: receipt.actionKind,
+          payload: decodePayloadJson(row.payloadJson),
+        });
   return {
     actionId: receipt.actionId,
     viewId: receipt.viewId,
     sourceVersion: receipt.sourceVersion,
-    payloadDigest: row.payloadDigest,
+    payloadDigest,
     actionKind: receipt.actionKind,
     receipt,
   } satisfies StoredActionReceipt;
@@ -357,7 +351,7 @@ export const insertActionReceipt = Effect.fn("RichContentStore.insertActionRecei
         ${input.receipt.sourceVersion},
         ${input.payloadDigest},
         ${input.receipt.actionKind},
-        ${encodeUnknownJson(canonicalizeValue(input.payload))},
+        ${encodePayloadJson(input.payload)},
         ${encodeActionReceiptJson(input.receipt)},
         ${input.createdAt}
       )
@@ -412,6 +406,30 @@ export const isRoomMemberActive = Effect.fn("RichContentStore.isRoomMemberActive
     LIMIT 1
   `;
   return row !== undefined;
+});
+
+export const readBotViewContext = Effect.fn("RichContentStore.readBotViewContext")(function* (
+  caller: ExecutionCallerContext,
+) {
+  const conversation = yield* readConversationState(caller.conversationId);
+  if (conversation === undefined) return undefined;
+  const context = {
+    author: { kind: "bot", botId: caller.botId, originBindingId: caller.bindingId },
+    conversationId: caller.conversationId,
+    projectId: caller.projectId,
+  } as const;
+  if (caller.kind === "room_member") {
+    if (conversation.roomId === null) return undefined;
+    const roomId = RoomId.make(conversation.roomId);
+    if (!(yield* isRoomMemberActive(roomId, caller.botId))) return undefined;
+    return { ...context, roomId, workItemId: null };
+  }
+  if (caller.kind === "ephemeral_worker") {
+    const attempt = yield* readWorkAttemptByChildThreadInTx(caller.threadId);
+    if (attempt?.bindingId !== caller.bindingId) return undefined;
+    return { ...context, roomId: null, workItemId: attempt.workItemId };
+  }
+  return { ...context, roomId: null, workItemId: null };
 });
 
 export const readCallerFromBinding = Effect.fn("RichContentStore.readCallerFromBinding")(function* (
@@ -472,6 +490,24 @@ export const readProjectGrantStatus = Effect.fn("RichContentStore.readProjectGra
   },
 );
 
+const deleteViewsWithReceiptsInTx = Effect.fn("RichContentStore.deleteViewsWithReceiptsInTx")(
+  function* (viewIds: ReadonlyArray<RichViewId>) {
+    const sql = yield* SqlClient.SqlClient;
+    let deletedReceiptCount = 0;
+    // Bound the SQL parameters and delete receipts before their parent views.
+    for (const batch of Arr.chunksOf(viewIds, 500)) {
+      const receipts = yield* sql`
+        DELETE FROM exodus_ui_action_receipts
+        WHERE view_id IN ${sql.in(batch)}
+        RETURNING action_id
+      `;
+      deletedReceiptCount += receipts.length;
+      yield* sql`DELETE FROM exodus_ui_views WHERE view_id IN ${sql.in(batch)}`;
+    }
+    return deletedReceiptCount;
+  },
+);
+
 export const deletePrivateViewsForBotInTx = Effect.fn(
   "RichContentStore.deletePrivateViewsForBotInTx",
 )(function* (botId: BotId) {
@@ -507,24 +543,9 @@ export const deletePrivateViewsForBotInTx = Effect.fn(
           )
       `;
 
-      // Delete receipts first because exodus_ui_action_receipts.view_id FKs exodus_ui_views.
-      let deletedReceiptCount = 0;
-      for (const row of viewRows) {
-        const deletedReceipts = yield* sql<{ readonly actionId: string }>`
-          DELETE FROM exodus_ui_action_receipts
-          WHERE view_id = ${row.viewId}
-          RETURNING action_id AS actionId
-        `;
-        deletedReceiptCount += deletedReceipts.length;
-        yield* sql`
-          DELETE FROM exodus_ui_views
-          WHERE view_id = ${row.viewId}
-        `;
-      }
-
       return {
         deletedViewCount: viewRows.length,
-        deletedReceiptCount,
+        deletedReceiptCount: yield* deleteViewsWithReceiptsInTx(viewRows.map((row) => row.viewId)),
         privateThreadIds: threadRows.map((row) => row.threadId),
       } satisfies BotCleanupDbResult;
     }),
@@ -549,23 +570,9 @@ export const deleteViewsForConversationInTx = Effect.fn(
         WHERE conversation_id = ${conversationId}
       `;
 
-      let deletedReceiptCount = 0;
-      for (const row of viewRows) {
-        const deletedReceipts = yield* sql<{ readonly actionId: string }>`
-          DELETE FROM exodus_ui_action_receipts
-          WHERE view_id = ${row.viewId}
-          RETURNING action_id AS actionId
-        `;
-        deletedReceiptCount += deletedReceipts.length;
-        yield* sql`
-          DELETE FROM exodus_ui_views
-          WHERE view_id = ${row.viewId}
-        `;
-      }
-
       return {
         deletedViewCount: viewRows.length,
-        deletedReceiptCount,
+        deletedReceiptCount: yield* deleteViewsWithReceiptsInTx(viewRows.map((row) => row.viewId)),
         privateThreadIds: threadRows.map((row) => row.threadId),
       } satisfies BotCleanupDbResult;
     }),

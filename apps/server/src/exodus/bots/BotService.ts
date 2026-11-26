@@ -13,7 +13,6 @@ import {
   type CommandError,
   type CreateBotResult,
   type DomainProjectionChange,
-  type ExecutionCallerContext,
   type PiModelSelection,
   type RequestId,
   type SetMainBotResult,
@@ -33,8 +32,10 @@ import type { SqlError } from "effect/sql/SqlError";
 import { OrchestrationEventStore } from "../../persistence/OrchestrationEventStore.ts";
 import { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
 import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
+import type { ToolExecutionCredential } from "../mcp/personaAccess.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
 import { executeBatchCreateInTx, retryFailedBatchInTx } from "./botBatch.ts";
+import { requireBatchExecutionCaller } from "./botBatchAuth.ts";
 import { evaluateBotModelReadiness, evaluateBotsModelReadiness } from "./botModelReadiness.ts";
 import {
   discoveredSkillsFromProviders,
@@ -90,7 +91,7 @@ export class BotService extends Context.Service<
     }) => Effect.Effect<SetMainBotResult, CommandError>;
     readonly batchCreateBots: (input: {
       readonly batchRequestId: RequestId;
-      readonly caller: ExecutionCallerContext;
+      readonly credential: ToolExecutionCredential;
       readonly sourceRef: SourceId | null | undefined;
       readonly items: ReadonlyArray<BotBatchCreateItem>;
       readonly retryFailedOnly?: boolean;
@@ -309,13 +310,14 @@ function makeBatchOps(
       commitWrite(
         input.batchRequestId,
         Effect.gen(function* () {
-          if (input.sourceRef === undefined || input.sourceRef === null) {
+          if (input.sourceRef == null || authorization === undefined) {
             return yield* Effect.fail({ _tag: "permission_denied" as const });
           }
+          const caller = yield* requireBatchExecutionCaller(authorization, input.credential);
           const { card, changes } = yield* executeBatchCreateInTx(
             {
               batchRequestId: input.batchRequestId,
-              initiator: { kind: "bot", caller: input.caller, sourceRef: input.sourceRef },
+              initiator: { kind: "bot", caller, sourceRef: input.sourceRef },
               items: input.items,
               ...(input.retryFailedOnly === undefined
                 ? {}

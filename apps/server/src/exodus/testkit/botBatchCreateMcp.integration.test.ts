@@ -13,7 +13,9 @@ import {
   SourceId,
 } from "@exodus/contracts/exodus";
 import { type McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -29,6 +31,7 @@ import { McpSessionRegistry } from "../../mcp/McpSessionRegistry.ts";
 import { HandlersLayer } from "../../mcp/McpToolAccess.ts";
 import { OrchestratorV2 } from "../../orchestration-v2/commands/Orchestrator.ts";
 import { runDaemonWithOptions } from "../../orchestration-v2/effects/EffectWorker.ts";
+import { traceSqlRouting } from "../../persistence/testkit/SqliteRouting.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
 import {
   caller,
@@ -404,9 +407,9 @@ it.live(
         const toolkit = yield* ExodusToolkit.pipe(
           Effect.provide(HandlersLayer.layer(layerExodusHandlers)),
         );
-        const forceCall = (scope: McpInvocationScope) =>
+        const forceCall = (scope: McpInvocationScope, input: typeof args | typeof retry = args) =>
           toolkit
-            .handle(CreateBotsToolName, args)
+            .handle(CreateBotsToolName, input)
             .pipe(
               Stream.unwrap,
               Stream.run(Sink.last()),
@@ -416,6 +419,13 @@ it.live(
         expect((yield* forceCall(workerMcp.scope)).result).toMatchObject({
           code: "capability_denied",
         });
+        const { queries, trace } = traceSqlRouting();
+        expect((yield* trace(forceCall(primaryMcp.scope, retry))).result).toMatchObject({
+          status: "succeeded",
+        });
+        expect(queries.find(({ query }) => query.includes("SELECT run.run_id"))?.connection).toBe(
+          "writer",
+        );
 
         yield* bots.setMainBot({ botId: secondary.bot.botId });
         expect(yield* listTools(config, session)).not.toContain(CreateBotsToolName);
@@ -434,8 +444,63 @@ it.live(
           { name: "Secondary" },
           { name: "Unconfigured" },
         ]);
+        yield* bots.setMainBot({ botId: primary.bot.botId });
+        const staleBatch = {
+          ...args,
+          batchRequestId: RequestId.make("late-batch"),
+        };
+        const atAdmission = yield* Deferred.make<void>();
+        const resumeAdmission = yield* Deferred.make<void>();
+        const lateCall = yield* forceCall(primaryMcp.scope, staleBatch).pipe(
+          Effect.provideService(BotService, {
+            ...bots,
+            batchCreateBots: (input) =>
+              Deferred.succeed(atAdmission, undefined).pipe(
+                Effect.andThen(Deferred.await(resumeAdmission)),
+                Effect.andThen(bots.batchCreateBots(input)),
+              ),
+          }),
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(atAdmission).pipe(Effect.timeout("5 seconds"));
         release.resolve();
         yield* awaitRun(send.threadId, send.messageId, "completed");
+        const thread = primaryMcp.scope.thread!;
+        const credential = { ...thread, execution: thread.execution! };
+        expect(
+          yield* bots.batchCreateBots({ ...staleBatch, credential }).pipe(Effect.flip),
+        ).toEqual({
+          _tag: "permission_denied",
+        });
+
+        const mainCaller = yield* authorization.readLiveCallerByThread(send.threadId);
+        expect(mainCaller?.bindingId).toBe(send.bindingId);
+        const replacement = RunId.make("replacement-batch-run");
+        yield* seedExecutionRun({
+          caller: mainCaller!,
+          runId: replacement,
+          ordinal: active!.ordinal + 1,
+          cwd: pi.cwd,
+          modelSelection: model,
+          allowedToolIds: [CreateBotsToolName, "mcp__exodus__tool_search"],
+        });
+        yield* Deferred.succeed(resumeAdmission, undefined);
+        expect((yield* Fiber.join(lateCall)).result).toMatchObject({
+          code: "capability_denied",
+        });
+        expect(
+          yield* sql`SELECT batch_request_id FROM exodus_bot_batches
+          WHERE batch_request_id = ${staleBatch.batchRequestId}`,
+        ).toEqual([]);
+        expect(
+          yield* sql`SELECT batch_request_id FROM exodus_bot_batch_items
+          WHERE batch_request_id = ${staleBatch.batchRequestId}`,
+        ).toEqual([]);
+        const replayedByReplacement = yield* bots.batchCreateBots({
+          ...retry,
+          credential: { ...credential, execution: { ...credential.execution, runId: replacement } },
+        });
+        expect(replayedByReplacement.items).toEqual(replayed.items);
       }).pipe(
         Effect.provide(
           productionPiLayer(pi, {

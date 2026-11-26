@@ -1,7 +1,9 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Check the exact synchronous SHA-256 digest against known JSON bytes.
+import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import { expect, it } from "@effect/vitest";
-import { ThreadId } from "@exodus/contracts";
+import { ProjectId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
 import {
   BindingId,
   BotId,
@@ -15,6 +17,8 @@ import {
   SourceRevisionRef,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -27,13 +31,15 @@ import {
 } from "../../attachments/attachmentStore.ts";
 import * as ServerConfig from "../../config.ts";
 import { runMigrations } from "../../persistence/Migrations.ts";
+import { traceSqlRouting } from "../../persistence/testkit/SqliteRouting.ts";
+import { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
 import {
   botId,
   grantProject,
   insertBot,
   insertConversation,
-  layer as authorizationLayer,
   layerNoScratchProjects,
+  layerWithManagedFolders,
   mainCaller,
   otherBotId,
   otherCaller,
@@ -46,14 +52,83 @@ import {
   seedRoomMember,
 } from "../authorization/Authorization.testkit.ts";
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
-import { RichContentService } from "./richContentService.ts";
+import { noPersonaVersions } from "../context/stableContext.ts";
+import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
+import { canonicalJsonDigest } from "../persistence/CommandReceipts.ts";
+import { seedExecutionRun } from "../testkit/executionHttpTestkit.ts";
+import { ExodusUiToolName, RichContentService } from "./richContentService.ts";
+import { computePayloadDigest } from "./richContentStore.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
 
 const decodeSourceRevisionRef = Schema.decodeUnknownSync(SourceRevisionRef);
 const decodeCaller = Schema.decodeUnknownSync(ExecutionCallerContext);
 
-const dbServiceLayer = RichContentService.layer.pipe(Layer.provideMerge(authorizationLayer));
+const scratchProjectId = ProjectId.make("project:scratch");
+const modelSelection = {
+  instanceId: ProviderInstanceId.make("pi"),
+  model: "local/fixture",
+  effort: "high",
+} as const;
+const dbServiceLayer = RichContentService.layer.pipe(
+  Layer.provideMerge(
+    layerWithManagedFolders(
+      Layer.mock(ManagedProjectFolders)({
+        namedProjectsRoot: "/fixture",
+        isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
+      }),
+    ),
+  ),
+);
+
+const seedRichExecution = Effect.fn("RichContentTest.seedExecution")(function* (
+  caller: ExecutionCallerContext = mainCaller,
+) {
+  const runId = RunId.make(`run:${caller.threadId}`);
+  yield* seedExecutionRun({
+    caller,
+    runId,
+    ordinal: 1,
+    cwd: "/fixture",
+    modelSelection,
+    allowedToolIds: [ExodusUiToolName],
+  }).pipe(
+    Effect.provide(
+      Layer.mock(PersonaDocuments)({
+        resolveVersionRefs: () => Effect.succeed(noPersonaVersions),
+      }),
+    ),
+  );
+  if (caller.projectId === null) {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE orchestration_v2_projection_threads
+      SET project_id = ${scratchProjectId} WHERE thread_id = ${caller.threadId}`;
+  }
+  return {
+    threadId: caller.threadId,
+    providerInstanceId: modelSelection.instanceId,
+    execution: { runId, bindingId: caller.bindingId, bindingGeneration: caller.generation },
+  };
+});
+
+it("preserves command receipt byte order and normalizes undefined in rich action digests", () => {
+  const samples: ReadonlyArray<readonly [Schema.Json, string]> = [
+    [null, "null"],
+    [true, "true"],
+    [-0, "0"],
+    [["\n", false, 42, null], '["\\n",false,42,null]'],
+    [{ z: { b: 2, a: 1 }, a: [], b: {} }, '{"a":[],"b":{},"z":{"a":1,"b":2}}'],
+    [{ 2: "two", 10: "ten", ["__proto__"]: null }, '{"10":"ten","2":"two","__proto__":null}'],
+  ];
+  for (const [value, canonical] of samples) {
+    const digest = NodeCrypto.createHash("sha256").update(canonical).digest("hex");
+    expect(canonicalJsonDigest(value)).toBe(digest);
+    expect(computePayloadDigest(value)).toBe(digest);
+  }
+  expect(
+    computePayloadDigest({ list: [undefined, { omitted: undefined }], omitted: undefined }),
+  ).toBe(canonicalJsonDigest({ list: [null, {}] }));
+});
 
 const sampleTable = {
   kind: "table" as const,
@@ -151,13 +226,7 @@ it.effect(
         const service = yield* RichContentService;
         const created = yield* service.createView({
           viewId,
-          author: {
-            kind: "bot",
-            botId,
-            originBindingId: mainCaller.bindingId,
-          },
-          conversationId: mainCaller.conversationId,
-          projectId: projectA,
+          credential: yield* seedRichExecution(),
           title: "Release Decision",
           components: [
             sampleTable,
@@ -225,6 +294,8 @@ it.effect(
       const sql = yield* SqlClient.SqlClient;
       yield* seedMainActor;
       yield* grantProject("grant-b", { projectId: projectB });
+      yield* sql`UPDATE exodus_execution_bindings SET project_id = NULL
+        WHERE binding_id = ${mainCaller.bindingId}`;
 
       const excerptRef = decodeSourceRevisionRef({ sourceId: "src-excerpt", revision: 1 });
       const previewRef = decodeSourceRevisionRef({ sourceId: "src-preview", revision: 2 });
@@ -244,8 +315,7 @@ it.effect(
       const viewId = RichViewId.make("view-sources-1");
       yield* service.createView({
         viewId,
-        author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
-        conversationId: mainCaller.conversationId,
+        credential: yield* seedRichExecution({ ...mainCaller, projectId: null }),
         components: [
           sampleTable,
           {
@@ -348,14 +418,14 @@ it.effect(
       const sql = yield* SqlClient.SqlClient;
       yield* seedMainActor;
       yield* grantProject("grant-b", { projectId: projectB });
+      yield* sql`UPDATE exodus_execution_bindings SET project_id = ${projectB}
+        WHERE binding_id = ${mainCaller.bindingId}`;
 
       const service = yield* RichContentService;
       const viewId = RichViewId.make("view-actions-1");
       yield* service.createView({
         viewId,
-        author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
-        conversationId: mainCaller.conversationId,
-        projectId: projectB,
+        credential: yield* seedRichExecution({ ...mainCaller, projectId: projectB }),
         components: [sampleChecklist, sampleForm],
       });
 
@@ -560,9 +630,7 @@ it.effect(
       });
       yield* service.createView({
         viewId: roomViewId,
-        author: { kind: "bot", botId, originBindingId: roomBindId },
-        conversationId: roomConvId,
-        roomId,
+        credential: yield* seedRichExecution(roomCaller),
         components: [sampleChecklist],
       });
       yield* sql`
@@ -767,27 +835,42 @@ it.effect(
 
       yield* service.createView({
         viewId: mainViewId,
-        author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
-        conversationId: mainCaller.conversationId,
+        credential: yield* seedRichExecution(),
         components: [sampleChecklist],
       });
       yield* service.createView({
         viewId: forkViewId,
-        author: { kind: "bot", botId, originBindingId: forkBindId },
-        conversationId: forkConvId,
+        credential: yield* seedRichExecution({
+          ...mainCaller,
+          kind: "bot_fork",
+          projectId: null,
+          bindingId: forkBindId,
+          conversationId: forkConvId,
+          threadId: forkThreadId,
+        }),
         components: [sampleChecklist],
       });
       yield* service.createView({
         viewId: roomViewId,
-        author: { kind: "bot", botId, originBindingId: roomBindId },
-        conversationId: roomConvId,
-        roomId,
+        credential: yield* seedRichExecution({
+          ...roomCaller,
+          projectId: null,
+          bindingId: roomBindId,
+          conversationId: roomConvId,
+          threadId: roomThreadId,
+        }),
         components: [sampleChecklist],
       });
       yield* service.createView({
         viewId: otherViewId,
-        author: { kind: "bot", botId: botB, originBindingId: otherBindId },
-        conversationId: otherConvId,
+        credential: yield* seedRichExecution({
+          ...mainCaller,
+          botId: botB,
+          projectId: null,
+          bindingId: otherBindId,
+          conversationId: otherConvId,
+          threadId: otherThreadId,
+        }),
         components: [sampleChecklist],
       });
 
@@ -893,13 +976,13 @@ it.effect(
       `;
 
       const service = yield* RichContentService;
+      const credential = yield* seedRichExecution();
 
       // Unsafe title fails before insert and leaves listConversationViews intact.
       const badTitleError = yield* Effect.flip(
         service.createView({
           viewId: RichViewId.make("view-bad-title"),
-          author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
-          conversationId: mainCaller.conversationId,
+          credential,
           title: "<script>alert(1)</script>",
           components: [sampleTable],
         }),
@@ -912,8 +995,7 @@ it.effect(
       // Unverified / missing / stale / unauthorized SourceRefs degrade immediately on createView & reviseView.
       const created = yield* service.createView({
         viewId: RichViewId.make("view-write-verify"),
-        author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
-        conversationId: mainCaller.conversationId,
+        credential,
         title: "Verified Header",
         components: [
           sampleTable,
@@ -1019,6 +1101,8 @@ it.effect(
           room_id, conversation_id, name, coordinator_bot_id, project_id, next_seq, revision, created_at, updated_at
         ) VALUES (${roomId}, ${roomCaller.conversationId}, 'Secure Room', ${otherBotId}, NULL, 1, 1, ${timestamp}, ${timestamp})
       `;
+      yield* sql`UPDATE exodus_execution_bindings SET project_id = NULL
+        WHERE binding_id = ${roomCaller.bindingId}`;
       yield* sql`
         INSERT INTO exodus_room_members (
           room_id, bot_id, status, revision, joined_at, removed_at, updated_at
@@ -1028,13 +1112,13 @@ it.effect(
       `;
 
       const service = yield* RichContentService;
+      const credential = yield* seedRichExecution();
 
-      // Projectless private view with malformed sibling sharing checklist componentId (P2) + cross-bot denial (P1 #6) + digest identity (P1 #8).
+      // Malformed siblings cannot shadow valid choices on the private view.
       const privateViewId = RichViewId.make("view-private-strict");
       yield* service.createView({
         viewId: privateViewId,
-        author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
-        conversationId: mainCaller.conversationId,
+        credential,
         components: [
           { kind: "jsx_widget", componentId: "choice-main", html: "<script>bad()</script>" },
           sampleChecklist,
@@ -1111,9 +1195,7 @@ it.effect(
       const projectTableViewId = RichViewId.make("view-project-table");
       yield* service.createView({
         viewId: projectTableViewId,
-        author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
-        conversationId: mainCaller.conversationId,
-        projectId: projectA,
+        credential,
         components: [sampleTable],
       });
       expect((yield* service.replayView({ viewId: projectTableViewId })).kind).toBe("ready");
@@ -1132,9 +1214,7 @@ it.effect(
       const roomTableViewId = RichViewId.make("view-room-table");
       yield* service.createView({
         viewId: roomTableViewId,
-        author: { kind: "bot", botId, originBindingId: roomCaller.bindingId },
-        conversationId: roomCaller.conversationId,
-        roomId,
+        credential: yield* seedRichExecution({ ...roomCaller, projectId: null }),
         components: [sampleTable],
       });
       expect((yield* service.replayView({ viewId: roomTableViewId })).kind).toBe("ready");
@@ -1158,6 +1238,102 @@ it.effect(
 );
 
 it.effect(
+  "replays an existing form receipt with numeric field names and rejects changed values",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const service = yield* RichContentService;
+      yield* seedMainActor;
+      const viewId = RichViewId.make("numeric-fields-view");
+      const componentId = RichComponentId.make("numeric-fields-form");
+      yield* service.createView({
+        viewId,
+        credential: yield* seedRichExecution(),
+        components: [
+          {
+            kind: "form",
+            componentId,
+            fields: [
+              { name: "2", label: "Two", fieldKind: "text" },
+              { name: "10", label: "Ten", fieldKind: "text" },
+            ],
+          },
+        ],
+      });
+      const actionId = RichActionId.make("numeric-fields-action");
+      const envelope = {
+        channel: "server",
+        actionId,
+        viewId,
+        componentId,
+        sourceVersion: EntityVersion.make(1),
+        actionKind: "form_submit",
+        payload: { values: { 2: "two", 10: "ten" } },
+      };
+      const receipt = yield* service.submitAction({ envelope });
+      const oldDigest = NodeCrypto.createHash("sha256")
+        .update(
+          '{"componentId":"numeric-fields-form","kind":"form_submit","payload":{"values":{"2":"two","10":"ten"}},"sourceVersion":1,"viewId":"numeric-fields-view"}',
+        )
+        .digest("hex");
+      yield* sql`UPDATE exodus_ui_action_receipts SET payload_digest = ${oldDigest}
+        WHERE action_id = ${actionId}`;
+      expect(yield* service.submitAction({ envelope })).toEqual(receipt);
+      expect(
+        yield* service
+          .submitAction({
+            envelope: { ...envelope, payload: { values: { 2: "changed", 10: "ten" } } },
+          })
+          .pipe(Effect.flip),
+      ).toMatchObject({ _tag: "action_payload_conflict" });
+    }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect(
+  "creates views on the writer and rejects creation after a concurrent binding revocation",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const service = yield* RichContentService;
+      const authorization = yield* SourceAuthorization.SourceAuthorization;
+      yield* seedMainActor;
+      const credential = yield* seedRichExecution();
+      const { queries, trace } = traceSqlRouting();
+      const input = { credential, components: [sampleTable] };
+      const created = yield* trace(service.createView(input));
+      expect(created.view.author.originBindingId).toBe(mainCaller.bindingId);
+      const runCheck = queries.find(({ query }) => query.includes("SELECT run.run_id"));
+      const insert = queries.find(({ query }) => query.includes("INSERT INTO exodus_ui_views"));
+      expect(runCheck?.connection).toBe("writer");
+      expect(insert?.connection).toBe(runCheck?.connection);
+
+      const changed = yield* Deferred.make<void>();
+      const commit = yield* Deferred.make<void>();
+      const writer = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            yield* sql`UPDATE exodus_execution_bindings SET status = 'invalidated',
+          invalidation_reason = 'grant_revoked' WHERE binding_id = ${mainCaller.bindingId}`;
+            yield* Deferred.succeed(changed, undefined);
+            yield* Deferred.await(commit);
+          }),
+        )
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(changed);
+      // A separate WAL reader still sees the live credential while revocation is uncommitted.
+      expect(yield* authorization.readAuthorizedToolIds(credential)).toBeDefined();
+      const viewId = RichViewId.make("view-during-revocation");
+      const pending = yield* service
+        .createView({ ...input, viewId })
+        .pipe(Effect.flip, Effect.forkScoped({ startImmediately: true }));
+      yield* Deferred.succeed(commit, undefined);
+      yield* Fiber.join(writer);
+      expect(yield* Fiber.join(pending)).toEqual({ _tag: "permission_denied" });
+      expect(yield* sql`SELECT view_id FROM exodus_ui_views WHERE view_id = ${viewId}`).toEqual([]);
+    }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect(
   "rejects submitAction atomically and writes 0 receipts when author is deleted prior to receipt commit",
   () =>
     Effect.gen(function* () {
@@ -1167,9 +1343,7 @@ it.effect(
       const viewId = RichViewId.make("view-tx-recheck");
       yield* service.createView({
         viewId,
-        author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
-        conversationId: mainCaller.conversationId,
-        projectId: projectA,
+        credential: yield* seedRichExecution(),
         components: [sampleChecklist],
       });
 
