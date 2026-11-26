@@ -4,7 +4,7 @@ import {
   EXECUTION_CONTEXT_PATH,
   EXECUTION_CONTEXT_ACK_PATH,
 } from "@exodus/provider-core/server/mcpSession";
-import { EXODUS_MCP_BEARER_ENV, PI_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
+import { EXODUS_MCP_BEARER_ENV, PI_EXODUS_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
 import { PI_TRANSPORT_MODEL_ROUTE_SOURCE } from "./transportModelRouteSource.ts";
 
 export const PI_EXECUTION_GUARD_ENV = "EXODUS_PI_EXECUTION_GUARD";
@@ -48,7 +48,7 @@ function verifiedSource(url, expected) {
 }
 verifiedSource(entry, context.entryHash);
 for (const [url, hash] of hashes) verifiedSource(url, hash);
-if (readFileSync(context.bridge, "utf8") !== ${JSON.stringify(PI_T3_MCP_EXTENSION_SOURCE)}) {
+if (readFileSync(context.bridge, "utf8") !== ${JSON.stringify(PI_EXODUS_MCP_EXTENSION_SOURCE)}) {
   throw new Error("Pi execution guard requires the intact Run MCP bridge.");
 }
 

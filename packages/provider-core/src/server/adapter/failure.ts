@@ -67,27 +67,6 @@ const PROVIDER_FAILURE_CATEGORIES: Partial<
   },
 };
 
-// macOS privacy protection (TCC) refuses a CLI the project folder with EPERM.
-const PERMISSION_DENIED_OUTPUT = /\bEPERM\b|Operation not permitted/u;
-
-/**
- * What to do after a provider CLI exits on its own. Only recognises the
- * output; the output itself stays out of the message.
- */
-function providerProcessExitGuidance(output: unknown): string {
-  return typeof output === "string" && PERMISSION_DENIED_OUTPUT.test(output)
-    ? "It was denied access to a file or folder (EPERM). On macOS, allow T3 Code under System Settings > Privacy & Security > Files and Folders, or move the project out of Desktop, Documents, or Downloads, then retry the turn."
-    : "Check the server logs for the provider's output, then retry the turn.";
-}
-
-// codex_protocol::protocol::validate_thread_goal_objective
-const CODEX_GOAL_VALIDATION_MESSAGE =
-  /^goal objective must (?:not be empty|be at most \d{1,6} characters)$/u;
-
-// codex_config::ConstraintError::InvalidValue for a managed requirements.toml or cloud policy.
-const CODEX_ACCESS_REQUIREMENT_REJECTION =
-  /invalid value for `(approval_policy|sandbox_mode)`: `([A-Za-z]{1,32})` is not in the allowed set /u;
-
 const PROVIDER_FAILURE_REASONS: Record<ProviderAdapterFailureReason, string> = {
   previous_turn_active: "the previous turn is still running",
   attachment_unreadable: "an attachment could not be read",
@@ -95,7 +74,7 @@ const PROVIDER_FAILURE_REASONS: Record<ProviderAdapterFailureReason, string> = {
 
 /**
  * Walks a cause chain for curated text without reading arbitrary provider
- * defect text. `known` is the message of a domain error T3 raised itself;
+ * defect text. `known` is the message of a domain error Exodus raised itself;
  * `category` is the generic message of the innermost provider wrapper seen.
  */
 function curatedCauseMessages(cause: unknown): {
@@ -128,66 +107,14 @@ function curatedCauseMessages(cause: unknown): {
             known: new ContextHandoffBackgroundWorkError().message,
             category: categoryMessage(),
           };
-        case "AcpModelSelectionError":
-        case "ClaudeBackgroundWorkBlocksQueryReplacementError":
-        case "ClaudeAppendSystemPromptFileError":
-        case "ClaudeAppendSystemPromptMissingValueError":
-        case "ClaudeSettingsLaunchArgError":
-        case "ClaudeMcpRegistrationTimeoutError":
-        case "ClaudeCodeRootRefusalError":
-        case "ClaudeCodeStartupExitError":
-        case "ClaudeConversationNotFoundError":
-        case "CursorModelUnavailableError":
-        case "CodexGoalObjectiveTooLongError":
-        case "CodexAppServerUnresponsiveError":
-        case "CodexAppServerRetiredError":
         case "ProviderSetupError":
         case "ProviderAdapterThreadInUseError":
         case "ProviderCompactionUnsupportedError":
           return { known: stringField(cause, "message"), category: categoryMessage() };
-        case "CodexAppServerRequestError": {
-          // Only Codex's fixed-shape goal validation and managed-requirements
-          // text is actionable and safe to show; other request error text stays hidden.
-          const rejection = stringField(cause, "message");
-          if (
-            (cause as Record<string, unknown>).method === "thread/goal/set" &&
-            rejection !== undefined &&
-            CODEX_GOAL_VALIDATION_MESSAGE.test(rejection)
-          ) {
-            return { known: `Codex rejected the goal: ${rejection}.`, category: categoryMessage() };
-          }
-          const access =
-            rejection === undefined ? null : CODEX_ACCESS_REQUIREMENT_REJECTION.exec(rejection);
-          if (access !== null) {
-            return {
-              known: `Codex's managed requirements do not allow \`${access[1]}\` \`${access[2]}\`, which this thread's access mode uses. Switch the thread to an access mode the policy allows.`,
-              category: categoryMessage(),
-            };
-          }
-          break;
-        }
-        case "AcpProcessExitedError":
-        case "CodexAppServerProcessExitedError": {
-          const exit = `provider process exited${processExitStatus(cause)}`;
-          const stage = category === undefined ? `The ${exit}` : `${category.summary}: the ${exit}`;
-          const guidance = providerProcessExitGuidance((cause as Record<string, unknown>).stderr);
-          return {
-            known: `${stage}. ${guidance}`,
-            category: categoryMessage(),
-          };
-        }
-        // ACP reserves -32000 for auth_required; the agent's own text is not shown.
-        case "AcpRequestError":
-          if ((cause as Record<string, unknown>).code !== -32000) break;
-          return {
-            known:
-              "The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.",
-            category: categoryMessage(),
-          };
         case "ContextHandoffDeliveryUncertainError":
           return {
             known:
-              "T3 could not confirm whether conversation history reached the provider. Retry the turn to recover the session.",
+              "Exodus could not confirm whether conversation history reached the provider. Retry the turn to recover the session.",
             category: categoryMessage(),
           };
         case "ProviderAdapterProtocolError": {
@@ -212,15 +139,6 @@ function curatedCauseMessages(cause: unknown): {
     }
   }
   return { known: undefined, category: categoryMessage() };
-}
-
-// Only the structured status; stderr and the spawner cause can carry provider output.
-function processExitStatus(exited: object): string {
-  const { signal, code } = exited as Record<string, unknown>;
-  if (typeof signal === "string" && /^SIG[A-Z0-9]{1,16}$/u.test(signal)) {
-    return ` after signal ${signal}`;
-  }
-  return typeof code === "number" && Number.isSafeInteger(code) ? ` with code ${code}` : "";
 }
 
 /**

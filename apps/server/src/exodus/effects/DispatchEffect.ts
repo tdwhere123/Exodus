@@ -132,7 +132,7 @@ export const dispatchNative = Effect.fn("ExodusDispatchEffect.dispatchNative")(f
   },
 ) {
   const { id, threadId, request } = input;
-  // T3 reconciles the native receipt under its dispatch lock before executing either command.
+  // Exodus reconciles the native receipt under its dispatch lock before executing either command.
   // The creation key belongs to the binding's stable native target, not the delivery.
   if (request.create !== null) {
     yield* native({

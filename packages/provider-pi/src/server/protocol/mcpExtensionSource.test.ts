@@ -9,9 +9,9 @@ import { assert, describe, it } from "@effect/vitest";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@exodus/provider-core/server/runtimeInstructions";
 
 import {
-  PI_T3_MCP_EXTENSION_SOURCE,
+  PI_EXODUS_MCP_EXTENSION_SOURCE,
   EXODUS_PI_ALLOWED_SKILLS_ENV,
-  PI_T3_SERVICE_TIER_COMMAND,
+  PI_EXODUS_SERVICE_TIER_COMMAND,
   EXODUS_PI_RUNTIME_MODE_ENV,
   EXODUS_PI_TOOL_CEILING_ENV,
 } from "./mcpExtensionSource.ts";
@@ -42,12 +42,12 @@ async function loadHooks(
 ) {
   const handlers = new Map<string, unknown>();
   const source = NodeModule.stripTypeScriptTypes(
-    PI_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+    PI_EXODUS_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
       "export default async function",
       "async function",
     ),
   );
-  await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+  await NodeVM.runInNewContext(`${source}\nexodusMcpExtension(pi)`, {
     process: { env, argv },
     NodeFSP,
     NodePath,
@@ -399,7 +399,7 @@ describe("Pi MCP tool schemas", () => {
 
 describe("Pi tool discovery permissions", () => {
   it.each(["approval-required", "auto-accept-edits", "auto"])(
-    "allows annotated T3 reads in %s while gating mutations and replacements",
+    "allows annotated Exodus reads in %s while gating mutations and replacements",
     async (runtimeMode) => {
       const bridge = await loadMcpBridge({ modern: true, runtimeMode });
       const hook = bridge.handlers.get("tool_call") as unknown as (
@@ -457,12 +457,12 @@ describe("Pi tool discovery permissions", () => {
     let toolCall: ToolCallHook | undefined;
     let searchPath = "builtin:tool-search";
     const source = NodeModule.stripTypeScriptTypes(
-      PI_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+      PI_EXODUS_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
         "export default async function",
         "async function",
       ),
     );
-    await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+    await NodeVM.runInNewContext(`${source}\nexodusMcpExtension(pi)`, {
       process: { env: { EXODUS_PI_RUNTIME_MODE: "approval-required" } },
       pi: {
         on: (name: string, handler: ToolCallHook) => {
@@ -533,12 +533,12 @@ async function loadRequestHook() {
   const handlers = new Map<string, RequestHook>();
   const commands = new Map<string, CommandHandler>();
   const source = NodeModule.stripTypeScriptTypes(
-    PI_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+    PI_EXODUS_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
       "export default async function",
       "async function",
     ),
   );
-  await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+  await NodeVM.runInNewContext(`${source}\nexodusMcpExtension(pi)`, {
     process: { env: {} },
     pi: {
       on: (name: string, handler: RequestHook) => handlers.set(name, handler),
@@ -547,7 +547,7 @@ async function loadRequestHook() {
     },
   });
   const hook = handlers.get("before_provider_request");
-  const setServiceTier = commands.get(PI_T3_SERVICE_TIER_COMMAND);
+  const setServiceTier = commands.get(PI_EXODUS_SERVICE_TIER_COMMAND);
   assert.isDefined(hook);
   assert.isDefined(setServiceTier);
   return Object.assign(hook!, { setServiceTier: setServiceTier! });
@@ -731,12 +731,12 @@ describe("Pi server-driven progressive exposure sync", () => {
       const listHeaders: Array<Record<string, string>> = [];
       const handlers = new Map<string, (...args: any[]) => unknown>();
       const source = NodeModule.stripTypeScriptTypes(
-        PI_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+        PI_EXODUS_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
           "export default async function",
           "async function",
         ),
       );
-      await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+      await NodeVM.runInNewContext(`${source}\nexodusMcpExtension(pi)`, {
         process: {
           env: {
             EXODUS_MCP_URL: "http://fixture.invalid/mcp",
@@ -870,12 +870,12 @@ describe("Pi server-driven progressive exposure sync", () => {
       ];
       const handlers = new Map<string, (...args: any[]) => unknown>();
       const source = NodeModule.stripTypeScriptTypes(
-        PI_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+        PI_EXODUS_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
           "export default async function",
           "async function",
         ),
       );
-      await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+      await NodeVM.runInNewContext(`${source}\nexodusMcpExtension(pi)`, {
         process: {
           argv: ["node", "pi", "--no-extensions"],
           env: {

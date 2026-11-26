@@ -20,16 +20,16 @@ import * as NodeFS from "effect/FileSystem";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   buildPiRpcLaunch,
-  materializePiT3McpExtension,
+  materializePiExodusMcpExtension,
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
-import { PI_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
+import { PI_EXODUS_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
 import { PI_EXECUTION_GUARD_ENV } from "./transportGuardSource.ts";
 
-const threadId = ThreadId.make("thread-pi-t3-mcp");
+const threadId = ThreadId.make("thread-pi-exodus-mcp");
 
 const mcpSession = {
-  environmentId: EnvironmentId.make("environment-pi-t3-mcp"),
+  environmentId: EnvironmentId.make("environment-pi-exodus-mcp"),
   threadId,
   providerSessionId: "mcp-session-pi",
   providerInstanceId: ProviderInstanceId.make("pi"),
@@ -240,7 +240,7 @@ describe("pi Exodus MCP injection", () => {
   });
 });
 
-describe("materializePiT3McpExtension", () => {
+describe("materializePiExodusMcpExtension", () => {
   // A pi launch concurrent with the materialize reads the extension file from
   // disk; a truncate-then-write exposes an empty or partial file mid-write and
   // the launch loads a broken extension.
@@ -248,7 +248,7 @@ describe("materializePiT3McpExtension", () => {
     Effect.gen(function* () {
       const fs = yield* NodeFS.FileSystem;
       const path = yield* NodePath.Path;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pi-atomic-" });
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-pi-atomic-" });
       const anomalies: Array<string> = [];
       const stopAfter = 120;
       const writer = yield* Effect.forkChild(
@@ -258,7 +258,10 @@ describe("materializePiT3McpExtension", () => {
               .remove(path.join(directory, "pi-exodus-mcp-extension.ts"), { force: true })
               .pipe(Effect.ignore);
             yield* Effect.all(
-              [materializePiT3McpExtension(directory), materializePiT3McpExtension(directory)],
+              [
+                materializePiExodusMcpExtension(directory),
+                materializePiExodusMcpExtension(directory),
+              ],
               { concurrency: "unbounded" },
             );
           }
@@ -275,9 +278,9 @@ describe("materializePiT3McpExtension", () => {
             // partial read means the writer truncated the file mid-write.
             if (text.value.length === 0) {
               anomalies.push("empty: truncated mid-write");
-            } else if (text.value.length !== PI_T3_MCP_EXTENSION_SOURCE.length) {
+            } else if (text.value.length !== PI_EXODUS_MCP_EXTENSION_SOURCE.length) {
               anomalies.push(
-                `partial: ${text.value.length} of ${PI_T3_MCP_EXTENSION_SOURCE.length} chars`,
+                `partial: ${text.value.length} of ${PI_EXODUS_MCP_EXTENSION_SOURCE.length} chars`,
               );
             }
           }),

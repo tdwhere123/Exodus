@@ -21,7 +21,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type { PiSettings } from "../../settings.ts";
 import {
   buildPiRpcLaunch,
-  materializePiT3McpExtension,
+  materializePiExodusMcpExtension,
   resolvePiLaunchArgs,
 } from "../protocol/mcpInjection.ts";
 import {
@@ -163,7 +163,7 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
   const provideCacheFs = mapOpenSessionCacheFs(fileSystem, input.providerSessionId);
   // Always inject the permission hook even without MCP credentials; otherwise Supervised becomes unrestricted.
   const extensionPath = yield* provideCacheFs(
-    materializePiT3McpExtension(host.paths.providerStatusCacheDir),
+    materializePiExodusMcpExtension(host.paths.providerStatusCacheDir),
   );
   const resolvedLaunchArgs = resolvePiLaunchArgs(settings.launchArgs);
   if (!resolvedLaunchArgs.ok) {

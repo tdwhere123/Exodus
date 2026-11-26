@@ -4,7 +4,7 @@ import { getModelSelectionStringOptionValue } from "@exodus/shared/model";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import { PI_T3_SERVICE_TIER_COMMAND } from "../protocol/mcpExtensionSource.ts";
+import { PI_EXODUS_SERVICE_TIER_COMMAND } from "../protocol/mcpExtensionSource.ts";
 import { PI_STANDARD_SERVICE_TIER } from "../session/modelCapabilities.ts";
 import {
   findReportedPiModel,
@@ -177,7 +177,7 @@ export const applySelection = Effect.fnUntraced(function* (
     state.serviceTierMayBeSet = true;
     const result = yield* request({
       type: "prompt",
-      message: `/${PI_T3_SERVICE_TIER_COMMAND} ${serviceTier ?? ""}`.trimEnd(),
+      message: `/${PI_EXODUS_SERVICE_TIER_COMMAND} ${serviceTier ?? ""}`.trimEnd(),
     });
     // Pi before 0.99 acknowledges a handled extension command without a disposition.
     const disposition = recordString(result, "disposition");

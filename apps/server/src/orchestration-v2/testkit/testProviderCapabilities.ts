@@ -1,6 +1,5 @@
 import { type ModelSelection, type OrchestrationV2ProviderCapabilities } from "@exodus/contracts";
 import { modelSelectionsEqual } from "@exodus/shared/model";
-import * as Schema from "effect/Schema";
 
 // Baseline for Pi adapter doubles. Tests can override the capability under exercise.
 export const PiProviderCapabilitiesV2 = {
@@ -539,37 +538,4 @@ export function canReuseCodexContextUsage(previous: ModelSelection, next: ModelS
     },
     { ...next, options: (next.options ?? []).filter((option) => option.id !== "reasoningEffort") },
   );
-}
-
-export class ClaudeAgentSdkQueryRunnerError extends Schema.TaggedError<ClaudeAgentSdkQueryRunnerError>()(
-  "ClaudeAgentSdkQueryRunnerError",
-  {
-    method: Schema.String,
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return "Claude Agent SDK query failed.";
-  }
-}
-
-export class ClaudeBackgroundWorkBlocksQueryReplacementError extends Schema.TaggedError<ClaudeBackgroundWorkBlocksQueryReplacementError>()(
-  "ClaudeBackgroundWorkBlocksQueryReplacementError",
-  {},
-) {
-  override get message(): string {
-    return "Claude is still running background agents or commands, and this model or setting change would end them. Wait for them to finish, or press Stop, then send the message again.";
-  }
-}
-
-export class ClaudeAppendSystemPromptFileError extends Schema.TaggedError<ClaudeAppendSystemPromptFileError>()(
-  "ClaudeAppendSystemPromptFileError",
-  {
-    path: Schema.String,
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {
-  override get message(): string {
-    return `Claude could not read the --append-system-prompt-file launch argument at ${this.path}. Fix the path in the Claude launch arguments, then send the message again.`;
-  }
 }

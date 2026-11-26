@@ -7,7 +7,7 @@ import * as NodeVM from "node:vm";
 import { assert, describe, expect, it } from "@effect/vitest";
 
 import {
-  PI_T3_MCP_EXTENSION_SOURCE,
+  PI_EXODUS_MCP_EXTENSION_SOURCE,
   EXODUS_MCP_BEARER_ENV,
   EXODUS_MCP_URL_ENV,
   EXODUS_PI_MCP_EXTENSION_PATH_ENV,
@@ -47,7 +47,7 @@ async function loadExtension(
   const commands = new Map<string, CommandHandler>();
   const registered: Array<{ name: string; sourceInfo: { path: string } }> = [];
   const source = NodeModule.stripTypeScriptTypes(
-    PI_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+    PI_EXODUS_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
       "export default async function",
       "async function",
     ),
@@ -59,7 +59,7 @@ async function loadExtension(
         ...env,
       }
     : env;
-  await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+  await NodeVM.runInNewContext(`${source}\nexodusMcpExtension(pi)`, {
     process: { env: processEnv },
     AbortSignal,
     URL,

@@ -24,7 +24,7 @@ const SnapshotJson = Schema.fromJsonString(StoredExecutionSnapshot);
 const encodeSnapshot = Schema.encodeEffect(SnapshotJson);
 const decodeSnapshot = Schema.decodeUnknownEffect(SnapshotJson);
 
-// Only in-process admission can attach a frozen snapshot to a T3 dispatch.
+// Only in-process admission can attach a frozen snapshot to a Exodus dispatch.
 export class DispatchExecutionSnapshot extends Context.Reference<ExecutionSnapshotId | undefined>(
   "@exodus/server/exodus/runtime/DispatchExecutionSnapshot",
   { defaultValue: () => undefined },
