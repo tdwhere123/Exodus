@@ -257,17 +257,7 @@ export function resolveSubagentStopTarget(
   >,
 ) {
   if (!isActiveSubagentStatus(subagent.status)) return null;
-  if (subagent.workflow !== undefined) {
-    return subagent.status === "running" &&
-      subagent.origin === "provider_native" &&
-      subagent.driver === "claudeAgent" &&
-      Boolean(subagent.nativeTaskRef?.nativeId)
-      ? {
-          kind: "workflow" as const,
-          input: { threadId: subagent.threadId, subagentId: subagent.id },
-        }
-      : null;
-  }
+  if (subagent.workflow !== undefined) return null;
   if (subagent.origin === "app_owned" && subagent.childThreadId !== null) {
     return {
       kind: "subagent" as const,

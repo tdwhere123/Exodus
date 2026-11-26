@@ -34,22 +34,6 @@ export const orchestrationSummaries = {
           ),
         );
   },
-  "workflow-stop": ({ done, entityIds, resolve }) => {
-    const count = countEntities(entityIds("subagentId"));
-    return done
-      ? resolve(
-          msg(
-            "{count, plural, one {Requested stops for {count} workflow} other {Requested stops for {count} workflows}}",
-            { count },
-          ),
-        )
-      : resolve(
-          msg(
-            "{count, plural, one {Tried to stop {count} workflow} other {Tried to stop {count} workflows}}",
-            { count },
-          ),
-        );
-  },
   "task-cancel": ({ done, entityIds, resolve }) => {
     const count = countEntities(entityIds("taskId"));
     return done

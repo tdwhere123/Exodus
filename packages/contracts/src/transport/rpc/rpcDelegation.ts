@@ -21,13 +21,6 @@ import {
   ScheduledTaskUpsertInput,
 } from "../../orchestration/scheduledTask.ts";
 import {
-  ORCHESTRATION_V2_WS_METHODS,
-  OrchestrationGetWorkflowScriptError,
-  OrchestrationV2GetNativeChildWorkError,
-  OrchestrationV2RpcSchemas,
-  OrchestrationV2StopWorkflowError,
-} from "../../orchestration/v2/orchestrationV2.ts";
-import {
   WorkflowAnswerInput,
   WorkflowCounts,
   WorkflowDefinitionChangeResult,
@@ -44,30 +37,6 @@ import {
   WorkflowRunsSubscribeInput,
 } from "../../orchestration/workflow.ts";
 import { WS_METHODS } from "./rpcMethods.ts";
-
-const WsOrchestrationV2StopWorkflowRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.stopWorkflow, {
-  payload: OrchestrationV2RpcSchemas.stopWorkflow.input,
-  success: OrchestrationV2RpcSchemas.stopWorkflow.output,
-  error: Schema.Union([OrchestrationV2StopWorkflowError, EnvironmentAuthorizationError]),
-});
-
-const WsOrchestrationV2GetWorkflowScriptRpc = Rpc.make(
-  ORCHESTRATION_V2_WS_METHODS.getWorkflowScript,
-  {
-    payload: OrchestrationV2RpcSchemas.getWorkflowScript.input,
-    success: OrchestrationV2RpcSchemas.getWorkflowScript.output,
-    error: Schema.Union([OrchestrationGetWorkflowScriptError, EnvironmentAuthorizationError]),
-  },
-);
-
-const WsOrchestrationV2GetNativeChildWorkRpc = Rpc.make(
-  ORCHESTRATION_V2_WS_METHODS.getNativeChildWork,
-  {
-    payload: OrchestrationV2RpcSchemas.getNativeChildWork.input,
-    success: OrchestrationV2RpcSchemas.getNativeChildWork.output,
-    error: Schema.Union([OrchestrationV2GetNativeChildWorkError, EnvironmentAuthorizationError]),
-  },
-);
 
 const WsWorkflowsSubscribeRpc = Rpc.make(WS_METHODS.workflowsSubscribe, {
   payload: WorkflowRunsSubscribeInput,
@@ -204,7 +173,4 @@ export const delegationRpcs = [
   WsSecretsAnswerRequestRpc,
   WsScheduledTasksListWebhookDeliveriesRpc,
   WsScheduledTasksGetWebhookDeliveryRpc,
-  WsOrchestrationV2GetWorkflowScriptRpc,
-  WsOrchestrationV2GetNativeChildWorkRpc,
-  WsOrchestrationV2StopWorkflowRpc,
 ] as const;

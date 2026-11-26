@@ -29,10 +29,7 @@ import { type EnvironmentConnectionPhase } from "@exodus/client-runtime/connecti
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
 import type { HandoffEndpoints } from "@exodus/client-runtime/handoff";
 import { queuedRunEditBlockedReason } from "@exodus/client-runtime/queued-run-edit";
-import {
-  childThreadInputsTitle,
-  type CodexFeedbackSubmission,
-} from "@exodus/client-runtime/state/threads";
+import { childThreadInputsTitle } from "@exodus/client-runtime/state/threads";
 import { useKeyboardScrollToEnd } from "@legendapp/list/keyboard";
 import { resolveProviderSkillsForCwd } from "@exodus/client-runtime/providerSkills";
 import type { LegendListRef } from "@legendapp/list/react-native";
@@ -183,7 +180,6 @@ import type {
 import { PendingApprovalCard } from "./PendingApprovalCard";
 import { ComposerErrorNotice } from "./ComposerErrorNotice";
 import { FreshSessionNotice } from "./FreshSessionNotice";
-import { ComposerFeedback } from "./ComposerFeedback";
 import { ComposerUsageLimits } from "./ComposerUsageLimits";
 import { PendingUserInputCard } from "./PendingUserInputCard";
 import { ProviderSubagentBar } from "./ProviderSubagentBar";
@@ -246,8 +242,6 @@ export interface ThreadDetailScreenProps {
   readonly screenTone: StatusTone;
   readonly connectionError: string | null;
   readonly environmentLabel: string | null;
-  readonly feedbackSubmissions: ReadonlyArray<CodexFeedbackSubmission>;
-  readonly onDismissFeedback: (id: MessageId) => void;
   readonly selectedThreadFeed: ReadonlyArray<ThreadFeedEntry>;
   readonly pendingHandoff?: HandoffEndpoints | null;
   readonly activityRun: ThreadFeedLatestRun | null;
@@ -1301,7 +1295,7 @@ function ThreadDetailBody(
       (entry) => entry.type === "message" && entry.message.role === "user",
     );
     // Runs only once the send path has validated the draft and is about to deliver it, so an
-    // empty submit, a queued-message edit, or `/feedback` leaves approvals alone.
+    // empty submit or a queued-message edit leaves approvals alone.
     const approvalsToDecline = props.activePendingApprovals;
     const declineBeforeDispatch =
       approvalsToDecline.length > 0 && props.activePendingUserInput === null
@@ -1738,13 +1732,6 @@ function ThreadDetailBody(
                         threadId={props.selectedThread.id}
                       />
                     )}
-                    {props.feedbackSubmissions.map((submission) => (
-                      <ComposerFeedback
-                        key={submission.id}
-                        submission={submission}
-                        onDismiss={() => props.onDismissFeedback(submission.id)}
-                      />
-                    ))}
                     {freshSessionAvailable ? (
                       <FreshSessionNotice threadKey={selectedThreadKey} />
                     ) : null}
@@ -1875,14 +1862,6 @@ function ThreadDetailBody(
                           reportedModelSelection,
                         )}
                         status={props.providerSubagentStatus ?? null}
-                        inspect={
-                          providerSubagentProvider?.driver === "antigravity"
-                            ? {
-                                environmentId: props.environmentId,
-                                threadId: props.selectedThread.id,
-                              }
-                            : null
-                        }
                         onOpenParent={
                           props.selectedThread.lineage.parentThreadId === null
                             ? null

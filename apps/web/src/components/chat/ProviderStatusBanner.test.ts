@@ -5,6 +5,7 @@ import {
   getProviderStatusBannerKey,
   getProviderStatusDismissalKey,
   getProviderStatusMessage,
+  hasProviderSetup,
   isProviderStatusBannerDismissedForSession,
   shouldShowProviderStatusBanner,
 } from "./ProviderStatusBanner";
@@ -144,5 +145,23 @@ describe("banner dismissal", () => {
         getProviderStatusDismissalKey("environment-d", failing),
       ),
     ).toBe(false);
+  });
+});
+
+describe("provider setup availability", () => {
+  it("does not expose setup or managed install prompts when only canInstall is set", () => {
+    const { compatibilityAdvisory: _advisory, ...base } = provider;
+    const installOnly: ServerProvider = {
+      ...base,
+      installed: false,
+      status: "error",
+      auth: { status: "unauthenticated" },
+      setup: { canAuthenticate: false, canInstall: true },
+    };
+
+    expect(hasProviderSetup(installOnly)).toBe(false);
+    expect(getProviderStatusMessage(installOnly)).toBe(
+      "Sign in via the CLI to authenticate again.",
+    );
   });
 });

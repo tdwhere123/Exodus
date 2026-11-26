@@ -32,7 +32,6 @@ import { makePersonaQuery } from "../../exodus/persona/PersonaQuery.ts";
 import { makeProjectionSubscription } from "../../exodus/projections/ProjectionStream.ts";
 import * as TimelineQuery from "../../exodus/timeline/timelineQuery.ts";
 import * as CommandOutputHub from "../../orchestration-v2/sessions/CommandOutputHub.ts";
-import * as NativeChildWorkQuery from "../../orchestration-v2/execution/NativeChildWorkQuery.ts";
 import * as ProjectStore from "../../orchestration-v2/projects/ProjectStore.ts";
 import * as ProviderSessionManager from "../../orchestration-v2/sessions/ProviderSessionManager.ts";
 import {
@@ -50,7 +49,6 @@ import {
   buildBoundedThreadProjection,
   THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
 } from "../../orchestration-v2/history/threadHistoryPaging.ts";
-import { readWorkflowScript } from "../../orchestration-v2/workflow-files/workflowScriptQuery.ts";
 import * as OrchestrationEventStore from "../../persistence/OrchestrationEventStore.ts";
 import * as DocumentText from "../../attachments/DocumentText.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
@@ -114,7 +112,6 @@ export const makeOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(
   const threadViewers = yield* ThreadViewers.ThreadViewers;
   const secretRequests = yield* SecretRequests.SecretRequests;
   const checkpointDiffQuery = yield* CheckpointDiffQuery.CheckpointDiffQuery;
-  const nativeChildWork = yield* NativeChildWorkQuery.NativeChildWorkQuery;
   const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
 
   const getOrchestrationV2ArchivedShellSnapshot = Effect.gen(function* () {
@@ -214,13 +211,8 @@ export const makeOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(
             ),
         ),
       ),
-    [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) => threadManagement.stopWorkflow(input),
     [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>
       threadManagement.forceStopThread(input),
-    [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: (input) =>
-      readWorkflowScript({ scriptPath: input.scriptPath }),
-    [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: (input) =>
-      nativeChildWork.getNativeChildWork(input),
     [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input) =>
       threadManagement.getTurnItem(input).pipe(
         Effect.mapError(
