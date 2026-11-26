@@ -65,9 +65,9 @@ const recoverPendingWakes = Effect.fn("ObservationRecovery.recoverPendingWakes")
   const offlineGroup = `offline:${startedAt}`;
   const wakes = yield* sql<PendingWake>`
     SELECT status, delivery_id AS deliveryId, subscription_id AS subscriptionId, rule_id AS ruleId,
-        json_extract(coalesce_key, '$.version') AS version,
-        json_extract(coalesce_key, '$.expiresAt') AS expiresAt,
-        json_extract(coalesce_key, '$.dueAt') AS dueAt,
+        CASE WHEN json_valid(coalesce_key) THEN json_extract(coalesce_key, '$.version') END AS version,
+        CASE WHEN json_valid(coalesce_key) THEN json_extract(coalesce_key, '$.expiresAt') END AS expiresAt,
+        CASE WHEN json_valid(coalesce_key) THEN json_extract(coalesce_key, '$.dueAt') END AS dueAt,
         event_ids_json AS eventIds, source_refs_json AS sourceRefs
     FROM exodus_observation_deliveries
     WHERE status IN ('pending', 'unknown') AND channel = 'bot_wake'
@@ -79,7 +79,7 @@ const recoverPendingWakes = Effect.fn("ObservationRecovery.recoverPendingWakes")
             OR json_extract(coalesce_key, '$.group') = ${offlineGroup})
         )
       )
-    ORDER BY (json_extract(coalesce_key, '$.group') IS ${offlineGroup}) DESC,
+    ORDER BY (CASE WHEN json_valid(coalesce_key) AND json_extract(coalesce_key, '$.group') = ${offlineGroup} THEN 1 ELSE 0 END) DESC,
       created_at, delivery_id
   `;
   const eligible = new Map<string, PendingWake[]>();

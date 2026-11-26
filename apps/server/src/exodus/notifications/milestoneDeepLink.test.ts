@@ -222,10 +222,7 @@ it.effect("denies a deleted Bot on open", () =>
 
 it.effect("denies an unauthorized caller and missing targets", () =>
   Effect.gen(function* () {
-    yield* seedMainBot();
-    yield* seedOtherBot();
-    yield* grant();
-    yield* grant(otherBotId);
+    yield* seedRoom();
     yield* insertSource({
       sourceId: privateSourceId,
       ownerKind: "bot_private",

@@ -27,6 +27,7 @@ import {
 } from "@exodus/contracts";
 import { BindingId } from "@exodus/contracts/exodus";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -4093,6 +4094,20 @@ it.effect(
       const state = yield* Ref.make(emptyState);
       const pinStart = Date.parse("2026-11-26T00:00:00.000Z");
       yield* TestClock.setTime(pinStart);
+      const baseClock = yield* Clock.Clock;
+      let wallOffsetMs = 0;
+      const steppedWallClock = Clock.Clock.of({
+        currentTimeMillisUnsafe: () => baseClock.currentTimeMillisUnsafe() + wallOffsetMs,
+        currentTimeNanosUnsafe: () =>
+          baseClock.currentTimeNanosUnsafe() + BigInt(wallOffsetMs) * 1_000_000n,
+        monotonicTimeNanosUnsafe: () => baseClock.monotonicTimeNanosUnsafe(),
+        currentTimeMillis: Effect.sync(() => baseClock.currentTimeMillisUnsafe() + wallOffsetMs),
+        currentTimeNanos: Effect.sync(
+          () => baseClock.currentTimeNanosUnsafe() + BigInt(wallOffsetMs) * 1_000_000n,
+        ),
+        monotonicTimeNanos: baseClock.monotonicTimeNanos,
+        sleep: (duration) => baseClock.sleep(duration),
+      });
       yield* Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
         const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -4112,22 +4127,26 @@ it.effect(
           runtimePolicy,
         });
         yield* runtime.events.pipe(Stream.runDrain, Effect.forkScoped);
-        yield* TestClock.adjust("1 second");
+        yield* TestClock.adjust("1 second").pipe(Effect.provideService(Clock.Clock, baseClock));
         for (let i = 0; i < 10; i += 1) yield* Effect.yieldNow;
         assert.isTrue(yield* manager.isLive(providerSessionId));
-        yield* TestClock.setTime(pinStart - 20_000);
-        yield* TestClock.adjust("3 seconds");
+        wallOffsetMs = -20_000;
+        assert.isBelow(yield* Clock.currentTimeMillis, pinStart);
+        yield* TestClock.adjust("3 seconds").pipe(Effect.provideService(Clock.Clock, baseClock));
         for (let i = 0; i < 10; i += 1) yield* Effect.yieldNow;
         assert.isFalse(yield* manager.isLive(providerSessionId));
         assert.equal((yield* Ref.get(state)).closeCount, 1);
       }).pipe(
         Effect.provide(
-          layerTest({
-            state,
-            idleTimeoutMs: 1_000,
-            maxIdlePinMs: 2_000,
-            hasPendingBackgroundWork: Effect.succeed(true),
-          }),
+          Layer.merge(
+            layerTest({
+              state,
+              idleTimeoutMs: 1_000,
+              maxIdlePinMs: 2_000,
+              hasPendingBackgroundWork: Effect.succeed(true),
+            }),
+            Layer.succeed(Clock.Clock, steppedWallClock),
+          ),
         ),
       );
     }),

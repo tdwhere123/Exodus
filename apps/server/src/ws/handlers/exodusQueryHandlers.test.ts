@@ -2,8 +2,6 @@ import { assert, expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  CommandId,
-  EnvironmentId,
   MessageId,
   ProviderInstanceId,
   RpcScopeAuthorization,
@@ -389,47 +387,40 @@ it.effect(
       ).toEqual({ status: "denied", reason: "source_scope_denied" });
 
       // usage.query
-      const envId = EnvironmentId.make("env-usage");
       const runId = RunId.make("run-rpc-usage");
       const piMain = ProviderInstanceId.make("pi-main");
-      const cmdId = CommandId.make("cmd-rpc-usage");
       yield* sql`
         INSERT INTO orchestration_v2_projection_threads (
-          thread_id, environment_id, project_id, title, model_selection_json,
-          runtime_mode, interaction_mode, branch, worktree_path,
-          latest_turn_id, active_run_id, created_at, updated_at, archived_at
+          thread_id, project_id, title, default_provider, provider_instance_id, runtime_mode,
+          interaction_mode, created_at, updated_at, payload_json
         ) VALUES (
-          ${threadId}, ${envId}, NULL, 'Usage', '{}', 'full-access', 'default',
-          NULL, NULL, NULL, NULL, ${now}, ${now}, NULL
+          ${threadId}, ${projectA}, 'Usage', 'pi', ${piMain}, 'full-access', 'default',
+          ${now}, ${now}, '{}'
         )
       `;
       yield* sql`
         INSERT INTO orchestration_v2_projection_runs (
-          run_id, thread_id, trigger_command_id, trigger_kind, status,
-          provider_instance_id, requested_at, started_at, ended_at,
-          error_message, execution_json, completion_json, usage_json, metadata_json
+          run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at, payload_json
         ) VALUES (
-          ${runId}, ${threadId}, ${cmdId}, 'user_message', 'completed',
-          ${piMain}, ${now}, ${now}, ${now}, NULL, NULL, NULL, NULL, '{}'
+          ${runId}, ${threadId}, 1, 'pi', ${piMain}, 'completed', ${now}, '{}'
         )
       `;
       yield* sql`
         INSERT INTO orchestration_v2_projection_run_attempts (
-          attempt_id, run_id, thread_id, ordinal, execution_mode, status,
-          requested_at, started_at, ended_at, error_message, metadata_json
+          attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider,
+          provider_thread_id, status, payload_json, provider_instance_id
         ) VALUES (
-          'attempt-rpc-1', ${runId}, ${threadId}, 1, 'provider', 'completed',
-          ${now}, ${now}, ${now}, NULL, '{}'
+          'attempt-rpc-1', ${threadId}, ${runId}, 1, 'attempt-rpc-1', 'pi',
+          ${threadId}, 'completed', '{}', ${piMain}
         )
       `;
       yield* sql`
         INSERT INTO orchestration_v2_projection_provider_turns (
-          provider_turn_id, run_attempt_id, node_id, thread_id, provider_kind,
-          provider_instance_id, provider_session_id, provider_thread_id,
-          status, started_at, ended_at, error_message, payload_json
+          provider_turn_id, thread_id, provider_thread_id, node_id, run_attempt_id,
+          ordinal, status, payload_json
         ) VALUES (
-          'pt-rpc-1', 'attempt-rpc-1', NULL, ${threadId}, 'pi', ${piMain},
-          NULL, NULL, 'completed', ${now}, ${now}, NULL,
+          'pt-rpc-1', ${threadId}, ${threadId}, 'attempt-rpc-1', 'attempt-rpc-1',
+          1, 'completed',
           ${JSON.stringify({
             turnTokenUsage: {
               usageScope: "main_agent",

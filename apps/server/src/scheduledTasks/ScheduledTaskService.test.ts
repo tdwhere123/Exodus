@@ -1249,7 +1249,6 @@ it.effect("dispatches due scheduled bot wakes immediately without waiting for a 
         createdAt: task.createdAt,
         updatedAt: task.createdAt,
       });
-      yield* sql`UPDATE scheduled_tasks SET next_run_at = ${now} WHERE task_id = ${task.id}`;
       yield* TestClock.adjust("1 minute");
       yield* Ref.get(poll).pipe(Effect.flatten);
       assert.equal(yield* Ref.get(sends), 1);

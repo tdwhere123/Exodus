@@ -1,3 +1,5 @@
+import "~/index.css";
+
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "@exodus/contracts";
 import {
   BindingId,
@@ -595,9 +597,7 @@ describe("ExodusDebugBar", () => {
       router: false,
     });
 
-    await expect
-      .element(screen.getByText("obs 2 (c:1 p:0 gap:1 off:2 q:1)"))
-      .toBeVisible();
+    await expect.element(screen.getByText("obs 2 (c:1 p:0 gap:1 off:2 q:1)")).toBeVisible();
     await expect.element(screen.getByText("bind: bind-atlas-2 (v5)")).toBeVisible();
 
     await screen.getByRole("combobox", { name: "Select Bot" }).click();

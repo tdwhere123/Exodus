@@ -4816,6 +4816,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const host = Layer.mergeAll(
           NodeServices.layer,
           NodeCrypto.layer,
+          Layer.fresh(PullRequestSharedObservation.layer),
           Layer.mock(PullRequestService.PullRequestService)({
             detail: (input) =>
               Effect.sync(() => states.get(input.number)!).pipe(
@@ -5315,6 +5316,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const host = Layer.mergeAll(
           NodeServices.layer,
           NodeCrypto.layer,
+          Layer.fresh(PullRequestSharedObservation.layer),
           Layer.mock(PullRequestService.PullRequestService)({
             detail: () =>
               Effect.sync(() => ({
@@ -5544,6 +5546,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const host = Layer.mergeAll(
           NodeServices.layer,
           NodeCrypto.layer,
+          Layer.fresh(PullRequestSharedObservation.layer),
           Layer.mock(PullRequestService.PullRequestService)({
             detail: (input) =>
               Effect.sync(() => ({
@@ -5663,6 +5666,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const host = Layer.mergeAll(
           NodeServices.layer,
           NodeCrypto.layer,
+          Layer.fresh(PullRequestSharedObservation.layer),
           Layer.mock(PullRequestService.PullRequestService)({
             detail: (input) =>
               Effect.gen(function* () {
@@ -6169,6 +6173,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const host = Layer.mergeAll(
           NodeServices.layer,
           NodeCrypto.layer,
+          Layer.fresh(PullRequestSharedObservation.layer),
           Layer.mock(PullRequestService.PullRequestService)({
             detail: () =>
               Queue.offer(detailReads, undefined).pipe(
@@ -6279,6 +6284,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const host = Layer.mergeAll(
           NodeServices.layer,
           NodeCrypto.layer,
+          Layer.fresh(PullRequestSharedObservation.layer),
           Layer.mock(PullRequestService.PullRequestService)({
             // Earlier tests can leave watches in other projects; only this one's reads count.
             detail: (input) =>
@@ -6530,6 +6536,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const host = Layer.mergeAll(
           NodeServices.layer,
           NodeCrypto.layer,
+          Layer.fresh(PullRequestSharedObservation.layer),
           Layer.mock(PullRequestService.PullRequestService)({
             // The host reports the same fingerprint throughout, so only the deadline can prompt a read.
             watchFingerprint: () =>
@@ -6639,6 +6646,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const host = Layer.mergeAll(
           NodeServices.layer,
           NodeCrypto.layer,
+          Layer.fresh(PullRequestSharedObservation.layer),
           Layer.mock(PullRequestService.PullRequestService)({
             watchFingerprint: () => Effect.sync(() => ({ status, remarks: "none", coversDetail })),
             invalidate: () => Effect.void,
