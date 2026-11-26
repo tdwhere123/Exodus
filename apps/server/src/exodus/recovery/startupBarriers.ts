@@ -5,6 +5,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
@@ -40,10 +41,18 @@ export class StartupBarrierRegistry extends Context.Service<
   {
     readonly loadBarriers: () => Effect.Effect<StartupBarrierSnapshot, SqlError>;
     readonly awaitBarriersLoaded: Effect.Effect<StartupBarrierSnapshot>;
+    readonly awaitReady: Effect.Effect<void>;
+    readonly markReady: Effect.Effect<void>;
     readonly assertBarriersLoaded: () => StartupBarrierSnapshot;
     readonly isBlocked: (target: BarrierTarget) => boolean;
   }
 >()("@exodus/server/exodus/recovery/startupBarriers/StartupBarrierRegistry") {}
+
+export const awaitStartupRecovery = Effect.serviceOption(StartupBarrierRegistry).pipe(
+  Effect.flatMap(
+    Option.match({ onNone: () => Effect.void, onSome: (registry) => registry.awaitReady }),
+  ),
+);
 
 // Both startup cancellation and provider restart admission resolve ownership through
 // the durable binding or WorkAttempt. Neither uses a thread title or effect text.
@@ -151,6 +160,7 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const loaded = yield* Deferred.make<StartupBarrierSnapshot>();
+    const ready = yield* Deferred.make<void>();
     const lock = yield* Semaphore.make(1);
     let snapshot: StartupBarrierSnapshot | undefined;
     const assertBarriersLoaded = () => {
@@ -169,6 +179,11 @@ export const layer = Layer.effect(
         (effect) => lock.withPermit(effect).pipe(Effect.uninterruptible),
       ),
       awaitBarriersLoaded: Deferred.await(loaded),
+      awaitReady: Deferred.await(ready),
+      markReady: Deferred.await(loaded).pipe(
+        Effect.andThen(Deferred.succeed(ready, undefined)),
+        Effect.asVoid,
+      ),
       assertBarriersLoaded,
       isBlocked: ({ botId, projectId, workItemId, deliveryId, bindingId }) => {
         const current = assertBarriersLoaded();

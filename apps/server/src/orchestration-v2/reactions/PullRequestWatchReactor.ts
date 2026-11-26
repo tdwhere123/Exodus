@@ -83,6 +83,7 @@ import {
   readPullRequestRemarks,
   type WatchThreadTailCacheEntry,
 } from "../../pullRequest/observation/PullRequestWatchRemarks.ts";
+import { awaitStartupRecovery } from "../../exodus/recovery/startupBarriers.ts";
 import { forkParked } from "../../host/startup/serverActivation.ts";
 import * as Orchestrator from "../commands/Orchestrator.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
@@ -864,7 +865,9 @@ export const make = Effect.gen(function* () {
     // Reading a thread's watches as its agent's merge or close ends lets them end at once.
     const agentReads = yield* FiberMap.make<string>();
     const finished = new Set<string>();
-    yield* forkParked(
+    const forkAfterRecovery = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      forkParked(Effect.andThen(awaitStartupRecovery, effect));
+    yield* forkAfterRecovery(
       Stream.runForEach(engine.streamDomainEvents, (event) => {
         if (event.type === "run.updated") {
           // A run can stop before its command reports that it ended.
@@ -931,7 +934,7 @@ export const make = Effect.gen(function* () {
     });
     // A watch's first read is its baseline, so it reads now: CI that finishes before the next
     // sweep would otherwise be taken as old news and never wake the thread.
-    yield* forkParked(
+    yield* forkAfterRecovery(
       Stream.runForEach(engine.streamDomainEvents, (event) => {
         if (event.type !== "thread.pull-request-synced") return Effect.void;
         const unread = visibleThreadPullRequests(event.payload.pullRequests ?? []).flatMap(
@@ -943,7 +946,7 @@ export const make = Effect.gen(function* () {
         return Effect.forEach(new Set(unread), readOnChange, { discard: true });
       }).pipe(Effect.catchCause(logFailure("pull request watch event stream failed", {}))),
     );
-    yield* forkParked(
+    yield* forkAfterRecovery(
       sweep.pipe(
         Effect.andThen(follow),
         Effect.repeat(Schedule.spaced(`${SWEEP_MINUTES} minutes`)),

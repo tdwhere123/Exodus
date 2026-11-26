@@ -63,7 +63,6 @@ import type { ExecutionCallerContext } from "@exodus/contracts/exodus";
 import {
   makeObservationExecution,
   ObservationExecutionAdmission,
-  recoverObservationExecutionInTx,
 } from "../exodus/observation/observationExecution.ts";
 import {
   makeScheduledObservation,
@@ -560,7 +559,6 @@ export const layer = Layer.effect(
       Effect.andThen(PubSub.publish(changesPubSub, undefined)),
       Effect.asVoid,
     );
-    yield* recoverObservationExecutionInTx(startedAt).pipe(Effect.orDie);
     yield* makeScheduledObservation({ startupAt: startedAt }).register;
     yield* scheduler.register("observation-execution", observationExecution.drain());
 

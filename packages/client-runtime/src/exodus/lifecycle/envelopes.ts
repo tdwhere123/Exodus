@@ -48,6 +48,7 @@ export const makePermanentDeleteBotEnvelope = (input: {
   readonly requestId: string;
   readonly expectedVersion?: number | null;
   readonly botId: BotId;
+  readonly successorMainBotId?: BotId | null;
 }): CommandEnvelope =>
   makeCommandEnvelope({
     requestId: input.requestId,
@@ -55,6 +56,9 @@ export const makePermanentDeleteBotEnvelope = (input: {
     command: BotPermanentDeleteCommand,
     payload: {
       botId: input.botId,
+      ...(input.successorMainBotId === undefined
+        ? {}
+        : { successorMainBotId: input.successorMainBotId }),
       ...(input.expectedVersion === undefined ? {} : { expectedVersion: input.expectedVersion }),
     },
   });

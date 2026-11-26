@@ -31,6 +31,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerConfig from "../config.ts";
+import { StartupBarrierRegistry } from "../exodus/recovery/startupBarriers.ts";
 import * as ServerSettings from "../settings/serverSettings.ts";
 import { END_STEP, engineTag, text, type WorkflowDefinition } from "./workflow.ts";
 import type * as WorkflowEngine from "./WorkflowEngine.ts";
@@ -929,16 +930,26 @@ export const layer = Layer.effectContext(
       ).pipe(Effect.provideService(WorkflowStore.WorkflowStore, store)),
       where,
     );
-    const enabled = yield* settings.getSettings.pipe(
+    const enabled = settings.getSettings.pipe(
       Effect.map((current) => current.workflowsEnabled),
       Effect.orElseSucceed(() => false),
     );
-    yield* gated.turn(enabled);
-    yield* changes.pipe(
+    const followSettings = changes.pipe(
       Stream.map((current) => current.workflowsEnabled),
       Stream.runForEach(gated.turn),
-      Effect.forkScoped,
     );
+    const initialize = Effect.flatMap(enabled, gated.turn);
+    const barriers = yield* Effect.serviceOption(StartupBarrierRegistry);
+    if (Option.isSome(barriers)) {
+      yield* barriers.value.awaitReady.pipe(
+        Effect.andThen(initialize),
+        Effect.andThen(followSettings),
+        Effect.forkScoped,
+      );
+    } else {
+      yield* initialize;
+      yield* Effect.forkScoped(followSettings);
+    }
     return gated.context;
   }),
 );

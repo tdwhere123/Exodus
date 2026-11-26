@@ -399,9 +399,9 @@ it.effect(
         ownedFiles.push(sessionFile, htmlFile);
         yield* sql`
         INSERT INTO orchestration_v2_projection_provider_threads (
-          provider_thread_id, thread_id, provider, status, updated_at, payload_json
+          provider_thread_id, thread_id, provider, driver, status, updated_at, payload_json
         ) VALUES (
-          ${`provider-${binding.threadId}`}, ${binding.threadId}, 'pi', 'unloaded', ${timestamp},
+          ${`provider-${binding.threadId}`}, ${binding.threadId}, 'pi', 'pi', 'unloaded', ${timestamp},
           ${JSON.stringify({ nativeThreadRef: { nativeId: sessionFile } })}
         )
       `;
@@ -410,10 +410,10 @@ it.effect(
       yield* fs.symlink(userFile, redirect);
       yield* sql`
       INSERT INTO orchestration_v2_projection_provider_threads (
-        provider_thread_id, thread_id, provider, status, updated_at, payload_json
+        provider_thread_id, thread_id, provider, driver, status, updated_at, payload_json
       ) VALUES
-        ('external', ${main.threadId}, 'pi', 'unloaded', ${timestamp}, ${JSON.stringify({ nativeThreadRef: { nativeId: userFile } })}),
-        ('symlink', ${main.threadId}, 'pi', 'unloaded', ${timestamp}, ${JSON.stringify({ nativeThreadRef: { nativeId: redirect } })})
+        ('external', ${main.threadId}, 'pi', 'pi', 'unloaded', ${timestamp}, ${JSON.stringify({ nativeThreadRef: { nativeId: userFile } })}),
+        ('symlink', ${main.threadId}, 'pi', 'pi', 'unloaded', ${timestamp}, ${JSON.stringify({ nativeThreadRef: { nativeId: redirect } })})
     `;
       const fileId = createAttachmentId(main.threadId, "png")!;
       const privateAttachment = path.join(config.attachmentsDir, `${fileId}.png`);

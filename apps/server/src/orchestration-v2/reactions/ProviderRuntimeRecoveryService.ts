@@ -24,6 +24,7 @@ import * as EventSink from "../commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
+import { reconcileRuntimeRequests } from "../../exodus/recovery/runtimeRequestRecovery.ts";
 import { isRestartBlocked } from "../../exodus/recovery/startupBarriers.ts";
 import {
   restartContinuationBlocked,
@@ -269,8 +270,8 @@ export const make = Effect.gen(function* () {
     ) {
       const now = yield* DateTime.now;
       const projection = yield* rewindUnacceptedRuns(stored);
-      const continueAfterRestart =
-        continuationEnabled && !(yield* restartBlocked(projection.thread.id));
+      const blocked = yield* restartBlocked(projection.thread.id);
+      const continueAfterRestart = continuationEnabled && !blocked;
       let runs = [] as Array<OrchestrationV2ThreadProjection["runs"][number]>;
       for (const run of nonterminalRuns(projection)) {
         if (run.status === "waiting") {
@@ -296,17 +297,11 @@ export const make = Effect.gen(function* () {
         }
         runs.push(run);
       }
-      const pendingRequests = projection.runtimeRequests.filter(
-        (request) => request.status === "pending",
-      );
-      const messageRequestNodeIds = new Set(
-        pendingRequests
-          .filter((request) => request.responseCapability.type === "message")
-          .map((request) => request.nodeId),
-      );
-      const requests = pendingRequests.filter(
-        (request) => request.responseCapability.type !== "message",
-      );
+      const {
+        messageNodeIds,
+        expiredRequestIds,
+        updates: requestUpdates,
+      } = reconcileRuntimeRequests(projection, blocked);
       // Delegated task rows, items and nodes stay open: the child settles them.
       const delegatedTaskNodeIds = new Set<string>([
         ...(projection.subagents ?? []).filter(isAppOwnedDelegation).map((subagent) => subagent.id),
@@ -632,27 +627,35 @@ export const make = Effect.gen(function* () {
           },
         });
       }
-      for (const request of requests) {
+      for (const { request, resumeByMessage } of requestUpdates) {
+        const requestNode = projection.nodes.find(({ id }) => id === request.nodeId);
+        const requestRunId = requestNode?.runId;
+        const requestRun = projection.runs.find(({ id }) => id === requestRunId);
         events.push({
           id: yield* allocateEventId(),
           type: "runtime-request.updated",
           threadId: projection.thread.id,
           nodeId: request.nodeId,
+          ...(requestRunId == null ? {} : { runId: requestRunId }),
+          ...(requestRun === undefined
+            ? {}
+            : { providerInstanceId: requestRun.providerInstanceId }),
           occurredAt: now,
-          payload: {
-            ...request,
-            status: "expired",
-            responseCapability: {
-              type: "not_resumable",
-              reason: `The server ${trigger === "startup" ? "restarted" : "shut down"} before this runtime request was resolved.`,
-            },
-            resolvedAt: now,
-          },
+          payload: resumeByMessage
+            ? { ...request, responseCapability: { type: "message" } }
+            : {
+                ...request,
+                status: "expired",
+                responseCapability: {
+                  type: "not_resumable",
+                  reason: `The server ${trigger === "startup" ? "restarted" : "shut down"} before this runtime request was resolved.`,
+                },
+                resolvedAt: now,
+              },
         });
       }
       // A callback can outlive its Run in the projection. Close its visible
       // card even when the run-terminalization loop has no owner to visit.
-      const expiredRequestIds = new Set(requests.map(({ id }) => id));
       const terminalizingRunIds = new Set(runs.map(({ id }) => id));
       for (const item of projection.turnItems ?? []) {
         if (item.type !== "approval_request" && item.type !== "user_input_request") continue;
@@ -698,7 +701,7 @@ export const make = Effect.gen(function* () {
         for (const node of projection.nodes.filter(
           (candidate) =>
             candidate.runId === run.id &&
-            !messageRequestNodeIds.has(candidate.id) &&
+            !messageNodeIds.has(candidate.id) &&
             !delegatedTaskNodeIds.has(candidate.id) &&
             (candidate.status === "pending" ||
               candidate.status === "running" ||
@@ -752,7 +755,7 @@ export const make = Effect.gen(function* () {
           (candidate) =>
             candidate.runId === run.id &&
             !unsentResumePromptIds.has(candidate.id) &&
-            (candidate.nodeId === null || !messageRequestNodeIds.has(candidate.nodeId)) &&
+            (candidate.nodeId === null || !messageNodeIds.has(candidate.nodeId)) &&
             !isAppOwnedDelegationItem(candidate) &&
             // A link card waits on the user, not the run, and answers by message.
             candidate.type !== "link_request" &&
@@ -1076,7 +1079,7 @@ export const make = Effect.gen(function* () {
       return {
         terminalizedRuns: runs.length,
         stoppedSessions,
-        closedRequests: requests.length,
+        closedRequests: expiredRequestIds.size,
         retiredEffects,
         cancelledEffectIds,
         resends,

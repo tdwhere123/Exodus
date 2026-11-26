@@ -2619,14 +2619,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         assert.equal(recovered.turnItems.find((row) => row.id === itemId)?.status, "waiting");
         for (const id of [approvalId, missingTextId]) {
           const closed = recovered.runtimeRequests.find((row) => row.id === id);
-          assert.equal(closed?.status, trigger === "startup" ? "expired" : "cancelled");
+          assert.equal(closed?.status, "expired");
           assert.equal(closed?.responseCapability.type, "not_resumable");
         }
         const native = yield* orchestrator.getThreadProjection(nativeThreadId);
-        assert.equal(
-          native.runtimeRequests[0]?.status,
-          trigger === "startup" ? "expired" : "cancelled",
-        );
+        assert.equal(native.runtimeRequests[0]?.status, "expired");
         assert.equal(native.runtimeRequests[0]?.responseCapability.type, "not_resumable");
         yield* recovery.reconcile("shutdown");
         yield* recovery.reconcile("startup");

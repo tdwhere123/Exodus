@@ -90,6 +90,7 @@ export {
 } from "./work/selectors.ts";
 export { createExodusDispatchCommand, makeCommandEnvelope, newRequestId } from "./command.ts";
 export * as Persona from "./persona/index.ts";
+export * as Recovery from "./recovery/recovery.ts";
 export {
   applyDomainProjectionStreamItem,
   currentBindingKey,

@@ -14,6 +14,7 @@ import * as Stream from "effect/Stream";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
+import { awaitStartupRecovery } from "../../exodus/recovery/startupBarriers.ts";
 import type * as Orchestrator from "../commands/Orchestrator.ts";
 import * as ThreadManagementService from "../threads/ThreadManagementService.ts";
 import { isUndeliveredMailboxSteer } from "../policy/NotificationMailbox.ts";
@@ -353,6 +354,7 @@ export const layer = Layer.effectDiscard(
         ),
       ),
       Effect.forever,
+      (loop) => Effect.andThen(awaitStartupRecovery, loop),
       Effect.forkScoped,
     );
   }),

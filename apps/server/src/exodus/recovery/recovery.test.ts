@@ -60,6 +60,8 @@ import {
 } from "../observation/observationStore.ts";
 import { recordScheduledObservationInTx } from "../observation/webhookObservation.ts";
 import { RoomRecoveryService } from "../rooms/recovery/roomRecoveryService.ts";
+import * as RoomRecovery from "../rooms/recovery/roomRecoveryService.ts";
+import { LifecycleService } from "../lifecycle/lifecycleService.ts";
 import { associateExecutionRun, freezeExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import {
   attachAttemptRunIdInTx,
@@ -91,6 +93,9 @@ const services = ProviderRecovery.layer.pipe(
   Layer.provideMerge(baseLayer),
   Layer.provide(ServerSettings.layerTest()),
 );
+const noDeletionJobs = Layer.mock(LifecycleService)({
+  resumeIncompleteDeletionJobs: () => Effect.succeed([]),
+});
 
 const commandId = CommandId.make("command:recovery-fixture");
 const at = "2026-11-26T00:00:00.000Z";
@@ -337,10 +342,11 @@ it.effect(
           }).pipe(Effect.orDie),
       });
       yield* TestClock.setTime(Date.parse("2026-11-26T00:10:00.000Z"));
-      const report = yield* Effect.flatMap(
-        Recovery.ExodusRecoveryService,
-        ({ recover }) => recover,
-      ).pipe(Effect.provide(Recovery.layer.pipe(Layer.provide(roomLayer))));
+      const report = yield* Effect.flatMap(Recovery.ExodusRecoveryService, (recovery) =>
+        recovery.recoverOnStartup(),
+      ).pipe(
+        Effect.provide(Recovery.layer.pipe(Layer.provide(Layer.merge(roomLayer, noDeletionJobs)))),
+      );
       assert.isTrue(domainCalled);
       assert.deepEqual(report.phaseOrder, [
         "barriers",
@@ -557,10 +563,13 @@ it.effect.each([
     }
     if (input.cancelled)
       yield* cancelWorkItemInTx({ workItemId: workItem.workItemId, expectedVersion: null });
-    const report = yield* Effect.flatMap(
-      Recovery.ExodusRecoveryService,
-      ({ recover }) => recover,
-    ).pipe(Effect.provide(Recovery.layer));
+    const report = yield* Effect.flatMap(Recovery.ExodusRecoveryService, (recovery) =>
+      recovery.recoverOnStartup(),
+    ).pipe(
+      Effect.provide(
+        Recovery.layer.pipe(Layer.provide(Layer.merge(RoomRecovery.layer, noDeletionJobs))),
+      ),
+    );
     assert.equal(report.workRecovery.attemptsChanged, 1);
     assert.include(yield* readWorkItemInTx(workItem.workItemId), { status: input.workStatus });
     assert.include(yield* readWorkAttemptInTx(attempt.attemptId), {

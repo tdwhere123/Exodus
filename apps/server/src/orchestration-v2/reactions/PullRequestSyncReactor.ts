@@ -49,6 +49,7 @@ import {
   withKnownMergeability,
   type SnapshotFields,
 } from "../../pullRequest/observation/PullRequestSnapshotEquality.ts";
+import { awaitStartupRecovery } from "../../exodus/recovery/startupBarriers.ts";
 import { forkParked } from "../../host/startup/serverActivation.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as Orchestrator from "../commands/Orchestrator.ts";
@@ -684,6 +685,7 @@ export const make = Effect.gen(function* () {
       if (scope === "requested") requestedSweepQueued = false;
       return pullRequests.withSharedProjectReads(sweep(scope));
     }).pipe(
+      (tick) => Effect.andThen(awaitStartupRecovery, tick),
       Effect.provideService(VcsProcess.Background, true),
       Effect.catchCause(logSkipped("pull request sync sweep failed", {})),
     ),
@@ -797,12 +799,14 @@ export const make = Effect.gen(function* () {
       yield* pullRequests.subscribeStateChanges,
       yield* git.subscribePullRequestStateChanges,
     );
-    yield* forkParked(
+    const forkAfterRecovery = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      forkParked(Effect.andThen(awaitStartupRecovery, effect));
+    yield* forkAfterRecovery(
       Stream.runForEach(stateChanges, requestSync).pipe(
         Effect.catchCause(logSkipped("pull request state change stream failed", {})),
       ),
     );
-    yield* forkParked(
+    yield* forkAfterRecovery(
       Stream.runForEach(events, (event) => {
         switch (event.type) {
           case "thread.pull-request-link-updated":
@@ -847,7 +851,7 @@ export const make = Effect.gen(function* () {
         }
       }).pipe(Effect.catchCause(logSkipped("pull request sync event stream failed", {}))),
     );
-    yield* forkParked(
+    yield* forkAfterRecovery(
       Effect.gen(function* () {
         yield* worker.enqueue("all");
         yield* worker.drain;
