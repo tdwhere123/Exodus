@@ -1105,8 +1105,10 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
       .split(/\r?\n/)
       .find((line) => line.startsWith("| S35 "));
     expect(row).toBeDefined();
+    const updatedRow = row!.replace(/\|[^|]*\|$/, `| ${result} |\n`);
+    expect(updatedRow).toContain(result);
     using fixture = createFixture({
-      [acceptanceFile]: row!.replace(/\|\s*\|$/, `| ${result} |\n`),
+      [acceptanceFile]: updatedRow,
     });
     const policy = fixture.writePolicy({
       scan: livePolicy.scan,
