@@ -7,6 +7,7 @@ import {
 } from "@exodus/contracts";
 import type { BotDeletionJob, BotId } from "@exodus/contracts/exodus";
 import { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
+import { resolvePiAgentDirectories } from "@exodus/provider-pi/server/usage";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -216,7 +217,7 @@ export const deletePrivateSessions = Effect.fn("ExodusLifecycle.deletePrivateSes
   const files = yield* sql<{ sessionFile: string }>`
       WITH pi_files AS (
         SELECT thread_id, json_extract(payload_json, '$.nativeThreadRef.nativeId') AS session_file
-        FROM orchestration_v2_projection_provider_threads WHERE provider = 'pi'
+        FROM orchestration_v2_projection_provider_threads WHERE driver = 'pi'
         UNION
         SELECT thread_id, session_file FROM exodus_compaction_records WHERE session_file IS NOT NULL
       )
@@ -229,6 +230,8 @@ export const deletePrivateSessions = Effect.fn("ExodusLifecycle.deletePrivateSes
         )
     `;
   if (files.length > 0) {
+    const config = yield* ServerConfig;
+    const managedPiSessions = resolvePiAgentDirectories({}, config.baseDir, path).sessionDir;
     const workspaceRows = yield* sql<{ cwd: string }>`
         SELECT workspace_root AS cwd FROM projection_projects WHERE deleted_at IS NULL
       `;
@@ -236,8 +239,9 @@ export const deletePrivateSessions = Effect.fn("ExodusLifecycle.deletePrivateSes
       realPathIfPresent(cwd),
     )).filter((cwd) => cwd !== undefined);
     for (const { sessionFile } of files) {
-      if (path.extname(sessionFile) === ".jsonl")
-        yield* removeManagedFile(sessionFile, "", workspaces);
+      if (path.extname(sessionFile) !== ".jsonl") continue;
+      const root = isWithinRoot(path, sessionFile, managedPiSessions) ? managedPiSessions : "";
+      yield* removeManagedFile(sessionFile, root, workspaces);
     }
   }
 

@@ -229,17 +229,17 @@ it.live.each(["before-commit", "after-commit", "mid-effect"] as const)(
         ]);
         assert.deepEqual(yield* outbox.reconcileAfterProcessLoss, {
           cancelled: 0,
-          requeued: phase === "mid-effect" ? 1 : 0,
+          requeued: 0,
         });
         const receipt = yield* admitFixture();
         assert.deepEqual(yield* admitFixture(), receipt);
-        assert.isTrue(yield* worker.runOnce());
+        assert.equal(yield* worker.runOnce(), phase !== "mid-effect");
         const effects = yield* outbox.listByCommandId(
           CommandId.make(`server:exodus:receipt:${receipt.receiptId}`),
         );
         assert.lengthOf(effects, 1);
         assert.equal(effects[0]?.status, "succeeded");
-        assert.equal(effects[0]?.attemptCount, phase === "mid-effect" ? 2 : 1);
+        assert.equal(effects[0]?.attemptCount, 1);
         assert.deepEqual(yield* nativeReceipts("thread.create"), [{ count: 1 }]);
         assert.deepEqual(yield* nativeReceipts("message.dispatch"), [{ count: 1 }]);
         assert.deepEqual(

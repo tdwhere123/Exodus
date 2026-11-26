@@ -29,6 +29,8 @@ import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import * as ServiceLauncherClient from "../../cloud/serviceLauncherClient.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
+import { ExodusRecoveryService } from "../../exodus/recovery/exodusRecoveryService.ts";
+import { StartupBarrierRegistry } from "../../exodus/recovery/startupBarriers.ts";
 import * as Keybindings from "../../settings/keybindings.ts";
 import * as EffectWorker from "../../orchestration-v2/effects/EffectWorker.ts";
 import * as Orchestrator from "../../orchestration-v2/commands/Orchestrator.ts";
@@ -54,10 +56,9 @@ it.effect.each([
 ] as const)("keeps bootstrap launch failures separate from project failures: %s", (scenario) =>
   Effect.gen(function* () {
     const projectId = ProjectId.make("bootstrap-project");
-    const instanceId = ProviderInstanceId.make(
-      scenario === "disabled-default" ? "custom" : "pi",
-    );
+    const instanceId = ProviderInstanceId.make(scenario === "disabled-default" ? "custom" : "pi");
     const events: ServerLifecycleStreamEvent[] = [];
+    const startupPhases: string[] = [];
     const recovery = {
       terminalizedRuns: 0,
       stoppedSessions: 0,
@@ -103,13 +104,79 @@ it.effect.each([
       }),
       Layer.mock(Keybindings.Keybindings)({ start: Effect.void }),
       Layer.mock(ProviderRuntimeRecovery.ProviderRuntimeRecoveryService)({
-        recover: Effect.succeed(recovery),
         prepareForShutdown: Effect.void,
         reconcile: () => Effect.succeed(recovery),
       }),
-      Layer.mock(Orchestrator.OrchestratorV2)({ recoverDelegatedTasks: Effect.void }),
+      Layer.mock(ExodusRecoveryService)({
+        recoverOnStartup: () =>
+          Effect.sync(() => {
+            startupPhases.push("exodus");
+            return {
+              phaseOrder: [
+                "barriers",
+                "provider_and_observation",
+                "domain_reconciliation",
+                "ready_for_dispatch",
+              ],
+              phaseTimingsMs: {
+                barriers: 0,
+                provider_and_observation: 0,
+                domain_reconciliation: 0,
+                ready_for_dispatch: 0,
+              },
+              barriers: {
+                barrierEpoch: 1,
+                loadedAt: "",
+                cancelledEffects: 0,
+                deletedOrBarrierBotIds: new Set(),
+                archivedBotIds: new Set(),
+                revokedProjectGrantKeys: new Set(),
+                cancelledWorkItemIds: new Set(),
+                cancelledDeliveryIds: new Set(),
+                invalidatedBindingIds: new Set(),
+              },
+              nativeRecovery: recovery,
+              observationRecovery: {
+                cursorCounts: [],
+                nextDueAt: null,
+                suppressedOffline: 0,
+                deniedAuth: 0,
+                settledReceipts: 0,
+                eligibleWakes: 0,
+              },
+              roomRecovery: {
+                deliveriesChanged: 0,
+                effectsSettled: 0,
+                effectsRequeued: 0,
+                repliesInterrupted: 0,
+              },
+              workRecovery: { attemptsExamined: 0, attemptsChanged: 0 },
+              unknownEffectsHeld: 0,
+              deletionJobs: [],
+            };
+          }),
+      }),
+      Layer.mock(StartupBarrierRegistry)({
+        assertBarriersLoaded: () => {
+          throw new Error("No barrier snapshot in this fixture");
+        },
+        isBlocked: () => false,
+        markReady: Effect.sync(() => {
+          startupPhases.push("ready");
+        }),
+      }),
+      Layer.mock(Orchestrator.OrchestratorV2)({
+        recoverDelegatedTasks: Effect.sync(() => {
+          startupPhases.push("delegated");
+        }),
+      }),
       Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({ shutdown: Effect.void }),
-      Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({ start: () => Effect.void }),
+      Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({
+        start: () =>
+          Effect.sync(() => {
+            startupPhases.push("worker");
+          }),
+      }),
       Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({ runOnce: () => Effect.never }),
       Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({
         publish: (event) =>
@@ -213,6 +280,7 @@ it.effect.each([
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       yield* startup.markHttpListening;
       const ready = yield* Effect.exit(startup.awaitCommandReady);
+      assert.deepEqual(startupPhases, ["exodus", "delegated", "ready", "worker"]);
       assert.equal(Exit.isSuccess(ready), scenario !== "project-failure");
       const welcome = events.find((event) => event.type === "welcome");
       if (scenario === "project-failure") {
@@ -228,7 +296,7 @@ it.effect.each([
         }
       }
     }).pipe(
-      Effect.provide(ServerRuntimeStartup.layerWithOptions().pipe(Layer.provide(dependencies))),
+      Effect.provide(ServerRuntimeStartup.layerProduction({}).pipe(Layer.provide(dependencies))),
       Effect.provideService(ServerActivation, Effect.never),
     );
   }),

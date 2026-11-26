@@ -1,6 +1,5 @@
 import { EventId } from "@exodus/contracts";
 import {
-  BotArchivePayload,
   BotDeletionJob,
   type BotDeletionJobId,
   BotDeletionStep,
@@ -66,12 +65,7 @@ const DeletionProgress = Schema.Struct({
 type DeletionProgress = typeof DeletionProgress.Type;
 type DeletionProgressError = SqlError | OrchestrationEventStoreError;
 
-const decodeDelete = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    ...BotPermanentDeletePayload.fields,
-    successorMainBotId: BotArchivePayload.fields.successorMainBotId,
-  }),
-);
+const decodeDelete = Schema.decodeUnknownEffect(BotPermanentDeletePayload);
 const decodeResume = Schema.decodeUnknownEffect(BotResumeDeletionCleanupPayload);
 const decodeProgress = Schema.decodeUnknownEffect(DeletionProgress);
 
@@ -296,5 +290,4 @@ const make = Effect.gen(function* () {
   });
 });
 
-/** @public Used by the lifecycle command and startup recovery composition. */
 export const layer = Layer.effect(LifecycleService, make);

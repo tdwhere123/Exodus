@@ -22,7 +22,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -34,7 +33,8 @@ import { flushCompileCache } from "../../cli/compileCache.ts";
 import * as Keybindings from "../../settings/keybindings.ts";
 import * as ExternalLauncher from "../../process/externalLauncher.ts";
 import * as EffectWorker from "../../orchestration-v2/effects/EffectWorker.ts";
-import { RoomRecoveryService } from "../../exodus/rooms/recovery/roomRecoveryService.ts";
+import { ExodusRecoveryService } from "../../exodus/recovery/exodusRecoveryService.ts";
+import { StartupBarrierRegistry } from "../../exodus/recovery/startupBarriers.ts";
 import * as Orchestrator from "../../orchestration-v2/commands/Orchestrator.ts";
 import * as ProviderRuntimeRecovery from "../../orchestration-v2/reactions/ProviderRuntimeRecoveryService.ts";
 import * as ProviderSessionManager from "../../orchestration-v2/sessions/ProviderSessionManager.ts";
@@ -369,13 +369,6 @@ export const startEffectWorkerWithRelay = Effect.fn(
   readonly startRelay: Effect.Effect<void, never, RelayContext>;
   readonly workerFiberRef: Ref.Ref<Fiber.Fiber<void, never> | null>;
 }) {
-  const roomRecovery = yield* Effect.serviceOption(RoomRecoveryService);
-  if (Option.isSome(roomRecovery)) {
-    yield* runStartupPhase(
-      "exodus.rooms.reconcile",
-      roomRecovery.value.reconcile({ processLost: true }),
-    );
-  }
   const workerFiber = yield* forkParkedFiber(input.runWorker);
   yield* Ref.set(input.workerFiberRef, workerFiber);
   yield* input.startRelay.pipe(
@@ -394,11 +387,26 @@ export const startEffectWorkerWithRelay = Effect.fn(
   );
 });
 
-const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: StartupOptions) {
+const recoverOnStartup = Effect.gen(function* () {
+  const recovery = yield* ExodusRecoveryService;
+  const barriers = yield* StartupBarrierRegistry;
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const report = yield* runStartupPhase("exodus.recovery", recovery.recoverOnStartup());
+  yield* runStartupPhase(
+    "orchestration-v2.delegated-tasks.recover",
+    orchestrator.recoverDelegatedTasks,
+  );
+  yield* barriers.markReady;
+  yield* Effect.logInfo("Exodus startup recovery completed", report);
+});
+
+const make = Effect.fn("serverRuntimeStartup.make")(function* <E, R>(
+  recover: Effect.Effect<void, E, R>,
+  options?: StartupOptions,
+) {
   const serverConfig = yield* ServerConfig.ServerConfig;
   const keybindings = yield* Keybindings.Keybindings;
   const providerRuntimeRecovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
-  const orchestrator = yield* Orchestrator.OrchestratorV2;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
   const agentAwarenessRelay = yield* AgentAwarenessRelay.AgentAwarenessRelay;
   const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
@@ -473,14 +481,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
 
     const welcomeBase = yield* resolveWelcomeBase;
     const environment = yield* serverEnvironment.getDescriptor;
-    const recovery = yield* runStartupPhase(
-      "orchestration-v2.recovery",
-      providerRuntimeRecovery.recover,
-    );
-    yield* runStartupPhase(
-      "orchestration-v2.delegated-tasks.recover",
-      orchestrator.recoverDelegatedTasks,
-    );
+    yield* recover;
     yield* runStartupPhase(
       "orchestration-v2.effect-worker.start",
       startEffectWorkerWithRelay({
@@ -497,7 +498,6 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
           ),
         )
       : {};
-    yield* Effect.logInfo("V2 orchestration recovery completed", recovery);
     // Runs after activation: the status check fetches every enabled project's
     // remote, and awaiting it here held command readiness for that long.
     yield* runStartupPhase(
@@ -618,4 +618,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
 });
 
 export const layerWithOptions = (options?: StartupOptions) =>
-  Layer.effect(ServerRuntimeStartup, make(options));
+  Layer.effect(ServerRuntimeStartup, make(Effect.void, options));
+
+export const layerProduction = (options: StartupOptions) =>
+  Layer.effect(ServerRuntimeStartup, make(recoverOnStartup, options));

@@ -86,6 +86,7 @@ export type BotRestoreResult = typeof BotRestoreResult.Type;
 export const BotPermanentDeletePayload = Schema.Struct({
   botId: BotId,
   expectedVersion: Schema.optionalKey(Schema.NullOr(EntityVersion)),
+  successorMainBotId: BotArchivePayload.fields.successorMainBotId,
 });
 export type BotPermanentDeletePayload = typeof BotPermanentDeletePayload.Type;
 

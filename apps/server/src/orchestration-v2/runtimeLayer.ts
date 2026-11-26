@@ -11,6 +11,8 @@ import * as ContextAssembler from "../exodus/context/ContextAssembler.ts";
 import * as PersonaLoader from "../exodus/context/personaLoader.ts";
 import * as ForkService from "../exodus/fork/forkService.ts";
 import * as MainService from "../exodus/main/MainService.ts";
+import * as LifecycleService from "../exodus/lifecycle/lifecycleService.ts";
+import { awaitStartupRecovery } from "../exodus/recovery/startupBarriers.ts";
 import { ObservationExecutionAdmission } from "../exodus/observation/observationExecution.ts";
 import * as PersonaDocuments from "../exodus/persona/PersonaDocuments.ts";
 import * as UsageAttribution from "../exodus/usage/UsageAttribution.ts";
@@ -416,6 +418,21 @@ const layerRoomDeliveryDispatch = CommandDispatch.layerRoomDeliveryDispatch.pipe
     ),
   ),
 );
+const layerLifecycleService = LifecycleService.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerCommandAdmission,
+      layerPersonaDocuments,
+      layerProviderSessionManagerProvided,
+      layerThreadManagementProvided,
+      layerEventSink,
+      layerEventInfrastructure,
+      ProjectionStore.layer,
+      RichContentService.layer,
+      IdAllocator.layer,
+    ),
+  ),
+);
 const layerExodusMain = MainService.layer.pipe(
   Layer.provideMerge(
     ExodusRuntimeAdapter.layer.pipe(
@@ -430,7 +447,13 @@ const layerExodusMain = MainService.layer.pipe(
     ),
   ),
   Layer.provide(
-    Layer.mergeAll(layerCommandAdmission, layerCommandHandlers, layerWorkService, layerForkService),
+    Layer.mergeAll(
+      layerCommandAdmission,
+      layerCommandHandlers,
+      layerWorkService,
+      layerForkService,
+      layerLifecycleService,
+    ),
   ),
 );
 
@@ -472,13 +495,29 @@ const layerScratchThreadPromotionProvided = ScratchThreadPromotion.layer.pipe(
   Layer.provide(layerManagedProjectFoldersProvided),
 );
 
+const layerStartupScheduler = Layer.effect(
+  Scheduler.Scheduler,
+  Effect.gen(function* () {
+    const scheduler = yield* Scheduler.Scheduler;
+    return Scheduler.Scheduler.of({
+      register: Effect.fn("Scheduler.registerAfterRecovery")(
+        <E, R>(name: string, runDueWork: Effect.Effect<void, E, R>) =>
+          scheduler.register(name, awaitStartupRecovery.pipe(Effect.andThen(runDueWork))),
+      ),
+    });
+  }),
+).pipe(Layer.provide(Scheduler.layer));
+
 export const layerProduction = Layer.mergeAll(
   layerCommandAdmission,
   layerPersonaDocuments,
   layerCommandHandlers,
+  layerLifecycleService,
   layerRoomDeliveryDispatch,
   RoomCrudService.layer.pipe(Layer.provide(layerThreadManagementProvided)),
-  RoomRecoveryService.layer.pipe(Layer.provide(EffectOutbox.layer)),
+  RoomRecoveryService.layer.pipe(
+    Layer.provide(Layer.merge(EffectOutbox.layer, layerThreadManagementProvided)),
+  ),
   RoomEventObserver.layer,
   ChapterService.layer,
   TimelineQuery.layer,
@@ -531,6 +570,6 @@ export const layerProduction = Layer.mergeAll(
       ThreadCommandExecutor.layer,
     ),
   ),
-  Layer.provide(Scheduler.layer),
+  Layer.provide(layerStartupScheduler),
   Layer.provideMerge(layerEventInfrastructure),
 );

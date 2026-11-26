@@ -14,6 +14,10 @@ import * as TestClock from "effect/testing/TestClock";
 import { startEffectWorkerWithRelay } from "../../../host/startup/serverRuntimeStartup.ts";
 import { EffectOutboxV2 } from "../../../orchestration-v2/journal/EffectOutbox.ts";
 import { OrchestrationEventStore } from "../../../persistence/OrchestrationEventStore.ts";
+import * as SourceAuthorization from "../../authorization/SourceAuthorization.ts";
+import { LifecycleService } from "../../lifecycle/lifecycleService.ts";
+import * as ExodusRecovery from "../../recovery/exodusRecoveryService.ts";
+import * as StartupBarriers from "../../recovery/startupBarriers.ts";
 import { admitRoomMessage } from "../admission/roomAdmission.ts";
 import { readRoomDelivery } from "../delivery/roomDeliveryControl.ts";
 import { removeRoomMemberInTx } from "../crud/roomStore.ts";
@@ -247,6 +251,23 @@ it.live("runtime startup reconciles a durable native acceptance before the worke
         UPDATE orchestration_v2_effect_outbox SET status = 'running', lease_owner = 'lost-worker', completed_at = NULL
         WHERE json_extract(payload_json, '$.message.messageId') = ${row!.commandId}
       `;
+      const startupRecovery = ExodusRecovery.layer.pipe(
+        Layer.provideMerge(StartupBarriers.layer),
+        Layer.provide(
+          Layer.merge(
+            SourceAuthorization.layer,
+            Layer.mock(LifecycleService)({
+              resumeIncompleteDeletionJobs: () => Effect.succeed([]),
+            }),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const recovery = yield* ExodusRecovery.ExodusRecoveryService;
+        const report = yield* recovery.recoverOnStartup();
+        assert.equal(report.roomRecovery.effectsSettled, 1);
+        yield* (yield* StartupBarriers.StartupBarrierRegistry).markReady;
+      }).pipe(Effect.provide(startupRecovery));
       const started = yield* Deferred.make<void>();
       const workerFiberRef = yield* Ref.make<Fiber.Fiber<void, never> | null>(null);
       yield* startEffectWorkerWithRelay({

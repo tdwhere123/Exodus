@@ -3,6 +3,7 @@ import {
   type CommandError,
   type CommandReceipt,
   ForkUserCommands,
+  LifecycleUserCommands,
   RemoveRoomMemberResult,
   RoomRemoveMemberCommand,
   WorkUserCommands,
@@ -27,6 +28,7 @@ import { projectGrantCommandHandlers } from "../authorization/ProjectGrants.ts";
 import { makeBotCommandHandlers } from "../bots/botCommands.ts";
 import { chapterCommandHandlers } from "../chapters/chapterService.ts";
 import { ForkService } from "../fork/forkService.ts";
+import { LifecycleService } from "../lifecycle/lifecycleService.ts";
 import { mainCommandHandlers } from "../main/mainCommands.ts";
 import { makePersonaCommandHandlers } from "../persona/PersonaCommands.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
@@ -41,6 +43,7 @@ import { WorkService } from "../work/workService.ts";
 import { CommandAdmission } from "./CommandAdmission.ts";
 
 const forkCommands = new Set<string>(ForkUserCommands);
+const lifecycleCommands = new Set<string>(LifecycleUserCommands);
 const workCommands = new Set<string>(WorkUserCommands);
 const decodeRemovedRoomMember = Schema.decodeUnknownEffect(RemoveRoomMemberResult);
 
@@ -244,11 +247,17 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
   const adapter = Option.getOrUndefined(yield* Effect.serviceOption(ExodusRuntimeAdapter));
   const work = Option.getOrUndefined(yield* Effect.serviceOption(WorkService));
   const fork = Option.getOrUndefined(yield* Effect.serviceOption(ForkService));
+  const lifecycle = Option.getOrUndefined(yield* Effect.serviceOption(LifecycleService));
   const roomDelivery = Option.getOrUndefined(yield* Effect.serviceOption(RoomDeliveryDispatch));
   const dispatchSegment = yield* makeSegmentDispatch();
   const roomRuntime = yield* captureRoomRuntimeServices;
 
   return Effect.fn("ExodusCommandDispatch.dispatch")(function* (envelope: CommandEnvelope) {
+    if (lifecycleCommands.has(envelope.command)) {
+      return yield* lifecycle === undefined
+        ? Effect.fail({ _tag: "configuration_unavailable" } as const)
+        : lifecycle.dispatch(envelope);
+    }
     if (forkCommands.has(envelope.command)) {
       return yield* fork === undefined
         ? Effect.fail({ _tag: "configuration_unavailable" } as const)

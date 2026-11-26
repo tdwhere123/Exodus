@@ -14,6 +14,7 @@ import * as FiberMap from "effect/FiberMap";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import { awaitStartupRecovery } from "../../exodus/recovery/startupBarriers.ts";
 import { forkParked } from "../../host/startup/serverActivation.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
@@ -39,6 +40,25 @@ export class IdleCompactionSink extends Context.Service<
     readonly persistCompleted: (record: IdleCompactionRecord) => Effect.Effect<void>;
   }
 >()("@exodus/server/orchestration-v2/reactions/IdleCompactionService/IdleCompactionSink") {}
+
+const waitForCompaction = Effect.fn("IdleCompactionService.waitForCompaction")(function* <E, R>(
+  markPending: ((pending: boolean) => Effect.Effect<void>) | undefined,
+  initialDelay: number,
+  attempt: Effect.Effect<number | undefined, E, R>,
+) {
+  yield* Effect.acquireUseRelease(
+    markPending?.(true) ?? Effect.void,
+    () =>
+      Effect.gen(function* () {
+        let delay: number | undefined = initialDelay;
+        do {
+          if (delay > 0) yield* Effect.sleep(Duration.millis(delay));
+          delay = yield* attempt;
+        } while (delay !== undefined);
+      }),
+    () => markPending?.(false) ?? Effect.void,
+  );
+});
 
 const readCompactionRecord = Effect.fn("IdleCompactionService.readCompactionRecord")(function* (
   projections: ProjectionStore.ProjectionStoreV2["Service"],
@@ -170,11 +190,15 @@ export const makeWithSink = Effect.fn("IdleCompactionService.make")(function* (
           );
         }),
       );
-      let delay: number | undefined = candidate.window.startMs - candidate.nowMs;
-      do {
-        if (delay > 0) yield* Effect.sleep(Duration.millis(delay));
-        delay = yield* attempt;
-      } while (delay !== undefined);
+      const { providerSessionId } = candidate.providerThread;
+      const mark = sessions.setCompactionState;
+      yield* waitForCompaction(
+        providerSessionId === null || mark === undefined
+          ? undefined
+          : (compactionPending) => mark({ providerSessionId, compactionPending }),
+        candidate.window.startMs - candidate.nowMs,
+        attempt,
+      );
     },
     (effect, threadId) =>
       effect.pipe(
@@ -194,12 +218,15 @@ const startIdleCompactionWorker = Effect.fn("IdleCompactionService.start")(funct
 ) {
   const timers = yield* FiberMap.make<RunId>();
   yield* forkParked(
-    Stream.runForEach(events, (event) =>
-      event.type === "run.updated" && event.payload.status === "completed"
-        ? FiberMap.run(timers, event.payload.id, compact(event.threadId, event.payload.id), {
-            onlyIfMissing: true,
-          })
-        : Effect.void,
+    Effect.andThen(
+      awaitStartupRecovery,
+      Stream.runForEach(events, (event) =>
+        event.type === "run.updated" && event.payload.status === "completed"
+          ? FiberMap.run(timers, event.payload.id, compact(event.threadId, event.payload.id), {
+              onlyIfMissing: true,
+            })
+          : Effect.void,
+      ),
     ),
   );
 });
