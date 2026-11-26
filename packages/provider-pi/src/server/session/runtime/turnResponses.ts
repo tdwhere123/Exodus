@@ -20,14 +20,7 @@ import {
 
 type SessionCore = Pick<
   PiSessionCore,
-  | "pendingCompactResponses"
-  | "takePromptResponse"
-  | "compactionPrompts"
-  | "pendingPromptResponses"
-  | "emit"
-  | "scope"
-  | "stopRequested"
-  | "connection"
+  "deps" | "emit" | "lifecycle" | "state" | "takePromptResponse"
 >;
 
 type Dependencies = {
@@ -55,7 +48,7 @@ export class PiTurnResponses {
       turn: ActivePiTurn | null,
     ) {
       const self = this;
-      const pendingCompact = self.core.pendingCompactResponses.shift();
+      const pendingCompact = self.core.state.pendingCompactResponses.shift();
       yield* self.dependencies.finishExodusSteer(pendingCompact?.assemblyId);
       const compactTurn = pendingCompact?.providerTurnId === turn?.providerTurn.id ? turn : null;
       if (compactTurn !== null) compactTurn.manualCompactInFlight = false;
@@ -117,12 +110,12 @@ export class PiTurnResponses {
       const responseTurn = pendingPrompt?.providerTurnId === turn?.providerTurn.id ? turn : null;
       if (
         event["success"] === false &&
-        self.core.compactionPrompts.compacting &&
+        self.core.state.compactionPrompts.compacting &&
         recordString(event, "error")?.startsWith(PI_COMPACTING_PROMPT_REJECTION) === true &&
         pendingPrompt !== undefined &&
         responseTurn !== null
       ) {
-        self.core.compactionPrompts.holdRejected(pendingPrompt);
+        self.core.state.compactionPrompts.holdRejected(pendingPrompt);
         return;
       }
       if (
@@ -137,7 +130,7 @@ export class PiTurnResponses {
         responseTurn !== null &&
         (responseTurn.settleWhenIdle ||
           (responseTurn.promptMayBeCommandOnly && !responseTurn.sawAgentActivity)) &&
-        !self.core.pendingPromptResponses.some(
+        !self.core.state.pendingPromptResponses.some(
           (pending) => pending.providerTurnId === responseTurn.providerTurn.id,
         );
       if (
@@ -222,10 +215,10 @@ export class PiTurnResponses {
       }
       if (
         turn.manualCompactInFlight ||
-        self.core.pendingCompactResponses.some(
+        self.core.state.pendingCompactResponses.some(
           (pending) => pending.providerTurnId === turn.providerTurn.id,
         ) ||
-        self.core.pendingPromptResponses.some(
+        self.core.state.pendingPromptResponses.some(
           (pending) => pending.providerTurnId === turn.providerTurn.id,
         )
       ) {
@@ -240,12 +233,12 @@ export class PiTurnResponses {
         if (attempt < SETTLE_PROBE_MAX_ATTEMPTS) {
           yield* Effect.sleep(SETTLE_PROBE_RETRY_DELAY).pipe(
             Effect.andThen(self.dependencies.scheduleSettleProbe(turn, true, attempt + 1)),
-            Effect.forkIn(self.core.scope),
+            Effect.forkIn(self.core.deps.scope),
           );
           return;
         }
-        self.core.stopRequested = true;
-        yield* self.core.connection.terminate;
+        self.core.lifecycle.requestStop();
+        yield* self.core.state.connection.terminate;
         return;
       }
       if (

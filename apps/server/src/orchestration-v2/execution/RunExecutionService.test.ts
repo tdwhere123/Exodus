@@ -1,3 +1,4 @@
+import * as McpSessionRegistryTestkit from "../../mcp/McpSessionRegistry.testkit.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -93,6 +94,7 @@ const layerTurnItemPositionsTest = Layer.mock(TurnItemPositionStore.TurnItemPosi
 });
 
 const layerRunExecutionTest = RunExecutionService.layer.pipe(
+  Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(
     Layer.mergeAll(
       PreviewAgentActivity.layer,
@@ -930,6 +932,7 @@ it.effect("fails the run when its ownership check cannot be read before calling 
     const attemptId = RunAttemptId.make("attempt:run-execution-start-guard-read");
     const providerInstanceId = ProviderInstanceId.make("codex");
     const layerTest = RunExecutionService.layer.pipe(
+      Layer.provide(McpSessionRegistryTestkit.layer),
       Layer.provide(
         Layer.mergeAll(
           PreviewAgentActivity.layer,
@@ -1132,6 +1135,7 @@ it.effect("starts the provider when checkpoint baseline capture fails", () =>
       }>
     >([]);
     const layerTest = RunExecutionService.layer.pipe(
+      Layer.provide(McpSessionRegistryTestkit.layer),
       Layer.provide(
         Layer.mergeAll(
           PreviewAgentActivity.layer,
@@ -1243,6 +1247,7 @@ it.effect("prompts the provider only after a forked baseline capture finishes", 
     const run = { id: runId, threadId, ordinal: 1, providerInstanceId } as OrchestrationV2Run;
     const order = yield* Ref.make<ReadonlyArray<string>>([]);
     const layerTest = RunExecutionService.layer.pipe(
+      Layer.provide(McpSessionRegistryTestkit.layer),
       Layer.provide(
         Layer.mergeAll(
           PreviewAgentActivity.layer,
@@ -1343,6 +1348,7 @@ it.effect.each(["failure", "interruption", "stale-attempt", "start-guard"] as co
       const guardedWrites = yield* Ref.make(0);
       const writes = yield* Ref.make<ReadonlyArray<ReadonlyArray<OrchestrationV2DomainEvent>>>([]);
       const layerTest = RunExecutionService.layer.pipe(
+        Layer.provide(McpSessionRegistryTestkit.layer),
         Layer.provide(
           Layer.mergeAll(
             PreviewAgentActivity.layer,
@@ -1515,6 +1521,7 @@ it.effect("ingests new member threads of an owned child after the root turn term
     const childMessageIngested = yield* Deferred.make<void>();
     const order = yield* Ref.make<ReadonlyArray<string>>([]);
     const layerTest = RunExecutionService.layer.pipe(
+      Layer.provide(McpSessionRegistryTestkit.layer),
       Layer.provide(
         Layer.mergeAll(
           PreviewAgentActivity.layer,
@@ -1747,6 +1754,7 @@ it.effect("ends a nested native subagent and its thread when the root run is int
     const grandchildRootId = NodeId.make(`node:${key}:grandchild-root`);
     const finalized = yield* Deferred.make<ReadonlyArray<OrchestrationV2DomainEvent>>();
     const layerTest = RunExecutionService.layer.pipe(
+      Layer.provide(McpSessionRegistryTestkit.layer),
       Layer.provide(
         Layer.mergeAll(
           PreviewAgentActivity.layer,
@@ -2364,6 +2372,7 @@ it.effect(
       const ingested = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>>([]);
       const ingestionDone = yield* Deferred.make<void>();
       const layerTest = RunExecutionService.layer.pipe(
+        Layer.provide(McpSessionRegistryTestkit.layer),
         Layer.provide(
           Layer.mergeAll(
             PreviewAgentActivity.layer,
@@ -2800,6 +2809,7 @@ it.effect("settles native subagents when a workspace handoff completes the root 
     const written = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
     const ingestionDone = yield* Deferred.make<void>();
     const layerTest = RunExecutionService.layer.pipe(
+      Layer.provide(McpSessionRegistryTestkit.layer),
       Layer.provide(
         Layer.mergeAll(
           PreviewAgentActivity.layer,
@@ -3680,6 +3690,7 @@ it.effect("interrupts a provider turn that starts after Stop settled its attempt
     const now = yield* DateTime.now;
     const key = "turn-after-stop";
     const ids = backgroundScenarioIds(key);
+    let failedOwnershipRead = false;
     const stopped = yield* Ref.make(false);
     const accepted = yield* Deferred.make<void>();
     const interrupted = yield* Deferred.make<ProviderAdapter.ProviderAdapterV2InterruptInput>();
@@ -3687,7 +3698,18 @@ it.effect("interrupts a provider turn that starts after Stop settled its attempt
       key,
       initialProviderTurnId: null,
       shouldFinalizeRun: () => Ref.get(stopped).pipe(Effect.map((value) => !value)),
-      shouldStartProviderTurn: () => Ref.get(stopped).pipe(Effect.map((value) => !value)),
+      shouldStartProviderTurn: () =>
+        Effect.gen(function* () {
+          const settled = yield* Ref.get(stopped);
+          if (settled && !failedOwnershipRead) {
+            failedOwnershipRead = true;
+            return yield* new ProjectionStore.ProjectionStoreReadError({
+              threadId: ids.threadId,
+              cause: "ownership temporarily unavailable",
+            });
+          }
+          return !settled;
+        }),
       // Stop commits while the provider accepts the prompt.
       startTurn: () =>
         Ref.set(stopped, true).pipe(Effect.andThen(Deferred.succeed(accepted, undefined))),
@@ -3724,6 +3746,7 @@ it.effect("interrupts a provider turn that starts after Stop settled its attempt
       interruptTurn: (input) => Deferred.succeed(interrupted, input).pipe(Effect.asVoid),
     });
     const call = yield* Deferred.await(interrupted);
+    assert.isTrue(failedOwnershipRead);
     assert.equal(call.providerTurnId, ids.rootProviderTurnId);
     assert.equal(call.providerThread.id, ids.providerThreadId);
   }),
@@ -4043,6 +4066,7 @@ function captureRootRunTermination(input: {
         }
       });
     const layerTest = RunExecutionService.layer.pipe(
+      Layer.provide(McpSessionRegistryTestkit.layer),
       Layer.provide(
         Layer.mergeAll(
           Layer.mock(CheckpointService.CheckpointServiceV2)({ captureBaseline: () => Effect.void }),
@@ -4619,6 +4643,7 @@ function runBackgroundItemScenario(
           )
         : undefined;
     const layerTest = RunExecutionService.layer.pipe(
+      Layer.provide(McpSessionRegistryTestkit.layer),
       Layer.provide(
         Layer.mergeAll(
           Layer.succeed(PreviewAgentActivity.PreviewAgentActivity, previewActivity),

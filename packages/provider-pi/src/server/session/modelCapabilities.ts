@@ -55,14 +55,25 @@ export const readPiExecutionAdoption = Effect.fn("PiAdapter.observeExecution")(f
   const state = yield* request({ type: "get_state" });
   const model = recordField(state, "model");
   const commands = recordField(yield* request({ type: "get_commands" }), "commands");
-  const skills = (Array.isArray(commands) ? commands : []).flatMap((command) => {
-    if (recordString(command, "source") !== "skill") return [];
-    const name = recordString(command, "name")?.slice("skill:".length);
+  if (!Array.isArray(commands))
+    return yield* Effect.fail(new Error("Pi returned invalid commands"));
+  const provider = recordString(model, "provider");
+  const id = recordString(model, "id");
+  if (!provider || !id) return yield* Effect.fail(new Error("Pi returned an invalid model"));
+  const skills: Array<{ name: string; path: string }> = [];
+  for (const command of commands) {
+    const source = recordString(command, "source");
+    if (!source) return yield* Effect.fail(new Error("Pi returned an invalid command"));
+    if (source !== "skill") continue;
+    const name = recordString(command, "name");
     const path = recordString(recordField(command, "sourceInfo"), "path");
-    return name === undefined || path === undefined ? [] : [{ name, path }];
-  });
+    if (!name?.startsWith("skill:") || name.length === "skill:".length || !path) {
+      return yield* Effect.fail(new Error("Pi returned an invalid skill command"));
+    }
+    skills.push({ name: name.slice("skill:".length), path });
+  }
   return {
-    model: `${recordString(model, "provider")}/${recordString(model, "id")}`,
+    model: `${provider}/${id}`,
     effort: recordString(state, "thinkingLevel") ?? "",
     skills,
   };

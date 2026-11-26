@@ -19,7 +19,6 @@ import {
   ExplicitPiModelSelection,
   type MainSendPayload,
   personaSelfWriteCeilingId,
-  type PiModelSelection,
   type SkillId,
   ToolId,
   UpdateSelfAgreementToolName,
@@ -31,7 +30,6 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -240,12 +238,10 @@ const resolveSteerSnapshot = Effect.fn("ExodusMainPreflight.resolveSteerSnapshot
       mainError("configuration_unavailable", { _tag: "configuration_unavailable" }),
     ),
   );
-  const projectionResult = yield* Effect.result(
-    threadManagement.getThreadProjection(binding.threadId),
-  );
-  const targetRun = Result.isSuccess(projectionResult)
-    ? projectionResult.success.runs.find((candidate) => candidate.id === steerTargetRunId)
-    : undefined;
+  const projection = yield* threadManagement
+    .getThreadProjection(binding.threadId)
+    .pipe(Effect.mapError(() => mainError("internal_fault", { _tag: "internal_fault" })));
+  const targetRun = projection.runs.find((candidate) => candidate.id === steerTargetRunId);
   if (targetRun === undefined || !isActiveRun(targetRun)) {
     return yield* mainError("invalid_steer_target", { _tag: "target_invalidated" });
   }
@@ -280,22 +276,19 @@ const validatePauseAndSteer = Effect.fn("ExodusMainPreflight.validatePauseAndSte
     }
     return { existingThread: undefined, steeredTargetSnapshot: undefined };
   }
-  const projectionResult = Option.isSome(services.threadManagement)
-    ? yield* Effect.result(
-        services.threadManagement.value.getThreadProjection(existingBinding.threadId),
-      )
-    : undefined;
-  const projection =
-    projectionResult !== undefined && Result.isSuccess(projectionResult)
-      ? projectionResult.success
-      : undefined;
-  const hasHold = projection?.thread.queuePause?.hold != null;
+  if (Option.isNone(services.threadManagement)) {
+    return yield* mainError("configuration_unavailable", { _tag: "configuration_unavailable" });
+  }
+  const projection = yield* services.threadManagement.value
+    .getThreadProjection(existingBinding.threadId)
+    .pipe(Effect.mapError(() => mainError("internal_fault", { _tag: "internal_fault" })));
+  const hasHold = projection.thread.queuePause?.hold != null;
   if (payload.steerTargetRunId !== undefined) {
     if (payload.heldQueueDisposition !== undefined) {
       return yield* mainError("held_queue_not_active", { _tag: "target_invalidated" });
     }
     return {
-      existingThread: projection?.thread,
+      existingThread: projection.thread,
       steeredTargetSnapshot: yield* resolveSteerSnapshot(
         services,
         sql,
@@ -312,7 +305,7 @@ const validatePauseAndSteer = Effect.fn("ExodusMainPreflight.validatePauseAndSte
   if (!hasHold && payload.heldQueueDisposition !== undefined) {
     return yield* mainError("held_queue_not_active", { _tag: "target_invalidated" });
   }
-  return { existingThread: projection?.thread, steeredTargetSnapshot: undefined };
+  return { existingThread: projection.thread, steeredTargetSnapshot: undefined };
 });
 
 const allocateMainWorkspaceLocation = Effect.fn("ExodusMainPreflight.allocateWorkspace")(function* (
@@ -491,19 +484,14 @@ const resolveSteerAndModelSelection = Effect.fn("ExodusMainPreflight.resolveStee
     }
 
     const readiness = evaluateBotModelReadiness(bot, providers, bindingCwd);
-    if (readiness.status !== "ready" || bot.defaultModel === null) {
+    if (readiness.status !== "ready") {
       return yield* mainError(
         "model_unready",
         { _tag: "configuration_unavailable" },
         { readiness },
       );
     }
-    const defaultModel: PiModelSelection = bot.defaultModel;
-    const modelSelection = yield* decodeExplicitSelection({
-      instanceId: defaultModel.instanceId,
-      model: defaultModel.model,
-      effort: defaultModel.effort ?? "medium",
-    }).pipe(
+    const modelSelection = yield* decodeExplicitSelection(readiness.model).pipe(
       Effect.mapError(() =>
         mainError("model_unready", { _tag: "configuration_unavailable" }, { readiness }),
       ),

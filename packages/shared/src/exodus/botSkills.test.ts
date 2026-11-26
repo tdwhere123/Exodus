@@ -3,6 +3,7 @@ import { ProjectId, ProviderDriverKind, ProviderInstanceId, type ServerProvider 
 
 import {
   classifyProviderSkillScope,
+  readBotSkillCatalog,
   discoveredSkillsFromProviders,
   resolveBotSkills,
 } from "./botSkills.ts";
@@ -60,8 +61,46 @@ describe("shared Bot skill resolution", () => {
       ],
       projectId,
     );
-    expect(projectDiscovered).toEqual([
-      expect.objectContaining({ name: "deploy", scope: "project", projectId }),
-    ]);
+    expect(projectDiscovered).toEqual([]);
   });
+});
+
+it("distinguishes catalog loading, failure, staleness and scoped empty results", () => {
+  const cwd = "/target";
+  const projectId = ProjectId.make("target");
+  const machine = provider([
+    { name: "elsewhere", enabled: true, path: "/other/SKILL.md", scope: "project" },
+  ]);
+  const now = Date.parse(machine.checkedAt);
+  expect(readBotSkillCatalog(undefined, projectId, cwd, now).freshness).toBe("unloaded");
+  expect(readBotSkillCatalog(machine, projectId, cwd, now)).toEqual({
+    freshness: "unloaded",
+    discovered: [],
+  });
+  expect(readBotSkillCatalog({ ...machine, status: "error" }, projectId, cwd, now).freshness).toBe(
+    "load_failed",
+  );
+  const workspace = { cwd, checkedAt: machine.checkedAt, skills: [], slashCommands: [] };
+  const scoped = { ...machine, workspaceSnapshots: [workspace] };
+  expect(readBotSkillCatalog(scoped, projectId, cwd, now)).toEqual({
+    freshness: "valid_empty",
+    discovered: [],
+  });
+  expect(readBotSkillCatalog(scoped, projectId, cwd, now + 600_000).freshness).toBe("stale");
+  expect(
+    readBotSkillCatalog(
+      {
+        ...machine,
+        workspaceSnapshots: [
+          {
+            ...workspace,
+            skills: [{ name: "here", enabled: true, path: "/target/SKILL.md", scope: "project" }],
+          },
+        ],
+      },
+      projectId,
+      cwd,
+      now,
+    ),
+  ).toMatchObject({ freshness: "fresh", discovered: [{ name: "here", projectId }] });
 });

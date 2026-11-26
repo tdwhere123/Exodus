@@ -21,22 +21,7 @@ import {
 
 type SessionCore = Pick<
   PiSessionCore,
-  | "initialActivationPending"
-  | "initialRequestStarted"
-  | "connection"
-  | "closed"
-  | "stopRequested"
-  | "unsolicitedActivityDetected"
-  | "started"
-  | "sessionEventPermit"
-  | "startConnection"
-  | "initialActivationDone"
-  | "sessionEntity"
-  | "emit"
-  | "extensionStatusReset"
-  | "updateProviderSession"
-  | "input"
-  | "protocolError"
+  "deps" | "emit" | "lifecycle" | "state" | "updateProviderSession"
 >;
 
 type Dependencies = {
@@ -56,39 +41,38 @@ export class PiSessionRpc {
     { self: this },
     function* (this: PiSessionRpc, record: PiRpcRecord, timeoutMs = PI_REQUEST_TIMEOUT_MS) {
       const self = this;
-      if (!self.core.initialActivationPending || self.core.initialRequestStarted)
-        return yield* self.core.connection.request(record, timeoutMs);
-      self.core.initialRequestStarted = true;
-      return yield* self.core.connection.request(record, timeoutMs).pipe(
+      if (!self.core.state.initialActivationPending || self.core.state.initialRequestStarted)
+        return yield* self.core.state.connection.request(record, timeoutMs);
+      self.core.state.initialRequestStarted = true;
+      return yield* self.core.state.connection.request(record, timeoutMs).pipe(
         Effect.catchTags({
           PiRpcError: Effect.fn("PiAdapter.recoverSpawnSession")(function* (error: PiRpcError) {
             if (
-              self.core.closed ||
-              self.core.stopRequested ||
-              self.core.unsolicitedActivityDetected ||
+              self.core.state.closed ||
+              self.core.state.stopRequested ||
+              self.core.state.unsolicitedActivityDetected ||
               (error.operation !== "read" && error.operation !== "write")
             )
               return yield* error;
             // Pi can exit on an unusable --session before RPC starts.
             // Finish failing its queue before retiring the readers.
-            yield* Queue.fail(self.core.connection.events, error);
-            yield* Scope.close(self.core.started.scope, Exit.void);
-            yield* self.core.sessionEventPermit.withPermits(1)(
+            yield* Queue.fail(self.core.state.connection.events, error);
+            yield* Scope.close(self.core.state.started.scope, Exit.void);
+            yield* self.core.deps.sessionEventPermit.withPermits(1)(
               self.dependencies.cancelPendingPrompts(yield* DateTime.now),
             );
-            self.core.started = yield* self.core.startConnection();
-            self.core.connection = self.core.started.connection;
-            if (self.core.closed || self.core.stopRequested) {
-              yield* self.core.connection.terminate;
+            self.core.lifecycle.installConnection(yield* self.core.deps.startConnection());
+            if (self.core.state.closed || self.core.state.stopRequested) {
+              yield* self.core.state.connection.terminate;
               return yield* error;
             }
-            return yield* self.core.connection.request(record, timeoutMs);
+            return yield* self.core.state.connection.request(record, timeoutMs);
           }),
         }),
         Effect.ensuring(
           Effect.gen(function* () {
-            self.core.initialActivationPending = false;
-            yield* Deferred.succeed(self.core.initialActivationDone, undefined);
+            self.core.state.initialActivationPending = false;
+            yield* Deferred.succeed(self.core.deps.initialActivationDone, undefined);
           }),
         ),
       );
@@ -99,13 +83,13 @@ export class PiSessionRpc {
     const self = this;
     return {
       request: self.request,
-      protocolError: self.core.protocolError,
+      protocolError: self.core.deps.protocolError,
       publishModel: (model: string, updatedAt: DateTime.Utc) => {
-        self.core.sessionEntity = { ...self.core.sessionEntity, model, updatedAt };
+        self.core.state.sessionEntity = { ...self.core.state.sessionEntity, model, updatedAt };
         return self.core.emit({
           type: "provider_session.updated",
           driver: PI_PROVIDER,
-          providerSession: self.core.sessionEntity,
+          providerSession: self.core.state.sessionEntity,
         });
       },
     };
@@ -115,37 +99,42 @@ export class PiSessionRpc {
     { self: this },
     function* (this: PiSessionRpc, record: PiRpcRecord) {
       const self = this;
-      if (self.core.extensionStatusReset !== null)
-        return yield* self.core.protocolError("A Pi session lifecycle request is already pending");
+      if (self.core.state.extensionStatusReset !== null)
+        return yield* self.core.deps.protocolError(
+          "A Pi session lifecycle request is already pending",
+        );
       const reset = {
-        previous: self.core.sessionEntity.extensionStatuses ?? [],
+        previous: self.core.state.sessionEntity.extensionStatuses ?? [],
         touched: new Set<string>(),
         ready: yield* Deferred.make<void, ProviderAdapter.ProviderAdapterProtocolError>(),
       };
-      self.core.extensionStatusReset = reset;
+      self.core.state.extensionStatusReset = reset;
       return yield* Effect.gen(function* () {
         // RPC responses bypass the pump. Reset after all earlier native notifications.
         if (
-          !(yield* Queue.offer(self.core.connection.events, {
+          !(yield* Queue.offer(self.core.state.connection.events, {
             type: "exodus.extension_status_reset",
             reset,
           }))
         )
-          return yield* self.core.protocolError("Pi transport closed during status reset");
+          return yield* self.core.deps.protocolError("Pi transport closed during status reset");
         yield* Deferred.await(reset.ready);
         const result = yield* self.request(record, PI_SESSION_TIMEOUT_MS);
         if (recordField(result, "cancelled") === true) {
-          yield* self.core.sessionEventPermit.withPermits(1)(
+          yield* self.core.deps.sessionEventPermit.withPermits(1)(
             Effect.gen(function* () {
-              if (self.core.closed || self.core.stopRequested) return;
+              if (self.core.state.closed || self.core.state.stopRequested) return;
               const statuses = reconcileCancelledPiExtensionStatuses(
                 reset.previous,
                 reset.touched,
-                self.core.sessionEntity.extensionStatuses ?? [],
+                self.core.state.sessionEntity.extensionStatuses ?? [],
               );
               if (statuses === null) return;
-              self.core.sessionEntity = { ...self.core.sessionEntity, extensionStatuses: statuses };
-              yield* self.core.updateProviderSession(self.core.sessionEntity.status);
+              self.core.state.sessionEntity = {
+                ...self.core.state.sessionEntity,
+                extensionStatuses: statuses,
+              };
+              yield* self.core.updateProviderSession(self.core.state.sessionEntity.status);
             }),
           );
         }
@@ -153,7 +142,8 @@ export class PiSessionRpc {
       }).pipe(
         Effect.ensuring(
           Effect.sync(() => {
-            if (self.core.extensionStatusReset === reset) self.core.extensionStatusReset = null;
+            if (self.core.state.extensionStatusReset === reset)
+              self.core.state.extensionStatusReset = null;
           }),
         ),
       );
@@ -162,7 +152,7 @@ export class PiSessionRpc {
       effect.pipe(
         Effect.tapError((error) =>
           Effect.logWarning("Pi session lifecycle request failed", {
-            providerSessionId: this.core.input.providerSessionId,
+            providerSessionId: this.core.deps.input.providerSessionId,
             operation: record["type"],
             errorTag: error._tag,
           }),
@@ -170,10 +160,10 @@ export class PiSessionRpc {
         // A failed lifecycle RPC can leave Pi's previous native session disposed.
         Effect.tapError((error) =>
           error._tag === "PiRpcError" || error._tag === "PiRpcTimeoutError"
-            ? this.core.connection.terminate
+            ? this.core.state.connection.terminate
             : Effect.void,
         ),
-        Effect.onInterrupt(() => this.core.connection.terminate),
+        Effect.onInterrupt(() => this.core.state.connection.terminate),
       ),
   );
 }

@@ -1,3 +1,5 @@
+import { readBotSkillCatalog, type SkillCatalogFreshness } from "@exodus/shared/exodusSkills";
+import * as Clock from "effect/Clock";
 import { EventId, type ProjectId } from "@exodus/contracts";
 import {
   type AvailableSkillEntry,
@@ -38,7 +40,6 @@ import { executeBatchCreateInTx, retryFailedBatchInTx } from "./botBatch.ts";
 import { requireBatchExecutionCaller } from "./botBatchAuth.ts";
 import { evaluateBotModelReadiness, evaluateBotsModelReadiness } from "./botModelReadiness.ts";
 import {
-  discoveredSkillsFromProviders,
   readBotSkillConfigs,
   resolveBotSkills,
   setBotSkillEnabledInTx,
@@ -130,6 +131,7 @@ export class BotService extends Context.Service<
       readonly discovered?: ReadonlyArray<DiscoveredBotSkill>;
     }) => Effect.Effect<
       {
+        readonly freshness: SkillCatalogFreshness;
         readonly entries: ReadonlyArray<AvailableSkillEntry>;
         readonly allowedSkillIds: ReadonlyArray<SkillId>;
       },
@@ -224,19 +226,38 @@ function makeReadOps(
   const listAvailableSkills: BotService["Service"]["listAvailableSkills"] = Effect.fn(
     "BotService.listAvailableSkills",
   )(function* (input) {
-    const configs = yield* runRead(
+    const { instanceId, configs } = yield* runRead(
       Effect.gen(function* () {
         const bot = yield* readBotById(input.botId);
         if (bot === undefined || bot.lifecycle === "deleting" || bot.lifecycle === "deleted") {
           return yield* Effect.fail({ _tag: "target_invalidated" as const });
         }
-        return yield* readBotSkillConfigs(input.botId);
+        return {
+          instanceId: bot.defaultModel?.instanceId,
+          configs: yield* readBotSkillConfigs(input.botId),
+        };
       }),
     );
-    const discovered =
-      input.discovered ??
-      discoveredSkillsFromProviders(yield* readProviders(), input.projectId, input.cwd);
-    return resolveBotSkills({ discovered, configs, targetProjectId: input.projectId });
+    const catalog =
+      input.discovered === undefined
+        ? readBotSkillCatalog(
+            (yield* readProviders()).find((provider) => provider.instanceId === instanceId),
+            input.projectId,
+            input.cwd,
+            yield* Clock.currentTimeMillis,
+          )
+        : {
+            discovered: input.discovered,
+            freshness: input.discovered.length ? ("fresh" as const) : ("valid_empty" as const),
+          };
+    return {
+      freshness: catalog.freshness,
+      ...resolveBotSkills({
+        discovered: catalog.discovered,
+        configs,
+        targetProjectId: input.projectId,
+      }),
+    };
   });
 
   return { getModelReadiness, listModelReadiness, listAvailableSkills };

@@ -308,7 +308,15 @@ const initializeSessionState = Effect.fnUntraced(function* (
     // Pi may appear idle just after releasing a queued prompt. Its ACK re-arms the settle probe.
     releasedPromptTurnId: null,
   };
-  return Object.assign(state, {
+  const runtimeState = {
+    ...state,
+    compactionPrompts,
+    outOfTurnExtensionErrors,
+    pendingCompactResponses,
+    pendingPromptResponses,
+    selectionState,
+  };
+  const sessionDeps = {
     input,
     instanceId: options.instanceId,
     fileSystem,
@@ -317,47 +325,46 @@ const initializeSessionState = Effect.fnUntraced(function* (
     host,
     protocolError,
     continuationRequests,
-    compactionPrompts,
     credential,
     cwd,
     events,
     execution,
     forkSessionIntoCwd,
     initialActivationDone,
-    outOfTurnExtensionErrors,
-    pendingCompactResponses,
-    pendingPromptResponses,
     scope,
-    selectionState,
     sessionEventPermit,
     sessionFileInCwd,
     startConnection,
-  });
+  } as const;
+  return { state: runtimeState, deps: sessionDeps };
 });
 
 type SessionState = Effect.Success<ReturnType<typeof initializeSessionState>>;
 
 const closeSessionState = Effect.fn("PiAdapter.closeSessionState")(function* (core: SessionState) {
-  const { protocolError } = core;
-  core.closed = true;
-  core.sessionEntity = { ...core.sessionEntity, extensionStatuses: [] };
-  core.pendingWake = null;
-  if (core.pendingPromptResponsesDrained !== null)
+  const { protocolError } = core.deps;
+  core.state.closed = true;
+  core.state.sessionEntity = { ...core.state.sessionEntity, extensionStatuses: [] };
+  core.state.pendingWake = null;
+  if (core.state.pendingPromptResponsesDrained !== null)
     yield* Deferred.fail(
-      core.pendingPromptResponsesDrained,
+      core.state.pendingPromptResponsesDrained,
       protocolError("Pi session closed while awaiting prompt acknowledgment"),
     );
-  if (core.extensionStatusReset !== null)
+  if (core.state.extensionStatusReset !== null)
     yield* Deferred.fail(
-      core.extensionStatusReset.ready,
+      core.state.extensionStatusReset.ready,
       protocolError("Pi session closed during status reset"),
     );
-  if (core.rollbackBarrier !== null)
-    yield* Deferred.fail(core.rollbackBarrier, protocolError("Pi session closed during rollback"));
+  if (core.state.rollbackBarrier !== null)
+    yield* Deferred.fail(
+      core.state.rollbackBarrier,
+      protocolError("Pi session closed during rollback"),
+    );
 });
 
 function makeSessionProjection(core: SessionState) {
-  const { events, idAllocator, scope, instanceId } = core;
+  const { events, idAllocator, scope, instanceId } = core.deps;
   // Async pi-subagents runs launched in this session, by async id, until they settle.
   const asyncSubagents = createPiAsyncSubagentState();
   const emit = (event: ProviderAdapter.ProviderAdapterV2Event) =>
@@ -381,22 +388,24 @@ function makeSessionProjection(core: SessionState) {
     /* Provider events include streaming deltas; avoid a span for each update. */
     Effect.fnUntraced(function* (
       status: OrchestrationV2ProviderSession["status"],
-      lastError: string | null = core.sessionEntity.lastError,
+      lastError: string | null = core.state.sessionEntity.lastError,
     ) {
       const updatedAt = yield* DateTime.now;
-      core.sessionEntity = {
-        ...core.sessionEntity,
+      core.state.sessionEntity = {
+        ...core.state.sessionEntity,
         status,
         lastError,
         updatedAt,
-        ...(status === "stopped" || core.runtimeRetired || core.unsolicitedActivityDetected
+        ...(status === "stopped" ||
+        core.state.runtimeRetired ||
+        core.state.unsolicitedActivityDetected
           ? { extensionStatuses: [] }
           : {}),
       };
       yield* emit({
         type: "provider_session.updated",
         driver: PI_PROVIDER,
-        providerSession: core.sessionEntity,
+        providerSession: core.state.sessionEntity,
       });
     });
 
@@ -430,18 +439,18 @@ function makeSessionProjection(core: SessionState) {
 function makePromptCorrelation(core: SessionState) {
   let nextPromptId = 0;
   const sendPrompt = Effect.fnUntraced(function* (prompt: PiPromptSend) {
-    if (core.compactionPrompts.hold(prompt)) return;
+    if (core.state.compactionPrompts.hold(prompt)) return;
     const id = `exodus-prompt-${nextPromptId++}`;
-    yield* core.connection.send({
+    yield* core.state.connection.send({
       ...prompt.record,
       id,
       ...(prompt.assemblyId === undefined ? {} : { assemblyId: prompt.assemblyId }),
     });
-    core.pendingPromptResponsesDrained ??= yield* Deferred.make<
+    core.state.pendingPromptResponsesDrained ??= yield* Deferred.make<
       void,
       ProviderAdapter.ProviderAdapterProtocolError
     >();
-    core.pendingPromptResponses.push({ ...prompt, id });
+    core.state.pendingPromptResponses.push({ ...prompt, id });
   });
   const takePromptResponse = Effect.fn("PiAdapter.takePromptResponse")(function* (
     responseId: string | undefined,
@@ -449,16 +458,16 @@ function makePromptCorrelation(core: SessionState) {
     const index =
       responseId === undefined
         ? 0
-        : core.pendingPromptResponses.findIndex((pending) => pending.id === responseId);
+        : core.state.pendingPromptResponses.findIndex((pending) => pending.id === responseId);
     if (index < 0) return;
-    const prompt = core.pendingPromptResponses.splice(index, 1)[0];
+    const prompt = core.state.pendingPromptResponses.splice(index, 1)[0];
     if (
       prompt !== undefined &&
-      core.pendingPromptResponses.length === 0 &&
-      core.pendingPromptResponsesDrained !== null
+      core.state.pendingPromptResponses.length === 0 &&
+      core.state.pendingPromptResponsesDrained !== null
     ) {
-      yield* Deferred.succeed(core.pendingPromptResponsesDrained, undefined);
-      core.pendingPromptResponsesDrained = null;
+      yield* Deferred.succeed(core.state.pendingPromptResponsesDrained, undefined);
+      core.state.pendingPromptResponsesDrained = null;
     }
     return prompt;
   });
@@ -475,30 +484,98 @@ export const makePiSessionCore = Effect.fn("PiAdapter.makeSessionCore")(function
   const core = yield* initializeSessionState(input, deps, scope, connection);
   yield* Effect.addFinalizer(() => closeSessionState(core));
   const idleCompaction = makePiIdleCompaction({
-    getConnection: () => core.connection,
+    getConnection: () => core.state.connection,
     isIdle: (providerThread) =>
-      core.threadState?.providerThread.id === providerThread.id &&
-      core.threadState.providerThread.nativeThreadRef?.nativeId ===
+      core.state.threadState?.providerThread.id === providerThread.id &&
+      core.state.threadState.providerThread.nativeThreadRef?.nativeId ===
         providerThread.nativeThreadRef?.nativeId &&
-      core.threadState.activeTurn === null &&
-      core.pendingWake === null &&
-      core.pendingPromptResponsesDrained === null &&
-      !core.compactionPrompts.compacting &&
-      !core.registrationInProgress &&
-      core.rollbackBarrier === null &&
-      !core.closed &&
-      !core.stopRequested,
-    eventPermit: core.sessionEventPermit,
-    fileSystem: core.fileSystem,
-    settledRunId: core.execution?.identity.runId,
+      core.state.threadState.activeTurn === null &&
+      core.state.pendingWake === null &&
+      core.state.pendingPromptResponsesDrained === null &&
+      !core.state.compactionPrompts.compacting &&
+      !core.state.registrationInProgress &&
+      core.state.rollbackBarrier === null &&
+      !core.state.closed &&
+      !core.state.stopRequested,
+    eventPermit: core.deps.sessionEventPermit,
+    fileSystem: core.deps.fileSystem,
+    settledRunId: core.deps.execution?.identity.runId,
   });
   const sessionTransitionInProgress = () =>
-    core.registrationInProgress || idleCompaction.isActive();
+    core.state.registrationInProgress || idleCompaction.isActive();
 
-  return Object.assign(core, makeSessionProjection(core), makePromptCorrelation(core), {
+  const state = core.state;
+  const lifecycle = {
+    installConnection(started: PiSessionState["started"]) {
+      state.started = started;
+      state.connection = started.connection;
+    },
+    register(thread: PiThreadState | null) {
+      state.threadState = thread;
+    },
+    beginRegistration() {
+      if (state.closed || state.registrationInProgress) return false;
+      state.registrationInProgress = true;
+      return true;
+    },
+    endRegistration() {
+      state.registrationInProgress = false;
+    },
+    installTurn(thread: PiThreadState, turn: ActivePiTurn) {
+      state.pendingWake = null;
+      thread.activeTurn = turn;
+    },
+    settleTurn(thread: PiThreadState, turn: ActivePiTurn) {
+      if (thread.activeTurn === turn) thread.activeTurn = null;
+    },
+    interrupt(turn: ActivePiTurn) {
+      turn.interrupted = true;
+      state.clearingTurn = turn;
+    },
+    finishInterrupt(turn: ActivePiTurn) {
+      if (state.clearingTurn === turn) state.clearingTurn = null;
+    },
+    requestStop() {
+      state.stopRequested = true;
+    },
+    retire: Effect.suspend(() => {
+      state.runtimeRetired = true;
+      return closeSessionState(core);
+    }),
+  };
+  type LifecycleField =
+    | "started"
+    | "connection"
+    | "threadState"
+    | "registrationInProgress"
+    | "closed"
+    | "runtimeRetired"
+    | "clearingTurn"
+    | "stopRequested";
+  const view: Omit<typeof state, LifecycleField> & Readonly<Pick<PiSessionState, LifecycleField>> =
+    state;
+  return {
+    deps: core.deps,
+    state: view,
+    lifecycle,
+    // Public adapter observations. Session mutation stays in the runtime.
+    execution: core.deps.execution,
+    events: core.deps.events,
+    selectionState: core.state.selectionState,
+    get pendingWake() {
+      return state.pendingWake;
+    },
+    get threadState() {
+      return state.threadState;
+    },
+    get sessionEntity() {
+      return state.sessionEntity;
+    },
+    ...makeSessionProjection(core),
+    ...makePromptCorrelation(core),
     idleCompaction,
     sessionTransitionInProgress,
-  });
+  };
 });
 
 export type PiSessionCore = Effect.Success<ReturnType<typeof makePiSessionCore>>;

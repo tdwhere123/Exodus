@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- unit names and RAM size come from the host.
 import * as NodeCrypto from "node:crypto";
+import * as NodeFs from "node:fs/promises";
 import * as NodeOS from "node:os";
 
 import {
@@ -472,3 +473,56 @@ export const layer = Layer.effect(AgentScope, make).pipe(
   Layer.provide(ProcessRunner.layer),
   Layer.provideMerge(ProviderProcesses.layer),
 );
+
+// Per-operation directories live outside stateDir so every local server sees the same survivors.
+export const operationGroupName = /^operation-[0-9a-f-]{36}$/;
+
+export const capOperationScope = Effect.fn("AgentScope.capOperation")(function* (
+  directory: string,
+  bytes: number,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  yield* fs.writeFileString(directory + "/memory.max", String(bytes));
+  return (yield* fs.readFileString(directory + "/memory.max")).trim() === String(bytes);
+});
+
+export const verifyOperationMember = Effect.fn("AgentScope.verifyOperationMember")(function* (
+  directory: string,
+  pid: number,
+  bytes: number,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const members = (yield* fs.readFileString(directory + "/cgroup.procs")).trim().split(/\s+/);
+  const cap = (yield* fs.readFileString(directory + "/memory.max")).trim();
+  const group = (yield* fs.readFileString(`/proc/${pid}/cgroup`)).trim().split("\n");
+  return (
+    members.includes(String(pid)) &&
+    cap === String(bytes) &&
+    group.includes("0::" + directory.slice("/sys/fs/cgroup".length))
+  );
+});
+
+export const drainOperationScope = Effect.fn("AgentScope.drainOperation")(function* (
+  directory: string,
+  terminate = true,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const read = (file: string) => fs.readFileString(directory + "/" + file);
+  const events = yield* read("cgroup.events");
+  if (terminate && parseCgroupCounter(events, "populated") === 1) {
+    yield* fs.writeFileString(directory + "/cgroup.kill", "1");
+  }
+  let populated = parseCgroupCounter(yield* read("cgroup.events"), "populated");
+  for (let poll = 0; terminate && populated === 1 && poll < 10; poll++) {
+    yield* Effect.sleep("50 millis");
+    populated = parseCgroupCounter(yield* read("cgroup.events"), "populated");
+  }
+  const empty = populated === 0;
+  const oom = parseCgroupCounter(
+    yield* read("memory.events").pipe(Effect.orElseSucceed(() => "")),
+    "oom_kill",
+  );
+  // rmdir atomically excludes a late attach after the empty observation.
+  if (empty) yield* Effect.tryPromise(() => NodeFs.rmdir(directory));
+  return { empty, oomKilled: oom === undefined ? null : oom > 0 };
+});

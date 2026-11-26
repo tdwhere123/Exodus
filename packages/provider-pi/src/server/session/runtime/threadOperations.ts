@@ -26,29 +26,7 @@ import type { PiThreadRegistration } from "./threadRegistration.ts";
 import type { PiSessionEventPump } from "./sessionEventPump.ts";
 import { PI_PROVIDER, type PiSessionCore, type PiThreadState } from "./sessionCore.ts";
 
-type SessionCore = Pick<
-  PiSessionCore,
-  | "threadState"
-  | "registrationInProgress"
-  | "pendingWake"
-  | "sessionEventPermit"
-  | "rollbackBarrier"
-  | "closed"
-  | "stopRequested"
-  | "connection"
-  | "lastNativeThreadId"
-  | "selectionState"
-  | "appliedSessionName"
-  | "sessionTreeCursor"
-  | "updateProviderThread"
-  | "forkSessionIntoCwd"
-  | "input"
-  | "instanceId"
-  | "protocolError"
-  | "fileSystem"
-  | "path"
-  | "idAllocator"
->;
+type SessionCore = Pick<PiSessionCore, "deps" | "lifecycle" | "state" | "updateProviderThread">;
 
 type Dependencies = {
   readonly request: PiSessionRpc["request"];
@@ -72,18 +50,18 @@ export class PiThreadOperations {
     { self: this },
     function* (this: PiThreadOperations, snapshotInput) {
       const self = this;
-      const state = self.core.threadState;
+      const state = self.core.state.threadState;
       const boundNativeId = state?.providerThread.nativeThreadRef?.nativeId;
       const wantedNativeId = snapshotInput.providerThread.nativeThreadRef?.nativeId;
       if (state === null || wantedNativeId == null || boundNativeId !== wantedNativeId) {
-        return yield* self.core.protocolError(
+        return yield* self.core.deps.protocolError(
           "Pi snapshot requested for a thread this session does not host",
         );
       }
       // get_messages contains only the active branch; get_entries would leak abandoned branches into handoffs.
       const messagesData = yield* self.dependencies.request({ type: "get_messages" });
       const activeMessages = recordField(messagesData, "messages");
-      const threadId = state.providerThread.appThreadId ?? self.core.input.threadId;
+      const threadId = state.providerThread.appThreadId ?? self.core.deps.input.threadId;
       const messages = (Array.isArray(activeMessages) ? activeMessages : []).flatMap(
         (message, index) => {
           const role = recordString(message, "role");
@@ -97,7 +75,7 @@ export class PiThreadOperations {
           );
           return [
             {
-              id: self.core.idAllocator.derive.messageFromProviderItem({
+              id: self.core.deps.idAllocator.derive.messageFromProviderItem({
                 driver: PI_PROVIDER,
                 nativeItemId: `${wantedNativeId}:snapshot-message:${index}`,
               }),
@@ -142,7 +120,7 @@ export class PiThreadOperations {
       this: PiThreadOperations,
       state: PiThreadState,
       forkEntryId: string,
-      barrier: NonNullable<PiSessionCore["rollbackBarrier"]>,
+      barrier: NonNullable<PiSessionCore["state"]["rollbackBarrier"]>,
     ) {
       const self = this;
       const forkData = yield* self.dependencies.lifecycleRequest({
@@ -150,61 +128,66 @@ export class PiThreadOperations {
         entryId: forkEntryId,
       });
       if (recordField(forkData, "cancelled") === true)
-        return yield* self.core.protocolError("A Pi extension cancelled the session fork");
+        return yield* self.core.deps.protocolError("A Pi extension cancelled the session fork");
       const forkState = yield* self.dependencies.request({ type: "get_state" }).pipe(
         Effect.onError(() =>
           Effect.sync(() => {
-            self.core.threadState = null;
+            self.core.lifecycle.register(null);
           }),
         ),
       );
       const forkSessionFile = recordString(forkState, "sessionFile");
       if (forkSessionFile === undefined) {
-        self.core.threadState = null;
-        return yield* self.core.protocolError("Pi fork did not return a persisted session file");
+        self.core.lifecycle.register(null);
+        return yield* self.core.deps.protocolError(
+          "Pi fork did not return a persisted session file",
+        );
       }
       const entriesData = yield* self.dependencies
         .request({ type: "get_entries" })
         .pipe(Effect.orElseSucceed(() => undefined));
       const nextCursor = piSessionTreeCursor(entriesData);
       // RPC responses bypass the pump; drain prior native events before replacing their binding.
-      const queued = yield* Queue.offer(self.core.connection.events, {
+      const queued = yield* Queue.offer(self.core.state.connection.events, {
         type: "exodus.rollback_barrier",
         barrier,
       });
-      if (!queued) return yield* self.core.protocolError("Pi transport closed during rollback");
+      if (!queued)
+        return yield* self.core.deps.protocolError("Pi transport closed during rollback");
       yield* Deferred.await(barrier);
-      return yield* self.core.sessionEventPermit.withPermits(1)(
+      return yield* self.core.deps.sessionEventPermit.withPermits(1)(
         Effect.gen(function* () {
-          if (self.core.pendingWake !== null) {
-            yield* self.dependencies.stopPendingWake(self.core.pendingWake);
-            return yield* self.core.protocolError(
+          if (self.core.state.pendingWake !== null) {
+            yield* self.dependencies.stopPendingWake(self.core.state.pendingWake);
+            return yield* self.core.deps.protocolError(
               "Native Pi work started while rollback was changing the session",
             );
           }
           if (
-            self.core.threadState !== state ||
+            self.core.state.threadState !== state ||
             state.activeTurn !== null ||
-            self.core.closed ||
-            self.core.stopRequested
+            self.core.state.closed ||
+            self.core.state.stopRequested
           )
-            return yield* self.core.protocolError("Pi rollback ownership changed during its fork");
-          self.core.lastNativeThreadId = forkSessionFile;
-          self.core.selectionState.appliedModel = null;
-          self.core.selectionState.appliedThinking = null;
-          self.core.appliedSessionName = null;
-          self.core.sessionTreeCursor = nextCursor;
+            return yield* self.core.deps.protocolError(
+              "Pi rollback ownership changed during its fork",
+            );
+          self.core.state.lastNativeThreadId = forkSessionFile;
+          self.core.state.selectionState.appliedModel = null;
+          self.core.state.selectionState.appliedThinking = null;
+          self.core.state.appliedSessionName = null;
+          self.core.state.sessionTreeCursor = nextCursor;
           yield* self.core.updateProviderThread(state, {
             nativeThreadRef: providerRef(forkSessionFile),
             nativeConversationHeadRef:
               nextCursor.lastKnownLeaf === null ? null : providerRef(nextCursor.lastKnownLeaf),
           });
-          self.core.rollbackBarrier = null;
+          self.core.state.rollbackBarrier = null;
           return piThreadSnapshot(state.providerThread);
         }),
       );
     },
-    Effect.onInterrupt(() => this.core.connection.terminate),
+    Effect.onInterrupt(() => this.core.state.connection.terminate),
   );
 
   readonly rollbackThread: NonNullable<
@@ -213,38 +196,40 @@ export class PiThreadOperations {
     { self: this },
     function* (this: PiThreadOperations, rollbackInput) {
       const self = this;
-      if (self.core.registrationInProgress)
-        return yield* self.core.protocolError("Cannot roll back a Pi thread during registration");
+      if (self.core.state.registrationInProgress)
+        return yield* self.core.deps.protocolError(
+          "Cannot roll back a Pi thread during registration",
+        );
       // A fresh runtime (restart or idle release) must load the persisted session before forking.
       // Unpublished: the rollback service persists the returned snapshot.
       if (
-        self.core.threadState === null &&
+        self.core.state.threadState === null &&
         rollbackInput.providerThread.nativeThreadRef?.nativeId != null
       ) {
         yield* self.dependencies.registerThread(
           {
-            threadId: rollbackInput.providerThread.appThreadId ?? self.core.input.threadId,
-            modelSelection: self.core.input.modelSelection,
-            runtimePolicy: self.core.input.runtimePolicy,
+            threadId: rollbackInput.providerThread.appThreadId ?? self.core.deps.input.threadId,
+            modelSelection: self.core.deps.input.modelSelection,
+            runtimePolicy: self.core.deps.input.runtimePolicy,
             existingProviderThread: rollbackInput.providerThread,
           },
           false,
         );
       }
-      const state = self.core.threadState;
+      const state = self.core.state.threadState;
       if (state === null) {
-        return yield* self.core.protocolError("Pi session has no registered thread");
+        return yield* self.core.deps.protocolError("Pi session has no registered thread");
       }
       if (state.providerThread.id !== rollbackInput.providerThread.id) {
-        return yield* self.core.protocolError(
+        return yield* self.core.deps.protocolError(
           "Pi rollback requested for a thread this session does not host",
         );
       }
       if (state.activeTurn !== null) {
-        return yield* self.core.protocolError("Cannot roll back while a Pi turn is active");
+        return yield* self.core.deps.protocolError("Cannot roll back while a Pi turn is active");
       }
-      if (self.core.pendingWake !== null) {
-        return yield* self.core.protocolError(
+      if (self.core.state.pendingWake !== null) {
+        return yield* self.core.deps.protocolError(
           "Cannot roll back while native Pi work awaits a turn",
         );
       }
@@ -258,32 +243,32 @@ export class PiThreadOperations {
         self.dependencies.request({ type: "get_entries" }),
       );
       return yield* Effect.acquireUseRelease(
-        self.core.sessionEventPermit.withPermits(1)(
+        self.core.deps.sessionEventPermit.withPermits(1)(
           Effect.gen(function* () {
             if (
-              self.core.rollbackBarrier !== null ||
-              self.core.registrationInProgress ||
-              self.core.threadState !== state ||
+              self.core.state.rollbackBarrier !== null ||
+              self.core.state.registrationInProgress ||
+              self.core.state.threadState !== state ||
               state.activeTurn !== null ||
-              self.core.pendingWake !== null ||
-              self.core.closed ||
-              self.core.stopRequested
+              self.core.state.pendingWake !== null ||
+              self.core.state.closed ||
+              self.core.state.stopRequested
             )
-              return yield* self.core.protocolError(
+              return yield* self.core.deps.protocolError(
                 "Pi rollback ownership changed before its fork could start",
               );
             const barrier = yield* Deferred.make<
               void,
               ProviderAdapter.ProviderAdapterProtocolError
             >();
-            self.core.rollbackBarrier = barrier;
+            self.core.state.rollbackBarrier = barrier;
             return barrier;
           }),
         ),
         (barrier) => self.installRollbackFork(state, forkEntryId, barrier),
         (barrier) =>
           Effect.sync(() => {
-            if (self.core.rollbackBarrier === barrier) self.core.rollbackBarrier = null;
+            if (self.core.state.rollbackBarrier === barrier) self.core.state.rollbackBarrier = null;
           }),
       );
     },
@@ -306,14 +291,14 @@ export class PiThreadOperations {
       { self: this },
       function* (this: PiThreadOperations, forkInput: PiForkThreadInput) {
         const self = this;
-        if (self.core.threadState?.activeTurn != null) {
-          return yield* self.core.protocolError("Cannot fork while a Pi turn is active");
+        if (self.core.state.threadState?.activeTurn != null) {
+          return yield* self.core.deps.protocolError("Cannot fork while a Pi turn is active");
         }
         const source = forkInput.sourceProviderThread;
         const strictNativeFork = forkInput.strictNativeFork === true;
         const { sessionFile, currentFile, boundary, allowHistoricalSearch } =
           yield* preparePiForkSource(forkInput).pipe(
-            Effect.provideService(FileSystem.FileSystem, self.core.fileSystem),
+            Effect.provideService(FileSystem.FileSystem, self.core.deps.fileSystem),
           );
         const nativeId = yield* self.core
           .forkSessionIntoCwd(sessionFile, boundary, source.createdAt, strictNativeFork)
@@ -329,12 +314,12 @@ export class PiThreadOperations {
                   return Effect.fail(error);
                 }
                 return findHistoricalPiForkSession(currentFile, boundary).pipe(
-                  Effect.provideService(FileSystem.FileSystem, self.core.fileSystem),
-                  Effect.provideService(Path.Path, self.core.path),
+                  Effect.provideService(FileSystem.FileSystem, self.core.deps.fileSystem),
+                  Effect.provideService(Path.Path, self.core.deps.path),
                   Effect.flatMap((file) =>
                     file === undefined
                       ? Effect.fail(error)
-                      : self.core.forkSessionIntoCwd(file, boundary, source.createdAt),
+                      : self.core.deps.forkSessionIntoCwd(file, boundary, source.createdAt),
                   ),
                 );
               },
@@ -344,17 +329,17 @@ export class PiThreadOperations {
         const child = yield* self.dependencies.registerThread(
           {
             threadId: forkInput.targetThreadId,
-            modelSelection: forkInput.modelSelection ?? self.core.input.modelSelection,
-            runtimePolicy: forkInput.runtimePolicy ?? self.core.input.runtimePolicy,
+            modelSelection: forkInput.modelSelection ?? self.core.deps.input.modelSelection,
+            runtimePolicy: forkInput.runtimePolicy ?? self.core.deps.input.runtimePolicy,
             existingProviderThread: {
               ...source,
-              id: self.core.idAllocator.derive.providerThread({
+              id: self.core.deps.idAllocator.derive.providerThread({
                 driver: PI_PROVIDER,
                 nativeThreadId: nativeId,
               }),
               appThreadId: forkInput.targetThreadId,
-              providerSessionId: self.core.input.providerSessionId,
-              providerInstanceId: self.core.instanceId,
+              providerSessionId: self.core.deps.input.providerSessionId,
+              providerInstanceId: self.core.deps.instanceId,
               ownerNodeId: forkInput.ownerNodeId ?? null,
               nativeThreadRef: providerRef(nativeId),
               nativeConversationHeadRef: null,
@@ -375,7 +360,9 @@ export class PiThreadOperations {
           false,
         );
         if (strictNativeFork && child.nativeThreadRef?.nativeId !== nativeId) {
-          return yield* self.core.protocolError("Pi did not attach the distinct forked session");
+          return yield* self.core.deps.protocolError(
+            "Pi did not attach the distinct forked session",
+          );
         }
         return child;
       },

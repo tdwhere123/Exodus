@@ -256,6 +256,7 @@ it.effect(
 
         const adopted = yield* recordProviderExecutionAdoption({
           runId,
+          hostToolPolicyRevision: snapshot.toolPolicyRevision,
           workspaceIdentity: snapshot.workspaceIdentity,
           multiRootDegraded: false,
           skills: [],
@@ -264,14 +265,24 @@ it.effect(
             observeExecution: Effect.succeed({
               model: snapshot.modelSelection.model,
               effort: snapshot.modelSelection.effort,
-              toolPolicyRevision: snapshot.toolPolicyRevision,
               skills: [],
             }),
           },
         });
         expect(adopted).toBe(false);
         expect(yield* listExecutionAdoptions(runId)).toMatchObject([
-          { skillIds: [], discrepancies: ["skills_mismatch"] },
+          {
+            skillIds: [],
+            discrepancies: ["skills_mismatch"],
+            observationStatus: "observed",
+            provenance: {
+              model: "provider_observed",
+              effort: "provider_observed",
+              skillIds: "provider_observed",
+              workspaceIdentity: "host_enforced",
+              toolPolicyRevision: "host_enforced",
+            },
+          },
         ]);
       }).pipe(Effect.provide(sqlite));
     }),

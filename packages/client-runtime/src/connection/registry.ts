@@ -48,7 +48,6 @@ import {
   RELAY_ROUTE_ID,
   connectionRouteId,
   connectionRoutes,
-  credentialConnectionId,
   entryWithRoutes,
   findRouteToSameAddress,
   hasSavedBearerRoute,
@@ -204,7 +203,7 @@ export class EnvironmentRegistry extends Context.Service<
 
 interface EnvironmentServiceScope {
   readonly entry: ConnectionCatalogEntry;
-  readonly supervisor: EnvironmentSupervisor.EnvironmentSupervisor["Service"];
+  readonly supervisor: Effect.Success<ReturnType<typeof EnvironmentSupervisor.make>>;
   readonly scope: Scope.Closeable;
 }
 
@@ -680,7 +679,7 @@ export const make = Effect.gen(function* () {
               .get(registration.target.connectionId)
               .pipe(Effect.orElseSucceed(() => Option.none<ConnectionCredential>()));
             bearerChanged =
-              Option.isSome(stored) && !Equal.equals(stored.value, registration.credential);
+              Option.isNone(stored) || !Equal.equals(stored.value, registration.credential);
           }
 
           if (persisted) {
@@ -725,6 +724,7 @@ export const make = Effect.gen(function* () {
             applied &&= written;
           }
 
+          const priorScope = (yield* SubscriptionRef.get(serviceScopes)).get(target.environmentId);
           yield* installEntryLocked(entry, { retainEquivalentRuntime: true });
 
           if (
@@ -733,34 +733,11 @@ export const make = Effect.gen(function* () {
             registration.credential._tag === "BearerConnectionCredential"
           ) {
             const scope = (yield* SubscriptionRef.get(serviceScopes)).get(target.environmentId);
-            if (scope !== undefined) {
-              const state = yield* SubscriptionRef.get(scope.supervisor.state);
-              if (
-                state.phase === "connecting" ||
-                state.phase === "backoff" ||
-                (state.phase === "blocked" &&
-                  state.lastFailure?._tag === "ConnectionBlockedError" &&
-                  state.lastFailure.reason === "authentication")
-              ) {
-                yield* scope.supervisor.retryNow;
-              } else if (state.phase === "connected") {
-                const token = registration.credential.token;
-                yield* SubscriptionRef.updateSome(scope.supervisor.prepared, (current) =>
-                  Option.isSome(current) &&
-                  current.value.target._tag === "BearerConnectionTarget" &&
-                  credentialConnectionId(current.value.target.connectionId) ===
-                    registration.target.connectionId &&
-                  current.value.httpAuthorization?._tag === "Bearer" &&
-                  current.value.httpAuthorization.token !== token
-                    ? Option.some(
-                        Option.some({
-                          ...current.value,
-                          httpAuthorization: { _tag: "Bearer", token },
-                        }),
-                      )
-                    : Option.none(),
-                );
-              }
+            if (scope !== undefined && scope === priorScope) {
+              yield* scope.supervisor.bearerStored(
+                registration.target.connectionId,
+                registration.credential.token,
+              );
             }
           }
           return applied;

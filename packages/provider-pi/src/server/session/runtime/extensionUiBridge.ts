@@ -33,24 +33,7 @@ import { PI_PROVIDER, type PiSessionCore } from "./sessionCore.ts";
 
 type SessionCore = Pick<
   PiSessionCore,
-  | "closed"
-  | "stopRequested"
-  | "runtimeRetired"
-  | "unsolicitedActivityDetected"
-  | "sessionEntity"
-  | "extensionStatusReset"
-  | "updateProviderSession"
-  | "emit"
-  | "connection"
-  | "threadState"
-  | "projectionCtx"
-  | "toolProjectionCtx"
-  | "scope"
-  | "outOfTurnExtensionErrors"
-  | "sessionEventPermit"
-  | "input"
-  | "protocolError"
-  | "idAllocator"
+  "deps" | "emit" | "projectionCtx" | "state" | "toolProjectionCtx" | "updateProviderSession"
 >;
 
 export class PiExtensionUiBridge {
@@ -73,23 +56,28 @@ export class PiExtensionUiBridge {
     function* (this: PiExtensionUiBridge, event: PiRpcRecord) {
       const self = this;
       if (
-        self.core.closed ||
-        self.core.stopRequested ||
-        self.core.runtimeRetired ||
-        self.core.unsolicitedActivityDetected ||
-        self.core.sessionEntity.status === "stopped"
+        self.core.state.closed ||
+        self.core.state.stopRequested ||
+        self.core.state.runtimeRetired ||
+        self.core.state.unsolicitedActivityDetected ||
+        self.core.state.sessionEntity.status === "stopped"
       )
         return;
       const update = parsePiExtensionStatusUpdate(event);
       if (update === null) return;
-      const statuses = self.core.sessionEntity.extensionStatuses ?? [];
-      if (self.core.extensionStatusReset?.previous.some((status) => status.key === update.key)) {
-        self.core.extensionStatusReset.touched.add(update.key);
+      const statuses = self.core.state.sessionEntity.extensionStatuses ?? [];
+      if (
+        self.core.state.extensionStatusReset?.previous.some((status) => status.key === update.key)
+      ) {
+        self.core.state.extensionStatusReset.touched.add(update.key);
       }
       const nextStatuses = applyPiExtensionStatusUpdate(statuses, update);
       if (nextStatuses === null) return;
-      self.core.sessionEntity = { ...self.core.sessionEntity, extensionStatuses: nextStatuses };
-      yield* self.core.updateProviderSession(self.core.sessionEntity.status);
+      self.core.state.sessionEntity = {
+        ...self.core.state.sessionEntity,
+        extensionStatuses: nextStatuses,
+      };
+      yield* self.core.updateProviderSession(self.core.state.sessionEntity.status);
     },
   );
 
@@ -97,9 +85,9 @@ export class PiExtensionUiBridge {
     { self: this },
     function* (this: PiExtensionUiBridge) {
       const self = this;
-      if (self.core.sessionEntity.extensionStatuses?.length === 0) return;
-      self.core.sessionEntity = { ...self.core.sessionEntity, extensionStatuses: [] };
-      yield* self.core.updateProviderSession(self.core.sessionEntity.status);
+      if (self.core.state.sessionEntity.extensionStatuses?.length === 0) return;
+      self.core.state.sessionEntity = { ...self.core.state.sessionEntity, extensionStatuses: [] };
+      yield* self.core.updateProviderSession(self.core.state.sessionEntity.status);
     },
   );
 
@@ -147,7 +135,7 @@ export class PiExtensionUiBridge {
     function* (this: PiExtensionUiBridge, pending: PendingPiPrompt, resolvedAt: DateTime.Utc) {
       const self = this;
       if (pending.expirationFiber !== null) yield* Fiber.interrupt(pending.expirationFiber);
-      yield* self.core.connection
+      yield* self.core.state.connection
         .send(piExtensionUiResponseRecord(pending.nativeRequestId, { cancelled: true }))
         .pipe(Effect.ignore);
       yield* self.settlePrompt(pending, "cancelled", resolvedAt);
@@ -175,7 +163,7 @@ export class PiExtensionUiBridge {
       const nativeRequestId = recordString(event, "id");
       if (method === undefined) return;
       if (method === "notify") {
-        const state = self.core.threadState;
+        const state = self.core.state.threadState;
         const turn = state?.activeTurn ?? null;
         const notify = parsePiExtensionNotify(event);
         if (turn === null || notify === null) return;
@@ -206,20 +194,22 @@ export class PiExtensionUiBridge {
         const queued = self.customAnswerFollowUps.get(followUpPrefix) ?? [];
         const value = queued.shift() ?? "";
         if (queued.length === 0) self.customAnswerFollowUps.delete(followUpPrefix);
-        yield* self.core.connection.send(piExtensionUiResponseRecord(nativeRequestId, { value }));
+        yield* self.core.state.connection.send(
+          piExtensionUiResponseRecord(nativeRequestId, { value }),
+        );
         return;
       }
       const approvalKey = piApprovalScopeKey(event);
       if (method === "confirm" && self.sessionApprovals.has(approvalKey)) {
-        yield* self.core.connection.send(
+        yield* self.core.state.connection.send(
           piExtensionUiResponseRecord(nativeRequestId, { confirmed: true }),
         );
         return;
       }
-      const state = self.core.threadState;
+      const state = self.core.state.threadState;
       const turn = state?.activeTurn ?? null;
       const createdAt = yield* DateTime.now;
-      const requestId = yield* self.core.idAllocator.allocate.runtimeRequest({
+      const requestId = yield* self.core.deps.idAllocator.allocate.runtimeRequest({
         driver: PI_PROVIDER,
         ...(turn === null ? {} : { providerTurnId: turn.providerTurn.id }),
         nativeRequestId,
@@ -230,13 +220,15 @@ export class PiExtensionUiBridge {
         event,
         approvalKey,
         requestId,
-        nodeId: self.core.idAllocator.derive.approvalNode({ requestId }),
-        turnItemId: self.core.idAllocator.derive.approvalTurnItem({ requestId }),
+        nodeId: self.core.deps.idAllocator.derive.approvalNode({ requestId }),
+        turnItemId: self.core.deps.idAllocator.derive.approvalTurnItem({ requestId }),
         threadId:
-          turn?.turnInput.threadId ?? state?.providerThread.appThreadId ?? self.core.input.threadId,
+          turn?.turnInput.threadId ??
+          state?.providerThread.appThreadId ??
+          self.core.deps.input.threadId,
         runId: turn?.turnInput.runId ?? null,
         rootNodeId: turn?.turnInput.rootNodeId ?? null,
-        providerSessionId: self.core.input.providerSessionId,
+        providerSessionId: self.core.deps.input.providerSessionId,
         providerThreadId: state?.providerThread.id ?? null,
         providerTurnId: turn?.providerTurn.id ?? null,
         ordinal: turn === null ? 0 : itemOrdinal(turn, nativeRequestId),
@@ -263,14 +255,14 @@ export class PiExtensionUiBridge {
           Duration.millis(Math.max(0, prompt.expiresAt - DateTime.toEpochMillis(now))),
         ).pipe(
           Effect.andThen(
-            Queue.offer(self.core.connection.events, {
+            Queue.offer(self.core.state.connection.events, {
               type: "exodus.ui_request_expired",
               requestId: String(requestId),
               pending,
             }),
           ),
           Effect.asVoid,
-          Effect.forkIn(self.core.scope),
+          Effect.forkIn(self.core.deps.scope),
         );
       }
     },
@@ -280,10 +272,10 @@ export class PiExtensionUiBridge {
     { self: this },
     function* (this: PiExtensionUiBridge, event: PiRpcRecord) {
       const self = this;
-      const state = self.core.threadState;
+      const state = self.core.state.threadState;
       const turn = state?.activeTurn ?? null;
       if (turn === null) {
-        self.core.outOfTurnExtensionErrors.push(event);
+        self.core.state.outOfTurnExtensionErrors.push(event);
         return;
       }
       const emittedAt = yield* DateTime.now;
@@ -307,7 +299,13 @@ export class PiExtensionUiBridge {
         type: "turn_item.updated",
         driver: PI_PROVIDER,
         turnItem: {
-          ...baseItemFields(self.core.idAllocator.derive, turn, nativeItemId, emittedAt, emittedAt),
+          ...baseItemFields(
+            self.core.deps.idAllocator.derive,
+            turn,
+            nativeItemId,
+            emittedAt,
+            emittedAt,
+          ),
           status: "failed",
           title: extensionName,
           completedAt: emittedAt,
@@ -340,7 +338,7 @@ export class PiExtensionUiBridge {
       const self = this;
       const pending = self.pendingPrompts.get(String(requestInput.requestId));
       if (pending === undefined) {
-        return yield* self.core.protocolError(
+        return yield* self.core.deps.protocolError(
           `No pending Pi extension request ${requestInput.requestId}`,
         );
       }
@@ -348,7 +346,7 @@ export class PiExtensionUiBridge {
       if (pending.expiresAt !== null && DateTime.toEpochMillis(answeredAt) >= pending.expiresAt) {
         self.pendingPrompts.delete(String(requestInput.requestId));
         yield* self.cancelPrompt(pending, answeredAt);
-        return yield* self.core.protocolError(
+        return yield* self.core.deps.protocolError(
           `Pi extension request ${requestInput.requestId} has expired`,
         );
       }
@@ -364,7 +362,7 @@ export class PiExtensionUiBridge {
           value,
         ]);
       }
-      yield* self.core.connection.send(encoded.record);
+      yield* self.core.state.connection.send(encoded.record);
       self.pendingPrompts.delete(String(requestInput.requestId));
       if (pending.expirationFiber !== null) yield* Fiber.interrupt(pending.expirationFiber);
       if (pending.method === "confirm" && requestInput.decision === "acceptForSession") {
@@ -374,7 +372,7 @@ export class PiExtensionUiBridge {
     },
     (effect, requestInput) =>
       effect.pipe(
-        this.core.sessionEventPermit.withPermits(1),
+        this.core.deps.sessionEventPermit.withPermits(1),
         Effect.mapError(
           (cause) =>
             new ProviderAdapter.ProviderAdapterRuntimeRequestResponseError({

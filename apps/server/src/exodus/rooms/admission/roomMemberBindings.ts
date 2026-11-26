@@ -216,20 +216,15 @@ export const prepareRoomMemberExecution = Effect.fn("RoomMemberBindings.prepareE
     const configs = yield* readBotSkillConfigs(bot.botId);
     const configured = frozenModel ?? bot.defaultModel;
     if (configured === null) return yield* Effect.fail(roomConfigurationUnavailable);
-    const modelSelection = yield* decodeModelSelection({
-      ...configured,
-      effort: configured.effort ?? "medium",
-    }).pipe(Effect.mapError(() => roomConfigurationUnavailable));
-    const availableProviders = yield* providers.getProviders;
-    if (
-      evaluateBotModelReadiness(
-        { botId: bot.botId, defaultModel: modelSelection },
-        availableProviders,
-        target.cwd,
-      ).status !== "ready"
-    ) {
-      return yield* Effect.fail(roomConfigurationUnavailable);
-    }
+    const readiness = evaluateBotModelReadiness(
+      { botId: bot.botId, defaultModel: configured },
+      yield* providers.getProviders,
+      target.cwd,
+    );
+    if (readiness.status !== "ready") return yield* Effect.fail(roomConfigurationUnavailable);
+    const modelSelection = yield* decodeModelSelection(readiness.model).pipe(
+      Effect.mapError(() => roomConfigurationUnavailable),
+    );
 
     let nativeProjectId = projectId;
     let cwd = target.cwd;

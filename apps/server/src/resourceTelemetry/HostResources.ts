@@ -1,18 +1,56 @@
+import * as NodeCrypto from "node:crypto";
+import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
 import type { HostResourcesSnapshot } from "@exodus/contracts";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import * as Cache from "effect/Cache";
+import * as Deferred from "effect/Deferred";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Semaphore from "effect/Semaphore";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
+export function agentWorkloadDomain(uid: number) {
+  return `/sys/fs/cgroup/user.slice/user-${uid}.slice/user@${uid}.service/app.slice/app-exodus.slice/app-exodus-agents.slice/exodus-workloads`;
+}
+
+export const workloadControlGroup = agentWorkloadDomain(NodeOS.userInfo().uid);
+
+export interface MemoryDomain {
+  readonly path: string;
+  readonly limitBytes: number | "max" | null;
+  readonly headroomBytes: number | "max" | null;
+}
+
+export interface ResourceSample extends HostResourcesSnapshot {
+  readonly epoch: string;
+  readonly revision: number;
+  readonly freshness: "fresh" | "stale";
+  readonly guestHeadroomBytes: number | null;
+  readonly guestTotalBytes: number | null;
+  readonly memoryDomains: ReadonlyArray<MemoryDomain>;
+  readonly cpuAllowance: number | null;
+  readonly swapFreeBytes: number | null;
+  readonly memoryPressureAvg10: number | null;
+  readonly oomKills: number | null;
+  readonly provenance: Readonly<Record<string, string>>;
+}
 
 export class HostResources extends Context.Service<
   HostResources,
-  { readonly read: Effect.Effect<HostResourcesSnapshot> }
+  {
+    readonly read: Effect.Effect<HostResourcesSnapshot>;
+    readonly perception?: {
+      readonly epoch: string;
+      readonly refresh: Effect.Effect<ResourceSample>;
+      readonly latest: Effect.Effect<ResourceSample>;
+      readonly history: Effect.Effect<ReadonlyArray<ResourceSample>>;
+      readonly setHeavyActivity: (active: boolean) => Effect.Effect<void>;
+    };
+  }
 >()("@exodus/server/resourceTelemetry/HostResources") {}
 
 // Linux CPU list syntax, as in Cpus_allowed_list: "0-3,8,10-11".
@@ -77,6 +115,29 @@ const make = Effect.fn("makeHostResources")(function* () {
 
   const readFile = (path: string) => fs.readFileString(path).pipe(Effect.orElseSucceed(() => ""));
 
+  const epoch = NodeCrypto.randomUUID();
+  let revision = 0;
+  let heavyActivity = false;
+  const memoryDomains = Effect.fn("HostResources.memoryDomains")(function* (target: string) {
+    const domains: MemoryDomain[] = [];
+    for (let dir = target; dir.startsWith("/sys/fs/cgroup/"); dir = NodePath.dirname(dir)) {
+      const max = (yield* readFile(dir + "/memory.max")).trim();
+      const limit = max === "max" ? "max" : cgroupNumber(max, /^(\d+)$/);
+      const current = cgroupNumber(yield* readFile(dir + "/memory.current"), /^(\d+)$/m);
+      domains.push({
+        path: dir,
+        limitBytes: limit,
+        headroomBytes:
+          limit === "max"
+            ? "max"
+            : limit === null || current === null
+              ? null
+              : Math.max(0, limit - current),
+      });
+    }
+    return domains;
+  });
+
   const sample = Effect.fn("HostResources.sample")(function* () {
     // cgroup v2 only; limits of the server's own cgroup, which is `/` inside a container.
     const cgroupPath =
@@ -138,13 +199,43 @@ const make = Effect.fn("makeHostResources")(function* () {
       cpuUtilization = idle === null ? null : Math.min(1, Math.max(0, 1 - idle / capacity));
     }
 
+    let guestHeadroomBytes: number | null = null;
+    let guestTotalBytes: number | null = null;
+    let swapFreeBytes: number | null = null;
+    let memoryPressureAvg10: number | null = null;
+    let oomKills: number | null = null;
+    let cpuAllowance: number | null = null;
+    let domains: MemoryDomain[] = [];
     let totalMemoryBytes = NodeOS.totalmem();
     // On Windows libuv returns GlobalMemoryStatusEx.ullAvailPhys, including standby memory.
     let availableMemoryBytes = NodeOS.freemem();
     if (platform === "linux") {
       const meminfo = yield* readFile("/proc/meminfo");
       const available = /^MemAvailable:\s+(\d+)\s+kB$/m.exec(meminfo)?.[1];
-      if (available) availableMemoryBytes = Number(available) * 1024;
+      const total = cgroupNumber(meminfo, /^MemTotal:\s+(\d+) kB$/m);
+      guestTotalBytes = total === null ? null : total * 1024;
+      const swap = cgroupNumber(meminfo, /^SwapFree:\s+(\d+) kB$/m);
+      swapFreeBytes = swap === null ? null : swap * 1024;
+      if (available) availableMemoryBytes = guestHeadroomBytes = Number(available) * 1024;
+      domains = yield* memoryDomains(workloadControlGroup);
+      const pressure = yield* readFile(workloadControlGroup + "/memory.pressure");
+      memoryPressureAvg10 = cgroupNumber(pressure, /^some avg10=(\d+(?:\.\d+)?)/m);
+      oomKills = cgroupNumber(
+        yield* readFile(workloadControlGroup + "/memory.events"),
+        /^oom_kill (\d+)$/m,
+      );
+      cpuAllowance =
+        parseCpuList((yield* readFile(workloadControlGroup + "/cpuset.cpus.effective")).trim())
+          ?.size ?? null;
+      for (const domain of domains) {
+        const quota = /^(max|\d+) (\d+)$/.exec((yield* readFile(domain.path + "/cpu.max")).trim());
+        if (quota === null || Number(quota[2]) <= 0) {
+          cpuAllowance = null;
+          break;
+        }
+        if (quota[1] !== "max" && cpuAllowance !== null)
+          cpuAllowance = Math.min(cpuAllowance, Number(quota[1]) / Number(quota[2]));
+      }
     } else if (platform === "darwin") {
       const output = yield* spawner
         .string(ChildProcess.make("/usr/bin/vm_stat", [], { stdin: "ignore", stderr: "ignore" }))
@@ -173,6 +264,28 @@ const make = Effect.fn("makeHostResources")(function* () {
       );
     }
     return {
+      epoch,
+      revision: ++revision,
+      freshness: "fresh" as const,
+      guestHeadroomBytes,
+      guestTotalBytes,
+      memoryDomains: domains,
+      swapFreeBytes,
+      cpuAllowance,
+      oomKills,
+      memoryPressureAvg10,
+      provenance: {
+        guestHeadroomBytes: guestHeadroomBytes === null ? "unknown" : "/proc/meminfo:MemAvailable",
+        guestTotalBytes: guestTotalBytes === null ? "unknown" : "/proc/meminfo:MemTotal",
+        memoryDomains: domains.length ? "cgroup2:memory.max,memory.current" : "unknown",
+        swapFreeBytes: swapFreeBytes === null ? "unknown" : "/proc/meminfo:SwapFree",
+        cpuAllowance: cpuAllowance === null ? "unknown" : "cgroup2:cpuset.cpus.effective,cpu.max",
+        memoryPressureAvg10: memoryPressureAvg10 === null ? "unknown" : "cgroup2:memory.pressure",
+        oomKills: oomKills === null ? "unknown" : "cgroup2:memory.events",
+        disk: "unknown",
+        gpu: "unknown",
+        windowsHost: "unknown",
+      },
       sampledAt: DateTime.toEpochMillis(yield* DateTime.now),
       cpuUtilization,
       cpuCount,
@@ -181,12 +294,45 @@ const make = Effect.fn("makeHostResources")(function* () {
     };
   });
 
-  const cache = yield* Cache.make({
-    capacity: 1,
-    lookup: (_key: "host") => sample(),
-    timeToLive: "5 seconds",
+  const history: ResourceSample[] = [];
+  const first = yield* Deferred.make<ResourceSample>();
+  const sampling = yield* Semaphore.make(1);
+  const refresh = sampling.withPermit(
+    Effect.gen(function* () {
+      const value = yield* sample();
+      history.push(value);
+      if (history.length > 120) history.shift();
+      yield* Deferred.succeed(first, value);
+      return value;
+    }),
+  );
+  yield* Effect.gen(function* () {
+    while (true) {
+      yield* refresh;
+      for (let tick = 0; tick < 5; tick++) {
+        yield* Effect.sleep(heavyActivity ? "800 millis" : "960 millis");
+        if (heavyActivity) break;
+      }
+    }
+  }).pipe(Effect.forkScoped);
+  const latest = Effect.gen(function* () {
+    const value = history.at(-1) ?? (yield* Deferred.await(first));
+    const age = (yield* Clock.currentTimeMillis) - value.sampledAt;
+    return age >= 0 && age <= 6000 ? value : { ...value, freshness: "stale" as const };
   });
-  return HostResources.of({ read: Cache.get(cache, "host") });
+  return HostResources.of({
+    read: latest,
+    perception: {
+      epoch,
+      refresh,
+      latest,
+      history: Effect.sync(() => history.slice()),
+      setHeavyActivity: (active) =>
+        Effect.sync(() => {
+          heavyActivity = active;
+        }),
+    },
+  });
 });
 
 export const layer = Layer.effect(HostResources, make());

@@ -34,6 +34,7 @@ import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
 import {
+  credentialConnectionId,
   connectionRouteId,
   connectionRouteKind,
   connectionRoutes,
@@ -278,7 +279,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   entry: ConnectionCatalogEntry,
   options?: EnvironmentSupervisorOptions,
 ): Effect.fn.Return<
-  EnvironmentSupervisor["Service"],
+  EnvironmentSupervisor["Service"] & {
+    readonly bearerStored: (connectionId: string, token: string) => Effect.Effect<void>;
+  },
   never,
   | Connectivity.Connectivity
   | ConnectionDriver.ConnectionDriver
@@ -779,7 +782,15 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     );
     const hostAnswersWhileSilent = Effect.gen(function* () {
       // A radio still waking up or a stale pooled connection can fail one check.
-      while ((yield* driver.checkHost(lease.prepared)) !== "answered") {
+      while (true) {
+        const current = yield* SubscriptionRef.get(prepared);
+        if (
+          generation !== lease.generation ||
+          Option.isNone(current) ||
+          connectionRouteId(current.value.target) !== connectionRouteId(lease.prepared.target)
+        )
+          return "alive" as const;
+        if ((yield* driver.checkHost(current.value)) === "answered") break;
         yield* Effect.sleep(SILENT_SOCKET_RECHECK_EVERY);
       }
       if (!answersQuickly(routeKind) && !longResume) {
@@ -1446,7 +1457,39 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     Effect.withSpan("EnvironmentSupervisor.retryNow"),
   );
 
-  return EnvironmentSupervisor.of({
+  const bearerStored = Effect.fn("EnvironmentSupervisor.bearerStored")(function* (
+    connectionId: string,
+    token: string,
+  ) {
+    const observed = yield* SubscriptionRef.get(state);
+    if (
+      observed.phase === "connecting" ||
+      observed.phase === "backoff" ||
+      (observed.phase === "blocked" && observed.lastFailure?.reason === "authentication")
+    ) {
+      yield* retryNow;
+      return;
+    }
+    if (observed.phase !== "connected") return;
+    const lease = yield* SubscriptionRef.get(prepared);
+    if (
+      Option.isNone(lease) ||
+      lease.value.target._tag !== "BearerConnectionTarget" ||
+      credentialConnectionId(lease.value.target.connectionId) !== connectionId ||
+      lease.value.httpAuthorization?._tag !== "Bearer" ||
+      lease.value.httpAuthorization.token === token
+    )
+      return;
+    yield* SubscriptionRef.updateSome(prepared, (current) =>
+      observed.generation === generation && Option.isSome(current) && current.value === lease.value
+        ? Option.some(
+            Option.some({ ...lease.value, httpAuthorization: { _tag: "Bearer" as const, token } }),
+          )
+        : Option.none(),
+    );
+  });
+
+  return {
     target,
     state,
     session,
@@ -1454,5 +1497,6 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     connect,
     disconnect,
     retryNow,
-  });
+    bearerStored,
+  };
 });

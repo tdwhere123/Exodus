@@ -186,12 +186,14 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
             Effect.provideService(Scope.Scope, scope),
           ),
         );
+  const headerMatchesCwd = (file: string) =>
+    piSessionHeaderNamesCwd(file, cwd).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+    );
   // Spawning on a session from another cwd would skip the handoff fork in registerThread.
   const initialSessionPath =
     input.initialNativeThreadId !== undefined &&
-    (yield* piSessionHeaderNamesCwd(input.initialNativeThreadId, cwd).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-    ))
+    (yield* headerMatchesCwd(input.initialNativeThreadId))
       ? input.initialNativeThreadId
       : undefined;
 
@@ -322,11 +324,7 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
     sessionFile: string,
     providerThreadCreatedAt: DateTime.Utc,
   ) {
-    if (
-      yield* piSessionHeaderNamesCwd(sessionFile, cwd).pipe(
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-      )
-    ) {
+    if (yield* headerMatchesCwd(sessionFile)) {
       return sessionFile;
     }
     return yield* forkSessionIntoCwd(sessionFile, { type: "nothing" }, providerThreadCreatedAt);

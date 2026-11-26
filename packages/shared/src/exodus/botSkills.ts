@@ -1,5 +1,6 @@
 import {
   PI_DRIVER_KIND,
+  isProviderWorkspaceSnapshotCurrent,
   type ProjectId,
   type ServerProvider,
   type ServerProviderSkill,
@@ -59,34 +60,54 @@ function mapProviderSkill(
   };
 }
 
+export type SkillCatalogFreshness = "unloaded" | "load_failed" | "valid_empty" | "stale" | "fresh";
+
+export function readBotSkillCatalog(
+  provider: ServerProvider | undefined,
+  targetProjectId: ProjectId | null,
+  cwd: string | null | undefined,
+  nowMs: number,
+): { freshness: SkillCatalogFreshness; discovered: ReadonlyArray<DiscoveredBotSkill> } {
+  if (provider === undefined) return { freshness: "unloaded", discovered: [] };
+  if (
+    provider.driver !== PI_DRIVER_KIND ||
+    !provider.enabled ||
+    !provider.installed ||
+    provider.availability === "unavailable" ||
+    provider.status === "error"
+  ) {
+    return { freshness: "load_failed", discovered: [] };
+  }
+  const workspace = provider.workspaceSnapshots?.find((snapshot) => snapshot.cwd === cwd);
+  const scoped = targetProjectId !== null || !!cwd;
+  if (scoped && workspace === undefined) return { freshness: "unloaded", discovered: [] };
+  if (
+    !scoped &&
+    provider.catalogDigest !== undefined &&
+    provider.loadedCatalogDigest === undefined
+  ) {
+    return { freshness: "unloaded", discovered: [] };
+  }
+  const stale =
+    workspace !== undefined
+      ? !isProviderWorkspaceSnapshotCurrent(workspace, nowMs) ||
+        workspace.slashCommandsPending === true
+      : provider.catalogDigest !== provider.loadedCatalogDigest;
+  const raw = scoped ? workspace!.skills : provider.skills;
+  const discovered = raw.flatMap((skill) => {
+    const mapped = mapProviderSkill(skill, workspace === undefined ? null : targetProjectId);
+    return mapped === null ? [] : [mapped];
+  });
+  return { freshness: stale ? "stale" : discovered.length ? "fresh" : "valid_empty", discovered };
+}
+
 export function discoveredSkillsFromProviders(
   providers: ReadonlyArray<ServerProvider>,
   targetProjectId: ProjectId | null,
   cwd?: string | null,
 ): ReadonlyArray<DiscoveredBotSkill> {
-  const discovered: Array<DiscoveredBotSkill> = [];
-  for (const provider of providers) {
-    if (
-      provider.driver !== PI_DRIVER_KIND ||
-      !provider.enabled ||
-      !provider.installed ||
-      provider.availability === "unavailable"
-    ) {
-      continue;
-    }
-    const rawSkills =
-      targetProjectId !== null && cwd
-        ? (provider.workspaceSnapshots?.find((snapshot) => snapshot.cwd === cwd)?.skills ??
-          provider.skills)
-        : provider.skills;
-    for (const skill of rawSkills) {
-      const mapped = mapProviderSkill(skill, targetProjectId);
-      if (mapped !== null) {
-        discovered.push(mapped);
-      }
-    }
-  }
-  return discovered;
+  if (providers.length !== 1) return [];
+  return readBotSkillCatalog(providers[0], targetProjectId, cwd, Date.now()).discovered;
 }
 
 /**

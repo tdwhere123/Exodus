@@ -10,7 +10,11 @@ import type {
   SkillId,
 } from "@exodus/contracts/exodus";
 import { evaluateBotModelReadiness } from "@exodus/shared/exodusModelReadiness";
-import { discoveredSkillsFromProviders, resolveBotSkills } from "@exodus/shared/exodusSkills";
+import {
+  readBotSkillCatalog,
+  resolveBotSkills,
+  type SkillCatalogFreshness,
+} from "@exodus/shared/exodusSkills";
 
 import type { DomainProjectionState } from "../projectionReducer.ts";
 
@@ -100,15 +104,23 @@ export function selectAvailableSkillsForBot(input: {
   readonly projectId: ProjectId | null;
   readonly cwd?: string | null;
 }): {
+  readonly freshness: SkillCatalogFreshness;
   readonly entries: ReadonlyArray<AvailableSkillEntry>;
   readonly allowedSkillIds: ReadonlyArray<SkillId>;
 } {
-  const discovered = discoveredSkillsFromProviders(input.providers, input.projectId, input.cwd);
-  return resolveBotSkills({
-    discovered,
-    configs: selectBotSkillConfigs(input.state, input.botId),
-    targetProjectId: input.projectId,
-  });
+  const bot = selectBotById(input.state, input.botId);
+  const provider = input.providers.find(
+    (candidate) => candidate.instanceId === bot?.defaultModel?.instanceId,
+  );
+  const catalog = readBotSkillCatalog(provider, input.projectId, input.cwd, Date.now());
+  return {
+    freshness: catalog.freshness,
+    ...resolveBotSkills({
+      discovered: catalog.discovered,
+      configs: selectBotSkillConfigs(input.state, input.botId),
+      targetProjectId: input.projectId,
+    }),
+  };
 }
 
 export function selectBotBatchCreateCardView(

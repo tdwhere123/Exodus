@@ -16,12 +16,34 @@ import {
 import { readExecutionSnapshot } from "./executionSnapshots.ts";
 import { sameWorkspace } from "./executionStart.ts";
 
-const AdoptionJson = Schema.fromJsonString(ActualExecutionAdoption);
+const FieldProvenance = Schema.Literals([
+  "requested",
+  "resolved",
+  "host_enforced",
+  "provider_observed",
+  "unknown",
+]);
+const AdoptionEvidence = Schema.Struct({
+  ...ActualExecutionAdoption.fields,
+  provenance: Schema.optionalKey(
+    Schema.Struct({
+      instanceId: FieldProvenance,
+      model: FieldProvenance,
+      effort: FieldProvenance,
+      workspaceIdentity: FieldProvenance,
+      multiRootDegraded: FieldProvenance,
+      toolPolicyRevision: FieldProvenance,
+      skillIds: FieldProvenance,
+    }),
+  ),
+  observationStatus: Schema.optionalKey(Schema.Literals(["observed", "unavailable", "failed"])),
+});
+const AdoptionJson = Schema.fromJsonString(AdoptionEvidence);
 const encodeAdoption = Schema.encodeEffect(AdoptionJson);
 const decodeAdoption = Schema.decodeUnknownEffect(AdoptionJson);
 const decodeModel = Schema.decodeUnknownOption(ExplicitPiModelSelection);
 
-type AdoptionObservation = Omit<ActualExecutionAdoption, "snapshotId" | "discrepancies">;
+type AdoptionObservation = Omit<typeof AdoptionEvidence.Type, "snapshotId" | "discrepancies">;
 
 function compareAdoption(
   snapshot: ExecutionSnapshot,
@@ -97,6 +119,7 @@ export const recordProviderExecutionAdoption = Effect.fn("ExodusExecutionAdoptio
   function* (input: {
     readonly runId: RunId;
     readonly session: Pick<ProviderAdapterV2SessionRuntime, "instanceId" | "observeExecution">;
+    readonly hostToolPolicyRevision?: ExecutionSnapshot["toolPolicyRevision"];
     readonly workspaceIdentity: WorkspaceIdentity;
     readonly multiRootDegraded: boolean | null;
     readonly skills: ReadonlyArray<{
@@ -106,9 +129,11 @@ export const recordProviderExecutionAdoption = Effect.fn("ExodusExecutionAdoptio
     }>;
   }) {
     const { session, skills } = input;
-    const observed = Option.getOrUndefined(
-      yield* (session.observeExecution ?? Effect.undefined).pipe(Effect.option),
-    );
+    const observation =
+      session.observeExecution === undefined
+        ? undefined
+        : yield* Effect.result(session.observeExecution);
+    const observed = observation?._tag === "Success" ? observation.success : undefined;
     const modelSelection =
       observed === undefined
         ? null
@@ -131,11 +156,31 @@ export const recordProviderExecutionAdoption = Effect.fn("ExodusExecutionAdoptio
     const adoption = yield* recordExecutionAdoption(
       {
         runId: input.runId,
+        observationStatus:
+          observation === undefined
+            ? "unavailable"
+            : observed === undefined
+              ? "failed"
+              : "observed",
+        provenance: {
+          instanceId: "resolved",
+          effort: modelSelection === null ? "unknown" : "provider_observed",
+          model: modelSelection === null ? "unknown" : "provider_observed",
+          workspaceIdentity: "host_enforced",
+          multiRootDegraded: input.multiRootDegraded === null ? "unknown" : "resolved",
+          toolPolicyRevision:
+            observed?.toolPolicyRevision !== undefined
+              ? "provider_observed"
+              : input.hostToolPolicyRevision !== undefined
+                ? "host_enforced"
+                : "unknown",
+          skillIds: observed === undefined ? "unknown" : "provider_observed",
+        },
         observedAt: DateTime.formatIso(yield* DateTime.now),
         modelSelection,
         workspaceIdentity: input.workspaceIdentity,
         multiRootDegraded: input.multiRootDegraded,
-        toolPolicyRevision: observed?.toolPolicyRevision ?? null,
+        toolPolicyRevision: observed?.toolPolicyRevision ?? input.hostToolPolicyRevision ?? null,
         skillIds: observed === undefined ? null : adoptedSkills,
         ...(unmappedSkills.length === 0 ? {} : { unmappedSkills }),
       },

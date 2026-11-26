@@ -45,38 +45,16 @@ import {
 
 type SessionCore = Pick<
   PiSessionCore,
-  | "pendingWake"
-  | "threadState"
-  | "closed"
-  | "stopRequested"
-  | "connection"
-  | "extensionStatusReset"
-  | "sessionEntity"
-  | "updateProviderSession"
-  | "rollbackBarrier"
-  | "sessionEventPermit"
-  | "unsolicitedActivityDetected"
+  | "deps"
   | "emit"
+  | "idleCompaction"
+  | "lifecycle"
   | "projectionCtx"
-  | "selectionState"
+  | "sendPrompt"
+  | "state"
   | "streamProjectionCtx"
   | "toolProjectionCtx"
-  | "releasedPromptTurnId"
-  | "pendingPromptResponses"
-  | "outOfTurnExtensionErrors"
-  | "initialActivationPending"
-  | "initialActivationDone"
-  | "compactionPrompts"
-  | "clearingTurn"
-  | "sendPrompt"
-  | "idleCompaction"
-  | "runtimeRetired"
-  | "pendingPromptResponsesDrained"
-  | "events"
-  | "scope"
-  | "input"
-  | "protocolError"
-  | "continuationRequests"
+  | "updateProviderSession"
 >;
 
 type Dependencies = {
@@ -109,15 +87,15 @@ export class PiSessionEventPump {
     function* (this: PiSessionEventPump, wake: PiWake) {
       const self = this;
       if (
-        self.core.pendingWake !== wake ||
-        self.core.threadState !== wake.state ||
-        self.core.closed
+        self.core.state.pendingWake !== wake ||
+        self.core.state.threadState !== wake.state ||
+        self.core.state.closed
       )
         return;
-      self.core.pendingWake = null;
-      self.core.stopRequested = true;
+      self.core.state.pendingWake = null;
+      self.core.lifecycle.requestStop();
       yield* self.dependencies.cancelPendingPrompts(yield* DateTime.now);
-      yield* self.core.connection.terminate;
+      yield* self.core.state.connection.terminate;
     },
   );
 
@@ -133,18 +111,18 @@ export class PiSessionEventPump {
       if (
         turn === null &&
         state?.providerThread.appThreadId != null &&
-        self.core.continuationRequests !== undefined &&
-        !self.core.closed &&
-        !self.core.stopRequested
+        self.core.deps.continuationRequests !== undefined &&
+        !self.core.state.closed &&
+        !self.core.state.stopRequested
       ) {
         const wake: PiWake = { state, events: [event] };
-        self.core.pendingWake = wake;
-        if (self.core.rollbackBarrier !== null) {
+        self.core.state.pendingWake = wake;
+        if (self.core.state.rollbackBarrier !== null) {
           yield* self.stopPendingWake(wake);
           return;
         }
         yield* self.core.updateProviderSession("running", null);
-        yield* self.core.continuationRequests
+        yield* self.core.deps.continuationRequests
           .offer({
             threadId: state.providerThread.appThreadId,
             providerThreadId: state.providerThread.id,
@@ -152,11 +130,11 @@ export class PiSessionEventPump {
             detail: null,
             delivery: "adapter_buffered",
             dispatchIfCurrent: (dispatch) =>
-              self.core.sessionEventPermit.withPermits(1)(
+              self.core.deps.sessionEventPermit.withPermits(1)(
                 Effect.suspend(() =>
-                  self.core.pendingWake === wake &&
-                  self.core.threadState === state &&
-                  !self.core.closed
+                  self.core.state.pendingWake === wake &&
+                  self.core.state.threadState === state &&
+                  !self.core.state.closed
                     ? dispatch.pipe(
                         Effect.asSome,
                         Effect.tapError(() => self.stopPendingWake(wake)),
@@ -165,15 +143,15 @@ export class PiSessionEventPump {
                 ),
               ),
             clearIfCurrent: () =>
-              self.core.sessionEventPermit.withPermits(1)(self.stopPendingWake(wake)),
+              self.core.deps.sessionEventPermit.withPermits(1)(self.stopPendingWake(wake)),
           })
           .pipe(Effect.tapError(() => self.stopPendingWake(wake)));
         return;
       }
       if (turn === null) {
-        self.core.unsolicitedActivityDetected = true;
+        self.core.state.unsolicitedActivityDetected = true;
         yield* self.core.updateProviderSession("error", PI_UNSOLICITED_ACTIVITY_ERROR);
-        yield* self.core.connection.terminate;
+        yield* self.core.state.connection.terminate;
         return;
       }
       turn.sawAgentActivity = true;
@@ -204,7 +182,7 @@ export class PiSessionEventPump {
         self.core.projectionCtx,
         turn,
         event["usage"],
-        self.core.selectionState.contextWindow,
+        self.core.state.selectionState.contextWindow,
       );
       yield* projectPiAssistantMessageDelta(
         self.core.streamProjectionCtx,
@@ -282,7 +260,7 @@ export class PiSessionEventPump {
       );
       if (
         (turn.settleWhenIdle || !turn.sawAgentActivity) &&
-        self.core.releasedPromptTurnId !== turn.providerTurn.id
+        self.core.state.releasedPromptTurnId !== turn.providerTurn.id
       ) {
         yield* self.dependencies.scheduleSettleProbe(turn, turn.settleWhenIdle);
       }
@@ -348,7 +326,7 @@ export class PiSessionEventPump {
         turn.settleProbeGeneration += 1;
         if (
           turn.adoptedWake &&
-          self.core.pendingPromptResponses.some(
+          self.core.state.pendingPromptResponses.some(
             (pending) =>
               pending.providerTurnId === turn.providerTurn.id && pending.kind === "turn_start",
           )
@@ -364,9 +342,9 @@ export class PiSessionEventPump {
     function* (this: PiSessionEventPump, event: PiRpcRecord) {
       const self = this;
       if (event["type"] === "exodus.extension_status_reset") {
-        const reset = self.core.extensionStatusReset;
+        const reset = self.core.state.extensionStatusReset;
         if (reset !== null && event["reset"] === reset) {
-          reset.previous = self.core.sessionEntity.extensionStatuses ?? [];
+          reset.previous = self.core.state.sessionEntity.extensionStatuses ?? [];
           reset.touched.clear();
           yield* self.dependencies.clearExtensionStatuses();
           yield* Deferred.succeed(reset.ready, undefined);
@@ -381,20 +359,20 @@ export class PiSessionEventPump {
       // Model hooks can show dialogs before turn ownership; keep requests session-scoped and buffer output.
       const interactiveUiRequest = isPiInteractiveExtensionUiEvent(event);
       if (
-        self.core.threadState?.activeTurn === null &&
-        self.core.pendingWake !== null &&
+        self.core.state.threadState?.activeTurn === null &&
+        self.core.state.pendingWake !== null &&
         !interactiveUiRequest &&
         !String(event["type"]).startsWith("exodus.") &&
         event["type"] !== "response"
       ) {
-        self.core.pendingWake.events.push(event);
+        self.core.state.pendingWake.events.push(event);
         if (event["type"] === "agent_start")
           yield* self.core.updateProviderSession("running", null);
         if (event["type"] === "agent_settled")
           yield* self.core.updateProviderSession("ready", null);
         return;
       }
-      const state = self.core.threadState;
+      const state = self.core.state.threadState;
       const turn = state?.activeTurn ?? null;
       switch (event["type"]) {
         case "agent_start":
@@ -473,14 +451,17 @@ export class PiSessionEventPump {
         case "exodus.ui_request_expired":
           return yield* self.dependencies.expirePrompt(event);
         case "exodus.flush_extension_errors": {
-          for (const extensionError of self.core.outOfTurnExtensionErrors.splice(0)) {
+          for (const extensionError of self.core.state.outOfTurnExtensionErrors.splice(0)) {
             yield* self.dependencies.emitExtensionError(extensionError);
           }
           return;
         }
         case "exodus.rollback_barrier": {
-          if (self.core.rollbackBarrier !== null && event["barrier"] === self.core.rollbackBarrier)
-            yield* Deferred.succeed(self.core.rollbackBarrier, undefined);
+          if (
+            self.core.state.rollbackBarrier !== null &&
+            event["barrier"] === self.core.state.rollbackBarrier
+          )
+            yield* Deferred.succeed(self.core.state.rollbackBarrier, undefined);
           return;
         }
         case "exodus.settle_probe":
@@ -495,25 +476,8 @@ export class PiSessionEventPump {
     { self: this },
     function* (this: PiSessionEventPump, cause: Cause.Cause<unknown>) {
       const self = this;
-      self.core.runtimeRetired = true;
-      const state = self.core.threadState;
-      self.core.closed = true;
-      if (self.core.pendingPromptResponsesDrained !== null)
-        yield* Deferred.fail(
-          self.core.pendingPromptResponsesDrained,
-          self.core.protocolError("Pi transport closed while awaiting prompt acknowledgment"),
-        );
-      if (self.core.extensionStatusReset !== null)
-        yield* Deferred.fail(
-          self.core.extensionStatusReset.ready,
-          self.core.protocolError("Pi transport closed during status reset"),
-        );
-      if (self.core.rollbackBarrier !== null)
-        yield* Deferred.fail(
-          self.core.rollbackBarrier,
-          self.core.protocolError("Pi transport closed during rollback"),
-        );
-      self.core.pendingWake = null;
+      const state = self.core.state.threadState;
+      yield* self.core.lifecycle.retire;
       const interrupted = state?.activeTurn?.interrupted === true;
       if (state?.activeTurn != null) {
         state.activeTurn.failure = interrupted
@@ -527,94 +491,96 @@ export class PiSessionEventPump {
       } else {
         yield* self.dependencies.cancelPendingPrompts(yield* DateTime.now);
       }
-      if (self.core.unsolicitedActivityDetected) {
+      if (self.core.state.unsolicitedActivityDetected) {
         yield* self.core.updateProviderSession("error", PI_UNSOLICITED_ACTIVITY_ERROR);
-        yield* Queue.end(self.core.events);
-      } else if (self.core.stopRequested) {
+        yield* Queue.end(self.core.deps.events);
+      } else if (self.core.state.stopRequested) {
         yield* self.core.updateProviderSession("stopped", null);
-        yield* Queue.end(self.core.events);
+        yield* Queue.end(self.core.deps.events);
       } else {
         yield* self.core.updateProviderSession(
           "error",
           interrupted ? "Pi process was stopped." : "Pi process exited unexpectedly.",
         );
         yield* Queue.fail(
-          self.core.events,
+          self.core.deps.events,
           new ProviderAdapter.ProviderAdapterEventStreamError({
             driver: PI_PROVIDER,
-            providerSessionId: self.core.input.providerSessionId,
+            providerSessionId: self.core.deps.input.providerSessionId,
             cause,
           }),
         );
       }
     },
-    (effect) => this.core.sessionEventPermit.withPermits(1)(effect),
+    (effect) => this.core.deps.sessionEventPermit.withPermits(1)(effect),
   );
 
   runEventPump() {
     const self = this;
     return Effect.gen(function* () {
       while (true) {
-        const activeConnection = self.core.connection;
+        const activeConnection = self.core.state.connection;
         const event = yield* Queue.take(activeConnection.events).pipe(
           Effect.catchTags({
             // Untraced: this runs inside the per-event pump loop.
             PiRpcError: Effect.fnUntraced(function* (error: PiRpcError) {
               // Let activation replace the failed startup before publishing its transport error.
-              if (self.core.initialActivationPending)
-                yield* Deferred.await(self.core.initialActivationDone);
-              if (activeConnection !== self.core.connection) return undefined;
+              if (self.core.state.initialActivationPending)
+                yield* Deferred.await(self.core.deps.initialActivationDone);
+              if (activeConnection !== self.core.state.connection) return undefined;
               return yield* error;
             }),
           }),
         );
-        if (event === undefined || activeConnection !== self.core.connection) continue;
-        yield* self.core.sessionEventPermit.withPermits(1)(
+        if (event === undefined || activeConnection !== self.core.state.connection) continue;
+        yield* self.core.deps.sessionEventPermit.withPermits(1)(
           Effect.gen(function* () {
             // Tracked here rather than in handleSessionEvent, which also
             // replays buffered wake events after they were observed.
-            if (event["type"] === "compaction_start") self.core.compactionPrompts.start();
+            if (event["type"] === "compaction_start") self.core.state.compactionPrompts.start();
             if (event["type"] === "compaction_end") {
               // Release before the settlement probe. Clear drains its interrupted turn.
-              for (const held of self.core.compactionPrompts.end(
-                self.core.clearingTurn?.providerTurn.id,
+              for (const held of self.core.state.compactionPrompts.end(
+                self.core.state.clearingTurn?.providerTurn.id,
               )) {
-                const turn = self.core.threadState?.activeTurn;
+                const turn = self.core.state.threadState?.activeTurn;
                 if (
                   turn?.providerTurn.id !== held.providerTurnId ||
                   turn.interrupted ||
-                  self.core.stopRequested
+                  self.core.state.stopRequested
                 ) {
                   yield* self.dependencies.finishExodusSteer(held.assemblyId);
                   continue;
                 }
                 yield* self.core.sendPrompt(held);
-                self.core.releasedPromptTurnId = held.providerTurnId;
+                self.core.state.releasedPromptTurnId = held.providerTurnId;
               }
             }
-            const clearing = self.core.clearingTurn;
+            const clearing = self.core.state.clearingTurn;
             if (clearing !== null && event["type"] === "response") {
               const reply = clearing.steerQueue.acceptClearReply(
                 event,
                 () =>
-                  self.core.threadState?.activeTurn !== clearing ||
-                  self.core.pendingPromptResponses.some(
+                  self.core.state.threadState?.activeTurn !== clearing ||
+                  self.core.state.pendingPromptResponses.some(
                     (prompt) => prompt.providerTurnId === clearing.providerTurn.id,
                   ),
               );
               if (reply !== undefined) return yield* Effect.asVoid(reply);
             }
             if (
-              self.core.threadState?.activeTurn === null &&
+              self.core.state.threadState?.activeTurn === null &&
               self.core.idleCompaction.observe(event)
             )
               return;
             yield* self
               .handleSessionEvent(event)
-              .pipe(Effect.ensuring(Effect.sync(() => (self.core.releasedPromptTurnId = null))));
+              .pipe(
+                Effect.ensuring(Effect.sync(() => (self.core.state.releasedPromptTurnId = null))),
+              );
           }),
         );
       }
-    }).pipe(Effect.catchCause(this.retireRuntime), Effect.forkIn(self.core.scope));
+    }).pipe(Effect.catchCause(this.retireRuntime), Effect.forkIn(self.core.deps.scope));
   }
 }

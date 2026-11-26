@@ -16,7 +16,14 @@ import { vi } from "vite-plus/test";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
-import { classifyScope, make, ownedAgentSlice, type ScopeState } from "./agentScope.ts";
+import {
+  classifyScope,
+  drainOperationScope,
+  make,
+  ownedAgentSlice,
+  verifyOperationMember,
+  type ScopeState,
+} from "./agentScope.ts";
 
 const GiB = 1024 ** 3;
 const memory = vi.hoisted(() => ({ total: 16 * 1024 ** 3, swapKb: 2 * 1024 ** 2 }));
@@ -34,6 +41,32 @@ const running: ScopeState = {
 };
 
 describe("classifyScope", () => {
+  it.effect(
+    "requires both kernel membership and the configured cap, and keeps unknown drain charged",
+    () => {
+      const group = "/sys/fs/cgroup/fixture/operation";
+      let kernelPath = "/elsewhere";
+      const files = FileSystem.layerNoop({
+        readFileString: (path) =>
+          Effect.succeed(
+            path === "/proc/42/cgroup"
+              ? "0::" + kernelPath
+              : path.endsWith("/cgroup.procs")
+                ? "42\n"
+                : path.endsWith("/memory.max")
+                  ? "1024"
+                  : "",
+          ),
+      });
+      return Effect.gen(function* () {
+        expect(yield* verifyOperationMember(group, 42, 1024)).toBe(false);
+        kernelPath = "/fixture/operation";
+        expect(yield* verifyOperationMember(group, 42, 1024)).toBe(true);
+        expect(yield* verifyOperationMember(group, 42, 512)).toBe(false);
+        expect(yield* drainOperationScope(group, false)).toEqual({ empty: false, oomKilled: null });
+      }).pipe(Effect.provide(files));
+    },
+  );
   it("reports an OOM kill only once systemd records it", () => {
     expect(classifyScope({ ...running, activeState: "failed", result: "oom-kill" })).toBe(
       "oom-killed",

@@ -33,5 +33,3 @@ export interface ProviderAdapterDriver<Config, R = never> {
     R | Scope.Scope
   >;
 }
-
-export type AnyProviderAdapterDriver<R = never> = ProviderAdapterDriver<any, R>;

@@ -101,7 +101,8 @@ async function permit(url, signal, body) {
     request.once("error", reject);
     request.end(body);
   });
-  if (status !== 204) throw new Error("Exodus denied this Pi execution send.");
+  if (status === 403) throw new Error("Exodus denied this Pi execution send.");
+  if (status !== 204) throw new Error("Exodus execution permit service failed (HTTP " + status + ").");
 }
 
 async function guardedFetch(input, init) {
@@ -297,6 +298,34 @@ const guard = Object.freeze({
     } finally {
       installingTransport = false;
     }
+  },
+  async resource(body, signal) {
+    if (!bridgeReady || maintenanceAtStartup !== undefined) throw new Error("Managed bash is unavailable.");
+    const data = JSON.stringify({ ...body, phase: "resource" });
+    const timeout = signalTimeout(5_000);
+    return new Promise((resolve, reject) => {
+      const req = localRequest(endpoint, {
+        method: "POST", agent: false, headers: {
+          ...permitHeaders, "content-type": "application/json", "content-length": Buffer.byteLength(data),
+        },
+        signal: signal ? combineSignals([timeout, signal]) : timeout,
+      }, async (res) => {
+        try {
+          let text = "";
+          for await (const chunk of res) {
+            text += chunk;
+            if (text.length > 8192) throw new Error("Invalid resource response");
+          }
+          if (res.statusCode === 403) throw new Error("Exodus refused the bash operation.");
+          if (res.statusCode >= 500 && !text) throw new Error("Resource admission service failed (HTTP " + res.statusCode + ").");
+          const result = JSON.parse(text);
+          if (![200, 202].includes(res.statusCode)) throw new Error("Resource admission failed: " + result.reason);
+          resolve(result);
+        } catch (error) { reject(error); }
+      });
+      req.once("error", reject);
+      req.end(data);
+    });
   },
   async permit(signal, assemblies) {
     if (!bridgeReady) throw new Error("The authorized Pi MCP bridge is unavailable.");
@@ -500,6 +529,10 @@ const codingAgent = (source) => {
   patched = replaceOnce(patched,
     "updateSkillsFromPaths(skillPaths,metadataByPath){let skillsResult;",
     "updateSkillsFromPaths(skillPaths,metadataByPath){skillPaths=skillPaths.filter(globalThis.__exodusTransportGuard.skillPath);let skillsResult;");
+  // The raw RPC command runs before model-tool authorization, even with another user_bash hook.
+  patched = replaceOnce(patched,
+    'case"bash":{let eventResult=await session.extensionRunner.emitUserBash(',
+    'case"bash":{if(globalThis.__exodusTransportGuard)throw new Error("Unmanaged RPC bash is disabled for protected executions.");let eventResult=await session.extensionRunner.emitUserBash(');
   patched = patchPromptFraming(patched);
   patched = patchAssemblyTracking(patched);
   // Observe the exact request options that Pi passes to its own cache warmer.
