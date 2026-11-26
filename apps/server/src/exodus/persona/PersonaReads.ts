@@ -1,11 +1,10 @@
 import {
   PersonaIntegrityError,
-  SourceId,
+  type PersonaHistoryQueryRequest,
   documentKindFromSelector,
   emptyPersonaDocument,
   ownerFromSelector,
   type BotId,
-  type PersonaDocumentKind,
   type PersonaDocumentSelector,
   type PersonaDocumentView,
   type PersonaHistoryEntry,
@@ -17,8 +16,6 @@ import * as Effect from "effect/Effect";
 import { readVerifiedBlob } from "./PersonaBlobs.ts";
 import { PersonaRevisionNotFoundError, type PersonaFileContext } from "./PersonaFiles.ts";
 import { listHistory, readPointer, readVersion, type VersionRow } from "./PersonaStore.ts";
-
-const sourceRefOf = (value: string | null) => (value === null ? null : SourceId.make(value));
 
 const documentView = (
   selector: PersonaDocumentSelector,
@@ -34,33 +31,51 @@ const documentView = (
   charLength: row.charLength,
   updatedAt,
   triggerSource: row.triggerSource,
-  sourceRef: sourceRefOf(row.sourceRef),
+  sourceRef: row.sourceRef,
   previousRevision: row.previousRevision,
   integrity: "ok",
 });
 
-const historyEntry = (row: VersionRow, content: string): PersonaHistoryEntry => ({
+const blobOf = (files: PersonaFileContext, row: VersionRow) =>
+  readVerifiedBlob({ files, relativePath: row.relativePath, digest: row.digest, documentKind: row.documentKind, revision: row.revision });
+
+const historyEntry = (row: VersionRow, content?: string): PersonaHistoryEntry => ({
   revision: row.revision,
   createdAt: row.createdAt,
   triggerSource: row.triggerSource,
-  sourceRef: sourceRefOf(row.sourceRef),
+  sourceRef: row.sourceRef,
   previousRevision: row.previousRevision,
   digest: row.digest,
   byteLength: row.byteLength,
   charLength: row.charLength,
-  content,
+  ...(content === undefined ? {} : { content }),
+});
+
+const readHistoryPage = Effect.fn("PersonaDocuments.readHistory")(function* (
+  files: PersonaFileContext,
+  selector: PersonaDocumentSelector,
+  page: Omit<PersonaHistoryQueryRequest, "selector"> = {},
+) {
+  const limit = page.limit === undefined ? undefined : Math.min(200, Math.max(1, Math.trunc(page.limit) || 1));
+  const rows = yield* listHistory(ownerFromSelector(selector), selector.kind, {
+    ...page, ...(limit === undefined ? {} : { limit }),
+  });
+  const hasMore = limit !== undefined && rows.length > limit;
+  const entries = yield* Effect.forEach(hasMore ? rows.slice(0, limit) : rows, (row) =>
+    page.includeContent === false
+      ? Effect.succeed(historyEntry(row))
+      : blobOf(files, row).pipe(
+          Effect.map((content) => historyEntry(row, content)),
+        ),
+  );
+  return {
+    selector, entries,
+    ...(limit === undefined ? {} : { hasMore }),
+    ...(hasMore ? { nextBeforeRevision: entries[entries.length - 1]!.revision } : {}),
+  };
 });
 
 export const personaReads = (files: PersonaFileContext) => {
-  const blobOf = Effect.fn("PersonaDocuments.readBlob")(function* (
-    relativePath: string,
-    digest: string,
-    documentKind: PersonaDocumentKind,
-    revision: Revision,
-  ) {
-    return yield* readVerifiedBlob({ files, relativePath, digest, documentKind, revision });
-  });
-
   const loadCurrent = Effect.fn("PersonaDocuments.loadCurrent")(function* (
     selector: PersonaDocumentSelector,
   ) {
@@ -84,28 +99,8 @@ export const personaReads = (files: PersonaFileContext) => {
   ) {
     const loaded = yield* loadCurrent(selector);
     if (loaded === undefined) return emptyPersonaDocument(selector);
-    const content = yield* blobOf(
-      loaded.row.relativePath,
-      loaded.row.digest,
-      loaded.row.documentKind,
-      loaded.row.revision,
-    );
+    const content = yield* blobOf(files, loaded.row);
     return documentView(selector, loaded.row, content, loaded.updatedAt);
-  });
-
-  const readHistory = Effect.fn("PersonaDocuments.readHistory")(function* (
-    selector: PersonaDocumentSelector,
-  ) {
-    const rows = yield* listHistory(
-      ownerFromSelector(selector),
-      documentKindFromSelector(selector),
-    );
-    const entries = yield* Effect.forEach(rows, (row) =>
-      blobOf(row.relativePath, row.digest, row.documentKind, row.revision).pipe(
-        Effect.map((content) => historyEntry(row, content)),
-      ),
-    );
-    return { selector, entries };
   });
 
   const contentAt = Effect.fn("PersonaDocuments.contentAt")(function* (
@@ -120,7 +115,7 @@ export const personaReads = (files: PersonaFileContext) => {
     if (row === undefined) {
       return yield* new PersonaRevisionNotFoundError({ selector, revision });
     }
-    return yield* blobOf(row.relativePath, row.digest, row.documentKind, row.revision);
+    return yield* blobOf(files, row);
   });
 
   const pointerRevision = Effect.fn("PersonaDocuments.pointerRevision")(function* (
@@ -150,7 +145,7 @@ export const personaReads = (files: PersonaFileContext) => {
         revision,
       });
     }
-    const content = yield* blobOf(row.relativePath, row.digest, row.documentKind, row.revision);
+    const content = yield* blobOf(files, row);
     return documentView(selector, row, content, row.createdAt);
   });
 
@@ -172,5 +167,12 @@ export const personaReads = (files: PersonaFileContext) => {
     };
   });
 
-  return { materialize, readHistory, contentAt, pointerRevision, readPinned };
+  return {
+    materialize,
+    readHistory: (selector: PersonaDocumentSelector, page?: Omit<PersonaHistoryQueryRequest, "selector">) =>
+      readHistoryPage(files, selector, page),
+    contentAt,
+    pointerRevision,
+    readPinned,
+  };
 };

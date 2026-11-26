@@ -17,7 +17,6 @@ import {
   withPinnedDirectory,
 } from "./PersonaDirectories.ts";
 import {
-  PERSONA_TEMP_PREFIX,
   botPersonaDirectory,
   PersonaStorageError,
   type PersonaFileContext,
@@ -131,7 +130,7 @@ async function sweepDirectory(
       removed += await withPinnedDirectory(target, false, (pinned) =>
         sweepDirectory(pinned, `${relative}/`, referenced),
       ).catch(skipUnavailableDirectory);
-    } else if (entry.name.startsWith(PERSONA_TEMP_PREFIX) || !referenced.has(relative)) {
+    } else if (!referenced.has(relative)) {
       try {
         await NodeFSP.unlink(target);
         removed += 1;

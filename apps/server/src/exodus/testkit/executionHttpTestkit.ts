@@ -12,6 +12,7 @@ import {
 } from "@exodus/provider-core/server/mcpSession";
 import {
   ExecutionSnapshot,
+  isPersonaBearingBindingKind,
   type ExecutionCallerContext,
   type ExplicitPiModelSelection,
 } from "@exodus/contracts/exodus";
@@ -99,6 +100,10 @@ export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(functi
   const caller = input.caller ?? mainCaller;
   const { threadId } = caller;
   const projectId = caller.projectId ?? projectA;
+  const documents = yield* Effect.serviceOption(PersonaDocuments);
+  if (isPersonaBearingBindingKind(caller.kind) && Option.isSome(documents)) {
+    yield* documents.value.resolveVersionRefs(caller.botId);
+  }
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
     INSERT OR IGNORE INTO orchestration_v2_projection_threads (

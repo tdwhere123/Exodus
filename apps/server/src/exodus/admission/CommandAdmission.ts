@@ -113,6 +113,8 @@ export class CommandAdmission extends Context.Service<
       envelope: CommandEnvelope,
       write: Effect.Effect<AdmissionWrite, PreconditionError | SqlError, SqlClient.SqlClient>,
       eventSink?: Pick<EventSinkV2Shape, "withProviderBatch" | "write">,
+      prepare?: (commit: Effect.Effect<CommandReceipt, CommandError>) =>
+        Effect.Effect<CommandReceipt, CommandError, SqlClient.SqlClient>,
     ) => Effect.Effect<CommandReceipt, CommandError>;
     readonly admitWithNativeControl?: Effect.Success<
       ReturnType<typeof makeReservedCommandAdmission>
@@ -127,7 +129,7 @@ const make = Effect.gen(function* () {
   const documents = yield* Effect.serviceOption(PersonaDocuments);
 
   const admit: CommandAdmission["Service"]["admit"] = Effect.fn("ExodusCommandAdmission.admit")(
-    function* (envelope, write, eventSink) {
+    function* (envelope, write, eventSink, prepare) {
       // Nested admission would notify subscribers before the outer commit.
       if (
         yield* Effect.serviceOption(sql.transactionService).pipe(
@@ -207,7 +209,7 @@ const make = Effect.gen(function* () {
         };
       });
 
-      return yield* Effect.uninterruptibleMask((restore) =>
+      const transact = Effect.uninterruptibleMask((restore) =>
         // The event sink supplies the outer transaction and publishes agent events after commit.
         (eventSink === undefined
           ? sql.withTransaction(restore(commit))
@@ -232,6 +234,14 @@ const make = Effect.gen(function* () {
           cause._tag === "request_conflict" ? cause : ({ _tag: "internal_fault" } as const),
         ),
       );
+      if (prepare === undefined) return yield* transact;
+      const stored = yield* readReceipt(sql, requestId).pipe(
+        Effect.mapError(() => ({ _tag: "internal_fault" } as const)),
+      );
+      // Replay validates the fingerprint in the transaction and needs no staged files.
+      return yield* stored === undefined
+        ? prepare(transact).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+        : transact;
     },
   );
   const admitWithNativeControl = yield* makeReservedCommandAdmission(sql, events);

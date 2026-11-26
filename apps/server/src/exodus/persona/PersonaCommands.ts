@@ -6,6 +6,8 @@ import {
   RevertPersonaDocumentCommand,
   RevertPersonaDocumentPayload,
   type CommandEnvelope,
+  type CommandReceipt,
+  type CommandError,
   type PersonaDocumentWriteResult,
   type PersonaMutationReceipt,
   type PersonaDocumentTooLargeError,
@@ -13,6 +15,7 @@ import {
   type PersonaKindNotWritableError,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { SqlError } from "effect/sql/SqlError";
 
@@ -126,7 +129,31 @@ export const makePersonaCommandHandlers = (
   documents: PersonaDocuments["Service"],
 ): ReadonlyMap<string, (envelope: CommandEnvelope) => PersonaWrite> =>
   new Map([
-    [EditAboutMeCommand, editAboutMe(documents)],
+    [EditAboutMeCommand, Object.assign(editAboutMe(documents), { prepare: preparePersonaCommand(documents) })],
     [RevertPersonaDocumentCommand, revertDocument(documents)],
-    [ResetPersonaDocumentCommand, resetDocument(documents)],
+    [ResetPersonaDocumentCommand, Object.assign(resetDocument(documents), { prepare: preparePersonaCommand(documents) })],
   ]);
+
+const preparePersonaCommand = (documents: PersonaDocuments["Service"]) =>
+  Effect.fn("PersonaCommands.prepare")(function* (
+    envelope: CommandEnvelope,
+    use: Effect.Effect<CommandReceipt, CommandError>,
+  ) {
+    if (envelope.command === EditAboutMeCommand) {
+      const payload = Schema.decodeUnknownOption(EditAboutMePayload)(envelope.payload);
+      if (Option.isSome(payload)) {
+        return yield* documents.withStagedBlobs(
+          [{ selector: { kind: "about_me" }, content: payload.value.content }], use,
+        ).pipe(Effect.catchTag("PersonaStorageError", () => Effect.fail(faultError)));
+      }
+    }
+    if (envelope.command === ResetPersonaDocumentCommand) {
+      const payload = Schema.decodeUnknownOption(ResetPersonaDocumentPayload)(envelope.payload);
+      if (Option.isSome(payload) && payload.value.selector.kind !== "public_baseline") {
+        return yield* documents.withStagedBlobs(
+          [{ selector: payload.value.selector, content: "" }], use,
+        ).pipe(Effect.catchTag("PersonaStorageError", () => Effect.fail(faultError)));
+      }
+    }
+    return yield* use;
+  });

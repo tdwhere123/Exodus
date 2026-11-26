@@ -1,5 +1,5 @@
 import type { CommandEnvelope } from "@exodus/contracts/exodus";
-import { SegmentUserCommands } from "@exodus/contracts/exodus";
+import { MainUpdateModelCommand, SegmentUserCommands } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -9,6 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
 import { CommandAdmission } from "../admission/CommandAdmission.ts";
 import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
+import { mainCommandHandlers } from "../main/mainCommands.ts";
 import { readReceipt } from "../persistence/CommandReceipts.ts";
 import {
   freshSegmentThreadId,
@@ -17,7 +18,7 @@ import {
   writeSegmentCommandInTx,
 } from "./segmentCommands.ts";
 
-const commands = new Set<string>(SegmentUserCommands);
+const commands = new Set<string>([...SegmentUserCommands, MainUpdateModelCommand]);
 export const isSegmentCommand = (command: string) => commands.has(command);
 
 const unavailable = { _tag: "configuration_unavailable" } as const;
@@ -69,6 +70,8 @@ export const makeSegmentDispatch = Effect.fn("SegmentService.makeDispatch")(func
   const internalFault = { _tag: "internal_fault" } as const;
 
   return Effect.fn("SegmentService.dispatch")(function* (envelope: CommandEnvelope) {
+    const modelWrite = mainCommandHandlers.get(envelope.command);
+    if (modelWrite !== undefined) return yield* admission.admit(envelope, modelWrite(envelope));
     const receipt = yield* readReceipt(sql, envelope.requestId).pipe(
       Effect.mapError(() => internalFault),
     );

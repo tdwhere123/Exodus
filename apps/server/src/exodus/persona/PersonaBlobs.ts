@@ -106,6 +106,7 @@ async function publishBlob(
   try {
     try {
       await file.writeFile(input.content);
+      await file.sync();
     } finally {
       await file.close();
     }
@@ -141,4 +142,20 @@ export const writePersonaBlob = Effect.fn("PersonaBlobs.write")(function* (input
   if (status !== "match") {
     return yield* new PersonaIntegrityError({ anomaly: "tampered", documentKind, revision: null });
   }
+});
+
+export const removePersonaBlob = Effect.fn("PersonaBlobs.remove")(function* (
+  files: PersonaFileContext,
+  relativePath: string,
+) {
+  const segments = relativePath.split("/");
+  const platform = yield* HostProcess.Platform;
+  yield* Effect.tryPromise({
+    try: () => withinPersonaDirectories(files, platform, segments.slice(0, -1), false, (parent) =>
+      NodeFSP.unlink(files.path.join(parent, segments[segments.length - 1]!)),
+    ).catch((cause: unknown) => {
+      if (!hasCode(cause, "ENOENT")) throw cause;
+    }),
+    catch: (cause) => new PersonaStorageError({ operation: "remove", cause }),
+  });
 });

@@ -587,3 +587,16 @@ it.effect(
       assert.equal(missingDelivery._tag, "configuration_unavailable");
     }).pipe(Effect.provide(Layer.merge(testLayer, NodeServices.layer))),
 );
+
+it.effect("reports invalid persisted member status as a typed row failure", () =>
+  Effect.gen(function* () {
+    yield* seedBotsAndProjects;
+    const rooms = yield* RoomCrudService.RoomCrudService;
+    const sql = yield* SqlClient.SqlClient;
+    const { room } = yield* rooms.createRoom({ name: "Integrity" });
+    yield* sql`PRAGMA ignore_check_constraints = ON`;
+    yield* sql`UPDATE exodus_room_members SET status = 'broken' WHERE room_id = ${room.roomId}`;
+    const error = yield* Effect.flip(RoomStore.listRoomMembersInTx(room.roomId, { includeRemoved: true }));
+    expect(error.reason.cause).toMatchObject({ _tag: "RoomRowIntegrityError", rowKind: "member" });
+  }).pipe(Effect.provide(testLayer)),
+);

@@ -16,16 +16,20 @@ import {
   UpdateBotDefaultModelCommand,
   UpdateBotDefaultModelPayload,
   type CommandEnvelope,
+  type CommandReceipt,
+  type CommandError,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { CommandAdmission } from "../admission/CommandAdmission.ts";
 import type { PersonaDocuments } from "../persona/PersonaDocuments.ts";
-import { retryFailedBatchInTx } from "./botBatch.ts";
+import { readRetryItems, retryFailedBatchInTx } from "./botBatch.ts";
 import { setBotSkillEnabledInTx, setBotSkillsConfigInTx } from "./botSkills.ts";
 import {
   createBotInTx,
+  withBotSeeds,
   renameBotInTx,
   setMainBotInTx,
   updateBotAvatarInTx,
@@ -151,12 +155,39 @@ export const makeBotCommandHandlers = (
   documents: PersonaDocuments["Service"],
 ): ReadonlyMap<string, (envelope: CommandEnvelope) => BotCommandWrite> =>
   new Map<string, (envelope: CommandEnvelope) => BotCommandWrite>([
-    [CreateBotCommand, createBot(documents)],
+    [CreateBotCommand, Object.assign(createBot(documents), { prepare: prepareBotCommand(documents) })],
     [RenameBotCommand, renameBot],
     [UpdateBotAvatarCommand, updateAvatar],
     [UpdateBotDefaultModelCommand, updateDefaultModel],
     [SetMainBotCommand, setMain],
-    [RetryFailedBotBatchCommand, retryFailedBatch(documents)],
+    [RetryFailedBotBatchCommand, Object.assign(retryFailedBatch(documents), { prepare: prepareBotCommand(documents) })],
     [SetBotSkillEnabledCommand, setSkillEnabled],
     [SetBotSkillsConfigCommand, setSkillsConfig],
   ]);
+
+const prepareBotCommand = (documents: PersonaDocuments["Service"]) =>
+  Effect.fn("BotCommands.prepare")(function* (
+    envelope: CommandEnvelope,
+    use: Effect.Effect<CommandReceipt, CommandError>,
+  ) {
+    if (envelope.command === CreateBotCommand) {
+      const payload = Schema.decodeUnknownOption(CreateBotPayload)(envelope.payload);
+      if (Option.isSome(payload)) {
+        return yield* withBotSeeds(documents, [payload.value], use).pipe(
+          Effect.catchTag("PersonaStorageError", () => Effect.fail({ _tag: "internal_fault" } as const)),
+        );
+      }
+    }
+    if (envelope.command === RetryFailedBotBatchCommand) {
+      const payload = Schema.decodeUnknownOption(RetryFailedBotBatchPayload)(envelope.payload);
+      if (Option.isSome(payload) && (payload.value.actor === undefined || payload.value.actor.kind === "user")) {
+        const { failedItems } = yield* readRetryItems(payload.value).pipe(
+          Effect.mapError(() => ({ _tag: "internal_fault" } as const)),
+        );
+        return yield* withBotSeeds(documents, failedItems, use).pipe(
+          Effect.catchTag("PersonaStorageError", () => Effect.fail({ _tag: "internal_fault" } as const)),
+        );
+      }
+    }
+    return yield* use;
+  });

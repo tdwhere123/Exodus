@@ -83,7 +83,7 @@ import * as ProjectStore from "../orchestration-v2/projects/ProjectStore.ts";
 import * as RuntimePolicy from "../orchestration-v2/projects/RuntimePolicy.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
-import { createdPullRequestKey } from "../pullRequest/createdPullRequestKey.ts";
+import { draftOpenedPullRequest, type GitCreatePullRequestResult } from "./draftOpenedPullRequest.ts";
 import * as ProviderRegistry from "../provider/registry/ProviderRegistry.ts";
 import { extractBranchNameFromRemoteRef } from "./remoteRefs.ts";
 import { detachStackFrame } from "./detachStackFrame.ts";
@@ -130,15 +130,7 @@ interface SourceControlTextGenerationSettings {
   readonly style: SourceControlWritingStyleSettings;
 }
 
-export interface GitCreatePullRequestResult {
-  readonly status: "created" | "opened_existing";
-  /** Absent when the host accepted the PR but did not list it back yet. */
-  readonly url?: string;
-  readonly number?: number;
-  readonly baseBranch: string;
-  readonly headBranch: string;
-  readonly title: string;
-}
+export type { GitCreatePullRequestResult } from "./draftOpenedPullRequest.ts";
 
 export class GitManager extends Context.Service<
   GitManager,
@@ -2885,6 +2877,7 @@ export const make = Effect.gen(function* () {
 
   const openPrivatePullRequest = Effect.fn("GitManager.openPrivatePullRequest")(function* (
     input: Parameters<GitManager["Service"]["createPullRequest"]>[0],
+    completed: string[],
   ) {
     const { cwd } = input;
     const provider = yield* sourceControlProvider(cwd);
@@ -2930,6 +2923,7 @@ export const make = Effect.gen(function* () {
       key: `branch.${branch}.pushRemote`,
       value: remoteName,
     });
+    completed.push("configured private push remote");
     yield* gitCore
       .execute({
         operation: "GitManager.openPrivatePullRequest.push",
@@ -2944,6 +2938,7 @@ export const make = Effect.gen(function* () {
         Effect.tapError(() => invalidateStatus(cwd)),
       );
     // The companion branch is the pull request's head, so status finds it through the upstream.
+    completed.push("pushed branch");
     yield* gitCore
       .setBranchUpstream({ cwd, branch, remoteName, remoteBranch: branch })
       .pipe(Effect.ensuring(invalidateStatus(cwd)));
@@ -3007,6 +3002,7 @@ export const make = Effect.gen(function* () {
 
   const pushAndOpenPullRequest = Effect.fn("GitManager.pushAndOpenPullRequest")(function* (
     input: Parameters<GitManager["Service"]["createPullRequest"]>[0],
+    completed: string[],
   ) {
     const status = yield* gitCore.statusDetails(input.cwd);
     const needsPush = yield* createPrNeedsPush(input.cwd, status);
@@ -3030,6 +3026,7 @@ export const make = Effect.gen(function* () {
           ),
         )
       : null;
+    if (push?.status === "pushed") completed.push("pushed branch");
     const result = yield* Effect.gen(function* () {
       // Publishing records the upstream, which the PR step needs to find the head branch.
       if (!status.hasUpstream && push?.status === "pushed" && push.setUpstream === false) {
@@ -3065,56 +3062,26 @@ export const make = Effect.gen(function* () {
   const createPullRequest: GitManager["Service"]["createPullRequest"] = Effect.fn(
     "GitManager.createPullRequest",
   )(function* (input) {
-    const result =
+    const completed: string[] = [];
+    const opened = yield* (
       input.private === true
-        ? yield* openPrivatePullRequest(input)
-        : yield* pushAndOpenPullRequest(input);
-    const openedAsDraft =
-      result.status === "created" &&
-      (yield* sourceControlProvider(input.cwd)).createsDraftChangeRequests === true;
-    if (input.draft === true && !openedAsDraft && !(yield* draftOpened(input, result))) {
-      // A retry finds the open PR and drafts it then.
-      return yield* new GitManagerError({
-        operation: "createPullRequest",
-        cwd: input.cwd,
-        detail: "Opened the pull request, but the host does not list it yet to make it a draft.",
-      });
+        ? openPrivatePullRequest(input, completed)
+        : pushAndOpenPullRequest(input, completed)
+    ).pipe(Effect.mapError((cause) => completed.length === 0 ? cause : new GitManagerError({
+      cwd: input.cwd, operation: "createPullRequest", detail: cause.message,
+      cause, completedSteps: completed,
+    })));
+    const result = { ...opened, completedSteps: [...completed, opened.status] };
+    if (input.draft === true) {
+      yield* draftOpenedPullRequest(
+        input, result,
+        sourceControlProvider(input.cwd).pipe(Effect.map((provider) => provider.createsDraftChangeRequests === true)),
+        projects, pullRequests,
+      );
+      return { ...result, completedSteps: [...result.completedSteps, "confirmed draft"] };
     }
     return result;
   });
-
-  /** A retry after a failed draft finds the PR it opened, so an open one is checked too. */
-  const draftOpened = Effect.fn("GitManager.draftOpened")(
-    function* (
-      input: { readonly cwd: string; readonly projectId: ProjectId },
-      result: GitCreatePullRequestResult,
-    ) {
-      const project = yield* projects.getShell(input.projectId).pipe(
-        Effect.map(Option.getOrUndefined),
-        Effect.orElseSucceed(() => undefined),
-      );
-      const key = createdPullRequestKey({ pr: result }, project?.repositoryIdentity);
-      if (key === null) return false;
-      const ref = { projectId: input.projectId, ...key };
-      const isDraft =
-        result.status === "opened_existing" &&
-        (yield* pullRequests.summary({ ...ref, allowStale: false })).isDraft;
-      if (!isDraft) yield* pullRequests.runAction({ ...ref, action: "draft" });
-      return true;
-    },
-    (effect, input) =>
-      effect.pipe(
-        Effect.mapError(
-          (cause) =>
-            new GitManagerError({
-              operation: "createPullRequest",
-              cwd: input.cwd,
-              detail: `Opened the pull request, but could not make it a draft: ${cause.message}`,
-              cause,
-            }),
-        ),
-      ),
-  );
 
   const localStatus: GitManager["Service"]["localStatus"] = Effect.fn("localStatus")(
     function* (input, options) {

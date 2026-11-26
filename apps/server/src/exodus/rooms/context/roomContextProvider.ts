@@ -8,6 +8,7 @@ import {
   SourceId,
   type SourceRevisionRef,
 } from "@exodus/contracts/exodus";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -18,7 +19,7 @@ import { SourceAuthorization } from "../../authorization/SourceAuthorization.ts"
 import type { ContextReferenceMaterial } from "../../context/contextMaterial.ts";
 import {
   type OfficialRoomHistoryReference,
-  selectOfficialRoomHistoryForContext,
+  selectOfficialRoomHistoryForContextInTx,
 } from "../timeline/roomHistoryQuery.ts";
 
 export interface ReadRoomTurnReferencesInput {
@@ -69,7 +70,7 @@ const readRoomHistoryReferencesForTurn = Effect.fn("RoomContextProvider.readHist
     const citedSources: ReadonlyArray<SourceRevisionRef> = mentions.flatMap((mention) =>
       mention.kind === "resource" && mention.sourceRef !== undefined ? [mention.sourceRef] : [],
     );
-    const history = yield* selectOfficialRoomHistoryForContext({
+    const history = yield* selectOfficialRoomHistoryForContextInTx({
       roomId: trigger.roomId,
       beforeSeq: trigger.seq,
       replyToMessageId: trigger.replyToMessageId,
@@ -98,7 +99,8 @@ export class RoomContextProvider extends Context.Service<
 
       return RoomContextProvider.of({
         readTurnReferences: Effect.fn("RoomContextProvider.readTurnReferences")(function* (input) {
-          return yield* readRoomHistoryReferencesForTurn(input, authorization).pipe(
+          return yield* sql.withTransaction(readRoomHistoryReferencesForTurn(input, authorization)).pipe(
+            NodeSqliteClient.readOnly,
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
           );

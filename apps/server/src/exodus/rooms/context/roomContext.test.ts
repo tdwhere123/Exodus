@@ -30,7 +30,7 @@ import * as ContextAssembler from "../../context/ContextAssembler.ts";
 import { persona } from "../../context/ContextAssembler.testkit.ts";
 import * as RoomCrudService from "../crud/roomCrudService.ts";
 import { beginRoomReply, commitRoomReply } from "../timeline/roomReplyPublisher.ts";
-import { RoomContextProvider } from "./roomContextProvider.ts";
+import { RoomContextProvider, mergeRoomRefs } from "./roomContextProvider.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
 const BOT_MAIN = BotId.make("bot-room-ctx-main");
@@ -357,11 +357,11 @@ it.effect(
         createdAt: timestamp,
       } as never;
 
+      const turn = { threadId: betaBinding.threadId, message: { messageId: NativeMessageId.make(triggerCmdId) } };
       const refs = yield* provider.readTurnReferences({
-        snapshot: betaSnapshot,
-        threadId: betaBinding.threadId,
-        userMessageId: NativeMessageId.make(triggerCmdId),
+        snapshot: betaSnapshot, threadId: turn.threadId, userMessageId: turn.message.messageId,
       });
+      expect(yield* mergeRoomRefs(provider, betaSnapshot, true, turn, refs)).toBe(refs);
 
       expect(refs.map((ref) => ref.source.sourceId)).toEqual([
         committedSource,

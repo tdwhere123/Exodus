@@ -83,10 +83,19 @@ const writeHabits = Effect.fn("ExodusMcp.updateSelfHabits")(function* (input: {
 });
 
 const inPersonaTransaction = Effect.fn("ExodusMcp.validateAndWritePersona")(function* <A, E, R>(
+  kind: "self_agreement" | "self_habits",
+  change: string,
   write: Effect.Effect<A, E, R>,
+  sourceRef?: SourceId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql.withTransaction(write);
+  const caller = yield* requirePersonaCaller();
+  if (sourceRef !== undefined) yield* requireHumanSourceRef(caller, sourceRef);
+  const documents = yield* PersonaDocuments.PersonaDocuments;
+  return yield* documents.withStagedBlobs(
+    [{ selector: { kind, botId: caller.botId }, content: change }],
+    sql.withTransaction(write),
+  );
 });
 
 const batchDenied = new OrchestratorMcpFailure({
@@ -231,9 +240,11 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
     ),
   ),
   update_self_agreement: McpToolAccess.actsAsCaller((input) =>
-    inPersonaTransaction(writeAgreement(input)).pipe(Effect.catch(toWriteFailure)),
+    inPersonaTransaction("self_agreement", input.change, writeAgreement(input), input.sourceRef).pipe(
+      Effect.catch(toWriteFailure),
+    ),
   ),
   update_self_habits: McpToolAccess.actsAsCaller((input) =>
-    inPersonaTransaction(writeHabits(input)).pipe(Effect.catch(toWriteFailure)),
+    inPersonaTransaction("self_habits", input.change, writeHabits(input)).pipe(Effect.catch(toWriteFailure)),
   ),
 });

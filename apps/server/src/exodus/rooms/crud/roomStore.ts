@@ -18,7 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import { SqlError, classifySqliteError } from "effect/sql/SqlError";
 
 type PositiveIntValue = typeof PositiveInt.Type;
 
@@ -194,8 +194,15 @@ const bindingChange = (value: ExecutionBindingProjection): DomainProjectionChang
 const resolveNow = (now?: IsoDateTime): Effect.Effect<IsoDateTime> =>
   now === undefined ? Effect.map(DateTime.now, DateTime.formatIso) : Effect.succeed(now);
 
-const toRoom = (row: RoomRow) => decodeRoom(row).pipe(Effect.orDie);
-const toRoomMember = (row: RoomMemberRow) => decodeRoomMember(row).pipe(Effect.orDie);
+export class RoomRowIntegrityError extends Schema.TaggedError<RoomRowIntegrityError>()(
+  "RoomRowIntegrityError", { rowKind: Schema.String, cause: Schema.Defect() },
+) {}
+
+const invalidRow = (rowKind: string) => (cause: Schema.SchemaError) =>
+  new SqlError({ reason: classifySqliteError(new RoomRowIntegrityError({ rowKind, cause })) });
+
+const toRoom = (row: RoomRow) => decodeRoom(row).pipe(Effect.mapError(invalidRow("room")));
+const toRoomMember = (row: RoomMemberRow) => decodeRoomMember(row).pipe(Effect.mapError(invalidRow("member")));
 
 const requireTrimmedName = (name: string) => {
   const trimmed = name.trim();
@@ -307,7 +314,7 @@ const invalidateMemberRoomBindingsInTx = Effect.fn("ExodusRoomStore.invalidateMe
                 invalidation_reason AS invalidationReason,
                 created_at AS createdAt, updated_at AS updatedAt
     `;
-    return yield* Effect.forEach(rows, (row) => decodeBinding(row).pipe(Effect.orDie));
+    return yield* Effect.forEach(rows, (row) => decodeBinding(row).pipe(Effect.mapError(invalidRow("binding"))));
   },
 );
 
@@ -429,7 +436,7 @@ export const createRoomInTx = Effect.fn("ExodusRoomStore.createRoom")(function* 
     members.push(yield* toRoomMember(memberRow!));
   }
 
-  const conversation = yield* decodeConversation(conversationRow).pipe(Effect.orDie);
+  const conversation = yield* decodeConversation(conversationRow).pipe(Effect.mapError(invalidRow("conversation")));
   const room = yield* toRoom(roomRow!);
   const result: CreateRoomResult = { room, conversation, members };
   const changes: ReadonlyArray<DomainProjectionChange> = [

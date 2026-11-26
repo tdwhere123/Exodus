@@ -7,10 +7,17 @@ import {
 } from "@exodus/contracts/exodus";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 
+import { ServerConfig } from "../../config.ts";
+import { admissionLayer } from "../admission/Admission.testkit.ts";
+import { layerCommandHandlers, makeCommandDispatch } from "../admission/CommandDispatch.ts";
 import { makePersonaCommandHandlers } from "./PersonaCommands.ts";
 import { layer } from "./Persona.testkit.ts";
 import { PersonaDocuments } from "./PersonaDocuments.ts";
+import { blobRelativePath, PERSONA_DIRECTORY } from "./PersonaFiles.ts";
 
 const envelope = (command: string, payload: CommandEnvelope["payload"]): CommandEnvelope => ({
   requestId: RequestId.make(`request:${command}`),
@@ -20,6 +27,23 @@ const envelope = (command: string, payload: CommandEnvelope["payload"]): Command
 });
 
 describe("persona command handlers", () => {
+  it.effect("replays a committed edit receipt without republishing the blob", () =>
+    Effect.gen(function* () {
+      const dispatch = yield* makeCommandDispatch();
+      const request = envelope(EditAboutMeCommand, { expectedRevision: null, content: "remember" });
+      const receipt = yield* dispatch(request);
+      expect(receipt.outcome.kind).toBe("success");
+      const documents = yield* PersonaDocuments;
+      const view = yield* documents.readDocument({ kind: "about_me" });
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { stateDir } = yield* ServerConfig;
+      const blob = path.join(stateDir, PERSONA_DIRECTORY, blobRelativePath({ kind: "user" }, "about_me", view.digest!));
+      yield* fs.remove(blob);
+      expect(yield* dispatch(request)).toEqual(receipt);
+      expect(yield* fs.exists(blob)).toBe(false);
+    }).pipe(Effect.provide(Layer.merge(layerCommandHandlers, admissionLayer).pipe(Layer.provideMerge(layer)))),
+  );
   it.effect("uses the authenticated user actor and returns only revision identity", () =>
     Effect.gen(function* () {
       const documents = yield* PersonaDocuments;

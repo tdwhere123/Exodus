@@ -166,3 +166,20 @@ it.effect("resolves live SourceAuthorization grant and fails closed without live
     expect(resolvePolicyTier(noAuthSession, "update_self_agreement")).toBe("forbidden");
   }),
 );
+
+it.effect("retries a failed authorization lookup within the same request", () =>
+  Effect.gen(function* () {
+    let attempts = 0;
+    const scope = makeExecutionScope({ id: "retry", caller: baseCaller, allowedToolIds: [] });
+    const check = McpToolExposure.resolveInvocationPolicySession(scope, { deferredToolSearchEnabled: true });
+    const auth = Layer.mock(SourceAuthorization)({
+      readLiveCallerByThread: () => ++attempts === 1
+        ? Effect.fail({ _tag: "internal_fault" } as const)
+        : Effect.succeed(baseCaller),
+      authorizeProjectAccess: () => Effect.succeed({ decision: "allow", subject: "exodus" }),
+    });
+    expect((yield* check.pipe(Effect.provide(auth))).failClosed).toBe(true);
+    expect((yield* check.pipe(Effect.provide(auth))).hasActiveProjectGrant).toBe(true);
+    expect(attempts).toBe(2);
+  }),
+);

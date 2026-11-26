@@ -73,6 +73,13 @@ it.effect("keeps versioned Main pointers isolated across project and projectless
       `;
     }
     const dispatch = yield* makeSegmentDispatch();
+    const model = { instanceId: "pi", model: "local/test", effort: "off" };
+    const update = request("set-model", 1, "main.updateModel", { botId, defaultModel: model });
+    const receipt = yield* dispatch(update);
+    assert.deepInclude(receipt.outcome, {
+      kind: "success", value: { botId, version: 2, defaultModel: model },
+    });
+    assert.deepEqual(yield* dispatch(update), receipt);
     const switchProject = (id: string, version: number | null, projectId: string | null) =>
       dispatch(request(id, version, "segment.switchProject", { botId, projectId }));
     const denied = yield* switchProject("denied", null, projectA);

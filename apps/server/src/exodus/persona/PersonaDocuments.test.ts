@@ -174,6 +174,7 @@ describe("persona documents", () => {
       );
       const kinds = [left.kind, right.kind].slice().sort();
       expect(kinds).toEqual(["committed", "conflict"]);
+      expect((yield* documents.gcUnreferencedFiles()).removed).toBe(0);
       const winner = left.kind === "committed" ? left.document : committed(right);
       const loser = left.kind === "conflict" ? left : right;
       expect(loser.kind).toBe("conflict");
@@ -371,7 +372,7 @@ it.effect("refuses a symlinked descendant and leaves its target empty", () =>
     const { stateDir } = yield* ServerConfig.ServerConfig;
     const outside = yield* fs.makeTempDirectoryScoped();
     const root = path.join(stateDir, PERSONA_DIRECTORY);
-    yield* fs.makeDirectory(root);
+    yield* fs.makeDirectory(root, { recursive: true });
     yield* fs.symlink(outside, path.join(root, "user"));
     const failure = yield* Effect.flip(
       documents.editAboutMe({
@@ -410,17 +411,18 @@ it.effect(
       yield* insertBot(botA);
       yield* insertBot(botB);
       yield* documents.seedInitialAgreement(botB, "Delete this Bot's agreement", null);
-      const write = yield* sql
-        .withTransaction(
-          Effect.gen(function* () {
-            const result = yield* documents.seedInitialAgreement(botA, "Keep this agreement", null);
-            yield* Deferred.succeed(published, undefined);
-            yield* Deferred.await(release);
-            return result;
-          }),
-        )
-        .pipe(Effect.forkScoped);
+      const content = "Keep this agreement";
+      const write = yield* documents.withStagedBlobs(
+        [{ selector: { kind: "self_agreement", botId: botA }, content }],
+        Effect.gen(function* () {
+          yield* Deferred.succeed(published, undefined);
+          yield* Deferred.await(release);
+          return yield* sql.withTransaction(documents.seedInitialAgreement(botA, content, null));
+        }),
+      ).pipe(Effect.forkScoped);
       yield* Deferred.await(published);
+      expect((yield* documents.readDocument({ kind: "self_agreement", botId: botA })).revision).toBeNull();
+      yield* sql`UPDATE exodus_bots SET name = 'Renamed' WHERE bot_id = ${botB}`;
       const gc = yield* Effect.forkScoped(documents.gcUnreferencedFiles());
       const deletion = yield* Effect.forkScoped(documents.deleteBotPersona(botB));
       yield* Deferred.succeed(release, undefined);
@@ -432,4 +434,50 @@ it.effect(
         content: "Keep this agreement",
       });
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("pages metadata without loading blobs and reads a requested revision separately", () =>
+  Effect.gen(function* () {
+    const docs = yield* PersonaDocuments.PersonaDocuments;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const selector = { kind: "about_me" } as const;
+    yield* docs.editAboutMe({ expectedRevision: null, content: "first" });
+    const latest = committed(yield* docs.editAboutMe({ expectedRevision: revision1, content: "second" }));
+    yield* fs.remove(path.join(stateDir, PERSONA_DIRECTORY, blobRelativePath({ kind: "user" }, selector.kind, latest.digest!)));
+    const page = yield* docs.readHistory(selector, { limit: 1, includeContent: false });
+    expect(page.hasMore).toBe(true);
+    expect(page.nextBeforeRevision).toBe(revision2);
+    expect(page.entries[0]).not.toHaveProperty("content");
+    const next = yield* docs.readHistory(selector, { limit: 1, beforeRevision: revision2 });
+    expect(next).toMatchObject({ hasMore: false, entries: [{ revision: revision1, content: "first" }] });
+    expect(yield* docs.readRevision(selector, revision1)).toBe("first");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("rejects a malformed persisted digest before reading history content", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const docs = yield* PersonaDocuments.PersonaDocuments;
+    yield* docs.editAboutMe({ expectedRevision: null, content: "valid" });
+    yield* sql`PRAGMA ignore_check_constraints = ON`;
+    yield* sql`UPDATE exodus_persona_versions SET digest = 'malformed' WHERE document_kind = 'about_me'`;
+    expect(yield* Effect.flip(docs.readHistory({ kind: "about_me" }, { includeContent: false })))
+      .toMatchObject({ _tag: "PersonaIntegrityError", anomaly: "tampered" });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("unlinks an unreferenced blob after its outer transaction rolls back", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const docs = yield* PersonaDocuments.PersonaDocuments;
+    const selector = { kind: "about_me" } as const;
+    const content = "will roll back";
+    yield* Effect.flip(docs.withStagedBlobs([{ selector, content }], sql.withTransaction(
+      docs.editAboutMe({ expectedRevision: null, content }).pipe(Effect.andThen(Effect.fail("rollback"))),
+    )));
+    expect((yield* docs.readDocument(selector)).revision).toBeNull();
+    expect((yield* docs.gcUnreferencedFiles()).removed).toBe(0);
+  }).pipe(Effect.provide(layer)),
 );

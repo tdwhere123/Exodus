@@ -2,12 +2,32 @@ import { BotId, Revision } from "@exodus/contracts/exodus";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../../config.ts";
-import { PersonaDocuments } from "./PersonaDocuments.ts";
-import { blobRelativePath, botPersonaDirectory, PERSONA_DIRECTORY } from "./PersonaFiles.ts";
+import { initializedLayer, PersonaDocuments } from "./PersonaDocuments.ts";
+import { blobRelativePath, botPersonaDirectory, PERSONA_DIRECTORY, PERSONA_TEMP_PREFIX } from "./PersonaFiles.ts";
 import { layer } from "./Persona.testkit.ts";
+
+it.effect("recovers interrupted publications at startup and keeps committed history", () =>
+  Effect.gen(function* () {
+    const documents = yield* PersonaDocuments;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    yield* documents.editAboutMe({ expectedRevision: null, content: "retained" });
+    const dir = path.join(stateDir, PERSONA_DIRECTORY, "user", "about_me");
+    const temp = path.join(dir, PERSONA_TEMP_PREFIX + "crash");
+    const orphan = path.join(dir, "0".repeat(64));
+    yield* fs.writeFileString(temp, "unfinished");
+    yield* fs.writeFileString(orphan, "unreferenced");
+    const restarted = yield* PersonaDocuments.pipe(Effect.provide(Layer.fresh(initializedLayer)));
+    expect(yield* fs.exists(temp)).toBe(false);
+    expect(yield* fs.exists(orphan)).toBe(false);
+    expect(yield* restarted.readRevision({ kind: "about_me" }, Revision.make(1))).toBe("retained");
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect("rejects an oversized on-disk blob during reads and content deduplication", () =>
   Effect.gen(function* () {

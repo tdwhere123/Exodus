@@ -16,9 +16,9 @@ export const layer = Layer.unwrap(
     const configLayer = Layer.mock(ServerConfig.ServerConfig)({
       stateDir,
     } as ServerConfig.ServerConfig["Service"]);
-    return Layer.mergeAll(
-      PersonaDocuments.layer,
-      Sqlite.layerFromPath(path.join(stateDir, "state.sqlite")),
-    ).pipe(Layer.provideMerge(configLayer));
+    return PersonaDocuments.initializedLayer.pipe(
+      Layer.provideMerge(Sqlite.layerFromPath(path.join(stateDir, "state.sqlite"))),
+      Layer.provideMerge(configLayer),
+    );
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer));
