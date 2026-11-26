@@ -9,13 +9,6 @@ export const createOrchestrationIndexesAndTriggers = Effect.gen(function* () {
   yield* sql`CREATE INDEX idx_orch_events_command_id ON orchestration_events(command_id)`;
   yield* sql`CREATE INDEX idx_orch_command_receipts_aggregate ON orchestration_command_receipts(aggregate_kind, aggregate_id)`;
   yield* sql`CREATE INDEX idx_orch_command_receipts_sequence ON orchestration_command_receipts(result_sequence)`;
-  yield* sql`CREATE INDEX orchestration_v2_events_command_idx ON orchestration_v2_events(command_id, sequence)`;
-  yield* sql`CREATE INDEX orchestration_v2_events_thread_sequence_idx ON orchestration_v2_events(thread_id, sequence)`;
-  yield* sql`CREATE INDEX orchestration_v2_events_thread_type_sequence_idx ON orchestration_v2_events(thread_id, event_type, sequence)`;
-  yield* sql`CREATE INDEX orchestration_v2_events_run_sequence_idx ON orchestration_v2_events(run_id, sequence)`;
-  yield* sql`CREATE INDEX orchestration_v2_events_node_sequence_idx ON orchestration_v2_events(node_id, sequence)`;
-  yield* sql`CREATE INDEX orchestration_v2_events_raw_event_idx ON orchestration_v2_events(raw_event_id)`;
-  yield* sql`CREATE INDEX orchestration_v2_command_receipts_thread_sequence_idx ON orchestration_v2_command_receipts(thread_id, result_sequence)`;
   yield* sql`CREATE INDEX orchestration_v2_projection_threads_project_updated_idx ON orchestration_v2_projection_threads(project_id, updated_at)`;
   yield* sql`CREATE UNIQUE INDEX orchestration_v2_projection_runs_thread_ordinal_idx ON orchestration_v2_projection_runs(thread_id, ordinal)`;
   yield* sql`CREATE INDEX orchestration_v2_projection_runs_provider_thread_idx ON orchestration_v2_projection_runs(provider_thread_id)`;
@@ -74,7 +67,6 @@ export const createOrchestrationIndexesAndTriggers = Effect.gen(function* () {
   yield* sql`CREATE INDEX orchestration_v2_projection_subagents_parent_node_idx ON orchestration_v2_projection_subagents(parent_node_id)`;
   yield* sql`CREATE INDEX orchestration_v2_projection_subagents_provider_thread_idx ON orchestration_v2_projection_subagents(provider_thread_id)`;
   yield* sql`CREATE INDEX orchestration_v2_projection_subagents_child_thread_idx ON orchestration_v2_projection_subagents(child_thread_id)`;
-  yield* sql`CREATE INDEX orchestration_v2_events_instance_sequence_idx ON orchestration_v2_events(provider_instance_id, sequence)`;
   yield* sql`
     CREATE INDEX orchestration_v2_projection_provider_sessions_instance_status_idx ON orchestration_v2_projection_provider_sessions(provider_instance_id, status)
   `;
@@ -151,13 +143,6 @@ export const createOrchestrationIndexesAndTriggers = Effect.gen(function* () {
       thread_id, run_id, node_id, updated_at DESC, ordinal DESC, turn_item_id DESC
     )
     WHERE type = 'error' AND status = 'failed'
-  `;
-  yield* sql`
-    CREATE INDEX orchestration_v2_provider_turns_codex_native_id_idx
-    ON orchestration_v2_projection_provider_turns (
-      json_extract(payload_json, '$.nativeTurnRef.nativeId')
-    )
-    WHERE json_extract(payload_json, '$.nativeTurnRef.driver') = 'codex'
   `;
   yield* sql`
     CREATE INDEX orchestration_v2_projection_turn_items_stop_request_idx

@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-export default Effect.gen(function* () {
+export const createRoomSchema = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`
@@ -114,10 +114,6 @@ export default Effect.gen(function* () {
       FOREIGN KEY (room_id, reply_to_message_id)
         REFERENCES exodus_room_messages(room_id, message_id)
     ) STRICT
-  `;
-  yield* sql`
-    CREATE INDEX exodus_room_messages_room_seq_idx
-    ON exodus_room_messages (room_id, seq)
   `;
   yield* sql`
     CREATE TRIGGER exodus_room_messages_verify_source

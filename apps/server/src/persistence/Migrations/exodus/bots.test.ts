@@ -3,7 +3,7 @@ import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { hasPendingMigrations, runMigrations } from "../Migrations.ts";
+import { runMigrations } from "../../Migrations.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
 const sqlite = NodeSqliteClient.layer({ filename: ":memory:" });
@@ -21,14 +21,10 @@ const seedBot = Effect.gen(function* () {
 });
 
 it.effect(
-  "creates strict lifecycle deletion job and step tables cleanly on upgrade from migration 11",
+  "creates strict Bot deletion jobs and steps",
   () =>
     Effect.gen(function* () {
-      yield* runMigrations({ toMigrationInclusive: 11 });
-      assert.isTrue(yield* hasPendingMigrations);
-      const applied = yield* runMigrations({ toMigrationInclusive: 12 });
-      assert.deepStrictEqual(applied, [[12, "ExodusLifecycleAndCleanup"]]);
-      assert.isFalse(yield* hasPendingMigrations);
+      yield* runMigrations();
 
       const sql = yield* SqlClient.SqlClient;
       const tables = yield* sql<{ name: string; sql: string }>`

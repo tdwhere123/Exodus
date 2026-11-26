@@ -3,7 +3,7 @@ import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { runMigrations } from "../Migrations.ts";
+import { runMigrations } from "../../Migrations.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
 const sqlite = NodeSqliteClient.layer({ filename: ":memory:" });
@@ -38,12 +38,10 @@ const seedBaseReferences = Effect.gen(function* () {
 });
 
 it.effect(
-  "creates strict rich content tables and indexes cleanly on upgrade from migration 10",
+  "creates strict rich content tables and indexes",
   () =>
     Effect.gen(function* () {
-      yield* runMigrations({ toMigrationInclusive: 10 });
-      const applied = yield* runMigrations({ toMigrationInclusive: 11 });
-      assert.deepStrictEqual(applied, [[11, "ExodusRichContent"]]);
+      yield* runMigrations();
 
       const sql = yield* SqlClient.SqlClient;
       const tables = yield* sql<{ name: string; sql: string }>`

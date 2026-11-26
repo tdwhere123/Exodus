@@ -354,7 +354,7 @@ it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
         { sharedHome: sourceDir },
       ).pipe(Effect.flip);
       assert.equal(error._tag, "MigrateDevDbSourceSchemaError");
-      assert.include(error.message, "1_EngineBaseline (recorded: OtherBuildMigration)");
+      assert.include(error.message, "1_EngineBaselineV2 (recorded: OtherBuildMigration)");
       assert.deepStrictEqual(yield* fs.readFile(source), sourceBefore);
       assert.deepStrictEqual(yield* fs.readFile(destination), destinationBefore);
     }),

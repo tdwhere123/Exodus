@@ -11,18 +11,6 @@ import preSquashSchema from "./testkit/pre-squash-sqlite-schema.json" with { typ
 
 const sqlite = NodeSqliteClient.layer({ filename: ":memory:" });
 
-const retiredTables = [
-  "agent_feedback",
-  "mcp_app_model_context",
-  "orchestration_v2_legacy_imports",
-  "projection_thread_messages",
-  "projection_turns",
-  "projection_thread_pull_requests",
-  "projection_thread_sessions",
-  "projection_threads",
-  "provider_session_runtime",
-];
-
 interface SchemaEntry {
   readonly type: string;
   readonly name: string;
@@ -51,43 +39,33 @@ const readHistory = Effect.gen(function* () {
 });
 
 describe("runMigrations", () => {
-  it.effect(
-    "detects the observation, rich content, and lifecycle migrations on a source-extensions database",
-    () =>
-      Effect.gen(function* () {
-        yield* runMigrations({ toMigrationInclusive: 9 });
-        assert.isTrue(yield* hasPendingMigrations);
-        assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 10 }), [
-          [10, "ExodusObservation"],
-        ]);
-        assert.isTrue(yield* hasPendingMigrations);
-        assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 11 }), [
-          [11, "ExodusRichContent"],
-        ]);
-        assert.isTrue(yield* hasPendingMigrations);
-        assert.deepStrictEqual(yield* runMigrations(), [[12, "ExodusLifecycleAndCleanup"]]);
-        assert.isFalse(yield* hasPendingMigrations);
-      }).pipe(Effect.provide(sqlite)),
+  it.effect("resumes the baselines after an interrupted migration sequence", () =>
+    Effect.gen(function* () {
+      assert.isTrue(yield* hasPendingMigrations);
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 1 }), [
+        [1, "EngineBaselineV2"],
+      ]);
+      assert.isTrue(yield* hasPendingMigrations);
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 2 }), [
+        [2, "WorkflowsBaseline"],
+      ]);
+      assert.isTrue(yield* hasPendingMigrations);
+      assert.deepStrictEqual(yield* runMigrations(), [[3, "ExodusBaseline"]]);
+      assert.isFalse(yield* hasPendingMigrations);
+    }).pipe(Effect.provide(sqlite)),
   );
 
-  it.effect("recreates the surviving schema from the full historical migration chain", () =>
+  it.effect("recreates the final catalog of the surviving schema", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`PRAGMA foreign_keys = ON`;
-      assert.deepStrictEqual(
-        yield* runMigrations({ toMigrationInclusive: 3 }),
-        migrationManifest.slice(0, 3),
-      );
+      assert.deepStrictEqual(yield* runMigrations(), migrationManifest);
       const schema = yield* sql<SchemaEntry>`
         SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name
       `;
 
-      // Captured on fresh in-memory SQLite after running migrations 1–113 at d29f3db97.
-      // The catalog includes automatic indexes, FTS shadow tables and the migration ledger.
-      const expected = preSquashSchema.filter(({ tbl_name }) => !retiredTables.includes(tbl_name));
-      assert.deepStrictEqual(normalizeSchema(schema), normalizeSchema(expected));
-      const tables = schema.filter(({ type }) => type === "table").map(({ name }) => name);
-      for (const name of retiredTables) assert.notInclude(tables, name);
+      // The historical catalog and final DDL include automatic indexes, FTS shadow tables and the ledger.
+      assert.deepStrictEqual(normalizeSchema(schema), normalizeSchema(preSquashSchema));
       assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
       assert.deepStrictEqual(
         yield* sql`
@@ -99,8 +77,8 @@ describe("runMigrations", () => {
 
       // query_only rejects write transactions, including an unnecessary BEGIN IMMEDIATE.
       yield* sql`PRAGMA query_only = ON`;
-      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 3 }), []);
-      assert.deepStrictEqual(yield* readHistory, migrationManifest.slice(0, 3));
+      assert.deepStrictEqual(yield* runMigrations(), []);
+      assert.deepStrictEqual(yield* readHistory, migrationManifest);
       assert.deepStrictEqual(
         yield* sql<SchemaEntry>`SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name`,
         schema,
@@ -108,7 +86,7 @@ describe("runMigrations", () => {
     }).pipe(Effect.provide(sqlite)),
   );
 
-  it.effect("applies migration 4 cleanly, enforces constraints, and stays idempotent", () =>
+  it.effect("enforces Bot skill and batch constraints", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`PRAGMA foreign_keys = ON`;
@@ -121,11 +99,11 @@ describe("runMigrations", () => {
       yield* sql`
         INSERT INTO exodus_bots (
           bot_id, name, identity_color, lifecycle, version, created_at, updated_at
-        ) VALUES ('bot:m4', 'Orchid', 'green', 'active', 1, ${now}, ${now})
+        ) VALUES ('bot:orchid', 'Orchid', 'green', 'active', 1, ${now}, ${now})
       `;
       yield* sql`
         INSERT INTO exodus_bot_skill_configs (bot_id, skill_id, enabled, version, updated_at)
-        VALUES ('bot:m4', 'pi_global:/skills/review/SKILL.md', 0, 1, ${now})
+        VALUES ('bot:orchid', 'pi_global:/skills/review/SKILL.md', 0, 1, ${now})
       `;
       const badSkillFk = yield* Effect.flip(sql`
         INSERT INTO exodus_bot_skill_configs (bot_id, skill_id, enabled, version, updated_at)
@@ -134,12 +112,12 @@ describe("runMigrations", () => {
       assert.isDefined(badSkillFk);
       const badSkillBlank = yield* Effect.flip(sql`
         INSERT INTO exodus_bot_skill_configs (bot_id, skill_id, enabled, version, updated_at)
-        VALUES ('bot:m4', '   ', 1, 1, ${now})
+        VALUES ('bot:orchid', '   ', 1, 1, ${now})
       `);
       assert.isDefined(badSkillBlank);
       const badSkillEnabled = yield* Effect.flip(sql`
         INSERT INTO exodus_bot_skill_configs (bot_id, skill_id, enabled, version, updated_at)
-        VALUES ('bot:m4', 'skill-2', 2, 1, ${now})
+        VALUES ('bot:orchid', 'skill-2', 2, 1, ${now})
       `);
       assert.isDefined(badSkillEnabled);
 
@@ -155,7 +133,7 @@ describe("runMigrations", () => {
           status, bot_id, error_code, error_message, created_at, updated_at
         ) VALUES (
           'batch-1', 'item-1', 0, 'digest-1', '{}',
-          'succeeded', 'bot:m4', NULL, NULL, ${now}, ${now}
+          'succeeded', 'bot:orchid', NULL, NULL, ${now}, ${now}
         )
       `;
       const revertSucceeded = yield* Effect.flip(sql`
@@ -179,13 +157,75 @@ describe("runMigrations", () => {
       yield* sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES (3, 'ExodusBaseline')`;
       const before = yield* readHistory;
       const error = yield* Effect.flip(runMigrations());
-      assert.include(error.message, "1_EngineBaseline (recorded: OrchestrationEvents)");
+      assert.include(error.message, "1_EngineBaselineV2 (recorded: OrchestrationEvents)");
       assert.include(error.message, "2_WorkflowsBaseline (recorded: nothing)");
       assert.deepStrictEqual(yield* readHistory, before);
       assert.deepStrictEqual(
         yield* sql`SELECT name FROM sqlite_master WHERE name = 'workflow_runs'`,
         [],
       );
+    }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("rejects the retired engine baseline before applying pending migrations", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 1 });
+      yield* sql`UPDATE effect_sql_migrations SET name = 'EngineBaseline' WHERE migration_id = 1`;
+      yield* sql`PRAGMA query_only = ON`;
+      const error = yield* Effect.flip(runMigrations());
+      assert.include(error.message, "1_EngineBaselineV2 (recorded: EngineBaseline)");
+      assert.deepStrictEqual(yield* readHistory, [[1, "EngineBaseline"]]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT name FROM sqlite_master WHERE name = 'workflow_runs'`,
+        [],
+      );
+    }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("rejects retired migration IDs and names in a complete baseline ledger", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations();
+      for (const [id, name] of [
+        [4, "UnexpectedMigrationName"],
+        [14, "EngineReceiptProofAndOutboxOutcome"],
+        [42, "ExodusAutomationGrantsAndDisclosure"],
+      ] as const) {
+        yield* sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES (${id}, ${name})`;
+        yield* sql`PRAGMA query_only = ON`;
+        const error = yield* Effect.flip(runMigrations());
+        assert.include(error.message, "incompatible migration history");
+        assert.include(error.message, `${id}_${name}`);
+        assert.deepStrictEqual(yield* readHistory, [...migrationManifest, [id, name]]);
+        yield* sql`PRAGMA query_only = OFF`;
+        yield* sql`DELETE FROM effect_sql_migrations WHERE migration_id = ${id}`;
+      }
+    }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("rolls back a baseline and its ledger entry when the foreign key check fails", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 1 });
+      yield* sql`PRAGMA foreign_keys = OFF`;
+      yield* sql`
+        INSERT INTO scheduled_task_webhook_replay_keys (task_id, replay_key, delivery_id, expires_at)
+        VALUES ('missing-task', 'replay-key', 'delivery', 1000)
+      `;
+      yield* sql`PRAGMA foreign_keys = ON`;
+
+      const error = yield* Effect.flip(runMigrations());
+      assert.equal(error.kind, "Failed");
+      assert.deepInclude(error.cause, {
+        message: "Database migration detected 1 foreign key violation(s).",
+      });
+      assert.deepStrictEqual(yield* readHistory, [[1, "EngineBaselineV2"]]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT name FROM sqlite_master WHERE name = 'workflow_runs'`,
+        [],
+      );
+      assert.deepStrictEqual(yield* sql`PRAGMA foreign_keys`, [{ foreign_keys: 1 }]);
     }).pipe(Effect.provide(sqlite)),
   );
 });
@@ -205,4 +245,158 @@ it.effect("registers every migration file", () =>
       migrationManifest,
     );
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+const now = "2026-11-26T00:00:00.000Z";
+
+const validResultProofJson = JSON.stringify({
+  schemaVersion: 1,
+  commandType: "queue.resume",
+  target: { kind: "thread", threadId: "th-1" },
+  outcome: { kind: "resumed", resumedRunIds: ["run-1"] },
+  queueVersion: 2,
+  pauseVersion: 3,
+  affectedRunIds: ["run-1"],
+});
+
+it.effect("validates receipt proofs and requires compatible terminal outbox outcomes", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runMigrations({ toMigrationInclusive: 1 });
+
+    yield* sql`
+      INSERT INTO orchestration_command_receipts (
+        command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type
+      ) VALUES ('cmd-no-proof', 'thread', 'thread', ${now}, 1, 'accepted', 'queue.resume')
+    `;
+    assert.deepEqual(yield* sql`SELECT result_proof_json FROM orchestration_command_receipts`, [
+      { result_proof_json: null },
+    ]);
+
+    for (const [status, outcomeCode] of [
+      ["pending", null],
+      ["running", null],
+      ["succeeded", "succeeded"],
+      ["failed", "failed"],
+      ["failed", "denied"],
+      ["failed", "unreadable"],
+      ["cancelled", "cancelled"],
+      ["cancelled", "denied"],
+      ["cancelled", "unknown_native_effect"],
+    ] as const) {
+      yield* sql`
+        INSERT INTO orchestration_v2_effect_outbox (
+          effect_id, command_id, thread_id, effect_type, payload_json, status, outcome_code,
+          available_at, created_at, updated_at
+        ) VALUES (
+          ${JSON.stringify([status, outcomeCode])}, 'cmd-no-proof', 'thread', 'provider-turn.start',
+          '{}', ${status}, ${outcomeCode}, ${now}, ${now}, ${now}
+        )
+      `;
+    }
+
+    yield* Effect.flip(sql`
+      INSERT INTO orchestration_command_receipts (
+        command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence,
+        status, error, command_type, result_proof_json
+      ) VALUES ('cmd-bad-proof', 'thread', 'th-1', ${now}, 2, 'accepted', NULL, 'queue.resume', '{}')
+    `);
+    yield* sql`
+      INSERT INTO orchestration_command_receipts (
+        command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence,
+        status, error, command_type, result_proof_json
+      ) VALUES ('cmd-good-proof', 'thread', 'th-1', ${now}, 3, 'accepted', NULL, 'queue.resume', ${validResultProofJson})
+    `;
+
+    for (const [status, outcomeCode] of [
+      ["pending", "failed"],
+      ["running", "succeeded"],
+      ["succeeded", null],
+      ["succeeded", "failed"],
+      ["failed", null],
+      ["failed", "unknown_native_effect"],
+      ["cancelled", null],
+      ["cancelled", "unreadable"],
+    ] as const) {
+      yield* Effect.flip(sql`
+        INSERT INTO orchestration_v2_effect_outbox (
+          effect_id, command_id, thread_id, effect_type, payload_json, status, outcome_code,
+          attempt_count, available_at, created_at, updated_at
+        ) VALUES (
+          'eff-invalid', 'cmd-no-proof', 'th-1', 'provider-turn.start', '{}', ${status}, ${outcomeCode},
+          0, ${now}, ${now}, ${now}
+        )
+      `);
+    }
+
+    const indexes = yield* sql<{ name: string }>`
+      SELECT name FROM sqlite_master
+      WHERE type = 'index'
+        AND tbl_name IN ('orchestration_command_receipts', 'orchestration_v2_effect_outbox')
+        AND name NOT LIKE 'sqlite_%'
+      ORDER BY name
+    `;
+    assert.deepEqual(
+      indexes.map((row) => row.name),
+      [
+        "idx_orch_command_receipts_aggregate",
+        "idx_orch_command_receipts_sequence",
+        "orchestration_v2_effect_outbox_claim_idx",
+        "orchestration_v2_effect_outbox_command_idx",
+        "orchestration_v2_effect_outbox_thread_status_idx",
+      ],
+    );
+    assert.deepEqual(yield* sql`PRAGMA foreign_key_check`, []);
+  }).pipe(Effect.provide(sqlite)),
+);
+
+it.effect("uses the retained indexes for scheduled task reads", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runMigrations({ toMigrationInclusive: 1 });
+    yield* sql`
+      INSERT INTO scheduled_tasks (
+        task_id, title, prompt, enabled, schedule_json, project_id, workspace_strategy_json,
+        model_selection_json, runtime_mode, interaction_mode, created_by, creation_source,
+        created_at, updated_at, next_run_at, last_run_status, run_count
+      ) VALUES ('task', 'Task', 'Review', 1, '{}', 'project', '{}', '{}', 'full-access', 'default',
+                'user', 'web', ${now}, ${now}, ${now}, 'never', 0)
+    `;
+    assert.deepEqual(yield* sql`SELECT task_id, next_run_at FROM scheduled_tasks`, [
+      { task_id: "task", next_run_at: now },
+    ]);
+    assert.deepEqual(
+      yield* sql`SELECT name FROM pragma_index_info('idx_scheduled_tasks_due') ORDER BY seqno`,
+      [{ name: "next_run_at" }, { name: "task_id" }],
+    );
+    const duePlan = yield* sql<{ detail: string }>`
+      EXPLAIN QUERY PLAN SELECT task_id FROM scheduled_tasks
+      WHERE enabled = 1 AND next_run_at IS NOT NULL AND last_run_status <> 'running'
+        AND next_run_at <= ${now} AND (next_run_at, task_id) > (${now}, 'a')
+      ORDER BY next_run_at, task_id LIMIT 10
+    `;
+    const listPlan = yield* sql<{ detail: string }>`
+      EXPLAIN QUERY PLAN SELECT task_id, created_at FROM scheduled_tasks WHERE created_at = ${now} AND task_id > 'a'
+      UNION ALL SELECT task_id, created_at FROM scheduled_tasks WHERE created_at < ${now}
+      ORDER BY created_at DESC, task_id ASC LIMIT 10
+    `;
+    const projectPlan = yield* sql<{ detail: string }>`
+      EXPLAIN QUERY PLAN SELECT task_id FROM scheduled_tasks WHERE project_id = 'project'
+      ORDER BY updated_at DESC, task_id DESC LIMIT 10
+    `;
+    for (const [plan, index] of [
+      [duePlan, "idx_scheduled_tasks_due"],
+      [listPlan, "idx_scheduled_tasks_list"],
+      [projectPlan, "idx_scheduled_tasks_project_updated"],
+    ] as const) {
+      assert.isTrue(
+        plan.some(({ detail }) => detail.includes(index)),
+        JSON.stringify(plan),
+      );
+      assert.isFalse(
+        plan.some(({ detail }) => detail.includes("TEMP B-TREE")),
+        JSON.stringify(plan),
+      );
+    }
+  }).pipe(Effect.provide(sqlite)),
 );

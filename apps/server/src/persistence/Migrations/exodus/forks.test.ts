@@ -3,7 +3,7 @@ import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { runMigrations } from "../Migrations.ts";
+import { runMigrations } from "../../Migrations.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
 const sqlite = NodeSqliteClient.layer({ filename: ":memory:" });
@@ -66,7 +66,7 @@ const setup = Effect.gen(function* () {
   return sql;
 });
 
-describe("008_ExodusForks migration", () => {
+describe("Fork persistence", () => {
   it.effect(
     "enforces strict same-bot lineage, Room exclusion, model override pairing, and immutability",
     () =>

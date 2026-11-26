@@ -26,7 +26,7 @@ export default Effect.gen(function* () {
     )
   `;
   yield* sql`
-    CREATE TABLE orchestration_command_receipts (
+    CREATE TABLE "orchestration_command_receipts" (
       command_id TEXT PRIMARY KEY,
       aggregate_kind TEXT NOT NULL,
       aggregate_id TEXT NOT NULL,
@@ -34,35 +34,19 @@ export default Effect.gen(function* () {
       result_sequence INTEGER NOT NULL,
       status TEXT NOT NULL,
       error TEXT,
-      command_type TEXT NOT NULL DEFAULT 'legacy'
-    )
-  `;
-  yield* sql`
-    CREATE TABLE orchestration_v2_events (
-      sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-      event_id TEXT NOT NULL UNIQUE,
-      command_id TEXT,
-      thread_id TEXT NOT NULL,
-      run_id TEXT,
-      node_id TEXT,
-      provider TEXT,
-      raw_event_id TEXT,
-      event_type TEXT NOT NULL,
-      occurred_at TEXT NOT NULL,
-      payload_json TEXT NOT NULL,
-      driver TEXT,
-      provider_instance_id TEXT
-    )
-  `;
-  yield* sql`
-    CREATE TABLE orchestration_v2_command_receipts (
-      command_id TEXT PRIMARY KEY,
-      thread_id TEXT NOT NULL,
-      command_type TEXT NOT NULL,
-      accepted_at TEXT NOT NULL,
-      result_sequence INTEGER NOT NULL,
-      status TEXT NOT NULL,
-      error TEXT
+      command_type TEXT NOT NULL DEFAULT 'legacy',
+      result_proof_json TEXT CHECK (
+        result_proof_json IS NULL OR (
+          json_valid(result_proof_json)
+          AND json_type(result_proof_json) = 'object'
+          AND json_type(result_proof_json, '$.schemaVersion') = 'integer'
+          AND result_proof_json ->> '$.schemaVersion' = 1
+          AND json_type(result_proof_json, '$.commandType') = 'text'
+          AND json_type(result_proof_json, '$.target') = 'object'
+          AND json_type(result_proof_json, '$.outcome') = 'object'
+          AND json_type(result_proof_json, '$.affectedRunIds') = 'array'
+        ) IS TRUE
+      )
     )
   `;
   yield* sql`
@@ -329,23 +313,7 @@ export default Effect.gen(function* () {
       PRIMARY KEY (provider_session_id, thread_id)
     )
   `;
-  yield* sql`
-    CREATE TABLE orchestration_v2_thread_launch_workflows (
-      command_id TEXT PRIMARY KEY,
-      thread_id TEXT NOT NULL,
-      project_id TEXT NOT NULL,
-      status TEXT NOT NULL,
-      title TEXT NOT NULL,
-      worktree_path TEXT,
-      branch TEXT,
-      setup_committed INTEGER NOT NULL DEFAULT 0,
-      thread_committed INTEGER NOT NULL DEFAULT 0,
-      message_committed INTEGER NOT NULL DEFAULT 0,
-      last_error TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    )
-  `;
+  // SQLite CHECK accepts NULL, so terminal status must make the compatibility predicate true.
   yield* sql`
     CREATE TABLE "orchestration_v2_effect_outbox" (
       effect_id TEXT PRIMARY KEY,
@@ -356,6 +324,11 @@ export default Effect.gen(function* () {
       status TEXT NOT NULL CHECK (
         status IN ('pending', 'running', 'succeeded', 'failed', 'cancelled')
       ),
+      outcome_code TEXT CHECK (
+        outcome_code IS NULL OR outcome_code IN (
+          'succeeded', 'denied', 'failed', 'cancelled', 'unreadable', 'unknown_native_effect'
+        )
+      ),
       attempt_count INTEGER NOT NULL DEFAULT 0,
       available_at TEXT NOT NULL,
       lease_owner TEXT,
@@ -363,7 +336,13 @@ export default Effect.gen(function* () {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       completed_at TEXT,
-      last_error TEXT
+      last_error TEXT,
+      CHECK ((
+        (status IN ('pending', 'running') AND outcome_code IS NULL)
+        OR (status = 'succeeded' AND outcome_code = 'succeeded')
+        OR (status = 'failed' AND outcome_code IN ('failed', 'denied', 'unreadable'))
+        OR (status = 'cancelled' AND outcome_code IN ('cancelled', 'denied', 'unknown_native_effect'))
+      ) IS TRUE)
     )
   `;
   yield* sql`
@@ -607,8 +586,17 @@ export default Effect.gen(function* () {
       delivery_ids_json TEXT NOT NULL
     )
   `;
-  yield* sql`CREATE INDEX idx_scheduled_tasks_due ON scheduled_tasks(enabled, next_run_at) WHERE enabled = 1 AND next_run_at IS NOT NULL`;
-  yield* sql`CREATE INDEX idx_scheduled_tasks_project ON scheduled_tasks(project_id, updated_at)`;
+  yield* sql`
+    CREATE INDEX idx_scheduled_tasks_due ON scheduled_tasks (next_run_at, task_id)
+    WHERE enabled = 1 AND next_run_at IS NOT NULL AND last_run_status <> 'running'
+  `;
+  yield* sql`
+    CREATE INDEX idx_scheduled_tasks_project_updated
+    ON scheduled_tasks (project_id, updated_at DESC, task_id DESC)
+  `;
+  yield* sql`
+    CREATE INDEX idx_scheduled_tasks_list ON scheduled_tasks (created_at DESC, task_id ASC)
+  `;
   yield* sql`CREATE INDEX idx_scheduled_task_webhook_deliveries_task ON scheduled_task_webhook_deliveries(task_id, received_at)`;
   yield* sql`CREATE INDEX idx_scheduled_task_webhook_relay_deliveries_seen ON scheduled_task_webhook_relay_deliveries(seen_at)`;
   yield* sql`CREATE INDEX idx_webhook_replay_expiry ON scheduled_task_webhook_replay_keys(expires_at)`;
