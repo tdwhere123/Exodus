@@ -104,7 +104,6 @@ export function makeQueuedRunRecovery({
   readonly threadDispatch: Pick<ThreadCommandExecutor["Service"], "withLock">;
   readonly prepareQueuedRunContext: (input: QueuedRunClaim) => Effect.Effect<
     {
-      readonly handoff: OrchestrationV2ContextHandoff | null;
       readonly activeHandoff: OrchestrationV2ContextHandoff | null;
       readonly coveredRuns: ReadonlyArray<OrchestrationV2Run>;
       readonly providerThread: OrchestrationV2ProviderThread;
@@ -156,7 +155,6 @@ export function makeQueuedRunRecovery({
     const threadId = projection.thread.id;
     const rootNodeId = rootNode.id;
     const {
-      handoff,
       activeHandoff,
       coveredRuns,
       providerThread,
@@ -264,7 +262,7 @@ export function makeQueuedRunRecovery({
             ...itemScope,
             ordinal: ordinal * 100 - 1,
             ...completedItem,
-            title: handoff === null ? "Imported context" : "Provider handoff",
+            title: "Provider handoff",
             type: "handoff",
             contextHandoffId: activeHandoff.id,
             fromProviderThreadIds: activeHandoff.fromProviderThreadIds,

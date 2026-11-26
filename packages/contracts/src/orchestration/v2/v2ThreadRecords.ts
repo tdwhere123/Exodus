@@ -44,7 +44,6 @@ import {
   OrchestrationV2LinkedSender,
   OrchestrationV2LinkOrigin,
   OrchestrationV2Notification,
-  OrchestrationV2ThreadHistoryOrigin,
   OrchestrationV2WorkflowOrigin,
 } from "./v2Primitives.ts";
 
@@ -92,7 +91,6 @@ export const OrchestrationV2AppThread = Schema.Struct({
   /** Issues linked to this thread; optional so pre-linking servers still decode. */
   issues: Schema.optional(Schema.Array(ThreadIssueLink)),
   activeProviderThreadId: Schema.NullOr(ProviderThreadId),
-  historyOrigin: Schema.optional(OrchestrationV2ThreadHistoryOrigin),
   linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),

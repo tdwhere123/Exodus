@@ -89,7 +89,6 @@ export {
   OrchestrationV2SubagentCapabilities,
   OrchestrationV2ThreadCapabilities,
   OrchestrationV2ThreadForkSourcePoint,
-  OrchestrationV2ThreadHistoryOrigin,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   OrchestrationV2ThreadOpens,
   OrchestrationV2ToolCapabilities,

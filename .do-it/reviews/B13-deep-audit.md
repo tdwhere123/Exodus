@@ -240,11 +240,11 @@ _(Assigned across: `antigravity/gemini-4-neon high`, `grok/grok-4.6 xhigh`, `ant
   - [contextTransfer.ts:90-99,147-149,181-332](/home/tdwhere/vibe/Exodus/apps/server/src/orchestration-v2/commands/thread/contextTransfer.ts:90) (legacy `sideChat` fork and `thread.merge_back`).
 - **Callers / Consumers:**
   - `apps/web/src` & `packages/client-runtime/src/operations/commands.ts:1083-1115`: actively dispatches `thread.fork` (including `sideChat: true`) and `thread.merge_back` for the inherited T3 web UI.
-  - `apps/server/src/mcp/toolkits/thread/handlers.ts:265,279`: `t3_thread_transfer` (`fork` and `merge_back`).
+  - `apps/server/src/mcp/toolkits/thread/handlers.ts:265,279`: `legacy-thread-transfer` (`fork` and `merge_back`).
   - `.do-it/plans/acceptance.md:46` (`S27` Fork): explicitly records **"非 Exodus Side Chat 维持原行为"** as an acceptance check for `B9`.
   - `apps/server/src/exodus/fork/forkService.ts`: uses strict native fork (`StrictNativeForkRequested = true`) and never uses `thread.merge_back` (uses `forkBringBack.ts` instead).
 - **Counterevidence Check:**
-  - **CRITICAL:** Removing the non-strict fork / `sideChat` / `merge_back` track **today** (pre-`F1`) would break the live `apps/web` Side Chat & Fork UI, `t3_thread_transfer` MCP tool, and the `S27` non-Exodus Side Chat control verified in `ThreadFork.execution.test.ts` (19/19).
+  - **CRITICAL:** Removing the non-strict fork / `sideChat` / `merge_back` track **today** (pre-`F1`) would break the live `apps/web` Side Chat & Fork UI, `legacy-thread-transfer` MCP tool, and the `S27` non-Exodus Side Chat control verified in `ThreadFork.execution.test.ts` (19/19).
   - Once `F1` replaces `apps/web` with the Exodus Main/Room/Fork UI and retires legacy non-Exodus threads & Side Chat, the entire ~450 LOC legacy portable-fork fallback (`prepareLegacyForkHandoff`, `legacyForkFallbackNotice`, `ProviderTurnStartService.ts:1491-1646`, `sideChatContextHandoff`, `prepareForkDelta`, `thread.merge_back`) collapses cleanly to the single strict Exodus Fork path.
 - **Recommended Action:** `KEEP` (Stage A, pre-`F1` load-bearing); flag for `COLLAPSE_TO_EXODUS` immediately after `F1` retires legacy Web UI & Side Chat. **Est. LOC saved post-`F1`:** ~450–600 LOC.
 
@@ -258,7 +258,7 @@ _(Assigned across: `antigravity/gemini-4-neon high`, `grok/grok-4.6 xhigh`, `ant
   - [ProviderSessionManager.ts:568-570,683-689,3319-3336](/home/tdwhere/vibe/Exodus/apps/server/src/orchestration-v2/sessions/ProviderSessionManager.ts:3319) (optional `sourceAuthorization` + allows `execution === undefined` opens for non-Exodus threads).
 - **Callers / Consumers (non-Exodus live callers verified via `rg`):**
   - `apps/server/src/ws/handlers/orchestrationHandlers.ts:171` (`orchestration.dispatchCommand`) — used by current pre-`F1` `apps/web` and `apps/mobile` UI for creating/messaging raw T3 threads.
-  - `apps/server/src/mcp/orchestrator/threadCreation.ts:143,256` & `delegation.ts` (`t3_thread_launch`, `create_threads`, `delegate_task`).
+  - `apps/server/src/mcp/orchestrator/threadCreation.ts:143,256` & `delegation.ts` (`legacy-thread-launch`, `create_threads`, `delegate_task`).
   - `apps/server/src/peer/RemoteDelegation.ts` (preserved peer/linked-environment delegation, `backlog.md §1.1`).
   - `apps/server/src/scheduledTasks/ScheduledTaskService.ts` (unbound non-Exodus scheduled task runs via `ThreadLaunchService` / `ThreadManagementService`, alongside Exodus `ObservationExecutionAdmission`).
   - `apps/server/src/workflows/WorkflowAgentThreads.ts` (uses `ThreadManagementService` alongside `MainService`/`WorkService`).
@@ -288,10 +288,10 @@ _(Assigned across: `antigravity/gemini-4-neon high`, `grok/grok-4.6 xhigh`, `ant
   - [commands/execution/messageDispatch.ts:190-221](/home/tdwhere/vibe/Exodus/apps/server/src/orchestration-v2/commands/execution/messageDispatch.ts:190) (guards with `(yield* DispatchExecutionSnapshot) === undefined` before enqueuing `thread-title.generate`).
   - [EffectWorker.ts:685-701](/home/tdwhere/vibe/Exodus/apps/server/src/orchestration-v2/effects/EffectWorker.ts:685), [EffectOutbox.ts:139,161,381-395](/home/tdwhere/vibe/Exodus/apps/server/src/orchestration-v2/journal/EffectOutbox.ts:139) (dedicated `maxRunningTitleGenerations` SQL lane in `EffectOutbox`!).
 - **Callers / Consumers:**
-  - Triggered only by non-Exodus threads (`messageDispatch.ts` when `DispatchExecutionSnapshot === undefined`, or explicit `thread.metadata.update` `regenerateTitle: true` from legacy Web UI / `t3_thread_update` MCP tool).
+  - Triggered only by non-Exodus threads (`messageDispatch.ts` when `DispatchExecutionSnapshot === undefined`, or explicit `thread.metadata.update` `regenerateTitle: true` from legacy Web UI / `legacy-thread-update` MCP tool).
   - Never runs for any Exodus `Main`, `Room`, `Worker`, or `Fork` thread (blocked both at enqueue and inside `ThreadTitleRegenerationService.execute`).
 - **Counterevidence Check:**
-  - Current pre-`F1` Web UI and `t3_thread_update` (`regenerate_title`) still use it for non-Exodus threads, and `ThreadTitleRegenerationService.test.ts` (1,029 LOC) tests it.
+  - Current pre-`F1` Web UI and `legacy-thread-update` (`regenerate_title`) still use it for non-Exodus threads, and `ThreadTitleRegenerationService.test.ts` (1,029 LOC) tests it.
   - Once `F1` retires non-Exodus threads, `ThreadTitleRegenerationService.ts` (274 LOC), its test (1,029 LOC), and the special-cased `thread-title.generate` SQL lane in `EffectOutbox.ts` can be completely deleted.
 - **Recommended Action:** `KEEP` pre-`F1`; mark for `DELETE` post-`F1` (and remove `v1_import` line at L128 now as part of `R1-02`). **Est. LOC saved post-`F1`:** ~1,380 LOC (source + test).
 
