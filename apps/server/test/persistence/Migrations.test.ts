@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { EntityVersion, ObservationSubscriptionId } from "@exodus/contracts/exodus";
+import { EntityVersion, ObservationSubscriptionId, Revision, SourceId } from "@exodus/contracts/exodus";
 import { ObservationTruthQuery } from "@exodus/observation-core/feed";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
@@ -291,16 +291,17 @@ const seedExistingLedgerPositions = Effect.fn("MigrationTest.seedExistingLedgerP
   yield* sql`INSERT INTO exodus_observation_consumer_cursors VALUES ('workflow', 'consumer', 'scope', 9, ${now})`;
 });
 
+const resetReason = "Subscription identity or credential scope changed; new baseline required";
+
 const seedObservationRotation = Effect.fn("MigrationTest.seedObservationRotation")(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const reason = "Subscription identity or credential scope changed; new baseline required";
   yield* sql`
     UPDATE exodus_observation_subscriptions SET credential_scope_key = 'rotated', version = 2
     WHERE subscription_id = 'sub'
   `;
   yield* sql`
     UPDATE exodus_observation_cursors
-    SET version = 2, cursor_value = NULL, coverage_mode = 'history_gap', gap_reason = ${reason},
+    SET version = 2, cursor_value = NULL, coverage_mode = 'history_gap', gap_reason = ${resetReason},
       covered_from_at = ${now}, covered_through_at = ${now}, coverage_details_json = NULL
     WHERE subscription_id = 'sub'
   `;
@@ -308,7 +309,35 @@ const seedObservationRotation = Effect.fn("MigrationTest.seedObservationRotation
     INSERT INTO exodus_observation_coverage_intervals (
       subscription_id, cursor_version, interval_ordinal, coverage_mode,
       covered_from_at, covered_through_at, gap_reason, created_at
-    ) VALUES ('sub', 2, 0, 'history_gap', ${now}, ${now}, ${reason}, ${now})
+    ) VALUES ('sub', 2, 0, 'history_gap', ${now}, ${now}, ${resetReason}, ${now})
+  `;
+});
+
+const seedPostRotationFact = Effect.fn("MigrationTest.seedPostRotationFact")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const details = '{"entityKey":"issue:2","stateSnapshot":{"open":false},"correlationHints":[]}';
+  yield* sql`
+    INSERT INTO exodus_source_refs (
+      source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+      author_kind, revision, digest, publication_status, created_at
+    ) VALUES ('current-source', 'user_private', 'user', 'environment_event', 'sub', 'current-fact',
+      'system', 1, 'digest', 'committed', ${now})
+  `;
+  yield* sql`
+    INSERT INTO exodus_observation_events (
+      event_id, subscription_id, dedupe_key, source_id, source_revision, occurred_at,
+      received_at, summary_title, payload_json, created_at, fact_details_json
+    ) VALUES ('current-fact', 'sub', 'current-key', 'current-source', 1, ${now}, ${now},
+      'Issue snapshot', '{}', ${now}, ${details})
+  `;
+});
+
+const seedStaleBaselineEntity = Effect.fn("MigrationTest.seedStaleBaselineEntity")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO exodus_observation_entities (
+      subscription_id, entity_key, state_json, source_id, source_revision, observed_at, updated_at
+    ) VALUES ('sub', 'old-baseline-entity', '{"open":true}', 'baseline-source', 1, ${now}, ${now})
   `;
 });
 
@@ -556,6 +585,113 @@ describe("runMigrations", () => {
         `, [
           { event_id: "event", collection_generation: 1 },
           { event_id: receipt.recordedFacts[0]!.eventId, collection_generation: 2 },
+        ]);
+        assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+      }).pipe(Effect.provide(observationLedger)),
+  );
+
+  it.effect.each(["ledger upgrade", "ledger repair"] as const)(
+    "counts one identity rotation when recovery and a poll carry its gap forward during %s",
+    (upgradePath) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const issueScope = { ...observationScope, sourceKind: BUILTIN_OBSERVATION_SOURCE_KINDS.issue };
+        const recoveredAt = "2026-11-26T00:00:10.000Z";
+        const polledAt = "2026-11-26T00:00:20.000Z";
+        const pollDetails = JSON.stringify({
+          coverageMode: "latest_snapshot",
+          historyGap: { reason: resetReason, gapFromAt: now, gapThroughAt: now, detectedAt: now },
+        });
+        yield* sql`PRAGMA foreign_keys = ON`;
+        yield* runMigrations({ toMigrationInclusive: 3 });
+        yield* prepareObservationLedgerPredecessor();
+        yield* seedObservationLedgerPredecessor();
+        yield* sql`UPDATE exodus_observation_subscriptions SET source_kind = 'issue' WHERE subscription_id = 'sub'`;
+        yield* seedObservationRotation();
+        yield* sql`
+          INSERT INTO exodus_observation_coverage_intervals (
+            subscription_id, cursor_version, interval_ordinal, coverage_mode,
+            covered_from_at, covered_through_at, gap_reason, created_at
+          ) VALUES ('sub', 3, 0, 'history_gap', ${now}, ${now}, ${resetReason}, ${recoveredAt})
+        `;
+        yield* seedPostRotationFact();
+        yield* seedLegacyBaseline("replacement");
+        yield* sql`
+          INSERT INTO exodus_observation_coverage_intervals (
+            subscription_id, cursor_version, interval_ordinal, coverage_mode,
+            covered_from_at, covered_through_at, gap_reason, created_at, coverage_details_json
+          ) VALUES ('sub', 4, 0, 'history_gap', ${polledAt}, ${polledAt}, ${resetReason}, ${polledAt}, ${pollDetails})
+        `;
+        yield* sql`
+          UPDATE exodus_observation_cursors SET version = 4, last_sync_at = ${polledAt},
+            cursor_value = 'poll-token', covered_from_at = ${polledAt}, covered_through_at = ${polledAt}
+          WHERE subscription_id = 'sub'
+        `;
+        yield* runMigrations({ toMigrationInclusive: 15 });
+        if (upgradePath === "ledger repair") {
+          // Recreate the positions assigned when both carried intervals counted as rotations.
+          yield* sql`UPDATE exodus_observation_subscriptions SET collection_generation = 4 WHERE subscription_id = 'sub'`;
+          yield* sql`
+            UPDATE exodus_observation_events SET collection_generation = 3
+            WHERE event_id IN ('current-fact', 'replacement')
+          `;
+          yield* sql`UPDATE exodus_observation_baselines SET collection_generation = 3 WHERE event_id = 'replacement'`;
+          yield* runMigrations();
+        }
+
+        assert.deepStrictEqual(yield* sql`
+          SELECT collection_generation FROM exodus_observation_subscriptions WHERE subscription_id = 'sub'
+        `, [{ collection_generation: 2 }]);
+        const truth = yield* (yield* ObservationTruthQuery).readTruthSnapshot(issueScope);
+        assert.equal(truth.baseline?.baselineId, "replacement");
+
+        const retry = batch(["current-key"], 5, issueScope);
+        const receipt = yield* (yield* ObservationFactSink).commit({
+          ...retry,
+          nextCursor: { ...retry.nextCursor, coverageMode: "latest_snapshot" },
+          coverageInterval: { ...retry.coverageInterval, coverageMode: "latest_snapshot" },
+        }, EntityVersion.make(4));
+        assert.equal(receipt.recordedCount, 0);
+        assert.equal(receipt.duplicateCount, 1);
+        assert.deepStrictEqual(yield* sql`
+          SELECT event_id, collection_generation FROM exodus_observation_events WHERE dedupe_key = 'current-key'
+        `, [{ event_id: "current-fact", collection_generation: 2 }]);
+        assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+      }).pipe(Effect.provide(observationLedger)),
+  );
+
+  it.effect.each(["ledger upgrade", "ledger repair"] as const)(
+    "keeps a post-rotation snapshot entity without a current baseline during %s",
+    (upgradePath) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA foreign_keys = ON`;
+        yield* runMigrations({ toMigrationInclusive: 3 });
+        yield* prepareObservationLedgerPredecessor();
+        yield* seedObservationLedgerPredecessor();
+        yield* seedStaleBaselineEntity();
+        yield* seedObservationRotation();
+        yield* seedPostRotationFact();
+        yield* sql`
+          INSERT INTO exodus_observation_entities (
+            subscription_id, entity_key, state_json, source_id, source_revision, observed_at, updated_at
+          ) VALUES ('sub', 'issue:2', '{"open":false}', 'current-source', 1, ${now}, ${now})
+        `;
+        yield* runMigrations({ toMigrationInclusive: 15 });
+        if (upgradePath === "ledger repair") {
+          yield* seedStaleBaselineEntity();
+          yield* sql`UPDATE exodus_observation_subscriptions SET collection_generation = 1 WHERE subscription_id = 'sub'`;
+          yield* runMigrations();
+        }
+        const truth = yield* (yield* ObservationTruthQuery).readTruthSnapshot(observationScope);
+        assert.isNull(truth.baseline);
+        assert.deepStrictEqual(truth.entities.map(({ entityKey, state, sourceRef }) =>
+          ({ entityKey, state, sourceRef })), [
+          {
+            entityKey: "issue:2",
+            state: { open: false },
+            sourceRef: { sourceId: SourceId.make("current-source"), revision: Revision.make(1) },
+          },
         ]);
         assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
       }).pipe(Effect.provide(observationLedger)),

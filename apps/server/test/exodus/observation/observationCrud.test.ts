@@ -45,6 +45,7 @@ import { makeScheduledObservation } from "../../../src/exodus/observation/schedu
 import * as ObservationQuery from "../../../src/exodus/observation/observationQuery.ts";
 import {
   createRuleInTx,
+  createSubscriptionInTx,
   listDueSubscriptionsInTx,
   readObservationDeliveryInTx,
   recordDeliveryInTx,
@@ -140,6 +141,48 @@ function success<R extends CommandReceipt>(receipt: R): CommandResultFor<R["comm
   if (receipt.outcome.kind !== "success") throw new Error("Expected successful CRUD receipt");
   return receipt.outcome.value as CommandResultFor<R["command"]>;
 }
+
+it.effect.each(["computed", "explicit"] as const)(
+  "keeps a workflow-owned schedule off the independent clock on resume with %s due time",
+  (dueTime) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const dispatch = yield* makeCommandDispatch(principal);
+      const targetKey = JSON.stringify(["sync", "schedule", "every:60000"]);
+      const subscriptionId = ObservationSubscriptionId.make(JSON.stringify([targetKey, null]));
+      const sub = yield* createSubscriptionInTx({
+        subscriptionId, sourceKind: "schedule", targetKey, filterDigest: targetKey,
+        credentialScopeKey: "workflow", ownerKind: "user_private", ownerId: "user",
+        projectId: null, exclusiveBotId: null, schedule: { type: "interval", everyMs: 60_000 },
+        nextDueAt: null, status: "paused", createdAt: observedAt, updatedAt: observedAt,
+      });
+      const resumed = success(yield* dispatch<"observation.subscription.resume">({
+        command: "observation.subscription.resume",
+        requestId: request("resume-workflow-schedule"),
+        expectedVersion: sub.version,
+        payload: { subscriptionId, ...(dueTime === "explicit" ? { nextDueAt: observedAt } : {}) },
+      }));
+      expect(resumed.subscription).toMatchObject({ status: "active", nextDueAt: null });
+      const update = yield* dispatch({
+        command: "observation.subscription.update",
+        requestId: request("update-workflow-schedule"),
+        expectedVersion: resumed.subscription.version,
+        payload: { subscriptionId, nextDueAt: observedAt },
+      });
+      expect(update.outcome).toEqual({ kind: "error", error: { _tag: "target_invalidated" } });
+      expect(yield* listDueSubscriptionsInTx(observedAt, { limit: 10 })).toEqual([]);
+      expect(yield* listDueSubscriptionsInTx(observedAt, { limit: 10, botlessScheduleOnly: true })).toEqual([]);
+
+      // Persisted values left by older versions can still be due on the generic list.
+      yield* sql`
+        UPDATE exodus_observation_subscriptions SET next_due_at = ${observedAt}
+        WHERE subscription_id = ${subscriptionId}
+      `;
+      expect((yield* listDueSubscriptionsInTx(observedAt, { limit: 10 })).map((sub) =>
+        sub.subscriptionId)).toEqual([subscriptionId]);
+      expect(yield* listDueSubscriptionsInTx(observedAt, { limit: 10, botlessScheduleOnly: true })).toEqual([]);
+    }).pipe(Effect.provide(services)),
+);
 
 it.effect("invalidates the scheduler's idle hint on schedule create, update and resume", () =>
   Effect.gen(function* () {

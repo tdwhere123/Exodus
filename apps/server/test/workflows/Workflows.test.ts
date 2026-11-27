@@ -2420,6 +2420,42 @@ it("directs operators to Exodus home when workflows are off", () => {
   assert.notInclude(Workflows.OFF, "~/.t3");
 });
 
+it.effect.each(["paused", "deleted"] as const)(
+  "skips due schedules and webhook deliveries while their subscriptions are %s",
+  (subscriptionStatus) =>
+    Effect.gen(function* () {
+      const { boot } = yield* harness(undefined, true);
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const sql = yield* SqlClient.SqlClient;
+          yield* workflows.sweep;
+          const [hook] = yield* workflows.hooks;
+          assert.equal(hook?.workflow, "inbound");
+          const [hookId, token] = hook!.path.split("/").slice(-2).map(decodeURIComponent);
+          const deliver = (deliveryId: string) => workflows.deliver({
+            hookId: hookId!,
+            token: token!,
+            request: { method: "POST", headers: { "x-delivery": deliveryId }, query: "", body: "{}" },
+          });
+          const initial = Option.getOrThrow(yield* deliver("active"));
+          yield* workflows.waitFor(initial.runId, status("completed"));
+          const disabled = yield* sql`
+            UPDATE exodus_observation_subscriptions SET status = ${subscriptionStatus}, version = version + 1
+            WHERE source_kind IN ('schedule', 'webhook') RETURNING source_kind
+          `;
+          assert.sameDeepMembers([...disabled], [{ source_kind: "schedule" }, { source_kind: "webhook" }]);
+
+          yield* TestClock.adjust("61 minutes");
+          yield* workflows.sweep;
+          assert.isTrue(Option.isNone(yield* deliver("inactive")));
+          assert.deepStrictEqual((yield* workflows.list()).map(({ runId }) => runId), [initial.runId]);
+        }),
+        triggered.filter(({ name }) => name === "nightly" || name === "inbound"),
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
 it.effect("a request to a hook starts a run, its retry is the same run, and a bad token none", () =>
   Effect.gen(function* () {
     const { boot } = yield* harness(undefined, true);

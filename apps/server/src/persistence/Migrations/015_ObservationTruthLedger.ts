@@ -263,12 +263,16 @@ export const reconstructCollectionGenerations = Effect.fn(
 )(function* () {
   const sql = yield* SqlClient.SqlClient;
   const resetReason = "Subscription identity or credential scope changed; new baseline required";
+  // Recovery preserves the original endpoints and collector intervals carry structured details.
+  // The reset itself writes a bare point interval at its commit time.
   yield* sql`
     CREATE TEMP TABLE observation_generation_timeline AS
     WITH resets AS (
       SELECT c.subscription_id, c.sequence FROM exodus_observation_changes c
       JOIN exodus_observation_coverage_intervals i USING (subscription_id, cursor_version, interval_ordinal)
       WHERE i.coverage_mode = 'history_gap' AND i.gap_reason = ${resetReason}
+        AND i.interval_ordinal = 0 AND i.coverage_details_json IS NULL
+        AND i.covered_from_at = i.created_at AND i.covered_through_at = i.created_at
     )
     SELECT c.event_id, c.subscription_id,
       1 + count(r.sequence) OVER (
@@ -308,13 +312,12 @@ export const reconstructCollectionGenerations = Effect.fn(
     FROM observation_generation_timeline GROUP BY subscription_id
   `;
   yield* sql`
-    DELETE FROM exodus_observation_entities WHERE subscription_id IN (
-      SELECT g.subscription_id FROM observation_current_generations g
-      JOIN exodus_observation_subscriptions s USING (subscription_id)
-      WHERE s.collection_generation <> g.generation AND NOT EXISTS (
-        SELECT 1 FROM exodus_observation_baselines b
-        WHERE b.subscription_id = g.subscription_id AND b.collection_generation = g.generation
-      )
+    DELETE FROM exodus_observation_entities AS entity WHERE EXISTS (
+      SELECT 1 FROM observation_current_generations g
+      JOIN exodus_observation_events e USING (subscription_id)
+      WHERE g.subscription_id = entity.subscription_id
+        AND e.source_id = entity.source_id AND e.source_revision = entity.source_revision
+        AND e.collection_generation < g.generation
     )
   `;
   yield* sql`

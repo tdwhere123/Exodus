@@ -1,6 +1,9 @@
+import { ProjectId } from "@exodus/contracts";
+import type { ObservationSubscription } from "@exodus/contracts/exodus";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { recordObservationThroughSinkInTx } from "../../exodus/observation/core/observationCommit.ts";
@@ -10,7 +13,11 @@ import {
   readCursorInTx,
   readSubscriptionInTx,
 } from "../../exodus/observation/observationStore.ts";
-import { standingOf, type WorkflowForge } from "../../workflows/WorkflowForge.ts";
+import { ProjectService } from "../../project/ProjectService.ts";
+import { sourceControlDefinitions } from "../../sourceControl/sourceControlDefinitions.ts";
+import { threadPullRequestKeysEqual } from "../../sourceControl/threadPullRequests.ts";
+import { standingOf, type PullRequestAddress, type WorkflowForge } from "../../workflows/WorkflowForge.ts";
+import { isProjectPath } from "../../workflows/options.ts";
 import { StepReferences } from "../../workflows/runReferences.ts";
 import { WorkflowInputError } from "../../workflows/Workflows.ts";
 import type { ReferenceInput } from "../../workflows/WorkflowStore.ts";
@@ -25,6 +32,36 @@ interface PendingWatch {
   readonly watchJson: string;
 }
 
+const sourceKind = BUILTIN_OBSERVATION_SOURCE_KINDS.pullRequest;
+const parsePullRequestUrl = (url: string) => sourceControlDefinitions.parseChangeRequestUrl(url)?.link;
+const waitAuthority = (projectId: ProjectId, targetKey: string) => ({
+  sourceKind, targetKey, credentialScopeKey: projectId,
+  filterDigest: "workflow-wait", ownerKind: "project", ownerId: projectId,
+  projectId, exclusiveBotId: null,
+} as const);
+
+const checkWaitAuthority = Effect.fn("WorkflowWaitCollector.checkAuthority")(function* (
+  subscription: ObservationSubscription,
+  address: PullRequestAddress,
+) {
+  const projectId = "projectId" in address
+    ? address.projectId
+    : isProjectPath(address.project)
+      ? Option.getOrUndefined(yield* (yield* ProjectService).getByWorkspaceRoot(address.project))?.id
+      : ProjectId.make(address.project);
+  const expected = "project" in address ? parsePullRequestUrl(address.url) : address;
+  const stored = parsePullRequestUrl(subscription.targetKey);
+  if (
+    projectId === undefined || stored === undefined || expected === undefined ||
+    !threadPullRequestKeysEqual(stored, expected) ||
+    !matchesWorkflowSubscriptionAuthority(subscription, waitAuthority(projectId, subscription.targetKey))
+  ) {
+    return yield* new WorkflowInputError({
+      problem: "The pull request wait subscription does not match its host authority.",
+    });
+  }
+});
+
 export function makeWorkflowWaitCollector(forge: WorkflowForge["Service"]) {
   const attempted = new Map<ReturnType<typeof pullRequestWaitSubscriptionId>, number>();
   const collect = Effect.fn("WorkflowWaitCollector.collect")(function* (row: PendingWatch) {
@@ -36,6 +73,11 @@ export function makeWorkflowWaitCollector(forge: WorkflowForge["Service"]) {
     const at = DateTime.formatIso(now);
     const { runId, name } = row;
     const subscriptionId = pullRequestWaitSubscriptionId(runId, name);
+    const existing = yield* readSubscriptionInTx(subscriptionId);
+    if (existing !== undefined) {
+      if (existing.status !== "active") return;
+      yield* checkWaitAuthority(existing, watch.pullRequest);
+    }
     const cursor = yield* readCursorInTx(subscriptionId);
     const last = Math.max(attempted.get(subscriptionId) ?? -Infinity,
       cursor === undefined ? -Infinity : Date.parse(cursor.lastSyncAt));
@@ -47,7 +89,6 @@ export function makeWorkflowWaitCollector(forge: WorkflowForge["Service"]) {
         note: (value) => Effect.sync(() => { references.push(value); }),
       }),
     );
-    const sourceKind = BUILTIN_OBSERVATION_SOURCE_KINDS.pullRequest;
     const { projectId } = detail;
     const reference = references.at(-1);
     yield* sql.withTransaction(Effect.gen(function* () {
@@ -58,11 +99,7 @@ export function makeWorkflowWaitCollector(forge: WorkflowForge["Service"]) {
           AND r.status = 'waiting' AND r.ended_at IS NULL
       `;
       if (active === undefined) return;
-      const authority = {
-        sourceKind, targetKey: detail.url, credentialScopeKey: projectId,
-        filterDigest: "workflow-wait", ownerKind: "project", ownerId: projectId,
-        projectId, exclusiveBotId: null,
-      } as const;
+      const authority = waitAuthority(projectId, detail.url);
       const stored = yield* readSubscriptionInTx(subscriptionId);
       if (stored !== undefined && !matchesWorkflowSubscriptionAuthority(stored, authority)) {
         return yield* new WorkflowInputError({

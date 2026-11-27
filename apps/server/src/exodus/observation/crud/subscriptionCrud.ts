@@ -29,6 +29,7 @@ import {
   readObservationRuleInTx,
   readSubscriptionInTx,
   workflowMilestoneSubscriptionPrefix,
+  workflowTriggerSubscriptionPrefixes,
 } from "../observationStore.ts";
 import { denyPendingRuleDeliveriesInTx } from "./automationRuleCrud.ts";
 import {
@@ -51,10 +52,8 @@ const localNow = DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
 const hostSubscriptionPrefixes = [
   workflowMilestoneSubscriptionPrefix,
   "workflow-milestone:",
-  "workflow-trigger:",
+  ...workflowTriggerSubscriptionPrefixes,
   "workflow-pull-request:",
-  // Workflow trigger accounting serializes [serializedTriggerTarget, projectId].
-  String.raw`["[\"`,
   '["scheduled-task",',
   "pull-request-watches:",
 ];
@@ -294,7 +293,8 @@ export const updateSubscription = Effect.fn("ObservationCrud.updateSubscription"
   }).pipe(Effect.mapError(() => unavailable));
   const baselineReset =
     subscription.targetKey !== current.targetKey ||
-    subscription.credentialScopeKey !== current.credentialScopeKey;
+    subscription.credentialScopeKey !== current.credentialScopeKey ||
+    subscription.filterDigest !== current.filterDigest;
   yield* writeSubscriptionInTx(subscription, envelope.requestId);
   if (baselineReset) yield* resetCoverageInTx(subscription, envelope.requestId);
   return { subscription, baselineReset, coverageBoundaryReason: baselineReset ? resetReason : null };
@@ -314,9 +314,14 @@ export const setSubscriptionStatus = Effect.fn("ObservationCrud.setSubscriptionS
       return yield* Effect.fail(unsupportedSourceKindError(current.sourceKind));
     }
     yield* validateOwnerInTx(current);
-    nextDueAt = envelope.payload.nextDueAt === undefined
-      ? (current.nextDueAt ?? (yield* firstDueAt(current.schedule)))
-      : envelope.payload.nextDueAt;
+    const workflowSchedule =
+      canonicalObservationSourceKind(current.sourceKind) === BUILTIN_OBSERVATION_SOURCE_KINDS.schedule &&
+      workflowTriggerSubscriptionPrefixes.some((prefix) => current.subscriptionId.startsWith(prefix));
+    if (!workflowSchedule) {
+      nextDueAt = envelope.payload.nextDueAt === undefined
+        ? (current.nextDueAt ?? (yield* firstDueAt(current.schedule)))
+        : envelope.payload.nextDueAt;
+    }
   }
   const subscription: ObservationSubscription = {
     ...current,

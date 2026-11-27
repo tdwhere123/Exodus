@@ -326,22 +326,21 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
           isMissedFixedTimeRun(trigger.schedule, DateTime.makeUnsafe(due), now);
         if (due !== undefined && DateTime.isLessThan(now, DateTime.makeUnsafe(due))) continue;
         const cursor = scheduleCursorCoverage(trigger.schedule, now, due, missedFixed);
-        if (cursor !== undefined) {
-          const recorded = yield* observations.recordPolled(
-            definition.name,
-            trigger,
-            cursor.coverage,
-            due === undefined
-              ? undefined
-              : {
-                  key: due,
-                  occurredAt: due,
-                  title: "Workflow schedule due",
-                  payload: { scheduledAt: due },
-                },
-          );
-          if (!recorded) continue;
-        }
+        if (cursor === undefined) continue;
+        const recorded = yield* observations.recordPolled(
+          definition.name,
+          trigger,
+          cursor.coverage,
+          due === undefined
+            ? undefined
+            : {
+                key: due,
+                occurredAt: due,
+                title: "Workflow schedule due",
+                payload: { scheduledAt: due },
+              },
+        );
+        if (!recorded) continue;
         if (due !== undefined) {
           if (!missedFixed) {
             // The key is the time it was due, so a crash before the next line starts no second run.
@@ -365,7 +364,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
             if (!started) continue;
           }
         }
-        if (cursor !== undefined) yield* store.triggerSet(id, cursor.nextUtc, cursor.coverage);
+        yield* store.triggerSet(id, cursor.nextUtc, cursor.coverage);
       }
     }
   }).pipe(Effect.withSpan("Workflows.fireSchedules"));
@@ -428,7 +427,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
                 );
               }
               if (analysis.fresh.length === 0) {
-                yield* observations.record(definition.name, trigger, analysis.emptyCoverage);
+                if (!(yield* observations.record(definition.name, trigger, analysis.emptyCoverage))) return;
                 yield* store.triggerSet(id, since, analysis.emptyCoverage);
                 return;
               }
@@ -438,12 +437,13 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
                 const key = `trigger:${id}:${entry.url}`;
                 const createdIso = DateTime.formatIso(DateTime.makeUnsafe(created));
                 const coverage = analysis.coverageFor(createdIso);
-                yield* observations.record(definition.name, trigger, coverage, {
+                const recorded = yield* observations.record(definition.name, trigger, coverage, {
                   key,
                   occurredAt: createdIso,
                   title: typeof entry.title === "string" ? entry.title : "",
                   payload: { url: entry.url },
                 });
+                if (!recorded) return;
                 if (
                   !turnedDown.has(key) &&
                   (yield* store.runByKey(definition.name, key)) === undefined
@@ -530,7 +530,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
         (yield* random.uuidV4());
       const idempotencyKey = `hook:${hook.hookId}:${key}`;
       const now = DateTime.formatIso(yield* DateTime.now);
-      yield* observations
+      const recorded = yield* observations
         .record(
           hook.workflow,
           hook.trigger,
@@ -547,6 +547,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
           },
         )
         .pipe(Effect.mapError(observationError));
+      if (!recorded) return Option.none();
       return Option.some(
         yield* start(
           hook.workflow,

@@ -70,6 +70,11 @@ const SealedActionJson = Schema.fromJsonString(SealedObservationAction);
 const encodeChange = Schema.encodeEffect(Schema.fromJsonString(ObservationProjectionChange));
 
 export const workflowMilestoneSubscriptionPrefix = "workflow:";
+export const workflowTriggerSubscriptionPrefixes = [
+  "workflow-trigger:",
+  // Trigger accounting serializes [serializedTriggerTarget, projectId].
+  String.raw`["[\"`,
+] as const;
 
 const processGeneration = uuidV4Unsafe();
 export class ObservationProcessGeneration extends Context.Reference<string>(
@@ -293,8 +298,12 @@ interface DueKey {
 }
 
 const scheduleKinds = sourceKindAliases(builtins.schedule);
+const [namedWorkflowTriggerPrefix, serializedWorkflowTriggerPrefix] = workflowTriggerSubscriptionPrefixes;
 const independentScheduleMatches = (sql: SqlClient.SqlClient) =>
-  sql`source_kind IN ${sql.in(scheduleKinds)} AND NOT EXISTS (
+  sql`source_kind IN ${sql.in(scheduleKinds)}
+  AND instr(subscription_id, ${namedWorkflowTriggerPrefix}) <> 1
+  AND instr(subscription_id, ${serializedWorkflowTriggerPrefix}) <> 1
+  AND NOT EXISTS (
     SELECT 1 FROM scheduled_tasks AS task
     WHERE task.task_id = exodus_observation_subscriptions.target_key
       AND json_array('scheduled-task', task.task_id, task.created_at) =

@@ -142,7 +142,7 @@ const recordTriggerObservation = Effect.fn("WorkflowTriggers.recordObservation")
               problem: "The workflow trigger subscription does not match its host authority.",
             });
           }
-          if (stored !== undefined && stored.status !== "active") return;
+          if (stored !== undefined && stored.status !== "active") return false;
           const subscription = stored ?? (yield* createSubscriptionInTx({
             ...authority,
             subscriptionId,
@@ -164,7 +164,7 @@ const recordTriggerObservation = Effect.fn("WorkflowTriggers.recordObservation")
           const commitCoverage = commitTriggerCoverageInTx(subscriptionId, factSourceKind, coverage);
           if (fact === undefined) {
             yield* commitCoverage;
-            return;
+            return true;
           }
           const result = yield* recordObservationThroughSinkInTx({
             subscription,
@@ -182,7 +182,7 @@ const recordTriggerObservation = Effect.fn("WorkflowTriggers.recordObservation")
             notificationView: true,
           });
           if (result.kind === "duplicate" && trigger.kind !== "webhook") yield* commitCoverage;
-          return result.event;
+          return true;
         }),
       );
   },
@@ -219,7 +219,7 @@ export const makeTriggerAccounting = Effect.fn("WorkflowTriggers.makeAccounting"
     coverage: TriggerCursorCoverageInput,
     fact?: TriggerFact,
   ) {
-    if (!enabled) return;
+    if (!enabled) return true;
     const projectId = "project" in trigger ? yield* projectIdOf(trigger.project) : null;
     if (projectId === undefined) {
       return yield* new WorkflowInputError({
@@ -235,7 +235,6 @@ export const makeTriggerAccounting = Effect.fn("WorkflowTriggers.makeAccounting"
 
   const recordPolled = (...args: Parameters<typeof record>) =>
     record(...args).pipe(
-      Effect.as(true),
       Effect.catch((error) =>
         Effect.as(
           Effect.logWarning("Could not record a workflow trigger observation", {
