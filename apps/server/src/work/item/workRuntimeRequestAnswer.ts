@@ -17,14 +17,17 @@ import type { CommandAdmission } from "../../execution/binding/CommandAdmission.
 const invalidated = { _tag: "target_invalidated" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
 const internalFault = { _tag: "internal_fault" } as const;
+const decodeAnswerWorkRuntimeRequestPayload = Schema.decodeEffect(
+  AnswerWorkRuntimeRequestPayload,
+);
 
 export const answerWorkRuntimeRequest = Effect.fn("WorkService.answerRuntimeRequest")(function* (
   admission: CommandAdmission["Service"],
   envelope: CommandEnvelope<typeof WorkAnswerRuntimeRequestCommand>,
 ) {
-  const payload = yield* Schema.decodeEffect(AnswerWorkRuntimeRequestPayload)(
-    envelope.payload,
-  ).pipe(Effect.mapError(() => unavailable));
+  const payload = yield* decodeAnswerWorkRuntimeRequestPayload(envelope.payload).pipe(
+    Effect.mapError(() => unavailable),
+  );
   return yield* admission.admit(
     envelope,
     Effect.gen(function* () {

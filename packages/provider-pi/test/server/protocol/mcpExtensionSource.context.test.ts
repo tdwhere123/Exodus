@@ -7,8 +7,9 @@ import * as NodePath from "node:path";
 import * as NodeModule from "node:module";
 import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeVM from "node:vm";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import * as NodeURL from "node:url";
 import { assert, describe, expect, it } from "@effect/vitest";
+import * as HostProcess from "@exodus/shared/HostProcess";
 
 import {
   PI_EXODUS_MCP_EXTENSION_SOURCE,
@@ -75,7 +76,11 @@ async function loadExtension(
       }
     : env;
   await NodeVM.runInNewContext(`${source}\nexodusMcpExtension(pi)`, {
-    process: { env: processEnv, platform: process.platform, cwd: () => options.cwd ?? "/fixture" },
+    process: {
+      env: processEnv,
+      platform: HostProcess.Platform.defaultValue(),
+      cwd: () => options.cwd ?? "/fixture",
+    },
     createBashToolDefinition: (_cwd: string, options: { operations: { exec: BashExecutor } }) => {
       bash = options.operations.exec;
       return { name: "bash" };
@@ -98,7 +103,7 @@ async function loadExtension(
     NodeFSP,
     NodeOS: { homedir: () => options.home ?? "/fixture/home" },
     NodePath,
-    fileURLToPath,
+    fileURLToPath: NodeURL.fileURLToPath,
     Type: { Unsafe: (schema: unknown) => schema, Object: () => ({ type: "object" }) },
     stripFrontmatter: (content: string) => content,
     fetch: async (
@@ -137,7 +142,7 @@ async function loadExtension(
 }
 
 describe("protected Pi filesystem paths", () => {
-  it.skipIf(process.platform === "win32")(
+  it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     "guards native tool paths and builds Bash masks against the isolated home filesystem",
     async () => {
       const temporary = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-protected-home-"));
@@ -203,7 +208,7 @@ describe("protected Pi filesystem paths", () => {
             });
           }
         }
-        const hostEnvUrl = pathToFileURL(NodePath.join(home, ".env")).href;
+        const hostEnvUrl = NodeURL.pathToFileURL(NodePath.join(home, ".env")).href;
         expect(await hook({ toolName: "read", input: { file_path: hostEnvUrl } }, ctx)).toMatchObject({
           block: true,
         });
@@ -220,7 +225,7 @@ describe("protected Pi filesystem paths", () => {
           NodeModule.stripTypeScriptTypes(PROTECTED_HOME_EXTENSION_SOURCE) +
             "\nbuildProtectedHomeMaskArgs()",
           {
-            process: { env, platform: process.platform },
+            process: { env, platform: HostProcess.Platform.defaultValue() },
             NodeFS,
             NodeOS: { homedir: () => home },
             NodePath,

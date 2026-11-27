@@ -1282,7 +1282,6 @@
       "packages/provider-pi/src/server/protocol/rpc.ts#makePiRpcConnection": 263,
       "packages/provider-pi/src/server/session/connection.ts#preparePiSessionConnection": 200,
       "packages/provider-pi/src/server/session/status.ts#checkPiProviderStatus": 177,
-      "packages/provider-pi/src/server/session/textGeneration.ts#PiTextGeneration.runPiJson": 122,
       "packages/provider-pi/src/server/session/textGeneration.ts#makePiTextGeneration": 160
     }
   },

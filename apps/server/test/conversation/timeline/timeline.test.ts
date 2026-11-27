@@ -407,10 +407,12 @@ describe("Exodus cross-binding timeline queries", () => {
         const errors = yield* Effect.all([
           Effect.flip(ruler), Effect.flip(window), Effect.flip(search),
         ]);
-        expect(errors).toEqual(Array(3).fill({
-          _tag: "conversation_not_found",
-          conversationId: target.conversationId,
-        }));
+        expect(errors).toEqual(
+          Array.from({ length: 3 }, () => ({
+            _tag: "conversation_not_found",
+            conversationId: target.conversationId,
+          })),
+        );
       }
       const [roomRuler, roomWindow, roomSearch] = yield* Effect.all(readHistory({
         conversationId: room.conversationId,

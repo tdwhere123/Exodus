@@ -95,9 +95,9 @@ export const makeKeyedCoalescingWorker = Effect.fn(
       Effect.andThen(
         TxRef.set(stateRef, {
           closed: true,
-          latestByKey: new Map(),
-          queuedKeys: new Set(),
-          activeKeys: new Set(),
+          latestByKey: new Map<K, V>(),
+          queuedKeys: new Set<K>(),
+          activeKeys: new Set<K>(),
         }).pipe(Effect.tx),
       ),
     ),

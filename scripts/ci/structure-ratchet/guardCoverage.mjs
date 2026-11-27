@@ -102,7 +102,7 @@ const checkBannedDirectories = (report, before, after) => {
     return;
   }
   try {
-    for (const pattern of afterPatterns) new RegExp(pattern, "i");
+    for (const pattern of afterPatterns) RegExp(pattern, "i");
   } catch {
     report("bannedDirectories.bannedNamePatterns");
     return;
@@ -195,7 +195,7 @@ const checkForbiddenIdRule = (report, beforeRule, afterRule) => {
   let flagsValid = false;
   try {
     if (typeof afterFlags === "string") {
-      new RegExp("", afterFlags);
+      RegExp("", afterFlags);
       flagsValid = true;
     }
   } catch {
@@ -212,7 +212,7 @@ const checkForbiddenIdRule = (report, beforeRule, afterRule) => {
   let patternValid = false;
   try {
     if (typeof afterRule.pattern === "string" && afterRule.pattern.length > 0) {
-      new RegExp(afterRule.pattern, afterFlags);
+      RegExp(afterRule.pattern, afterFlags);
       patternValid = true;
     }
   } catch {
