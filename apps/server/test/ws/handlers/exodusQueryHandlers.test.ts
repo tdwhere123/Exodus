@@ -13,31 +13,35 @@ import {
   ThreadId,
 } from "@exodus/contracts";
 import {
+  AutomationConfirmProposalCommand,
   AutomationGrantId,
+  AutomationPutGrantCommand,
+  AutomationRejectProposalCommand,
+  AutomationRevokeGrantCommand,
   BindingId,
   BotDeletionJobId,
   BotDeletionStepKinds,
   BotId,
   type CommandEnvelope,
-  EXODUS_AUTOMATION_COMMAND_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_PERSONA_QUERY_METHODS,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_RICH_CONTENT_QUERY_METHODS,
-  EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS,
   EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
   EXODUS_WS_METHODS,
   EntityVersion,
   type ExecutionCallerContext,
   ExodusRpcGroup,
+  GrantSourceDisclosureCommand,
   ObservationCursor,
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
   Revision,
+  RevokeSourceDisclosureCommand,
   RichActionId,
   RichComponentId,
   RichViewActionCommand,
@@ -62,7 +66,6 @@ import * as EventSink from "../../../src/orchestration-v2/commit/EventSink.ts";
 import * as NativeEvents from "../../../src/orchestration-v2/journal/EventStore.ts";
 import * as ProjectionStore from "../../../src/orchestration-v2/projection/ProjectionStore.ts";
 import * as OrchestrationEventStore from "../../../src/persistence/OrchestrationEventStore.ts";
-import { makeCommandDispatch } from "../../../src/exodus/admission/CommandDispatch.ts";
 import {
   botId,
   mainCaller,
@@ -86,7 +89,13 @@ import * as ObservationQuery from "../../../src/exodus/observation/observationQu
 import { RichContentService } from "../../../src/exodus/rich-content/richContentService.ts";
 import { layer as personaRuntimeLayer } from "../../exodus/testkit/personaRuntime.testkit.ts";
 import * as UsageAttribution from "../../../src/exodus/usage/UsageAttribution.ts";
+import { canonicalJsonDigest } from "../../../src/exodus/persistence/CommandReceipts.ts";
+import { createRuleInTx } from "../../../src/exodus/observation/observationStore.ts";
 import { createFormalSource } from "../../../src/exodus/sources/sourceStore.ts";
+import {
+  PhysicalResourceProjection,
+  layer as physicalResourceProjectionLayer,
+} from "../../../src/host/process/PhysicalResourceProjection.ts";
 import { PhysicalResourceAdmission } from "../../../src/host/process/resourceAdmission.ts";
 import {
   HostResources,
@@ -94,10 +103,9 @@ import {
 } from "../../../src/resourceTelemetry/HostResources.ts";
 import {
   VerifiedHostWsSession,
-  makeExodusHumanCommandHandlers,
   makeExodusQueryHandlers,
-  makePhysicalResourceQueryHandlers,
 } from "../../../src/ws/handlers/exodusQueryHandlers.ts";
+import { makeExodusDispatchCommandHandler } from "../../../src/ws/handlers/orchestrationHandlers.ts";
 
 const now = "2026-11-26T00:00:00.000Z";
 const later = "2026-11-26T00:01:00.000Z";
@@ -181,23 +189,25 @@ const basePhysicalAdmissionLayer = Layer.effect(
   ),
 );
 
+const basePhysicalProjectionLayer = physicalResourceProjectionLayer.pipe(
+  Layer.provideMerge(Layer.merge(baseHostResourcesLayer, basePhysicalAdmissionLayer)),
+);
+
 const serviceLayer = Layer.mergeAll(
   RichContentService.layer,
   ObservationQuery.layer,
   UsageAttribution.layer,
   MilestoneDeepLink.layer,
   layerAutomationGrants,
-  baseHostResourcesLayer,
-  basePhysicalAdmissionLayer,
+  basePhysicalProjectionLayer,
   LifecycleService.layer.pipe(
     Layer.provide(Layer.mergeAll(RichContentService.layer, nativeLayer, IdAllocator.layer)),
   ),
 ).pipe(Layer.provideMerge(personaRuntimeLayer));
 
 const buildRpcClients = Effect.fn("ExodusQueryHandlersTest.clients")(function* () {
-  const dispatch = yield* makeCommandDispatch();
+  const dispatch = yield* makeExodusDispatchCommandHandler();
   const queryHandlers = yield* makeExodusQueryHandlers();
-  const commandHandlers = yield* makeExodusHumanCommandHandlers();
   const group = ExodusRpcGroup.middleware(RpcScopeAuthorization);
   const handlers = group.toLayer({
     [EXODUS_WS_METHODS.subscribeProjection]: () => Stream.fail({ _tag: "internal_fault" as const }),
@@ -209,7 +219,6 @@ const buildRpcClients = Effect.fn("ExodusQueryHandlersTest.clients")(function* (
     [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: unavailable,
     [EXODUS_TIMELINE_QUERY_METHODS.search]: unavailable,
     ...queryHandlers,
-    ...commandHandlers,
   });
 
   const makeClient = (
@@ -238,6 +247,10 @@ const buildRpcClients = Effect.fn("ExodusQueryHandlersTest.clients")(function* (
   return {
     none: yield* makeClient([]),
     unverifiedSession: yield* makeClient([AuthOrchestrationReadScope], { verifiedSession: false }),
+    unverifiedOperator: yield* makeClient(
+      [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+      { verifiedSession: false },
+    ),
     readOnly: yield* makeClient([AuthOrchestrationReadScope]),
     operator: yield* makeClient([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]),
   };
@@ -307,7 +320,8 @@ it.effect(
         ],
       });
 
-      const { none, unverifiedSession, readOnly, operator } = yield* buildRpcClients();
+      const { none, unverifiedSession, unverifiedOperator, readOnly, operator } =
+        yield* buildRpcClients();
 
       // Unscoped calls fail authorization cleanly across all 8 new RPCs.
       const expectUnauthorized = <A, E extends { readonly _tag: string }, R>(
@@ -682,32 +696,60 @@ it.effect(
         })).views,
       ).toEqual([]);
 
-      // Disclosure and Automation human commands enforce operate scope + persist live grants.
+      // Disclosure and Automation human commands route through exodus.command.dispatch with verified-human operate enforcement.
       const disclosureId = SourceDisclosureId.make("disc:rpc-1");
-      yield* expectUnauthorized(
-        readOnly[EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.grant]({
-          requestId: RequestId.make("req-disc-denied"),
+      const grantDisclosureEnv: CommandEnvelope = {
+        requestId: RequestId.make("req-disc-grant"),
+        expectedVersion: null,
+        command: GrantSourceDisclosureCommand,
+        payload: {
           disclosureId,
           targetBotId: botId,
           sourceId: privateSourceId,
           sourceRevision: Revision.make(1),
+        },
+      };
+      yield* expectUnauthorized(
+        readOnly[EXODUS_WS_METHODS.dispatchCommand]({
+          ...grantDisclosureEnv,
+          requestId: RequestId.make("req-disc-denied-readonly"),
         }),
       );
-      const grantedDisclosure = yield* operator[EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.grant]({
-        requestId: RequestId.make("req-disc-grant"),
-        disclosureId,
-        targetBotId: botId,
-        sourceId: privateSourceId,
-        sourceRevision: Revision.make(1),
-      });
+      yield* expectUnauthorized(
+        unverifiedOperator[EXODUS_WS_METHODS.dispatchCommand]({
+          ...grantDisclosureEnv,
+          requestId: RequestId.make("req-disc-denied-unverified"),
+        }),
+      );
+      expect(
+        yield* sql`SELECT disclosure_id FROM exodus_source_disclosure_grants WHERE disclosure_id = ${disclosureId}`,
+      ).toEqual([]);
+
+      const forgedActorErr = yield* operator[EXODUS_WS_METHODS.dispatchCommand]({
+        ...grantDisclosureEnv,
+        requestId: RequestId.make("req-disc-forged-actor"),
+        payload: {
+          ...(grantDisclosureEnv.payload as Record<string, unknown>),
+          actor: { kind: "user" },
+        },
+      }).pipe(Effect.flip);
+      expect(forgedActorErr._tag).toBe("configuration_unavailable");
+
+      const grantedDisclosure =
+        yield* operator[EXODUS_WS_METHODS.dispatchCommand](grantDisclosureEnv);
       expect(grantedDisclosure.outcome).toMatchObject({
         kind: "success",
         value: { disclosureId, revision: 1 },
       });
-      const revokedDisclosure = yield* operator[EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.revoke]({
+      expect(yield* operator[EXODUS_WS_METHODS.dispatchCommand](grantDisclosureEnv)).toEqual(
+        grantedDisclosure,
+      );
+
+      const revokedDisclosure = yield* operator[EXODUS_WS_METHODS.dispatchCommand]({
         requestId: RequestId.make("req-disc-revoke"),
-        disclosureId,
-        expectedRevision: Revision.make(1),
+        expectedVersion: Revision.make(1),
+        command: RevokeSourceDisclosureCommand,
+        payload: { disclosureId },
       });
       expect(revokedDisclosure.outcome).toMatchObject({
         kind: "success",
@@ -715,55 +757,312 @@ it.effect(
       });
 
       const grantId = AutomationGrantId.make("grant:rpc-1");
-      const putGrant = yield* operator[EXODUS_AUTOMATION_COMMAND_METHODS.putGrant]({
+      const grantCeiling = {
+        schemaVersion: 1 as const,
+        sourceSelectors: [
+          { ownerKind: "project" as const, projectId: ProjectId.make(projectA) },
+          { ownerKind: "bot_private" as const, botId },
+        ],
+        triggers: ["webhook" as const],
+        allowedActions: [
+          {
+            schemaVersion: 1 as const,
+            executorKind: "bot_worker" as const,
+            toolIds: [],
+            audience: { kind: "bot_private" as const, botId },
+          },
+        ],
+        allowedToolIds: [],
+        runtimeCeiling: { maxRuntimeMode: "approval-required" as const },
+        allowedAudiences: [{ kind: "bot_private" as const, botId }],
+        minIntervalMs: 0,
+        quotaWindowMs: 60_000,
+        maxRunsPerWindow: 2,
+        maxCostUnitsPerWindow: null,
+        maxConcurrency: 1,
+        maxDepth: 0,
+        maxFanOut: 1,
+        allowWebhook: true,
+        allowOfflineCatchup: false,
+      };
+      const putGrantEnv: CommandEnvelope = {
         requestId: RequestId.make("req-grant-put"),
         expectedVersion: null,
-        grantId,
-        botId,
-        projectId: ProjectId.make(projectA),
-        ceiling: {
-          schemaVersion: 1,
-          sourceSelectors: [{ ownerKind: "project", projectId: ProjectId.make(projectA) }],
-          triggers: ["webhook"],
-          allowedActions: [
-            {
-              schemaVersion: 1,
-              executorKind: "bot_worker",
-              toolIds: [],
-              audience: { kind: "bot_private", botId },
-            },
-          ],
-          allowedToolIds: [],
-          runtimeCeiling: { maxRuntimeMode: "approval-required" },
-          allowedAudiences: [{ kind: "bot_private", botId }],
-          minIntervalMs: 0,
-          quotaWindowMs: 60_000,
-          maxRunsPerWindow: 2,
-          maxCostUnitsPerWindow: null,
-          maxConcurrency: 1,
-          maxDepth: 0,
-          maxFanOut: 1,
-          allowWebhook: true,
-          allowOfflineCatchup: false,
+        command: AutomationPutGrantCommand,
+        payload: {
+          grantId,
+          botId,
+          projectId: ProjectId.make(projectA),
+          ceiling: grantCeiling,
         },
-      });
+      };
+      yield* expectUnauthorized(
+        unverifiedOperator[EXODUS_WS_METHODS.dispatchCommand]({
+          ...putGrantEnv,
+          requestId: RequestId.make("req-grant-unverified"),
+        }),
+      );
+      expect(
+        yield* sql`SELECT grant_id FROM exodus_automation_grants WHERE grant_id = ${grantId}`,
+      ).toEqual([]);
+
+      const forgedCallerGrantErr = yield* operator[EXODUS_WS_METHODS.dispatchCommand]({
+        ...putGrantEnv,
+        requestId: RequestId.make("req-grant-forged-caller"),
+        payload: {
+          ...(putGrantEnv.payload as Record<string, unknown>),
+          caller: otherCaller,
+        },
+      }).pipe(Effect.flip);
+      expect(forgedCallerGrantErr._tag).toBe("configuration_unavailable");
+
+      const putGrant = yield* operator[EXODUS_WS_METHODS.dispatchCommand](putGrantEnv);
       expect(putGrant.outcome).toMatchObject({ kind: "success", value: { grantId, revision: 1 } });
-      const revokedGrant = yield* operator[EXODUS_AUTOMATION_COMMAND_METHODS.revokeGrant]({
-        requestId: RequestId.make("req-grant-revoke"),
+
+      // Revoke with omitted ceiling reads the live ceiling atomically in the admission tx and replays idempotently.
+      const revokeOmittedEnv: CommandEnvelope = {
+        requestId: RequestId.make("req-grant-revoke-omitted"),
         expectedVersion: Revision.make(1),
-        grantId,
-        botId,
-        projectId: ProjectId.make(projectA),
-      });
+        command: AutomationRevokeGrantCommand,
+        payload: {
+          grantId,
+          botId,
+          projectId: ProjectId.make(projectA),
+        },
+      };
+      const revokedGrant = yield* operator[EXODUS_WS_METHODS.dispatchCommand](revokeOmittedEnv);
       expect(revokedGrant.outcome).toMatchObject({
         kind: "success",
         value: { grantId, revision: 2 },
       });
+      expect(yield* operator[EXODUS_WS_METHODS.dispatchCommand](revokeOmittedEnv)).toEqual(
+        revokedGrant,
+      );
+
+      // Revoke with supplied ceiling also succeeds cleanly.
+      const suppliedGrantId = AutomationGrantId.make("grant:rpc-2");
+      yield* operator[EXODUS_WS_METHODS.dispatchCommand]({
+        requestId: RequestId.make("req-grant-put-2"),
+        expectedVersion: null,
+        command: AutomationPutGrantCommand,
+        payload: {
+          grantId: suppliedGrantId,
+          botId,
+          projectId: ProjectId.make(projectA),
+          ceiling: grantCeiling,
+        },
+      });
+      const revokedSupplied = yield* operator[EXODUS_WS_METHODS.dispatchCommand]({
+        requestId: RequestId.make("req-grant-revoke-supplied"),
+        expectedVersion: Revision.make(1),
+        command: AutomationRevokeGrantCommand,
+        payload: {
+          grantId: suppliedGrantId,
+          botId,
+          projectId: ProjectId.make(projectA),
+          ceiling: grantCeiling,
+        },
+      });
+      expect(revokedSupplied.outcome).toMatchObject({
+        kind: "success",
+        value: { grantId: suppliedGrantId, revision: 2 },
+      });
+
+      // Confirm and reject proposals via exodus.command.dispatch, verifying version_conflict vs stale proposal semantics.
+      const activeGrantId = AutomationGrantId.make("grant:rpc-active");
+      yield* operator[EXODUS_WS_METHODS.dispatchCommand]({
+        requestId: RequestId.make("req-grant-put-active"),
+        expectedVersion: null,
+        command: AutomationPutGrantCommand,
+        payload: {
+          grantId: activeGrantId,
+          botId,
+          projectId: ProjectId.make(projectA),
+          ceiling: grantCeiling,
+        },
+      });
+      const proposedAction = {
+        schemaVersion: 1 as const,
+        executorKind: "bot_worker" as const,
+        subject: "Approved project observation",
+        params: {},
+        toolIds: [],
+        audience: { kind: "bot_private" as const, botId },
+      };
+      const proposalDigest = canonicalJsonDigest(proposedAction);
+      const proposalReqConfirm = RequestId.make("req-proposal-confirm");
+      const confirmRule = yield* sql.withTransaction(
+        createRuleInTx({
+          ruleId: ObservationRuleId.make("rule:rpc-confirm"),
+          subscriptionId: subId,
+          executorKind: "bot_worker",
+          responsibleBotId: botId,
+          targetProjectId: ProjectId.make(projectA),
+          workflowName: null,
+          creatorKind: "bot",
+          grantId: null,
+          grantRevision: null,
+          action: { ...proposedAction, subject: "Initial" },
+          pendingProposal: {
+            schemaVersion: 1,
+            proposalDigest,
+            expectedRuleVersion: EntityVersion.make(1),
+            expectedGrantRevision: Revision.make(1),
+            requestId: proposalReqConfirm,
+            proposedAction,
+          },
+          resumeAfterSequence: null,
+          coalesceWindowMs: 0,
+          offlineCatchupEnabled: false,
+          maxWakesPerWindow: 2,
+          quotaWindowMs: 60_000,
+          status: "awaiting_approval",
+          createdAt: now,
+          updatedAt: now,
+        }),
+      );
+      const confirmedProposal = yield* operator[EXODUS_WS_METHODS.dispatchCommand]({
+        requestId: RequestId.make("req-confirm-proposal-1"),
+        expectedVersion: EntityVersion.make(1),
+        command: AutomationConfirmProposalCommand,
+        payload: {
+          subscriptionId: subId,
+          ruleId: confirmRule.ruleId,
+          proposalDigest,
+          proposalRequestId: proposalReqConfirm,
+          grantId: activeGrantId,
+          expectedGrantRevision: Revision.make(1),
+        },
+      });
+      expect(confirmedProposal.outcome).toMatchObject({
+        kind: "success",
+        value: { ruleId: confirmRule.ruleId, version: 2 },
+      });
+
+      const proposalReqReject = RequestId.make("req-proposal-reject");
+      const rejectRuleId = ObservationRuleId.make("rule:rpc-reject");
+      yield* sql.withTransaction(
+        createRuleInTx({
+          ruleId: rejectRuleId,
+          subscriptionId: subId,
+          executorKind: "bot_worker",
+          responsibleBotId: botId,
+          targetProjectId: ProjectId.make(projectA),
+          workflowName: null,
+          creatorKind: "bot",
+          grantId: null,
+          grantRevision: null,
+          action: { ...proposedAction, subject: "Before reject" },
+          pendingProposal: {
+            schemaVersion: 1,
+            proposalDigest,
+            expectedRuleVersion: EntityVersion.make(1),
+            expectedGrantRevision: Revision.make(1),
+            requestId: proposalReqReject,
+            proposedAction,
+          },
+          resumeAfterSequence: null,
+          coalesceWindowMs: 0,
+          offlineCatchupEnabled: false,
+          maxWakesPerWindow: 2,
+          quotaWindowMs: 60_000,
+          status: "awaiting_approval",
+          createdAt: now,
+          updatedAt: now,
+        }),
+      );
+
+      // 1) rule.version !== expectedVersion -> version_conflict with non-swapped expected/actual + rule unchanged.
+      const rejectVersionConflictEnv: CommandEnvelope = {
+        requestId: RequestId.make("req-reject-version-conflict"),
+        expectedVersion: EntityVersion.make(2),
+        command: AutomationRejectProposalCommand,
+        payload: {
+          subscriptionId: subId,
+          ruleId: rejectRuleId,
+          proposalDigest,
+          proposalRequestId: proposalReqReject,
+        },
+      };
+      const rejectConflict =
+        yield* operator[EXODUS_WS_METHODS.dispatchCommand](rejectVersionConflictEnv);
+      expect(rejectConflict.outcome).toEqual({
+        kind: "error",
+        error: { _tag: "version_conflict", expectedVersion: 2, actualVersion: 1 },
+      });
+      expect(yield* operator[EXODUS_WS_METHODS.dispatchCommand](rejectVersionConflictEnv)).toEqual(
+        rejectConflict,
+      );
+      expect(
+        yield* sql`SELECT version, status, pending_proposal_json IS NOT NULL AS hasProposal FROM exodus_observation_rules WHERE rule_id = ${rejectRuleId}`,
+      ).toEqual([{ version: 1, status: "awaiting_approval", hasProposal: 1 }]);
+
+      // 2) rule.version === expectedVersion AND stale proposal.expectedRuleVersion !== rule.version -> target_invalidated + rule unchanged.
+      yield* sql`
+        UPDATE exodus_observation_rules
+        SET version = 2
+        WHERE rule_id = ${rejectRuleId}
+      `;
+      const rejectStaleProposalEnv: CommandEnvelope = {
+        requestId: RequestId.make("req-reject-stale-proposal"),
+        expectedVersion: EntityVersion.make(2),
+        command: AutomationRejectProposalCommand,
+        payload: {
+          subscriptionId: subId,
+          ruleId: rejectRuleId,
+          proposalDigest,
+          proposalRequestId: proposalReqReject,
+        },
+      };
+      const rejectStale =
+        yield* operator[EXODUS_WS_METHODS.dispatchCommand](rejectStaleProposalEnv);
+      expect(rejectStale.outcome).toEqual({
+        kind: "error",
+        error: { _tag: "target_invalidated" },
+      });
+      expect(yield* operator[EXODUS_WS_METHODS.dispatchCommand](rejectStaleProposalEnv)).toEqual(
+        rejectStale,
+      );
+      expect(
+        yield* sql`SELECT version, status, pending_proposal_json IS NOT NULL AS hasProposal FROM exodus_observation_rules WHERE rule_id = ${rejectRuleId}`,
+      ).toEqual([{ version: 2, status: "awaiting_approval", hasProposal: 1 }]);
+
+      // 3) Matching versions -> proposal rejected cleanly and bot-created ungranted rule becomes revoked.
+      yield* sql`
+        UPDATE exodus_observation_rules
+        SET pending_proposal_json = ${JSON.stringify({
+          schemaVersion: 1,
+          proposalDigest,
+          expectedRuleVersion: 2,
+          expectedGrantRevision: 1,
+          requestId: proposalReqReject,
+          proposedAction,
+        })}
+        WHERE rule_id = ${rejectRuleId}
+      `;
+      const rejectSucceeded = yield* operator[EXODUS_WS_METHODS.dispatchCommand]({
+        requestId: RequestId.make("req-reject-proposal-ok"),
+        expectedVersion: EntityVersion.make(2),
+        command: AutomationRejectProposalCommand,
+        payload: {
+          subscriptionId: subId,
+          ruleId: rejectRuleId,
+          proposalDigest,
+          proposalRequestId: proposalReqReject,
+        },
+      });
+      expect(rejectSucceeded.outcome).toEqual({
+        kind: "success",
+        value: { ruleId: rejectRuleId, version: 3, status: "revoked" },
+      });
+      expect(
+        yield* sql`SELECT version, status, pending_proposal_json AS pendingProposal FROM exodus_observation_rules WHERE rule_id = ${rejectRuleId}`,
+      ).toEqual([{ version: 3, status: "revoked", pendingProposal: null }]);
 
       // lifecycle.archiveImpact + lifecycle.deletionJob
       const impact = yield* readOnly[EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]({ botId });
       expect(impact.botId).toBe(botId);
-      expect(impact.activeObservationRuleIds).toEqual([ruleId]);
+      expect(impact.activeObservationRuleIds).toEqual([ruleId, confirmRule.ruleId]);
 
       const missingImpact = yield* readOnly[EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]({
         botId: BotId.make("bot:missing"),
@@ -871,10 +1170,12 @@ it.effect("projects PhysicalResourceAdmission operations, waits, and bounded not
       reconcileStartup: () => Effect.succeed(true),
     });
 
-    const queryHandlers = yield* makePhysicalResourceQueryHandlers().pipe(
-      Effect.provide(Layer.merge(hostLayer, admissionLayer)),
+    const projection = yield* PhysicalResourceProjection.pipe(
+      Effect.provide(
+        physicalResourceProjectionLayer.pipe(Layer.provide(Layer.merge(hostLayer, admissionLayer))),
+      ),
     );
-    const snapshot = yield* queryHandlers.snapshot();
+    const snapshot = yield* projection.readSnapshot();
     expect(snapshot.epoch).toBe("epoch-res-1");
     expect(snapshot.operations).toEqual([
       expect.objectContaining({
@@ -895,5 +1196,5 @@ it.effect("projects PhysicalResourceAdmission operations, waits, and bounded not
       }),
     ]);
     expect(snapshot.notices.map((n) => n.kind)).toEqual(["pressure_threshold", "wait_entered"]);
-  }).pipe(Effect.provide(serviceLayer)),
+  }).pipe(Effect.provide(personaRuntimeLayer)),
 );

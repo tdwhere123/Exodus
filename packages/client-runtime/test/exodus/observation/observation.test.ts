@@ -41,6 +41,12 @@ import {
   foldObservationProjectionUpdates,
   isBotlessSubscription,
   isProjectScopedSubscription,
+  makeConfirmAutomationProposalEnvelope,
+  makeGrantSourceDisclosureEnvelope,
+  makePutAutomationGrantEnvelope,
+  makeRejectAutomationProposalEnvelope,
+  makeRevokeAutomationGrantEnvelope,
+  makeRevokeSourceDisclosureEnvelope,
   selectAutomationGrants,
   selectAwaitingApprovalRules,
   selectBotlessSubscriptions,
@@ -807,9 +813,7 @@ describe("client-runtime observation projections and selectors", () => {
     expect(folded.cursor?.sequence).toBe(13);
     expect(folded.deliveries[quotaSuppressedDelivery.deliveryId]?.status).toBe("admitted");
     expect(
-      folded.coverageIntervals[
-        coverageIntervalKey(botExclusiveSub.subscriptionId, 1, 0)
-      ],
+      folded.coverageIntervals[coverageIntervalKey(botExclusiveSub.subscriptionId, 1, 0)],
     ).toBeUndefined();
     expect(selectAutomationGrants(folded)).toEqual([]);
     expect(selectAwaitingApprovalRules(folded)).toEqual([awaitingApprovalRule]);
@@ -1026,5 +1030,172 @@ describe("client-runtime observation projections and selectors", () => {
     expect(serializedFeed).not.toContain("RAW_WEBHOOK_BODY_SECRET_DO_NOT_LEAK");
     expect(serializedFeed).not.toContain("RAW_PERSONAL_PAYLOAD_NEVER_IN_FEED");
     expect(serializedFeed).not.toContain("diff --git");
+  });
+
+  it("builds strict CommandEnvelopes for automation and source disclosure human commands", () => {
+    const grantId = AutomationGrantId.make("grant:env-1");
+    const subId = ObservationSubscriptionId.make("sub:env-1");
+    const ruleId = ObservationRuleId.make("rule:env-1");
+    const disclosureId = SourceDisclosureId.make("disc:env-1");
+    const sourceId = SourceId.make("src:env-1");
+    const ceiling = {
+      schemaVersion: 1 as const,
+      sourceSelectors: [{ ownerKind: "user_private" as const }],
+      triggers: ["webhook" as const],
+      allowedActions: [
+        {
+          schemaVersion: 1 as const,
+          executorKind: "bot_worker" as const,
+          toolIds: [],
+          audience: { kind: "bot_private" as const, botId: botMain },
+        },
+      ],
+      allowedToolIds: [],
+      runtimeCeiling: { maxRuntimeMode: "approval-required" as const },
+      allowedAudiences: [{ kind: "bot_private" as const, botId: botMain }],
+      minIntervalMs: 0,
+      quotaWindowMs: 60_000,
+      maxRunsPerWindow: 2,
+      maxCostUnitsPerWindow: null,
+      maxConcurrency: 1,
+      maxDepth: 0,
+      maxFanOut: 1,
+      allowWebhook: true,
+      allowOfflineCatchup: false,
+    };
+
+    expect(
+      makePutAutomationGrantEnvelope({
+        requestId: "req-env-put",
+        grantId,
+        botId: botMain,
+        projectId: null,
+        ceiling,
+      }),
+    ).toEqual({
+      requestId: RequestId.make("req-env-put"),
+      expectedVersion: null,
+      command: "automation.putGrant",
+      payload: { grantId, botId: botMain, projectId: null, ceiling },
+    });
+
+    expect(
+      makeRevokeAutomationGrantEnvelope({
+        requestId: "req-env-revoke",
+        expectedVersion: Revision.make(1),
+        grantId,
+        botId: botMain,
+        projectId: null,
+      }),
+    ).toEqual({
+      requestId: RequestId.make("req-env-revoke"),
+      expectedVersion: 1,
+      command: "automation.revokeGrant",
+      payload: { grantId, botId: botMain, projectId: null },
+    });
+
+    expect(
+      makeConfirmAutomationProposalEnvelope({
+        requestId: "req-env-confirm",
+        expectedVersion: EntityVersion.make(2),
+        subscriptionId: subId,
+        ruleId,
+        proposalDigest: "digest-1",
+        proposalRequestId: RequestId.make("req-prop-1"),
+        grantId,
+        expectedGrantRevision: Revision.make(1),
+      }),
+    ).toEqual({
+      requestId: RequestId.make("req-env-confirm"),
+      expectedVersion: 2,
+      command: "automation.confirmProposal",
+      payload: {
+        subscriptionId: subId,
+        ruleId,
+        proposalDigest: "digest-1",
+        proposalRequestId: RequestId.make("req-prop-1"),
+        grantId,
+        expectedGrantRevision: 1,
+      },
+    });
+
+    expect(
+      makeRejectAutomationProposalEnvelope({
+        requestId: "req-env-reject",
+        expectedVersion: EntityVersion.make(2),
+        subscriptionId: subId,
+        ruleId,
+        proposalDigest: "digest-1",
+        proposalRequestId: RequestId.make("req-prop-1"),
+      }),
+    ).toEqual({
+      requestId: RequestId.make("req-env-reject"),
+      expectedVersion: 2,
+      command: "automation.rejectProposal",
+      payload: {
+        subscriptionId: subId,
+        ruleId,
+        proposalDigest: "digest-1",
+        proposalRequestId: RequestId.make("req-prop-1"),
+      },
+    });
+
+    expect(
+      makeGrantSourceDisclosureEnvelope({
+        requestId: "req-env-disc-grant",
+        disclosureId,
+        targetBotId: botMain,
+        sourceId,
+        sourceRevision: Revision.make(1),
+      }),
+    ).toEqual({
+      requestId: RequestId.make("req-env-disc-grant"),
+      expectedVersion: null,
+      command: "disclosure.grant",
+      payload: {
+        disclosureId,
+        targetBotId: botMain,
+        sourceId,
+        sourceRevision: 1,
+      },
+    });
+
+    expect(
+      makeRevokeSourceDisclosureEnvelope({
+        requestId: "req-env-disc-revoke",
+        expectedVersion: Revision.make(1),
+        disclosureId,
+      }),
+    ).toEqual({
+      requestId: RequestId.make("req-env-disc-revoke"),
+      expectedVersion: 1,
+      command: "disclosure.revoke",
+      payload: { disclosureId },
+    });
+
+    expect(
+      makeRevokeSourceDisclosureEnvelope({
+        requestId: "req-strip-excess",
+        disclosureId,
+        ...({ actor: { kind: "user" }, caller: { kind: "bot_main" } } as Record<string, unknown>),
+      } as never),
+    ).toEqual({
+      requestId: RequestId.make("req-strip-excess"),
+      expectedVersion: null,
+      command: "disclosure.revoke",
+      payload: { disclosureId },
+    });
+    expect(() =>
+      makeRevokeSourceDisclosureEnvelope({
+        requestId: "req-invalid-id",
+        disclosureId: "" as never,
+      }),
+    ).toThrow();
+    expect(() =>
+      makeGrantSourceDisclosureEnvelope({
+        requestId: "req-bad-selector",
+        targetBotId: botMain,
+      }),
+    ).toThrow();
   });
 });

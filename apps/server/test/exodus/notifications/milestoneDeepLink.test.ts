@@ -35,7 +35,7 @@ import {
   sourceId,
   threadId,
 } from "../authorization/Authorization.testkit.ts";
-import * as SourceAuthorization from "../../../src/exodus/authorization/SourceAuthorization.ts";
+import * as HumanPrincipal from "../../../src/exodus/authorization/HumanPrincipal.ts";
 import {
   createSourceDisclosureInTx,
   revokeSourceDisclosureInTx,
@@ -352,8 +352,8 @@ it.effect(
           request_id, receipt_id, command, request_digest, payload_hash,
           outcome_json, attempt_id, native_commands_json, created_at
         ) VALUES
-          ('req-dl-grant', 'rec-dl-grant', 'exodus.disclosure.grant', 'd1', 'p1', '{"kind":"success","value":{}}', NULL, '[]', ${now}),
-          ('req-dl-revoke', 'rec-dl-revoke', 'exodus.disclosure.revoke', 'd2', 'p2', '{"kind":"success","value":{}}', NULL, '[]', ${now})
+          ('req-dl-grant', 'rec-dl-grant', 'disclosure.grant', 'd1', 'p1', '{"kind":"success","value":{}}', NULL, '[]', ${now}),
+          ('req-dl-revoke', 'rec-dl-revoke', 'disclosure.revoke', 'd2', 'p2', '{"kind":"success","value":{}}', NULL, '[]', ${now})
       `;
       const disclosureId = SourceDisclosureId.make("disc:dl-1");
       yield* sql.withTransaction(
@@ -440,12 +440,14 @@ it.effect(
         UPDATE exodus_work_items SET current_attempt_id = ${attemptId} WHERE work_item_id = ${workItemId}
       `;
 
-      const principal = SourceAuthorization.verifyHumanReadPrincipal({
+      const principal = HumanPrincipal.verifyHumanReadPrincipal({
         sessionId: "sess-dl",
         subject: "human-owner",
         scopes: [AuthOrchestrationReadScope],
       })!;
-      expect(yield* deepLink.openForPrincipal({ kind: "source", sourceId: privateSourceId }, principal)).toEqual({
+      expect(
+        yield* deepLink.openForPrincipal({ kind: "source", sourceId: privateSourceId }, principal),
+      ).toEqual({
         status: "allowed",
         route: { sourceId: privateSourceId },
       });
@@ -453,10 +455,12 @@ it.effect(
         status: "allowed",
         route: { workItemId, botId, projectId: null },
       });
-      expect(yield* deepLink.openForPrincipal({ kind: "workItem", workItemId }, principal)).toEqual({
-        status: "allowed",
-        route: { workItemId, botId, projectId: null },
-      });
+      expect(yield* deepLink.openForPrincipal({ kind: "workItem", workItemId }, principal)).toEqual(
+        {
+          status: "allowed",
+          route: { workItemId, botId, projectId: null },
+        },
+      );
       expect(yield* open({ kind: "workItem", workItemId }, otherCaller)).toEqual({
         status: "denied",
         reason: "source_scope_denied",
@@ -474,7 +478,9 @@ it.effect(
         reason: "source_scope_denied",
       });
       yield* sql`UPDATE exodus_source_refs SET deleted_at = ${now} WHERE source_id = ${privateSourceId}`;
-      expect(yield* deepLink.openForPrincipal({ kind: "source", sourceId: privateSourceId }, principal)).toEqual({
+      expect(
+        yield* deepLink.openForPrincipal({ kind: "source", sourceId: privateSourceId }, principal),
+      ).toEqual({
         status: "denied",
         reason: "not_found",
       });

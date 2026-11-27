@@ -172,6 +172,7 @@ import { ObservationQuery } from "../../src/exodus/observation/observationQuery.
 import { RichContentService } from "../../src/exodus/rich-content/richContentService.ts";
 import { UsageAttribution } from "../../src/exodus/usage/UsageAttribution.ts";
 import { PhysicalResourceAdmission } from "../../src/host/process/resourceAdmission.ts";
+import { PhysicalResourceProjection } from "../../src/host/process/PhysicalResourceProjection.ts";
 import { makeEmptyAdmissionSnapshot } from "../host/process/resourceAdmission.testkit.ts";
 import * as SqlitePersistence from "../../src/persistence/Sqlite.ts";
 import * as ExternalLauncher from "../../src/host/process/externalLauncher.ts";
@@ -836,7 +837,12 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ObservationQuery)({}),
   Layer.mock(RichContentService)({}),
   Layer.mock(UsageAttribution)({}),
-  Layer.unwrap(Effect.map(makeEmptyAdmissionSnapshot(), (snapshot) => Layer.mock(PhysicalResourceAdmission)({ snapshot }))),
+  Layer.unwrap(
+    Effect.map(makeEmptyAdmissionSnapshot(), (snapshot) =>
+      Layer.mock(PhysicalResourceAdmission)({ snapshot }),
+    ),
+  ),
+  Layer.mock(PhysicalResourceProjection)({}),
   Layer.mock(Orchestrator.OrchestratorV2)({}),
   Layer.mock(OtlpEndpointCheck.OtlpEndpointCheck)({}),
   Layer.mock(PairingGrantStore.PairingGrantStore)({}),

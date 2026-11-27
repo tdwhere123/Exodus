@@ -1,9 +1,12 @@
 import {
+  AutomationHumanCommands,
   type CommandEnvelope,
   type CommandError,
   type CommandReceipt,
+  DisclosureHumanCommands,
   ForkUserCommands,
   LifecycleUserCommands,
+  ObservationHumanCommands,
   ReceiptId,
   RemoveRoomMemberResult,
   type RequestId,
@@ -31,11 +34,16 @@ import { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
 import { projectGrantCommandHandlers } from "../authorization/ProjectGrants.ts";
-import type { VerifiedHumanPrincipal } from "../authorization/SourceAuthorization.ts";
+import {
+  isVerifiedHumanOperatePrincipal,
+  type VerifiedHumanPrincipal,
+} from "../authorization/HumanPrincipal.ts";
+import { dispatchDisclosureCommand } from "../authorization/sourceDisclosureStore.ts";
 import { makeBotCommandHandlers } from "../bots/botCommands.ts";
 import { chapterCommandHandlers } from "../chapters/chapterService.ts";
 import { ForkService } from "../fork/forkService.ts";
 import { LifecycleService } from "../lifecycle/lifecycleService.ts";
+import { AutomationGrants } from "../observation/automationGrants.ts";
 import { makePersonaCommandHandlers } from "../persona/PersonaCommands.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
 import { RichContentService } from "../rich-content/richContentService.ts";
@@ -52,6 +60,9 @@ import { CommandAdmission } from "./CommandAdmission.ts";
 const forkCommands = new Set<string>(ForkUserCommands);
 const lifecycleCommands = new Set<string>(LifecycleUserCommands);
 const workCommands = new Set<string>(WorkUserCommands);
+const automationHumanCommands = new Set<string>(AutomationHumanCommands);
+const disclosureHumanCommands = new Set<string>(DisclosureHumanCommands);
+const observationHumanCommands = new Set<string>(ObservationHumanCommands);
 const decodeRemovedRoomMember = Schema.decodeUnknownEffect(RemoveRoomMemberResult);
 const decodeRichViewActionPayload = Schema.decodeUnknownEffect(RichViewActionCommandPayload, {
   onExcessProperty: "error",
@@ -227,6 +238,39 @@ const interruptRemovedMemberWithRuntime = Effect.fn(
   ).pipe(Effect.mapError(() => ({ _tag: "internal_fault" }) as const));
 });
 
+const dispatchObservationHumanCommand = Effect.fn("ExodusCommandDispatch.observationHuman")(
+  function* (input: {
+    readonly envelope: CommandEnvelope;
+    readonly principal: VerifiedHumanPrincipal | undefined;
+    readonly admission: CommandAdmission["Service"];
+    readonly automationGrants: AutomationGrants["Service"] | undefined;
+    readonly sql: SqlClient.SqlClient | undefined;
+    readonly events: OrchestrationEventStore["Service"] | undefined;
+  }): Effect.fn.Return<CommandReceipt, CommandError> {
+    if (!isVerifiedHumanOperatePrincipal(input.principal)) {
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
+    }
+    if (automationHumanCommands.has(input.envelope.command)) {
+      return yield* input.automationGrants === undefined
+        ? Effect.fail({ _tag: "configuration_unavailable" } as const)
+        : input.automationGrants.dispatchCommand(input.envelope);
+    }
+    if (disclosureHumanCommands.has(input.envelope.command)) {
+      if (input.sql === undefined) {
+        return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
+      }
+      const dispatched = dispatchDisclosureCommand(input.envelope).pipe(
+        Effect.provideService(CommandAdmission, input.admission),
+        Effect.provideService(SqlClient.SqlClient, input.sql),
+      );
+      return yield* input.events === undefined
+        ? dispatched
+        : dispatched.pipe(Effect.provideService(OrchestrationEventStore, input.events));
+    }
+    return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
+  },
+);
+
 export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(function* (
   principal?: VerifiedHumanPrincipal,
 ) {
@@ -236,6 +280,7 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
   const work = Option.getOrUndefined(yield* Effect.serviceOption(WorkService));
   const fork = Option.getOrUndefined(yield* Effect.serviceOption(ForkService));
   const lifecycle = Option.getOrUndefined(yield* Effect.serviceOption(LifecycleService));
+  const automationGrants = Option.getOrUndefined(yield* Effect.serviceOption(AutomationGrants));
   const roomDelivery = Option.getOrUndefined(yield* Effect.serviceOption(RoomDeliveryDispatch));
   const richContent = Option.getOrUndefined(yield* Effect.serviceOption(RichContentService));
   const dispatchSegment = yield* makeSegmentDispatch();
@@ -245,7 +290,11 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
     threads: Option.getOrUndefined(yield* Effect.serviceOption(ThreadManagementService)),
   };
 
-  return Effect.fn("ExodusCommandDispatch.dispatch")(function* (envelope: CommandEnvelope) {
+  return Effect.fn("ExodusCommandDispatch.dispatch")(function* (
+    envelope: CommandEnvelope,
+    callOptions?: { readonly principal?: VerifiedHumanPrincipal },
+  ) {
+    const effectivePrincipal = callOptions?.principal ?? principal;
     if (lifecycleCommands.has(envelope.command)) {
       return yield* lifecycle === undefined
         ? Effect.fail({ _tag: "configuration_unavailable" } as const)
@@ -258,6 +307,16 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
     }
     if (work !== undefined && workCommands.has(envelope.command)) {
       return yield* work.dispatch(envelope);
+    }
+    if (observationHumanCommands.has(envelope.command)) {
+      return yield* dispatchObservationHumanCommand({
+        envelope,
+        principal: effectivePrincipal,
+        admission,
+        automationGrants,
+        sql: removalCleanup.sql,
+        events: removalCleanup.events,
+      });
     }
     if (isSegmentCommand(envelope.command)) {
       return yield* dispatchSegment(envelope);
@@ -282,7 +341,7 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
       const actionReceipt = yield* richContent
         .submitAction({
           envelope: payload.envelope,
-          ...(principal === undefined ? {} : { principal }),
+          ...(effectivePrincipal === undefined ? {} : { principal: effectivePrincipal }),
         })
         .pipe(Effect.mapError(mapRichViewActionError(envelope.requestId)));
       return {

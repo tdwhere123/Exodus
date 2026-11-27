@@ -352,7 +352,7 @@ it.effect(
           request_id, receipt_id, command, request_digest, payload_hash,
           outcome_json, attempt_id, native_commands_json, created_at
         ) VALUES (
-          'req-work-disc', 'rec-work-disc', 'exodus.disclosure.grant', 'd1', 'p1',
+          'req-work-disc', 'rec-work-disc', 'disclosure.grant', 'd1', 'p1',
           '{"kind":"success","value":{}}', NULL, '[]', ${now}
         )
       `;
@@ -476,7 +476,11 @@ it.effect(
               layerNoScratchProjects,
               NodeServices.layer,
             );
-            return workLayer.pipe(Layer.provide(infra), Layer.provideMerge(infra), Layer.provideMerge(layer));
+            return workLayer.pipe(
+              Layer.provide(infra),
+              Layer.provideMerge(infra),
+              Layer.provideMerge(layer),
+            );
           }),
         ).pipe(Layer.provide(NodeServices.layer)),
       ),

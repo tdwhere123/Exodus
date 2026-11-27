@@ -23,6 +23,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as HumanPrincipal from "../authorization/HumanPrincipal.ts";
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
 import { decodeSnapshotDisclosurePins } from "../authorization/sourceDisclosureStore.ts";
 import { lookupFormalSource } from "../sources/SourceReader.ts";
@@ -40,7 +41,7 @@ const decodeReplayedView = Schema.decodeUnknownSync(RichReplayedViewSchema);
 
 export interface RichViewAccessPrincipal {
   readonly caller?: ExecutionCallerContext;
-  readonly principal?: SourceAuthorization.VerifiedHumanPrincipal;
+  readonly principal?: HumanPrincipal.VerifiedHumanPrincipal;
 }
 
 function callersMatch(left: ExecutionCallerContext, right: ExecutionCallerContext): boolean {
@@ -222,7 +223,7 @@ const evaluateReplayComponent = Effect.fn("RichContentService.evaluateReplayComp
   view: Pick<RichViewRecord, "author" | "roomId" | "projectId" | "workItemId">,
   callerState: LiveBindingState | undefined,
   sourceAuth: Context.Service.Shape<typeof SourceAuthorization.SourceAuthorization>,
-  principal?: SourceAuthorization.VerifiedHumanPrincipal,
+  principal?: HumanPrincipal.VerifiedHumanPrincipal,
 ) {
   if (component.kind !== "excerpt" && component.kind !== "artifact_preview") {
     return component;
@@ -265,7 +266,7 @@ const evaluateReplayComponent = Effect.fn("RichContentService.evaluateReplayComp
     if (
       principal === undefined ||
       sourceAuth.authorizeHumanSourceRead === undefined ||
-      !SourceAuthorization.isVerifiedHumanPrincipal(principal)
+      !HumanPrincipal.isVerifiedHumanPrincipal(principal)
     ) {
       return invalidate("unauthorized");
     }
@@ -367,7 +368,7 @@ export const verifyLiveViewScope = Effect.fn("RichContentService.verifyLiveViewS
   sourceAuth: Context.Service.Shape<typeof SourceAuthorization.SourceAuthorization>,
   options: {
     readonly enforceOriginBindingAlways: boolean;
-    readonly principal?: SourceAuthorization.VerifiedHumanPrincipal;
+    readonly principal?: HumanPrincipal.VerifiedHumanPrincipal;
   },
 ) {
   const fail = (failure: ViewScopeFailure): ScopeCheckResult => ({ ok: false, failure });
@@ -380,7 +381,7 @@ export const verifyLiveViewScope = Effect.fn("RichContentService.verifyLiveViewS
     view.author.originBindingId === null &&
     view.projectId === null &&
     options.principal !== undefined &&
-    SourceAuthorization.isVerifiedHumanPrincipal(options.principal)
+    HumanPrincipal.isVerifiedHumanPrincipal(options.principal)
   ) {
     return { ok: true, callerState: undefined } satisfies ScopeCheckResult;
   }
@@ -406,7 +407,7 @@ export const evaluateLiveView = Effect.fn("RichContentService.evaluateLiveView")
   view: RichViewRecord,
   explicitCaller: ExecutionCallerContext | undefined,
   sourceAuth: Context.Service.Shape<typeof SourceAuthorization.SourceAuthorization>,
-  principal?: SourceAuthorization.VerifiedHumanPrincipal,
+  principal?: HumanPrincipal.VerifiedHumanPrincipal,
 ) {
   const scopeCheck = yield* verifyLiveViewScope(view, explicitCaller, sourceAuth, {
     enforceOriginBindingAlways: false,

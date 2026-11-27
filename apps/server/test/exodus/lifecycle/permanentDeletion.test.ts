@@ -523,7 +523,7 @@ it.effect(
         outcome_json, attempt_id, native_commands_json, created_at
       ) VALUES
         ('req-del-ag', 'rec-del-ag', 'automation.putGrant', 'd1', 'p1', '{"kind":"success","value":{}}', NULL, '[]', ${timestamp}),
-        ('req-del-dg', 'rec-del-dg', 'exodus.disclosure.grant', 'd2', 'p2', '{"kind":"success","value":{}}', NULL, '[]', ${timestamp})
+        ('req-del-dg', 'rec-del-dg', 'disclosure.grant', 'd2', 'p2', '{"kind":"success","value":{}}', NULL, '[]', ${timestamp})
     `;
       yield* sql`
       INSERT INTO exodus_automation_grants (

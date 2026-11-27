@@ -1,10 +1,4 @@
-import {
-  AuthOrchestrationReadScope,
-  type AuthEnvironmentScope,
-  type ProjectId,
-  type ProviderInstanceId,
-  type ThreadId,
-} from "@exodus/contracts";
+import { type ProjectId, type ProviderInstanceId, type ThreadId } from "@exodus/contracts";
 import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
 import {
   ConversationId,
@@ -39,65 +33,13 @@ import {
   verifyCallerUserPrivateDisclosureInTx,
   verifyWorkItemDisclosuresLiveInTx,
 } from "./sourceDisclosureStore.ts";
-
-const VERIFIED_HUMAN_PRINCIPAL_BRAND: unique symbol = Symbol.for(
-  "@exodus/server/exodus/authorization/VerifiedHumanPrincipal",
-);
-
-export interface VerifiedHumanPrincipal {
-  readonly [VERIFIED_HUMAN_PRINCIPAL_BRAND]: true;
-  readonly kind: "verified_human";
-  readonly sessionId: string;
-  readonly subject: string;
-  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
-}
+import { isVerifiedHumanPrincipal, type VerifiedHumanPrincipal } from "./HumanPrincipal.ts";
 
 export type SourceReadPrincipal = ExecutionCallerContext | VerifiedHumanPrincipal;
 
 export interface SourceReadAuthorizationOptions {
   readonly ruleId?: ObservationRuleId;
   readonly disclosureId?: SourceDisclosureId;
-}
-
-interface HumanSessionInput {
-  readonly sessionId: string;
-  readonly subject: string;
-  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
-}
-
-const hasHumanReadSessionFields = (
-  candidate: Partial<HumanSessionInput>,
-): candidate is HumanSessionInput =>
-  typeof candidate.sessionId === "string" &&
-  candidate.sessionId.trim().length > 0 &&
-  typeof candidate.subject === "string" &&
-  candidate.subject.trim().length > 0 &&
-  Array.isArray(candidate.scopes) &&
-  candidate.scopes.includes(AuthOrchestrationReadScope);
-
-export function verifyHumanReadPrincipal(
-  session: HumanSessionInput | undefined,
-): VerifiedHumanPrincipal | undefined {
-  if (session === undefined || !hasHumanReadSessionFields(session)) {
-    return undefined;
-  }
-  return {
-    [VERIFIED_HUMAN_PRINCIPAL_BRAND]: true,
-    kind: "verified_human",
-    sessionId: session.sessionId,
-    subject: session.subject,
-    scopes: [...session.scopes],
-  };
-}
-
-export function isVerifiedHumanPrincipal(value: unknown): value is VerifiedHumanPrincipal {
-  if (typeof value !== "object" || value === null) return false;
-  const candidate = value as Partial<VerifiedHumanPrincipal>;
-  return (
-    candidate[VERIFIED_HUMAN_PRINCIPAL_BRAND] === true &&
-    candidate.kind === "verified_human" &&
-    hasHumanReadSessionFields(candidate)
-  );
 }
 
 const decodeCaller = Schema.decodeUnknownEffect(ExecutionCallerContext);
@@ -715,7 +657,9 @@ export class SourceAuthorization extends Context.Service<
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const { isScratchProject } = yield* ManagedProjectFolders.ManagedProjectFolders;
-  const run = <A>(effect: Effect.Effect<A, SqlError | Schema.SchemaError | InternalFault, SqlClient.SqlClient>) =>
+  const run = <A>(
+    effect: Effect.Effect<A, SqlError | Schema.SchemaError | InternalFault, SqlClient.SqlClient>,
+  ) =>
     sql
       .withTransaction(effect)
       .pipe(

@@ -4,9 +4,7 @@ import * as Schema from "effect/Schema";
 
 import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "../../src/content/assets.ts";
 import {
-  EXODUS_AUTOMATION_COMMAND_METHODS,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
-  EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -16,6 +14,14 @@ import {
   EXODUS_USAGE_QUERY_METHODS,
   EXODUS_WS_METHODS,
 } from "../../src/exodus/rpc.ts";
+import {
+  GrantSourceDisclosurePayload,
+  PutAutomationGrantPayload,
+  RejectAutomationProposalPayload,
+  RevokeAutomationGrantPayload,
+  RevokeSourceDisclosurePayload,
+  ConfirmAutomationProposalPayload,
+} from "../../src/exodus/observation/commands.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "../../src/orchestration/v2/orchestrationV2.ts";
 import { WS_METHODS, WsRpcGroup } from "../../src/transport/rpc.ts";
 
@@ -95,9 +101,7 @@ describe("WebSocket RPC contracts", () => {
 
   it("registers every declared WebSocket RPC method in WsRpcGroup", () => {
     const expectedMethods = [
-      ...Object.values(EXODUS_AUTOMATION_COMMAND_METHODS),
       ...Object.values(EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS),
-      ...Object.values(EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS),
       ...Object.values(WS_METHODS),
       ...Object.values(ORCHESTRATION_V2_WS_METHODS),
       ...Object.values(EXODUS_WS_METHODS),
@@ -112,5 +116,76 @@ describe("WebSocket RPC contracts", () => {
 
     expect(new Set(WsRpcGroup.requests.keys())).toEqual(new Set(expectedMethods));
     expect(WsRpcGroup.requests.size).toBe(expectedMethods.length);
+    for (const removedMethod of [
+      "exodus.automation.putGrant",
+      "exodus.automation.revokeGrant",
+      "exodus.automation.confirmProposal",
+      "exodus.automation.rejectProposal",
+      "exodus.disclosure.grant",
+      "exodus.disclosure.revoke",
+    ]) {
+      expect(WsRpcGroup.requests.has(removedMethod)).toBe(false);
+    }
+  });
+
+  it("rejects client-supplied actor or caller properties on observation command payloads", () => {
+    const rejectExcess = <T, E extends Record<string, unknown>>(
+      schema: Schema.Codec<T, E>,
+      valid: E,
+    ) => {
+      const decode = Schema.decodeUnknownExit(schema, { onExcessProperty: "error" });
+      const withActor: unknown = { ...valid, actor: { kind: "user" } };
+      const withCaller: unknown = { ...valid, caller: { kind: "bot_main" } };
+      expect(Exit.isFailure(decode(withActor))).toBe(true);
+      expect(Exit.isFailure(decode(withCaller))).toBe(true);
+    };
+    const ceiling = {
+      schemaVersion: 1 as const,
+      sourceSelectors: [{ ownerKind: "user_private" as const }],
+      triggers: ["webhook" as const],
+      allowedActions: [
+        {
+          schemaVersion: 1 as const,
+          executorKind: "bot_worker" as const,
+          toolIds: [],
+          audience: { kind: "bot_private" as const, botId: "bot-1" },
+        },
+      ],
+      allowedToolIds: [],
+      runtimeCeiling: { maxRuntimeMode: "approval-required" as const },
+      allowedAudiences: [{ kind: "bot_private" as const, botId: "bot-1" }],
+      minIntervalMs: 0,
+      quotaWindowMs: 60_000,
+      maxRunsPerWindow: 1,
+      maxCostUnitsPerWindow: null,
+      maxConcurrency: 1,
+      maxDepth: 0,
+      maxFanOut: 1,
+      allowWebhook: true,
+      allowOfflineCatchup: false,
+    };
+    rejectExcess(PutAutomationGrantPayload, {
+      grantId: "g-1",
+      botId: "bot-1",
+      projectId: null,
+      ceiling,
+    });
+    rejectExcess(RevokeAutomationGrantPayload, { grantId: "g-1", botId: "bot-1", projectId: null });
+    rejectExcess(ConfirmAutomationProposalPayload, {
+      subscriptionId: "sub-1",
+      ruleId: "rule-1",
+      proposalDigest: "digest-1",
+      proposalRequestId: "req-1",
+      grantId: "g-1",
+      expectedGrantRevision: 1,
+    });
+    rejectExcess(RejectAutomationProposalPayload, {
+      subscriptionId: "sub-1",
+      ruleId: "rule-1",
+      proposalDigest: "digest-1",
+      proposalRequestId: "req-1",
+    });
+    rejectExcess(GrantSourceDisclosurePayload, { targetBotId: "bot-1", subscriptionId: "sub-1" });
+    rejectExcess(RevokeSourceDisclosurePayload, { disclosureId: "disc-1" });
   });
 });

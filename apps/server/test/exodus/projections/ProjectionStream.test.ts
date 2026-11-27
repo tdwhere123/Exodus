@@ -9,9 +9,7 @@ import {
 } from "@exodus/contracts";
 import {
   EntityVersion,
-  EXODUS_AUTOMATION_COMMAND_METHODS,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
-  EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -40,7 +38,10 @@ import {
 } from "../../../src/persistence/OrchestrationEventStore.ts";
 import { layerReaderDatabase } from "../../persistence/testkit/SqliteRouting.ts";
 import { admissionLayer, admitFixture, envelope } from "../admission/Admission.testkit.ts";
-import { CommandHandlers, makeCommandDispatch } from "../../../src/exodus/admission/CommandDispatch.ts";
+import {
+  CommandHandlers,
+  makeCommandDispatch,
+} from "../../../src/exodus/admission/CommandDispatch.ts";
 import { makeEvidenceQuery } from "../../../src/exodus/evidence/EvidenceQuery.ts";
 import { makeProjectionSubscription } from "../../../src/exodus/projections/ProjectionStream.ts";
 
@@ -207,7 +208,7 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
     const unavailable = () => Effect.fail({ _tag: "internal_fault" as const });
     const handlers = group.toLayer({
       [EXODUS_WS_METHODS.subscribeProjection]: subscribe,
-      [EXODUS_WS_METHODS.dispatchCommand]: dispatch,
+      [EXODUS_WS_METHODS.dispatchCommand]: (envelope) => dispatch(envelope),
       [EXODUS_WS_METHODS.queryEvidence]: query,
       [EXODUS_PERSONA_QUERY_METHODS.current]: unavailable,
       [EXODUS_PERSONA_QUERY_METHODS.history]: unavailable,
@@ -221,14 +222,9 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
         Stream.fail({ _tag: "internal_fault" as const }),
       [EXODUS_OBSERVATION_QUERY_METHODS.summary]: unavailable,
       [EXODUS_OBSERVATION_QUERY_METHODS.history]: unavailable,
-      [EXODUS_AUTOMATION_COMMAND_METHODS.putGrant]: unavailable,
-      [EXODUS_AUTOMATION_COMMAND_METHODS.revokeGrant]: unavailable,
-      [EXODUS_AUTOMATION_COMMAND_METHODS.confirmProposal]: unavailable,
-      [EXODUS_AUTOMATION_COMMAND_METHODS.rejectProposal]: unavailable,
       [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot]: unavailable,
-      [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe]: () => Stream.fail({ _tag: "internal_fault" as const }),
-      [EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.grant]: unavailable,
-      [EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.revoke]: unavailable,
+      [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe]: () =>
+        Stream.fail({ _tag: "internal_fault" as const }),
       [EXODUS_USAGE_QUERY_METHODS.query]: unavailable,
       [EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]: unavailable,
       [EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob]: unavailable,

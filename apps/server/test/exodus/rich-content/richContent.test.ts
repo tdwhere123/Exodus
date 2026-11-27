@@ -58,6 +58,7 @@ import {
   seedOtherBot,
   seedRoomMember,
 } from "../authorization/Authorization.testkit.ts";
+import * as HumanPrincipal from "../../../src/exodus/authorization/HumanPrincipal.ts";
 import * as SourceAuthorization from "../../../src/exodus/authorization/SourceAuthorization.ts";
 import { noPersonaVersions } from "../../../src/exodus/context/stableContext.ts";
 import { PersonaDocuments } from "../../../src/exodus/persona/PersonaDocuments.ts";
@@ -1441,7 +1442,7 @@ it.effect(
       }
 
       // Authenticated human read principal accesses user_private component cleanly.
-      const humanPrincipal = SourceAuthorization.verifyHumanReadPrincipal({
+      const humanPrincipal = HumanPrincipal.verifyHumanReadPrincipal({
         sessionId: "sess-rich-human",
         subject: "human-owner",
         scopes: [AuthOrchestrationReadScope],

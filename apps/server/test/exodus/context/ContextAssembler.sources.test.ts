@@ -476,8 +476,8 @@ it.effect(
           request_id, receipt_id, command, request_digest, payload_hash,
           outcome_json, attempt_id, native_commands_json, created_at
         ) VALUES
-          ('req-ctx-disc-grant', 'rec-ctx-disc-grant', 'exodus.disclosure.grant', 'd1', 'p1', '{"kind":"success","value":{}}', NULL, '[]', ${now}),
-          ('req-ctx-disc-revoke', 'rec-ctx-disc-revoke', 'exodus.disclosure.revoke', 'd2', 'p2', '{"kind":"success","value":{}}', NULL, '[]', ${now})
+          ('req-ctx-disc-grant', 'rec-ctx-disc-grant', 'disclosure.grant', 'd1', 'p1', '{"kind":"success","value":{}}', NULL, '[]', ${now}),
+          ('req-ctx-disc-revoke', 'rec-ctx-disc-revoke', 'disclosure.revoke', 'd2', 'p2', '{"kind":"success","value":{}}', NULL, '[]', ${now})
       `;
       const privSource = (yield* lookupFormalSource(privId))!;
       const text = "personal disclosed context";

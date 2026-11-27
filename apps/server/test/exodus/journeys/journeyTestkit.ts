@@ -49,7 +49,11 @@ import * as Sqlite from "../../../src/persistence/Sqlite.ts";
 import { ManagedProjectFolders } from "../../../src/project/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../../src/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../src/provider/registry/ProviderRegistry.ts";
-import { HostResources, toHostResourcesSnapshot, type ResourceSample } from "../../../src/resourceTelemetry/HostResources.ts";
+import {
+  HostResources,
+  toHostResourcesSnapshot,
+  type ResourceSample,
+} from "../../../src/resourceTelemetry/HostResources.ts";
 import * as PullRequestSharedObservation from "../../../src/pullRequest/observation/PullRequestSharedObservation.ts";
 import * as CommandAdmission from "../../../src/exodus/admission/CommandAdmission.ts";
 import {
@@ -57,6 +61,7 @@ import {
   layerRoomDeliveryDispatch,
   makeCommandDispatch,
 } from "../../../src/exodus/admission/CommandDispatch.ts";
+import * as HumanPrincipal from "../../../src/exodus/authorization/HumanPrincipal.ts";
 import * as SourceAuthorization from "../../../src/exodus/authorization/SourceAuthorization.ts";
 import * as BotService from "../../../src/exodus/bots/BotService.ts";
 import * as ChapterService from "../../../src/exodus/chapters/chapterService.ts";
@@ -76,7 +81,10 @@ import { RoomContextProvider } from "../../../src/exodus/rooms/context/roomConte
 import * as RoomCrudService from "../../../src/exodus/rooms/crud/roomCrudService.ts";
 import * as RoomRecoveryService from "../../../src/exodus/rooms/recovery/roomRecoveryService.ts";
 import * as ExodusRuntimeAdapter from "../../../src/exodus/runtime/ExodusRuntimeAdapter.ts";
-import { ExecutionSkillCatalog, type CatalogSkill } from "../../../src/exodus/runtime/skillResolution.ts";
+import {
+  ExecutionSkillCatalog,
+  type CatalogSkill,
+} from "../../../src/exodus/runtime/skillResolution.ts";
 import * as CompactionSink from "../../../src/exodus/segments/compactionSink.ts";
 import * as WorkReconciler from "../../../src/exodus/work/workReconciler.ts";
 import * as WorkService from "../../../src/exodus/work/workService.ts";
@@ -106,7 +114,15 @@ export function sha256Hex(value: string): string {
 }
 
 const THINKING_OPT = (options: ReadonlyArray<{ readonly id: string; readonly label: string }>) => ({
-  optionDescriptors: [{ id: "thinking", label: "Thinking", type: "select" as const, role: "reasoning" as const, options }],
+  optionDescriptors: [
+    {
+      id: "thinking",
+      label: "Thinking",
+      type: "select" as const,
+      role: "reasoning" as const,
+      options,
+    },
+  ],
 });
 
 export function makeReadyProvider(overrides: Partial<ServerProvider> = {}): ServerProvider {
@@ -142,8 +158,18 @@ export function makeReadyProvider(overrides: Partial<ServerProvider> = {}): Serv
           { id: "high", label: "High" },
         ]),
       },
-      { slug: "local/no-thinking", name: "Non-Reasoning", isCustom: false, capabilities: { optionDescriptors: [] } },
-      { slug: "custom/unannotated", name: "Unannotated Custom", isCustom: true, capabilities: null },
+      {
+        slug: "local/no-thinking",
+        name: "Non-Reasoning",
+        isCustom: false,
+        capabilities: { optionDescriptors: [] },
+      },
+      {
+        slug: "custom/unannotated",
+        name: "Unannotated Custom",
+        isCustom: true,
+        capabilities: null,
+      },
     ],
     slashCommands: [],
     skills: [],
@@ -163,7 +189,13 @@ function makeDefaultResourceSample(overrides: Partial<ResourceSample> = {}): Res
     totalMemoryBytes: 8 * GiB,
     guestHeadroomBytes: 6 * GiB,
     guestTotalBytes: 8 * GiB,
-    memoryDomains: [{ path: "/sys/fs/cgroup/user.slice/exodus-workloads", limitBytes: 6 * GiB, headroomBytes: 5 * GiB }],
+    memoryDomains: [
+      {
+        path: "/sys/fs/cgroup/user.slice/exodus-workloads",
+        limitBytes: 6 * GiB,
+        headroomBytes: 5 * GiB,
+      },
+    ],
     cpuAllowance: 4,
     swapFreeBytes: null,
     memoryPressureAvg10: 0,
@@ -194,7 +226,10 @@ export class JourneyHarness extends Context.Service<
     readonly dispatchedCommands: Array<OrchestrationV2ServerCommand>;
     readonly setProviders: (next: ReadonlyArray<ServerProvider>) => void;
     readonly getProviders: () => ReadonlyArray<ServerProvider>;
-    readonly setThreadProjection: (threadId: ThreadId, projection: Record<string, unknown> | undefined) => void;
+    readonly setThreadProjection: (
+      threadId: ThreadId,
+      projection: Record<string, unknown> | undefined,
+    ) => void;
     readonly getThreadProjection: (threadId: ThreadId) => Record<string, unknown> | undefined;
     readonly setDispatchOverride: (handler: ThreadDispatchOverride | undefined) => void;
     readonly setHostSample: (sample: ResourceSample) => void;
@@ -204,8 +239,8 @@ export class JourneyHarness extends Context.Service<
 export function makeHumanReadPrincipal(
   sessionId = "journey-human-session",
   subject = "human:local",
-): SourceAuthorization.VerifiedHumanPrincipal {
-  const principal = SourceAuthorization.verifyHumanReadPrincipal({
+): HumanPrincipal.VerifiedHumanPrincipal {
+  const principal = HumanPrincipal.verifyHumanReadPrincipal({
     sessionId,
     subject,
     scopes: [AuthOrchestrationReadScope],
@@ -216,10 +251,7 @@ export function makeHumanReadPrincipal(
   return principal;
 }
 
-export const dispatchAsHuman = (
-  envelope: CommandEnvelope,
-  principal = makeHumanReadPrincipal(),
-) =>
+export const dispatchAsHuman = (envelope: CommandEnvelope, principal = makeHumanReadPrincipal()) =>
   makeCommandDispatch(principal).pipe(Effect.flatMap((dispatch) => dispatch(envelope)));
 
 export const seedProject = Effect.fn("JourneyTestkit.seedProject")(function* (input: {
@@ -269,7 +301,11 @@ export const seedNativeThread = Effect.fn("JourneyTestkit.seedNativeThread")(fun
     id: input.threadId,
     projectId: input.projectId,
     title: input.title ?? "Journey Thread",
-    modelSelection: { provider: "pi", providerInstanceId: DEFAULT_PI_INSTANCE, model: DEFAULT_MODEL_A.model },
+    modelSelection: {
+      provider: "pi",
+      providerInstanceId: DEFAULT_PI_INSTANCE,
+      model: DEFAULT_MODEL_A.model,
+    },
     runtimeMode: input.runtimeMode ?? "full-access",
     interactionMode: input.interactionMode ?? "default",
     branch: null,
@@ -343,7 +379,14 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
       yield* fs.makeDirectory(projectRootA, { recursive: true });
       yield* fs.makeDirectory(projectRootB, { recursive: true });
 
-      const paths: JourneyPaths = { tempRoot, stateDir, scratchDir, dbPath, projectRootA, projectRootB };
+      const paths: JourneyPaths = {
+        tempRoot,
+        stateDir,
+        scratchDir,
+        dbPath,
+        projectRootA,
+        projectRootB,
+      };
       let currentProviders = options.initialProviders ?? [makeReadyProvider()];
       let currentSample = options.initialSample ?? makeDefaultResourceSample();
       let dispatchOverride: ThreadDispatchOverride | undefined;
@@ -356,15 +399,21 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
       const harnessLayer = Layer.succeed(JourneyHarness, {
         paths,
         dispatchedCommands,
-        setProviders: (next) => { currentProviders = next; },
+        setProviders: (next) => {
+          currentProviders = next;
+        },
         getProviders: () => currentProviders,
         setThreadProjection: (threadId, projection) => {
           if (projection === undefined) threadProjections.delete(threadId);
           else threadProjections.set(threadId, projection);
         },
         getThreadProjection: (threadId) => threadProjections.get(threadId),
-        setDispatchOverride: (handler) => { dispatchOverride = handler; },
-        setHostSample: (sample) => { currentSample = sample; },
+        setDispatchOverride: (handler) => {
+          dispatchOverride = handler;
+        },
+        setHostSample: (sample) => {
+          currentSample = sample;
+        },
       });
 
       const managedFoldersLayer = Layer.mock(ManagedProjectFolders)({
@@ -372,11 +421,9 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
         ensureScratchProject: Effect.succeed({ projectId: SCRATCH_PROJECT_ID }),
         isScratchProject: (id) => Effect.succeed(id === SCRATCH_PROJECT_ID),
         folderForThread: ({ threadId }) =>
-          fs.makeDirectory(path.join(scratchDir, threadId), { recursive: true }).pipe(
-            Effect.as(path.join(scratchDir, threadId)),
-            Effect.asSome,
-            Effect.orDie,
-          ),
+          fs
+            .makeDirectory(path.join(scratchDir, threadId), { recursive: true })
+            .pipe(Effect.as(path.join(scratchDir, threadId)), Effect.asSome, Effect.orDie),
         namedProjectsRoot: scratchDir,
       });
 
@@ -401,7 +448,12 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
             const found = currentProviders.find((provider) => provider.instanceId === id);
             return found === undefined
               ? undefined
-              : ({ instanceId: id, driverKind: found.driver, enabled: found.enabled, snapshot: { getSnapshot: Effect.succeed(found) } } as never);
+              : ({
+                  instanceId: id,
+                  driverKind: found.driver,
+                  enabled: found.enabled,
+                  snapshot: { getSnapshot: Effect.succeed(found) },
+                } as never);
           }),
       });
 
@@ -418,7 +470,9 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
             eventSequence += 1;
             return { sequence: eventSequence, storedEvents: [] };
           });
-          return dispatchOverride === undefined ? runDefault : dispatchOverride(command, () => runDefault);
+          return dispatchOverride === undefined
+            ? runDefault
+            : dispatchOverride(command, () => runDefault);
         },
       });
 
@@ -435,23 +489,42 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
 
       const baseEnv = Layer.mergeAll(dbLayer, configLayer, harnessLayer, managedFoldersLayer);
       const stores = Layer.mergeAll(
-        OrchestrationEventStore.layer, EffectOutbox.layer, ProjectStore.layer, ProjectionStore.layer,
-        CommandReceiptStore.layer, TurnItemPositionStore.layer, IdAllocator.layer, StartupBarriers.layer,
+        OrchestrationEventStore.layer,
+        EffectOutbox.layer,
+        ProjectStore.layer,
+        ProjectionStore.layer,
+        CommandReceiptStore.layer,
+        TurnItemPositionStore.layer,
+        IdAllocator.layer,
+        StartupBarriers.layer,
       ).pipe(Layer.provideMerge(baseEnv));
 
       const eventSinkLayer = EventSink.layer.pipe(
-        Layer.provideMerge(Layer.mergeAll(AgentEventStore.layerFromOrchestrationEventStore, ProjectionStore.layer)),
+        Layer.provideMerge(
+          Layer.mergeAll(AgentEventStore.layerFromOrchestrationEventStore, ProjectionStore.layer),
+        ),
         Layer.provideMerge(stores),
       );
       const personas = PersonaDocuments.initializedLayer.pipe(Layer.provideMerge(baseEnv));
       const authorization = SourceAuthorization.layer.pipe(Layer.provideMerge(baseEnv));
       const mocks = Layer.mergeAll(
-        providerRegistryLayer, providerInstancesLayer, threadMgmtLayer, hostResourcesLayer,
+        providerRegistryLayer,
+        providerInstancesLayer,
+        threadMgmtLayer,
+        hostResourcesLayer,
         Layer.mock(OrchestratorV2)({}),
         Layer.succeed(ExecutionSkillCatalog, options.skillCatalog ?? []),
         Layer.mock(ProviderRuntimeRecoveryService)({
-          recover: Effect.succeed({ repairedRuns: 0, terminalizedRuns: 0, stoppedSessions: 0, closedRequests: 0, retiredEffects: 0, requeuedEffects: 0 }),
-          reconcile: () => Effect.succeed({ recoveredRuns: 0, interruptedRuns: 0, cleanedThreads: 0 } as never),
+          recover: Effect.succeed({
+            repairedRuns: 0,
+            terminalizedRuns: 0,
+            stoppedSessions: 0,
+            closedRequests: 0,
+            retiredEffects: 0,
+            requeuedEffects: 0,
+          }),
+          reconcile: () =>
+            Effect.succeed({ recoveredRuns: 0, interruptedRuns: 0, cleanedThreads: 0 } as never),
           prepareForShutdown: Effect.void,
         }),
       );
@@ -461,23 +534,39 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
         Layer.provideMerge(stores),
       );
       const policy = RuntimePolicy.layerFromProjectStore.pipe(
-        Layer.provideMerge(workspace), Layer.provideMerge(providerInstancesLayer),
+        Layer.provideMerge(workspace),
+        Layer.provideMerge(providerInstancesLayer),
       );
       const foundation = Layer.merge(CommandAdmission.layer, ChapterService.layer).pipe(
         Layer.provideMerge(Layer.mergeAll(policy, mocks, personas, authorization, eventSinkLayer)),
       );
       const domain = Layer.mergeAll(
-        PersonaLoader.layer, RichContentService.layer,
-        MilestoneDeepLink.layer, ObservationQuery.layer, layerAutomationGrants,
-        RoomContextProvider.layer, RoomRecoveryService.layer, ExodusRuntimeAdapter.layer,
-        PullRequestSharedObservation.layer, CompactionSink.layer, layerCommandHandlers,
+        PersonaLoader.layer,
+        RichContentService.layer,
+        MilestoneDeepLink.layer,
+        ObservationQuery.layer,
+        layerAutomationGrants,
+        RoomContextProvider.layer,
+        RoomRecoveryService.layer,
+        ExodusRuntimeAdapter.layer,
+        PullRequestSharedObservation.layer,
+        CompactionSink.layer,
+        layerCommandHandlers,
       ).pipe(Layer.provideMerge(foundation));
       const services = Layer.mergeAll(
-        ContextAssembler.layer, BotService.layer, LifecycleService.layer, RoomCrudService.layer,
-        layerRoomDeliveryDispatch, WorkService.layer, ForkService.layer,
+        ContextAssembler.layer,
+        BotService.layer,
+        LifecycleService.layer,
+        RoomCrudService.layer,
+        layerRoomDeliveryDispatch,
+        WorkService.layer,
+        ForkService.layer,
       ).pipe(Layer.provideMerge(domain));
-      return Layer.mergeAll(MainService.layer, WorkReconciler.layer, ExodusRecoveryService.layer)
-        .pipe(Layer.provideMerge(services));
+      return Layer.mergeAll(
+        MainService.layer,
+        WorkReconciler.layer,
+        ExodusRecoveryService.layer,
+      ).pipe(Layer.provideMerge(services));
     }),
   ).pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, SecureRandom.layerWebCrypto)));
 }

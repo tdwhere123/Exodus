@@ -117,8 +117,8 @@ it.live(
         INSERT INTO exodus_command_receipts (
           request_id, receipt_id, command, request_digest, payload_hash, outcome_json, created_at
         ) VALUES
-          (${grantReq}, 'rcpt-permit-1', 'exodus.disclosure.grant', 'd1', 'p1', '{"kind":"success","value":{}}', ${at}),
-          (${revokeReq}, 'rcpt-permit-2', 'exodus.disclosure.revoke', 'd2', 'p2', '{"kind":"success","value":{}}', '2026-11-26T00:01:00.000Z')
+          (${grantReq}, 'rcpt-permit-1', 'disclosure.grant', 'd1', 'p1', '{"kind":"success","value":{}}', ${at}),
+          (${revokeReq}, 'rcpt-permit-2', 'disclosure.revoke', 'd2', 'p2', '{"kind":"success","value":{}}', '2026-11-26T00:01:00.000Z')
       `;
       const { disclosure } = yield* createSourceDisclosureInTx({
         targetBotId: botId,

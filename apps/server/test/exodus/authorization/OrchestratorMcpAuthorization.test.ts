@@ -172,7 +172,7 @@ it.effect("authorizes a detached schedule for its Bot and rejects a revoked Auto
     const grantId = AutomationGrantId.make("detached-grant");
     const audience = { kind: "bot_private", botId };
     const grants = yield* AutomationGrants;
-    const granted = yield* grants.dispatchHuman({
+    const granted = yield* grants.dispatchCommand({
       command: "automation.putGrant",
       requestId: RequestId.make("grant-detached-task"),
       expectedVersion: null,
@@ -346,7 +346,7 @@ it.effect("blocks native MCP callers from operating on Bot-owned Automation sche
     const grantId = AutomationGrantId.make("native-deny-grant");
     const audience = { kind: "bot_private", botId };
     const grants = yield* AutomationGrants;
-    const granted = yield* grants.dispatchHuman({
+    const granted = yield* grants.dispatchCommand({
       command: "automation.putGrant",
       requestId: RequestId.make("req-native-schedule-deny"),
       expectedVersion: null,

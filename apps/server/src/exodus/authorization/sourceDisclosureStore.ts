@@ -6,14 +6,17 @@ import {
   type CommandReceipt,
   type ExecutionCallerContext,
   ExecutionDisclosureRef,
-  EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS,
-  ObservationRuleId,
-  ObservationSubscriptionId,
-  RequestId,
+  GrantSourceDisclosureCommand,
+  GrantSourceDisclosurePayload,
+  type ObservationRuleId,
+  type ObservationSubscriptionId,
+  type RequestId,
   Revision,
+  RevokeSourceDisclosureCommand,
+  RevokeSourceDisclosurePayload,
   SourceDisclosureGrant,
   SourceDisclosureId,
-  SourceId,
+  type SourceId,
   type ObservationInstant,
   type SourceRef,
   type WorkItemId,
@@ -33,45 +36,6 @@ import {
 import { readExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import { readWorkItemInTx } from "../work/workStore.ts";
 
-export const GrantSourceDisclosureCommand = EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.grant;
-export const RevokeSourceDisclosureCommand = EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.revoke;
-
-export const GrantSourceDisclosurePayload = Schema.Struct({
-  disclosureId: Schema.optionalKey(SourceDisclosureId),
-  targetBotId: BotIdSchema(),
-  ruleId: Schema.optionalKey(Schema.NullOr(ObservationRuleId)),
-  sourceId: Schema.optionalKey(Schema.NullOr(SourceId)),
-  sourceRevision: Schema.optionalKey(Schema.NullOr(Revision)),
-  subscriptionId: Schema.optionalKey(Schema.NullOr(ObservationSubscriptionId)),
-  expiresAt: Schema.optionalKey(Schema.NullOr(ObservationInstantSchema())),
-}).check(
-  Schema.makeFilter(
-    ({ sourceId, sourceRevision, subscriptionId }) =>
-      sourceId !== undefined && sourceId !== null
-        ? sourceRevision !== undefined &&
-          sourceRevision !== null &&
-          (subscriptionId === undefined || subscriptionId === null)
-        : (sourceRevision === undefined || sourceRevision === null) &&
-          subscriptionId !== undefined &&
-          subscriptionId !== null,
-    { expected: "exactly one source revision pair or subscription selector" },
-  ),
-);
-export type GrantSourceDisclosurePayload = typeof GrantSourceDisclosurePayload.Type;
-
-export const RevokeSourceDisclosurePayload = Schema.Struct({
-  disclosureId: SourceDisclosureId,
-});
-export type RevokeSourceDisclosurePayload = typeof RevokeSourceDisclosurePayload.Type;
-
-function BotIdSchema() {
-  return SourceDisclosureGrant.fields.targetBotId;
-}
-
-function ObservationInstantSchema() {
-  return SourceDisclosureGrant.fields.createdAt;
-}
-
 export const decodeSnapshotDisclosurePins = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -88,8 +52,12 @@ export const decodeSnapshotDisclosurePins = Schema.decodeUnknownEffect(
 );
 
 const decodeDisclosureGrant = Schema.decodeUnknownEffect(SourceDisclosureGrant);
-const decodeGrantPayload = Schema.decodeUnknownEffect(GrantSourceDisclosurePayload);
-const decodeRevokePayload = Schema.decodeUnknownEffect(RevokeSourceDisclosurePayload);
+const decodeGrantPayload = Schema.decodeUnknownEffect(GrantSourceDisclosurePayload, {
+  onExcessProperty: "error",
+});
+const decodeRevokePayload = Schema.decodeUnknownEffect(RevokeSourceDisclosurePayload, {
+  onExcessProperty: "error",
+});
 
 const invalidated = { _tag: "target_invalidated" } as const;
 
@@ -554,69 +522,77 @@ export const verifyLiveSourceDisclosureInTx = Effect.fn("SourceDisclosureStore.v
   },
 );
 
-export const dispatchHumanSourceDisclosureCommand = Effect.fn(
-  "SourceDisclosureStore.dispatchHuman",
-)(function* (
+const unavailable = { _tag: "configuration_unavailable" } as const;
+
+const prepareDisclosureCommandWrite = Effect.fn("SourceDisclosureStore.prepareCommand")(function* (
   envelope: CommandEnvelope,
-): Effect.fn.Return<CommandReceipt, CommandError, CommandAdmission | SqlClient.SqlClient> {
-  const admission = yield* CommandAdmission;
-  const receipt = yield* admission.admit(
-    envelope,
-    Effect.gen(function* () {
-      if (envelope.command === GrantSourceDisclosureCommand) {
-        const input = yield* decodeGrantPayload(envelope.payload).pipe(
-          Effect.mapError(() => ({ _tag: "configuration_unavailable" }) as const),
-        );
-        if (envelope.expectedVersion !== null) {
-          return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
-        }
-        const created = yield* createSourceDisclosureInTx({
-          ...(input.disclosureId === undefined ? {} : { disclosureId: input.disclosureId }),
-          targetBotId: input.targetBotId,
-          ...(input.ruleId === undefined ? {} : { ruleId: input.ruleId }),
-          ...(input.sourceId === undefined ? {} : { sourceId: input.sourceId }),
-          ...(input.sourceRevision === undefined ? {} : { sourceRevision: input.sourceRevision }),
-          ...(input.subscriptionId === undefined ? {} : { subscriptionId: input.subscriptionId }),
-          ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
-          commandRequestId: envelope.requestId,
-        });
-        return {
-          value: {
-            disclosureId: created.disclosure.disclosureId,
-            revision: created.disclosure.revision,
-          },
-          changes: [],
-          effects: [],
-        };
-      }
-      if (envelope.command === RevokeSourceDisclosureCommand) {
-        const input = yield* decodeRevokePayload(envelope.payload).pipe(
-          Effect.mapError(() => ({ _tag: "configuration_unavailable" }) as const),
-        );
-        const revoked = yield* revokeSourceDisclosureInTx({
-          disclosureId: input.disclosureId,
-          commandRequestId: envelope.requestId,
-          expectedRevision:
-            envelope.expectedVersion === null ? null : Revision.make(envelope.expectedVersion),
-        });
-        return {
-          value: {
-            disclosureId: revoked.disclosure.disclosureId,
-            revision: revoked.disclosure.revision,
-            revokedAt: revoked.disclosure.revokedAt,
-          },
-          changes: [],
-          effects: [],
-        };
-      }
-      return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
-    }),
-  );
-  if (receipt.outcome.kind === "success") {
-    yield* notifyObservationCommitted;
+) {
+  if (envelope.command === GrantSourceDisclosureCommand) {
+    if (envelope.expectedVersion !== null) {
+      return yield* Effect.fail(unavailable);
+    }
+    const input = yield* decodeGrantPayload(envelope.payload).pipe(
+      Effect.mapError(() => unavailable),
+    );
+    return Effect.gen(function* () {
+      const created = yield* createSourceDisclosureInTx({
+        ...(input.disclosureId === undefined ? {} : { disclosureId: input.disclosureId }),
+        targetBotId: input.targetBotId,
+        ...(input.ruleId === undefined ? {} : { ruleId: input.ruleId }),
+        ...(input.sourceId === undefined ? {} : { sourceId: input.sourceId }),
+        ...(input.sourceRevision === undefined ? {} : { sourceRevision: input.sourceRevision }),
+        ...(input.subscriptionId === undefined ? {} : { subscriptionId: input.subscriptionId }),
+        ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
+        commandRequestId: envelope.requestId,
+      });
+      return {
+        value: {
+          disclosureId: created.disclosure.disclosureId,
+          revision: created.disclosure.revision,
+        },
+        changes: [] as const,
+        effects: [] as const,
+      };
+    });
   }
-  return receipt;
+  if (envelope.command === RevokeSourceDisclosureCommand) {
+    const input = yield* decodeRevokePayload(envelope.payload).pipe(
+      Effect.mapError(() => unavailable),
+    );
+    return Effect.gen(function* () {
+      const revoked = yield* revokeSourceDisclosureInTx({
+        disclosureId: input.disclosureId,
+        commandRequestId: envelope.requestId,
+        expectedRevision:
+          envelope.expectedVersion === null ? null : Revision.make(envelope.expectedVersion),
+      });
+      return {
+        value: {
+          disclosureId: revoked.disclosure.disclosureId,
+          revision: revoked.disclosure.revision,
+          revokedAt: revoked.disclosure.revokedAt,
+        },
+        changes: [] as const,
+        effects: [] as const,
+      };
+    });
+  }
+  return yield* Effect.fail(unavailable);
 });
+
+export const dispatchDisclosureCommand = Effect.fn("SourceDisclosureStore.dispatchCommand")(
+  function* (
+    envelope: CommandEnvelope,
+  ): Effect.fn.Return<CommandReceipt, CommandError, CommandAdmission | SqlClient.SqlClient> {
+    const admission = yield* CommandAdmission;
+    const write = yield* prepareDisclosureCommandWrite(envelope);
+    const receipt = yield* admission.admit(envelope, write);
+    if (receipt.outcome.kind === "success") {
+      yield* notifyObservationCommitted;
+    }
+    return receipt;
+  },
+);
 
 const readWorkerPinnedDisclosuresInTx = Effect.fn("SourceDisclosureStore.readWorkerDisclosures")(
   function* (bindingId: BindingId) {

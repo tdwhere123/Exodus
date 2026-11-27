@@ -8,24 +8,10 @@ import {
   PhysicalResourceOperationalNotice,
 } from "../environment/resourceTelemetry.ts";
 import { EnvironmentAuthorizationError } from "../identity/auth.ts";
-import {
-  NonNegativeInt,
-  PositiveInt,
-  ProjectId,
-  TrimmedNonEmptyString,
-} from "../identity/baseSchemas.ts";
+import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
 import { CommandEnvelope, CommandError, CommandReceipt, InternalFault } from "./command.ts";
 import { EvidenceQueryRequest, EvidenceQueryResponse } from "./evidence.ts";
-import {
-  AutomationGrantId,
-  BotId,
-  ObservationRuleId,
-  ObservationSubscriptionId,
-  RequestId,
-  Revision,
-  SourceDisclosureId,
-  SourceId,
-} from "./ids.ts";
+import { BotId, ObservationSubscriptionId } from "./ids.ts";
 import {
   BotArchiveImpact,
   BotArchiveImpactRequest,
@@ -34,10 +20,6 @@ import {
   LifecycleArchiveImpactError,
 } from "./lifecycle/lifecycle.ts";
 import { DeepLinkResolution, MilestoneDeepLinkOpenRequest } from "./notifications.ts";
-import {
-  AutomationGrantCeiling,
-  ObservationInstant,
-} from "./observation/grants.ts";
 import {
   ObservationDelivery,
   ObservationEvent,
@@ -118,18 +100,6 @@ export const EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS = {
   subscribe: "exodus.physicalResource.subscribe",
 } as const;
 
-export const EXODUS_AUTOMATION_COMMAND_METHODS = {
-  putGrant: "exodus.automation.putGrant",
-  revokeGrant: "exodus.automation.revokeGrant",
-  confirmProposal: "exodus.automation.confirmProposal",
-  rejectProposal: "exodus.automation.rejectProposal",
-} as const;
-
-export const EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS = {
-  grant: "exodus.disclosure.grant",
-  revoke: "exodus.disclosure.revoke",
-} as const;
-
 export const ObservationSnapshotPaginatedRequest = Schema.Struct({
   ...ObservationSnapshotRequest.fields,
   cursor: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
@@ -187,80 +157,6 @@ export const PhysicalResourceAdmissionProjectionSnapshotSchema = Schema.Struct({
 });
 export type PhysicalResourceAdmissionProjectionSnapshotSchema =
   typeof PhysicalResourceAdmissionProjectionSnapshotSchema.Type;
-
-export const HumanPutAutomationGrantRequest = Schema.Struct({
-  requestId: RequestId,
-  expectedVersion: Schema.NullOr(Revision),
-  grantId: AutomationGrantId,
-  botId: BotId,
-  projectId: Schema.NullOr(ProjectId),
-  ceiling: AutomationGrantCeiling,
-});
-export type HumanPutAutomationGrantRequest = typeof HumanPutAutomationGrantRequest.Type;
-
-export const HumanRevokeAutomationGrantRequest = Schema.Struct({
-  requestId: RequestId,
-  expectedVersion: Revision,
-  grantId: AutomationGrantId,
-  botId: BotId,
-  projectId: Schema.NullOr(ProjectId),
-  ceiling: Schema.optionalKey(AutomationGrantCeiling),
-});
-export type HumanRevokeAutomationGrantRequest = typeof HumanRevokeAutomationGrantRequest.Type;
-
-export const HumanConfirmAutomationProposalRequest = Schema.Struct({
-  requestId: RequestId,
-  expectedVersion: PositiveInt,
-  subscriptionId: ObservationSubscriptionId,
-  ruleId: ObservationRuleId,
-  proposalDigest: TrimmedNonEmptyString,
-  proposalRequestId: RequestId,
-  grantId: AutomationGrantId,
-  expectedGrantRevision: Revision,
-});
-export type HumanConfirmAutomationProposalRequest =
-  typeof HumanConfirmAutomationProposalRequest.Type;
-
-export const HumanRejectAutomationProposalRequest = Schema.Struct({
-  requestId: RequestId,
-  expectedVersion: PositiveInt,
-  subscriptionId: ObservationSubscriptionId,
-  ruleId: ObservationRuleId,
-  proposalDigest: TrimmedNonEmptyString,
-  proposalRequestId: RequestId,
-});
-export type HumanRejectAutomationProposalRequest = typeof HumanRejectAutomationProposalRequest.Type;
-
-export const HumanGrantSourceDisclosureRequest = Schema.Struct({
-  requestId: RequestId,
-  disclosureId: Schema.optionalKey(SourceDisclosureId),
-  targetBotId: BotId,
-  ruleId: Schema.optionalKey(Schema.NullOr(ObservationRuleId)),
-  sourceId: Schema.optionalKey(Schema.NullOr(SourceId)),
-  sourceRevision: Schema.optionalKey(Schema.NullOr(Revision)),
-  subscriptionId: Schema.optionalKey(Schema.NullOr(ObservationSubscriptionId)),
-  expiresAt: Schema.optionalKey(Schema.NullOr(ObservationInstant)),
-}).check(
-  Schema.makeFilter(
-    ({ sourceId, sourceRevision, subscriptionId }) =>
-      sourceId !== undefined && sourceId !== null
-        ? sourceRevision !== undefined &&
-          sourceRevision !== null &&
-          (subscriptionId === undefined || subscriptionId === null)
-        : (sourceRevision === undefined || sourceRevision === null) &&
-          subscriptionId !== undefined &&
-          subscriptionId !== null,
-    { expected: "exactly one source revision pair or subscription selector" },
-  ),
-);
-export type HumanGrantSourceDisclosureRequest = typeof HumanGrantSourceDisclosureRequest.Type;
-
-export const HumanRevokeSourceDisclosureRequest = Schema.Struct({
-  requestId: RequestId,
-  expectedRevision: Schema.optionalKey(Schema.NullOr(Revision)),
-  disclosureId: SourceDisclosureId,
-});
-export type HumanRevokeSourceDisclosureRequest = typeof HumanRevokeSourceDisclosureRequest.Type;
 
 const PersonaQueryError = Schema.Union([
   InternalFault,
@@ -386,36 +282,6 @@ export const ExodusRpcGroup = RpcGroup.make(
     payload: PersonaHistoryQueryRequest,
     success: PersonaHistoryQueryResponse,
     error: PersonaQueryError,
-  }),
-  Rpc.make(EXODUS_AUTOMATION_COMMAND_METHODS.putGrant, {
-    payload: HumanPutAutomationGrantRequest,
-    success: CommandReceipt,
-    error: ExodusCommandFaultError,
-  }),
-  Rpc.make(EXODUS_AUTOMATION_COMMAND_METHODS.revokeGrant, {
-    payload: HumanRevokeAutomationGrantRequest,
-    success: CommandReceipt,
-    error: ExodusCommandFaultError,
-  }),
-  Rpc.make(EXODUS_AUTOMATION_COMMAND_METHODS.confirmProposal, {
-    payload: HumanConfirmAutomationProposalRequest,
-    success: CommandReceipt,
-    error: ExodusCommandFaultError,
-  }),
-  Rpc.make(EXODUS_AUTOMATION_COMMAND_METHODS.rejectProposal, {
-    payload: HumanRejectAutomationProposalRequest,
-    success: CommandReceipt,
-    error: ExodusCommandFaultError,
-  }),
-  Rpc.make(EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.grant, {
-    payload: HumanGrantSourceDisclosureRequest,
-    success: CommandReceipt,
-    error: ExodusCommandFaultError,
-  }),
-  Rpc.make(EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS.revoke, {
-    payload: HumanRevokeSourceDisclosureRequest,
-    success: CommandReceipt,
-    error: ExodusCommandFaultError,
   }),
 )
   .merge(ExodusTimelineRpcGroup)

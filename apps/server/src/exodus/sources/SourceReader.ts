@@ -16,6 +16,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as HumanPrincipal from "../authorization/HumanPrincipal.ts";
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
 
 const Cursor = Schema.fromJsonString(Schema.Tuple([SourceId, Revision, NonNegativeInt]));
@@ -134,7 +135,7 @@ export type SourceReaderHost = {
   readonly disclosureId?: SourceDisclosureId;
 } & (
   | { readonly caller: SourceAuthorization.SourceReadPrincipal; readonly principal?: never }
-  | { readonly principal: SourceAuthorization.VerifiedHumanPrincipal; readonly caller?: never }
+  | { readonly principal: HumanPrincipal.VerifiedHumanPrincipal; readonly caller?: never }
 );
 
 const authorizeSourceHost = Effect.fn("ExodusSourceReader.authorizeHost")(function* (
@@ -150,7 +151,7 @@ const authorizeSourceHost = Effect.fn("ExodusSourceReader.authorizeHost")(functi
         }
       : undefined;
   if (host.principal !== undefined) {
-    if (!SourceAuthorization.isVerifiedHumanPrincipal(host.principal)) {
+    if (!HumanPrincipal.isVerifiedHumanPrincipal(host.principal)) {
       return { decision: "deny", reason: "source_scope_denied" } as const;
     }
     if (authorization.authorizeHumanSourceRead !== undefined) {
@@ -160,7 +161,7 @@ const authorizeSourceHost = Effect.fn("ExodusSourceReader.authorizeHost")(functi
       ? yield* authorization.authorizePrincipalSourceRead(host.principal, source, options)
       : ({ decision: "deny", reason: "source_scope_denied" } as const);
   }
-  if (SourceAuthorization.isVerifiedHumanPrincipal(host.caller)) {
+  if (HumanPrincipal.isVerifiedHumanPrincipal(host.caller)) {
     if (authorization.authorizePrincipalSourceRead !== undefined) {
       return yield* authorization.authorizePrincipalSourceRead(host.caller, source, options);
     }
@@ -236,7 +237,7 @@ export const openSourceReader = Effect.fn("ExodusSourceReader.open")(function* (
 });
 
 export const openHumanSourceReader = Effect.fn("ExodusSourceReader.openHuman")(function* (host: {
-  readonly principal: SourceAuthorization.VerifiedHumanPrincipal;
+  readonly principal: HumanPrincipal.VerifiedHumanPrincipal;
   readonly readBodyPage: (
     source: SourceRef,
     range: { readonly offset: number; readonly limit: number },

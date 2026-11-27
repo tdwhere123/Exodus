@@ -497,15 +497,14 @@ it.effect("persists the causal edge and remaining broadcast budget across a work
     const grantId = AutomationGrantId.make("broadcast-grant");
     const at = "2026-11-26T00:00:00.000Z";
     const audience = { kind: "bot_private", botId } as const;
-    const action = {
+    const allowedAction = {
       schemaVersion: 1,
       executorKind: "deterministic_workflow",
       workflowName: gate.name,
       workflowVersion: gate.version,
-      toolIds: [],
       audience,
     } as const;
-    const receipt = yield* grants.dispatchHuman({
+    const receipt = yield* grants.dispatchCommand({
       command: "automation.putGrant",
       requestId: RequestId.make("grant-broadcast"),
       expectedVersion: null,
@@ -517,7 +516,7 @@ it.effect("persists the causal edge and remaining broadcast budget across a work
           schemaVersion: 1,
           sourceSelectors: [{ ownerKind: "project", projectId: projectA }],
           triggers: ["webhook"],
-          allowedActions: [action],
+          allowedActions: [allowedAction],
           allowedToolIds: [],
           allowedAudiences: [audience],
           runtimeCeiling: { maxRuntimeMode: "approval-required" },
@@ -552,7 +551,7 @@ it.effect("persists the causal edge and remaining broadcast budget across a work
       createdAt: at,
       updatedAt: at,
     });
-    const sealedAction = { ...action, subject: "Open the gate", params: {} };
+    const sealedAction = { ...allowedAction, toolIds: [], subject: "Open the gate", params: {} };
     yield* createRuleInTx({
       ruleId,
       subscriptionId,

@@ -1,7 +1,14 @@
 import { expect, it } from "@effect/vitest";
-import { CommandId, MessageId as NativeMessageId, PositiveInt, RunAttemptId, RunId } from "@exodus/contracts";
+import {
+  CommandId,
+  MessageId as NativeMessageId,
+  PositiveInt,
+  RunAttemptId,
+  RunId,
+} from "@exodus/contracts";
 import {
   BindingId,
+  GrantSourceDisclosureCommand,
   RequestId,
   Revision,
   RoomCancelDeliveryCommand,
@@ -17,10 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { EffectOutboxV2 } from "../../../src/orchestration-v2/journal/EffectOutbox.ts";
 import * as SourceAuthorization from "../../../src/exodus/authorization/SourceAuthorization.ts";
-import {
-  createSourceDisclosureInTx,
-  GrantSourceDisclosureCommand,
-} from "../../../src/exodus/authorization/sourceDisclosureStore.ts";
+import { createSourceDisclosureInTx } from "../../../src/exodus/authorization/sourceDisclosureStore.ts";
 import * as BotService from "../../../src/exodus/bots/BotService.ts";
 import { lookupFormalSource } from "../../../src/exodus/sources/SourceReader.ts";
 import { RoomContextProvider } from "../../../src/exodus/rooms/context/roomContextProvider.ts";
@@ -71,15 +75,21 @@ it.effect(
         title: "Room Shared Project",
       });
 
-      const orchid = (
-        yield* bots.createBot({ name: "Orchid", identityColor: "sage", defaultModel: DEFAULT_MODEL_A })
-      ).bot;
-      const cedar = (
-        yield* bots.createBot({ name: "Cedar", identityColor: "blue", defaultModel: DEFAULT_MODEL_A })
-      ).bot;
-      const birch = (
-        yield* bots.createBot({ name: "Birch", identityColor: "amber", defaultModel: DEFAULT_MODEL_A })
-      ).bot;
+      const orchid = (yield* bots.createBot({
+        name: "Orchid",
+        identityColor: "sage",
+        defaultModel: DEFAULT_MODEL_A,
+      })).bot;
+      const cedar = (yield* bots.createBot({
+        name: "Cedar",
+        identityColor: "blue",
+        defaultModel: DEFAULT_MODEL_A,
+      })).bot;
+      const birch = (yield* bots.createBot({
+        name: "Birch",
+        identityColor: "amber",
+        defaultModel: DEFAULT_MODEL_A,
+      })).bot;
 
       for (const bot of [orchid, cedar, birch]) {
         yield* grantBotProjectInTx({ botId: bot.botId, projectId: PROJECT_ALPHA });
@@ -217,7 +227,8 @@ it.effect(
         userMessageId: NativeMessageId.make(birchTarget.nativeMessageId),
       });
       expect(contextRefs.map((ref) => ref.source.sourceId)).toEqual([
-        timelineAfterSend[0]!.sourceId, cedarReply.message.sourceId,
+        timelineAfterSend[0]!.sourceId,
+        cedarReply.message.sourceId,
       ]);
 
       // Start an in-flight publishing reply from Cedar, then remove Cedar via RoomRemoveMemberCommand.
@@ -275,17 +286,19 @@ it.effect(
       expect(harness.dispatchedCommands.some((cmd) => cmd.type === "run.interrupt")).toBe(true);
 
       // Historical committed facts remain in the Room timeline while removed partial reply is interrupted.
-      const finalTimeline: ReadonlyArray<RoomMessage> = yield* listRoomTimelineMessages(
-        { roomId: created.room.roomId },
-      );
+      const finalTimeline: ReadonlyArray<RoomMessage> = yield* listRoomTimelineMessages({
+        roomId: created.room.roomId,
+      });
       expect(
         finalTimeline.some(
-          (msg) => msg.messageId === cedarReply.message.messageId && msg.publicationStatus === "committed",
+          (msg) =>
+            msg.messageId === cedarReply.message.messageId && msg.publicationStatus === "committed",
         ),
       ).toBe(true);
       expect(
         finalTimeline.some(
-          (msg) => msg.messageId === inflight.message.messageId && msg.publicationStatus === "interrupted",
+          (msg) =>
+            msg.messageId === inflight.message.messageId && msg.publicationStatus === "interrupted",
         ),
       ).toBe(true);
     }).pipe(Effect.provide(makeJourneyLayer())),
@@ -305,8 +318,16 @@ it.effect(
         projectId: PROJECT_ALPHA,
         workspaceRoot: harness.paths.projectRootA,
       });
-      const mainBot = (yield* bots.createBot({ name: "Lead", identityColor: "sage", defaultModel: DEFAULT_MODEL_A })).bot;
-      const workerBot = (yield* bots.createBot({ name: "Reviewer", identityColor: "blue", defaultModel: DEFAULT_MODEL_A })).bot;
+      const mainBot = (yield* bots.createBot({
+        name: "Lead",
+        identityColor: "sage",
+        defaultModel: DEFAULT_MODEL_A,
+      })).bot;
+      const workerBot = (yield* bots.createBot({
+        name: "Reviewer",
+        identityColor: "blue",
+        defaultModel: DEFAULT_MODEL_A,
+      })).bot;
       yield* grantBotProjectInTx({ botId: mainBot.botId, projectId: PROJECT_ALPHA });
       yield* grantBotProjectInTx({ botId: workerBot.botId, projectId: PROJECT_ALPHA });
 
@@ -363,7 +384,10 @@ it.effect(
         deliveryId: row!.deliveryId as never,
       });
       expect(rejectedDelivery?.status).toBe("rejected");
-      const [outboxAfterReject] = yield* sql<{ readonly status: string; readonly outcomeCode: string }>`
+      const [outboxAfterReject] = yield* sql<{
+        readonly status: string;
+        readonly outcomeCode: string;
+      }>`
         SELECT status, outcome_code AS outcomeCode FROM orchestration_v2_effect_outbox
         WHERE effect_id = ${row!.effectId}
       `;
@@ -405,7 +429,9 @@ it.effect(
           json_object('userMessageId', ${retried!.commandId}), ${DEFAULT_PI_INSTANCE})
       `;
       yield* recovery.reconcile({ roomId: room.room.roomId });
-      expect((yield* readRoomDelivery({ commandId: retried!.commandId }))?.status).toBe("native_accepted");
+      expect((yield* readRoomDelivery({ commandId: retried!.commandId }))?.status).toBe(
+        "native_accepted",
+      );
       const transitionedCount = yield* markRoomDeliveryRejectedByRun({
         threadId: row!.threadId as never,
         runId: acceptedRunId,
@@ -484,7 +510,11 @@ it.effect(
         projectId: PROJECT_ALPHA,
         workspaceRoot: harness.paths.projectRootA,
       });
-      const sage = (yield* bots.createBot({ name: "Sage", identityColor: "sage", defaultModel: DEFAULT_MODEL_A })).bot;
+      const sage = (yield* bots.createBot({
+        name: "Sage",
+        identityColor: "sage",
+        defaultModel: DEFAULT_MODEL_A,
+      })).bot;
       yield* grantBotProjectInTx({ botId: sage.botId, projectId: PROJECT_ALPHA });
 
       const room = yield* rooms.createRoom({
@@ -543,7 +573,10 @@ it.effect(
         now: JOURNEY_TIME,
       });
 
-      const decision = yield* auth.authorizeSourceRead(roomCaller!, (yield* lookupFormalSource(privSourceId))!);
+      const decision = yield* auth.authorizeSourceRead(
+        roomCaller!,
+        (yield* lookupFormalSource(privSourceId))!,
+      );
       expect(decision.decision).toBe("deny");
     }).pipe(Effect.provide(makeJourneyLayer())),
 );

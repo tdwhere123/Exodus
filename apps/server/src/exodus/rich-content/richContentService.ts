@@ -35,7 +35,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { deleteThreadHtmlAttachments } from "../../attachments/managedAttachment.ts";
 import { ServerConfig } from "../../config.ts";
-import { SourceAuthorization, type VerifiedHumanPrincipal } from "../authorization/SourceAuthorization.ts";
+import { type VerifiedHumanPrincipal } from "../authorization/HumanPrincipal.ts";
+import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import { readToolExecutionCaller, type ToolExecutionCredential } from "../mcp/personaAccess.ts";
 import { lookupFormalSource } from "../sources/SourceReader.ts";
 import {
@@ -329,7 +330,10 @@ const commitActionReceiptInTx = Effect.fn("RichContentService.commitActionReceip
     const source = yield* lookupFormalSource(ref.sourceId);
     if (source !== undefined) {
       if (scopeCheck.callerState !== undefined) {
-        const decision = yield* sourceAuth.authorizeSourceRead(scopeCheck.callerState.caller, source);
+        const decision = yield* sourceAuth.authorizeSourceRead(
+          scopeCheck.callerState.caller,
+          source,
+        );
         if (decision.decision === "deny") {
           return yield* failAction({
             _tag: "permission_denied",
@@ -527,7 +531,10 @@ export class RichContentService extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<RichReplayedView>, { readonly _tag: "internal_fault" }>;
     readonly listViews: (
       input: ListRichViewsInput,
-    ) => Effect.Effect<{ readonly views: ReadonlyArray<RichReplayedView> }, { readonly _tag: "internal_fault" }>;
+    ) => Effect.Effect<
+      { readonly views: ReadonlyArray<RichReplayedView> },
+      { readonly _tag: "internal_fault" }
+    >;
     readonly replayView: (
       input: ReplayRichViewInput,
     ) => Effect.Effect<RichViewReplayResult, { readonly _tag: "internal_fault" }>;

@@ -66,6 +66,7 @@ import {
   revokeSourceDisclosureInTx,
 } from "../../../src/exodus/authorization/sourceDisclosureStore.ts";
 import { freezeExecutionSnapshot } from "../../../src/exodus/runtime/executionSnapshots.ts";
+import * as HumanPrincipal from "../../../src/exodus/authorization/HumanPrincipal.ts";
 import * as SourceAuthorization from "../../../src/exodus/authorization/SourceAuthorization.ts";
 
 const observedAt = "2026-11-20T00:00:00.000Z";
@@ -816,7 +817,7 @@ it.effect(
       const allowed = { decision: "allow", subject: "exodus" } as const;
       const denied = { decision: "deny", reason: "source_scope_denied" } as const;
 
-      const human = SourceAuthorization.verifyHumanReadPrincipal({
+      const human = HumanPrincipal.verifyHumanReadPrincipal({
         sessionId: AuthSessionId.make("human-session-1"),
         subject: "local-human",
         scopes: [AuthOrchestrationReadScope],
@@ -834,7 +835,7 @@ it.effect(
       } as unknown as SourceAuthorization.SourceReadPrincipal;
       assert.deepEqual(
         yield* authorizeHumanSourceRead(
-          forgedHuman as unknown as SourceAuthorization.VerifiedHumanPrincipal,
+          forgedHuman as unknown as HumanPrincipal.VerifiedHumanPrincipal,
           userSource,
         ),
         denied,
@@ -855,8 +856,8 @@ it.effect(
           request_id, receipt_id, command, request_digest, payload_hash,
           outcome_json, created_at
         ) VALUES
-          (${grantRequestId}, 'rcpt:1', 'exodus.disclosure.grant', 'd1', 'p1', '{"kind":"success","value":{}}', ${observedAt}),
-          (${revokeRequestId}, 'rcpt:2', 'exodus.disclosure.revoke', 'd2', 'p2', '{"kind":"success","value":{}}', '2026-11-20T00:01:00.000Z')
+          (${grantRequestId}, 'rcpt:1', 'disclosure.grant', 'd1', 'p1', '{"kind":"success","value":{}}', ${observedAt}),
+          (${revokeRequestId}, 'rcpt:2', 'disclosure.revoke', 'd2', 'p2', '{"kind":"success","value":{}}', '2026-11-20T00:01:00.000Z')
       `;
       const grant1 = yield* createSourceDisclosureInTx({
         targetBotId: botId,
@@ -1019,7 +1020,7 @@ it.effect(
         INSERT INTO exodus_command_receipts (
           request_id, receipt_id, command, request_digest, payload_hash, outcome_json, created_at
         ) VALUES (
-          ${grantReq}, 'rcpt-worker-missing-snap', 'exodus.disclosure.grant', 'dm', 'pm',
+          ${grantReq}, 'rcpt-worker-missing-snap', 'disclosure.grant', 'dm', 'pm',
           '{"kind":"success","value":{}}', ${observedAt}
         )
       `;

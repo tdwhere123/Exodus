@@ -23,6 +23,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import * as HumanPrincipal from "../authorization/HumanPrincipal.ts";
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
 import { decodeSnapshotDisclosurePins } from "../authorization/sourceDisclosureStore.ts";
 import { lookupFormalSource } from "../sources/SourceReader.ts";
@@ -141,7 +142,7 @@ export class MilestoneDeepLink extends Context.Service<
     ) => Effect.Effect<DeepLinkResolution, InternalFault>;
     readonly openForPrincipal: (
       target: DeepLinkTarget,
-      principal: SourceAuthorization.VerifiedHumanPrincipal,
+      principal: HumanPrincipal.VerifiedHumanPrincipal,
     ) => Effect.Effect<DeepLinkResolution, InternalFault>;
   }
 >()("@exodus/server/exodus/notifications/milestoneDeepLink") {}
@@ -238,10 +239,9 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const verifyWorkItemDisclosuresLiveInTx = Effect.fn(
-    "MilestoneDeepLink.verifyWorkDisclosures",
-  )(function* (workItemId: WorkItemId, targetBotId: BotId, audienceKind: SourceOwner["kind"]) {
-    const [attempt] = yield* sql<{ readonly snapshotJson: string | null }>`
+  const verifyWorkItemDisclosuresLiveInTx = Effect.fn("MilestoneDeepLink.verifyWorkDisclosures")(
+    function* (workItemId: WorkItemId, targetBotId: BotId, audienceKind: SourceOwner["kind"]) {
+      const [attempt] = yield* sql<{ readonly snapshotJson: string | null }>`
       SELECT snap.snapshot_json AS snapshotJson
       FROM exodus_work_items AS wi
       JOIN exodus_work_attempts AS att ON att.attempt_id = wi.current_attempt_id
@@ -249,15 +249,15 @@ const make = Effect.gen(function* () {
       WHERE wi.work_item_id = ${workItemId}
       LIMIT 1
     `;
-    if (attempt?.snapshotJson == null) return true;
-    const snapshot = yield* Effect.option(decodeSnapshotDisclosurePins(attempt.snapshotJson));
-    if (Option.isNone(snapshot)) return false;
-    const disclosures = snapshot.value.disclosures ?? [];
-    if (disclosures.length === 0) return true;
-    if (audienceKind === "room" || audienceKind === "project") return false;
-    const now = DateTime.formatIso(yield* DateTime.now);
-    for (const pinned of disclosures) {
-      const [row] = yield* sql`
+      if (attempt?.snapshotJson == null) return true;
+      const snapshot = yield* Effect.option(decodeSnapshotDisclosurePins(attempt.snapshotJson));
+      if (Option.isNone(snapshot)) return false;
+      const disclosures = snapshot.value.disclosures ?? [];
+      if (disclosures.length === 0) return true;
+      if (audienceKind === "room" || audienceKind === "project") return false;
+      const now = DateTime.formatIso(yield* DateTime.now);
+      for (const pinned of disclosures) {
+        const [row] = yield* sql`
         SELECT 1 FROM exodus_source_disclosure_grants
         WHERE disclosure_id = ${pinned.disclosureId}
           AND target_bot_id = ${targetBotId}
@@ -266,10 +266,11 @@ const make = Effect.gen(function* () {
           AND (expires_at IS NULL OR expires_at > ${now})
         LIMIT 1
       `;
-      if (row === undefined) return false;
-    }
-    return true;
-  });
+        if (row === undefined) return false;
+      }
+      return true;
+    },
+  );
 
   const openWorkItem = Effect.fn("MilestoneDeepLink.openWorkItem")(function* (
     caller: ExecutionCallerContext,
@@ -372,16 +373,17 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const openThreadForPrincipalInTx = Effect.fn("MilestoneDeepLink.openPrincipalThread")(
-    function* (target: Extract<DeepLinkTarget, { kind: "thread" }>) {
-      const [row] = yield* sql<{
-        readonly bindingId: string;
-        readonly conversationId: string | null;
-        readonly botId: string;
-        readonly projectId: string | null;
-        readonly status: string;
-        readonly lifecycle: string;
-      }>`
+  const openThreadForPrincipalInTx = Effect.fn("MilestoneDeepLink.openPrincipalThread")(function* (
+    target: Extract<DeepLinkTarget, { kind: "thread" }>,
+  ) {
+    const [row] = yield* sql<{
+      readonly bindingId: string;
+      readonly conversationId: string | null;
+      readonly botId: string;
+      readonly projectId: string | null;
+      readonly status: string;
+      readonly lifecycle: string;
+    }>`
         SELECT b.binding_id AS bindingId, b.conversation_id AS conversationId, b.bot_id AS botId,
                b.project_id AS projectId, b.status, bot.lifecycle
         FROM exodus_execution_bindings AS b
@@ -390,20 +392,19 @@ const make = Effect.gen(function* () {
         ORDER BY b.generation DESC, b.rowid DESC
         LIMIT 1
       `;
-      if (row === undefined) return deny("not_found");
-      if (row.lifecycle !== "active") return deny("bot_not_active");
-      if (row.status !== "valid") return deny("binding_invalidated");
-      return allow({
-        ...(row.conversationId === null
-          ? {}
-          : { conversationId: ConversationId.make(row.conversationId) }),
-        threadId: target.threadId,
-        botId: BotId.make(row.botId),
-        bindingId: BindingId.make(row.bindingId),
-        projectId: row.projectId === null ? null : ProjectId.make(row.projectId),
-      });
-    },
-  );
+    if (row === undefined) return deny("not_found");
+    if (row.lifecycle !== "active") return deny("bot_not_active");
+    if (row.status !== "valid") return deny("binding_invalidated");
+    return allow({
+      ...(row.conversationId === null
+        ? {}
+        : { conversationId: ConversationId.make(row.conversationId) }),
+      threadId: target.threadId,
+      botId: BotId.make(row.botId),
+      bindingId: BindingId.make(row.bindingId),
+      projectId: row.projectId === null ? null : ProjectId.make(row.projectId),
+    });
+  });
 
   const openRoomForPrincipalInTx = Effect.fn("MilestoneDeepLink.openPrincipalRoom")(function* (
     target: Extract<DeepLinkTarget, { kind: "room" }>,
@@ -430,56 +431,56 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const openConversationForPrincipalInTx = Effect.fn(
-    "MilestoneDeepLink.openPrincipalConversation",
-  )(function* (target: Extract<DeepLinkTarget, { kind: "conversation" }>) {
-    const [conv] = yield* sql<{
-      readonly kind: string;
-      readonly botId: string | null;
-      readonly roomId: string | null;
-      readonly projectId: string | null;
-      readonly lifecycle: string | null;
-    }>`
+  const openConversationForPrincipalInTx = Effect.fn("MilestoneDeepLink.openPrincipalConversation")(
+    function* (target: Extract<DeepLinkTarget, { kind: "conversation" }>) {
+      const [conv] = yield* sql<{
+        readonly kind: string;
+        readonly botId: string | null;
+        readonly roomId: string | null;
+        readonly projectId: string | null;
+        readonly lifecycle: string | null;
+      }>`
       SELECT c.kind, c.bot_id AS botId, c.room_id AS roomId, c.project_id AS projectId,
              b.lifecycle
       FROM exodus_conversations AS c
       LEFT JOIN exodus_bots AS b ON b.bot_id = c.bot_id
       WHERE c.conversation_id = ${target.conversationId}
     `;
-    if (conv === undefined) return deny("not_found");
-    if (conv.kind === "room") {
-      return conv.roomId === null
-        ? deny("not_found")
-        : allow({
-            roomId: RoomId.make(conv.roomId),
-            conversationId: target.conversationId,
-            projectId: conv.projectId === null ? null : ProjectId.make(conv.projectId),
-          });
-    }
-    if (conv.lifecycle !== "active") return deny("bot_not_active");
-    const [binding] = yield* sql<{
-      readonly bindingId: string;
-      readonly threadId: string;
-      readonly projectId: string | null;
-    }>`
+      if (conv === undefined) return deny("not_found");
+      if (conv.kind === "room") {
+        return conv.roomId === null
+          ? deny("not_found")
+          : allow({
+              roomId: RoomId.make(conv.roomId),
+              conversationId: target.conversationId,
+              projectId: conv.projectId === null ? null : ProjectId.make(conv.projectId),
+            });
+      }
+      if (conv.lifecycle !== "active") return deny("bot_not_active");
+      const [binding] = yield* sql<{
+        readonly bindingId: string;
+        readonly threadId: string;
+        readonly projectId: string | null;
+      }>`
       SELECT binding_id AS bindingId, thread_id AS threadId, project_id AS projectId
       FROM exodus_execution_bindings
       WHERE conversation_id = ${target.conversationId} AND status = 'valid'
       ORDER BY generation DESC, rowid DESC
       LIMIT 1
     `;
-    return allow({
-      conversationId: target.conversationId,
-      ...(binding === undefined
-        ? { projectId: conv.projectId === null ? null : ProjectId.make(conv.projectId) }
-        : {
-            threadId: binding.threadId as ThreadId,
-            bindingId: BindingId.make(binding.bindingId),
-            projectId: binding.projectId === null ? null : ProjectId.make(binding.projectId),
-          }),
-      ...(conv.botId === null ? {} : { botId: BotId.make(conv.botId) }),
-    });
-  });
+      return allow({
+        conversationId: target.conversationId,
+        ...(binding === undefined
+          ? { projectId: conv.projectId === null ? null : ProjectId.make(conv.projectId) }
+          : {
+              threadId: binding.threadId as ThreadId,
+              bindingId: BindingId.make(binding.bindingId),
+              projectId: binding.projectId === null ? null : ProjectId.make(binding.projectId),
+            }),
+        ...(conv.botId === null ? {} : { botId: BotId.make(conv.botId) }),
+      });
+    },
+  );
 
   const openWorkItemForPrincipalInTx = Effect.fn("MilestoneDeepLink.openPrincipalWorkItem")(
     function* (target: Extract<DeepLinkTarget, { kind: "workItem" }>) {
@@ -516,32 +517,30 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const openSourceForPrincipalInTx = Effect.fn("MilestoneDeepLink.openPrincipalSource")(
-    function* (
-      target: Extract<DeepLinkTarget, { kind: "source" }>,
-      principal: SourceAuthorization.VerifiedHumanPrincipal,
-    ) {
-      const source = yield* lookupFormalSource(target.sourceId).pipe(Effect.catch(asFault));
-      if (source === undefined || source.deletedAt !== null) return deny("not_found");
-      if (authorization.authorizeHumanSourceRead === undefined) return deny("source_scope_denied");
-      const access = yield* authorization.authorizeHumanSourceRead(principal, source);
-      if (access.decision === "deny") return deny(access.reason);
-      const { owner } = source;
-      return allow({
-        sourceId: target.sourceId,
-        ...(owner.kind === "bot_private" ? { botId: owner.botId } : {}),
-        ...(owner.kind === "room" ? { roomId: owner.roomId } : {}),
-        ...(owner.kind === "restricted_work" ? { workItemId: owner.workItemId } : {}),
-        ...(owner.kind === "project" ? { projectId: owner.projectId } : {}),
-      });
-    },
-  );
+  const openSourceForPrincipalInTx = Effect.fn("MilestoneDeepLink.openPrincipalSource")(function* (
+    target: Extract<DeepLinkTarget, { kind: "source" }>,
+    principal: HumanPrincipal.VerifiedHumanPrincipal,
+  ) {
+    const source = yield* lookupFormalSource(target.sourceId).pipe(Effect.catch(asFault));
+    if (source === undefined || source.deletedAt !== null) return deny("not_found");
+    if (authorization.authorizeHumanSourceRead === undefined) return deny("source_scope_denied");
+    const access = yield* authorization.authorizeHumanSourceRead(principal, source);
+    if (access.decision === "deny") return deny(access.reason);
+    const { owner } = source;
+    return allow({
+      sourceId: target.sourceId,
+      ...(owner.kind === "bot_private" ? { botId: owner.botId } : {}),
+      ...(owner.kind === "room" ? { roomId: owner.roomId } : {}),
+      ...(owner.kind === "restricted_work" ? { workItemId: owner.workItemId } : {}),
+      ...(owner.kind === "project" ? { projectId: owner.projectId } : {}),
+    });
+  });
 
   const openForPrincipalInTx = Effect.fn("MilestoneDeepLink.openForPrincipalInTx")(function* (
     target: DeepLinkTarget,
-    principal: SourceAuthorization.VerifiedHumanPrincipal,
+    principal: HumanPrincipal.VerifiedHumanPrincipal,
   ) {
-    if (!SourceAuthorization.isVerifiedHumanPrincipal(principal)) {
+    if (!HumanPrincipal.isVerifiedHumanPrincipal(principal)) {
       return deny("source_scope_denied");
     }
     switch (target.kind) {

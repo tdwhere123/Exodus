@@ -204,6 +204,14 @@ export {
   type RichViewLocalState,
 } from "./rich-content/selectors.ts";
 export {
+  makeConfirmAutomationProposalEnvelope,
+  makeGrantSourceDisclosureEnvelope,
+  makePutAutomationGrantEnvelope,
+  makeRejectAutomationProposalEnvelope,
+  makeRevokeAutomationGrantEnvelope,
+  makeRevokeSourceDisclosureEnvelope,
+} from "./observation/envelopes.ts";
+export {
   applyObservationProjectionStreamItem,
   applyObservationProjectionUpdate,
   coverageIntervalKey,

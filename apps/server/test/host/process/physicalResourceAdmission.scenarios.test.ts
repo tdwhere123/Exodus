@@ -27,7 +27,10 @@ import {
 } from "../../../src/host/process/resourceAdmission.ts";
 import { isHeavyGitCommand } from "../../../src/vcs/admission/gitResourceAdmission.ts";
 import { withCheckpointRestoreReservation } from "../../../src/workspace/workspaceLease.ts";
-import { makePhysicalResourceQueryHandlers } from "../../../src/ws/handlers/exodusQueryHandlers.ts";
+import {
+  PhysicalResourceProjection,
+  layer as physicalResourceProjectionLayer,
+} from "../../../src/host/process/PhysicalResourceProjection.ts";
 
 const GiB = 1024 ** 3;
 
@@ -44,9 +47,7 @@ function makeSample(overrides: Partial<ResourceSample> = {}): ResourceSample {
     availableMemoryBytes: 6 * GiB,
     guestTotalBytes: 8 * GiB,
     guestHeadroomBytes: 6 * GiB,
-    memoryDomains: [
-      { path: workloadControlGroup, limitBytes: 6 * GiB, headroomBytes: 5 * GiB },
-    ],
+    memoryDomains: [{ path: workloadControlGroup, limitBytes: 6 * GiB, headroomBytes: 5 * GiB }],
     swapFreeBytes: null,
     memoryPressureAvg10: 0,
     oomKills: 0,
@@ -434,7 +435,9 @@ it.effect(
         expect(stillPopulated2.status).toBe(409);
         const quarantineSnap = yield* SubscriptionRef.get(admission.snapshot);
         expect(quarantineSnap.reservedBytes).toBe(GiB);
-        expect(quarantineSnap.notices.filter((n) => n.reason === "unverified_drain")).toHaveLength(1);
+        expect(quarantineSnap.notices.filter((n) => n.reason === "unverified_drain")).toHaveLength(
+          1,
+        );
 
         // Once descendants exit with cgroup OOM counter incremented -> confirmed_oom releases capacity.
         drainBehavior = { empty: true, oomKilled: true };
@@ -498,7 +501,9 @@ it.effect(
         acquire,
         drainScope: (dir) =>
           Effect.succeed(
-            dir === survivorDir ? { empty: false, oomKilled: null } : { empty: true, oomKilled: false },
+            dir === survivorDir
+              ? { empty: false, oomKilled: null }
+              : { empty: true, oomKilled: false },
           ),
         fsOptions: { existingDirs },
       });
@@ -578,8 +583,12 @@ it.effect(
       const realFs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
 
-      expect(classifyAuthorizedOperation({ kind: "bounded_read", maxBytes: 64 * 1024 })).toBe("light");
-      expect(classifyAuthorizedOperation({ kind: "bounded_read", maxBytes: 64 * 1024 + 1 })).toBe("heavy");
+      expect(classifyAuthorizedOperation({ kind: "bounded_read", maxBytes: 64 * 1024 })).toBe(
+        "light",
+      );
+      expect(classifyAuthorizedOperation({ kind: "bounded_read", maxBytes: 64 * 1024 + 1 })).toBe(
+        "heavy",
+      );
       expect(isHeavyGitCommand(["status"])).toBe(false);
       expect(isHeavyGitCommand(["worktree", "add", "/tmp/wt"])).toBe(true);
       expect(isHeavyGitCommand(["reset", "--hard"])).toBe(true);
@@ -676,18 +685,24 @@ it.effect(
 
       // Verify truthful host measurementScope & query projection containment classification + bounded notices in SQLite.
       const hostOnlySnapshot = toHostResourcesSnapshot(
-        makeSample({ memoryDomains: [{ path: "/unbounded", limitBytes: null, headroomBytes: null }] }),
+        makeSample({
+          memoryDomains: [{ path: "/unbounded", limitBytes: null, headroomBytes: null }],
+        }),
       );
       expect(hostOnlySnapshot.measurementScope.containment).toBe("host_only");
       expect(hostOnlySnapshot.provenance.cgroupHeadroom).toBe("unknown");
-      expect(decideReservation({
-        sample: makeSample({ memoryDomains: [{ path: "/unbounded", limitBytes: null, headroomBytes: null }] }),
-        epoch: "host-epoch-1",
-        now: 0,
-        requested: GiB,
-        reserved: 0,
-        contained: true,
-      })).toBe("containment");
+      expect(
+        decideReservation({
+          sample: makeSample({
+            memoryDomains: [{ path: "/unbounded", limitBytes: null, headroomBytes: null }],
+          }),
+          epoch: "host-epoch-1",
+          now: 0,
+          requested: GiB,
+          reserved: 0,
+          contained: true,
+        }),
+      ).toBe("containment");
 
       const containedHarness = yield* makeScenarioHarness({
         fsOptions: { procCwdByPid: new Map([[4242, "/tmp"]]) },
@@ -695,7 +710,7 @@ it.effect(
       yield* Effect.gen(function* () {
         const admission = yield* PhysicalResourceAdmission;
         const sql = yield* SqlClient.SqlClient;
-        const handlers = yield* makePhysicalResourceQueryHandlers();
+        const projection = yield* PhysicalResourceProjection;
 
         // Trigger bounded wait_entry / release cycles (270 cycles > 256 notice retention limit).
         for (let idx = 0; idx < 270; idx += 1) {
@@ -723,7 +738,7 @@ it.effect(
         yield* TestClock.adjust("20 millis");
         yield* Effect.yieldNow;
 
-        const querySnap = yield* handlers.snapshot();
+        const querySnap = yield* projection.readSnapshot();
         expect(querySnap.hostResources.measurementScope.containment).toBe("cgroup_and_host");
         expect(querySnap.notices.length).toBeLessThanOrEqual(256);
 
@@ -738,6 +753,10 @@ it.effect(
         expect(telemetrySampleRows).toEqual([]);
         expect(PhysicalResourceContainmentLevel).toBeDefined();
         expect(ExecutionContainmentLevel).toBeDefined();
-      }).pipe(Effect.provide(containedHarness.serviceLayer));
+      }).pipe(
+        Effect.provide(
+          physicalResourceProjectionLayer.pipe(Layer.provideMerge(containedHarness.serviceLayer)),
+        ),
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
 );

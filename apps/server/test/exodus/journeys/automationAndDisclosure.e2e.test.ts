@@ -5,11 +5,13 @@ import {
   BindingId,
   ConversationId,
   EntityVersion,
+  GrantSourceDisclosureCommand,
   ObservationDeliveryId,
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
   Revision,
+  RevokeSourceDisclosureCommand,
   RoomId,
   SourceDisclosureId,
   type ObservationRule,
@@ -23,11 +25,7 @@ import * as Stream from "effect/Stream";
 
 import { OrchestrationEventStore } from "../../../src/persistence/OrchestrationEventStore.ts";
 import * as SourceAuthorization from "../../../src/exodus/authorization/SourceAuthorization.ts";
-import {
-  GrantSourceDisclosureCommand,
-  RevokeSourceDisclosureCommand,
-  dispatchHumanSourceDisclosureCommand,
-} from "../../../src/exodus/authorization/sourceDisclosureStore.ts";
+import { dispatchDisclosureCommand } from "../../../src/exodus/authorization/sourceDisclosureStore.ts";
 import * as BotService from "../../../src/exodus/bots/BotService.ts";
 import { LifecycleService } from "../../../src/exodus/lifecycle/lifecycleService.ts";
 import { MainService } from "../../../src/exodus/main/MainService.ts";
@@ -50,12 +48,18 @@ import { bindScheduledTaskOwnerInTx } from "../../../src/exodus/observation/sche
 import { recordScheduledObservationInTx } from "../../../src/exodus/observation/webhookObservation.ts";
 import { canonicalJsonDigest } from "../../../src/exodus/persistence/CommandReceipts.ts";
 import { reconcileObservationSubscriptionsOnStartup } from "../../../src/exodus/recovery/observationRecovery.ts";
-import { openHumanSourceReader, lookupFormalSource } from "../../../src/exodus/sources/SourceReader.ts";
+import {
+  openHumanSourceReader,
+  lookupFormalSource,
+} from "../../../src/exodus/sources/SourceReader.ts";
 
 const decodeThinObservationWakeHeader = Schema.decodeUnknownSync(
   Schema.fromJsonString(ThinObservationWakeHeader),
 );
-import { publishCompletedWorkResultInTx, verifyWorkerSnapshotAccessInTx } from "../../../src/exodus/work/workResultPublication.ts";
+import {
+  publishCompletedWorkResultInTx,
+  verifyWorkerSnapshotAccessInTx,
+} from "../../../src/exodus/work/workResultPublication.ts";
 import { WorkService } from "../../../src/exodus/work/workService.ts";
 import { readWorkAttemptInTx, readWorkItemInTx } from "../../../src/exodus/work/workStore.ts";
 import { dispatchPullRequestWatchBatch } from "../../../src/pullRequest/observation/pullRequestWatchDelivery.ts";
@@ -111,62 +115,63 @@ it.effect(
 
       // Native and Exodus threads receive different wake dispositions for the same watch update.
       const nativePrThread = ThreadId.make("thread:native-pr-watch");
-      const dispatchWatch = (threadId: ThreadId) => dispatchPullRequestWatchBatch({
-        commandId: CommandId.make(`cmd:pr-watch:${threadId}`),
-        messageId: MessageId.make(`msg:pr-watch:${threadId}`),
-        authorization: auth,
-        sql,
-        onSuppressed: (item) =>
-          Effect.sync(() => {
-            suppressed.push({ threadId: item.threadId, reason: item.reason });
-          }),
-        dispatch: (cmd) =>
-          Effect.sync(() => {
-            dispatchedPrCmds.push(cmd as unknown as Record<string, unknown>);
-            return {
-              sequence: 1,
-              storedEvents: [],
-            };
-          }),
-        items: [
-          {
-            target: {
-              thread: { id: threadId, projectId: PROJECT_ALPHA },
-              link: {
-                host: "github.com",
-                repository: "acme/exodus",
-                number: 42 as never,
-                url: "https://github.com/acme/exodus/pull/42",
-                source: "manual",
-                linkedAt: JOURNEY_TIME,
-                snapshot: null,
-                stack: null,
-              },
-              watch: {
-                startedAt: JOURNEY_TIME,
-                headSha: "abc123",
-                failedChecks: [],
-                passedChecks: [],
-                passed: false,
-                remarksThrough: JOURNEY_TIME,
-                remarkIds: [],
-                conflicting: false,
-                wakes: 0 as never,
-              },
-            },
-            next: null,
-            wake: () => ({
-              text: "CI passed",
-              notification: {
-                source: { kind: "monitor" },
-                outcome: "completed",
-                summary: "Checks passed",
-              },
+      const dispatchWatch = (threadId: ThreadId) =>
+        dispatchPullRequestWatchBatch({
+          commandId: CommandId.make(`cmd:pr-watch:${threadId}`),
+          messageId: MessageId.make(`msg:pr-watch:${threadId}`),
+          authorization: auth,
+          sql,
+          onSuppressed: (item) =>
+            Effect.sync(() => {
+              suppressed.push({ threadId: item.threadId, reason: item.reason });
             }),
-            payload: { checksPassed: true },
-          },
-        ],
-      }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+          dispatch: (cmd) =>
+            Effect.sync(() => {
+              dispatchedPrCmds.push(cmd as unknown as Record<string, unknown>);
+              return {
+                sequence: 1,
+                storedEvents: [],
+              };
+            }),
+          items: [
+            {
+              target: {
+                thread: { id: threadId, projectId: PROJECT_ALPHA },
+                link: {
+                  host: "github.com",
+                  repository: "acme/exodus",
+                  number: 42 as never,
+                  url: "https://github.com/acme/exodus/pull/42",
+                  source: "manual",
+                  linkedAt: JOURNEY_TIME,
+                  snapshot: null,
+                  stack: null,
+                },
+                watch: {
+                  startedAt: JOURNEY_TIME,
+                  headSha: "abc123",
+                  failedChecks: [],
+                  passedChecks: [],
+                  passed: false,
+                  remarksThrough: JOURNEY_TIME,
+                  remarkIds: [],
+                  conflicting: false,
+                  wakes: 0 as never,
+                },
+              },
+              next: null,
+              wake: () => ({
+                text: "CI passed",
+                notification: {
+                  source: { kind: "monitor" },
+                  outcome: "completed",
+                  summary: "Checks passed",
+                },
+              }),
+              payload: { checksPassed: true },
+            },
+          ],
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
       yield* dispatchWatch(nativePrThread);
       expect(dispatchedPrCmds.at(-1)).toHaveProperty("wake");
 
@@ -184,11 +189,31 @@ it.effect(
       expect(mainTargetErr?.problem).toContain("step-main");
 
       // Seed all 4 Exodus binding kinds on distinct threads and confirm PR wake & bindToCurrentThread fencing.
-      const bindings: Array<{ readonly kind: "bot_main" | "room_member" | "bot_fork" | "ephemeral_worker"; readonly threadId: ThreadId; readonly bindingId: BindingId }> = [
-        { kind: "bot_main", threadId: mainSend.result.threadId, bindingId: mainSend.result.bindingId },
-        { kind: "room_member", threadId: ThreadId.make("thread:fence-room"), bindingId: BindingId.make("bind:fence-room") },
-        { kind: "bot_fork", threadId: ThreadId.make("thread:fence-fork"), bindingId: BindingId.make("bind:fence-fork") },
-        { kind: "ephemeral_worker", threadId: ThreadId.make("thread:fence-worker"), bindingId: BindingId.make("bind:fence-worker") },
+      const bindings: Array<{
+        readonly kind: "bot_main" | "room_member" | "bot_fork" | "ephemeral_worker";
+        readonly threadId: ThreadId;
+        readonly bindingId: BindingId;
+      }> = [
+        {
+          kind: "bot_main",
+          threadId: mainSend.result.threadId,
+          bindingId: mainSend.result.bindingId,
+        },
+        {
+          kind: "room_member",
+          threadId: ThreadId.make("thread:fence-room"),
+          bindingId: BindingId.make("bind:fence-room"),
+        },
+        {
+          kind: "bot_fork",
+          threadId: ThreadId.make("thread:fence-fork"),
+          bindingId: BindingId.make("bind:fence-fork"),
+        },
+        {
+          kind: "ephemeral_worker",
+          threadId: ThreadId.make("thread:fence-worker"),
+          bindingId: BindingId.make("bind:fence-worker"),
+        },
       ];
       const forkConv = ConversationId.make("conv:fence-fork");
       const roomConv = ConversationId.make("conv:fence-room");
@@ -202,11 +227,7 @@ it.effect(
       `;
       for (const entry of bindings.slice(1)) {
         const convId =
-          entry.kind === "room_member"
-            ? roomConv
-            : entry.kind === "bot_fork"
-              ? forkConv
-              : null;
+          entry.kind === "room_member" ? roomConv : entry.kind === "bot_fork" ? forkConv : null;
         yield* sql`
           INSERT INTO exodus_execution_bindings (
             binding_id, conversation_id, bot_id, kind, generation, project_id, cwd, thread_id,
@@ -292,7 +313,6 @@ it.effect(
       expect(snap.coverageIntervals?.[0]?.coverageMode).toBe("history_gap");
       expect(snap.cursors?.[0]?.coverageMode).toBe("latest_snapshot");
       expect(mainConversation).toMatchObject({ kind: "main", botId: bot.botId });
-
     }).pipe(Effect.provide(makeJourneyLayer())),
 );
 
@@ -318,7 +338,7 @@ it.effect(
 
       const grantId = AutomationGrantId.make("grant:journey:5-axis");
       const audience = { kind: "project" as const, projectId: PROJECT_ALPHA };
-      const putGrant = yield* grants.dispatchHuman({
+      const putGrant = yield* grants.dispatchCommand({
         requestId: RequestId.make("journey:grant:put"),
         expectedVersion: null,
         command: "automation.putGrant",
@@ -330,7 +350,9 @@ it.effect(
             schemaVersion: 1,
             sourceSelectors: [{ ownerKind: "project", projectId: PROJECT_ALPHA }],
             triggers: ["webhook"],
-            allowedActions: [{ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience }],
+            allowedActions: [
+              { schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience },
+            ],
             allowedToolIds: [],
             runtimeCeiling: { maxRuntimeMode: "approval-required" },
             allowedAudiences: [audience],
@@ -399,7 +421,9 @@ it.effect(
             schemaVersion: 1,
             sourceSelectors: [{ ownerKind: "project", projectId: PROJECT_ALPHA }],
             triggers: ["webhook"],
-            allowedActions: [{ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience }],
+            allowedActions: [
+              { schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience },
+            ],
             allowedToolIds: [],
             runtimeCeiling: { maxRuntimeMode: "approval-required" },
             allowedAudiences: [audience],
@@ -459,7 +483,7 @@ it.effect(
         updatedAt: JOURNEY_TIME,
       });
 
-      const mismatchedConfirm = yield* grants.dispatchHuman({
+      const mismatchedConfirm = yield* grants.dispatchCommand({
         requestId: RequestId.make("confirm:mismatch"),
         expectedVersion: EntityVersion.make(1),
         command: "automation.confirmProposal",
@@ -472,9 +496,12 @@ it.effect(
           expectedGrantRevision: rev1,
         },
       });
-      expect(mismatchedConfirm.outcome).toMatchObject({ kind: "error", error: { _tag: "target_invalidated" } });
+      expect(mismatchedConfirm.outcome).toMatchObject({
+        kind: "error",
+        error: { _tag: "target_invalidated" },
+      });
 
-      const confirmOk = yield* grants.dispatchHuman({
+      const confirmOk = yield* grants.dispatchCommand({
         requestId: RequestId.make("confirm:ok"),
         expectedVersion: EntityVersion.make(1),
         command: "automation.confirmProposal",
@@ -490,11 +517,15 @@ it.effect(
       expect(confirmOk.outcome.kind).toBe("success");
 
       // Pause survives Bot replacement/edit, records withheld_rule_paused; unpause sets resume_after_sequence with no backlog catch-up.
-      yield* grants.dispatchHuman({
+      yield* grants.dispatchCommand({
         requestId: RequestId.make("rule:pause"),
         expectedVersion: EntityVersion.make(2),
         command: "automation.setPaused",
-        payload: { subscriptionId: sub.subscriptionId, ruleId: outOfBoundsRule.ruleId, paused: true },
+        payload: {
+          subscriptionId: sub.subscriptionId,
+          ruleId: outOfBoundsRule.ruleId,
+          paused: true,
+        },
       });
       yield* bots.renameBot({ botId: bot.botId, name: "Renamed Executor" });
       yield* sql.withTransaction(
@@ -521,13 +552,20 @@ it.effect(
       `;
       expect(pausedDelivery?.status).toBe("withheld_rule_paused");
 
-      yield* grants.dispatchHuman({
+      yield* grants.dispatchCommand({
         requestId: RequestId.make("rule:unpause"),
         expectedVersion: EntityVersion.make(3),
         command: "automation.setPaused",
-        payload: { subscriptionId: sub.subscriptionId, ruleId: outOfBoundsRule.ruleId, paused: false },
+        payload: {
+          subscriptionId: sub.subscriptionId,
+          ruleId: outOfBoundsRule.ruleId,
+          paused: false,
+        },
       });
-      const [resumedRule] = yield* sql<{ readonly resumeAfterSequence: number | null; readonly status: string }>`
+      const [resumedRule] = yield* sql<{
+        readonly resumeAfterSequence: number | null;
+        readonly status: string;
+      }>`
         SELECT resume_after_sequence AS resumeAfterSequence, status
         FROM exodus_observation_rules WHERE rule_id = ${outOfBoundsRule.ruleId}
       `;
@@ -549,11 +587,23 @@ it.effect(
       const causality = yield* makeWorkflowCausality(sql, {
         waitSignalled: () => Effect.succeed(true),
       } as unknown as WorkflowStore["Service"]);
-      const fakeDefs = new Map([["wf-fanout@1", { name: "wf-fanout", version: 1, triggers: [] } as never]]);
+      const fakeDefs = new Map([
+        ["wf-fanout@1", { name: "wf-fanout", version: 1, triggers: [] } as never],
+      ]);
       // Without matching deterministic_execution delivery in allowedActions, broadcast claim refuses safely!
       const claimed = yield* causality.claimBroadcast(
         "wf:causal-root",
-        { run_id: "wf:wait-target", name: "w1", token: "tok1", schema_json: "{}", request_json: null, deadline: null, opened_at: JOURNEY_TIME, watch_json: null, woke_json: null },
+        {
+          run_id: "wf:wait-target",
+          name: "w1",
+          token: "tok1",
+          schema_json: "{}",
+          request_json: null,
+          deadline: null,
+          opened_at: JOURNEY_TIME,
+          watch_json: null,
+          woke_json: null,
+        },
         { expired: false, value: null },
         fakeDefs,
       );
@@ -604,8 +654,13 @@ it.effect(
         dedupeKey: "priv-999",
         createdAt: JOURNEY_TIME,
         cursor: {
-          expectedVersion: null, cursorValue: "priv-999", coverageMode: "full_catchup",
-          coveredFromAt: JOURNEY_TIME, coveredThroughAt: JOURNEY_TIME, gapReason: null, lastSyncAt: JOURNEY_TIME,
+          expectedVersion: null,
+          cursorValue: "priv-999",
+          coverageMode: "full_catchup",
+          coveredFromAt: JOURNEY_TIME,
+          coveredThroughAt: JOURNEY_TIME,
+          gapReason: null,
+          lastSyncAt: JOURNEY_TIME,
         },
         occurredAt: JOURNEY_TIME,
         receivedAt: JOURNEY_TIME,
@@ -628,7 +683,9 @@ it.effect(
       const reader = yield* openHumanSourceReader({
         principal: humanPrincipal,
         readBodyPage: (source, range) =>
-          readObservationEventBody(source, range).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+          readObservationEventBody(source, range).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ),
       }).pipe(Effect.provideService(SourceAuthorization.SourceAuthorization, auth));
       const readRes = yield* reader.read({
         sourceRef: fact.event.sourceRef.sourceId,
@@ -644,7 +701,7 @@ it.effect(
       // Setup grant + active rule + disclosure, admit detached automation Worker, then revoke mid-flight before publication!
       const grantId = AutomationGrantId.make("grant:priv-worker");
       const audience = { kind: "bot_private" as const, botId: bot.botId };
-      yield* grants.dispatchHuman({
+      yield* grants.dispatchCommand({
         requestId: RequestId.make("grant:priv-put"),
         expectedVersion: null,
         command: "automation.putGrant",
@@ -656,7 +713,9 @@ it.effect(
             schemaVersion: 1,
             sourceSelectors: [{ ownerKind: "user_private" }],
             triggers: ["webhook"],
-            allowedActions: [{ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience }],
+            allowedActions: [
+              { schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience },
+            ],
             allowedToolIds: [],
             runtimeCeiling: { maxRuntimeMode: "approval-required" },
             allowedAudiences: [audience],
@@ -701,7 +760,7 @@ it.effect(
         updatedAt: JOURNEY_TIME,
       });
       const disclosureId = SourceDisclosureId.make("disc:journey:priv-exec");
-      yield* dispatchHumanSourceDisclosureCommand({
+      yield* dispatchDisclosureCommand({
         command: GrantSourceDisclosureCommand,
         requestId: RequestId.make("disc:grant:1"),
         expectedVersion: null,
@@ -764,7 +823,7 @@ it.effect(
       expect(startedWorkItemId).toBeDefined();
 
       // Revoke disclosure mid-flight BEFORE Worker publication -> publishCompletedWorkResultInTx refuses!
-      yield* dispatchHumanSourceDisclosureCommand({
+      yield* dispatchDisclosureCommand({
         command: RevokeSourceDisclosureCommand,
         requestId: RequestId.make("disc:revoke:1"),
         expectedVersion: rev1,

@@ -28,9 +28,9 @@ import {
   WsRpcGroup,
 } from "@exodus/contracts";
 import {
-  EXODUS_AUTOMATION_COMMAND_METHODS,
+  AutomationHumanCommands,
+  DisclosureHumanCommands,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
-  EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -70,13 +70,10 @@ describe("RPC authorization scopes", () => {
     expect(requiredScopeForRpcMethod(EXODUS_PERSONA_QUERY_METHODS.history)).toBe(
       AuthOrchestrationReadScope,
     );
-    for (const method of [
-      ...Object.values(EXODUS_AUTOMATION_COMMAND_METHODS),
-      ...Object.values(EXODUS_SOURCE_DISCLOSURE_COMMAND_METHODS),
-    ]) {
-      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
-      expect(clientRpcRequiredScopes(method, undefined)).toEqual([
-        AuthOrchestrationOperateScope, AuthOrchestrationReadScope,
+    for (const command of [...AutomationHumanCommands, ...DisclosureHumanCommands]) {
+      expect(clientRpcRequiredScopes(EXODUS_WS_METHODS.dispatchCommand, { command })).toEqual([
+        AuthOrchestrationOperateScope,
+        AuthOrchestrationReadScope,
       ]);
     }
     for (const method of [

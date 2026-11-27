@@ -1,5 +1,6 @@
 import * as HostResources from "../../resourceTelemetry/HostResources.ts";
 import * as PhysicalResourceAdmission from "../process/resourceAdmission.ts";
+import * as PhysicalResourceProjection from "../process/PhysicalResourceProjection.ts";
 import * as WorktreeBranchSync from "../../orchestration-v2/threads/WorktreeBranchSync.ts";
 import * as CommandAdmission from "../../exodus/admission/CommandAdmission.ts";
 import * as CommandDispatch from "../../exodus/admission/CommandDispatch.ts";
@@ -174,10 +175,7 @@ export const layerSourceAuthorization = Layer.effect(
       ),
     });
   }),
-).pipe(
-  Layer.provide(SourceAuthorization.layer),
-  Layer.provide(layerManagedProjectFoldersProvided),
-);
+).pipe(Layer.provide(SourceAuthorization.layer), Layer.provide(layerManagedProjectFoldersProvided));
 
 export const layerPersonaDocuments = PersonaDocuments.initializedLayer;
 
@@ -341,6 +339,9 @@ const layerThreadManagementProvided = ThreadManagementService.layerWithWorktreeR
 );
 const layerPhysicalAdmission = PhysicalResourceAdmission.layer.pipe(
   Layer.provide(HostResources.layer),
+);
+const layerPhysicalResourceProjection = PhysicalResourceProjection.layer.pipe(
+  Layer.provide(Layer.merge(layerPhysicalAdmission, HostResources.layer)),
 );
 export const layerProjectSetupScriptRunner = ProjectSetupScriptRunner.layer.pipe(
   Layer.provide(layerPhysicalAdmission),
@@ -563,6 +564,7 @@ const layerStartupScheduler = Layer.effect(
 
 export const layerProduction = Layer.mergeAll(
   layerPhysicalAdmission,
+  layerPhysicalResourceProjection,
   layerCommandAdmission,
   layerPersonaDocuments,
   layerCommandHandlers,
@@ -585,7 +587,9 @@ export const layerProduction = Layer.mergeAll(
   MilestoneDeepLink.layer,
   ObservationQuery.layer,
   layerObservationExecutionAdmission,
-  layerAutomationGrants.pipe(Layer.provide(Layer.merge(layerCommandAdmission, layerEventInfrastructure))),
+  layerAutomationGrants.pipe(
+    Layer.provide(Layer.merge(layerCommandAdmission, layerEventInfrastructure)),
+  ),
   WorktreeBranchSync.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
   ),

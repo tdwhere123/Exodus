@@ -1,0 +1,191 @@
+import type { ProjectId } from "@exodus/contracts";
+import {
+  AutomationConfirmProposalCommand,
+  AutomationPutGrantCommand,
+  AutomationRejectProposalCommand,
+  AutomationRevokeGrantCommand,
+  ConfirmAutomationProposalPayload,
+  GrantSourceDisclosureCommand,
+  GrantSourceDisclosurePayload,
+  PutAutomationGrantPayload,
+  RejectAutomationProposalPayload,
+  RevokeAutomationGrantPayload,
+  RevokeSourceDisclosureCommand,
+  RevokeSourceDisclosurePayload,
+  type AutomationGrantCeiling,
+  type AutomationGrantId,
+  type BotId,
+  type CommandEnvelope,
+  type EntityVersion,
+  type ObservationInstant,
+  type ObservationRuleId,
+  type ObservationSubscriptionId,
+  type RequestId,
+  type Revision,
+  type SourceDisclosureId,
+  type SourceId,
+} from "@exodus/contracts/exodus";
+import * as Schema from "effect/Schema";
+
+import { makeCommandEnvelope } from "../command.ts";
+
+const decodePutGrantPayload = Schema.decodeUnknownSync(PutAutomationGrantPayload, {
+  onExcessProperty: "error",
+});
+const decodeRevokeGrantPayload = Schema.decodeUnknownSync(RevokeAutomationGrantPayload, {
+  onExcessProperty: "error",
+});
+const decodeConfirmProposalPayload = Schema.decodeUnknownSync(ConfirmAutomationProposalPayload, {
+  onExcessProperty: "error",
+});
+const decodeRejectProposalPayload = Schema.decodeUnknownSync(RejectAutomationProposalPayload, {
+  onExcessProperty: "error",
+});
+const decodeGrantDisclosurePayload = Schema.decodeUnknownSync(GrantSourceDisclosurePayload, {
+  onExcessProperty: "error",
+});
+const decodeRevokeDisclosurePayload = Schema.decodeUnknownSync(RevokeSourceDisclosurePayload, {
+  onExcessProperty: "error",
+});
+
+const encodePutGrantPayload = Schema.encodeSync(PutAutomationGrantPayload);
+const encodeRevokeGrantPayload = Schema.encodeSync(RevokeAutomationGrantPayload);
+const encodeConfirmProposalPayload = Schema.encodeSync(ConfirmAutomationProposalPayload);
+const encodeRejectProposalPayload = Schema.encodeSync(RejectAutomationProposalPayload);
+const encodeGrantDisclosurePayload = Schema.encodeSync(GrantSourceDisclosurePayload);
+const encodeRevokeDisclosurePayload = Schema.encodeSync(RevokeSourceDisclosurePayload);
+
+export const makePutAutomationGrantEnvelope = (input: {
+  readonly requestId: string;
+  readonly expectedVersion?: Revision | null;
+  readonly grantId: AutomationGrantId;
+  readonly botId: BotId;
+  readonly projectId: ProjectId | null;
+  readonly ceiling: AutomationGrantCeiling;
+}): CommandEnvelope => {
+  const decoded = decodePutGrantPayload({
+    grantId: input.grantId,
+    botId: input.botId,
+    projectId: input.projectId,
+    ceiling: input.ceiling,
+  });
+  return makeCommandEnvelope({
+    requestId: input.requestId,
+    expectedVersion: input.expectedVersion ?? null,
+    command: AutomationPutGrantCommand,
+    payload: encodePutGrantPayload(decoded) as CommandEnvelope["payload"],
+  });
+};
+
+export const makeRevokeAutomationGrantEnvelope = (input: {
+  readonly requestId: string;
+  readonly expectedVersion: Revision;
+  readonly grantId: AutomationGrantId;
+  readonly botId: BotId;
+  readonly projectId: ProjectId | null;
+  readonly ceiling?: AutomationGrantCeiling;
+}): CommandEnvelope => {
+  const decoded = decodeRevokeGrantPayload({
+    grantId: input.grantId,
+    botId: input.botId,
+    projectId: input.projectId,
+    ...(input.ceiling === undefined ? {} : { ceiling: input.ceiling }),
+  });
+  return makeCommandEnvelope({
+    requestId: input.requestId,
+    expectedVersion: input.expectedVersion,
+    command: AutomationRevokeGrantCommand,
+    payload: encodeRevokeGrantPayload(decoded) as CommandEnvelope["payload"],
+  });
+};
+
+export const makeConfirmAutomationProposalEnvelope = (input: {
+  readonly requestId: string;
+  readonly expectedVersion: EntityVersion;
+  readonly subscriptionId: ObservationSubscriptionId;
+  readonly ruleId: ObservationRuleId;
+  readonly proposalDigest: string;
+  readonly proposalRequestId: RequestId;
+  readonly grantId: AutomationGrantId;
+  readonly expectedGrantRevision: Revision;
+}): CommandEnvelope => {
+  const decoded = decodeConfirmProposalPayload({
+    subscriptionId: input.subscriptionId,
+    ruleId: input.ruleId,
+    proposalDigest: input.proposalDigest,
+    proposalRequestId: input.proposalRequestId,
+    grantId: input.grantId,
+    expectedGrantRevision: input.expectedGrantRevision,
+  });
+  return makeCommandEnvelope({
+    requestId: input.requestId,
+    expectedVersion: input.expectedVersion,
+    command: AutomationConfirmProposalCommand,
+    payload: encodeConfirmProposalPayload(decoded) as CommandEnvelope["payload"],
+  });
+};
+
+export const makeRejectAutomationProposalEnvelope = (input: {
+  readonly requestId: string;
+  readonly expectedVersion: EntityVersion;
+  readonly subscriptionId: ObservationSubscriptionId;
+  readonly ruleId: ObservationRuleId;
+  readonly proposalDigest: string;
+  readonly proposalRequestId: RequestId;
+}): CommandEnvelope => {
+  const decoded = decodeRejectProposalPayload({
+    subscriptionId: input.subscriptionId,
+    ruleId: input.ruleId,
+    proposalDigest: input.proposalDigest,
+    proposalRequestId: input.proposalRequestId,
+  });
+  return makeCommandEnvelope({
+    requestId: input.requestId,
+    expectedVersion: input.expectedVersion,
+    command: AutomationRejectProposalCommand,
+    payload: encodeRejectProposalPayload(decoded) as CommandEnvelope["payload"],
+  });
+};
+
+export const makeGrantSourceDisclosureEnvelope = (input: {
+  readonly requestId: string;
+  readonly disclosureId?: SourceDisclosureId;
+  readonly targetBotId: BotId;
+  readonly ruleId?: ObservationRuleId | null;
+  readonly sourceId?: SourceId | null;
+  readonly sourceRevision?: Revision | null;
+  readonly subscriptionId?: ObservationSubscriptionId | null;
+  readonly expiresAt?: ObservationInstant | null;
+}): CommandEnvelope => {
+  const decoded = decodeGrantDisclosurePayload({
+    ...(input.disclosureId === undefined ? {} : { disclosureId: input.disclosureId }),
+    targetBotId: input.targetBotId,
+    ...(input.ruleId === undefined ? {} : { ruleId: input.ruleId }),
+    ...(input.sourceId === undefined ? {} : { sourceId: input.sourceId }),
+    ...(input.sourceRevision === undefined ? {} : { sourceRevision: input.sourceRevision }),
+    ...(input.subscriptionId === undefined ? {} : { subscriptionId: input.subscriptionId }),
+    ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
+  });
+  return makeCommandEnvelope({
+    requestId: input.requestId,
+    expectedVersion: null,
+    command: GrantSourceDisclosureCommand,
+    payload: encodeGrantDisclosurePayload(decoded) as CommandEnvelope["payload"],
+  });
+};
+
+export const makeRevokeSourceDisclosureEnvelope = (input: {
+  readonly requestId: string;
+  readonly expectedVersion?: Revision | null;
+  readonly disclosureId: SourceDisclosureId;
+}): CommandEnvelope => {
+  const decoded = decodeRevokeDisclosurePayload({
+    disclosureId: input.disclosureId,
+  });
+  return makeCommandEnvelope({
+    requestId: input.requestId,
+    expectedVersion: input.expectedVersion ?? null,
+    command: RevokeSourceDisclosureCommand,
+    payload: encodeRevokeDisclosurePayload(decoded) as CommandEnvelope["payload"],
+  });
+};
