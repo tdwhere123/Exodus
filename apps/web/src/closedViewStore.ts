@@ -1,4 +1,4 @@
-import { scopedThreadKey } from "@exodus/client-runtime/environment";
+import { scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
 import { ChatFileAttachment } from "@exodus/contracts/content";
 import { INCOGNITO_BROWSER_PROFILE_ID, PreviewSessionSnapshot } from "@exodus/contracts/workspace";
 import { ScopedThreadRef } from "@exodus/contracts/host";

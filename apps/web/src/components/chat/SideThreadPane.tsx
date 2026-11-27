@@ -1,11 +1,11 @@
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import { sideThreadKindOf } from "@exodus/client-runtime/side-thread";
-import { formatSubagentDisplayTitle } from "@exodus/client-runtime/state/subagent-display";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
+import { sideThreadKindOf } from "@exodus/client-runtime/legacy-ade/thread-ui";
+import { formatSubagentDisplayTitle } from "@exodus/client-runtime/execution";
 import {
   isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { threadContextRecord } from "@exodus/shared/composerContextReferences";

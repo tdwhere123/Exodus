@@ -1,12 +1,12 @@
-import { PrimaryConnectionTarget } from "@exodus/client-runtime/connection";
-import { createEnvironmentThreadShellAtoms } from "@exodus/client-runtime/state/threads";
+import { PrimaryConnectionTarget } from "@exodus/client-runtime/host/connection";
 import {
+  createEnvironmentThreadShellAtoms,
   applyShellStreamEvent,
   createEnvironmentSnapshotAtom,
   EMPTY_SHELL_STATE,
   type EnvironmentShellState,
   type EnvironmentShellStatus,
-} from "@exodus/client-runtime/state/shell";
+} from "@exodus/client-runtime/execution";
 import { makeThreadProjectionFixture } from "./test-fixtures";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
@@ -15,7 +15,7 @@ import {
   scopedThreadKey,
   scopeProjectRef,
   scopeThreadRef,
-} from "@exodus/client-runtime/environment";
+} from "@exodus/client-runtime/protocol/identity";
 import { DEFAULT_UNIFIED_SETTINGS } from "@exodus/contracts/host/settings";
 import {
   DEFAULT_MODEL,

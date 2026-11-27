@@ -1,4 +1,4 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

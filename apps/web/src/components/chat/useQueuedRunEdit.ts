@@ -1,11 +1,16 @@
 import { msg } from "gt-react";
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
-import { makeQueuedRunEditStore, makeQueuedRunsAtom } from "@exodus/client-runtime/queued-run-edit";
-import type { ComposerDispatchMode } from "@exodus/client-runtime/state/composer-dispatch";
-import type { ThreadStructure } from "@exodus/client-runtime/state/shell";
-import { deriveThreadQueueWorkflowState } from "@exodus/client-runtime/state/thread-workflows";
+import {
+  makeQueuedRunEditStore,
+  makeQueuedRunsAtom,
+  type ComposerDispatchMode,
+} from "@exodus/client-runtime/conversation";
+import {
+  type ThreadStructure,
+  deriveThreadQueueWorkflowState,
+} from "@exodus/client-runtime/execution";
 import type {
   ChatAttachment,
   EnvironmentContextRecord,
@@ -20,7 +25,7 @@ import type {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type { PreviewAnnotationPayload, ScopedThreadRef } from "@exodus/contracts/host";
-import { scopedThreadKey } from "@exodus/client-runtime/environment";
+import { scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
 import { stripAttachmentOnlyBootstrapPrompt } from "@exodus/shared/composerContextReferences";
 import { Atom } from "effect/reactivity";
 import type { RefObject } from "react";

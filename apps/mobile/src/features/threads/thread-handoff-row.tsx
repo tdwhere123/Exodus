@@ -1,17 +1,17 @@
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import {
   resolveHandoffEndpoints,
   resolveModelSwitchChange,
   type HandoffEndpoints,
-} from "@exodus/client-runtime/handoff";
-import { resolveModelShortName } from "@exodus/client-runtime/provider-clients";
+} from "@exodus/client-runtime/conversation";
 import {
+  resolveModelShortName,
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
-} from "@exodus/client-runtime/state/provider-instance-display";
+} from "@exodus/client-runtime/execution";
 import type { EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import type {
   ModelSelection,

@@ -1,10 +1,10 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useNavigate } from "@tanstack/react-router";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { AuthAccessWriteScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";

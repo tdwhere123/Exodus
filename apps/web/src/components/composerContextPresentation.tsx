@@ -1,6 +1,6 @@
-import ChatMarkdown from "./ChatMarkdown";
 import { isSvgAttachment } from "@exodus/shared/image";
 import { ReadOnlySourcePreview } from "./files/AttachmentFilePreview";
+import ChatMarkdown from "./ChatMarkdown";
 import type {
   ChatAttachment,
   ComposerContextId,
@@ -9,7 +9,7 @@ import type {
 } from "@exodus/contracts/content";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { PreviewAnnotationPayload } from "@exodus/contracts/host";
-import { formatAttachmentSize } from "@exodus/client-runtime/state/attachments";
+import { formatAttachmentSize } from "@exodus/client-runtime/content";
 import { videoMimeType } from "@exodus/shared/video";
 import { MessageCircleIcon, MousePointerClickIcon } from "lucide-react";
 import { createContext, type ReactElement, type ReactNode, use } from "react";
@@ -17,8 +17,7 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 import { ComposerContextActionsContext } from "./composerContextActions";
 
-import type { ComposerFileAttachment, ComposerImageAttachment } from "~/composerDraftStore";
-import { composerFileNeedsReattach } from "~/composerDraftStore";
+import { type ComposerFileAttachment, type ComposerImageAttachment, composerFileNeedsReattach } from "~/composerDraftStore";
 import { useTheme } from "~/hooks/useTheme";
 import {
   attachmentUploadFailureText,

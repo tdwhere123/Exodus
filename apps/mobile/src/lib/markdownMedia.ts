@@ -1,7 +1,7 @@
 import {
   classifyMarkdownImageSource,
   markdownImageSourceFragment,
-} from "@exodus/client-runtime/markdown-images";
+} from "@exodus/client-runtime/content";
 import {
   audioMimeTypeFromExtension,
   mediaMimeTypeFromExtension,
@@ -12,7 +12,7 @@ import {
   mediaFileReference,
   mediaUrlReference,
   mediaReferenceFileName,
-} from "@exodus/client-runtime/media-reference";
+} from "@exodus/client-runtime/content";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { normalizeNativeMarkdownUrl, resolveMarkdownLinkPresentation } from "./markdownLinks";
 import { resolveMobileMarkdownMediaSource } from "./markdownMediaSource";

@@ -2,7 +2,7 @@ import { pullRequestCommentPreview } from "./pullRequestMarkdown.logic";
 import { parsePullRequestAnchor } from "@exodus/shared/pullRequestAnchor";
 import { holdLinkedNodeInView } from "./holdLinkedNodeInView";
 import { useAtomValue } from "@effect/atom-react";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { useAtomCommand } from "~/state/use-atom-command";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
@@ -86,7 +86,7 @@ import {
   settleDescriptionSave,
   startDescriptionSave,
   type DescriptionDraft,
-} from "@exodus/client-runtime/pull-request-editing";
+} from "@exodus/client-runtime/workspace/source-control";
 import { setMarkdownTaskChecked } from "@exodus/shared/markdownTaskEdits";
 import { PullRequestMarkdown } from "./PullRequestMarkdown";
 import { PullRequestCommentBody } from "./PullRequestCommentBody";
@@ -97,7 +97,7 @@ import {
   pullRequestCompletionScope,
 } from "./PullRequestMarkdownTextarea";
 import { PullRequestReactionBar } from "./PullRequestReactions";
-import { canReactPullRequestComment } from "@exodus/client-runtime/pull-request-reactions";
+import { canReactPullRequestComment } from "@exodus/client-runtime/workspace/source-control";
 import { PullRequestResolveThreadButton } from "./PullRequestResolveThreadButton";
 import { PullRequestConversationGhost } from "./PullRequestGhosts";
 import { sectionCollapseAnchorScrollTop } from "./pullRequestSummaryScroll.logic";

@@ -3,9 +3,9 @@ import {
   PrimaryConnectionTarget,
   type EnvironmentPresentation,
   type NetworkStatus,
-} from "@exodus/client-runtime/connection";
-import type { EnvironmentCatalogState } from "@exodus/client-runtime/state/connections";
-import type { EnvironmentShellSummary } from "@exodus/client-runtime/state/shell";
+  type EnvironmentCatalogState,
+} from "@exodus/client-runtime/host/connection";
+import type { EnvironmentShellSummary } from "@exodus/client-runtime/execution";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ServerConfig } from "@exodus/contracts/host";
 import * as Option from "effect/Option";
@@ -13,7 +13,9 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 
 import { createWorkspaceConnectionAtoms } from "./workspace-connection-atoms";
 import { projectWorkspaceState } from "./workspaceModel";
-import { projectEnvironmentConnectionSummary as projectWorkspaceEnvironment } from "@exodus/client-runtime/state/presentation";
+import {
+  projectEnvironmentConnectionSummary as projectWorkspaceEnvironment,
+} from "@exodus/client-runtime/host/connection";
 
 const ID = EnvironmentId.make("environment-1");
 function presentation(): EnvironmentPresentation {

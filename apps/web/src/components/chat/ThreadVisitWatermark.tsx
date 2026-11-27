@@ -1,6 +1,6 @@
 import { useAtomMount } from "@effect/atom-react";
-import { scopedThreadKey } from "@exodus/client-runtime/environment";
-import { createThreadVisitTracker } from "@exodus/client-runtime/state/thread-visits";
+import { scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
+import { createThreadVisitTracker } from "@exodus/client-runtime/legacy-ade/thread-controls";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 
 import { environmentCatalog } from "../../connection/catalog";

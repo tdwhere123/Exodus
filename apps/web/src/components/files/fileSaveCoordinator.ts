@@ -1,4 +1,4 @@
-import type { AtomCommandResult } from "@exodus/client-runtime/state/runtime";
+import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 
 export interface FileSaveCoordinatorOptions<A, E> {
   readonly debounceMs: number;

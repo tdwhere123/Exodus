@@ -1,10 +1,10 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import type { ProviderAuthRespondInput, ProviderAuthResponse } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";

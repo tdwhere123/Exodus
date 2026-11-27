@@ -1,4 +1,4 @@
-import { claimThreadOpen } from "@exodus/client-runtime/state/thread-search";
+import { claimThreadOpen } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";

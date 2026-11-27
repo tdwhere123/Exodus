@@ -1,5 +1,5 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
-import { serverUpdateFailureText } from "@exodus/client-runtime/state/server";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
+import { serverUpdateFailureText } from "@exodus/client-runtime/host";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtom, useAtomValue } from "@effect/atom-react";
@@ -7,7 +7,7 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import { AuthProvidersManageScope, AuthOrchestrationReadScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ServerProvider } from "@exodus/contracts/host";
-import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { sessionPermissionsUnavailableMessage } from "@exodus/shared/authScopeOptions";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";

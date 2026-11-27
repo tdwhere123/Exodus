@@ -6,8 +6,8 @@ import {
   TextGeneratorConfig,
   type ServerSettings,
 } from "@exodus/contracts/host";
-import { getProviderClient } from "@exodus/client-runtime/provider-clients";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { getProviderClient } from "@exodus/client-runtime/execution";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";

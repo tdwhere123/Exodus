@@ -1,6 +1,6 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
-import { scopeProjectRef } from "@exodus/client-runtime/environment";
+import { scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
 import type {
   DesktopPreviewAnnotationVoiceConfig,
   DesktopPreviewAnnotationVoiceEvent,

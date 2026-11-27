@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 const query = vi.hoisted(() => vi.fn());
 vi.mock(
-  import("@exodus/client-runtime/state/runtime"),
+  import("@exodus/client-runtime/transport/rpc"),
   () =>
     ({
       executeAtomQuery: query,

@@ -1,5 +1,5 @@
 import type { SourceControlProviderAuth } from "@exodus/contracts/workspace";
-import type { HostCredentialSettings } from "@exodus/client-runtime/source-control-clients";
+import type { HostCredentialSettings } from "@exodus/client-runtime/workspace/source-control";
 
 export type DiscoveredAccount = NonNullable<SourceControlProviderAuth["accounts"]>[number];
 

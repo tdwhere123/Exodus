@@ -1,13 +1,15 @@
-import { createEnvironmentProjectAtoms } from "@exodus/client-runtime/state/projects";
-import { createProjectEnvironmentAtoms } from "@exodus/client-runtime/state/projects";
-import { createEnvironmentRpcQueryAtomFamily } from "@exodus/client-runtime/state/runtime";
+import {
+  createEnvironmentProjectAtoms,
+  createProjectEnvironmentAtoms,
+} from "@exodus/client-runtime/workspace";
+import { createEnvironmentRpcQueryAtomFamily } from "@exodus/client-runtime/transport/rpc";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { environmentShell, environmentSnapshotAtom, expectsPrimaryEnvironment } from "./shell";
-import { parseScopedProjectKey } from "@exodus/client-runtime/environment";
-import { AVAILABLE_CONNECTION_STATE } from "@exodus/client-runtime/connection";
+import { parseScopedProjectKey } from "@exodus/client-runtime/protocol/identity";
+import { AVAILABLE_CONNECTION_STATE } from "@exodus/client-runtime/host/connection";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { serverEnvironment } from "./server";
 

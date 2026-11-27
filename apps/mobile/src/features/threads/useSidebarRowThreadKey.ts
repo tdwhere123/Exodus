@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { parseScopedThreadKey } from "@exodus/client-runtime/environment";
-import { resolveListedAncestorThreadRef } from "@exodus/client-runtime/state/threads";
+import { parseScopedThreadKey } from "@exodus/client-runtime/protocol/identity";
+import { resolveListedAncestorThreadRef } from "@exodus/client-runtime/execution";
 
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { environmentThreadShells } from "../../state/threads";

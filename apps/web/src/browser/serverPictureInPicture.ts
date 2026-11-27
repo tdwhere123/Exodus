@@ -2,9 +2,9 @@ import {
   createPreviewFramePainter,
   createPreviewStreamClient,
   type PreviewStreamClient,
-} from "@exodus/client-runtime/preview/server-browser-stream";
+} from "@exodus/client-runtime/workspace";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
-import { scopedThreadKey } from "@exodus/client-runtime/environment";
+import { scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
 import { previewPdfAssetUrl } from "@exodus/shared/preview";
 import { useSyncExternalStore } from "react";
 

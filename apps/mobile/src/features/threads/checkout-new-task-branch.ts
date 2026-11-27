@@ -1,6 +1,6 @@
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
-import type { VcsRef } from "@exodus/client-runtime/state/vcs";
-import { type AtomCommandResult, mapAtomCommandResult } from "@exodus/client-runtime/state/runtime";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
+import type { VcsRef } from "@exodus/client-runtime/workspace/source-control";
+import { type AtomCommandResult, mapAtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 import type {
   VcsListRefsInput,
   VcsListRefsResult,

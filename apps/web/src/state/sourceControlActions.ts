@@ -4,12 +4,12 @@ import type {
   AtomCommandFailure,
   AtomCommandResult,
   AtomCommandSuccess,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import {
   VcsActionUnavailableError,
   type VcsActionOperation,
   type RunVcsStackedActionInput,
-} from "@exodus/client-runtime/state/vcs";
+} from "@exodus/client-runtime/workspace/source-control";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,

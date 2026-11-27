@@ -1,7 +1,8 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { issueEventSentence, issueWriteAccess } from "@exodus/client-runtime/issue-presentation";
-import { createIssueCommentPager } from "@exodus/client-runtime/state/issues";
 import {
+  issueEventSentence,
+  issueWriteAccess,
+  createIssueCommentPager,
   issueAssigneeHeld,
   issueAssigneesAfterPicks,
   issueLabelsAfterPicks,
@@ -9,9 +10,10 @@ import {
   issuePicksFor,
   issueWriteAfterPicks,
   noIssuePicks,
-} from "@exodus/client-runtime/issue-selection";
-import { isSelected, toggleSelection } from "@exodus/client-runtime/pull-request-selection";
-import { executeAtomQuery, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+  isSelected,
+  toggleSelection,
+} from "@exodus/client-runtime/workspace/source-control";
+import { executeAtomQuery, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
   IssueAssigneeCandidate,

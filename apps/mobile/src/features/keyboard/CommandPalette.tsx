@@ -7,8 +7,8 @@ import {
   threadSearchSubject,
   type EnvironmentThreadSearchMatch,
   type ShownOrder,
-} from "@exodus/client-runtime/state/thread-search";
-import { isShownUnderParent } from "@exodus/client-runtime/state/threads";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { isShownUnderParent } from "@exodus/client-runtime/execution";
 import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@exodus/contracts/content";
 import {
   foldSearchQuery,

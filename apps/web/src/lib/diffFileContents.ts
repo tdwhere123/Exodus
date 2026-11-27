@@ -3,7 +3,7 @@ import type { FileDiffContentsLoader, FileDiffMetadata } from "@pierre/diffs";
 import {
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
   PullRequestDiffFileContentsInput,

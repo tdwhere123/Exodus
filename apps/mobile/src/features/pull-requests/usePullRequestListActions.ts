@@ -1,11 +1,11 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import * as Dialog from "../../components/ui/Dialog";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   executeAtomQuery,
   settlePromise,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { PullRequestAction } from "@exodus/contracts/workspace";
 import { Atom, AsyncResult } from "effect/reactivity";
@@ -20,7 +20,7 @@ import {
   openOnProviderLabel,
   pullRequestActionLabel,
 } from "./pullRequestActions";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { scopedPullRequestListKey, type EnvironmentPullRequestListEntry } from "./pullRequestList";
 import { copyPullRequestLink, sharePullRequestLink } from "./pullRequestLink";

@@ -17,13 +17,13 @@ import type {
   RelayAgentActivitySnapshotResponse,
   RelayLiveActivityRegistrationRequest,
 } from "@exodus/contracts/host/relay";
-import { findErrorTraceId } from "@exodus/client-runtime/errors";
-import { ManagedRelay } from "@exodus/client-runtime/relay";
+import { findErrorTraceId } from "@exodus/client-runtime/host/diagnostics";
+import { ManagedRelay } from "@exodus/client-runtime/host/connection";
 import {
   isAtomCommandInterrupted,
   settleAsyncResult,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 
 import { m } from "../../i18n/messages";
 import { runtime } from "../../lib/runtime";

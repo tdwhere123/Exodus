@@ -10,7 +10,7 @@ import {
   type ThreadLink,
 } from "@exodus/shared/threadLinks";
 import { unknownThreadLinkLabel } from "@exodus/shared/threadLinksCopy";
-import { resolveLinkedThreadOpen } from "@exodus/client-runtime/linked-thread";
+import { resolveLinkedThreadOpen } from "@exodus/client-runtime/host/connection";
 
 import { configuredHostedAppUrl } from "../../hostedPairing";
 import { useThreadRefs, useThreadShell } from "../../state/entities";

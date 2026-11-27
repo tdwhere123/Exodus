@@ -1,6 +1,6 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useAtomMount, useAtomSubscribe } from "@effect/atom-react";
-import { executeAtomQuery } from "@exodus/client-runtime/state/runtime";
+import { executeAtomQuery } from "@exodus/client-runtime/transport/rpc";
 import { ProjectListEntriesError, type ProjectEntry } from "@exodus/contracts/workspace";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";

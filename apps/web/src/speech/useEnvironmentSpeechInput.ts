@@ -6,8 +6,8 @@ import {
   getSpeechModelDownloadOutcome,
   selectEnvironmentSpeechModel,
   voiceInputBlocksSubmission,
-} from "@exodus/client-runtime/voice-input";
-import type { PreparedConnection } from "@exodus/client-runtime/connection";
+} from "@exodus/client-runtime/content";
+import type { PreparedConnection } from "@exodus/client-runtime/host/connection";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
   CLOUD_SPEECH_LABELS,

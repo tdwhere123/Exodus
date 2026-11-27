@@ -1,4 +1,4 @@
-import type { SubagentPillSegment } from "@exodus/client-runtime/state/thread-subagents";
+import type { SubagentPillSegment } from "@exodus/client-runtime/execution";
 import { GlassContainer, GlassView } from "expo-glass-effect";
 import { useGT } from "gt-react-native";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";

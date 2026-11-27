@@ -1,4 +1,4 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
@@ -113,7 +113,7 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
-import { nativeLanguageName, SYSTEM_LANGUAGE } from "@exodus/client-runtime/locales";
+import { nativeLanguageName, SYSTEM_LANGUAGE } from "@exodus/client-runtime/host";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
 import { AdvancedSettings } from "./AdvancedSettings";

@@ -1,4 +1,4 @@
-import type { IssueCandidatesTarget } from "@exodus/client-runtime/state/issues";
+import type { IssueCandidatesTarget } from "@exodus/client-runtime/workspace/source-control";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { IssueInvolvement, IssueListState } from "@exodus/contracts/workspace";
 import { FolderGit2Icon, LayersIcon, ListFilterIcon, TagIcon, UserIcon } from "lucide-react";

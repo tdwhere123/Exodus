@@ -1,4 +1,4 @@
-import { threadPullRequestKeyOf } from "@exodus/client-runtime/thread-pull-requests";
+import { threadPullRequestKeyOf } from "@exodus/client-runtime/workspace/source-control";
 import * as Dialog from "../../components/ui/Dialog";
 import type { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ServerProvider } from "@exodus/contracts/host";
@@ -7,8 +7,8 @@ import {
   type ComposerEnvironmentCandidate,
   matchComposerEnvironmentItems,
   matchComposerThreadItems,
-} from "@exodus/client-runtime/composerThreadItems";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/models";
+} from "@exodus/client-runtime/legacy-ade/thread-ui";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 
 const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = [];
 const EMPTY_ENVIRONMENTS: ReadonlyArray<ComposerEnvironmentCandidate> = [];
@@ -44,11 +44,11 @@ import {
   isProviderSkillUserInvocable,
   resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
-} from "@exodus/client-runtime/providerSkills";
+} from "@exodus/client-runtime/execution";
 import {
   formatComposerModelMention,
   rankComposerModelMentions,
-} from "@exodus/client-runtime/composer-model-mentions";
+} from "@exodus/client-runtime/conversation";
 import { useAtomRefresh } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { msg, useGT, useMessages } from "gt-react-native";

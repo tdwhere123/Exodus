@@ -1,15 +1,15 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import {
   ClipboardApiUnavailableError,
   ClipboardWriteError,
   writeTextToClipboard,
 } from "../hooks/useCopyToClipboard";
 import * as Schema from "effect/Schema";
-import { formatFilePathForClipboard } from "@exodus/client-runtime/media-actions";
+import { formatFilePathForClipboard } from "@exodus/client-runtime/content";
 import { readLocalApi } from "../localApi";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { ComposerContextLabel } from "./ComposerContextLabel";
-import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import type { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m as resolveMessage } from "../i18n/messages";

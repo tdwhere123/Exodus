@@ -1,11 +1,11 @@
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
-import type { StartThreadTurnInput } from "@exodus/client-runtime/operations";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
+import type { StartThreadTurnInput } from "@exodus/client-runtime/legacy-ade/thread-controls";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ModelSelection, RuntimeMode } from "@exodus/contracts/execution";
 import type { ScopedThreadRef } from "@exodus/contracts/host";

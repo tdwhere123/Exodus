@@ -1,5 +1,5 @@
 import type { ScopedProjectRef, ScopedThreadRef } from "@exodus/contracts/host";
-import { scopedThreadKey } from "@exodus/client-runtime/environment";
+import { scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { releaseDraftAttachments } from "./attachmentUploadQueue";

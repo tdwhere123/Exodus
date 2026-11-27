@@ -1,10 +1,10 @@
 import { useAuth, useClerk } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
-import { managedRelaySessionAtom } from "@exodus/client-runtime/relay";
+import { managedRelaySessionAtom } from "@exodus/client-runtime/host/connection";
 import {
   type ConnectMcpApprovalCall,
   ConnectMcpApprovalUnavailableError,
-} from "@exodus/client-runtime/state/connectMcpApproval";
+} from "@exodus/client-runtime/access";
 import type { AuthMcpApprovalDetails } from "@exodus/contracts/access";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Result from "effect/Result";

@@ -1,14 +1,14 @@
 import type { ElementType } from "react";
 import type { SourceControlProviderInfo } from "@exodus/contracts/workspace";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
-import type {
-  ChangeRequestTerminology,
-  SourceControlDefinition,
-} from "@exodus/client-runtime/source-control-clients";
+import {
+  sourceControlClients,
+  type ChangeRequestTerminology,
+  type SourceControlDefinition,
+} from "@exodus/client-runtime/workspace/source-control";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { SourceControlIconArtwork } from "./components/SourceControlIconArtwork";
 
-export type { ChangeRequestTerminology } from "@exodus/client-runtime/source-control-clients";
+export type { ChangeRequestTerminology } from "@exodus/client-runtime/workspace/source-control";
 
 type SourceControlIcon = ElementType<{ className?: string }>;
 

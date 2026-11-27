@@ -1,7 +1,7 @@
 import {
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
-} from "@exodus/client-runtime/state/thread-requests";
+} from "@exodus/client-runtime/execution";
 import { msg, T, useMessages } from "gt-react";
 import { ShieldIcon } from "lucide-react";
 import { memo, use } from "react";

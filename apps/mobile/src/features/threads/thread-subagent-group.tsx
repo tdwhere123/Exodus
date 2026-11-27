@@ -1,13 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react-native";
 import { StackActions, useNavigation } from "@react-navigation/native";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import {
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
-} from "@exodus/client-runtime/state/provider-instance-display";
-import { summarizeSubagentStatuses } from "@exodus/client-runtime/state/subagent-display";
-import { isActiveSubagentStatus } from "@exodus/client-runtime/state/subagentRuntime";
+  summarizeSubagentStatuses,
+  isActiveSubagentStatus,
+} from "@exodus/client-runtime/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2Subagent, OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import type { ServerConfig } from "@exodus/contracts/host";

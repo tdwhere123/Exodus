@@ -3,7 +3,7 @@ import {
   groupWorkflowRuns,
   workflowResultLines,
   type WorkflowBeat,
-} from "@exodus/client-runtime/workflows";
+} from "@exodus/client-runtime/workflow";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useGT } from "gt-react-native";

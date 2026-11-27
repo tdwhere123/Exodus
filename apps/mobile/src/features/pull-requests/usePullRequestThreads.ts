@@ -1,9 +1,9 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useAtomValue } from "@effect/atom-react";
-import { visibleLinkedThreads } from "@exodus/client-runtime/state/threads";
+import { visibleLinkedThreads } from "@exodus/client-runtime/execution";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";
-import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import * as Dialog from "../../components/ui/Dialog";
 import {
   StackActions,
@@ -11,7 +11,7 @@ import {
   useNavigationState,
   useRoute,
 } from "@react-navigation/native";
-import { threadPullRequestLinkMode } from "@exodus/client-runtime/thread-pull-request-compatibility";
+import { threadPullRequestLinkMode } from "@exodus/client-runtime/legacy-ade/pr-watch";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -22,9 +22,11 @@ import type {
   PullRequestLinkedThreadsResult,
 } from "@exodus/contracts/workspace";
 import { formatComposerContextReference } from "@exodus/shared/composerContextReferences";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import {
+  sourceControlClients,
+  normalizeThreadPullRequestKey,
+} from "@exodus/client-runtime/workspace/source-control";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
-import { normalizeThreadPullRequestKey } from "@exodus/client-runtime/thread-pull-requests";
 import { useRef, useState } from "react";
 import { pullRequestComposerContext } from "../../lib/composerContext";
 import { scopedThreadKey } from "../../lib/scopedEntities";

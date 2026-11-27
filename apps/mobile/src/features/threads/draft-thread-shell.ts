@@ -1,4 +1,4 @@
-import { presentThreadShell } from "@exodus/client-runtime/state/shell";
+import { presentThreadShell } from "@exodus/client-runtime/execution";
 import type { EnvironmentId, ThreadId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
   ModelSelection,

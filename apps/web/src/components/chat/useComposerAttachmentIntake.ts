@@ -37,14 +37,14 @@ import {
 import {
   fileAttachmentTooLargeMessage,
   formatAttachmentSize,
-} from "@exodus/client-runtime/state/attachments";
+} from "@exodus/client-runtime/content";
 import { fileContextReference, imageContextReference } from "~/lib/composerContextRecords";
 import { isMacPlatform, randomUUID } from "~/lib/utils";
 import {
   nextPastedTextFileName,
   pastedTextDisposition,
   wouldTextPasteExceedLimit,
-} from "@exodus/client-runtime/text-paste";
+} from "@exodus/client-runtime/conversation";
 import {
   inheritComposerImageThumbnail,
   prepareImageForAttachment,

@@ -56,7 +56,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { previewEnvironment } from "~/state/preview";
 import { useServerConfigs } from "~/state/entities";
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import {
   AgentDeviceSetupStatus,
   DeviceHubSetupStatus,

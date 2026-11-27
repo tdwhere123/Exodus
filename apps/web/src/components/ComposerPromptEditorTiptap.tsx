@@ -2,7 +2,7 @@ import { useNativeFileDrag } from "../useNativeFileDrag";
 import { resolvePathLinkTarget } from "@exodus/shared/fileLinks";
 import { useAtomValue } from "@effect/atom-react";
 import { documentChipKindForFileName } from "~/pierre-icons";
-import { isProviderSkillUserInvocable } from "@exodus/client-runtime/providerSkills";
+import { isProviderSkillUserInvocable } from "@exodus/client-runtime/execution";
 import { formatProviderSkillDisplayName } from "@exodus/shared/inlineSkills";
 import {
   Extension,
@@ -15,10 +15,10 @@ import {
 } from "@tiptap/core";
 import { ReactNodeViewRenderer, NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { Paragraph } from "@tiptap/extension-paragraph";
-import StarterKit from "@tiptap/starter-kit";
 import { useGT } from "gt-react";
 import { newlineInCode, splitBlockKeepMarks } from "@tiptap/pm/commands";
 import { isHistoryTransaction } from "@tiptap/pm/history";
+import StarterKit from "@tiptap/starter-kit";
 import {
   type EditorState,
   NodeSelection,
@@ -118,9 +118,8 @@ import {
 } from "~/composer-undo-grouping";
 import { collectInlineContextIds } from "~/lib/composerContextReferences";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
-import { isRichTextFormattingShortcut } from "~/keybindings";
+import { isRichTextFormattingShortcut, isThreadNavigationShortcut } from "~/keybindings";
 import { cn, isMacPlatform } from "~/lib/utils";
-import { isThreadNavigationShortcut } from "~/keybindings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { hasCommandForKeyDown } from "~/shortcuts/dispatcher";

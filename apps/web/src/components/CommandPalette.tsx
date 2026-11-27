@@ -1,15 +1,15 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { decodeMsg, msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
-import { threadPullRequestLinkMode } from "@exodus/client-runtime/thread-pull-request-compatibility";
+import { threadPullRequestLinkMode } from "@exodus/client-runtime/legacy-ade/pr-watch";
 import { visibleThreadPullRequests } from "@exodus/shared/threadPullRequests";
 
 import {
   scopedThreadKey,
   scopeProjectRef,
   scopeThreadRef,
-} from "@exodus/client-runtime/environment";
+} from "@exodus/client-runtime/protocol/identity";
 import {
   canCreateProjectInEnvironment,
   getCloneDestinationBrowsePath,
@@ -31,22 +31,20 @@ import {
   sortAddProjectProviderSources,
   type AddProjectRemoteSource,
   type AddProjectRemoteSourceReadiness,
-} from "@exodus/client-runtime/operations/projects";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
-import { connectionStatusText } from "@exodus/client-runtime/connection";
-import { resolveThreadReferenceCopyTarget } from "@exodus/client-runtime/thread-reference";
-import {
   canPreloadBrowsePath,
   createBrowseNavigationCoordinator,
   filterFilesystemBrowseEntries,
   getFilesystemBrowsePath,
   getFilesystemBrowseTabCompletion,
-} from "@exodus/client-runtime/state/filesystem";
+} from "@exodus/client-runtime/workspace";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
+import { connectionStatusText } from "@exodus/client-runtime/host/connection";
+import { resolveThreadReferenceCopyTarget } from "@exodus/client-runtime/legacy-ade/thread-ui";
 import {
   isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -152,7 +150,7 @@ import {
   useVisibleThreadShells,
   waitForProject,
 } from "../state/entities";
-import { isShownUnderParent, visibleLinkedThreads } from "@exodus/client-runtime/state/threads";
+import { isShownUnderParent, visibleLinkedThreads } from "@exodus/client-runtime/execution";
 import {
   resolveThreadActionProjectRef,
   startNewThreadFromContext,
@@ -169,7 +167,7 @@ import {
   isScratchProject,
   isUnsupportedWindowsProjectPath,
   resolveProjectPathForDispatch,
-} from "@exodus/client-runtime/state/projects";
+} from "@exodus/client-runtime/workspace";
 import { resolvePastedPath } from "@exodus/shared/path";
 import {
   dispatchCommandPalette,
@@ -182,8 +180,11 @@ import {
   selectActiveRightPanel,
   useRightPanelStore,
 } from "../rightPanelStore";
-import { getLatestThreadForProject, sortThreads } from "@exodus/client-runtime/state/thread-sort";
-import { effectiveSnoozed } from "@exodus/client-runtime/state/thread-settled";
+import {
+  getLatestThreadForProject,
+  sortThreads,
+  effectiveSnoozed,
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import {
   cn,
   getLocalFileManagerName,
@@ -281,10 +282,7 @@ import { suggestAppAccessForRemote } from "./sourceControlAppAccessToast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { ComposerHandleContext, useComposerHandleContext } from "../composerHandleContext";
 import type { ChatComposerHandle } from "./chat/ChatComposer";
-import {
-  isPickableProjectMember,
-  pickableProjectGroups,
-} from "@exodus/client-runtime/state/project-grouping";
+import { isPickableProjectMember, pickableProjectGroups } from "@exodus/client-runtime/workspace";
 import { buildSidebarProjectPickerEntries } from "../sidebarProjectGrouping";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { readPullRequestListPreferences } from "~/components/pullRequest/pullRequestListPreferences";

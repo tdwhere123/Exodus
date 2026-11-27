@@ -1,10 +1,10 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
-import type { AtomCommandResult } from "@exodus/client-runtime/state/runtime";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import {
+  type AtomCommandResult,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";

@@ -5,7 +5,7 @@ import {
 } from "@exodus/contracts/workspace";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { parseExodusProjectFile } from "@exodus/shared/exodusProjectFile";
-import { executeAtomQuery } from "@exodus/client-runtime/state/runtime";
+import { executeAtomQuery } from "@exodus/client-runtime/transport/rpc";
 import { AsyncResult } from "effect/reactivity";
 
 import {

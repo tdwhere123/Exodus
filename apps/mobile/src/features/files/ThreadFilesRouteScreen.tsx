@@ -1,6 +1,6 @@
-import { formatFilePathForClipboard } from "@exodus/client-runtime/media-actions";
+import { formatFilePathForClipboard } from "@exodus/client-runtime/content";
 import { resolvePathLinkTarget } from "@exodus/shared/fileLinks";
-import { resolveFilesystemReadAccess } from "@exodus/client-runtime/state/filesystem";
+import { resolveFilesystemReadAccess } from "@exodus/client-runtime/workspace";
 import { environmentSession } from "../../state/session";
 import {
   StackActions,
@@ -20,7 +20,7 @@ import {
   isWorkspaceImagePreviewPath,
   mediaMimeTypeFromExtension,
 } from "@exodus/shared/filePreview";
-import { mediaFileReference } from "@exodus/client-runtime/media-reference";
+import { mediaFileReference } from "@exodus/client-runtime/content";
 
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { filePreviewDelimiter, parseDelimitedPreview } from "@exodus/shared/delimitedPreview";

@@ -1,12 +1,9 @@
 import { T, useGT, useMessages } from "gt-react-native";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { cloudSpeechDisclosure } from "@exodus/shared/speechCopy";
-import { setCloudSpeechKey } from "@exodus/client-runtime/voice-input";
-import { hasFeatureFlag } from "@exodus/client-runtime/state/server";
-import {
-  configuredSecretSources,
-  secretRequestReference,
-} from "@exodus/client-runtime/secret-request";
+import { setCloudSpeechKey } from "@exodus/client-runtime/content";
+import { hasFeatureFlag } from "@exodus/client-runtime/host";
+import { configuredSecretSources, secretRequestReference } from "@exodus/client-runtime/access";
 import { AuthSettingsWriteScope, type SecretProviderId } from "@exodus/contracts/access";
 import {
   CLOUD_SPEECH_LABELS,

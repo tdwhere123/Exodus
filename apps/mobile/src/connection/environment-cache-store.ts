@@ -2,11 +2,11 @@ import {
   ORCHESTRATION_CACHE_SCHEMA_VERSION,
   COMPACT_THREAD_CACHE_SCHEMA_VERSION,
   decodeStoredThreadSnapshot,
-  Persistence,
   makeStoredShellSnapshotEncoder,
   makeStoredThreadSnapshotEncoder,
   makeThreadCacheWriteOrder,
-} from "@exodus/client-runtime/platform";
+} from "@exodus/client-runtime/execution";
+import { Persistence } from "@exodus/client-runtime/host/connection";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { ServerConfig } from "@exodus/contracts/host";
 import { VcsListRefsResult } from "@exodus/contracts/workspace";

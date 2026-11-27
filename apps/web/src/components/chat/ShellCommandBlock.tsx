@@ -1,7 +1,7 @@
 import {
   commandHighlightLanguage,
   withVisibleControlCharacters,
-} from "@exodus/client-runtime/work-log/command-label";
+} from "@exodus/client-runtime/execution/work-log";
 import { Suspense, use } from "react";
 
 import { useRenderedAppearance } from "../../hooks/useTheme";
@@ -11,10 +11,10 @@ import { HighlightedTokens } from "./HighlightedTokens";
 const WORD_CLASS_NAME = "[overflow-wrap:anywhere]";
 
 let embeddedScriptsModule:
-  | Promise<typeof import("@exodus/client-runtime/work-log/embedded-scripts")>
+  | Promise<typeof import("@exodus/client-runtime/execution/work-log")>
   | undefined;
 function loadEmbeddedScripts() {
-  embeddedScriptsModule ??= import("@exodus/client-runtime/work-log/embedded-scripts");
+  embeddedScriptsModule ??= import("@exodus/client-runtime/execution/work-log");
   return embeddedScriptsModule;
 }
 

@@ -1,4 +1,4 @@
-import type { ServerUpdateState } from "@exodus/client-runtime/state/server";
+import type { ServerUpdateState } from "@exodus/client-runtime/host";
 import { CircleAlertIcon, DownloadIcon } from "lucide-react";
 
 // Static on purpose: the title says when an update is running, and spinners repaint every frame.

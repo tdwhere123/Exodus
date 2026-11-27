@@ -1,11 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import {
   EMPTY_V2_ITEM_SUPPORT,
   resolveV2ItemSupport,
   v2ItemSupportEqual,
   type V2ItemSupport,
-} from "@exodus/client-runtime/state/item-support";
+} from "@exodus/client-runtime/execution";
 import type { EnvironmentId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 

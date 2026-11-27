@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentShellStatus } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentShellStatus } from "@exodus/client-runtime/execution";
 import type { EnvironmentId, MessageId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 

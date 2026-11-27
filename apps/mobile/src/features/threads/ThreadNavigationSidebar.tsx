@@ -2,16 +2,13 @@ import { useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
-import { pickableProjectGroups } from "@exodus/client-runtime/state/project-grouping";
+import { pickableProjectGroups } from "@exodus/client-runtime/workspace";
 import {
   useAppearancePreferences,
   useAndroidFloatingTabs,
 } from "../settings/appearance/AppearancePreferencesProvider";
-import type {
-  EnvironmentProject,
-  EnvironmentThreadShell,
-} from "@exodus/client-runtime/state/shell";
-import { threadSearchMatchKey } from "@exodus/client-runtime/state/thread-search";
+import type { EnvironmentProject, EnvironmentThreadShell } from "@exodus/client-runtime/execution";
+import { threadSearchMatchKey } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
 import { useAtomValue } from "@effect/atom-react";

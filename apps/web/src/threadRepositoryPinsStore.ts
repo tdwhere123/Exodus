@@ -2,7 +2,7 @@ import {
   pinThreadRepository,
   unpinThreadRepository,
   type PinnedThreadRepository,
-} from "@exodus/client-runtime/state/thread-repositories";
+} from "@exodus/client-runtime/execution";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { create } from "zustand";
 

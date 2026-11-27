@@ -1,9 +1,8 @@
 import { m } from "../i18n/messages";
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { resolvePathLinkTarget } from "@exodus/shared/fileLinks";
+import { resolvePathLinkTarget, buildFileLinkParentSuffixByPath, fileLinkLabel } from "@exodus/shared/fileLinks";
 import { clientHostEnvironmentAtom } from "../state/clientHostEnvironment";
-import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@exodus/shared/fileLinks";
 import {
   isMarkdownFileLinkLabel,
   isWindowsDrivePathHref,
@@ -53,8 +52,8 @@ import type { ServerConfig, ScopedThreadRef, ServerProviderSkill } from "@exodus
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
-import { scopedThreadKey } from "@exodus/client-runtime/environment";
+} from "@exodus/client-runtime/transport/rpc";
+import { scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
 import type {
   CodexArtifactTemplate,
   CodexArtifactTemplateKind,
@@ -63,14 +62,14 @@ import { codexArtifactTemplatePresentationLabel } from "@exodus/shared/codexArti
 import {
   classifyMarkdownImageSource,
   markdownImageSourceFragment,
-} from "@exodus/client-runtime/markdown-images";
-import { mediaUrlReference } from "@exodus/client-runtime/media-reference";
+  mediaUrlReference,
+} from "@exodus/client-runtime/content";
 import { mediaKindFromPath, mediaMimeTypeFromExtension } from "@exodus/shared/mediaPreview";
 import { InlineAudioPreview } from "./files/InlineAudioPreview";
+import { AsyncResult, Atom } from "effect/reactivity";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
 import React, {
   Suspense,
   type ComponentProps,
@@ -169,13 +168,13 @@ import {
   pickWorkspaceLinkMatch,
   WORKSPACE_BASENAME_LOOKUP_LIMIT,
   workspaceLinkLookupQuery,
-} from "@exodus/client-runtime/workspace-basename-lookup";
-import { resolvePullRequestPreviewTarget } from "@exodus/client-runtime/change-request-links";
+} from "@exodus/client-runtime/workspace";
 import {
+  resolvePullRequestPreviewTarget,
   mayContainStandaloneIssueLink,
   resolveIssueLinkTarget,
-} from "@exodus/client-runtime/issue-links";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+  sourceControlClients,
+} from "@exodus/client-runtime/workspace/source-control";
 import { useOpenChangeRequestLink } from "~/lib/openPullRequestLink";
 import { textDirection } from "~/textDirection";
 import { useOpenLink } from "../browser/useOpenLink";
@@ -201,7 +200,7 @@ import {
 } from "./chat/markdownIslands";
 import type { Element as HastElement } from "hast";
 import { matchInlineSkills } from "@exodus/shared/inlineSkills";
-import { collectComposerModelMentions } from "@exodus/client-runtime/composer-model-mentions";
+import { collectComposerModelMentions } from "@exodus/client-runtime/conversation";
 import { splitMarkdownBlocks } from "./chat/markdownStreamBlocks";
 import { MarkdownMermaidCodeBlock } from "./chat/MarkdownMermaidCodeBlock";
 import { MarkdownTable } from "./chat/MarkdownTable";

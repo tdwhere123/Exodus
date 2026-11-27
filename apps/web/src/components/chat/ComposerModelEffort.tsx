@@ -3,7 +3,7 @@ import {
   getDescriptorStringValue,
   isReasoningControl,
   selectableProviderOptionChoices,
-} from "@exodus/client-runtime/model-traits";
+} from "@exodus/client-runtime/execution";
 import type { ProviderOptionDescriptor, RuntimeMode } from "@exodus/contracts/execution";
 import type { EffortDisplay } from "@exodus/contracts/host/settings";
 import { getProviderOptionCurrentLabel } from "@exodus/shared/model";

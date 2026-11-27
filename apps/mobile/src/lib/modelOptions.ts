@@ -2,7 +2,7 @@ import {
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
-} from "@exodus/client-runtime/state/provider-instance-display";
+} from "@exodus/client-runtime/execution";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
 
@@ -16,8 +16,7 @@ import {
   buildExplicitProviderOptionSelectionsFromDescriptors,
   getProviderOptionDescriptors,
 } from "@exodus/shared/model";
-import { resolveModelShortName } from "@exodus/client-runtime/provider-clients";
-import { resolveProvidersForCwd } from "@exodus/client-runtime/providerSkills";
+import { resolveModelShortName, resolveProvidersForCwd } from "@exodus/client-runtime/execution";
 import { filterPiRuntimeProviders, isPiRuntimeDriver } from "./piRuntime";
 
 export type ModelOption = {

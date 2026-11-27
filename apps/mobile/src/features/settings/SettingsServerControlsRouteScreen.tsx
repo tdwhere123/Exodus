@@ -40,7 +40,7 @@ import {
 } from "./settings-scoped-server";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { AutoSettleSettingsRows } from "./ThreadSettingsSections";
-import { supportsSharedSettingsSync } from "@exodus/client-runtime/state/shared-settings";
+import { supportsSharedSettingsSync } from "@exodus/client-runtime/host";
 
 type SettingsPage = "threads" | "source-control" | "worktrees" | "maintenance";
 

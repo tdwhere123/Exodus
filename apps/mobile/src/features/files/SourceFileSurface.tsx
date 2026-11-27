@@ -1,10 +1,9 @@
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { T, useGT } from "gt-react-native";
-import { settlePromise } from "@exodus/client-runtime/state/runtime";
+import { settlePromise } from "@exodus/client-runtime/transport/rpc";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
-import type { ComponentType } from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { type ComponentType, useLayoutEffect, useRef, useState } from "react";
 import {
   Platform,
   Pressable,

@@ -5,12 +5,10 @@ import {
   RelayConnectionRegistration,
   RelayConnectionTarget,
   BearerConnectionTarget,
-} from "@exodus/client-runtime/connection";
-import {
   type ConnectionCatalogDocument,
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
   registerConnectionInCatalog,
-} from "@exodus/client-runtime/platform";
+} from "@exodus/client-runtime/host/connection";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

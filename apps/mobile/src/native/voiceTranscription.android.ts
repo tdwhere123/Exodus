@@ -9,7 +9,7 @@ import {
   VoiceTranscriptionError,
   throwIfVoiceTranscriptionAborted,
   type VoiceTranscriber,
-} from "@exodus/client-runtime/voice-input";
+} from "@exodus/client-runtime/content";
 
 type PreparedGoogleTranscription = { readonly locale: string; readonly mode: number };
 

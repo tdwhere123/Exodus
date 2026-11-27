@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { chatGitStatusAtom } from "./vcs";
 
 vi.mock("../connection/runtime", () => ({ connectionAtomRuntime: {} }));
-vi.mock("@exodus/client-runtime/state/vcs", () => ({
+vi.mock("@exodus/client-runtime/workspace/source-control", () => ({
   createVcsActionManager: () => ({}),
   createVcsEnvironmentAtoms: () => ({}),
   createVcsStatusRevalidationAtomFamily: () => () => null,

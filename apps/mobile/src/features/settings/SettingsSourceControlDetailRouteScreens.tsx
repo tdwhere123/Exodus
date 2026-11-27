@@ -4,8 +4,8 @@ import {
   hasIssueTrackerTeams,
   issueTrackerBindings,
   issueTrackerSummary,
-} from "@exodus/client-runtime/state/issue-trackers";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+  sourceControlClients,
+} from "@exodus/client-runtime/workspace/source-control";
 import { AuthSettingsWriteScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { SourceControlProviderKind } from "@exodus/contracts/workspace";

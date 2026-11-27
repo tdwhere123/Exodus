@@ -2,7 +2,7 @@ import type { FileDiffContentsLoader, FileDiffMetadata } from "@pierre/diffs";
 import {
   excerptExpansionOldContents,
   type DiffRow,
-} from "@exodus/client-runtime/review-guide-tour";
+} from "@exodus/client-runtime/workspace/source-control";
 import type { PullRequestReviewGuideExcerpt } from "@exodus/contracts/workspace";
 
 // Other hunks shift old-side context; expand against an excerpt-matching old side.

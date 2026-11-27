@@ -1,5 +1,5 @@
 import type { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card";
-import { isAtomCommandInterrupted } from "@exodus/client-runtime/state/runtime";
+import { isAtomCommandInterrupted } from "@exodus/client-runtime/transport/rpc";
 import { useMessages } from "gt-react";
 import { parsePullRequestAnchor, pullRequestLinkCommit } from "@exodus/shared/pullRequestAnchor";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";

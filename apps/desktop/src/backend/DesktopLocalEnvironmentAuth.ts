@@ -1,5 +1,5 @@
-import { bootstrapRemoteBearerSession } from "@exodus/client-runtime/authorization";
-import type { RemoteEnvironmentRequestError } from "@exodus/client-runtime/rpc";
+import { bootstrapRemoteBearerSession } from "@exodus/client-runtime/access";
+import type { RemoteEnvironmentRequestError } from "@exodus/client-runtime/transport/rpc";
 import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@exodus/contracts/host";
 import { currentDesktopBootstrapToken } from "@exodus/shared/desktopBootstrapToken";
 import * as Clock from "effect/Clock";

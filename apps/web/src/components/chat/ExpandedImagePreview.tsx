@@ -11,12 +11,11 @@ import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { videoMimeType } from "@exodus/shared/video";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
-import { resolveMediaSource } from "@exodus/client-runtime/media-source";
-import { resolveAssetUrl } from "@exodus/client-runtime/state/assets";
+import { resolveMediaSource, resolveAssetUrl } from "@exodus/client-runtime/content";
 import {
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { resolveExternalWebLinkHost } from "./externalLinkContextMenu";
 import type { MediaActionSource } from "../media/MediaActions";
 import { resolveProtocolRelativeMediaUrl } from "../media/mediaContent";

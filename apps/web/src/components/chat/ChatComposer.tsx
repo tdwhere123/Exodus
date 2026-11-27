@@ -45,17 +45,19 @@ import {
   type ServerProvider,
 } from "@exodus/contracts/host";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
-import type { EnvironmentConnectionPresentation } from "@exodus/client-runtime/connection";
-import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import * as Schema from "effect/Schema";
-import { formatComposerModelMention } from "@exodus/client-runtime/composer-model-mentions";
-import { isPasteAsTextShortcut } from "@exodus/client-runtime/text-paste";
-import { scopedThreadKey, scopeThreadRef } from "@exodus/client-runtime/environment";
+import type { EnvironmentConnectionPresentation } from "@exodus/client-runtime/host/connection";
+import { scopedThreadKey, scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
+import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
+import {
+  formatComposerModelMention,
+  isPasteAsTextShortcut,
+} from "@exodus/client-runtime/conversation";
 import { serializeComposerFileLink } from "@exodus/shared/composerTrigger";
 import { type FolderDropTarget, folderDropTarget, resolveDroppedFolderPath } from "./folderDrop";
 import { splitTransferredFiles } from "./workspaceFileDrop";
 import { createModelSelection, normalizeModelSlug } from "@exodus/shared/model";
 import { USAGE_LIMITS_COMMAND } from "@exodus/shared/usageLimits";
+import * as Schema from "effect/Schema";
 import {
   memo,
   use,
@@ -259,11 +261,11 @@ import {
   composerRunsDraftLocally,
   resolveComposerDispatchMode,
   type ComposerDispatchMode,
-} from "@exodus/client-runtime/state/composer-dispatch";
+} from "@exodus/client-runtime/conversation";
 import {
   resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
-} from "@exodus/client-runtime/providerSkills";
+} from "@exodus/client-runtime/execution";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { Kbd } from "../ui/kbd";
 import { useSoftwareKeyboardOpen } from "../../hooks/useSoftwareKeyboardOpen";

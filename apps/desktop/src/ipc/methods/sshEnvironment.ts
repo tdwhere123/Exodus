@@ -3,8 +3,8 @@ import {
   fetchRemoteSessionState,
   RemoteEnvironmentAuthUndeclaredStatusError,
   type RemoteEnvironmentAuthError,
-} from "@exodus/client-runtime/authorization";
-import { fetchRemoteEnvironmentDescriptor } from "@exodus/client-runtime/environment";
+} from "@exodus/client-runtime/access";
+import { fetchRemoteEnvironmentDescriptor } from "@exodus/client-runtime/host/connection";
 import {
   EnvironmentAuthInvalidError,
   DesktopDiscoveredSshHostSchema,

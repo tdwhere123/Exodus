@@ -1,5 +1,5 @@
-import { type EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
-import type { MarkedText } from "@exodus/client-runtime/errors";
+import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/host/connection";
+import type { MarkedText } from "@exodus/client-runtime/host/diagnostics";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ServerConfig } from "@exodus/contracts/host";
 

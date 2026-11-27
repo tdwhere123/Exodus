@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import type { ActiveTurnComposerAction } from "@exodus/client-runtime/state/composer-dispatch";
+import type { ActiveTurnComposerAction } from "@exodus/client-runtime/conversation";
 
 export function useSubmitAfterNativeImages(props: {
   readonly draftKey: string;

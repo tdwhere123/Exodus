@@ -1,14 +1,14 @@
 import { Button } from "../../components/ui/Button";
-import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
-import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
+import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { AsyncResult } from "effect/reactivity";
 import { useAtomValue } from "@effect/atom-react";
-import { clampFileAttachmentUploadBytes } from "@exodus/client-runtime/state/attachments";
-import { pastedTextDisposition, replaceTextSelection } from "@exodus/client-runtime/text-paste";
+import { clampFileAttachmentUploadBytes } from "@exodus/client-runtime/content";
+import { pastedTextDisposition, replaceTextSelection } from "@exodus/client-runtime/conversation";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import * as Dialog from "../../components/ui/Dialog";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
@@ -24,8 +24,7 @@ import {
 } from "@exodus/shared/usageLimits";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import type { ReactNode } from "react";
-import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { Keyboard, Platform, View } from "react-native";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
@@ -35,11 +34,11 @@ import {
   composerAttachmentsStillUploading,
   composerAttachmentUploadsAtom,
 } from "../../state/composer-attachment-uploads";
-import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { themeColorWithAlpha } from "../../lib/mobileTheme";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
 import { scopedThreadKey } from "../../lib/scopedEntities";
+import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
 import {
   getComposerDraftSnapshot,
   setComposerDraftText,
@@ -53,7 +52,7 @@ import { useProject, useVisibleThreadShells } from "../../state/entities";
 import { useMentionableEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { useEnvironmentScopeDenied } from "../../state/session";
-import { scopeProjectRef } from "@exodus/client-runtime/environment";
+import { scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -96,7 +95,7 @@ import { Menu } from "../../components/ui/Menu";
 import {
   composerRunsDraftLocally,
   type ActiveTurnComposerAction,
-} from "@exodus/client-runtime/state/composer-dispatch";
+} from "@exodus/client-runtime/conversation";
 import type { FollowUpBehavior } from "../../lib/followUpBehavior";
 import {
   resolveComposerSendPresentation,
@@ -107,8 +106,8 @@ import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
-import type { ComposerEnvironmentCandidate } from "@exodus/client-runtime/composerThreadItems";
-import { offersLinkedEnvironments } from "@exodus/client-runtime/link-request";
+import type { ComposerEnvironmentCandidate } from "@exodus/client-runtime/legacy-ade/thread-ui";
+import { offersLinkedEnvironments } from "@exodus/client-runtime/host/connection";
 import {
   ComposerDictationCancelAction,
   ComposerDictationDraftContent,

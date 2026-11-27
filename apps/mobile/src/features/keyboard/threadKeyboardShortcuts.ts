@@ -1,4 +1,4 @@
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@exodus/contracts/content";
 
 import type { PendingNewTask } from "../../state/pending-new-tasks-model";

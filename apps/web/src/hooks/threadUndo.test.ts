@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import * as ThreadUndo from "@exodus/client-runtime/state/thread-undo";
+import * as ThreadUndo from "@exodus/client-runtime/legacy-ade/thread-controls";
 
 describe("thread action ownership", () => {
   it("does not revive the first Undo after a later pin and unpin", () => {

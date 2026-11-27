@@ -39,7 +39,7 @@ import {
   resolvedQuestionDraftKeys,
   seedUserInputDraftAnswers,
   userInputDraftKey,
-} from "@exodus/client-runtime/state/thread-requests";
+} from "@exodus/client-runtime/execution";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import { Atom } from "effect/reactivity";
 
@@ -49,7 +49,7 @@ import {
   setPendingUserInputCustomAnswer,
   togglePendingUserInputOptionSelection,
   type PendingUserInputDraftAnswer,
-} from "@exodus/client-runtime/state/pending-user-input";
+} from "@exodus/client-runtime/execution";
 import { appAtomRegistry } from "./atom-registry";
 import { useSelectedThreadPendingRequests } from "./use-thread-detail";
 import { useThreadSelection } from "./use-thread-selection";

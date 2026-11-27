@@ -1,4 +1,6 @@
-import type { SourceControlIcon as SourceControlIconArtwork } from "@exodus/client-runtime/source-control-clients";
+import type {
+  SourceControlIcon as SourceControlIconArtwork,
+} from "@exodus/client-runtime/workspace/source-control";
 import { useId } from "react";
 import Svg, { Defs, LinearGradient, Path, Stop } from "react-native-svg";
 import { withUniwind } from "uniwind";

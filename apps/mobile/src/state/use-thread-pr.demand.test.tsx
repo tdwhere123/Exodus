@@ -2,7 +2,7 @@ import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import type { PullRequestRef } from "@exodus/contracts/workspace";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import {
   EnvironmentRegistry,
   EnvironmentSupervisor,
@@ -11,8 +11,8 @@ import {
   type SupervisorConnectionState,
   type PreparedConnection,
   type ConnectionCatalogEntry,
-} from "@exodus/client-runtime/connection";
-import type { RpcSession } from "@exodus/client-runtime/rpc";
+} from "@exodus/client-runtime/host/connection";
+import type { RpcSession } from "@exodus/client-runtime/transport/rpc";
 import * as Effect from "effect/Effect";
 import * as Latch from "effect/Latch";
 import * as Option from "effect/Option";
@@ -44,7 +44,7 @@ vi.mock("react-native", () => ({
 vi.mock("../connection/runtime", async () => {
   const { Atom } = await import("effect/reactivity");
   const Layer = await import("effect/Layer");
-  const { EnvironmentRegistry } = await import("@exodus/client-runtime/connection");
+  const { EnvironmentRegistry } = await import("@exodus/client-runtime/host/connection");
   return {
     connectionAtomRuntime: Atom.runtime(
       Layer.suspend(() =>

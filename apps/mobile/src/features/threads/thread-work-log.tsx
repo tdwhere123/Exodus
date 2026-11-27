@@ -13,7 +13,7 @@ import { ThreadCommandOutput, useCommandOutputStreaming } from "./thread-command
 import {
   getQuestionAnswerPreview,
   hasQuestionAnswer,
-} from "@exodus/client-runtime/work-log/user-input";
+} from "@exodus/client-runtime/execution/work-log";
 import * as Haptics from "expo-haptics";
 import { T, useGT, useMessages } from "gt-react-native";
 import { Image } from "expo-image";
@@ -49,7 +49,7 @@ import {
 } from "@exodus/contracts/execution";
 import type { EnvironmentId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { toolActivityFaviconUrl } from "@exodus/shared/favicon";
@@ -59,7 +59,7 @@ import { highlightCommand, type HighlightedLines } from "../../lib/highlights";
 import {
   commandHighlightLanguage,
   withVisibleControlCharacters,
-} from "@exodus/client-runtime/work-log/command-label";
+} from "@exodus/client-runtime/execution/work-log";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { T3Wordmark } from "../../components/T3Wordmark";
@@ -77,7 +77,7 @@ import {
   toolCallLines,
   turnItemOutputImages,
   turnItemOutputText,
-} from "@exodus/client-runtime/work-log/item-detail";
+} from "@exodus/client-runtime/execution/work-log";
 import { useTurnItemDetail } from "../../state/queries";
 import {
   resolveThreadWorkGroupInitialScroll,
@@ -88,8 +88,8 @@ import {
   toolGroupAction,
   type ToolGroupSummaryKind,
   workEntryViewedImagePath,
-} from "@exodus/client-runtime/work-log/presentation";
-import { notificationChildThreadId } from "@exodus/client-runtime/state/thread-execution";
+} from "@exodus/client-runtime/execution/work-log";
+import { notificationChildThreadId } from "@exodus/client-runtime/execution";
 import type { MarkdownImageRenderer } from "../../native/SelectableMarkdownText";
 import type { FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { FilePreviewGallery } from "../../components/ui/FilePreviewGallery";

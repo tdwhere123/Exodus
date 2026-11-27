@@ -2,7 +2,7 @@ import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { findScopedProject } from "./pullRequestList.logic";
-import { pullRequestFilterProjects } from "@exodus/client-runtime/pull-request-project-filter";
+import { pullRequestFilterProjects } from "@exodus/client-runtime/workspace/source-control";
 
 const cups = EnvironmentId.make("env-cups");
 const nucbox = EnvironmentId.make("env-nucbox");

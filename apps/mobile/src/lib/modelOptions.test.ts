@@ -23,7 +23,7 @@ import {
   withStoredThreadModelOptions,
   type ModelOption,
 } from "./modelOptions";
-import { groupModelsBySubProvider } from "@exodus/client-runtime/providerSubProviders";
+import { groupModelsBySubProvider } from "@exodus/client-runtime/execution";
 
 function piProvider(
   instanceId: string,

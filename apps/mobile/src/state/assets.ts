@@ -1,6 +1,6 @@
 import { useAtomMount, useAtomSubscribe, useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
-import { resolveFilesystemReadAccess } from "@exodus/client-runtime/state/filesystem";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
+import { resolveFilesystemReadAccess } from "@exodus/client-runtime/workspace";
 import {
   assetUrlStateFromResult,
   blockedAssetUrlState,
@@ -8,8 +8,8 @@ import {
   createProjectFaviconUrlAtomFamily,
   EMPTY_ASSET_URL_ATOM,
   makeRevisionedAssetUrlFamily,
-} from "@exodus/client-runtime/state/assets";
-import { executeAtomQuery, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/content";
+import { executeAtomQuery, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { msg, useMessages } from "gt-react-native";
 import { m } from "../i18n/messages";
 import type { AssetResource } from "@exodus/contracts/content";

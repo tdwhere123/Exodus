@@ -1,18 +1,18 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
-import { scopedThreadKey } from "@exodus/client-runtime/environment";
-import { settlePromise } from "@exodus/client-runtime/state/runtime";
+import { scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
+import { settlePromise } from "@exodus/client-runtime/transport/rpc";
 import type {
   DesktopPreviewAnnotationVoiceConfig,
   PreviewAnnotationPayload,
   ScopedThreadRef,
 } from "@exodus/contracts/host";
-import { previewStreamDownloadUrl } from "@exodus/client-runtime/preview/server-browser-stream";
+import { previewStreamDownloadUrl } from "@exodus/client-runtime/workspace";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
   DEFAULT_BROWSER_PROFILE_ID,

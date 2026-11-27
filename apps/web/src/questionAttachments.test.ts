@@ -1,7 +1,7 @@
 import {
   makeThreadRequestsResolvedAnnouncer,
   userInputDraftKey,
-} from "@exodus/client-runtime/state/thread-requests";
+} from "@exodus/client-runtime/execution";
 import {
   ApprovalRequestId,
   EnvironmentId,

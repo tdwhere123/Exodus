@@ -1,19 +1,21 @@
 import { useComposerAttachmentActions } from "./use-composer-attachment-actions";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
-import * as Effect from "effect/Effect";
-import * as Dialog from "../components/ui/Dialog";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import { readEnvironmentScope } from "./session";
 import { useAtomValue } from "@effect/atom-react";
-import { compactBeforeSendTokens } from "@exodus/client-runtime/state/context-window";
-import { threadRuntimeIsActive } from "@exodus/client-runtime/state/shell";
-import type { ThreadCheckpointSummary } from "@exodus/client-runtime/state/thread-checkpoints";
-import { threadSteersDuringCompaction } from "@exodus/client-runtime/state/thread-workflows";
-import { resolvePendingHandoff } from "@exodus/client-runtime/handoff";
+import {
+  compactBeforeSendTokens,
+  threadRuntimeIsActive,
+  type ThreadCheckpointSummary,
+  threadSteersDuringCompaction,
+} from "@exodus/client-runtime/execution";
+import { resolvePendingHandoff } from "@exodus/client-runtime/conversation";
+import * as Effect from "effect/Effect";
+import * as Dialog from "../components/ui/Dialog";
 import {
   announcedRun,
   isDetailBehindShell,
-} from "@exodus/client-runtime/state/thread-activity-announcement";
+} from "@exodus/client-runtime/legacy-ade/thread-controls";
 import {
   canResumeThread,
   deriveProviderSubagentStatus,
@@ -24,7 +26,7 @@ import {
   deriveThreadActivityRun,
   deriveThreadRuntime,
   threadRuntimeHasInterruptibleRun,
-} from "@exodus/client-runtime/state/thread-execution";
+} from "@exodus/client-runtime/execution";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -41,8 +43,8 @@ import {
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@exodus/contracts/content";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 
-import { resolveThreadWorkingStartedAt } from "@exodus/client-runtime/state/models";
-import { deriveThreadTitleSeed } from "@exodus/client-runtime/operations";
+import { resolveThreadWorkingStartedAt } from "@exodus/client-runtime/execution";
+import { deriveThreadTitleSeed } from "@exodus/client-runtime/legacy-ade/thread-controls";
 import { restoreAttachmentOnlyBootstrapPrompt } from "@exodus/shared/composerContextReferences";
 import { composerDraftFromReviewCommentXml } from "../features/review/reviewCommentSelection";
 import {
@@ -106,10 +108,9 @@ import {
   compactionBlocksSteering,
   resolveComposerDispatchMode,
   type ActiveTurnComposerAction,
-} from "@exodus/client-runtime/state/composer-dispatch";
-import { Atom } from "effect/reactivity";
-import { AsyncResult } from "effect/reactivity";
-import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/conversation";
+import { Atom, AsyncResult } from "effect/reactivity";
+import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { prepareTurnAttachments } from "../lib/attachmentUpload";
 import { DEFAULT_FOLLOW_UP_BEHAVIOR } from "../lib/followUpBehavior";
 import { mobilePreferencesAtom } from "./preferences";

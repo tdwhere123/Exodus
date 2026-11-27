@@ -11,8 +11,8 @@ import {
   type ScheduledTaskId,
 } from "@exodus/contracts/protocol/identity";
 import type { ServerProviderSkill } from "@exodus/contracts/host";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import { resolveUserMessagePresentation } from "@exodus/client-runtime/user-message";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
+import { resolveUserMessagePresentation } from "@exodus/client-runtime/conversation";
 import { Link } from "@tanstack/react-router";
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironment } from "../../state/environments";

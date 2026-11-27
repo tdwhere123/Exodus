@@ -1,5 +1,5 @@
-import { EnvironmentRegistry } from "@exodus/client-runtime/connection";
-import { EnvironmentRpcSubscriptionObserver, request } from "@exodus/client-runtime/rpc";
+import { EnvironmentRegistry } from "@exodus/client-runtime/host/connection";
+import { EnvironmentRpcSubscriptionObserver, request } from "@exodus/client-runtime/transport/rpc";
 import type { BackgroundScope, ClientActivityReportInput } from "@exodus/contracts/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";

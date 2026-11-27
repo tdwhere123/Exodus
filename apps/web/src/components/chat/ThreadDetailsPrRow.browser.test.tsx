@@ -1,5 +1,5 @@
 import { ThreadDetailsIssueRows } from "./ThreadDetailsIssueRows";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   IssueTrackerKind,

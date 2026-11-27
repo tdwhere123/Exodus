@@ -1,4 +1,4 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import {
   defaultInstanceIdForDriver,
   type EnvironmentId,
@@ -11,7 +11,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";

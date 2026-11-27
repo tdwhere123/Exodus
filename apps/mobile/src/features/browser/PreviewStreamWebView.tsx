@@ -1,4 +1,4 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { Button } from "../../components/ui/Button";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
@@ -10,7 +10,7 @@ import {
   type PreviewStreamDownload,
   type PreviewStreamFileChooser,
   type PreviewStreamInput,
-} from "@exodus/client-runtime/preview/server-browser-stream";
+} from "@exodus/client-runtime/workspace";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { PreviewStreamHostSetup } from "@exodus/contracts/workspace";
 import {

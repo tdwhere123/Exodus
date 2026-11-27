@@ -7,9 +7,9 @@ import {
   linkBatchSummary,
   linkListState,
   runLinkBatch,
-} from "@exodus/client-runtime/link-batch";
-import { offersLinkedEnvironments } from "@exodus/client-runtime/link-request";
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+  offersLinkedEnvironments,
+} from "@exodus/client-runtime/host/connection";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { AuthAccessWriteScope, type AuthMcpClientAccess } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Result from "effect/Result";

@@ -2,8 +2,8 @@ import type { AssetCreateUrlResult, AssetResource } from "@exodus/contracts/cont
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { PreviewOpenInput, PreviewSessionSnapshot } from "@exodus/contracts/workspace";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
-import { mediaFileReference } from "@exodus/client-runtime/media-reference";
-import { type AtomCommandResult, mapAtomCommandResult } from "@exodus/client-runtime/state/runtime";
+import { mediaFileReference } from "@exodus/client-runtime/content";
+import { type AtomCommandResult, mapAtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";

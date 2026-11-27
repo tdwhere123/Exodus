@@ -64,7 +64,7 @@ vi.mock(import("../../state/use-atom-command"), () => ({
       : AsyncResult.failure(Cause.fail(new Error("Connection lost")))) as never,
 }));
 
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 
 import { render } from "../../../test/render";
 import { isMacPlatform } from "../../lib/utils";

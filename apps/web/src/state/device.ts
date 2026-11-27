@@ -1,10 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { createDeviceEnvironmentAtoms } from "@exodus/client-runtime/state/device";
 import {
+  createDeviceEnvironmentAtoms,
   type DeviceHubAccess,
   resolveDeviceHubAccess,
-} from "@exodus/client-runtime/state/deviceHubAccess";
-import { createEnvironmentRpcQueryAtomFamily } from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/workspace/device";
+import { createEnvironmentRpcQueryAtomFamily } from "@exodus/client-runtime/transport/rpc";
 import type { DeviceDetail, DeviceServiceState } from "@exodus/contracts/workspace";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";

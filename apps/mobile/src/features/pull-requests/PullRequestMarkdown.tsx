@@ -1,7 +1,7 @@
 import {
   splitPullRequestBody,
   type PullRequestBodySegment,
-} from "@exodus/client-runtime/pull-request-markdown";
+} from "@exodus/client-runtime/workspace/source-control";
 import { markdownTaskMarkerOffset } from "@exodus/shared/markdownTaskList";
 import type { ReactNode } from "react";
 import { View } from "react-native";
@@ -17,11 +17,9 @@ import { createContext, useContext, useMemo, useState } from "react";
 import {
   changeRequestReferenceAutolinker,
   resolveChangeRequestMediaUrl,
-} from "@exodus/client-runtime/pull-request-references";
-import {
   sourceControlClients,
   type ReferenceAutolink,
-} from "@exodus/client-runtime/source-control-clients";
+} from "@exodus/client-runtime/workspace/source-control";
 import { nativePullRequestMarkdown } from "./pullRequestAutolinks";
 
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";

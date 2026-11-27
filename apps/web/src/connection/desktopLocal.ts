@@ -1,4 +1,4 @@
-import type { ConnectionTarget } from "@exodus/client-runtime/connection";
+import type { ConnectionTarget } from "@exodus/client-runtime/host/connection";
 import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   type DesktopBridge,

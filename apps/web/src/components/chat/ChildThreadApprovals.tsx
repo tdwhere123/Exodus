@@ -1,12 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
-import type { ChildThreadApproval } from "@exodus/client-runtime/state/thread-requests";
-import { fullAccessOverrideExplanation } from "@exodus/client-runtime/state/thread-requests";
+import {
+  type ChildThreadApproval,
+  fullAccessOverrideExplanation,
+} from "@exodus/client-runtime/execution";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 import { useEnvironmentScope } from "../../state/session";

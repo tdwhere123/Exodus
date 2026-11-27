@@ -20,7 +20,7 @@ import {
   connectionErrorText,
   connectionStatusText,
   environmentMcpUrl,
-} from "@exodus/client-runtime/connection";
+} from "@exodus/client-runtime/host/connection";
 import * as Option from "effect/Option";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m, type MessageResolver } from "../../i18n/messages";

@@ -5,7 +5,7 @@ import {
   type VoiceStreamingSession,
   type VoiceInputErrorCode,
   type VoiceTranscriptionOptions,
-} from "@exodus/client-runtime/voice-input";
+} from "@exodus/client-runtime/content";
 import * as Schema from "effect/Schema";
 import { requestMicrophone } from "./requestMicrophone";
 import workletUrl from "./pcmWorklet.ts?worker&url";

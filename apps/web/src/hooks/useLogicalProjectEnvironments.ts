@@ -1,6 +1,5 @@
-import { availableScratchWorkspaceRoot } from "@exodus/client-runtime/operations/projects";
-import { isScratchProject } from "@exodus/client-runtime/state/projects";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import { availableScratchWorkspaceRoot, isScratchProject } from "@exodus/client-runtime/workspace";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { resolveEnvironmentMachineKind } from "@exodus/contracts/host";
 
@@ -8,7 +7,7 @@ import type { EnvironmentOption } from "../components/BranchToolbar.logic";
 import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
-} from "@exodus/client-runtime/state/project-grouping";
+} from "@exodus/client-runtime/workspace";
 import { useProjects } from "../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 import { useClientSettings } from "./useSettings";

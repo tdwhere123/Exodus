@@ -1,4 +1,4 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m as resolveMessage } from "~/i18n/messages";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 
@@ -7,11 +7,8 @@ import { CheckIcon } from "lucide-react";
 import { useState } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
-import {
-  deriveAvailableInstanceId,
-  deriveInstanceId,
-} from "@exodus/client-runtime/provider-instance-ids";
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { deriveAvailableInstanceId, deriveInstanceId } from "@exodus/client-runtime/execution";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import type { ProviderClientDefinition } from "@exodus/provider-core/client";
 import { AuthProvidersManageScope } from "@exodus/contracts/access";
 import {

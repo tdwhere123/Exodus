@@ -1,7 +1,7 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
-import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import type { DesktopUpdateChannel } from "@exodus/contracts/host";
 import { acceptsTrackSwitchRelease, desktopUpdateChannelOf } from "@exodus/shared/cliRelease";
 import { isMacPlatform } from "@exodus/shared/keybindings";

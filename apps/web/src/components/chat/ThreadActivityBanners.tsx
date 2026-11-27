@@ -4,14 +4,15 @@ import type {
   OrchestrationV2ProviderGoal,
   OrchestrationV2ProviderSession,
 } from "@exodus/contracts/execution";
-import type { EnvironmentThreadShell, ThreadStructure } from "@exodus/client-runtime/state/shell";
 import {
+  type EnvironmentThreadShell,
+  type ThreadStructure,
   presentPendingBackgroundWork,
   presentProviderGoal,
   type RunStopPresentation,
-} from "@exodus/client-runtime/state/thread-execution";
-import { childThreadInputsTitle } from "@exodus/client-runtime/state/threads";
-import { commandDisplayText } from "@exodus/client-runtime/work-log/command-label";
+  childThreadInputsTitle,
+} from "@exodus/client-runtime/execution";
+import { commandDisplayText } from "@exodus/client-runtime/execution/work-log";
 import { formatDuration } from "@exodus/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
 import { msg, T, Var } from "gt-react";

@@ -1,6 +1,6 @@
 import * as Dialog from "../../components/ui/Dialog";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
-import { resolveAssetUrl } from "@exodus/client-runtime/state/assets";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
+import { resolveAssetUrl } from "@exodus/client-runtime/content";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 import { useGT } from "gt-react-native";

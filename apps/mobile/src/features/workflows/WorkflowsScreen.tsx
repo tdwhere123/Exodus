@@ -9,7 +9,7 @@ import {
   type WorkflowListTab,
   type WorkflowRunNode,
   type WorkflowRunTone,
-} from "@exodus/client-runtime/workflows";
+} from "@exodus/client-runtime/workflow";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { WorkflowRunsSnapshot } from "@exodus/contracts/workflow";
 import { useAtomValue } from "@effect/atom-react";

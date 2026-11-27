@@ -5,9 +5,9 @@ import {
   type IssueCandidatesTarget,
   type IssueListTarget,
   type MergedIssueList,
-} from "@exodus/client-runtime/state/issues";
+} from "@exodus/client-runtime/workspace/source-control";
 import { useAtomValue } from "@effect/atom-react";
-import { selectEnvironmentQueryData } from "@exodus/client-runtime/state/runtime";
+import { selectEnvironmentQueryData } from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { IssueState, ThreadIssueLink } from "@exodus/contracts/workspace";
 import { Atom } from "effect/reactivity";

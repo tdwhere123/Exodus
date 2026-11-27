@@ -7,17 +7,17 @@ import {
 } from "@exodus/contracts/access";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { useAtomValue } from "@effect/atom-react";
-import { connectionErrorText, connectionStatusTitle } from "@exodus/client-runtime/connection";
+import { connectionErrorText, connectionStatusTitle } from "@exodus/client-runtime/host/connection";
 import {
   errorDisplayMessage,
   safeErrorLogAttributes,
   thrownErrorMessage,
-} from "@exodus/client-runtime/errors";
+} from "@exodus/client-runtime/host/diagnostics";
 import {
   isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,

@@ -1,22 +1,19 @@
 import {
   pullRequestLinkProject,
   resolveLinkPullRequestInput,
-} from "@exodus/client-runtime/pull-request-link-input";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
-import type {
-  EnvironmentProject,
-  EnvironmentThreadShell,
-} from "@exodus/client-runtime/state/shell";
+  sourceControlClients,
+} from "@exodus/client-runtime/workspace/source-control";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
+import type { EnvironmentProject, EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import {
   canStartThreadPullRequestWatch,
   planThreadPullRequestMutation,
-} from "@exodus/client-runtime/thread-pull-request-compatibility";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+} from "@exodus/client-runtime/legacy-ade/pr-watch";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";

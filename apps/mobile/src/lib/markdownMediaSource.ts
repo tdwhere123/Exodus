@@ -1,8 +1,8 @@
-import { classifyMarkdownImageSource } from "@exodus/client-runtime/markdown-images";
 import {
+  classifyMarkdownImageSource,
   resolveMediaSource,
   type ResolveMediaSourceInput,
-} from "@exodus/client-runtime/media-source";
+} from "@exodus/client-runtime/content";
 
 export function resolveMobileMarkdownMediaSource(href: string, input: ResolveMediaSourceInput) {
   const media = resolveMediaSource(href, input);

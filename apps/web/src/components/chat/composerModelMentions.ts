@@ -1,4 +1,4 @@
-import { rankComposerModelMentions } from "@exodus/client-runtime/composer-model-mentions";
+import { rankComposerModelMentions } from "@exodus/client-runtime/conversation";
 import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 
 import { isProviderInstancePickerReady, type ProviderInstanceEntry } from "../../providerInstances";

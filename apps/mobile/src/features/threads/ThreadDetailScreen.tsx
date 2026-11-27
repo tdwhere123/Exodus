@@ -1,5 +1,5 @@
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useSidebarWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceTabBar";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
@@ -7,31 +7,35 @@ import {
   isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { AsyncResult, Atom } from "effect/reactivity";
-import * as Dialog from "../../components/ui/Dialog";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { mobilePreferencesAtom } from "../../state/preferences";
-import { parseThreadKey, threadKey } from "@exodus/client-runtime/state/entities";
-import { createThreadVisitTracker } from "@exodus/client-runtime/state/thread-visits";
+import { parseThreadKey, threadKey } from "@exodus/client-runtime/protocol/identity";
+import { createThreadVisitTracker } from "@exodus/client-runtime/legacy-ade/thread-controls";
 import { useChildThreadInputs, useThreadReportedModelSelection } from "../../state/entities";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import * as Dialog from "../../components/ui/Dialog";
 import {
   effectiveSnoozed,
   threadWokeAt,
   isThreadWokeUnseen,
   snoozeWakeLabel,
-} from "@exodus/client-runtime/state/thread-settled";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import type { WorktreeSetupCardProps } from "./worktree-setup-card";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
-import { type EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
-import type { HandoffEndpoints } from "@exodus/client-runtime/handoff";
-import { queuedRunEditBlockedReason } from "@exodus/client-runtime/queued-run-edit";
-import { childThreadInputsTitle } from "@exodus/client-runtime/state/threads";
+import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/host/connection";
+import {
+  type EnvironmentThreadShell,
+  childThreadInputsTitle,
+  resolveProviderSkillsForCwd,
+} from "@exodus/client-runtime/execution";
+import {
+  type HandoffEndpoints,
+  queuedRunEditBlockedReason,
+} from "@exodus/client-runtime/conversation";
 import { useKeyboardScrollToEnd } from "@legendapp/list/keyboard";
-import { resolveProviderSkillsForCwd } from "@exodus/client-runtime/providerSkills";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { NativeLayoutObserver } from "../../native/NativeLayoutObserver";
 import {
@@ -60,7 +64,7 @@ import {
   sendApprovalFeedback,
   type ApprovalResponder,
   type ThreadUserInputQuestion,
-} from "@exodus/client-runtime/state/thread-requests";
+} from "@exodus/client-runtime/execution";
 import { useDeadlinePassed } from "../../lib/clock";
 import {
   BACKGROUND_WORK_STOP_RETRY_AFTER_MS,
@@ -69,16 +73,14 @@ import {
   limitRecoveryOwnsSnooze,
   presentPendingBackgroundWork,
   presentProviderGoal,
-} from "@exodus/client-runtime/state/thread-execution";
-import { resolveSubagentPillSegment } from "@exodus/client-runtime/state/thread-subagents";
-import {
+  resolveSubagentPillSegment,
   formatModelSelectionEffort,
   type ProviderSubagentStatus,
-} from "@exodus/client-runtime/state/thread-execution";
+} from "@exodus/client-runtime/execution";
 import { formatModelSlugName, resolveSelectableModel } from "@exodus/shared/model";
 import type { QueuedRunEdit } from "../../state/queued-run-edit";
 import type { FollowUpBehavior } from "../../lib/followUpBehavior";
-import type { ActiveTurnComposerAction } from "@exodus/client-runtime/state/composer-dispatch";
+import type { ActiveTurnComposerAction } from "@exodus/client-runtime/conversation";
 import * as Haptics from "expo-haptics";
 import {
   useCallback,
@@ -171,8 +173,10 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { threadStreamHaptics } from "./threadStreamHaptics";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { orchestrationEnvironment } from "../../state/orchestration";
-import type { PendingUserInputDraftAnswer } from "@exodus/client-runtime/state/pending-user-input";
-import type { RunStopPresentation } from "@exodus/client-runtime/state/thread-execution";
+import type {
+  PendingUserInputDraftAnswer,
+  RunStopPresentation,
+} from "@exodus/client-runtime/execution";
 import type {
   PendingApproval,
   PendingUserInput,
@@ -218,7 +222,7 @@ import type { ThreadContentPresentation } from "./threadContentPresentation";
 import { resolveThreadFeedSubmissionAnchor } from "./thread-feed-scroll-position";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { useGlobalVoiceInput } from "../voice-input/VoiceInputProvider";
-import { voiceInputBlocksSubmission } from "@exodus/client-runtime/voice-input";
+import { voiceInputBlocksSubmission } from "@exodus/client-runtime/content";
 
 export interface ThreadDetailScreenProps {
   readonly header?: React.ReactNode;

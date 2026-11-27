@@ -1,16 +1,16 @@
 import {
   legacyThreadPullRequestKey,
   threadPullRequestKeyOf,
-} from "@exodus/client-runtime/thread-pull-requests";
+} from "@exodus/client-runtime/workspace/source-control";
 import {
   composerPullRequestsFromLinks,
   filterComposerPullRequestMatches,
   withLinkedComposerPullRequestsFirst,
 } from "@exodus/shared/composerPullRequestMatches";
-import { resolveFilesystemReadAccess } from "@exodus/client-runtime/state/filesystem";
+import { resolveFilesystemReadAccess } from "@exodus/client-runtime/workspace";
 import { environmentSession } from "./session";
 import { useEnvironmentPresentation } from "./presentation";
-import type { VcsRefTarget } from "@exodus/client-runtime/state/vcs";
+import type { VcsRefTarget } from "@exodus/client-runtime/workspace/source-control";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ProjectedTurnItem } from "@exodus/contracts/execution";
 import type { ThreadPullRequestLink, VcsListRefsResult, VcsRef } from "@exodus/contracts/workspace";
@@ -22,12 +22,12 @@ import {
   type SettledThreadSearch,
   type ThreadSearchResultsState,
   type ThreadSearchScope,
-} from "@exodus/client-runtime/state/thread-search";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { THREAD_SEARCH_QUERY_MAX_LENGTH } from "@exodus/contracts/legacy-ade";
 import { messageSearchTokens } from "@exodus/shared/paletteSearch";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
-import { turnItemDetailRevision } from "@exodus/client-runtime/work-log/item-detail";
+import { turnItemDetailRevision } from "@exodus/client-runtime/execution/work-log";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useMemo, useState } from "react";

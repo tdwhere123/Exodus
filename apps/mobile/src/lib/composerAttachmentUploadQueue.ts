@@ -1,7 +1,9 @@
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ServerConfig } from "@exodus/contracts/host";
-import { clampFileAttachmentUploadBytes } from "@exodus/client-runtime/state/attachments";
-import type { AttachmentUploadStatus } from "@exodus/client-runtime/state/attachment-uploads";
+import {
+  clampFileAttachmentUploadBytes,
+  type AttachmentUploadStatus,
+} from "@exodus/client-runtime/content";
 import { msg } from "gt-react-native";
 import { m, type MessageResolver } from "../i18n/messages";
 

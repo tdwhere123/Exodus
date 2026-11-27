@@ -1,8 +1,8 @@
 import { msg, useGT, useMessages } from "gt-react";
-import { errorDisplayMessage, thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage, thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
-import type { EnvironmentServerConfig } from "@exodus/client-runtime/connection";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentServerConfig } from "@exodus/client-runtime/host/connection";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget } from "../../composerDraftStore";
 import type { ComposerHandleRef } from "../../composerHandleContext";
@@ -28,24 +28,24 @@ import {
   effectiveSnoozed,
   snoozeWakeLabel,
   threadWokeAt,
-} from "@exodus/client-runtime/state/thread-settled";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import {
   BACKGROUND_WORK_STOP_RETRY_AFTER_MS,
   type BackgroundWorkStopRequest,
   isBackgroundWorkStopPending,
-} from "@exodus/client-runtime/state/thread-execution";
+} from "@exodus/client-runtime/execution";
 import { useAcknowledgeThreadWoke, useThreadActions } from "../../hooks/useThreadActions";
 import { settleAndAdvance } from "../../settleAndAdvance";
 import type { ChatShortcutCommands } from "./useChatShortcuts";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
-import { scopedThreadKey, scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import { type SetStateAction, useRef, useState } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { useUiStateStore } from "../../uiStateStore";
 import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
 import { AlarmClockIcon, CheckCircle2Icon } from "lucide-react";
@@ -74,10 +74,13 @@ import {
 } from "./ThreadActivityBanners";
 import { useForceStopThread } from "./useForceStopThread";
 import { useAtomValue } from "@effect/atom-react";
-import type { RunStopPresentation } from "@exodus/client-runtime/state/thread-execution";
+import type { RunStopPresentation } from "@exodus/client-runtime/execution";
 import { Atom } from "effect/reactivity";
 import { environmentThreadDetails } from "../../state/threads";
-import { type SideThreadOpenIntent, sideThreadKindOf } from "@exodus/client-runtime/side-thread";
+import {
+  type SideThreadOpenIntent,
+  sideThreadKindOf,
+} from "@exodus/client-runtime/legacy-ade/thread-ui";
 import { openSideThread, resolveThreadOpenRoute } from "../../lib/sideChatPane";
 import type { useLocalDispatchState } from "./useLocalDispatchState";
 const RELATED_THREAD_SHELL_WAIT_MS = 1_000;

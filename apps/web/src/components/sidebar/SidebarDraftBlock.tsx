@@ -12,7 +12,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "~/lib/utils";

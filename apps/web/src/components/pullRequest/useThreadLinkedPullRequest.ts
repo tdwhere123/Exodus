@@ -1,12 +1,12 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { ThreadLinkedPullRequest, VcsStatusResult } from "@exodus/contracts/workspace";
-import { scopedThreadKey } from "@exodus/client-runtime/environment";
+import { scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { msg } from "gt-react";
 import { useEffect, useRef } from "react";
 import { m } from "~/i18n/messages";

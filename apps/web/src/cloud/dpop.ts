@@ -1,6 +1,6 @@
 import { msg } from "gt-react";
 import { m } from "../i18n/messages";
-import { DpopProof } from "@exodus/client-runtime/relay";
+import { DpopProof } from "@exodus/client-runtime/host/connection";
 import { computeDpopJwkThumbprint, DpopPublicJwk } from "@exodus/shared/dpop";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";

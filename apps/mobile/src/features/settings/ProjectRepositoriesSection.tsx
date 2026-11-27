@@ -1,12 +1,9 @@
-import {
-  appendTrackedFolders,
-  suggestedTrackedFolders,
-} from "@exodus/client-runtime/state/projects";
+import { appendTrackedFolders, suggestedTrackedFolders } from "@exodus/client-runtime/workspace";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+} from "@exodus/client-runtime/transport/rpc";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import { AuthFilesystemReadScope, AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
   PROJECT_TRACKED_FOLDERS_MAX,

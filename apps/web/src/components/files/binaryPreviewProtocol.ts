@@ -1,11 +1,7 @@
 import type { PreviewFailure } from "./previewFailure";
-import { ARCHIVE_MAX_BYTES } from "@exodus/client-runtime/zip/bounded-zip";
+import { ARCHIVE_MAX_BYTES } from "@exodus/client-runtime/workspace/files/zip";
 
-export {
-  ARCHIVE_ENTRY_MAX_BYTES,
-  ARCHIVE_MAX_ENTRIES,
-  ARCHIVE_MAX_RATIO,
-} from "@exodus/client-runtime/zip/bounded-zip";
+export { ARCHIVE_ENTRY_MAX_BYTES, ARCHIVE_MAX_ENTRIES, ARCHIVE_MAX_RATIO } from "@exodus/client-runtime/workspace/files/zip";
 export const BINARY_PREVIEW_MAX_BYTES = ARCHIVE_MAX_BYTES;
 export const SQLITE_PAGE_SIZE = 50;
 

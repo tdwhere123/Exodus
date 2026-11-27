@@ -45,8 +45,8 @@ import type {
   ConnectionCatalogEntry,
   EnvironmentConnectionLease,
   RouteCheck,
-} from "@exodus/client-runtime/connection";
-import type { WsRpcProtocolClient } from "@exodus/client-runtime/rpc";
+} from "@exodus/client-runtime/host/connection";
+import type { WsRpcProtocolClient } from "@exodus/client-runtime/transport/rpc";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@exodus/shared/keybindings";
 import { APP_VERSION } from "~/branding";
 import * as DateTime from "effect/DateTime";

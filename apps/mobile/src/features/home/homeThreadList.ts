@@ -2,15 +2,12 @@ import {
   buildProjectGroups,
   pickableProjectGroups,
   resolveScratchProjectScopeKey,
-} from "@exodus/client-runtime/state/project-grouping";
-import type {
-  EnvironmentProject,
-  EnvironmentThreadShell,
-} from "@exodus/client-runtime/state/shell";
+} from "@exodus/client-runtime/workspace";
+import type { EnvironmentProject, EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import {
   getThreadSortTimestamp,
   toSortableTimestamp,
-} from "@exodus/client-runtime/state/thread-sort";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
   ScopedProjectRef,

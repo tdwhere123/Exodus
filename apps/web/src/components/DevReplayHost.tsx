@@ -1,8 +1,8 @@
 import { m } from "../i18n/messages";
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { ProviderInstanceId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";

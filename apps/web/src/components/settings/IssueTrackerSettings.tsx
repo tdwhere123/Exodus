@@ -7,8 +7,8 @@ import {
   issueTrackerBindings,
   issueTrackerScopeOptions,
   issueTrackerSummary,
-} from "@exodus/client-runtime/state/issue-trackers";
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/workspace/source-control";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, ExternalLinkIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState, type ElementType } from "react";

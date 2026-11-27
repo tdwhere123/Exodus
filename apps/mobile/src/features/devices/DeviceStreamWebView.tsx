@@ -11,7 +11,7 @@ import {
 import { decodeOptions, msg, useGT } from "gt-react-native";
 import { Platform, View } from "react-native";
 import { WebView } from "react-native-webview";
-import type { DeviceStreamStatus } from "@exodus/client-runtime/device/stream";
+import type { DeviceStreamStatus } from "@exodus/client-runtime/workspace/device";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText } from "../../components/ui/AppText";

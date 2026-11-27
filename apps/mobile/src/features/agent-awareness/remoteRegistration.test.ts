@@ -12,7 +12,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import { Cookies, FetchHttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { ManagedRelay } from "@exodus/client-runtime/relay";
+import { ManagedRelay } from "@exodus/client-runtime/host/connection";
 
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { RelayAgentActivityAggregateState } from "@exodus/contracts/host/relay";

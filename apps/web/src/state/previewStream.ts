@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { PREVIEW_STREAM_BASE_PATH } from "@exodus/client-runtime/preview/server-browser-stream";
+import { PREVIEW_STREAM_BASE_PATH } from "@exodus/client-runtime/workspace";
 import {
   type DeviceHubAccess,
   resolveDeviceHubAccess,
-} from "@exodus/client-runtime/state/deviceHubAccess";
+} from "@exodus/client-runtime/workspace/device";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

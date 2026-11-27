@@ -1,5 +1,9 @@
 import { DiffHunksRenderer, hydratePartialDiff, type FileDiffMetadata } from "@pierre/diffs";
-import { excerptRows, fileDiffRows, rowsToPatch } from "@exodus/client-runtime/review-guide-tour";
+import {
+  excerptRows,
+  fileDiffRows,
+  rowsToPatch,
+} from "@exodus/client-runtime/workspace/source-control";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it } from "vite-plus/test";

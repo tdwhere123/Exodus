@@ -1,14 +1,14 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useParams } from "@tanstack/react-router";
-import { scopeProjectRef } from "@exodus/client-runtime/environment";
+import { scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { projectCloneDisplayName, type ProjectCloneSnapshot } from "@exodus/contracts/workspace";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
-import { projectCloneProgressSummary } from "@exodus/client-runtime/contract-labels";
+import { projectCloneProgressSummary } from "@exodus/client-runtime/host";
 import { useEffect, useRef } from "react";
 import { msg } from "gt-react";
 

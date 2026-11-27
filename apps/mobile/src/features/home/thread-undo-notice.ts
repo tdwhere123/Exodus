@@ -1,4 +1,4 @@
-import * as ThreadUndo from "@exodus/client-runtime/state/thread-undo";
+import * as ThreadUndo from "@exodus/client-runtime/legacy-ade/thread-controls";
 import { useSyncExternalStore } from "react";
 
 type UndoNotice = {

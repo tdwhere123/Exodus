@@ -1,5 +1,5 @@
-import { canCreateProjectInEnvironment } from "@exodus/client-runtime/operations/projects";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import { canCreateProjectInEnvironment } from "@exodus/client-runtime/workspace";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import { AuthSourceControlWriteScope } from "@exodus/contracts/access";
 import { resolveEnvironmentMachineKind } from "@exodus/contracts/host";
 

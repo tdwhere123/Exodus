@@ -1,5 +1,5 @@
-import { Persistence } from "@exodus/client-runtime/platform";
-import { EnvironmentQueryStore } from "@exodus/client-runtime/state/query-persistence";
+import { Persistence } from "@exodus/client-runtime/host/connection";
+import { EnvironmentQueryStore } from "@exodus/client-runtime/transport/rpc";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";

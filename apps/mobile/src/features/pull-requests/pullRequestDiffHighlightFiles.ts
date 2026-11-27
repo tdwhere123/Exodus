@@ -1,7 +1,7 @@
 import {
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import type {
   PullRequestDiffFileContentsInput,
   PullRequestDiffFileContentsResult,

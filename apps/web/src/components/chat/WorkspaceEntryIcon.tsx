@@ -1,5 +1,5 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { formatAttachmentSize } from "@exodus/client-runtime/state/attachments";
+import { formatAttachmentSize } from "@exodus/client-runtime/content";
 import { useMessages } from "gt-react";
 
 import { useFileMetadata } from "../../hooks/useFileMetadata";

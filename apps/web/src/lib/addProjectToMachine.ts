@@ -1,10 +1,10 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import {
   executeAtomQuery,
   runAtomCommand,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
-import { scopedProjectKey } from "@exodus/client-runtime/environment";
+} from "@exodus/client-runtime/transport/rpc";
+import { scopedProjectKey } from "@exodus/client-runtime/protocol/identity";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ProjectCloneSnapshot } from "@exodus/contracts/workspace";
 import type { ScopedProjectRef } from "@exodus/contracts/host";

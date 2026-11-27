@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import {
   followLinkedThread,
   type LinkedThreadView as LinkedThreadState,
-} from "@exodus/client-runtime/linked-thread";
+} from "@exodus/client-runtime/host/connection";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ThreadHistoryPage } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
@@ -12,7 +12,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { vi } from "vite-plus/test";
 
-import { v2Projection } from "../../../../../packages/client-runtime/test/state/orchestrationV2TestFixtures";
+import { v2Projection } from "../../../../../packages/client-runtime/test/testkit/orchestrationV2TestFixtures";
 import { useLinkedThreadView } from "../../state/linkedThread";
 import { LinkedThreadView } from "./LinkedThreadSheet";
 

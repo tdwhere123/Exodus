@@ -2,11 +2,11 @@ import { useAuth } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ScopedProjectRef, ServerProvider } from "@exodus/contracts/host";
-import { resolveProviderInstanceDisplayName as agentName } from "@exodus/client-runtime/state/provider-instance-display";
+import { resolveProviderInstanceDisplayName as agentName } from "@exodus/client-runtime/execution";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import {
   AuthProvidersManageScope,
   AuthRelayReadScope,

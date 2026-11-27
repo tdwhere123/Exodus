@@ -1,13 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
-import { sourceControlInstallHintText } from "@exodus/client-runtime/contract-labels";
-import { isSourceControlProviderOffered } from "@exodus/client-runtime/operations/projects";
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { sourceControlInstallHintText } from "@exodus/client-runtime/host";
+import { isSourceControlProviderOffered } from "@exodus/client-runtime/workspace";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import {
   readHostCredentialSettings,
   sourceControlClients,
   type SourceControlDefinition,
   type SourceControlHostCredentials,
-} from "@exodus/client-runtime/source-control-clients";
+} from "@exodus/client-runtime/workspace/source-control";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { SettingsSecretValue } from "@exodus/contracts/host";
 import type { SourceControlProviderDiscoveryItem } from "@exodus/contracts/workspace";

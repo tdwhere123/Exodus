@@ -1,8 +1,8 @@
 import {
   worktreeRepositoryChoices,
   type WorktreeRepositoryChoice,
-} from "@exodus/client-runtime/state/thread-repositories";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+  type EnvironmentProject,
+} from "@exodus/client-runtime/execution";
 
 import { filesystemEnvironment } from "~/state/filesystem";
 import { useEnvironmentQuery } from "~/state/query";

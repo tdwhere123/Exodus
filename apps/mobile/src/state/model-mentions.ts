@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { collectComposerModelMentions } from "@exodus/client-runtime/composer-model-mentions";
+import { collectComposerModelMentions } from "@exodus/client-runtime/conversation";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";

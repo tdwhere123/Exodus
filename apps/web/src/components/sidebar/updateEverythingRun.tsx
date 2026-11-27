@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AVAILABLE_CONNECTION_STATE } from "@exodus/client-runtime/connection";
+import { AVAILABLE_CONNECTION_STATE } from "@exodus/client-runtime/host/connection";
 import {
   nudgeReconnectDuringUpdateRestart,
   serverUpdateStateAtom,
-} from "@exodus/client-runtime/state/server";
+} from "@exodus/client-runtime/host";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ServerConfig } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";

@@ -1,12 +1,12 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useComposerMenuState } from "../chat/useComposerMenuState";
 import { m as resolveMessage } from "../../i18n/messages";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import { useEnvironmentsWithScope } from "../../state/session";
-import { mapAtomCommandResult, settlePromise } from "@exodus/client-runtime/state/runtime";
-import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/environment";
-import { planProjectRemoval } from "@exodus/client-runtime/state/projects";
+import { mapAtomCommandResult, settlePromise } from "@exodus/client-runtime/transport/rpc";
+import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
+import { planProjectRemoval } from "@exodus/client-runtime/workspace";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { SidebarProjectGroupingMode } from "@exodus/contracts/host";
 import {
@@ -24,7 +24,7 @@ import { useComposerDraftStore } from "../../composerDraftStore";
 import { releaseProjectDraftUploads } from "../../lib/composerDraftUploads";
 import { persistClientSettingsUpdate, useClientSettings } from "../../hooks/useSettings";
 import { readLocalApi } from "../../localApi";
-import { derivePhysicalProjectKey } from "@exodus/client-runtime/state/project-grouping";
+import { derivePhysicalProjectKey } from "@exodus/client-runtime/workspace";
 import {
   PROJECT_GROUPING_MODE_LABELS,
   withProjectGroupingOverride,

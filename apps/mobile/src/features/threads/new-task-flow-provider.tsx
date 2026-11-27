@@ -1,5 +1,5 @@
 import { ActiveNewTaskContext } from "../../state/active-new-task";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { msg, useMessages } from "gt-react-native";
 import { resolveNewThreadModelSelection } from "@exodus/shared/usageLimits";
 import { useNowMinuteMs } from "../../lib/clock";
@@ -72,13 +72,13 @@ import {
   useRemoteConnectionStatus,
   useSavedRemoteConnections,
 } from "../../state/use-remote-environment-registry";
-import { availableScratchWorkspaceRoot } from "@exodus/client-runtime/operations/projects";
+import { availableScratchWorkspaceRoot } from "@exodus/client-runtime/workspace";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
-import { EnvironmentProject } from "@exodus/client-runtime/state/shell";
-import { type VcsRef } from "@exodus/client-runtime/state/vcs";
+} from "@exodus/client-runtime/transport/rpc";
+import { EnvironmentProject } from "@exodus/client-runtime/execution";
+import type { VcsRef } from "@exodus/client-runtime/workspace/source-control";
 import {
   buildHomeProjectScopes,
   sortHomeProjectScopes,
@@ -110,7 +110,7 @@ import {
   resolveWorktreeRepositorySelection,
   type WorktreeRepositoryChoice,
   type WorktreeRepositorySelection,
-} from "@exodus/client-runtime/state/thread-repositories";
+} from "@exodus/client-runtime/execution";
 import { useConnectionsReady, useWorkspaceEnvironments } from "../../state/workspace";
 
 type WorkspaceMode = "local" | "worktree";

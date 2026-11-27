@@ -1,8 +1,10 @@
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { AsyncResult } from "effect/reactivity";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
-import { limitRecoveryOwnsSnooze } from "@exodus/client-runtime/state/thread-execution";
+import {
+  type EnvironmentThreadShell,
+  limitRecoveryOwnsSnooze,
+} from "@exodus/client-runtime/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
@@ -10,7 +12,6 @@ import {
   CHATGPT_WORKSPACE_ADMIN_REQUEST,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
 } from "@exodus/shared/usageLimits";
-import * as Clipboard from "expo-clipboard";
 import { T, useGT } from "gt-react-native";
 import { m } from "../../i18n/messages";
 import { useState } from "react";
@@ -21,6 +22,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useDeadlinePassed } from "../../lib/clock";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import * as Clipboard from "expo-clipboard";
 
 export function UsageLimitRecoveryCard({
   thread,

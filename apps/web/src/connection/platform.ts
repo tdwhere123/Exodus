@@ -3,8 +3,6 @@ import {
   ClientCapabilities,
   PlatformConnectionSource,
   Persistence,
-} from "@exodus/client-runtime/platform";
-import {
   BearerConnectionCredential,
   BearerConnectionProfile,
   BearerConnectionRegistration,
@@ -19,11 +17,12 @@ import {
   PrimaryConnectionTarget,
   sshTargetKey,
   Wakeups,
-} from "@exodus/client-runtime/connection";
-import { bootstrapRemoteBearerSession } from "@exodus/client-runtime/authorization";
-import { fetchRemoteEnvironmentDescriptor } from "@exodus/client-runtime/environment";
-import { managedRelayAccountChanges, managedRelaySessionAtom } from "@exodus/client-runtime/relay";
-import { EnvironmentRpcRequestObserver } from "@exodus/client-runtime/rpc";
+  fetchRemoteEnvironmentDescriptor,
+  managedRelayAccountChanges,
+  managedRelaySessionAtom,
+} from "@exodus/client-runtime/host/connection";
+import { bootstrapRemoteBearerSession } from "@exodus/client-runtime/access";
+import { EnvironmentRpcRequestObserver } from "@exodus/client-runtime/transport/rpc";
 import { AuthStandardClientScopes } from "@exodus/contracts/access";
 import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,

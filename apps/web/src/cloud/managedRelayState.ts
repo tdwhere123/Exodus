@@ -7,11 +7,11 @@ import {
   managedRelaySessionAtom,
   readManagedRelaySnapshotState,
   unlinkManagedRelayT3Chat,
-} from "@exodus/client-runtime/relay";
+} from "@exodus/client-runtime/host/connection";
 import {
   createAtomCommandScheduler,
   createRuntimeCommand,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import {
   DEFAULT_MANAGED_TUNNEL_LIMIT,
   T3CHAT_PLAN_TUNNEL_LIMITS,

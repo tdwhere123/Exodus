@@ -1,5 +1,5 @@
 import { T, useGT, useMessages, Var } from "gt-react-native";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
 import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMarker";
 import { DraftThreadHeader } from "./DraftThreadHeader";
@@ -19,8 +19,8 @@ import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
-import { pickableProjectGroups } from "@exodus/client-runtime/state/project-grouping";
-import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { pickableProjectGroups } from "@exodus/client-runtime/workspace";
+import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import {
   CommonActions,
   StackActions,

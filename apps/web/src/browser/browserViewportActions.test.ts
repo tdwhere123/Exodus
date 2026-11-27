@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   updatePreviewServerSnapshot: vi.fn(),
 }));
 
-vi.mock("@exodus/client-runtime/state/runtime", () => ({
+vi.mock("@exodus/client-runtime/transport/rpc", () => ({
   runAtomCommand: mocks.runAtomCommand,
   squashAtomCommandFailure: (result: { readonly error: unknown }) => result.error,
 }));

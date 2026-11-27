@@ -1,7 +1,7 @@
 import { T, msg, useGT, useMessages } from "gt-react";
 import { type MessageResolver } from "~/i18n/messages";
 import type { WorktreeSetupSnapshot, WorktreeSetupStage } from "@exodus/contracts/workspace";
-import { worktreeSetupStageLabel } from "@exodus/client-runtime/contract-labels";
+import { worktreeSetupStageLabel } from "@exodus/client-runtime/host";
 import { formatDuration } from "@exodus/shared/orchestrationTimingCopy";
 import {
   CheckIcon,

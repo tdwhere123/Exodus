@@ -1,11 +1,11 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { T, useGT, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { AuthProvidersManageScope } from "@exodus/contracts/access";
 import type { ProviderAuthResponse } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";

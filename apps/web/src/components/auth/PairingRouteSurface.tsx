@@ -1,6 +1,6 @@
 import { Alert, AlertDescription } from "../ui/alert";
 import type { AuthSessionState } from "@exodus/contracts/access";
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import React, { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
 

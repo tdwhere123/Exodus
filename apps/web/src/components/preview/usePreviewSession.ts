@@ -3,7 +3,7 @@ import {
   parseScopedThreadKey,
   scopeThreadRef,
   scopedThreadKey,
-} from "@exodus/client-runtime/environment";
+} from "@exodus/client-runtime/protocol/identity";
 import { ThreadId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import * as Schema from "effect/Schema";

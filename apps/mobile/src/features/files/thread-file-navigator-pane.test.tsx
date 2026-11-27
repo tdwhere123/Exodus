@@ -5,7 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 const queries = vi.hoisted(() => [] as { cwd: string | null; searchQuery: string }[]);
 
-vi.mock("@exodus/client-runtime/state/filesystem", () => ({
+vi.mock("@exodus/client-runtime/workspace", () => ({
   resolveFilesystemReadAccess: () => ({ canReadFiles: true, isPending: false }),
 }));
 vi.mock("../../state/session", () => ({ environmentSession: { sessionStateAtom: () => null } }));

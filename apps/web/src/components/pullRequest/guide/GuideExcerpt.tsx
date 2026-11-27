@@ -36,7 +36,11 @@ import {
   toViewerSide,
 } from "../PullRequestReviewAnnotation";
 import type { PendingReviewComment } from "../pullRequestReviewStore";
-import { excerptRows, fileDiffRows, rowsToPatch } from "@exodus/client-runtime/review-guide-tour";
+import {
+  excerptRows,
+  fileDiffRows,
+  rowsToPatch,
+} from "@exodus/client-runtime/workspace/source-control";
 import type { PullRequestCompletionScope } from "../PullRequestMarkdownTextarea";
 import { excerptLoader } from "./GuideExcerpt.logic";
 import { GuideNoteMarker } from "./GuideNotes";

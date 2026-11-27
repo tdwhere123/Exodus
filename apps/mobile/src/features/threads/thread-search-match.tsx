@@ -1,5 +1,5 @@
 import { findSearchTokenRanges, splitSearchText } from "@exodus/shared/paletteSearch";
-import type { EnvironmentThreadSearchMatch } from "@exodus/client-runtime/state/thread-search";
+import type { EnvironmentThreadSearchMatch } from "@exodus/client-runtime/legacy-ade/thread-shell";
 
 import { useGT } from "gt-react-native";
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { scopeProjectRef } from "@exodus/client-runtime/environment";
+import { scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
 import {
   INCOGNITO_BROWSER_PROFILE_ID,
   type BrowserProfileId,

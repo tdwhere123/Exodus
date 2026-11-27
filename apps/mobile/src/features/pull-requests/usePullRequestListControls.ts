@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { AsyncResult } from "effect/reactivity";
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";

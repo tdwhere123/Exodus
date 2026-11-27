@@ -1,13 +1,12 @@
 import { useGT } from "gt-react-native";
 import { RegistryContext } from "@effect/atom-react";
-import { offersLinkedEnvironments } from "@exodus/client-runtime/link-request";
-import { peerLinkHealth } from "@exodus/client-runtime/state/peerLinks";
+import { offersLinkedEnvironments, peerLinkHealth } from "@exodus/client-runtime/host/connection";
 import { useFocusEffect } from "@react-navigation/native";
 import { AuthAccessReadScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import * as DateTime from "effect/DateTime";
 import { useCallback, useContext, useState } from "react";
 import { AppState, View } from "react-native";
+import * as DateTime from "effect/DateTime";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { useEnvironmentServerConfig } from "../../state/entities";

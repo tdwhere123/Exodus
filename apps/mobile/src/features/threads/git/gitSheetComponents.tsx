@@ -1,4 +1,4 @@
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { changeRequestTermKind } from "../../../lib/changeRequestTerm";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { msg } from "gt-react-native";

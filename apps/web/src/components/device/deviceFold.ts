@@ -1,7 +1,6 @@
-import type { DeviceHubAccess } from "@exodus/client-runtime/state/deviceHubAccess";
-import { withDeviceHubQuery } from "@exodus/client-runtime/state/deviceHubAccess";
-import * as Schema from "effect/Schema";
+import { type DeviceHubAccess, withDeviceHubQuery } from "@exodus/client-runtime/workspace/device";
 import { msg } from "gt-react";
+import * as Schema from "effect/Schema";
 
 import { m } from "~/i18n/messages";
 

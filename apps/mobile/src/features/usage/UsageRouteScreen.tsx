@@ -8,7 +8,7 @@ import {
   updatingProvidersLabel,
   usageEnvironmentProgress,
   usageProgress,
-} from "@exodus/client-runtime/state/usage-progress";
+} from "@exodus/client-runtime/execution";
 import {
   isCompatibleUsageContractVersion,
   isModelCostUnknown,

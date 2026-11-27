@@ -1,14 +1,12 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import {
   formatFilePathForClipboard,
   type MediaActionId,
-} from "@exodus/client-runtime/media-actions";
-import {
   mediaReferenceFileName,
   type MediaReference,
-} from "@exodus/client-runtime/media-reference";
-import { resolveAssetUrl } from "@exodus/client-runtime/state/assets";
-import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+  resolveAssetUrl,
+} from "@exodus/client-runtime/content";
+import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import {
   AuthFilesystemReadScope,
   sessionGrantsScope,

@@ -4,7 +4,7 @@ import type {
   ServerInstallation,
   ServerSelfUpdateCapability,
 } from "@exodus/contracts/host";
-import type { ServerUpdateState } from "@exodus/client-runtime/state/server";
+import type { ServerUpdateState } from "@exodus/client-runtime/host";
 import { compareSemverVersions, parseSemver } from "@exodus/shared/semver";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";

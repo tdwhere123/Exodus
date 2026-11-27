@@ -1,9 +1,9 @@
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import {
   isActiveSubagentStatus,
   type RuntimeSubagent,
   type SubagentWorkflowGroup,
-} from "@exodus/client-runtime/state/subagentRuntime";
+} from "@exodus/client-runtime/execution";
 import { ThreadId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";

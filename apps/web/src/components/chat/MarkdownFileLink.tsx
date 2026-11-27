@@ -1,11 +1,11 @@
 import { useNativeFileDrag } from "../../useNativeFileDrag";
 import { useAssetUrlState } from "../../assets/assetUrls";
-import { formatFilePathForClipboard } from "@exodus/client-runtime/media-actions";
+import { formatFilePathForClipboard } from "@exodus/client-runtime/content";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import type { ContextMenuSource, ScopedThreadRef } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { memo, useState, type MouseEvent as ReactMouseEvent } from "react";

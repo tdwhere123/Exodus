@@ -1,5 +1,5 @@
-import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
-import type { AssetUrlState as SharedAssetUrlState } from "@exodus/client-runtime/state/assets";
+import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/host/connection";
+import type { AssetUrlState as SharedAssetUrlState } from "@exodus/client-runtime/content";
 
 export type AssetUrlFailureReason = "disconnected" | "failed" | "missing-file-access";
 

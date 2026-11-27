@@ -9,7 +9,7 @@ import type {
   PullRequestReviewDecision,
   PullRequestState,
 } from "@exodus/contracts/workspace";
-import { formatDiffCount } from "@exodus/client-runtime/diff-count";
+import { formatDiffCount } from "@exodus/client-runtime/workspace/source-control";
 import {
   CircleCheckIcon,
   CircleDashedIcon,

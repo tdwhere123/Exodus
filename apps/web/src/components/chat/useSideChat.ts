@@ -1,15 +1,15 @@
 import { msg } from "gt-react";
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
 import type { ModelSelection, RuntimeMode } from "@exodus/contracts/execution";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import type { StartThreadTurnInput } from "@exodus/client-runtime/operations";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
+import type { StartThreadTurnInput } from "@exodus/client-runtime/legacy-ade/thread-controls";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { useRef } from "react";
 
 import { newMessageId, newThreadId } from "~/lib/utils";

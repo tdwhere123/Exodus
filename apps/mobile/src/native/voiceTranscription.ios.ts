@@ -10,7 +10,7 @@ import {
   type PreparedVoiceTranscription,
   type VoiceTranscriber,
   type VoiceTranscriptionOptions,
-} from "@exodus/client-runtime/voice-input";
+} from "@exodus/client-runtime/content";
 
 interface AppleSpeechModule {
   isAppleSpeechAvailable?: () => boolean;

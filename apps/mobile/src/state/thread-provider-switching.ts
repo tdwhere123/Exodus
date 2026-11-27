@@ -1,6 +1,8 @@
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
-import { threadSupportsProviderHandoff } from "@exodus/client-runtime/state/thread-workflows";
-import type { ThreadStructure } from "@exodus/client-runtime/state/models";
+import {
+  type EnvironmentThreadShell,
+  threadSupportsProviderHandoff,
+  type ThreadStructure,
+} from "@exodus/client-runtime/execution";
 
 type ThreadStartMarkers = Pick<
   EnvironmentThreadShell,

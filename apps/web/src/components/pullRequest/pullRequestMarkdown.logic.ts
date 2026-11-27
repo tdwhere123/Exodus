@@ -1,11 +1,13 @@
-import { changeRequestReferenceAutolinker } from "@exodus/client-runtime/pull-request-references";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import {
+  changeRequestReferenceAutolinker,
+  sourceControlClients,
+} from "@exodus/client-runtime/workspace/source-control";
 import type { Nodes } from "hast";
 
 import {
   splitPullRequestBody as splitBody,
   type PullRequestBodySegment,
-} from "@exodus/client-runtime/pull-request-markdown";
+} from "@exodus/client-runtime/workspace/source-control";
 import {
   markdownReferenceDefinitions,
   wordsHast,

@@ -1,11 +1,11 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { filePreviewDelimiter } from "@exodus/shared/delimitedPreview";
 import type { AssetResource } from "@exodus/contracts/content";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
-import { formatAttachmentSize } from "@exodus/client-runtime/state/attachments";
-import { readFilePreviewResponse } from "@exodus/client-runtime/file-preview";
-import { settlePromise } from "@exodus/client-runtime/state/runtime";
+import { formatAttachmentSize } from "@exodus/client-runtime/content";
+import { readFilePreviewResponse } from "@exodus/client-runtime/workspace";
+import { settlePromise } from "@exodus/client-runtime/transport/rpc";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import {

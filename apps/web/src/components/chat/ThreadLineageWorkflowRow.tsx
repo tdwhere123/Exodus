@@ -2,8 +2,8 @@ import {
   workflowMemberModelSelection,
   type SubagentWorkflowGroup,
   type RuntimeSubagent,
-} from "@exodus/client-runtime/state/subagentRuntime";
-import type { SideThreadOpenIntent } from "@exodus/client-runtime/side-thread";
+} from "@exodus/client-runtime/execution";
+import type { SideThreadOpenIntent } from "@exodus/client-runtime/legacy-ade/thread-ui";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import type { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import type { ServerProvider } from "@exodus/contracts/host";

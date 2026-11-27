@@ -1,7 +1,7 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useAtomValue } from "@effect/atom-react";
 import { useFocusEffect } from "@react-navigation/native";
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react-native";
 import { useRef, useState } from "react";

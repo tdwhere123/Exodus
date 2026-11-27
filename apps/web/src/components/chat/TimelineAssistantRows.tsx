@@ -1,24 +1,22 @@
 import { shouldPreserveAssistantLineBreaks } from "@exodus/shared/assistantInsights";
 import { MessageId, type RunId, type TurnItemId } from "@exodus/contracts/protocol/identity";
-import { canForkProjectedAssistantItem } from "@exodus/client-runtime/state/thread-workflows";
-import { agentWorkingDirectories } from "@exodus/client-runtime/workspace-basename-lookup";
+import {
+  canForkProjectedAssistantItem,
+  checkpointFileTotals,
+} from "@exodus/client-runtime/execution";
+import { agentWorkingDirectories } from "@exodus/client-runtime/workspace";
 import { T, useGT, useMessages } from "gt-react";
 import { memo, use, useState } from "react";
 import { type ChatMessage, type TurnDiffSummary } from "../../types";
-import ChatMarkdown from "../ChatMarkdown";
 import { GitForkIcon, ReplyIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
 import { ProposedPlanCard } from "./ProposedPlanCard";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
-import { checkpointFileTotals } from "@exodus/client-runtime/state/thread-checkpoints";
 import { ChangedFilesCard, type ChangedFilesGroup } from "./ChangedFilesTree";
-import {
-  changedFileTotals,
-  turnChanges,
-  turnHasChanges,
-} from "@exodus/client-runtime/state/thread-repositories";
+import ChatMarkdown from "../ChatMarkdown";
+import { changedFileTotals, turnChanges, turnHasChanges } from "@exodus/client-runtime/execution";
 import { useFileContextMenuHandler } from "../../fileContextMenu";
 import {
   readResponseSubagents,

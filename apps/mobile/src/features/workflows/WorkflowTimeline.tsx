@@ -8,7 +8,7 @@ import {
   type WorkflowBeat,
   type WorkflowFeedRow,
   type WorkflowRunNode,
-} from "@exodus/client-runtime/workflows";
+} from "@exodus/client-runtime/workflow";
 import type { WorkflowQuestion } from "@exodus/contracts/workflow";
 import { useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";

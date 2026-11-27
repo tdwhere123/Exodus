@@ -1,4 +1,4 @@
-import { isLinkedThreadWorking, linkedThreadFailure } from "@exodus/client-runtime/linked-thread";
+import { isLinkedThreadWorking, linkedThreadFailure } from "@exodus/client-runtime/host/connection";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { EyeIcon, PlugIcon } from "lucide-react";

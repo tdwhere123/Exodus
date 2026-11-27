@@ -1,7 +1,7 @@
 import type { ClientSettings } from "@exodus/contracts/host/settings";
 import type { AssistantCitation, ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { ComposerPathSearchTarget } from "@exodus/client-runtime/state/threads";
+import type { ComposerPathSearchTarget } from "@exodus/client-runtime/execution";
 import {
   serializeAssistantCitation,
   withAssistantCitationComment,

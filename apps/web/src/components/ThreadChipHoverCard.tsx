@@ -1,5 +1,7 @@
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/models";
-import { resolveProviderInstanceDisplayName } from "@exodus/client-runtime/state/provider-instance-display";
+import {
+  type EnvironmentThreadShell,
+  resolveProviderInstanceDisplayName,
+} from "@exodus/client-runtime/execution";
 import { CircleAlertIcon, GitBranchIcon } from "lucide-react";
 import { useGT } from "gt-react";
 

@@ -1,7 +1,7 @@
-import { settlePromise } from "@exodus/client-runtime/state/runtime";
+import { settlePromise } from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { resolveMobileMarkdownMediaSource } from "../../lib/markdownMediaSource";
-import { getBrowseDirectoryPath } from "@exodus/client-runtime/state/projects";
+import { getBrowseDirectoryPath } from "@exodus/client-runtime/workspace";
 import { maskMarkdownFrontmatter } from "@exodus/shared/markdownFrontmatter";
 import { useGT } from "gt-react-native";
 import { useState } from "react";

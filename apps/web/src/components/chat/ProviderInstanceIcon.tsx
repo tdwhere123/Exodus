@@ -4,7 +4,7 @@ import {
   normalizeProviderAccentColor,
   providerAccentForegroundColor,
   providerInstanceInitials,
-} from "@exodus/client-runtime/state/provider-instance-display";
+} from "@exodus/client-runtime/execution";
 
 import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 import {

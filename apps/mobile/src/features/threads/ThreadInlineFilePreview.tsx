@@ -1,5 +1,5 @@
 import { useIsFocused } from "@react-navigation/native";
-import { formatAttachmentSize } from "@exodus/client-runtime/state/attachments";
+import { formatAttachmentSize } from "@exodus/client-runtime/content";
 import { useAudioPlayerStatus } from "expo-audio";
 import { useGT, useMessages } from "gt-react-native";
 import { useContext, useEffect, useRef, useState } from "react";

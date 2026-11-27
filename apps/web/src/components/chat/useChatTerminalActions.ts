@@ -1,11 +1,8 @@
 import { msg } from "gt-react";
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
-import type {
-  EnvironmentProject,
-  EnvironmentThreadShell,
-} from "@exodus/client-runtime/state/shell";
-import type { Dispatch } from "react";
+import type { EnvironmentProject, EnvironmentThreadShell } from "@exodus/client-runtime/execution";
+import type { Dispatch, SetStateAction } from "react";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import type { selectThreadTerminalUiState } from "../../terminalUiStateStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
@@ -16,11 +13,10 @@ import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identit
 import type { ProjectScript } from "@exodus/contracts/workspace";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { projectScriptTerminalInput } from "@exodus/shared/projectScripts";
-import { type SetStateAction } from "react";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { MAX_TERMINALS_PER_GROUP } from "../../types";
 import {
   selectThreadRightPanelState,

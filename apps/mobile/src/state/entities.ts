@@ -1,16 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
-import { deriveReportedModelSelection } from "@exodus/client-runtime/state/thread-execution";
+import { deriveReportedModelSelection } from "@exodus/client-runtime/execution";
 
 import { appAtomRegistry } from "./atom-registry";
 import type {
   EnvironmentProject,
   EnvironmentThread,
   EnvironmentThreadShell,
-} from "@exodus/client-runtime/state/shell";
+} from "@exodus/client-runtime/execution";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ComposerContextRecord } from "@exodus/contracts/content";
 import type { ScopedProjectRef, ScopedThreadRef, ServerConfig } from "@exodus/contracts/host";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import {
   guessThreadLinkRef,
   hasThreadLinks,

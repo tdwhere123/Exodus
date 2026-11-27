@@ -1,9 +1,9 @@
-import { createServerEnvironmentAtoms } from "@exodus/client-runtime/state/server";
+import { createServerEnvironmentAtoms } from "@exodus/client-runtime/host";
 import {
   createOutdatedServerDescriptionCommand,
   createOutdatedServerUpdateCommand,
-} from "@exodus/client-runtime/state/outdatedServerUpdate";
-import { createEnvironmentServerConfigsAtom } from "@exodus/client-runtime/state/shell";
+} from "@exodus/client-runtime/host/connection";
+import { createEnvironmentServerConfigsAtom } from "@exodus/client-runtime/execution";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";

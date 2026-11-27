@@ -1,4 +1,4 @@
-import type { DeviceHubAccess } from "@exodus/client-runtime/device/hub-access";
+import type { DeviceHubAccess } from "@exodus/client-runtime/workspace/device";
 import type { DevicePlatform } from "@exodus/contracts/workspace";
 import type { PlatformOSType } from "react-native";
 

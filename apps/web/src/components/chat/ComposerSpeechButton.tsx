@@ -1,4 +1,4 @@
-import type { VoiceInputState } from "@exodus/client-runtime/voice-input";
+import type { VoiceInputState } from "@exodus/client-runtime/content";
 import { msg, useGT, useMessages } from "gt-react";
 import { CheckIcon, MicIcon, XIcon } from "lucide-react";
 import { useEffect, useState, type PointerEvent, type ReactElement } from "react";

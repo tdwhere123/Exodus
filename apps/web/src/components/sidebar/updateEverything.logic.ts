@@ -1,4 +1,4 @@
-import type { ServerUpdateState } from "@exodus/client-runtime/state/server";
+import type { ServerUpdateState } from "@exodus/client-runtime/host";
 import type {
   DesktopUpdateChannel,
   ServerConfig,

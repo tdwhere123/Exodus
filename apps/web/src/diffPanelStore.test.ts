@@ -1,6 +1,6 @@
 import { EnvironmentId, RunId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
-import { scopedThreadKey } from "@exodus/client-runtime/environment";
+import { scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {

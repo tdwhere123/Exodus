@@ -1,5 +1,5 @@
-import { runAtomCommand, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { runAtomCommand, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ModelSelection } from "@exodus/contracts/execution";

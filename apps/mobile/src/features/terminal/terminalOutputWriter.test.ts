@@ -3,7 +3,7 @@ import {
   DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
   EMPTY_TERMINAL_BUFFER_STATE,
   terminalOutputText,
-} from "@exodus/client-runtime/state/terminal";
+} from "@exodus/client-runtime/workspace";
 import { expect, it, vi } from "vite-plus/test";
 
 import { createTerminalOutputWriter } from "./terminalOutputWriter";

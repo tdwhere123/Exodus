@@ -1,14 +1,14 @@
 import { msg } from "gt-react";
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
 import type { EnvironmentId, RunId } from "@exodus/contracts/protocol/identity";
 import type { ProviderInteractionMode, RuntimeMode } from "@exodus/contracts/execution";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { useState } from "react";
 import { newMessageId } from "~/lib/utils";
 import type { ComposerHandleRef } from "../../composerHandleContext";

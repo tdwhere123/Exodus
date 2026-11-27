@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { PullRequestAction, PullRequestSummary } from "@exodus/contracts/workspace";
 import { msg, useGT, useMessages } from "gt-react";
 import { createContext, use, type ReactNode } from "react";
-import type { ChangeRequestTerminology } from "@exodus/client-runtime/source-control-clients";
+import type { ChangeRequestTerminology } from "@exodus/client-runtime/workspace/source-control";
 
 import { m } from "~/i18n/messages";
 import { useShortcutModifierState } from "~/shortcutModifierState";

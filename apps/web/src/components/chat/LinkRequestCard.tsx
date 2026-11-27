@@ -12,11 +12,11 @@ import {
   linkRequestTarget,
   linkRequestTargetName,
   rankMachinesByHint,
-} from "@exodus/client-runtime/link-request";
+} from "@exodus/client-runtime/host/connection";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { AuthAccessWriteScope, type AuthMcpClientAccess } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ProjectedTurnItem } from "@exodus/contracts/execution";

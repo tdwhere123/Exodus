@@ -1,10 +1,10 @@
-import type { DeviceHubAccess } from "@exodus/client-runtime/device/hub-access";
+import type { DeviceHubAccess } from "@exodus/client-runtime/workspace/device";
 import type { PreviewStreamHostSetup } from "@exodus/contracts/workspace";
 import type {
   PreviewStreamControl,
   PreviewStreamDownload,
   PreviewStreamFileChooser,
-} from "@exodus/client-runtime/preview/server-browser-stream";
+} from "@exodus/client-runtime/workspace";
 
 export interface PreviewStreamConfiguration {
   readonly access: DeviceHubAccess;

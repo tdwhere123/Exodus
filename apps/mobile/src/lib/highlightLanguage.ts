@@ -1,4 +1,4 @@
-import "@exodus/client-runtime/assembly-highlighting";
+import "@exodus/client-runtime/workspace/files/assembly-highlighting";
 import {
   getFiletypeFromFileName,
   setCustomExtension,

@@ -4,16 +4,16 @@ import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import {
   planThreadPullRequestMutation,
   threadPullRequestLinkMode,
-} from "@exodus/client-runtime/thread-pull-request-compatibility";
+} from "@exodus/client-runtime/legacy-ade/pr-watch";
 import {
   threadPullRequestKeysEqual,
   visibleThreadPullRequests,
-} from "@exodus/client-runtime/thread-pull-requests";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+  sourceControlClients,
+} from "@exodus/client-runtime/workspace/source-control";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-react";

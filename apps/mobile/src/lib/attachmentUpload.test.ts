@@ -34,7 +34,7 @@ const mocks = vi.hoisted(() => ({
     ),
 }));
 
-vi.mock("@exodus/client-runtime/state/runtime", async () => {
+vi.mock("@exodus/client-runtime/transport/rpc", async () => {
   const Effect = await import("effect/Effect");
   return {
     createEnvironmentRpcCommand: () => Symbol("rpc-command"),

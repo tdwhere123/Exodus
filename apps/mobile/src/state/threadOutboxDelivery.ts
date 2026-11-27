@@ -1,18 +1,19 @@
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { changeRequestTermKind } from "../lib/changeRequestTerm";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import * as Dialog from "../components/ui/Dialog";
 import {
   type EnvironmentProject,
   type EnvironmentThreadShell,
-} from "@exodus/client-runtime/state/shell";
+  threadFamilyRead,
+  type ThreadFamilyRead,
+} from "@exodus/client-runtime/execution";
 import {
   type AtomCommand,
   type AtomCommandResult,
   reportAtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
-import { threadFamilyRead, type ThreadFamilyRead } from "@exodus/client-runtime/state/threads";
-import { deriveThreadTitleSeed } from "@exodus/client-runtime/operations";
+} from "@exodus/client-runtime/transport/rpc";
+import { deriveThreadTitleSeed } from "@exodus/client-runtime/legacy-ade/thread-controls";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import { CommandId, MessageId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {

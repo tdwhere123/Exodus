@@ -3,24 +3,23 @@ import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { RelayWebClientId } from "@exodus/contracts/host/relay";
 import { describe, expect, it } from "@effect/vitest";
+import { HttpClient } from "effect/http";
+import { afterEach, beforeEach, vi } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { HttpClient } from "effect/http";
-import { afterEach, beforeEach, vi } from "vite-plus/test";
 import {
   AVAILABLE_CONNECTION_STATE,
   type PreparedConnection,
   BearerConnectionTarget,
   PrimaryConnectionTarget,
   EnvironmentSupervisor,
-} from "@exodus/client-runtime/connection";
-import { type RpcSession } from "@exodus/client-runtime/rpc";
-import { EnvironmentRegistry } from "@exodus/client-runtime/connection";
-import { ManagedRelay } from "@exodus/client-runtime/relay";
-import { layerRemoteHttpClient } from "@exodus/client-runtime/rpc";
+  EnvironmentRegistry,
+  ManagedRelay,
+} from "@exodus/client-runtime/host/connection";
+import { type RpcSession, layerRemoteHttpClient } from "@exodus/client-runtime/transport/rpc";
 import { __resetDesktopPrimaryAuthForTests } from "../environments/primary/desktopAuth";
 
 import { readCloudLinkState, unlinkEnvironmentFromCloud } from "./linkEnvironment";

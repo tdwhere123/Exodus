@@ -1,4 +1,4 @@
-import { scopeProjectRef } from "@exodus/client-runtime/environment";
+import { scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
 import type { ThreadContextRecord } from "@exodus/contracts/content";
 import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import { Link, useNavigate } from "@tanstack/react-router";

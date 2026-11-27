@@ -1,4 +1,4 @@
-import { resolveLocaleSelection } from "@exodus/client-runtime/locales";
+import { resolveLocaleSelection } from "@exodus/client-runtime/host";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { GTProvider, initializeGT, useLocale } from "gt-react-native";

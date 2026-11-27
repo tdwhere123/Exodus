@@ -1,12 +1,12 @@
 import { m } from "../i18n/messages";
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { AuthProvidersManageScope } from "@exodus/contracts/access";
 import { PROVIDER_DISPLAY_NAMES } from "@exodus/contracts/execution";
 import {
   isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { useRef, useState } from "react";
 import { T, useGT } from "gt-react";
 

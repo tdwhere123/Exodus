@@ -2,7 +2,7 @@ import type { ContextMenuItem } from "@exodus/contracts/host";
 import {
   type SourceControlDefinition,
   UNKNOWN_SOURCE_CONTROL_CLIENT,
-} from "@exodus/client-runtime/source-control-clients";
+} from "@exodus/client-runtime/workspace/source-control";
 
 import { msg } from "gt-react";
 

@@ -1,6 +1,6 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 /* oxlint-disable react/no-array-index-key -- Spreadsheet rows and columns retain their source positions. */
-import { formatAttachmentSize } from "@exodus/client-runtime/state/attachments";
+import { formatAttachmentSize } from "@exodus/client-runtime/content";
 import type { OfficePreviewKind } from "@exodus/shared/filePreview";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";

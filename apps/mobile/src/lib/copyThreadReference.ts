@@ -1,4 +1,4 @@
-import type { ThreadReferenceCopyTarget } from "@exodus/client-runtime/thread-reference";
+import type { ThreadReferenceCopyTarget } from "@exodus/client-runtime/legacy-ade/thread-ui";
 import * as Haptics from "expo-haptics";
 
 import { writeComposerContextClipboard } from "./composerContextClipboard";

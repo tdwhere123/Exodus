@@ -1,4 +1,4 @@
-import type { AtomCommand } from "@exodus/client-runtime/state/runtime";
+import type { AtomCommand } from "@exodus/client-runtime/transport/rpc";
 import {
   AuthOrchestrationOperateScope,
   EnvironmentAuthorizationError,

@@ -1,9 +1,9 @@
 import { formatProviderSkillDisplayName } from "@exodus/shared/inlineSkills";
-import type { ComposerPathSearchTarget } from "@exodus/client-runtime/state/threads";
 import {
+  type ComposerPathSearchTarget,
   resolveProviderSkillSourceKind,
   type ProviderSkillSourceKind,
-} from "@exodus/client-runtime/providerSkills";
+} from "@exodus/client-runtime/execution";
 import type {
   EnvironmentId,
   ProviderDriverKind,

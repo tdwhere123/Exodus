@@ -16,7 +16,7 @@ import {
   resolvePendingUserInputAnswer,
   type PendingUserInputAnswer,
   type PendingUserInputDraftAnswer,
-} from "@exodus/client-runtime/state/pending-user-input";
+} from "@exodus/client-runtime/execution";
 
 import { collectInlineContextIds } from "./lib/composerContextReferences";
 import {

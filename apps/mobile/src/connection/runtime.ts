@@ -1,10 +1,10 @@
-import { Connection } from "@exodus/client-runtime/connection";
-import { ShellSnapshotLoader } from "@exodus/client-runtime/state/shell";
-import { PullRequestDiffLoader } from "@exodus/client-runtime/state/pull-requests";
+import { Connection } from "@exodus/client-runtime/host/connection";
 import {
+  ShellSnapshotLoader,
   BoundedThreadSnapshotLoader,
   ThreadHistoryController,
-} from "@exodus/client-runtime/state/threads";
+} from "@exodus/client-runtime/execution";
+import { PullRequestDiffLoader } from "@exodus/client-runtime/workspace/source-control";
 import * as Layer from "effect/Layer";
 import { Atom } from "effect/reactivity";
 

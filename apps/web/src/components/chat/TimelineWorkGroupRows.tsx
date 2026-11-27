@@ -6,8 +6,8 @@ import {
   liveThoughtLine,
   resolveViewedImageAsset,
   workEntriesViewedImagePaths,
-} from "@exodus/client-runtime/work-log/presentation";
-import { resolveWorkGroupScrollAnchor } from "@exodus/client-runtime/work-log/scroll-anchor";
+  resolveWorkGroupScrollAnchor,
+} from "@exodus/client-runtime/execution/work-log";
 import { useAssetUrls } from "~/assets/assetUrls";
 import { observeResize } from "~/lib/observeResize";
 import { tickTextContent } from "~/lib/tickTextContent";

@@ -30,7 +30,7 @@ vi.mock(import("~/state/environments"), () => ({
   useEnvironments: (() => ({ environments: state.environments })) as never,
   useEnvironmentProviders: () => state.providers,
 }));
-vi.mock(import("@exodus/client-runtime/state/session"), async (original) => {
+vi.mock(import("@exodus/client-runtime/access"), async (original) => {
   const actual = await original();
   return {
     ...actual,

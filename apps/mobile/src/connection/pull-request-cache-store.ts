@@ -1,4 +1,4 @@
-import { EnvironmentQueryStore } from "@exodus/client-runtime/state/query-persistence";
+import { EnvironmentQueryStore } from "@exodus/client-runtime/transport/rpc";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 

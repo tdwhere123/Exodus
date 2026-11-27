@@ -4,15 +4,17 @@ import {
   resolvePullRequestReviewAnchor,
   type PullRequestAnchor,
 } from "@exodus/shared/pullRequestAnchor";
-import { projectChangeRequestUrl } from "@exodus/client-runtime/change-request-links";
-import { normalizeThreadPullRequestKey } from "@exodus/client-runtime/thread-pull-requests";
+import {
+  projectChangeRequestUrl,
+  normalizeThreadPullRequestKey,
+} from "@exodus/client-runtime/workspace/source-control";
 import { useAtomValue } from "@effect/atom-react";
 import { usePullRequestStack } from "~/state/usePullRequestStack";
-import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -78,7 +80,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { PullRequestStackMenu } from "./PullRequestStackMenu";
 import { pullRequestCompletionScope } from "./PullRequestMarkdownTextarea";
 import { PullRequestChangeBreakdownStat } from "./PullRequestChangeBreakdownStat";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { PullRequestThreadLinks } from "./PullRequestThreadLinks";
 import { vcsEnvironment } from "~/state/vcs";
 import { RelativeTime } from "~/components/RelativeTime";

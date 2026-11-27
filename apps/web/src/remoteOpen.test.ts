@@ -2,7 +2,7 @@ import {
   PrimaryConnectionTarget,
   RelayConnectionTarget,
   SshConnectionTarget,
-} from "@exodus/client-runtime/connection";
+} from "@exodus/client-runtime/host/connection";
 import { buildRemoteOpenUrl } from "@exodus/contracts/workspace";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";

@@ -1,4 +1,4 @@
-import { Discovery } from "@exodus/client-runtime/relay";
+import { Discovery } from "@exodus/client-runtime/host/connection";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";

@@ -25,8 +25,8 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
   ThreadRuntimeSummary,
-} from "@exodus/client-runtime/state/shell";
-import type { ThreadCheckpointSummary } from "@exodus/client-runtime/state/thread-checkpoints";
+  ThreadCheckpointSummary,
+} from "@exodus/client-runtime/execution";
 import { videoMimeType } from "@exodus/shared/video";
 
 export { videoMimeType } from "@exodus/shared/video";

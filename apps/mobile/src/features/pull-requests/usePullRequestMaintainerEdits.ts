@@ -1,10 +1,10 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useAtomRefresh } from "@effect/atom-react";
 import {
   maintainerEditsChoiceInForce,
   type MaintainerEditsChoice,
-} from "@exodus/client-runtime/pull-request-editing";
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/workspace/source-control";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import type { PullRequestDetail } from "@exodus/contracts/workspace";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";

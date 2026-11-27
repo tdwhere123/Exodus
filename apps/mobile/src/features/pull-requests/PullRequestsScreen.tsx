@@ -3,7 +3,7 @@ import { Button } from "../../components/ui/Button";
 import {
   applyPullRequestDraftFilterChange,
   parsePullRequestQuery,
-} from "@exodus/client-runtime/pull-request-query";
+} from "@exodus/client-runtime/workspace/source-control";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useNavigation } from "@react-navigation/native";

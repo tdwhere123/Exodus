@@ -1,4 +1,4 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import type {
@@ -8,7 +8,7 @@ import type {
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ProjectEntry } from "@exodus/contracts/workspace";
 import { FileTree, useFileTree, useFileTreeSearch, useFileTreeSelector } from "@pierre/trees/react";
-import { settlePromise } from "@exodus/client-runtime/state/runtime";
+import { settlePromise } from "@exodus/client-runtime/transport/rpc";
 import { serializeComposerFileLink } from "@exodus/shared/composerTrigger";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";

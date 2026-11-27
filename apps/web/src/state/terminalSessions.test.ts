@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { TerminalSummary } from "@exodus/contracts/workspace";
-import { selectRunningSubprocessTerminalIds } from "@exodus/client-runtime/state/terminal";
+import { selectRunningSubprocessTerminalIds } from "@exodus/client-runtime/workspace";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";

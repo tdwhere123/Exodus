@@ -1,4 +1,4 @@
-import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
+import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/host/connection";
 import {
   AuthProvidersManageScope,
   sessionGrantsScope,

@@ -1,10 +1,10 @@
-import { resolveAssetUrl } from "@exodus/client-runtime/state/assets";
 import {
+  resolveAssetUrl,
   isAssetAttachmentNotFoundFailure,
   runAttachmentUploadCycle,
   verifyPersistedAttachmentUpload,
-} from "@exodus/client-runtime/state/attachments";
-import { runAtomCommand, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/content";
+import { runAtomCommand, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
 import {
@@ -32,10 +32,7 @@ import {
 } from "./composerImages";
 import { imageMimeType } from "@exodus/shared/image";
 import { uuidv4 } from "./uuid";
-import {
-  attachmentUploadError,
-  type AttachmentUploadError,
-} from "@exodus/client-runtime/state/attachment-uploads";
+import { attachmentUploadError, type AttachmentUploadError } from "@exodus/client-runtime/content";
 
 export type UploadedMobileAttachment =
   | UploadChatImageAttachment

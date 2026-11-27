@@ -1,7 +1,7 @@
 import {
   applyTerminalAttachStreamEvent,
   EMPTY_TERMINAL_SESSION_STATE,
-} from "@exodus/client-runtime/state/terminal";
+} from "@exodus/client-runtime/workspace";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { FilesystemEntryMetadata } from "@exodus/contracts/workspace";

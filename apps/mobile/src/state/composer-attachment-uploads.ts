@@ -6,8 +6,8 @@ import * as Schema from "effect/Schema";
 import {
   attachmentUploadError,
   createAttachmentUploadRegistry,
-} from "@exodus/client-runtime/state/attachment-uploads";
-import { verifyPersistedAttachmentUpload } from "@exodus/client-runtime/state/attachments";
+  verifyPersistedAttachmentUpload,
+} from "@exodus/client-runtime/content";
 import { Atom } from "effect/reactivity";
 
 import { uploadComposerAttachment } from "../lib/attachmentUpload";

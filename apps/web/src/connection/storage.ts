@@ -2,10 +2,6 @@ import {
   ConnectionCatalogDocument,
   type ConnectionCatalogDocument as ConnectionCatalogDocumentType,
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
-  ORCHESTRATION_CACHE_SCHEMA_VERSION,
-  StoredOrchestrationShellSnapshot,
-  StoredOrchestrationThreadSnapshot,
-  decodeOrDiscardOrchestrationCache,
   putRemoteDpopTokenInCatalog,
   registerConnectionInCatalog,
   removeCatalogValue,
@@ -14,11 +10,17 @@ import {
   setRoutesInCatalog,
   replaceCatalogValue,
   Persistence,
+} from "@exodus/client-runtime/host/connection";
+import {
+  ORCHESTRATION_CACHE_SCHEMA_VERSION,
+  StoredOrchestrationShellSnapshot,
+  StoredOrchestrationThreadSnapshot,
+  decodeOrDiscardOrchestrationCache,
   makeStoredShellSnapshotEncoder,
   makeStoredThreadSnapshotEncoder,
   makeThreadCacheWriteOrder,
-} from "@exodus/client-runtime/platform";
-import { TokenStore } from "@exodus/client-runtime/authorization";
+} from "@exodus/client-runtime/execution";
+import { TokenStore } from "@exodus/client-runtime/access";
 import { msg } from "gt-react";
 import {
   ConnectionTransientError,
@@ -29,8 +31,8 @@ import {
   StoredPullRequestRoutingPermission,
   pullRequestRoutingConnectionKey,
   pullRequestRoutingPermissionFor,
-} from "@exodus/client-runtime/connection";
-import { EnvironmentQueryStore } from "@exodus/client-runtime/state/query-persistence";
+} from "@exodus/client-runtime/host/connection";
+import { EnvironmentQueryStore } from "@exodus/client-runtime/transport/rpc";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { ServerConfig } from "@exodus/contracts/host";
 import { VcsListRefsResult } from "@exodus/contracts/workspace";

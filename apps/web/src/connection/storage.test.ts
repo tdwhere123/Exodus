@@ -1,9 +1,9 @@
 import {
   ConnectionTransientError,
   PrimaryConnectionTarget,
-} from "@exodus/client-runtime/connection";
+} from "@exodus/client-runtime/host/connection";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
-import { ConnectionCatalogDocument, Persistence } from "@exodus/client-runtime/platform";
+import { ConnectionCatalogDocument, Persistence } from "@exodus/client-runtime/host/connection";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";

@@ -1,5 +1,5 @@
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
-import type { SideThreadOpenIntent } from "@exodus/client-runtime/side-thread";
+import type { SideThreadOpenIntent } from "@exodus/client-runtime/legacy-ade/thread-ui";
 import type {
   ProviderApprovalDecision,
   OrchestrationV2TurnItem,
@@ -17,8 +17,7 @@ import {
 import type { WorktreeSetupSnapshot } from "@exodus/contracts/workspace";
 import type { ScopedThreadRef, ServerProviderSkill } from "@exodus/contracts/host";
 import type { AsyncResult, Atom } from "effect/reactivity";
-import type { CommandOutputView } from "@exodus/client-runtime/state/command-output";
-import type { WorkflowOpening } from "@exodus/client-runtime/state/subagentRuntime";
+import type { CommandOutputView, WorkflowOpening } from "@exodus/client-runtime/execution";
 import { useEffect, useRef, createContext, type MouseEvent, type ReactNode } from "react";
 import { type LegendListRef } from "@legendapp/list/react";
 import type { CodexArtifactTemplate } from "@exodus/shared/codexArtifactTemplates";

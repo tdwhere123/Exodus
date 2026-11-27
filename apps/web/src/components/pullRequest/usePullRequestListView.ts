@@ -1,6 +1,8 @@
-import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
-import { parsePullRequestQuery } from "@exodus/client-runtime/pull-request-query";
+import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/host/connection";
+import {
+  sourceControlClients,
+  parsePullRequestQuery,
+} from "@exodus/client-runtime/workspace/source-control";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
   PullRequestInvolvement,
@@ -39,7 +41,7 @@ import {
   pullRequestProjectQueries,
   type PullRequestHostAvailability,
 } from "./pullRequestProjectAssignment.logic";
-import { pullRequestFilterProjects } from "@exodus/client-runtime/pull-request-project-filter";
+import { pullRequestFilterProjects } from "@exodus/client-runtime/workspace/source-control";
 import { pullRequestListEntryId } from "./pullRequestListGroups.logic";
 
 export interface PullRequestsSearch extends PullRequestListPreferences {

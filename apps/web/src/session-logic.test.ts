@@ -21,7 +21,7 @@ import type {
   OrchestrationV2RunAttempt,
   OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
-import type { ThreadRuntimeSummary } from "@exodus/client-runtime/state/shell";
+import type { ThreadRuntimeSummary } from "@exodus/client-runtime/execution";
 import { deriveMessagesTimelineRows } from "./components/chat/MessagesTimeline.logic";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";

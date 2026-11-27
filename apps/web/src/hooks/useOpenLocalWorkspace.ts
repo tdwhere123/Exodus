@@ -1,8 +1,5 @@
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import {
-  findProjectByPath,
-  inferProjectTitleFromPath,
-} from "@exodus/client-runtime/state/projects";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
+import { findProjectByPath, inferProjectTitleFromPath } from "@exodus/client-runtime/workspace";
 import { useAtomValue } from "@effect/atom-react";
 import type { DesktopAppActivationRequest } from "@exodus/contracts/host";
 import { msg } from "gt-react";

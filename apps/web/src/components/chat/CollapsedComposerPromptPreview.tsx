@@ -1,4 +1,4 @@
-import { isProviderSkillUserInvocable } from "@exodus/client-runtime/providerSkills";
+import { isProviderSkillUserInvocable } from "@exodus/client-runtime/execution";
 import type { ServerProviderSkill } from "@exodus/contracts/host";
 import { assistantCitationLabel } from "@exodus/shared/assistantCitations";
 import { formatProviderSkillDisplayName } from "@exodus/shared/inlineSkills";

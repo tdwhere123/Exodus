@@ -3,661 +3,121 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./pull-request-diff-fold": {
-      "types": "./src/source-control/pull-requests/pullRequestDiffFold.ts",
-      "default": "./src/source-control/pull-requests/pullRequestDiffFold.ts"
-    },
-    "./assembly-highlighting": {
-      "types": "./src/formatting/assemblyHighlighting.ts",
-      "default": "./src/formatting/assemblyHighlighting.ts"
-    },
-    "./zip/bounded-zip": {
-      "types": "./src/zip/boundedZip.ts",
-      "default": "./src/zip/boundedZip.ts"
-    },
-    "./zip/directory": {
-      "types": "./src/zip/zipDirectory.ts",
-      "default": "./src/zip/zipDirectory.ts"
-    },
-    "./zip/error": {
-      "types": "./src/zip/zipError.ts",
-      "default": "./src/zip/zipError.ts"
-    },
-    "./zip/error-messages": {
-      "types": "./src/zip/zipErrorMessages.ts",
-      "default": "./src/zip/zipErrorMessages.ts"
-    },
-    "./workspace-basename-lookup": {
-      "types": "./src/projects/workspaceBasenameLookup.ts",
-      "default": "./src/projects/workspaceBasenameLookup.ts"
-    },
-    "./saved-views": {
-      "types": "./src/projects/savedViews.ts",
-      "default": "./src/projects/savedViews.ts"
-    },
-    "./composerThreadItems": {
-      "types": "./src/threads/composerThreadItems.ts",
-      "default": "./src/threads/composerThreadItems.ts"
-    },
-    "./composer-model-mentions": {
-      "types": "./src/threads/composerModelMentions.ts",
-      "default": "./src/threads/composerModelMentions.ts"
-    },
-    "./contract-labels": {
-      "types": "./src/formatting/contractLabels.ts",
-      "default": "./src/formatting/contractLabels.ts"
-    },
-    "./workflows": {
-      "types": "./src/automation/workflows.ts",
-      "default": "./src/automation/workflows.ts"
-    },
-    "./locales": {
-      "types": "./src/formatting/locales.ts",
-      "default": "./src/formatting/locales.ts"
-    },
-    "./model-search": {
-      "types": "./src/providers/modelSearch.ts",
-      "default": "./src/providers/modelSearch.ts"
-    },
-    "./image-attachment-size": {
-      "types": "./src/media/imageAttachmentSize.ts",
-      "default": "./src/media/imageAttachmentSize.ts"
-    },
-    "./diff-file-order": {
-      "types": "./src/source-control/diff/diffFileOrder.ts",
-      "default": "./src/source-control/diff/diffFileOrder.ts"
-    },
-    "./handoff": {
-      "types": "./src/threads/handoff.ts",
-      "default": "./src/threads/handoff.ts"
-    },
-    "./device/stream": {
-      "types": "./src/device/stream.ts",
-      "default": "./src/device/stream.ts"
-    },
-    "./device/hub-access": {
-      "types": "./src/device/hubAccess.ts",
-      "default": "./src/device/hubAccess.ts"
-    },
-    "./preview/server-browser-stream": {
-      "types": "./src/preview/serverBrowserStream.ts",
-      "default": "./src/preview/serverBrowserStream.ts"
-    },
-    "./worktree-setup": {
-      "types": "./src/projects/worktreeSetup.ts",
-      "default": "./src/projects/worktreeSetup.ts"
-    },
-    "./load-balancing": {
-      "types": "./src/providers/load-balancing.ts",
-      "default": "./src/providers/load-balancing.ts"
-    },
-    "./project-favicon-cache": {
-      "types": "./src/projects/projectFaviconCache.ts",
-      "default": "./src/projects/projectFaviconCache.ts"
-    },
-    "./user-message": {
-      "types": "./src/threads/userMessage.ts",
-      "default": "./src/threads/userMessage.ts"
-    },
-    "./prompt-links": {
-      "types": "./src/threads/links/promptLinks.ts",
-      "default": "./src/threads/links/promptLinks.ts"
-    },
-    "./secret-request": {
-      "types": "./src/threads/secretRequest.ts",
-      "default": "./src/threads/secretRequest.ts"
-    },
-    "./link-batch": {
-      "types": "./src/threads/links/linkBatch.ts",
-      "default": "./src/threads/links/linkBatch.ts"
-    },
-    "./link-request": {
-      "types": "./src/threads/links/linkRequest.ts",
-      "default": "./src/threads/links/linkRequest.ts"
-    },
-    "./linked-thread": {
-      "types": "./src/threads/links/linkedThread.ts",
-      "default": "./src/threads/links/linkedThread.ts"
-    },
-    "./side-thread": {
-      "types": "./src/threads/sideThread.ts",
-      "default": "./src/threads/sideThread.ts"
-    },
-    "./scheduled-task-webhook": {
-      "types": "./src/automation/scheduledTaskWebhook.ts",
-      "default": "./src/automation/scheduledTaskWebhook.ts"
-    },
-    "./scheduled-task-time-zone": {
-      "types": "./src/automation/scheduledTaskTimeZone.ts",
-      "default": "./src/automation/scheduledTaskTimeZone.ts"
-    },
-    "./scheduled-task-worktree": {
-      "types": "./src/automation/scheduledTaskWorktree.ts",
-      "default": "./src/automation/scheduledTaskWorktree.ts"
-    },
-    "./connection": {
-      "types": "./src/connection/index.ts",
-      "default": "./src/connection/index.ts"
-    },
-    "./authorization": {
-      "types": "./src/authorization/index.ts",
-      "default": "./src/authorization/index.ts"
-    },
-    "./environment": {
-      "types": "./src/environment/index.ts",
-      "default": "./src/environment/index.ts"
-    },
-    "./markdown-images": {
-      "types": "./src/media/markdownImages.ts",
-      "default": "./src/media/markdownImages.ts"
-    },
-    "./media-reference": {
-      "types": "./src/media/mediaReference.ts",
-      "default": "./src/media/mediaReference.ts"
-    },
-    "./media-source": {
-      "types": "./src/media/mediaSource.ts",
-      "default": "./src/media/mediaSource.ts"
-    },
-    "./media-actions": {
-      "types": "./src/media/mediaActions.ts",
-      "default": "./src/media/mediaActions.ts"
-    },
-    "./errors": {
-      "types": "./src/errors/index.ts",
-      "default": "./src/errors/index.ts"
-    },
-    "./rpc": {
-      "types": "./src/rpc/index.ts",
-      "default": "./src/rpc/index.ts"
-    },
-    "./operations": {
-      "types": "./src/operations/index.ts",
-      "default": "./src/operations/index.ts"
-    },
-    "./operations/projects": {
-      "types": "./src/operations/projects.ts",
-      "default": "./src/operations/projects.ts"
-    },
-    "./platform": {
-      "types": "./src/platform/index.ts",
-      "default": "./src/platform/index.ts"
-    },
-    "./providerSkills": {
-      "types": "./src/providers/providerSkills.ts",
-      "default": "./src/providers/providerSkills.ts"
-    },
-    "./providerUpdateRequiredModels": {
-      "types": "./src/providers/providerUpdateRequiredModels.ts",
-      "default": "./src/providers/providerUpdateRequiredModels.ts"
-    },
-    "./providerSubProviders": {
-      "types": "./src/providers/providerSubProviders.ts",
-      "default": "./src/providers/providerSubProviders.ts"
-    },
-    "./voice-input": {
-      "types": "./src/voice-input/index.ts",
-      "default": "./src/voice-input/index.ts"
-    },
-    "./exodusToolSummary": {
-      "types": "./src/exodus/exodusToolSummary.ts",
-      "default": "./src/exodus/exodusToolSummary.ts"
-    },
-    "./relay": {
-      "types": "./src/relay/index.ts",
-      "default": "./src/relay/index.ts"
-    },
-    "./state/auth": {
-      "types": "./src/state/auth.ts",
-      "default": "./src/state/auth.ts"
-    },
-    "./state/assets": {
-      "types": "./src/state/assets.ts",
-      "default": "./src/state/assets.ts"
-    },
-    "./state/attachments": {
-      "types": "./src/state/attachments.ts",
-      "default": "./src/state/attachments.ts"
-    },
-    "./state/attachment-uploads": {
-      "types": "./src/state/attachmentUploads.ts",
-      "default": "./src/state/attachmentUploads.ts"
-    },
-    "./text-paste": {
-      "types": "./src/threads/textPaste.ts",
-      "default": "./src/threads/textPaste.ts"
-    },
-    "./webhook-address": {
-      "types": "./src/automation/webhookAddress.ts",
-      "default": "./src/automation/webhookAddress.ts"
-    },
-    "./queued-run-edit": {
-      "types": "./src/threads/queuedRunEdit.ts",
-      "default": "./src/threads/queuedRunEdit.ts"
-    },
-    "./clock": {
-      "types": "./src/formatting/clock.ts",
-      "default": "./src/formatting/clock.ts"
-    },
-    "./delayed-status": {
-      "types": "./src/formatting/delayedStatus.ts",
-      "default": "./src/formatting/delayedStatus.ts"
-    },
-    "./state/connections": {
-      "types": "./src/state/connections.ts",
-      "default": "./src/state/connections.ts"
-    },
-    "./state/entities": {
-      "types": "./src/state/entities.ts",
-      "default": "./src/state/entities.ts"
-    },
-    "./state/filesystem": {
-      "types": "./src/state/filesystem.ts",
-      "default": "./src/state/filesystem.ts"
-    },
-    "./state/git": {
-      "types": "./src/state/git.ts",
-      "default": "./src/state/git.ts"
-    },
-    "./state/command-output": {
-      "types": "./src/state/commandOutput.ts",
-      "default": "./src/state/commandOutput.ts"
-    },
-    "./state/item-support": {
-      "types": "./src/state/itemSupport.ts",
-      "default": "./src/state/itemSupport.ts"
-    },
-    "./state/models": {
-      "types": "./src/state/models.ts",
-      "default": "./src/state/models.ts"
-    },
-    "./state/orchestration": {
-      "types": "./src/state/orchestration.ts",
-      "default": "./src/state/orchestration.ts"
-    },
-    "./state/thread-stream": {
-      "types": "./src/state/threadStream.ts",
-      "default": "./src/state/threadStream.ts"
-    },
-    "./state/thread-history-merge": {
-      "types": "./src/state/threadHistoryMerge.ts",
-      "default": "./src/state/threadHistoryMerge.ts"
-    },
-    "./state/orchestration-v2-projection": {
-      "types": "./src/state/orchestrationV2Projection.ts",
-      "default": "./src/state/orchestrationV2Projection.ts"
-    },
-    "./state/presentation": {
-      "types": "./src/state/presentation.ts",
-      "default": "./src/state/presentation.ts"
-    },
-    "./state/device": {
-      "types": "./src/state/device.ts",
-      "default": "./src/state/device.ts"
-    },
-    "./state/deviceHubAccess": {
-      "types": "./src/state/deviceHubAccess.ts",
-      "default": "./src/state/deviceHubAccess.ts"
-    },
-    "./state/previewTunnel": {
-      "types": "./src/state/previewTunnel.ts",
-      "default": "./src/state/previewTunnel.ts"
-    },
-    "./state/peerLinks": {
-      "types": "./src/state/peerLinks.ts",
-      "default": "./src/state/peerLinks.ts"
-    },
-    "./state/environmentHttpAuth": {
-      "types": "./src/state/environmentHttpAuth.ts",
-      "default": "./src/state/environmentHttpAuth.ts"
-    },
-    "./state/connectMcpApproval": {
-      "types": "./src/state/connectMcpApproval.ts",
-      "default": "./src/state/connectMcpApproval.ts"
-    },
-    "./state/peerPairingCode": {
-      "types": "./src/state/peerPairingCode.ts",
-      "default": "./src/state/peerPairingCode.ts"
-    },
-    "./state/preview": {
-      "types": "./src/state/preview.ts",
-      "default": "./src/state/preview.ts"
-    },
-    "./state/projects": {
-      "types": "./src/state/projects.ts",
-      "default": "./src/state/projects.ts"
-    },
-    "./state/provider-instance-display": {
-      "types": "./src/state/providerInstanceDisplay.ts",
-      "default": "./src/state/providerInstanceDisplay.ts"
-    },
-    "./state/issues": {
-      "types": "./src/state/issues.ts",
-      "default": "./src/state/issues.ts"
-    },
-    "./state/pull-requests": {
-      "types": "./src/state/pullRequests.ts",
-      "default": "./src/state/pullRequests.ts"
-    },
-    "./state/project-grouping": {
-      "types": "./src/state/projectGrouping.ts",
-      "default": "./src/state/projectGrouping.ts"
-    },
-    "./state/relay": {
-      "types": "./src/state/relayDiscovery.ts",
-      "default": "./src/state/relayDiscovery.ts"
-    },
-    "./state/review": {
-      "types": "./src/state/review.ts",
-      "default": "./src/state/review.ts"
-    },
-    "./state/runtime": {
-      "types": "./src/state/runtime.ts",
-      "default": "./src/state/runtime.ts"
-    },
-    "./state/usage": {
-      "types": "./src/state/usage.ts",
-      "default": "./src/state/usage.ts"
-    },
-    "./state/usage-progress": {
-      "types": "./src/state/usageProgress.ts",
-      "default": "./src/state/usageProgress.ts"
-    },
-    "./state/server": {
-      "types": "./src/state/server.ts",
-      "default": "./src/state/server.ts"
-    },
-    "./state/outdatedServerUpdate": {
-      "types": "./src/state/outdatedServerUpdate.ts",
-      "default": "./src/state/outdatedServerUpdate.ts"
-    },
-    "./state/session": {
-      "types": "./src/state/session.ts",
-      "default": "./src/state/session.ts"
-    },
-    "./state/usage-access": {
-      "types": "./src/state/usageAccess.ts",
-      "default": "./src/state/usageAccess.ts"
-    },
-    "./state/shared-settings": {
-      "types": "./src/state/sharedSettings.ts",
-      "default": "./src/state/sharedSettings.ts"
-    },
-    "./state/shell": {
-      "types": "./src/state/shell.ts",
-      "default": "./src/state/shell.ts"
-    },
-    "./state/issue-trackers": {
-      "types": "./src/state/issueTrackers.ts",
-      "default": "./src/state/issueTrackers.ts"
-    },
-    "./state/source-control": {
-      "types": "./src/state/sourceControl.ts",
-      "default": "./src/state/sourceControl.ts"
-    },
-    "./state/terminal": {
-      "types": "./src/state/terminal.ts",
-      "default": "./src/state/terminal.ts"
-    },
-    "./state/threads": {
-      "types": "./src/state/threads.ts",
-      "default": "./src/state/threads.ts"
-    },
-    "./state/thread-activity-announcement": {
-      "types": "./src/state/threadActivityAnnouncement.ts",
-      "default": "./src/state/threadActivityAnnouncement.ts"
-    },
-    "./state/subagent-display": {
-      "types": "./src/state/subagentDisplay.ts",
-      "default": "./src/state/subagentDisplay.ts"
-    },
-    "./state/subagentRuntime": {
-      "types": "./src/state/subagentRuntime.ts",
-      "default": "./src/state/subagentRuntime.ts"
-    },
-    "./state/thread-sort": {
-      "types": "./src/state/threadSort.ts",
-      "default": "./src/state/threadSort.ts"
-    },
-    "./state/thread-inbox": {
-      "types": "./src/state/threadInbox.ts",
-      "default": "./src/state/threadInbox.ts"
-    },
-    "./state/thread-relationships": {
-      "types": "./src/state/threadRelationships.ts",
-      "default": "./src/state/threadRelationships.ts"
-    },
-    "./state/thread-checkpoints": {
-      "types": "./src/state/threadCheckpoints.ts",
-      "default": "./src/state/threadCheckpoints.ts"
-    },
-    "./state/thread-repositories": {
-      "types": "./src/state/threadRepositories.ts",
-      "default": "./src/state/threadRepositories.ts"
-    },
-    "./state/thread-execution": {
-      "types": "./src/state/threadExecution.ts",
-      "default": "./src/state/threadExecution.ts"
-    },
-    "./state/pending-user-input": {
-      "types": "./src/state/pendingUserInput.ts",
-      "default": "./src/state/pendingUserInput.ts"
-    },
-    "./state/thread-requests": {
-      "types": "./src/state/threadRequests.ts",
-      "default": "./src/state/threadRequests.ts"
-    },
-    "./state/thread-workflows": {
-      "types": "./src/state/threadWorkflows.ts",
-      "default": "./src/state/threadWorkflows.ts"
-    },
-    "./state/composer-dispatch": {
-      "types": "./src/state/composerDispatch.ts",
-      "default": "./src/state/composerDispatch.ts"
-    },
-    "./state/context-window": {
-      "types": "./src/state/contextWindow.ts",
-      "default": "./src/state/contextWindow.ts"
-    },
-    "./state/thread-subagents": {
-      "types": "./src/state/threadSubagents.ts",
-      "default": "./src/state/threadSubagents.ts"
-    },
-    "./state/thread-undo": {
-      "types": "./src/state/threadUndo.ts",
-      "default": "./src/state/threadUndo.ts"
-    },
-    "./state/thread-settled": {
-      "types": "./src/state/threadSettled.ts",
-      "default": "./src/state/threadSettled.ts"
-    },
-    "./state/thread-search": {
-      "types": "./src/state/threadSearch.ts",
-      "default": "./src/state/threadSearch.ts"
-    },
-    "./state/thread-visits": {
-      "types": "./src/state/threadVisits.ts",
-      "default": "./src/state/threadVisits.ts"
-    },
-    "./state/turn-item-presentation": {
-      "types": "./src/state/turnItemPresentation.ts",
-      "default": "./src/state/turnItemPresentation.ts"
-    },
-    "./state/vcs": {
-      "types": "./src/state/vcs.ts",
-      "default": "./src/state/vcs.ts"
-    },
-    "./work-log/user-input": {
-      "types": "./src/work-log/userInput.ts",
-      "default": "./src/work-log/userInput.ts"
-    },
-    "./work-log/item-detail": {
-      "types": "./src/work-log/itemDetail.ts",
-      "default": "./src/work-log/itemDetail.ts"
-    },
-    "./work-log/presentation": {
-      "types": "./src/work-log/presentation.ts",
-      "default": "./src/work-log/presentation.ts"
-    },
-    "./work-log/tool-presentation": {
-      "types": "./src/work-log/toolPresentation.ts",
-      "default": "./src/work-log/toolPresentation.ts"
-    },
-    "./work-log/command-label": {
-      "types": "./src/work-log/commandLabel.ts",
-      "default": "./src/work-log/commandLabel.ts"
-    },
-    "./work-log/embedded-scripts": {
-      "types": "./src/work-log/embeddedScripts.ts",
-      "default": "./src/work-log/embeddedScripts.ts"
-    },
-    "./work-log/scroll-anchor": {
-      "types": "./src/work-log/scrollAnchor.ts",
-      "default": "./src/work-log/scrollAnchor.ts"
-    },
-    "./pull-request-link-input": {
-      "types": "./src/source-control/links/pullRequestLinkInput.ts",
-      "default": "./src/source-control/links/pullRequestLinkInput.ts"
-    },
-    "./change-request-links": {
-      "types": "./src/source-control/links/changeRequestLinks.ts",
-      "default": "./src/source-control/links/changeRequestLinks.ts"
-    },
-    "./thread-pull-requests": {
-      "types": "./src/source-control/links/threadPullRequests.ts",
-      "default": "./src/source-control/links/threadPullRequests.ts"
-    },
-    "./thread-reference": {
-      "types": "./src/threads/links/threadReference.ts",
-      "default": "./src/threads/links/threadReference.ts"
-    },
-    "./pull-request-project-filter": {
-      "types": "./src/source-control/pull-requests/pullRequestProjectFilter.ts",
-      "default": "./src/source-control/pull-requests/pullRequestProjectFilter.ts"
-    },
-    "./thread-pull-request-compatibility": {
-      "types": "./src/source-control/links/threadPullRequestCompatibility.ts",
-      "default": "./src/source-control/links/threadPullRequestCompatibility.ts"
-    },
-    "./file-preview": {
-      "types": "./src/projects/filePreview.ts",
-      "default": "./src/projects/filePreview.ts"
-    },
-    "./device/frame": {
-      "types": "./src/device/frame.ts",
-      "default": "./src/device/frame.ts"
-    },
-    "./device/phone-viewer": {
-      "types": "./src/device/phoneViewer.ts",
-      "default": "./src/device/phoneViewer.ts"
-    },
-    "./device/phone-interaction": {
-      "types": "./src/device/phoneInteraction.ts",
-      "default": "./src/device/phoneInteraction.ts"
-    },
-    "./device/shape-profile": {
-      "types": "./src/device/shapeProfile.ts",
-      "default": "./src/device/shapeProfile.ts"
-    },
-    "./device/screenshot": {
-      "types": "./src/device/screenshot.ts",
-      "default": "./src/device/screenshot.ts"
-    },
-    "./device/model": {
-      "types": "./src/device/model.ts",
-      "default": "./src/device/model.ts"
-    },
-    "./device/duo-viewer": {
-      "types": "./src/device/duoViewer.ts",
-      "default": "./src/device/duoViewer.ts"
-    },
-    "./device/duo-control": {
-      "types": "./src/device/duoControl.ts",
-      "default": "./src/device/duoControl.ts"
-    },
-    "./diff-count": {
-      "types": "./src/source-control/diff/diffCount.ts",
-      "default": "./src/source-control/diff/diffCount.ts"
-    },
-    "./source-control-clients": {
-      "types": "./src/source-control/sourceControlClients.ts",
-      "default": "./src/source-control/sourceControlClients.ts"
-    },
-    "./review-guide-tour": {
-      "types": "./src/source-control/pull-requests/reviewGuideTour.ts",
-      "default": "./src/source-control/pull-requests/reviewGuideTour.ts"
-    },
-    "./state/query-persistence": {
-      "types": "./src/state/queryPersistence.ts",
-      "default": "./src/state/queryPersistence.ts"
-    },
-    "./pull-request-markdown": {
-      "types": "./src/source-control/pull-requests/pullRequestMarkdown.ts",
-      "default": "./src/source-control/pull-requests/pullRequestMarkdown.ts"
-    },
-    "./pull-request-checks": {
-      "types": "./src/source-control/pull-requests/pullRequestChecks.ts",
-      "default": "./src/source-control/pull-requests/pullRequestChecks.ts"
-    },
-    "./pull-request-editing": {
-      "types": "./src/source-control/pull-requests/pullRequestEditing.ts",
-      "default": "./src/source-control/pull-requests/pullRequestEditing.ts"
-    },
-    "./pull-request-reactions": {
-      "types": "./src/source-control/pull-requests/pullRequestReactions.ts",
-      "default": "./src/source-control/pull-requests/pullRequestReactions.ts"
-    },
-    "./pull-request-reply": {
-      "types": "./src/source-control/pull-requests/pullRequestReply.ts",
-      "default": "./src/source-control/pull-requests/pullRequestReply.ts"
-    },
-    "./issue-presentation": {
-      "types": "./src/source-control/issues/issuePresentation.ts",
-      "default": "./src/source-control/issues/issuePresentation.ts"
-    },
-    "./issue-list": {
-      "types": "./src/source-control/issues/issueList.ts",
-      "default": "./src/source-control/issues/issueList.ts"
-    },
-    "./pull-request-query": {
-      "types": "./src/source-control/pull-requests/pullRequestQuery.ts",
-      "default": "./src/source-control/pull-requests/pullRequestQuery.ts"
-    },
-    "./model-traits": {
-      "types": "./src/providers/modelTraits.ts",
-      "default": "./src/providers/modelTraits.ts"
-    },
-    "./pull-request-reviewers": {
-      "types": "./src/source-control/pull-requests/pullRequestReviewers.ts",
-      "default": "./src/source-control/pull-requests/pullRequestReviewers.ts"
-    },
-    "./issue-links": {
-      "types": "./src/source-control/issues/issueLinks.ts",
-      "default": "./src/source-control/issues/issueLinks.ts"
-    },
-    "./issue-selection": {
-      "types": "./src/source-control/issues/issueSelection.ts",
-      "default": "./src/source-control/issues/issueSelection.ts"
-    },
-    "./pull-request-selection": {
-      "types": "./src/source-control/pull-requests/pullRequestSelection.ts",
-      "default": "./src/source-control/pull-requests/pullRequestSelection.ts"
-    },
-    "./provider-clients": {
-      "types": "./src/providers/providerClients.ts",
-      "default": "./src/providers/providerClients.ts"
-    },
-    "./provider-instance-ids": {
-      "types": "./src/providers/providerInstanceIds.ts",
-      "default": "./src/providers/providerInstanceIds.ts"
-    },
-    "./pull-request-references": {
-      "types": "./src/source-control/links/pullRequestReferences.ts",
-      "default": "./src/source-control/links/pullRequestReferences.ts"
-    },
-    "./exodus": {
-      "types": "./src/exodus/index.ts",
-      "default": "./src/exodus/index.ts"
+    "./host": {
+      "types": "./src/host/index.ts",
+      "default": "./src/host/index.ts"
+    },
+    "./host/connection": {
+      "types": "./src/host/connection/index.ts",
+      "default": "./src/host/connection/index.ts"
+    },
+    "./host/diagnostics": {
+      "types": "./src/host/diagnostics/index.ts",
+      "default": "./src/host/diagnostics/index.ts"
+    },
+    "./access": {
+      "types": "./src/access/index.ts",
+      "default": "./src/access/index.ts"
+    },
+    "./bot": {
+      "types": "./src/bot/index.ts",
+      "default": "./src/bot/index.ts"
+    },
+    "./conversation": {
+      "types": "./src/conversation/index.ts",
+      "default": "./src/conversation/index.ts"
+    },
+    "./conversation/timeline": {
+      "types": "./src/conversation/timeline/index.ts",
+      "default": "./src/conversation/timeline/index.ts"
+    },
+    "./execution": {
+      "types": "./src/execution/index.ts",
+      "default": "./src/execution/index.ts"
+    },
+    "./execution/work-log": {
+      "types": "./src/execution/engine/work-log/index.ts",
+      "default": "./src/execution/engine/work-log/index.ts"
+    },
+    "./work": {
+      "types": "./src/work/index.ts",
+      "default": "./src/work/index.ts"
+    },
+    "./observation": {
+      "types": "./src/observation/index.ts",
+      "default": "./src/observation/index.ts"
+    },
+    "./workflow": {
+      "types": "./src/workflow/index.ts",
+      "default": "./src/workflow/index.ts"
+    },
+    "./workspace": {
+      "types": "./src/workspace/index.ts",
+      "default": "./src/workspace/index.ts"
+    },
+    "./workspace/files/zip": {
+      "types": "./src/workspace/files/zip/index.ts",
+      "default": "./src/workspace/files/zip/index.ts"
+    },
+    "./workspace/files/assembly-highlighting": {
+      "types": "./src/workspace/files/assemblyHighlighting.ts",
+      "default": "./src/workspace/files/assemblyHighlighting.ts"
+    },
+    "./workspace/source-control": {
+      "types": "./src/workspace/source-control/index.ts",
+      "default": "./src/workspace/source-control/index.ts"
+    },
+    "./workspace/device": {
+      "types": "./src/workspace/device/index.ts",
+      "default": "./src/workspace/device/index.ts"
+    },
+    "./workspace/device/viewer": {
+      "types": "./src/workspace/device/viewer/index.ts",
+      "default": "./src/workspace/device/viewer/index.ts"
+    },
+    "./content": {
+      "types": "./src/content/index.ts",
+      "default": "./src/content/index.ts"
+    },
+    "./protocol/identity": {
+      "types": "./src/protocol/identity/index.ts",
+      "default": "./src/protocol/identity/index.ts"
+    },
+    "./protocol/command": {
+      "types": "./src/protocol/command/index.ts",
+      "default": "./src/protocol/command/index.ts"
+    },
+    "./protocol/projection": {
+      "types": "./src/protocol/projection/index.ts",
+      "default": "./src/protocol/projection/index.ts"
+    },
+    "./protocol/resource-ref": {
+      "types": "./src/protocol/resource-ref/index.ts",
+      "default": "./src/protocol/resource-ref/index.ts"
+    },
+    "./transport/rpc": {
+      "types": "./src/transport/rpc/index.ts",
+      "default": "./src/transport/rpc/index.ts"
+    },
+    "./legacy-ade/scheduled-tasks": {
+      "types": "./src/legacy-ade/scheduled-tasks/index.ts",
+      "default": "./src/legacy-ade/scheduled-tasks/index.ts"
+    },
+    "./legacy-ade/pr-watch": {
+      "types": "./src/legacy-ade/pr-watch/index.ts",
+      "default": "./src/legacy-ade/pr-watch/index.ts"
+    },
+    "./legacy-ade/thread-shell": {
+      "types": "./src/legacy-ade/thread-shell/index.ts",
+      "default": "./src/legacy-ade/thread-shell/index.ts"
+    },
+    "./legacy-ade/thread-controls": {
+      "types": "./src/legacy-ade/thread-controls/index.ts",
+      "default": "./src/legacy-ade/thread-controls/index.ts"
+    },
+    "./legacy-ade/thread-ui": {
+      "types": "./src/legacy-ade/thread-ui/index.ts",
+      "default": "./src/legacy-ade/thread-ui/index.ts"
     }
   },
   "scripts": {

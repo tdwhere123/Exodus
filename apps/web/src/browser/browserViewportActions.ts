@@ -1,5 +1,5 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import { runAtomCommand, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
+import { runAtomCommand, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import type { PreviewViewportSetting } from "@exodus/contracts/workspace";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import * as Schema from "effect/Schema";

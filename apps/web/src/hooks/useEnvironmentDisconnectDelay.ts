@@ -1,4 +1,4 @@
-import { deadlineAfter } from "@exodus/client-runtime/clock";
+import { deadlineAfter } from "@exodus/client-runtime/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useState } from "react";
 

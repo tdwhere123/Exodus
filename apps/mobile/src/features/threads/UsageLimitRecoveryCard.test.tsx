@@ -1,14 +1,13 @@
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
 } from "@exodus/shared/usageLimits";
-import * as Clipboard from "expo-clipboard";
-import type { ReactNode } from "react";
-import { act } from "react";
+import { type ReactNode, act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
+import * as Clipboard from "expo-clipboard";
 
 type ButtonProps = { label: string; disabled?: boolean; onPress: () => void };
 

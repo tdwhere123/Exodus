@@ -1,7 +1,7 @@
 import { T, useGT, Var } from "gt-react-native";
 import { Pressable } from "react-native";
 import type { EnvironmentMachineKind } from "@exodus/contracts/host";
-import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
+import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/host/connection";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";

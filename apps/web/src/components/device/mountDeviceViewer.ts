@@ -1,4 +1,4 @@
-import { createPhoneInteraction } from "@exodus/client-runtime/device/phone-interaction";
+import { createPhoneInteraction } from "@exodus/client-runtime/workspace/device";
 import { observeResize } from "../../lib/observeResize";
 import { bindPhoneTrackpad } from "./phoneTrackpad";
 

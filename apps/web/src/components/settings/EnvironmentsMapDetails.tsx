@@ -1,14 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
-import { connectionStatusTitle } from "@exodus/client-runtime/connection";
-import type { PeerLinkHealth } from "@exodus/client-runtime/state/peerLinks";
+import { connectionStatusTitle, type PeerLinkHealth } from "@exodus/client-runtime/host/connection";
 import { AuthMcpClientAccess } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { resolveEnvironmentMachineKind } from "@exodus/contracts/host";
-import * as DateTime from "effect/DateTime";
 import { T, useGT, useMessages } from "gt-react";
 import { ArrowRightIcon, ClockAlertIcon, PlusIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { LegendList } from "@legendapp/list/react";
 import { type ReactNode, useRef, useState } from "react";
+import * as DateTime from "effect/DateTime";
 
 import { environmentCatalog } from "~/connection/catalog";
 import { cn } from "~/lib/utils";

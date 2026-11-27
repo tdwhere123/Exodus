@@ -1,7 +1,7 @@
 import {
   effectiveSnoozed,
   type ThreadSnoozeShell,
-} from "@exodus/client-runtime/state/thread-settled";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 
 export type ThreadNotificationKind = "input" | "completion";
 

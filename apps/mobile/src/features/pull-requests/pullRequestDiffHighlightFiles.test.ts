@@ -8,7 +8,7 @@ import { highlightNativeReviewDiffVisibleRows } from "../diffs/nativeReviewDiffH
 import type { NativeReviewDiffFile } from "../diffs/nativeReviewDiffTypes";
 import type { ReviewParsedDiff, ReviewRenderableFile } from "../review/reviewModel";
 import { combinePullRequestDiffPages } from "./pullRequestDiffPages";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import {
   createPullRequestDiffHighlightCache,
   createPullRequestDiffHighlightFiles,

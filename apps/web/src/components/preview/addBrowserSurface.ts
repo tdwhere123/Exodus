@@ -1,4 +1,4 @@
-import { mapAtomCommandResult, type AtomCommandResult } from "@exodus/client-runtime/state/runtime";
+import { mapAtomCommandResult, type AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 import type { PreviewSessionSnapshot } from "@exodus/contracts/workspace";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 

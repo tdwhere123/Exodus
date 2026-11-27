@@ -7,7 +7,7 @@ import {
 } from "@exodus/contracts/access";
 import { chunkTerminalWrite, DEFAULT_TERMINAL_ID } from "@exodus/contracts/workspace";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
-import { type KnownTerminalSession } from "@exodus/client-runtime/state/terminal";
+import type { KnownTerminalSession } from "@exodus/client-runtime/workspace";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppBar } from "../../components/ui/AppBar";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";

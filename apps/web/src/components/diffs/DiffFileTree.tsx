@@ -27,7 +27,7 @@ import {
   diffFileTreeModel,
   type DiffFileTreeEntry,
 } from "./diffFileTree.logic";
-import { diffFileTreePositions } from "@exodus/client-runtime/diff-file-order";
+import { diffFileTreePositions } from "@exodus/client-runtime/workspace/source-control";
 
 export type { DiffFileTreeEntry } from "./diffFileTree.logic";
 

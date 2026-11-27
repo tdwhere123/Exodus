@@ -1,16 +1,13 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { cloudSpeechDisclosure } from "@exodus/shared/speechCopy";
-import type { PreparedConnection } from "@exodus/client-runtime/connection";
-import { hasFeatureFlag } from "@exodus/client-runtime/state/server";
-import {
-  configuredSecretSources,
-  secretRequestReference,
-} from "@exodus/client-runtime/secret-request";
+import type { PreparedConnection } from "@exodus/client-runtime/host/connection";
+import { hasFeatureFlag } from "@exodus/client-runtime/host";
+import { configuredSecretSources, secretRequestReference } from "@exodus/client-runtime/access";
 import {
   getCloudSpeechKeys,
   getCloudSpeechModels,
   setCloudSpeechKey,
-} from "@exodus/client-runtime/voice-input";
+} from "@exodus/client-runtime/content";
 import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,

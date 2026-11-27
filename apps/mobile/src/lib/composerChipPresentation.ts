@@ -1,4 +1,4 @@
-import { formatAttachmentSize } from "@exodus/client-runtime/state/attachments";
+import { formatAttachmentSize } from "@exodus/client-runtime/content";
 import { imageMimeType } from "@exodus/shared/image";
 import { videoMimeType } from "@exodus/shared/video";
 

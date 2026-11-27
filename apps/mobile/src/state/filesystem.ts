@@ -1,4 +1,4 @@
-import { createFilesystemEnvironmentAtoms } from "@exodus/client-runtime/state/filesystem";
+import { createFilesystemEnvironmentAtoms } from "@exodus/client-runtime/workspace";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 

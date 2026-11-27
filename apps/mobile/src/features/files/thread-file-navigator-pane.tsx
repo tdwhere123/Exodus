@@ -1,4 +1,4 @@
-import { resolveFilesystemReadAccess } from "@exodus/client-runtime/state/filesystem";
+import { resolveFilesystemReadAccess } from "@exodus/client-runtime/workspace";
 import { environmentSession } from "../../state/session";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { AppBar } from "../../components/ui/AppBar";

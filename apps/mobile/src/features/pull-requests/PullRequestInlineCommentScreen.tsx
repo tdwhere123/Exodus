@@ -1,4 +1,4 @@
-import { settlePromise } from "@exodus/client-runtime/state/runtime";
+import { settlePromise } from "@exodus/client-runtime/transport/rpc";
 import { AsyncResult } from "effect/reactivity";
 import * as Dialog from "../../components/ui/Dialog";
 import { useFocusEffect, useNavigation, type StaticScreenProps } from "@react-navigation/native";

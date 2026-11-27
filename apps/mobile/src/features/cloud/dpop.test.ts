@@ -4,7 +4,7 @@ import * as NodeCrypto from "node:crypto";
 
 import { vi } from "vite-plus/test";
 import { describe, expect, it } from "@effect/vitest";
-import { DpopProof } from "@exodus/client-runtime/relay";
+import { DpopProof } from "@exodus/client-runtime/host/connection";
 import { verifyDpopProof } from "@exodus/shared/dpop";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";

@@ -1,4 +1,4 @@
-import { isZipError } from "@exodus/client-runtime/zip/error";
+import { isZipError } from "@exodus/client-runtime/workspace/files/zip";
 import * as Schema from "effect/Schema";
 import type { PreviewFailureCode } from "./previewFailureMessages";
 

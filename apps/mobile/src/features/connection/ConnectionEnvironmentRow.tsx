@@ -1,10 +1,10 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { ConnectionTraceId } from "./ConnectionTraceId";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { hasSavedBearerRoute, hostFreezeNotice } from "@exodus/client-runtime/connection";
-import type { AtomCommandResult } from "@exodus/client-runtime/state/runtime";
+import { hasSavedBearerRoute, hostFreezeNotice } from "@exodus/client-runtime/host/connection";
+import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { resolveEnvironmentMachineKind } from "@exodus/contracts/host";
 import { useAtomValue } from "@effect/atom-react";

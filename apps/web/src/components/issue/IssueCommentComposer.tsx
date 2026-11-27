@@ -1,4 +1,4 @@
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { IssueRef } from "@exodus/contracts/workspace";
 import { msg, useGT } from "gt-react";

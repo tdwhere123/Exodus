@@ -4,7 +4,7 @@ import { m } from "../../i18n/messages";
 import {
   throwIfVoiceTranscriptionAborted,
   type VoiceRecorder,
-} from "@exodus/client-runtime/voice-input";
+} from "@exodus/client-runtime/content";
 
 type Subscription = { remove(): void };
 type RecordingDestination = "local" | "environment";

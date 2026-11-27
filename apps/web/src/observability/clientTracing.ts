@@ -5,8 +5,8 @@ import * as Scope from "effect/Scope";
 import { HttpClient } from "effect/http";
 import { OtlpExporter, OtlpSerialization, OtlpTracer } from "effect/observability";
 
-import { settleAsyncResult, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import { safeErrorLogAttributes } from "@exodus/client-runtime/errors";
+import { settleAsyncResult, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
+import { safeErrorLogAttributes } from "@exodus/client-runtime/host/diagnostics";
 import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary";
 import { releaseChannelOf, releaseResourceAttributes } from "@exodus/shared/releaseResource";
 import * as ClientTracer from "./clientTracer";

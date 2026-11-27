@@ -1,4 +1,4 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { parsePullRequestAnchor } from "@exodus/shared/pullRequestAnchor";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
@@ -10,9 +10,8 @@ import { msg } from "gt-react";
 import {
   resolveChangeRequestLinkTarget,
   resolvePullRequestPreviewTarget,
-} from "@exodus/client-runtime/change-request-links";
-
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+  sourceControlClients,
+} from "@exodus/client-runtime/workspace/source-control";
 
 import { canOpenLinksInApp } from "../browser/browserLinkTarget";
 import { useOpenLink } from "../browser/useOpenLink";

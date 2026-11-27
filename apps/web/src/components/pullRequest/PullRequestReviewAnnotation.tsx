@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { type ReactNode, useRef, useState } from "react";
-import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 
 import { RelativeTime } from "~/components/RelativeTime";
 import { cn } from "~/lib/utils";

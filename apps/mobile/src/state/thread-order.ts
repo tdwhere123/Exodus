@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { deadlineStore, minuteTick } from "@exodus/client-runtime/clock";
+import { deadlineStore, minuteTick } from "@exodus/client-runtime/host";
 import { Atom } from "effect/reactivity";
 
 import {

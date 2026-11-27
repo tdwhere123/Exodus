@@ -1,9 +1,11 @@
-import { createDeviceEnvironmentAtoms } from "@exodus/client-runtime/state/device";
-import { resolveDeviceHubAccess } from "@exodus/client-runtime/state/deviceHubAccess";
+import {
+  createDeviceEnvironmentAtoms,
+  resolveDeviceHubAccess,
+} from "@exodus/client-runtime/workspace/device";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { Atom } from "effect/reactivity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useEnvironmentQuery } from "./query";

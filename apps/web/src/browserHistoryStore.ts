@@ -2,7 +2,7 @@ import {
   scopedProjectKey,
   scopedThreadKey,
   scopeProjectRef,
-} from "@exodus/client-runtime/environment";
+} from "@exodus/client-runtime/protocol/identity";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   INCOGNITO_BROWSER_PROFILE_ID,
@@ -43,7 +43,7 @@ import {
   derivePhysicalProjectKey,
   selectProjectGroupingSettings,
   type ProjectGroupingSettings,
-} from "@exodus/client-runtime/state/project-grouping";
+} from "@exodus/client-runtime/workspace";
 import { buildPhysicalToLogicalProjectKeyMap } from "./sidebarProjectGrouping";
 import type { Project } from "./types";
 

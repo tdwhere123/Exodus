@@ -1,5 +1,5 @@
 import type { ContextMenuItem } from "@exodus/contracts/host";
-import type { SnoozePreset } from "@exodus/client-runtime/state/thread-settled";
+import type { SnoozePreset } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";

@@ -1,5 +1,5 @@
 import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
-import { scopeProjectRef } from "@exodus/client-runtime/environment";
+import { scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../test/render";

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
-import { PrimaryConnectionTarget } from "@exodus/client-runtime/connection";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
+import { PrimaryConnectionTarget } from "@exodus/client-runtime/host/connection";
 import * as Option from "effect/Option";
 import type { EnvironmentPresentation } from "../../state/environments";
 import type { ServerProvider } from "@exodus/contracts/host";
@@ -8,7 +8,7 @@ import {
   scopedThreadKey,
   scopeProjectRef,
   scopeThreadRef,
-} from "@exodus/client-runtime/environment";
+} from "@exodus/client-runtime/protocol/identity";
 import { createModelSelection } from "@exodus/shared/model";
 import { DEFAULT_UNIFIED_SETTINGS } from "@exodus/contracts/host/settings";
 import {

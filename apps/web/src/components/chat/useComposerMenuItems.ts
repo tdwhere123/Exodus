@@ -2,11 +2,11 @@ import { useGT, useMessages } from "gt-react";
 import {
   legacyThreadPullRequestKey,
   threadPullRequestKeyOf,
-} from "@exodus/client-runtime/thread-pull-requests";
+} from "@exodus/client-runtime/workspace/source-control";
 import {
   matchComposerEnvironmentItems,
   matchComposerThreadItems,
-} from "@exodus/client-runtime/composerThreadItems";
+} from "@exodus/client-runtime/legacy-ade/thread-ui";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import type {
@@ -31,7 +31,7 @@ import { basenameOfPath } from "../../pierre-icons";
 import {
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
-} from "@exodus/client-runtime/providerSkills";
+} from "@exodus/client-runtime/execution";
 import { searchProviderSkills } from "../../providerSkillSearch";
 import { useVisibleThreadShells } from "~/state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";

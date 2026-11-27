@@ -1,7 +1,7 @@
 import {
   connectionStatusText,
   type EnvironmentConnectionPresentation,
-} from "@exodus/client-runtime/connection";
+} from "@exodus/client-runtime/host/connection";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";

@@ -7,9 +7,11 @@ import { decodeHTML, decodeHTMLAttribute } from "entities";
 import { find, html as htmlSchema, svg as svgSchema } from "property-information";
 import { resolveCodexArtifactTemplate } from "@exodus/shared/codexArtifactTemplates";
 import { resolveCodexFileCitationLink } from "@exodus/shared/codexFileCitations";
-import type { ReferenceAutolink } from "@exodus/client-runtime/source-control-clients";
-import { expandGithubEmojiAliases } from "@exodus/client-runtime/pull-request-markdown";
-import { resolveChangeRequestMediaUrl } from "@exodus/client-runtime/pull-request-references";
+import {
+  type ReferenceAutolink,
+  expandGithubEmojiAliases,
+  resolveChangeRequestMediaUrl,
+} from "@exodus/client-runtime/workspace/source-control";
 import { GITHUB_ALERT_MARKER } from "@exodus/shared/markdownGithubAlerts";
 import { absoluteFilePathMatches } from "@exodus/shared/markdownLinks";
 import {

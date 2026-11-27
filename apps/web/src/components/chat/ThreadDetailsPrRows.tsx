@@ -3,21 +3,21 @@ import { ThreadDetailsMoreButton } from "./ThreadDetailsControl";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { ThreadPullRequestLink, VcsStatusResult } from "@exodus/contracts/workspace";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import {
   pullRequestListLines,
   resolveThreadPullRequestChains,
   threadPullRequestKeyOf,
   visibleThreadPullRequests,
-} from "@exodus/client-runtime/thread-pull-requests";
+} from "@exodus/client-runtime/workspace/source-control";
 import { useMessages } from "gt-react";
 import { useState, type ComponentProps, type MouseEvent as ReactMouseEvent } from "react";
 
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import {
+  sourceControlClients,
   findProjectForChangeRequest,
   findProjectOnChangeRequestHost,
-} from "@exodus/client-runtime/change-request-links";
+} from "@exodus/client-runtime/workspace/source-control";
 
 import type { ComposerThreadTarget } from "~/composerDraftStore";
 import { useProjects, useQuietThreadShell } from "~/state/entities";

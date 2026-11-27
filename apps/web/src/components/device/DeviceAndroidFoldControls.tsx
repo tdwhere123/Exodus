@@ -1,7 +1,7 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
 import * as Schema from "effect/Schema";
-import type { DeviceHubAccess } from "@exodus/client-runtime/state/deviceHubAccess";
+import type { DeviceHubAccess } from "@exodus/client-runtime/workspace/device";
 import { useAtomMount, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
 import { useRef, useState } from "react";

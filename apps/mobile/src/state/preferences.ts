@@ -1,4 +1,4 @@
-import { createRuntimeCommand } from "@exodus/client-runtime/state/runtime";
+import { createRuntimeCommand } from "@exodus/client-runtime/transport/rpc";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 

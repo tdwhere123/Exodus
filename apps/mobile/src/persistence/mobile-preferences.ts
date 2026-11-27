@@ -5,7 +5,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { SavedViewIdentity } from "@exodus/client-runtime/saved-views";
+import { SavedViewIdentity } from "@exodus/client-runtime/workspace";
 import { EnvironmentId, type ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import {
   IssueInvolvement,

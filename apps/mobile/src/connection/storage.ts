@@ -7,15 +7,13 @@ import {
   removeCatalogValue,
   replaceCatalogValue,
   Persistence,
-} from "@exodus/client-runtime/platform";
-import { TokenStore } from "@exodus/client-runtime/authorization";
-import {
   ConnectionTransientError,
   CredentialStore,
   ProfileStore,
   PullRequestRoutingPermissions,
   makePullRequestRoutingPermissions,
-} from "@exodus/client-runtime/connection";
+} from "@exodus/client-runtime/host/connection";
+import { TokenStore } from "@exodus/client-runtime/access";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

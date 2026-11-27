@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { SourceControlProviderKind } from "@exodus/contracts/workspace";
-import { planProjectRemoval } from "@exodus/client-runtime/state/projects";
+import { planProjectRemoval } from "@exodus/client-runtime/workspace";
 
 import { buildSidebarProjectSnapshots } from "../../sidebarProjectGrouping";
 import type { Project } from "../../types";

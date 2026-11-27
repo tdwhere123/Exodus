@@ -1,5 +1,5 @@
-import { canCreateProjectInEnvironment } from "@exodus/client-runtime/operations/projects";
-import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
+import { canCreateProjectInEnvironment } from "@exodus/client-runtime/workspace";
+import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/host/connection";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { FilesystemBrowseError } from "@exodus/contracts/workspace";
 import * as Schema from "effect/Schema";

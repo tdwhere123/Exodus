@@ -3,7 +3,7 @@ import {
   executeAtomQuery,
   type AtomQueryOptions,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { useContext } from "react";
 

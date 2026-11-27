@@ -1,18 +1,17 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { T, useGT } from "gt-react-native";
 import { m } from "../i18n/messages";
 
 import { Button } from "./ui/Button";
-import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { AsyncResult } from "effect/reactivity";
-import * as Dialog from "./ui/Dialog";
 import type { ComposerContextRecord } from "@exodus/contracts/content";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Pressable, View } from "react-native";
 import { Image } from "expo-image";
 import { useId, useState } from "react";
-import type { DraftComposerAttachment } from "../lib/composerImages";
-import { composerAttachmentInlineUri, isFileBackedComposerAttachment } from "../lib/composerImages";
+import { type DraftComposerAttachment, composerAttachmentInlineUri, isFileBackedComposerAttachment } from "../lib/composerImages";
+import * as Dialog from "./ui/Dialog";
 import {
   loadLocalAttachmentPreview,
   useLocalAttachmentPreview,

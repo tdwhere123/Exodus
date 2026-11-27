@@ -1,12 +1,14 @@
-import { resolveDefaultBranchActionDialogCopy } from "@exodus/client-runtime/state/vcs";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import {
+  resolveDefaultBranchActionDialogCopy,
+  sourceControlClients,
+} from "@exodus/client-runtime/workspace/source-control";
 import { resolveAutoFeatureBranchName } from "@exodus/shared/git";
-import * as Arr from "effect/Array";
-import * as Result from "effect/Result";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
 import { useCallback, useMemo } from "react";
 import { View } from "react-native";
+import * as Arr from "effect/Array";
+import * as Result from "effect/Result";
 
 import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { FitSheet } from "../../../components/ui/FitSheet";

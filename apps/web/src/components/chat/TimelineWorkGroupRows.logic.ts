@@ -1,4 +1,4 @@
-import { toServerClock } from "@exodus/client-runtime/clock";
+import { toServerClock } from "@exodus/client-runtime/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { formatDuration } from "@exodus/shared/orchestrationTimingCopy";
 import { msg } from "gt-react";

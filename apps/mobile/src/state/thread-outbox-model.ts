@@ -1,12 +1,11 @@
-import { isTransportConnectionErrorMessage } from "@exodus/client-runtime/errors";
+import { isTransportConnectionErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
 import {
   clampFileAttachmentUploadBytes,
   fileAttachmentTooLargeMessage,
-} from "@exodus/client-runtime/state/attachments";
-import type { EnvironmentShellStatus } from "@exodus/client-runtime/state/shell";
-import type { ThreadFamilyRead } from "@exodus/client-runtime/state/threads";
+} from "@exodus/client-runtime/content";
+import type { EnvironmentShellStatus, ThreadFamilyRead } from "@exodus/client-runtime/execution";
 import {
   CommandId,
   EnvironmentId,
@@ -31,7 +30,7 @@ import * as Schema from "effect/Schema";
 
 import { DraftComposerAttachmentSchema } from "../lib/composer-image-schema";
 import { withImplicitFastModeSelection } from "../lib/providerOptions";
-import type { ComposerDispatchMode } from "@exodus/client-runtime/state/composer-dispatch";
+import type { ComposerDispatchMode } from "@exodus/client-runtime/conversation";
 import type { DraftComposerAttachment } from "../lib/composerImages";
 import { scopedThreadKey } from "../lib/scopedEntities";
 

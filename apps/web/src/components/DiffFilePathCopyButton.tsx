@@ -1,4 +1,4 @@
-import { formatFilePathForClipboard } from "@exodus/client-runtime/media-actions";
+import { formatFilePathForClipboard } from "@exodus/client-runtime/content";
 import { useGT } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useRef } from "react";

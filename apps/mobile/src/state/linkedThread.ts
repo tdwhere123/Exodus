@@ -2,7 +2,7 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
   connectLinkedEnvironment,
   type LinkedThreadTarget,
-} from "@exodus/client-runtime/linked-thread";
+} from "@exodus/client-runtime/host/connection";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
 import { useState } from "react";

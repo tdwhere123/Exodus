@@ -13,7 +13,7 @@ import {
   type ComposerContextId,
   type KnownComposerContextRecord,
 } from "@exodus/contracts/content";
-import { formatAttachmentSize } from "@exodus/client-runtime/state/attachments";
+import { formatAttachmentSize } from "@exodus/client-runtime/content";
 import { use, type ReactNode } from "react";
 import { FileDiff } from "@pierre/diffs/react";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";

@@ -9,8 +9,8 @@ import type { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/p
 import {
   resolveSubagentMetadata,
   subagentDetailPreview,
-} from "@exodus/client-runtime/state/subagent-display";
-import { readSelectedEffortValue } from "@exodus/client-runtime/state/thread-execution";
+  readSelectedEffortValue,
+} from "@exodus/client-runtime/execution";
 import { resolveSelectableModel } from "@exodus/shared/model";
 import { getTraitsSpeedDisplay, TraitsSpeedIcon } from "./TraitsSpeed";
 import { useGT, useMessages } from "gt-react";

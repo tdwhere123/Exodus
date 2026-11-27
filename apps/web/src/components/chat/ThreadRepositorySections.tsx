@@ -7,12 +7,12 @@ import {
   threadRepositorySections,
   type ThreadRepositorySection,
   type ThreadRepositorySections as RepositorySections,
-} from "@exodus/client-runtime/state/thread-repositories";
-import { formatDiffCount } from "@exodus/client-runtime/diff-count";
+} from "@exodus/client-runtime/execution";
+import { formatDiffCount } from "@exodus/client-runtime/workspace/source-control";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { TaskFolder } from "@exodus/contracts/workspace";

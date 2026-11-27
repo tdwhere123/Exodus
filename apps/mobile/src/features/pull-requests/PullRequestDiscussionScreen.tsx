@@ -1,4 +1,4 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import {
   parsePullRequestAnchor,
   pullRequestAnchorMatchesUrl,
@@ -10,7 +10,7 @@ import { useFocusEffect, useNavigation, type StaticScreenProps } from "@react-na
 import {
   type AtomCommandResult,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { AsyncResult } from "effect/reactivity";
 import {
   pullRequestConversationThreads,

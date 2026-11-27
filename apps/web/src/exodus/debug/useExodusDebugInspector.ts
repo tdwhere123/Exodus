@@ -2,14 +2,16 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   emptyDomainProjectionState,
-  emptyObservationProjectionState,
-  foldObservationProjectionStream,
-  selectMainBindingForBot,
-  selectMainBot,
   selectPhysicalResourceWaitSummary,
   type DomainProjectionState,
+} from "@exodus/client-runtime/protocol/projection";
+import {
+  emptyObservationProjectionState,
+  foldObservationProjectionStream,
   type ObservationProjectionState,
-} from "@exodus/client-runtime/exodus";
+} from "@exodus/client-runtime/observation";
+import { selectMainBindingForBot } from "@exodus/client-runtime/conversation";
+import { selectMainBot } from "@exodus/client-runtime/bot";
 import type {
   EnvironmentId,
   ProjectId,

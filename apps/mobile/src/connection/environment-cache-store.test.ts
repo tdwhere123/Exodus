@@ -2,9 +2,9 @@ import {
   ORCHESTRATION_CACHE_SCHEMA_VERSION,
   ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION,
   COMPACT_THREAD_CACHE_SCHEMA_VERSION,
-  type ConnectionPersistenceError,
   StoredOrchestrationThreadSnapshot,
-} from "@exodus/client-runtime/platform";
+} from "@exodus/client-runtime/execution";
+import type { ConnectionPersistenceError } from "@exodus/client-runtime/host/connection";
 import {
   CommandId,
   EnvironmentId,

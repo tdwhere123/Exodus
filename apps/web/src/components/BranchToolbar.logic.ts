@@ -1,13 +1,13 @@
 import { GitCommandError, type VcsRef } from "@exodus/contracts/workspace";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { EnvironmentMachineKind, WorktreeSubmodules } from "@exodus/contracts/host";
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import type { ThreadStructureRuntime } from "@exodus/client-runtime/state/shell";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
+import type { ThreadStructureRuntime } from "@exodus/client-runtime/execution";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 import { sanitizeNewRefName } from "@exodus/shared/git";
 import { workspaceRelativeFilePath } from "@exodus/shared/path";
-import { toSortableTimestamp } from "@exodus/client-runtime/state/thread-sort";
+import { toSortableTimestamp } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { m, type MessageResolver } from "../i18n/messages";
 import { deriveCanInterruptRunningThread } from "../session-logic";
 export { deriveLocalBranchNameFromRemoteRef, sanitizeNewRefName } from "@exodus/shared/git";

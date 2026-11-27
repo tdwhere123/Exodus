@@ -1,12 +1,12 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
-import { formatAttachmentSize } from "@exodus/client-runtime/state/attachments";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
+import { formatAttachmentSize } from "@exodus/client-runtime/content";
 import {
   ARCHIVE_ENTRY_MAX_BYTES,
   ARCHIVE_MAX_BYTES,
   boundedZip,
-} from "@exodus/client-runtime/zip/bounded-zip";
-import { isZipError } from "@exodus/client-runtime/zip/error";
-import { zipErrorText } from "@exodus/client-runtime/zip/error-messages";
+  isZipError,
+  zipErrorText,
+} from "@exodus/client-runtime/workspace/files/zip";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { filePreviewDelimiter, parseDelimitedPreview } from "@exodus/shared/delimitedPreview";
 import {
@@ -15,13 +15,13 @@ import {
   hostPreviewMimeTypeFromExtension,
 } from "@exodus/shared/filePreview";
 import { LegendList } from "@legendapp/list/react-native";
-import * as Schema from "effect/Schema";
 import { fetch } from "expo/fetch";
 import { File } from "expo-file-system";
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Keyboard, Pressable, ScrollView, TextInput, View } from "react-native";
+import * as Schema from "effect/Schema";
 
 import { PierreEntryIcon } from "../../components/PierreEntryIcon";
 import { AppBar } from "../../components/ui/AppBar";
@@ -32,9 +32,9 @@ import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Progress } from "../../components/ui/Progress";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
-import * as Dialog from "../../components/ui/Dialog";
 import { FilePreviewModal } from "../../components/ui/FilePreviewModal";
 import { m } from "../../i18n/messages";
+import * as Dialog from "../../components/ui/Dialog";
 import {
   nativeViewerErrorMessage,
   shareGeneratedAttachment,

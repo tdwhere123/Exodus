@@ -1,7 +1,7 @@
-import { createChildThreadApprovalsAtom } from "@exodus/client-runtime/state/thread-requests";
+import { createChildThreadApprovalsAtom } from "@exodus/client-runtime/execution";
 import { useAtomValue } from "@effect/atom-react";
-import { enabledEnvironmentIds } from "@exodus/client-runtime/state/connections";
-import { arrayElementsEqual } from "@exodus/client-runtime/state/entities";
+import { enabledEnvironmentIds } from "@exodus/client-runtime/host/connection";
+import { arrayElementsEqual } from "@exodus/client-runtime/protocol/identity";
 import {
   createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadShellAtoms,
@@ -11,7 +11,7 @@ import {
   createOlderSettledThreadAtoms,
   createThreadEnvironmentAtoms,
   createThreadFamilyAtoms,
-} from "@exodus/client-runtime/state/threads";
+} from "@exodus/client-runtime/execution";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
 import * as Option from "effect/Option";

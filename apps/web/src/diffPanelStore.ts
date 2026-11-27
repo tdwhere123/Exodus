@@ -1,6 +1,6 @@
-import type { ThreadStructureVisibleTurnItem } from "@exodus/client-runtime/state/shell";
-import { turnItemDetailRevision } from "@exodus/client-runtime/work-log/item-detail";
-import { scopedThreadKey } from "@exodus/client-runtime/environment";
+import type { ThreadStructureVisibleTurnItem } from "@exodus/client-runtime/execution";
+import { turnItemDetailRevision } from "@exodus/client-runtime/execution/work-log";
+import { scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
 import type { RunId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { create } from "zustand";

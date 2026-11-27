@@ -1,4 +1,4 @@
-import { minuteTick } from "@exodus/client-runtime/clock";
+import { minuteTick } from "@exodus/client-runtime/host";
 import { useSyncExternalStore } from "react";
 
 export function useNowMinute(): string {

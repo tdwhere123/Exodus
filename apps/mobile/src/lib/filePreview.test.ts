@@ -165,8 +165,8 @@ vi.mock("../features/threads/ThreadMarkdownVideo", async (importOriginal) => {
   };
 });
 
-vi.mock("@exodus/client-runtime/state/runtime", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@exodus/client-runtime/state/runtime")>()),
+vi.mock("@exodus/client-runtime/transport/rpc", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@exodus/client-runtime/transport/rpc")>()),
   executeAtomQuery: (...args: unknown[]) => audio.query(...args),
 }));
 vi.mock("../state/projects", () => ({

@@ -1,4 +1,4 @@
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

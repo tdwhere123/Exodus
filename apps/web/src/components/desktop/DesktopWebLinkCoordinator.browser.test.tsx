@@ -1,6 +1,6 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 

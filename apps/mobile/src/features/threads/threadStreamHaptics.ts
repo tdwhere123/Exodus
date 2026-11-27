@@ -1,6 +1,6 @@
 // @effect-diagnostics globalDate:off - The tracker runs in an atom subscription, outside an Effect runtime.
-import { parseThreadKey, threadKey } from "@exodus/client-runtime/state/entities";
-import type { EnvironmentThread } from "@exodus/client-runtime/state/shell";
+import { parseThreadKey, threadKey } from "@exodus/client-runtime/protocol/identity";
+import type { EnvironmentThread } from "@exodus/client-runtime/execution";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { Atom } from "effect/reactivity";
 import * as Haptics from "expo-haptics";

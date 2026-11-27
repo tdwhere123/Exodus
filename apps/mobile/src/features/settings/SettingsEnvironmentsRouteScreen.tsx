@@ -2,7 +2,7 @@ import { useGT } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useNavigation } from "@react-navigation/native";
 import { useAtomValue } from "@effect/atom-react";
-import { managedRelaySessionAtom } from "@exodus/client-runtime/relay";
+import { managedRelaySessionAtom } from "@exodus/client-runtime/host/connection";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useRef, useState } from "react";
 import { RefreshControl } from "../../components/ui/RefreshControl";

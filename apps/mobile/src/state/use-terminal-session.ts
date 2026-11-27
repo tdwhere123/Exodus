@@ -5,7 +5,7 @@ import {
   terminalOutputReplay,
   type KnownTerminalSession,
   type TerminalSessionState,
-} from "@exodus/client-runtime/state/terminal";
+} from "@exodus/client-runtime/workspace";
 import { AuthTerminalReadScope, AuthTerminalOperateScope } from "@exodus/contracts/access";
 import { ThreadId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { TerminalAttachInput } from "@exodus/contracts/workspace";

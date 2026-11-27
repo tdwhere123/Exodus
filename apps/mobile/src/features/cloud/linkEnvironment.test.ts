@@ -11,9 +11,9 @@ import {
   AVAILABLE_CONNECTION_STATE,
   PrimaryConnectionTarget,
   type PreparedConnection,
-} from "@exodus/client-runtime/connection";
-import { ManagedRelay } from "@exodus/client-runtime/relay";
-import { layerRemoteHttpClient, type RpcSession } from "@exodus/client-runtime/rpc";
+  ManagedRelay,
+} from "@exodus/client-runtime/host/connection";
+import { layerRemoteHttpClient, type RpcSession } from "@exodus/client-runtime/transport/rpc";
 import { HttpClient } from "effect/http";
 
 import * as MobileStorage from "../../persistence/mobile-storage";

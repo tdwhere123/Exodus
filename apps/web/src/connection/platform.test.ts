@@ -1,20 +1,16 @@
 import { AuthStandardClientScopes } from "@exodus/contracts/access";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  PRIMARY_LOCAL_ENVIRONMENT_ID,
-  type DesktopBridge,
-  type DesktopSshEnvironmentBootstrap,
-  type DesktopSshEnvironmentTarget,
-} from "@exodus/contracts/host";
+  PRIMARY_LOCAL_ENVIRONMENT_ID, type DesktopBridge, type DesktopSshEnvironmentBootstrap, type DesktopSshEnvironmentTarget, } from "@exodus/contracts/host";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { afterEach, vi } from "vite-plus/test";
-import { ClientCapabilities } from "@exodus/client-runtime/platform";
 import {
+  ClientCapabilities,
   ConnectionBlockedError,
   ConnectionTransientError,
-} from "@exodus/client-runtime/connection";
+} from "@exodus/client-runtime/host/connection";
 
 import {
   canRetainCachedPlatformRegistrationAfterRefreshFailure,

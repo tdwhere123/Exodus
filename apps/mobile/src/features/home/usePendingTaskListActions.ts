@@ -1,4 +1,4 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import * as Dialog from "../../components/ui/Dialog";
 import { msg } from "gt-react-native";
 import { useCallback } from "react";

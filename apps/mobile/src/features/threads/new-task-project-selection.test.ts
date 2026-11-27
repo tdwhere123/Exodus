@@ -1,7 +1,7 @@
 import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import { buildHomeProjectScopes, type HomeProjectScope } from "../home/homeThreadList";
 import {
   getProjectScopeSelectionTarget,

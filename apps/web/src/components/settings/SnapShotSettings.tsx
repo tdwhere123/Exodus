@@ -1,4 +1,4 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
@@ -9,7 +9,7 @@ import {
   type SnapShotShortcut,
 } from "@exodus/contracts/host";
 import { PlayIcon } from "lucide-react";
-import { settlePromise } from "@exodus/client-runtime/state/runtime";
+import { settlePromise } from "@exodus/client-runtime/transport/rpc";
 import * as Cause from "effect/Cause";
 import { useContext, useRef, useState } from "react";
 import { T, useGT, useMessages } from "gt-react";

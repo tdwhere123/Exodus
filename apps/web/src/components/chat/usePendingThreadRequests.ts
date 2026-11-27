@@ -1,7 +1,7 @@
 import { msg } from "gt-react";
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
-import type { ThreadStructure } from "@exodus/client-runtime/state/shell";
+import type { ThreadStructure } from "@exodus/client-runtime/execution";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type {
   EnvironmentId,
@@ -14,11 +14,11 @@ import {
   derivePendingThreadRequests,
   seedUserInputDraftAnswers,
   userInputDraftKey,
-} from "@exodus/client-runtime/state/thread-requests";
+} from "@exodus/client-runtime/execution";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { useRef, useState, type RefObject, type SetStateAction } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
@@ -38,7 +38,7 @@ import {
   setPendingUserInputCustomAnswer,
   togglePendingUserInputOptionSelection,
   type PendingUserInputDraftAnswer,
-} from "@exodus/client-runtime/state/pending-user-input";
+} from "@exodus/client-runtime/execution";
 import {
   carryDisplacedCustomAnswerIntoPrompt,
   withdrawDisplacedCustomAnswerFromPrompt,

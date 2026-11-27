@@ -16,22 +16,20 @@ import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import type { ThreadMoveDestination } from "./threadOrder";
-import type {
-  EnvironmentProject,
-  EnvironmentThreadShell,
-} from "@exodus/client-runtime/state/shell";
-import type { EnvironmentThreadSearchMatch } from "@exodus/client-runtime/state/thread-search";
 import {
+  type EnvironmentProject,
+  type EnvironmentThreadShell,
   formatWorkingDurationLabel,
   resolveThreadWorkingStartedAt,
-} from "@exodus/client-runtime/state/models";
+} from "@exodus/client-runtime/execution";
+import type { EnvironmentThreadSearchMatch } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { EnvironmentMachineKind } from "@exodus/contracts/host";
-import { toServerClock } from "@exodus/client-runtime/clock";
+import { toServerClock } from "@exodus/client-runtime/host";
 import type { SnoozePresetSetting } from "@exodus/contracts/host/settings";
-import { canSnooze } from "@exodus/client-runtime/state/thread-settled";
-import { threadChipCopyTarget } from "@exodus/client-runtime/thread-reference";
+import { canSnooze } from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { threadChipCopyTarget } from "@exodus/client-runtime/legacy-ade/thread-ui";
 import type { MenuAction } from "@react-native-menu/menu";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { memo, useCallback, useMemo, useState, type ComponentProps } from "react";

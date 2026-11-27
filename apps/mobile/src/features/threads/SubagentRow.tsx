@@ -1,14 +1,12 @@
-import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import {
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
-} from "@exodus/client-runtime/state/provider-instance-display";
-import {
   resolveSubagentMetadata,
   subagentCardDetail,
-} from "@exodus/client-runtime/state/subagent-display";
-import { formatSubagentEffort } from "@exodus/client-runtime/state/thread-execution";
+  formatSubagentEffort,
+} from "@exodus/client-runtime/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
 import { msg, T, useMessages, Var } from "gt-react-native";

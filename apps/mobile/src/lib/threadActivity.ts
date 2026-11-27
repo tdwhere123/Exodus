@@ -1,26 +1,20 @@
-import type {
-  ThreadPendingApproval,
-  ThreadPendingUserInput,
-} from "@exodus/client-runtime/state/thread-requests";
-import { linkRequestTargetName } from "@exodus/client-runtime/link-request";
-import { turnItemIsWorkspacePreparation } from "@exodus/client-runtime/state/turn-item-presentation";
-import type { ThreadCheckpointSummary } from "@exodus/client-runtime/state/thread-checkpoints";
-import { turnHasChanges } from "@exodus/client-runtime/state/thread-repositories";
-import { formatSubagentDisplayTitle } from "@exodus/client-runtime/state/subagent-display";
 import {
+  type ThreadPendingApproval,
+  type ThreadPendingUserInput,
+  turnItemIsWorkspacePreparation,
+  type ThreadCheckpointSummary,
+  turnHasChanges,
+  formatSubagentDisplayTitle,
   isLiveSubagentTurnItem,
   waitingOnSubagentsLabel,
-} from "@exodus/client-runtime/state/subagentRuntime";
-import { extractToolActivityPresentation } from "@exodus/client-runtime/work-log/tool-presentation";
+} from "@exodus/client-runtime/execution";
+import { linkRequestTargetName } from "@exodus/client-runtime/host/connection";
 import {
+  extractToolActivityPresentation,
   turnItemHasDetail,
   turnItemNeedsDetailFetch,
-} from "@exodus/client-runtime/work-log/item-detail";
-import {
   commandDisplayText,
   commandProgramName,
-} from "@exodus/client-runtime/work-log/command-label";
-import {
   commandlessCommandLabel,
   contextCompactionLabel,
   liveThoughtLine,
@@ -36,7 +30,7 @@ import {
   type WorkLogPresentationEntry,
   type WorkLogToolLifecycleStatus,
   workEntryHiddenByToolCallVisibility,
-} from "@exodus/client-runtime/work-log/presentation";
+} from "@exodus/client-runtime/execution/work-log";
 import type { ToolCallVisibility } from "@exodus/contracts/host/settings";
 import {
   resolveExodusMcpToolDefinition,
@@ -82,13 +76,13 @@ import {
   htmlRenderFromToolItem,
   sentMessageFromToolItem,
 } from "@exodus/shared/toolOutput";
-import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react-native";
 import { m, type MessageResolver } from "../i18n/messages";
+import * as DateTime from "effect/DateTime";
 import {
   IDLE_COMPACTION_TITLES,
   IDLE_COMPACTING_LABELS,
-} from "@exodus/client-runtime/user-message";
+} from "@exodus/client-runtime/conversation";
 
 export type PendingApproval = ThreadPendingApproval;
 export type PendingUserInput = ThreadPendingUserInput;

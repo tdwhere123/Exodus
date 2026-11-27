@@ -8,7 +8,7 @@ import {
   type ContextChipIconRef,
   UNAVAILABLE_CONTEXT_CHIP_PRESENTATION,
 } from "./composerChipPresentation";
-import { formatComposerModelMention } from "@exodus/client-runtime/composer-model-mentions";
+import { formatComposerModelMention } from "@exodus/client-runtime/conversation";
 import type {
   SelectableMarkdownModel,
   SelectableMarkdownSkill,

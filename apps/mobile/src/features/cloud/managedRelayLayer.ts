@@ -1,4 +1,4 @@
-import { DpopProof, ManagedRelay } from "@exodus/client-runtime/relay";
+import { DpopProof, ManagedRelay } from "@exodus/client-runtime/host/connection";
 import { RelayMobileClientId } from "@exodus/contracts/host/relay";
 import * as Layer from "effect/Layer";
 

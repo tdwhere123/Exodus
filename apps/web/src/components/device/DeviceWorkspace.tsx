@@ -1,4 +1,4 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
 import * as Schema from "effect/Schema";
 import type { DeviceHostSummary, DeviceSummary } from "@exodus/contracts/workspace";
@@ -8,7 +8,7 @@ import { useRef, useState } from "react";
 import {
   captureDeviceScreenshot,
   DeviceScreenshotError,
-} from "@exodus/client-runtime/device/screenshot";
+} from "@exodus/client-runtime/workspace/device";
 import { refreshDeviceHubAccess, useDeviceHubAccess } from "~/state/device";
 import { DeviceControlsRail } from "./DeviceControlsRail";
 import { DeviceStreamView } from "./DeviceStreamView";

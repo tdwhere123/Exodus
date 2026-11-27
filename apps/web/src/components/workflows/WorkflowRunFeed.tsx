@@ -1,10 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   WorkflowQuestion,
@@ -25,7 +25,7 @@ import {
   MoonIcon,
   SquareIcon,
 } from "lucide-react";
-import { secondTick } from "@exodus/client-runtime/clock";
+import { secondTick } from "@exodus/client-runtime/host";
 import {
   createContext,
   useContext,
@@ -71,7 +71,7 @@ import {
   type WorkflowQuickSteps,
   type WorkflowRunNode,
   type WorkflowRunTone,
-} from "@exodus/client-runtime/workflows";
+} from "@exodus/client-runtime/workflow";
 import type { WorkflowPaneTab } from "./workflowPane.logic";
 import { WorkflowReferenceChip } from "./WorkflowReferences";
 

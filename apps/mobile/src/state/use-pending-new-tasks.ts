@@ -3,8 +3,8 @@ import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import { Atom } from "effect/reactivity";
 import { useMessages } from "gt-react-native";
 import { useMemo } from "react";
-import { threadKey } from "@exodus/client-runtime/state/entities";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+import { threadKey } from "@exodus/client-runtime/protocol/identity";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import {
   buildPendingNewTasks,
   isQueuedCreationSending,

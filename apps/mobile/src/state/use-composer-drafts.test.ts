@@ -1,18 +1,18 @@
-import { PrimaryConnectionTarget } from "@exodus/client-runtime/connection";
+import { PrimaryConnectionTarget } from "@exodus/client-runtime/host/connection";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import { createEnvironmentThreadShellAtoms } from "@exodus/client-runtime/state/threads";
 import {
+  createEnvironmentThreadShellAtoms,
   applyShellStreamEvent,
   createEnvironmentSnapshotAtom,
   EMPTY_SHELL_STATE,
   type EnvironmentShellState,
   type EnvironmentShellStatus,
-} from "@exodus/client-runtime/state/shell";
+} from "@exodus/client-runtime/execution";
 import {
   v2ShellSnapshot,
   v2ThreadShell,
-} from "../../../../packages/client-runtime/test/state/orchestrationV2TestFixtures";
+} from "../../../../packages/client-runtime/test/testkit/orchestrationV2TestFixtures";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { afterEach, describe, expect, it } from "@effect/vitest";
@@ -162,7 +162,7 @@ vi.mock("../lib/uuid", () => ({ uuidv4: () => "uuid", randomHex: () => "0000" })
 vi.mock("./assets", () => ({ assetEnvironment: {} }));
 vi.mock("./attachments", () => ({ attachmentEnvironment: {} }));
 vi.mock("./session", () => ({ environmentSession: {} }));
-vi.mock("@exodus/client-runtime/state/runtime", () => ({
+vi.mock("@exodus/client-runtime/transport/rpc", () => ({
   createEnvironmentRpcCommand: () => Symbol("rpc-command"),
   executeAtomQuery: () => {
     throw new Error("Unexpected network query in the inline read test");

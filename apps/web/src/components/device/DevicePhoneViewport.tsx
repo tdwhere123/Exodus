@@ -1,13 +1,17 @@
 import { useGT } from "gt-react";
 import { useEffect, useRef } from "react";
-import type { PhoneViewer } from "@exodus/client-runtime/device/phone-viewer";
-import type { DeviceAccessorySource, DeviceModelSource } from "@exodus/client-runtime/device/model";
-import type { DeviceShapeProfile } from "@exodus/client-runtime/device/shape-profile";
-import type { createPhoneInteraction } from "@exodus/client-runtime/device/phone-interaction";
-import type { DeviceScreenSize, DeviceStreamClient } from "@exodus/client-runtime/device/stream";
+import type { PhoneViewer } from "@exodus/client-runtime/workspace/device/viewer";
+import type {
+  DeviceAccessorySource,
+  DeviceModelSource,
+  DeviceShapeProfile,
+  createPhoneInteraction,
+  DeviceScreenSize,
+  DeviceStreamClient,
+} from "@exodus/client-runtime/workspace/device";
 import { mountDeviceViewer } from "./mountDeviceViewer";
 
-const loadPhoneViewer = () => import("@exodus/client-runtime/device/phone-viewer");
+const loadPhoneViewer = () => import("@exodus/client-runtime/workspace/device/viewer");
 
 export function DevicePhoneViewport(props: {
   readonly profile: DeviceShapeProfile;

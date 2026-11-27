@@ -8,7 +8,7 @@ import {
   type WorktreeSetupSnapshot,
   type WorktreeSetupStage,
 } from "@exodus/contracts/workspace";
-import { worktreeSetupAgentStarted } from "@exodus/client-runtime/worktree-setup";
+import { worktreeSetupAgentStarted } from "@exodus/client-runtime/workspace";
 import { formatDuration } from "@exodus/shared/orchestrationTimingCopy";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

@@ -1,9 +1,6 @@
 import { useFocusEffect } from "@react-navigation/native";
 import { useCallback, useEffect, useRef } from "react";
-import {
-  voiceInputBlocksSubmission,
-  type VoiceInputState,
-} from "@exodus/client-runtime/voice-input";
+import { voiceInputBlocksSubmission, type VoiceInputState } from "@exodus/client-runtime/content";
 
 import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import { useGlobalVoiceInput } from "./VoiceInputProvider";

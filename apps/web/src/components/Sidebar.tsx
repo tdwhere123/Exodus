@@ -1,10 +1,10 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { ProjectId, type EnvironmentId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ScopedProjectRef, ContextMenuSource, ScopedThreadRef } from "@exodus/contracts/host";
-import type { EnvironmentServerConfig } from "@exodus/client-runtime/connection";
+import type { EnvironmentServerConfig } from "@exodus/client-runtime/host/connection";
 import {
   dropThreadContext,
   endThreadContextDrag,
@@ -32,36 +32,32 @@ import {
   canSnooze,
   effectiveSnoozed,
   threadWokeAt,
-} from "@exodus/client-runtime/state/thread-settled";
-import {
   asLaunchingThread,
   createInboxReturnTracker,
   isThreadWorking,
-} from "@exodus/client-runtime/state/thread-inbox";
-import { sortSettledThreads } from "@exodus/client-runtime/state/thread-sort";
-import {
+  sortSettledThreads,
   nextShownOrder,
   threadSearchMatchKey,
   threadSearchSubject,
   type ShownOrder,
-} from "@exodus/client-runtime/state/thread-search";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { foldSearchQuery, rankMessageMatches } from "@exodus/shared/paletteSearch";
 import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";
 import {
   threadRuntimeCanArchive,
   type EnvironmentThreadShell,
-} from "@exodus/client-runtime/state/models";
+} from "@exodus/client-runtime/execution";
 import {
   parseScopedThreadKey,
   scopeProjectRef,
   scopeThreadRef,
   scopedThreadKey,
-} from "@exodus/client-runtime/environment";
+} from "@exodus/client-runtime/protocol/identity";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
   resolveListedAncestorThreadRef,
   type OlderSettledScope,
-} from "@exodus/client-runtime/state/threads";
+} from "@exodus/client-runtime/execution";
 
 import {
   CheckIcon,
@@ -89,7 +85,7 @@ import {
   settlePromise,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { isElectron } from "../env";
 import {
   resolveShortcutCommand,
@@ -107,7 +103,7 @@ import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
 import {
   pickableProjectGroups,
   selectProjectGroupingSettings,
-} from "@exodus/client-runtime/state/project-grouping";
+} from "@exodus/client-runtime/workspace";
 import {
   projectGroupsSpanEnvironments,
   resolveSidebarProjectScopeKeys,
@@ -234,7 +230,7 @@ import {
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
-import { threadChipCopyTarget } from "@exodus/client-runtime/thread-reference";
+import { threadChipCopyTarget } from "@exodus/client-runtime/legacy-ade/thread-ui";
 import { Button } from "./ui/button";
 import { isProjectPinShortcut, ProjectPinButton } from "./ProjectPinButton";
 import {

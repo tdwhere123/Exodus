@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import type { AssistantCitation, ResponseContextRecord } from "@exodus/contracts/content";
 import {
   assistantCitationLabel,

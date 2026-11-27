@@ -1,4 +1,4 @@
-import { threadChipCopyTarget } from "@exodus/client-runtime/thread-reference";
+import { threadChipCopyTarget } from "@exodus/client-runtime/legacy-ade/thread-ui";
 import type { ComposerContextClipboardFragment } from "@exodus/contracts/content";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {

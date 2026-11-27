@@ -2,8 +2,8 @@ import {
   ConnectionCatalogDocument,
   type ConnectionCatalogDocument as ConnectionCatalogDocumentType,
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
-} from "@exodus/client-runtime/platform";
-import { ConnectionTransientError } from "@exodus/client-runtime/connection";
+  ConnectionTransientError,
+} from "@exodus/client-runtime/host/connection";
 import * as Effect from "effect/Effect";
 import { msg } from "gt-react-native";
 import * as Option from "effect/Option";

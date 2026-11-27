@@ -1,4 +1,4 @@
-import { changeRequestReferenceAutolinker } from "@exodus/client-runtime/pull-request-references";
+import { changeRequestReferenceAutolinker } from "@exodus/client-runtime/workspace/source-control";
 import { describe, expect, it } from "vite-plus/test";
 
 import { nativePullRequestMarkdown } from "./pullRequestAutolinks";

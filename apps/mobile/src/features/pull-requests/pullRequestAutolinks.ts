@@ -1,8 +1,10 @@
-import { githubEmojiAliases } from "@exodus/client-runtime/pull-request-markdown";
-import type { ReferenceAutolink } from "@exodus/client-runtime/source-control-clients";
+import {
+  githubEmojiAliases,
+  type ReferenceAutolink,
+} from "@exodus/client-runtime/workspace/source-control";
+import { unified } from "unified";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
-import { unified } from "unified";
 
 type MarkdownNode = {
   readonly type: string;

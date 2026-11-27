@@ -54,4 +54,4 @@ export function compatibleRuntimeModeForChoices(
     : (choices[0]?.mode ?? runtimeMode);
 }
 
-export { selectableProviderOptionChoices as selectableChoices } from "@exodus/client-runtime/model-traits";
+export { selectableProviderOptionChoices as selectableChoices } from "@exodus/client-runtime/execution";

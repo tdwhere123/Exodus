@@ -1,4 +1,4 @@
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { PullRequestDetailView, PullRequestRef } from "@exodus/contracts/workspace";
 import { MessageSquareIcon, Trash2Icon, XIcon } from "lucide-react";

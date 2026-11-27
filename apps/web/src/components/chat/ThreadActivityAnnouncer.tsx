@@ -9,7 +9,7 @@ import {
   nextThreadAnnouncement,
   type ThreadActivitySnapshot,
   type ThreadAnnouncementMemory,
-} from "@exodus/client-runtime/state/thread-activity-announcement";
+} from "@exodus/client-runtime/legacy-ade/thread-controls";
 import {
   nextTurnDetailAnnouncement,
   NO_TURN_DETAIL,

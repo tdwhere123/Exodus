@@ -1,19 +1,21 @@
 import { useAtomValue } from "@effect/atom-react";
-import { threadKey } from "@exodus/client-runtime/state/entities";
+import { threadKey } from "@exodus/client-runtime/protocol/identity";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { SectionHeaderStatus } from "../ui/collapsible-section-header";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
-import { scopedThreadKey, scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import {
   deriveWorkflowGroups,
   projectedSubagentsToRuntime,
   type RuntimeSubagent,
-} from "@exodus/client-runtime/state/subagentRuntime";
-import { formatSubagentDisplayTitle } from "@exodus/client-runtime/state/subagent-display";
-import { deriveProviderSubagentStatus } from "@exodus/client-runtime/state/thread-execution";
+  formatSubagentDisplayTitle,
+  deriveProviderSubagentStatus,
+  canDetachThreadProviderSession,
+  resolveLatestMergeBackRun,
+} from "@exodus/client-runtime/execution";
 import {
   deriveThreadRelationshipGraph,
   immediateThreadRelationships,
@@ -23,11 +25,7 @@ import {
   resolveMergeBackTargetThreadId,
   type ThreadRelationshipEdge,
   type ThreadRelationshipWalkRow,
-} from "@exodus/client-runtime/state/thread-relationships";
-import {
-  canDetachThreadProviderSession,
-  resolveLatestMergeBackRun,
-} from "@exodus/client-runtime/state/thread-workflows";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import {
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
@@ -40,8 +38,8 @@ import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identit
 import type { ScopedThreadRef, ServerProvider } from "@exodus/contracts/host";
 import { deriveSubagentElapsedMs } from "@exodus/shared/orchestrationTiming";
 import { groupBy } from "effect/Array";
-import * as DateTime from "effect/DateTime";
 import { useNavigate, useRouter } from "@tanstack/react-router";
+import * as DateTime from "effect/DateTime";
 import {
   ArrowRightIcon,
   BotIcon,
@@ -60,7 +58,7 @@ import type { MessageResolver } from "~/i18n/messages";
 
 import { useArchivedThreadSnapshots } from "../../lib/archivedThreadsState";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import type { SideThreadOpenIntent } from "@exodus/client-runtime/side-thread";
+import type { SideThreadOpenIntent } from "@exodus/client-runtime/legacy-ade/thread-ui";
 import { useLinkedThreadOpener } from "../../state/linkedThreadView";
 import {
   useProjects,

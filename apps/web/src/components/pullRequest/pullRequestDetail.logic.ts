@@ -11,7 +11,7 @@ import { markdownHtmlComments, markdownTree } from "~/markdown/wordsHast";
 import {
   sourceControlClients,
   type ChangeRequestTerminology,
-} from "@exodus/client-runtime/source-control-clients";
+} from "@exodus/client-runtime/workspace/source-control";
 import * as Schema from "effect/Schema";
 import {
   COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
@@ -49,7 +49,7 @@ import {
   resolveThreadCurrentPullRequestLink,
   threadPullRequestKeysEqual,
   visibleThreadPullRequests,
-} from "@exodus/client-runtime/thread-pull-requests";
+} from "@exodus/client-runtime/workspace/source-control";
 
 import { msg } from "gt-react";
 

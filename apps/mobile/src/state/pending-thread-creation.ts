@@ -1,14 +1,11 @@
-import {
-  presentThreadShell,
-  type EnvironmentThreadShell,
-} from "@exodus/client-runtime/state/shell";
+import { presentThreadShell, type EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import type { LocalThreadMessage } from "../lib/threadActivity";
 import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
 } from "@exodus/contracts/execution";
-import { threadKey } from "@exodus/client-runtime/state/entities";
-import { asLaunchingThread } from "@exodus/client-runtime/state/thread-inbox";
+import { threadKey } from "@exodus/client-runtime/protocol/identity";
+import { asLaunchingThread } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { Atom } from "effect/reactivity";
 import * as DateTime from "effect/DateTime";
 

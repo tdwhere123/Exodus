@@ -1,24 +1,22 @@
 import type * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  EnvironmentProject,
-  EnvironmentThread,
-  EnvironmentThreadShell,
-  EnvironmentThreadStructure,
-  ThreadStructure,
-  ThreadStructureVisibleTurnItem,
-} from "@exodus/client-runtime/state/shell";
 import {
+  type EnvironmentProject,
+  type EnvironmentThread,
+  type EnvironmentThreadShell,
+  type EnvironmentThreadStructure,
+  type ThreadStructure,
+  type ThreadStructureVisibleTurnItem,
   EMPTY_THREAD_HISTORY_META,
   type EnvironmentThreadStatus,
   type ThreadHistoryMeta,
-} from "@exodus/client-runtime/state/threads";
+} from "@exodus/client-runtime/execution";
 import {
   arrayElementsEqual,
   parseThreadKey,
   threadKey,
-} from "@exodus/client-runtime/state/entities";
+} from "@exodus/client-runtime/protocol/identity";
 import type { ScopedProjectRef, ScopedThreadRef } from "@exodus/contracts/host";
 import type {
   EnvironmentId,
@@ -31,7 +29,7 @@ import type {
   OrchestrationV2RemoteTaskChild,
   OrchestrationV2ThreadShell,
 } from "@exodus/contracts/execution";
-import type { ThreadCheckpointSummary } from "@exodus/client-runtime/state/thread-checkpoints";
+import type { ThreadCheckpointSummary } from "@exodus/client-runtime/execution";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentProjects } from "./projects";

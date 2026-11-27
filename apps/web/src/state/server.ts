@@ -12,10 +12,10 @@ import {
   AVAILABLE_CONNECTION_STATE,
   presentConnectionState,
   type EnvironmentPresentation,
-} from "@exodus/client-runtime/connection";
-import { createServerEnvironmentAtoms } from "@exodus/client-runtime/state/server";
-import { createOutdatedServerUpdateCommand } from "@exodus/client-runtime/state/outdatedServerUpdate";
-import { createEnvironmentServerConfigsAtom } from "@exodus/client-runtime/state/shell";
+  createOutdatedServerUpdateCommand,
+} from "@exodus/client-runtime/host/connection";
+import { createServerEnvironmentAtoms } from "@exodus/client-runtime/host";
+import { createEnvironmentServerConfigsAtom } from "@exodus/client-runtime/execution";
 import { mergeWithDefaultKeybindings } from "@exodus/shared/keybindings";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";

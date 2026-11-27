@@ -1,5 +1,5 @@
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { type EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
+import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/host/connection";
 
 export interface SavedRemoteConnection {
   readonly environmentId: EnvironmentId;

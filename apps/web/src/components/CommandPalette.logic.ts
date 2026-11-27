@@ -1,4 +1,4 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import {
   foldSearchQuery,
   PALETTE_SECONDARY_LIMIT,
@@ -10,7 +10,7 @@ import {
   type SearchRange,
   type ThreadSearchSubject,
 } from "@exodus/shared/paletteSearch";
-import { threadSearchSubject } from "@exodus/client-runtime/state/thread-search";
+import { threadSearchSubject } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import type { CommandPaletteLinkedThreads } from "../commandPaletteBus";
 import {
   addProjectRemoteSourceLabel,
@@ -18,7 +18,7 @@ import {
   buildAddProjectRemoteSourceReadiness,
   type AddProjectRemoteSource,
   type AddProjectRemoteSourceReadiness,
-} from "@exodus/client-runtime/operations/projects";
+} from "@exodus/client-runtime/workspace";
 import type { ScopedThreadRef, EnvironmentMachineKind } from "@exodus/contracts/host";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
@@ -27,8 +27,8 @@ import type {
   SourceControlRepositoryInfo,
 } from "@exodus/contracts/workspace";
 import { THREAD_JUMP_KEYBINDING_COMMANDS, type KeybindingCommand } from "@exodus/contracts/content";
-import { filterFilesystemBrowseEntries } from "@exodus/client-runtime/state/filesystem";
-import { isShownUnderParent } from "@exodus/client-runtime/state/threads";
+import { filterFilesystemBrowseEntries } from "@exodus/client-runtime/workspace";
+import { isShownUnderParent } from "@exodus/client-runtime/execution";
 import { type ReactNode } from "react";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";

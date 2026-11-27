@@ -1,22 +1,24 @@
-import type { EnvironmentServerConfig } from "@exodus/client-runtime/connection";
-import { scopeThreadRef, scopedThreadKey } from "@exodus/client-runtime/environment";
-import { resolveThreadWorkingStartedAt } from "@exodus/client-runtime/state/models";
-import { isShownUnderParent } from "@exodus/client-runtime/state/threads";
+import type { EnvironmentServerConfig } from "@exodus/client-runtime/host/connection";
+import { scopeThreadRef, scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
+import {
+  resolveThreadWorkingStartedAt,
+  isShownUnderParent,
+} from "@exodus/client-runtime/execution";
 import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@exodus/shared/threadPullRequests";
-import * as React from "react";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
+import * as React from "react";
 import {
   isAtomCommandInterrupted,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { defaultAnimateLayoutChanges, type AnimateLayoutChanges } from "@dnd-kit/sortable";
 import {
   threadSearchMatchKey,
   threadSearchSubject,
   type ThreadSearchShell,
-} from "@exodus/client-runtime/state/thread-search";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@exodus/shared/paletteSearch";
 import type { ContextMenuItem, ScopedThreadRef } from "@exodus/contracts/host";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
@@ -30,20 +32,18 @@ import {
   effectiveSnoozed,
   hasUnseenRunFailure,
   type ThreadSnoozeShell,
-} from "@exodus/client-runtime/state/thread-settled";
-import {
   getThreadSortTimestamp,
   planPinnedReorder,
   sortThreads,
   toSortableTimestamp,
   type ThreadSortInput,
-} from "@exodus/client-runtime/state/thread-sort";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import type { SidebarThreadSummary, Thread } from "../types";
 import { normalizeSearchText } from "../lib/utils";
 import { isLatestRunSettled } from "../session-logic";
-import { THREAD_STATUS_TEXT } from "@exodus/client-runtime/state/thread-activity-announcement";
+import { THREAD_STATUS_TEXT } from "@exodus/client-runtime/legacy-ade/thread-controls";
 import { observeIntersection } from "../lib/observeIntersection";
-import { deadlineAfter, deadlineStore, type ClockStore } from "@exodus/client-runtime/clock";
+import { deadlineAfter, deadlineStore, type ClockStore } from "@exodus/client-runtime/host";
 import { useDeadlinePassed } from "../hooks/useDeadline";
 import { legacyProjectCwdPreferenceKey } from "../uiStateStore";
 import { isElectron } from "../env";
@@ -1103,14 +1103,11 @@ export function firstValidTimestampMs(
   return 0;
 }
 
-export { sortActiveThreadsByOrderKey as sortThreadsForSidebar } from "@exodus/client-runtime/state/thread-sort";
-export {
-  sortInboxThreadsByReturn,
-  sortWorkingThreadsBySend,
-} from "@exodus/client-runtime/state/thread-inbox";
+export { sortActiveThreadsByOrderKey as sortThreadsForSidebar } from "@exodus/client-runtime/legacy-ade/thread-shell";
+export { sortInboxThreadsByReturn, sortWorkingThreadsBySend } from "@exodus/client-runtime/legacy-ade/thread-shell";
 
-export { pinOrderKeyBetween } from "@exodus/client-runtime/state/thread-sort";
-export { sortPinnedThreadsByOrderKey as sortPinnedThreadsForSidebar } from "@exodus/client-runtime/state/thread-sort";
+export { pinOrderKeyBetween } from "@exodus/client-runtime/legacy-ade/thread-shell";
+export { sortPinnedThreadsByOrderKey as sortPinnedThreadsForSidebar } from "@exodus/client-runtime/legacy-ade/thread-shell";
 
 const EMPTY_CONTENT_MATCH_KEYS: ReadonlySet<string> = new Set<string>();
 

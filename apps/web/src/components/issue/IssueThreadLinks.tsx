@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import { visibleLinkedThreads } from "@exodus/client-runtime/state/threads";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
+import { visibleLinkedThreads } from "@exodus/client-runtime/execution";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import { threadIssueKeysEqual, type IssueDetail, type IssueRef } from "@exodus/contracts/workspace";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";

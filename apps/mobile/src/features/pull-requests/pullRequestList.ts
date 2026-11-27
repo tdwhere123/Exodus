@@ -1,5 +1,7 @@
-import { pullRequestFilterProjects } from "@exodus/client-runtime/pull-request-project-filter";
-import { parsePullRequestQuery } from "@exodus/client-runtime/pull-request-query";
+import {
+  pullRequestFilterProjects,
+  parsePullRequestQuery,
+} from "@exodus/client-runtime/workspace/source-control";
 import { ProjectId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   resolvePullRequestAuthorFilter,

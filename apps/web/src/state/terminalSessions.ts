@@ -6,7 +6,7 @@ import {
   selectRunningSubprocessTerminalIds,
   type KnownTerminalSession,
   type TerminalSessionState,
-} from "@exodus/client-runtime/state/terminal";
+} from "@exodus/client-runtime/workspace";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { AuthTerminalReadScope, AuthTerminalOperateScope } from "@exodus/contracts/access";
 import { TerminalAttachInput, type TerminalSummary } from "@exodus/contracts/workspace";

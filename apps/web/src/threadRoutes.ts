@@ -1,10 +1,12 @@
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import type { EnvironmentShellStatus } from "@exodus/client-runtime/state/shell";
-import type { EnvironmentThreadState } from "@exodus/client-runtime/state/threads";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
+import type {
+  EnvironmentShellStatus,
+  EnvironmentThreadState,
+} from "@exodus/client-runtime/execution";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
-import * as Option from "effect/Option";
 import type { DraftId } from "./composerDraftStore";
+import * as Option from "effect/Option";
 
 export type ThreadRouteTarget =
   | {

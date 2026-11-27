@@ -1,4 +1,4 @@
-import { deadlineStore } from "@exodus/client-runtime/clock";
+import { deadlineStore } from "@exodus/client-runtime/host";
 import { useState, useSyncExternalStore } from "react";
 
 /** Re-renders once when `deadlineMs` (epoch ms) is reached; `null` never passes. */

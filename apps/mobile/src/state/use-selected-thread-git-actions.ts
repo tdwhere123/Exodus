@@ -1,14 +1,13 @@
 import { useAtomMount } from "@effect/atom-react";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
-
-import { EnvironmentProject, EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
-import type { AtomCommandResult } from "@exodus/client-runtime/state/runtime";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
+import { EnvironmentProject, EnvironmentThreadShell } from "@exodus/client-runtime/execution";
+import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 import {
   createVcsStatusRevalidationAtomFamily,
   type GitActionRequestInput,
   type VcsActionOperation,
   type VcsRef,
-} from "@exodus/client-runtime/state/vcs";
+} from "@exodus/client-runtime/workspace/source-control";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,

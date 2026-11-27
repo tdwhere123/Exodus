@@ -2,7 +2,7 @@ import {
   errorDisplayMessage,
   findErrorTraceId,
   thrownErrorMessage,
-} from "@exodus/client-runtime/errors";
+} from "@exodus/client-runtime/host/diagnostics";
 import {
   connectionErrorText,
   type ConnectionTarget,
@@ -10,13 +10,13 @@ import {
   RelayConnectionRegistration,
   RelayConnectionTarget,
   orchestrationProtocolCompatibilityError,
-} from "@exodus/client-runtime/connection";
-import { relayOfflineReasonMessage } from "@exodus/client-runtime/relay";
+  relayOfflineReasonMessage,
+} from "@exodus/client-runtime/host/connection";
 import {
   isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { resolveEnvironmentMachineKind, type ServerConfig } from "@exodus/contracts/host";
 import type {

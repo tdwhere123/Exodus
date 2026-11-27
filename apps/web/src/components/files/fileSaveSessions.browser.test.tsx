@@ -9,7 +9,7 @@ const { runAtomCommand, getUnsavedFile } = vi.hoisted(() => ({
   runAtomCommand: vi.fn(),
   getUnsavedFile: vi.fn(),
 }));
-vi.mock(import("@exodus/client-runtime/state/runtime"), async (original) => ({
+vi.mock(import("@exodus/client-runtime/transport/rpc"), async (original) => ({
   ...(await original()),
   runAtomCommand: runAtomCommand as never,
 }));

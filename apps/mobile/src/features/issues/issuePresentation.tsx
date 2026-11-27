@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { issueWriteAccess } from "@exodus/client-runtime/issue-presentation";
+import { issueWriteAccess } from "@exodus/client-runtime/workspace/source-control";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import type { IssueDetail, IssueLabel, IssueState } from "@exodus/contracts/workspace";
 import { AsyncResult } from "effect/reactivity";
 import { msg, useMessages } from "gt-react-native";

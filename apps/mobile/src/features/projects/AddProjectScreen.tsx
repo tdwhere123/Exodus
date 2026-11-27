@@ -1,4 +1,4 @@
-import { errorDisplayMessage, type MarkedText } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage, type MarkedText } from "@exodus/client-runtime/host/diagnostics";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import * as Dialog from "../../components/ui/Dialog";
@@ -33,23 +33,19 @@ import {
   sortAddProjectProviderSources,
   type OfferedSourceControlProviders,
   type AddProjectRemoteSource,
-} from "@exodus/client-runtime/operations/projects";
-import {
-  connectionStatusText,
-  type EnvironmentConnectionPhase,
-} from "@exodus/client-runtime/connection";
-import {
   canPreloadBrowsePath,
   createBrowseNavigationCoordinator,
   filterFilesystemBrowseEntries,
   getFilesystemBrowsePath,
   resolveFilesystemReadAccess,
-} from "@exodus/client-runtime/state/filesystem";
-import {
   appendBrowsePathSegment,
   inferProjectTitleFromPath,
   isWindowsPlatform,
-} from "@exodus/client-runtime/state/projects";
+} from "@exodus/client-runtime/workspace";
+import {
+  connectionStatusText,
+  type EnvironmentConnectionPhase,
+} from "@exodus/client-runtime/host/connection";
 import { resolvePastedPath } from "@exodus/shared/path";
 import {
   AuthOrchestrationOperateScope,
@@ -87,7 +83,7 @@ import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { SourceControlIcon } from "./SourceControlIcon";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { uuidv4 } from "../../lib/uuid";
 import { useAtomCommand } from "../../state/use-atom-command";

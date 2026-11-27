@@ -18,9 +18,9 @@ import {
   getEnvironmentSpeechStatus,
   transcribeEnvironmentPcm,
   VoiceTranscriptionError,
-} from "@exodus/client-runtime/voice-input";
+} from "@exodus/client-runtime/content";
 import { FetchHttpClient, type HttpClient } from "effect/http";
-import type { PreparedConnection } from "@exodus/client-runtime/connection";
+import type { PreparedConnection } from "@exodus/client-runtime/host/connection";
 import { effectiveSpeechLanguage } from "@exodus/shared/speech";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

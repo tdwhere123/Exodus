@@ -7,7 +7,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import { isThreadWorking } from "@exodus/client-runtime/state/thread-inbox";
+import { isThreadWorking } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

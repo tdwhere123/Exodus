@@ -4,7 +4,7 @@ import {
   sortActiveThreadsByOrderKey,
   sortPinnedThreadsByOrderKey,
   sortThreads,
-} from "@exodus/client-runtime/state/thread-sort";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { formatHourShort, formatRelativeHourShort } from "@exodus/shared/usageFormat";
 import { describe, test } from "vite-plus/test";
 

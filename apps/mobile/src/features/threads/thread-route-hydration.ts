@@ -1,6 +1,8 @@
-import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
-import type { EnvironmentShellStatus } from "@exodus/client-runtime/state/shell";
-import type { EnvironmentThreadStatus } from "@exodus/client-runtime/state/threads";
+import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/host/connection";
+import type {
+  EnvironmentShellStatus,
+  EnvironmentThreadStatus,
+} from "@exodus/client-runtime/execution";
 import * as Option from "effect/Option";
 
 export function threadRouteIsHydrating(input: {

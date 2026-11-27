@@ -11,7 +11,7 @@ import type { ComponentProps } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { supportsSharedSettingsSync } from "@exodus/client-runtime/state/shared-settings";
+import { supportsSharedSettingsSync } from "@exodus/client-runtime/host";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useEnvironments } from "../../state/environments";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";

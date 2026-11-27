@@ -3,7 +3,7 @@ import {
   PrimaryConnectionTarget,
   RelayConnectionTarget,
   type PreparedConnection,
-} from "@exodus/client-runtime/connection";
+} from "@exodus/client-runtime/host/connection";
 import type * as Effect from "effect/Effect";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { EnvironmentSpeechModel, EnvironmentSpeechStatus } from "@exodus/contracts/content";
@@ -30,15 +30,15 @@ vi.mock(import("../../state/session"), { spy: true });
 // The real connection runtime authorizes relay requests with a signed-in cloud session.
 vi.mock("../../connection/runtime", async () => {
   const [{ ManagedRelay }, rpc, { Atom }, Context, Effect, Layer] = await Promise.all([
-    import("@exodus/client-runtime/relay"),
-    import("@exodus/client-runtime/rpc"),
+    import("@exodus/client-runtime/host/connection"),
+    import("@exodus/client-runtime/transport/rpc"),
     import("effect/reactivity"),
     import("effect/Context"),
     import("effect/Effect"),
     import("effect/Layer"),
   ]);
   type AuthorizedHttp =
-    import("@exodus/client-runtime/authorization").AuthorizedRemoteHttpEnvironment;
+    import("@exodus/client-runtime/access").AuthorizedRemoteHttpEnvironment;
   // Services resolve by key, and client-runtime does not export this one.
   class RemoteEnvironmentAuthorization extends Context.Service<
     RemoteEnvironmentAuthorization,
@@ -48,7 +48,7 @@ vi.mock("../../connection/runtime", async () => {
       }) => Effect.Effect<AuthorizedHttp>;
     }
     // @effect-diagnostics-next-line deterministicKeys:off
-  >()("@exodus/client-runtime/authorization/service/RemoteEnvironmentAuthorization") {}
+  >()("@exodus/client-runtime/access/session/service/RemoteEnvironmentAuthorization") {}
   return {
     connectionAtomRuntime: Atom.runtime(
       Layer.mergeAll(

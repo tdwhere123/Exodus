@@ -1,4 +1,4 @@
-import { settlePromise } from "@exodus/client-runtime/state/runtime";
+import { settlePromise } from "@exodus/client-runtime/transport/rpc";
 import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 

@@ -6,8 +6,8 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@exodus/contracts/content";
-import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/environment";
-import { makeThreadRequestsResolvedAnnouncer } from "@exodus/client-runtime/state/thread-requests";
+import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
+import { makeThreadRequestsResolvedAnnouncer } from "@exodus/client-runtime/execution";
 import { expect, it, vi } from "vite-plus/test";
 import { AsyncResult } from "effect/reactivity";
 

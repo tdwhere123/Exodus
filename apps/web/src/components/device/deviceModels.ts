@@ -2,7 +2,7 @@ import {
   resolveDeviceModelId,
   type DeviceAccessorySource,
   type DeviceModelSource,
-} from "@exodus/client-runtime/device/model";
+} from "@exodus/client-runtime/workspace/device";
 import type { DevicePlatform } from "@exodus/contracts/workspace";
 import iphoneDuo from "./models/iphone-duo.glb?url";
 import iphone18Pro from "./models/iphone-18-pro.glb?url";

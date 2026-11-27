@@ -1,4 +1,4 @@
-import { EnvironmentRegistry } from "@exodus/client-runtime/connection";
+import { EnvironmentRegistry } from "@exodus/client-runtime/host/connection";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";

@@ -1,6 +1,6 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { appSignInTargetForRemote } from "@exodus/client-runtime/source-control-clients";
-import { runAtomCommand } from "@exodus/client-runtime/state/runtime";
+import { appSignInTargetForRemote } from "@exodus/client-runtime/workspace/source-control";
+import { runAtomCommand } from "@exodus/client-runtime/transport/rpc";
 import { msg } from "gt-react";
 
 import { m } from "../i18n/messages";

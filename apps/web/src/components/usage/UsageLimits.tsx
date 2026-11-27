@@ -9,7 +9,7 @@ import {
 } from "@exodus/contracts/execution";
 import { ServerProvider } from "@exodus/contracts/host";
 import { useAtomValue } from "@effect/atom-react";
-import { normalizeProviderAccentColor } from "@exodus/client-runtime/state/provider-instance-display";
+import { normalizeProviderAccentColor } from "@exodus/client-runtime/execution";
 import {
   type LimitPace,
   paceOf,

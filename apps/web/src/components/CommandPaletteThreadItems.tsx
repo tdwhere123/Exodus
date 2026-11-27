@@ -1,11 +1,11 @@
-import { scopedThreadKey, scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";
 import {
   claimThreadOpen,
   nextShownOrder,
   type EnvironmentThreadSearchMatch,
   type ShownOrder,
-} from "@exodus/client-runtime/state/thread-search";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import {
   foldSearchQuery,
   PALETTE_MESSAGE_LIMIT,

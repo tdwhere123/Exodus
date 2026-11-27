@@ -13,7 +13,7 @@ import {
 } from "@exodus/shared/usageLimits";
 import { T, useGT, useMessages } from "gt-react";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
-import { normalizeProviderAccentColor } from "@exodus/client-runtime/state/provider-instance-display";
+import { normalizeProviderAccentColor } from "@exodus/client-runtime/execution";
 import { AlertTriangleIcon, ExternalLinkIcon, TicketIcon } from "lucide-react";
 import {
   createContext,

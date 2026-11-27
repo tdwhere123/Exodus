@@ -1,9 +1,9 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import { visibleLinkedThreads } from "@exodus/client-runtime/state/threads";
-import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
+import { visibleLinkedThreads } from "@exodus/client-runtime/execution";
+import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { PullRequestRef } from "@exodus/contracts/workspace";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
@@ -12,11 +12,13 @@ import { Branch, msg, T, useGT } from "gt-react";
 import { useState } from "react";
 
 import { m } from "~/i18n/messages";
-import { threadPullRequestLinkMode } from "@exodus/client-runtime/thread-pull-request-compatibility";
+import { threadPullRequestLinkMode } from "@exodus/client-runtime/legacy-ade/pr-watch";
 import { usePullRequestLinking } from "~/hooks/usePullRequestLinking";
 
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
-import { normalizeThreadPullRequestKey } from "@exodus/client-runtime/thread-pull-requests";
+import {
+  sourceControlClients,
+  normalizeThreadPullRequestKey,
+} from "@exodus/client-runtime/workspace/source-control";
 import {
   useAnyEnvironmentHiding,
   useEnvironmentThreadRefs,

@@ -6,7 +6,7 @@ import {
   pullRequestAgentThreadActions,
 } from "./pullRequestAgentTasks";
 import { IsoDateTime, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 
 const GITHUB = sourceControlClients.get("github").changeRequest;
 

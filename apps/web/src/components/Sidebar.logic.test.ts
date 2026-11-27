@@ -1,6 +1,8 @@
-import { presentThreadShell } from "@exodus/client-runtime/state/models";
-import { threadKey } from "@exodus/client-runtime/state/entities";
-import { isThreadWorking as isSidebarThreadWorking } from "@exodus/client-runtime/state/thread-inbox";
+import { presentThreadShell } from "@exodus/client-runtime/execution";
+import { threadKey } from "@exodus/client-runtime/protocol/identity";
+import {
+  isThreadWorking as isSidebarThreadWorking,
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import * as DateTime from "effect/DateTime";
 import { deriveActiveWorkStartedAt } from "../session-logic.ts";
 import { describe, expect, it } from "vite-plus/test";
@@ -41,13 +43,13 @@ import {
   sidebarFolderExpansionKeys,
   withoutRemovedCheckout,
 } from "./Sidebar.logic";
-import { scopeThreadRef, scopedThreadKey } from "@exodus/client-runtime/environment";
+import { scopeThreadRef, scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
 import {
   sortActiveThreadsByOrderKey,
   sortPinnedThreadsByOrderKey,
-} from "@exodus/client-runtime/state/thread-sort";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { resolveProjectExpanded } from "../uiStateStore";
-import { threadSearchMatchKey } from "@exodus/client-runtime/state/thread-search";
+import { threadSearchMatchKey } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import {
   EnvironmentId,
   ProjectId,

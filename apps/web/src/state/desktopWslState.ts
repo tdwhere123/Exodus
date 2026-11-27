@@ -1,4 +1,4 @@
-import { revalidateOnMount } from "@exodus/client-runtime/state/runtime";
+import { revalidateOnMount } from "@exodus/client-runtime/transport/rpc";
 import type { DesktopBridge, DesktopWslState } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

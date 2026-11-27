@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   deriveLogicalProjectKeyFromSettings,
   pickableProjectGroups,
-} from "@exodus/client-runtime/state/project-grouping";
+} from "@exodus/client-runtime/workspace";
 import {
   buildSidebarProjectPickerEntries,
   buildSidebarProjectSnapshots,

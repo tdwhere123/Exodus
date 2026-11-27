@@ -1,5 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import type { DeleteProjectInput, UpdateProjectInput } from "@exodus/client-runtime/state/projects";
+import type { DeleteProjectInput, UpdateProjectInput } from "@exodus/client-runtime/workspace";
 import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
@@ -50,7 +50,7 @@ const state = vi.hoisted(() => ({
 }));
 
 // Session grants come from the server; each test drives them through these atoms.
-vi.mock(import("@exodus/client-runtime/state/session"), async (original) => {
+vi.mock(import("@exodus/client-runtime/access"), async (original) => {
   const actual = await original();
   return {
     ...actual,
@@ -127,7 +127,7 @@ vi.mock(import("../files/projectFilesQueryState"), async (original) => ({
   getProjectFileQueryAtom: () => missingProjectFile,
 }));
 
-import { scopeProjectRef } from "@exodus/client-runtime/environment";
+import { scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { assetEnvironment } from "../../state/assets";

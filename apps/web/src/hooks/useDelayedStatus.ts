@@ -2,7 +2,7 @@ import {
   delayedStatusDeadline,
   shownDelayedStatus,
   stepDelayedStatus,
-} from "@exodus/client-runtime/delayed-status";
+} from "@exodus/client-runtime/host";
 import { useState } from "react";
 
 import { useDeadlinePassed } from "./useDeadline";

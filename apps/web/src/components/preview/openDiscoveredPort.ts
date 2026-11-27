@@ -1,6 +1,6 @@
 import type { DiscoveredLocalServer } from "@exodus/contracts/workspace";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
-import { mapAtomCommandResult, type AtomCommandResult } from "@exodus/client-runtime/state/runtime";
+import { mapAtomCommandResult, type AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 
 import { resolveDiscoveredServerUrl } from "~/browser/browserTargetResolver";
 import type { BrowserSettingsReadError, OpenPreviewMutation } from "~/browser/openFileInPreview";

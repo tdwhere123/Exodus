@@ -1,11 +1,10 @@
-import type { ReactNode } from "react";
-import { act } from "react";
-import * as React from "react";
+import { type ReactNode, act } from "react";
 import { createRoot } from "react-dom/client";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 import { retargetSavedNewTaskDraft } from "../../state/use-composer-drafts";
+import * as React from "react";
 
 const environmentId = EnvironmentId.make("env-1");
 

@@ -10,7 +10,7 @@ import {
   resolveSnoozePreset,
   resolveSnoozePresets,
   snoozePresetId,
-} from "@exodus/client-runtime/state/thread-settled";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";

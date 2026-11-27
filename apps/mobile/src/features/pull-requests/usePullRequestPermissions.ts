@@ -3,8 +3,8 @@ import {
   canEditPullRequestChangeRequest,
   canEditPullRequestComment,
   canEditPullRequestMaintainerEdits,
-} from "@exodus/client-runtime/pull-request-editing";
-import { canReactPullRequestComment } from "@exodus/client-runtime/pull-request-reactions";
+  canReactPullRequestComment,
+} from "@exodus/client-runtime/workspace/source-control";
 import type { PullRequestComment, PullRequestDetail } from "@exodus/contracts/workspace";
 import { usePullRequestConnected } from "./usePullRequestConnected";
 import { composerPullRequests } from "../../state/pull-requests";

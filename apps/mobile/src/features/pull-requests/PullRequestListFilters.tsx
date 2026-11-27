@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { sortProjectsByGroupOrder } from "@exodus/client-runtime/state/project-grouping";
+import { sortProjectsByGroupOrder } from "@exodus/client-runtime/workspace";
 import type { ScopedProjectRef, SidebarProjectGroupingMode } from "@exodus/contracts/host";
 import { Atom } from "effect/reactivity";
 import { msg, useGT, useMessages } from "gt-react-native";

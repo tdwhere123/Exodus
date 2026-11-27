@@ -1,14 +1,13 @@
 import { uuidv4 } from "../../lib/uuid";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
-import { use } from "react";
+import { use, useMemo, useState } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNavigation } from "@react-navigation/native";
-import { useMemo, useState } from "react";
 import { Platform } from "react-native";
 import { useGT, useMessages } from "gt-react-native";
 
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
-import { pickableProjectGroups } from "@exodus/client-runtime/state/project-grouping";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
+import { pickableProjectGroups } from "@exodus/client-runtime/workspace";
 
 import { useProjects } from "../../state/entities";
 import { steadyNavigationThreadShellsAtom } from "../../state/threads";

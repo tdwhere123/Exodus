@@ -1,7 +1,7 @@
 import { AuthFilesystemReadScope } from "@exodus/contracts/access";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { RegistryContext } from "@effect/atom-react";
-import type { VcsRefTarget } from "@exodus/client-runtime/state/vcs";
+import type { VcsRefTarget } from "@exodus/client-runtime/workspace/source-control";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";

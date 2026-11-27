@@ -1,5 +1,5 @@
-import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/models";
+import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/host/connection";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";

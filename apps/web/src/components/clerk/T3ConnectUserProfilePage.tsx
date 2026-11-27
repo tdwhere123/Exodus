@@ -1,8 +1,8 @@
-import { findErrorTraceId, thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { findErrorTraceId, thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { RelayClientEnvironmentRecord } from "@exodus/contracts/host/relay";
 import { ServerIcon } from "lucide-react";

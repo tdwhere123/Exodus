@@ -1,18 +1,16 @@
 import {
   AVAILABLE_CONNECTION_STATE,
   connectionProjectionPhase,
-} from "@exodus/client-runtime/connection";
+  type EnvironmentCatalogState,
+  enabledEnvironmentIds,
+} from "@exodus/client-runtime/host/connection";
 import {
   createEnvironmentShellAtoms,
   createEnvironmentSnapshotAtom,
   createShellEnvironmentAtoms,
   type EnvironmentShellState,
   type EnvironmentShellStatus,
-} from "@exodus/client-runtime/state/shell";
-import {
-  type EnvironmentCatalogState,
-  enabledEnvironmentIds,
-} from "@exodus/client-runtime/state/connections";
+} from "@exodus/client-runtime/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";

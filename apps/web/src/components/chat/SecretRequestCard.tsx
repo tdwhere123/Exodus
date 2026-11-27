@@ -13,16 +13,16 @@ import {
   type SecretRequestItem,
   type SecretRequestReply,
   type SecretRequestSource,
-} from "@exodus/client-runtime/secret-request";
+} from "@exodus/client-runtime/access";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ProjectedTurnItem } from "@exodus/contracts/execution";
 import type { SecretProviderId } from "@exodus/contracts/access";
 import { useAtomValue } from "@effect/atom-react";
-import { hasFeatureFlag } from "@exodus/client-runtime/state/server";
+import { hasFeatureFlag } from "@exodus/client-runtime/host";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
   CheckIcon,

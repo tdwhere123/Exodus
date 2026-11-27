@@ -1,9 +1,9 @@
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
-import { deriveThreadQueueWorkflowState } from "@exodus/client-runtime/state/thread-workflows";
+} from "@exodus/client-runtime/transport/rpc";
+import { deriveThreadQueueWorkflowState } from "@exodus/client-runtime/execution";
 import { assistantCitationsToPlainText } from "@exodus/shared/assistantCitations";
 import { isSlashCommand } from "@exodus/shared/composerTrigger";
 import {
@@ -18,7 +18,7 @@ import type {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import { resolveUserMessagePresentation } from "@exodus/client-runtime/user-message";
+import { resolveUserMessagePresentation } from "@exodus/client-runtime/conversation";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowUpIcon,
@@ -31,7 +31,7 @@ import {
 } from "lucide-react";
 import * as DateTime from "effect/DateTime";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 
 import { useAssetUrls } from "../../assets/assetUrls";

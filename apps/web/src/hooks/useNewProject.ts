@@ -1,12 +1,12 @@
-import { scopeProjectRef } from "@exodus/client-runtime/environment";
+import { scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
 import {
   getNewProjectRepository,
   type NewProjectPublishTarget,
-} from "@exodus/client-runtime/operations/projects";
+} from "@exodus/client-runtime/workspace";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { msg } from "gt-react";
 

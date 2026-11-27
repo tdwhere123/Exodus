@@ -8,7 +8,7 @@ import type {
   PreviewZoomFactor,
 } from "@exodus/contracts/workspace";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
-import type { AtomCommandResult } from "@exodus/client-runtime/state/runtime";
+import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 

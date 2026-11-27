@@ -3,7 +3,7 @@ import {
   BearerConnectionTarget,
   type ConnectionCatalogEntry,
   type ConnectionRoute,
-} from "@exodus/client-runtime/connection";
+} from "@exodus/client-runtime/host/connection";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 import { expect, it, vi } from "vite-plus/test";

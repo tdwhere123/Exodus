@@ -1,8 +1,5 @@
 import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@exodus/contracts/content";
-import {
-  downscalableImageMimeType,
-  fitImageAttachmentSize,
-} from "@exodus/client-runtime/image-attachment-size";
+import { downscalableImageMimeType, fitImageAttachmentSize } from "@exodus/client-runtime/content";
 import { IMAGE_DIMENSIONS_HEADER_BYTES, readImageDimensions } from "@exodus/shared/imageDimensions";
 import { estimateBase64ByteSize } from "./base64";
 

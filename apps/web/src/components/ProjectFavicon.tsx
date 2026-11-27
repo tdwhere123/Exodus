@@ -1,11 +1,10 @@
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import {
   getProjectFaviconResourceKey,
   isProjectFaviconFallbackUrl,
 } from "@exodus/shared/projectFavicon";
 import { FolderCodeIcon } from "lucide-react";
-import type { ComponentType } from "react";
-import { createElement, lazy, Suspense, useState } from "react";
+import { type ComponentType, createElement, lazy, Suspense, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { projectFaviconUrlAtom } from "../state/assets";
 import { deriveProjectIdentity } from "../projectIdentity";

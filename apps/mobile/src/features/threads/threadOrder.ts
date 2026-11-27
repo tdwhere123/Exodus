@@ -1,10 +1,10 @@
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import {
   generateSpreadPinOrderKeys,
   pinOrderKeyBetween,
   planPinnedReorder,
-} from "@exodus/client-runtime/state/thread-sort";
-import { effectiveSnoozed } from "@exodus/client-runtime/state/thread-settled";
+  effectiveSnoozed,
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { msg } from "gt-react-native";
 

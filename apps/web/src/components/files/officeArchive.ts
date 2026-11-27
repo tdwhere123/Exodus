@@ -1,5 +1,5 @@
 import JSZip from "jszip";
-import { checkZipDirectory } from "@exodus/client-runtime/zip/directory";
+import { checkZipDirectory } from "@exodus/client-runtime/workspace/files/zip";
 import { SaxesParser } from "saxes";
 import { externalUrl } from "./office/links";
 

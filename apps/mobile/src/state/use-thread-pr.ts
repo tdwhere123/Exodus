@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import {
   createLinkedPullRequestSummaryAtomFamily,
   pullRequestDetailToVcsStatus,
-} from "@exodus/client-runtime/state/pull-requests";
+} from "@exodus/client-runtime/workspace/source-control";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { PullRequestSummary } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";

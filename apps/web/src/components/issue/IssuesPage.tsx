@@ -7,9 +7,9 @@ import {
   issueFilterScopes,
   issueTrackerKey,
   type HeldIssuePage,
-} from "@exodus/client-runtime/issue-list";
-import { issueTrackerDetailText } from "@exodus/client-runtime/state/issue-trackers";
-import { issueEntryKey } from "@exodus/client-runtime/state/issues";
+  issueTrackerDetailText,
+  issueEntryKey,
+} from "@exodus/client-runtime/workspace/source-control";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
   IssueInvolvement,
@@ -93,7 +93,7 @@ import {
   type RightPanelSurface,
 } from "~/rightPanelStore";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { useProjects } from "~/state/entities";
 import { useEnvironments, useIssuesSupported } from "~/state/environments";
 import { issueEnvironment, useIssueList } from "~/state/issues";

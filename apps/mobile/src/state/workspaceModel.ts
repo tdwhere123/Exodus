@@ -2,19 +2,18 @@ import {
   EMPTY_SHELL_STATE,
   type EnvironmentShellState,
   type EnvironmentShellSummary,
-} from "@exodus/client-runtime/state/shell";
-import type { MarkedText } from "@exodus/client-runtime/errors";
+} from "@exodus/client-runtime/execution";
+import type { MarkedText } from "@exodus/client-runtime/host/diagnostics";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ServerConfig } from "@exodus/contracts/host";
 
-import {
-  type EnvironmentConnectionPhase,
-  type NetworkStatus,
-} from "@exodus/client-runtime/connection";
+import type {
+  EnvironmentConnectionPhase,
+  NetworkStatus,
+  EnvironmentConnectionSummary as WorkspaceEnvironment,
+} from "@exodus/client-runtime/host/connection";
 
-import type { EnvironmentConnectionSummary as WorkspaceEnvironment } from "@exodus/client-runtime/state/presentation";
-
-export type { EnvironmentConnectionSummary as WorkspaceEnvironment } from "@exodus/client-runtime/state/presentation";
+export type { EnvironmentConnectionSummary as WorkspaceEnvironment } from "@exodus/client-runtime/host/connection";
 
 export interface WorkspaceConnectionState {
   readonly isLoadingConnections: boolean;

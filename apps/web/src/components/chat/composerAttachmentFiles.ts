@@ -6,7 +6,7 @@ import {
 import {
   clampFileAttachmentUploadBytes,
   fileAttachmentTooLargeMessage,
-} from "@exodus/client-runtime/state/attachments";
+} from "@exodus/client-runtime/content";
 import { msg } from "gt-react";
 
 import type { ComposerFileAttachment, ComposerImageAttachment } from "../../composerDraftStore";

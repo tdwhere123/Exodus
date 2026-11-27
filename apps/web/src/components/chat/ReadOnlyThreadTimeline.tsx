@@ -3,8 +3,8 @@ import {
   deriveRunlessWorkStartedAt,
   deriveThreadActivityRun,
   deriveThreadStructureRuntime,
-} from "@exodus/client-runtime/state/thread-execution";
-import { createQuestionHistoryProjector } from "@exodus/client-runtime/state/thread-requests";
+  createQuestionHistoryProjector,
+} from "@exodus/client-runtime/execution";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2ProjectedTurnItem,

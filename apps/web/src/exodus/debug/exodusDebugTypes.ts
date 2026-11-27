@@ -1,12 +1,14 @@
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import type {
   CurrentSegmentBindingView,
-  ObservationCursorHealthView,
-  PhysicalResourceWaitSummary,
   ProjectSwitchTargetState,
   RoomCoordinatorView,
+} from "@exodus/client-runtime/conversation";
+import type {
+  ObservationCursorHealthView,
   SuppressedDeliveryBreakdown,
-} from "@exodus/client-runtime/exodus";
+} from "@exodus/client-runtime/observation";
+import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/protocol/projection";
 import type {
   EnvironmentId,
   ProjectId,

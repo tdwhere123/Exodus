@@ -49,12 +49,12 @@ vi.mock("../connection/runtime", () => ({ connectionAtomRuntime: {} }));
 vi.mock("../connection/catalog", () => ({
   environmentCatalog: { sessionGenerationAtom: () => null },
 }));
-vi.mock("@exodus/client-runtime/state/assets", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@exodus/client-runtime/state/assets")>()),
+vi.mock("@exodus/client-runtime/content", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@exodus/client-runtime/content")>()),
   createAssetEnvironmentAtoms: () => ({ createUrl: state.assetQuery }),
 }));
-vi.mock("@exodus/client-runtime/state/runtime", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@exodus/client-runtime/state/runtime")>()),
+vi.mock("@exodus/client-runtime/transport/rpc", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@exodus/client-runtime/transport/rpc")>()),
   executeAtomQuery: state.executeQuery,
 }));
 vi.mock("./use-atom-query-runner", () => ({ useAtomQueryRunner: () => state.mint }));

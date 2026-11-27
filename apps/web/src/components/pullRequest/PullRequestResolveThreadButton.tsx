@@ -4,7 +4,7 @@ import type {
   PullRequestRef,
   PullRequestConversationThread,
 } from "@exodus/contracts/workspace";
-import { canResolvePullRequestThread } from "@exodus/client-runtime/pull-request-editing";
+import { canResolvePullRequestThread } from "@exodus/client-runtime/workspace/source-control";
 import { msg, useGT } from "gt-react";
 import { useState } from "react";
 

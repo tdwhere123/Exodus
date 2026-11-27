@@ -1,5 +1,5 @@
 import { useMessages } from "gt-react";
-import { hasFeatureFlag } from "@exodus/client-runtime/state/server";
+import { hasFeatureFlag } from "@exodus/client-runtime/host";
 import { AuthEnvironmentMaintainScope } from "@exodus/contracts/access";
 
 import { usePrimaryCloudLinkState } from "~/cloud/cloudLinkState";

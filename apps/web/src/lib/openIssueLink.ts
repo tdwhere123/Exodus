@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { IssueTrackerConnectionList } from "@exodus/contracts/workspace";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
-import { resolveIssueLinkTarget } from "@exodus/client-runtime/issue-links";
+import { resolveIssueLinkTarget } from "@exodus/client-runtime/workspace/source-control";
 import { useNavigate } from "@tanstack/react-router";
 import type { MouseEvent } from "react";
 

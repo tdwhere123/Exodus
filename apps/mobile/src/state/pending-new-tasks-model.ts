@@ -1,4 +1,4 @@
-import type { EnvironmentShellStatus } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentShellStatus } from "@exodus/client-runtime/execution";
 import type { EnvironmentId, MessageId, ProjectId } from "@exodus/contracts/protocol/identity";
 
 import { msg } from "gt-react-native";

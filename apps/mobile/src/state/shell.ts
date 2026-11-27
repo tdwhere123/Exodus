@@ -1,11 +1,11 @@
-import { enabledEnvironmentIds } from "@exodus/client-runtime/state/connections";
+import { enabledEnvironmentIds } from "@exodus/client-runtime/host/connection";
 import {
   createEnvironmentShellAtoms,
   createEnvironmentShellSummaryAtom,
   createEnvironmentSnapshotAtom,
   EMPTY_SHELL_STATE,
   type EnvironmentShellState,
-} from "@exodus/client-runtime/state/shell";
+} from "@exodus/client-runtime/execution";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";

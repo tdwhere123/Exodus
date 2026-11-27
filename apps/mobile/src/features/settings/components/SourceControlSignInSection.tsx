@@ -1,11 +1,11 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useGT } from "gt-react-native";
 import type { SourceControlSignInPrompt } from "@exodus/contracts/workspace";
 import {
   readHostCredentialSettings,
   type SourceControlAppSignIn,
   type SourceControlDefinition,
-} from "@exodus/client-runtime/source-control-clients";
+} from "@exodus/client-runtime/workspace/source-control";
 import * as Cause from "effect/Cause";
 import * as Clipboard from "expo-clipboard";
 import { useRef, useState } from "react";

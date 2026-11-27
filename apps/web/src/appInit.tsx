@@ -2,7 +2,7 @@ import {
   scopedThreadKey,
   scopeProjectRef,
   scopeThreadRef,
-} from "@exodus/client-runtime/environment";
+} from "@exodus/client-runtime/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { ClientSettings } from "@exodus/contracts/host/settings";
 import { createBrowserHistory, createHashHistory } from "@tanstack/react-router";

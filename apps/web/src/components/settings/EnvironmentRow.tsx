@@ -3,7 +3,7 @@ import {
   connectionRouteId,
   connectionRouteLabelText,
   connectionRoutes,
-} from "@exodus/client-runtime/connection";
+} from "@exodus/client-runtime/host/connection";
 import type { DesktopSshEnvironmentTarget, EnvironmentMachineKind } from "@exodus/contracts/host";
 import * as Option from "effect/Option";
 import { msg, useMessages } from "gt-react";

@@ -4,7 +4,7 @@ import {
   pullRequestRoutingConnectionKey,
   pullRequestRoutingPermissionFor,
   type PullRequestRoutingPermission,
-} from "@exodus/client-runtime/connection";
+} from "@exodus/client-runtime/host/connection";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 

@@ -1,4 +1,4 @@
-import type { LinkedThreadTarget } from "@exodus/client-runtime/linked-thread";
+import type { LinkedThreadTarget } from "@exodus/client-runtime/host/connection";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 
 /** A linked environment's thread as a right panel tab, read through `viaEnvironmentId`. */

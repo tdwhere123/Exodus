@@ -1,17 +1,19 @@
 import { useAtomValue } from "@effect/atom-react";
-import { parseScopedThreadKey, scopedThreadKey } from "@exodus/client-runtime/environment";
-import { PREVIEW_STREAM_BASE_PATH } from "@exodus/client-runtime/preview/server-browser-stream";
-import { createPreviewEnvironmentAtoms } from "@exodus/client-runtime/state/preview";
-import { resolveDeviceHubAccess } from "@exodus/client-runtime/state/deviceHubAccess";
+import { parseScopedThreadKey, scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
+import {
+  PREVIEW_STREAM_BASE_PATH,
+  createPreviewEnvironmentAtoms,
+} from "@exodus/client-runtime/workspace";
+import { resolveDeviceHubAccess } from "@exodus/client-runtime/workspace/device";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   PreviewEvent,
   PreviewListResult,
   PreviewSessionSnapshot,
 } from "@exodus/contracts/workspace";
+import { AsyncResult, Atom } from "effect/reactivity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "./atom-registry";

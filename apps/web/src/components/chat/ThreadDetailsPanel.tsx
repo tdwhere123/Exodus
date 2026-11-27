@@ -2,8 +2,8 @@ import type { EditorId, ProjectScript } from "@exodus/contracts/workspace";
 import type { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 
-import { scopeProjectRef } from "@exodus/client-runtime/environment";
-import { isScratchProject } from "@exodus/client-runtime/state/projects";
+import { scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
+import { isScratchProject } from "@exodus/client-runtime/workspace";
 
 import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
 import { useExodusProjectFileScripts } from "../../hooks/useExodusProjectFileScripts";

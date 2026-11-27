@@ -1,4 +1,4 @@
-import type { PreviewStreamControl } from "@exodus/client-runtime/preview/server-browser-stream";
+import type { PreviewStreamControl } from "@exodus/client-runtime/workspace";
 
 type Dialog = PreviewStreamControl["dialog"];
 

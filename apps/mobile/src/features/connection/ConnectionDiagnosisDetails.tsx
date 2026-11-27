@@ -8,7 +8,7 @@ import {
   hasRelayRoute,
   presentConnectionDiagnosis,
   type EnvironmentPresentation,
-} from "@exodus/client-runtime/connection";
+} from "@exodus/client-runtime/host/connection";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import Constants from "expo-constants";
 import { AsyncResult } from "effect/reactivity";

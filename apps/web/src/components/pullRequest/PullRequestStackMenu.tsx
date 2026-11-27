@@ -5,7 +5,7 @@ import type {
   PullRequestStack,
   PullRequestMergeMethod,
 } from "@exodus/contracts/workspace";
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
 import { msg, T, useGT, Var } from "gt-react";
 import { useState } from "react";

@@ -1,7 +1,7 @@
 import {
   isMonochromeSourceControlIcon,
   sourceControlClients,
-} from "@exodus/client-runtime/source-control-clients";
+} from "@exodus/client-runtime/workspace/source-control";
 import type { ImageSourcePropType } from "react-native";
 
 import { SOURCE_CONTROL_LINK_ICON_SOURCES } from "./markdownLinkIcons.generated";

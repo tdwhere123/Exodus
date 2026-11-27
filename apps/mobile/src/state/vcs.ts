@@ -1,7 +1,7 @@
 import {
   createVcsActionManager,
   createVcsEnvironmentAtoms,
-} from "@exodus/client-runtime/state/vcs";
+} from "@exodus/client-runtime/workspace/source-control";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 

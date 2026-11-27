@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import { pipe } from "effect/Function";
 import type { AssistantCitation } from "@exodus/contracts/content";
 import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";

@@ -5,14 +5,14 @@ import {
   workflowAnswer,
   type WorkflowBeat,
   type WorkflowRunNode,
-} from "@exodus/client-runtime/workflows";
+} from "@exodus/client-runtime/workflow";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { WorkflowStep } from "@exodus/contracts/workflow";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { useGT } from "gt-react-native";
 import type { ReactNode } from "react";
 import { View } from "react-native";

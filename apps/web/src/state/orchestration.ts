@@ -1,6 +1,8 @@
 import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
-import { createOrchestrationEnvironmentAtoms } from "@exodus/client-runtime/state/orchestration";
-import { createEnvironmentRpcCommand } from "@exodus/client-runtime/state/runtime";
+import {
+  createOrchestrationEnvironmentAtoms,
+} from "@exodus/client-runtime/legacy-ade/thread-controls";
+import { createEnvironmentRpcCommand } from "@exodus/client-runtime/transport/rpc";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { environmentShell } from "./shell";

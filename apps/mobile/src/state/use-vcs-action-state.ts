@@ -1,10 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { secondTick } from "@exodus/client-runtime/clock";
+import { secondTick } from "@exodus/client-runtime/host";
 import {
   vcsActionLabelText,
   type VcsActionState,
   type VcsActionTarget,
-} from "@exodus/client-runtime/state/vcs";
+} from "@exodus/client-runtime/workspace/source-control";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { Atom } from "effect/reactivity";
 import * as Haptics from "expo-haptics";

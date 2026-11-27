@@ -1,8 +1,8 @@
 import {
   clampFileAttachmentUploadBytes,
   fileAttachmentTooLargeMessage,
-} from "@exodus/client-runtime/state/attachments";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+} from "@exodus/client-runtime/content";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import {
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -12,7 +12,7 @@ import {
   type UploadChatImageAttachment,
 } from "@exodus/contracts/content";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { AttachmentUploadStatus } from "@exodus/client-runtime/state/attachment-uploads";
+import type { AttachmentUploadStatus } from "@exodus/client-runtime/content";
 import type { DocumentPickerResult } from "expo-document-picker";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";

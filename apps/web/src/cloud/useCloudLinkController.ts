@@ -1,14 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useAuth } from "@clerk/react";
-import { findErrorTraceId, thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { findErrorTraceId, thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { AuthRelayReadScope, AuthRelayWriteScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { ManagedRelay } from "@exodus/client-runtime/relay";
+import { ManagedRelay } from "@exodus/client-runtime/host/connection";
 import {
   isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import * as Schema from "effect/Schema";
 import { useState } from "react";
 import { msg } from "gt-react";

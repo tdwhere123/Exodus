@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { parseScopedProjectKey, scopedProjectKey } from "@exodus/client-runtime/environment";
+import { parseScopedProjectKey, scopedProjectKey } from "@exodus/client-runtime/protocol/identity";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ProjectCloneSnapshot } from "@exodus/contracts/workspace";
 import type { ScopedProjectRef } from "@exodus/contracts/host";

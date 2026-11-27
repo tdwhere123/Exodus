@@ -1,5 +1,5 @@
 import { useAtomMount } from "@effect/atom-react";
-import { asLaunchingThread } from "@exodus/client-runtime/state/thread-inbox";
+import { asLaunchingThread } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { ThreadHoverCard, ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
@@ -8,7 +8,9 @@ import { contextMenuSourceOf } from "../../contextMenuSource";
 import { requestCustomSnooze } from "../CustomSnoozeDialog";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
-import { resolveThreadCurrentPullRequestLink } from "@exodus/client-runtime/thread-pull-requests";
+import {
+  resolveThreadCurrentPullRequestLink,
+} from "@exodus/client-runtime/workspace/source-control";
 import { useDraggable } from "@dnd-kit/core";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -16,19 +18,17 @@ import {
   canSnooze,
   hasQueuedTurnStart,
   QUEUED_TURN_START_GRACE_MS,
-} from "@exodus/client-runtime/state/thread-settled";
-import { formatDiffCount } from "@exodus/client-runtime/diff-count";
-import {
   resolveSettledThreadTimestamp,
   resolveThreadActivityTimestamp,
-} from "@exodus/client-runtime/state/thread-sort";
-import { type EnvironmentThreadSearchMatch } from "@exodus/client-runtime/state/thread-search";
+  type EnvironmentThreadSearchMatch,
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { formatDiffCount } from "@exodus/client-runtime/workspace/source-control";
 import {
   formatWorkingDurationLabel,
   resolveThreadProviderStack,
-} from "@exodus/client-runtime/state/models";
-import { scopeThreadRef, scopedThreadKey } from "@exodus/client-runtime/environment";
-import { toServerClock } from "@exodus/client-runtime/clock";
+} from "@exodus/client-runtime/execution";
+import { scopeThreadRef, scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
+import { toServerClock } from "@exodus/client-runtime/host";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type {
   ContextMenuSource,
@@ -84,7 +84,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { formatRelativeTime, parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";

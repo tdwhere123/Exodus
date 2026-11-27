@@ -4,14 +4,12 @@ import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import {
   sourceControlClients,
   UNKNOWN_SOURCE_CONTROL_CLIENT,
-} from "@exodus/client-runtime/source-control-clients";
-import {
   type PullRequestListLine,
   pullRequestListLines,
   resolveThreadPullRequestChains,
   visibleThreadPullRequests,
-} from "@exodus/client-runtime/thread-pull-requests";
-import { canStartThreadPullRequestWatch } from "@exodus/client-runtime/thread-pull-request-compatibility";
+} from "@exodus/client-runtime/workspace/source-control";
+import { canStartThreadPullRequestWatch } from "@exodus/client-runtime/legacy-ade/pr-watch";
 import {
   ArrowUpRightIcon,
   EyeIcon,
@@ -29,7 +27,7 @@ import {
   encodePullRequestDragPayload,
 } from "~/components/chat/composerMentionDrag";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
-import { findProjectForChangeRequest } from "@exodus/client-runtime/change-request-links";
+import { findProjectForChangeRequest } from "@exodus/client-runtime/workspace/source-control";
 import { pullRequestLinkPanelTarget, useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useClientSettings } from "~/hooks/useSettings";
 import { usePrimaryEnvironmentId } from "~/state/environments";

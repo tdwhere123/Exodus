@@ -1,22 +1,22 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
-import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import {
   getAddProjectInitialQuery,
   getCloneDestinationPath,
   getCloneDirectoryPath,
-} from "@exodus/client-runtime/operations/projects";
+} from "@exodus/client-runtime/workspace";
 import {
   findPromptLinkProjects,
   findPromptLinkPullRequestThread,
   pickPromptLinkPullRequestThread,
   resolvePromptLinkModelSelection,
-} from "@exodus/client-runtime/prompt-links";
+} from "@exodus/client-runtime/legacy-ade/thread-ui";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+} from "@exodus/client-runtime/transport/rpc";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   type NewThreadLink,

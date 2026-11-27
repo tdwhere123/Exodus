@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { Navigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";

@@ -3,9 +3,9 @@ import {
   canEditPullRequestMaintainerEdits,
   maintainerEditsChoiceInForce,
   type MaintainerEditsChoice,
-} from "@exodus/client-runtime/pull-request-editing";
-import type { ChangeRequestTerminology } from "@exodus/client-runtime/source-control-clients";
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+  type ChangeRequestTerminology,
+} from "@exodus/client-runtime/workspace/source-control";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
   PullRequestAction,

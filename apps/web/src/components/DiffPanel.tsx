@@ -5,8 +5,8 @@ import type { FileDiffContentsLoader, FileDiffMetadata } from "@pierre/diffs";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
-import { safeErrorLogAttributes } from "@exodus/client-runtime/errors";
+} from "@exodus/client-runtime/transport/rpc";
+import { safeErrorLogAttributes } from "@exodus/client-runtime/host/diagnostics";
 import {
   CHECKPOINT_DIFF_TRUNCATED_MARKER,
   type ReviewBranchCommitsResult,
@@ -119,7 +119,7 @@ import { useReviewFilePatches } from "./diffs/useReviewFilePatches";
 import { DiffFileLoadingBoundary } from "./diffs/DiffFileLoadingBoundary";
 import { DiffFileStatus } from "./diffs/DiffFileStatus";
 import { useThreadRouteRef } from "../hooks/useThreadRouteTarget";
-import { projectCommitUrl } from "@exodus/client-runtime/change-request-links";
+import { projectCommitUrl } from "@exodus/client-runtime/workspace/source-control";
 import {
   isRelativePathInsideFolder,
   repositorySectionForPath,
@@ -127,7 +127,7 @@ import {
   threadGitRepositories,
   turnDiffSections,
   type TurnDiffSection,
-} from "@exodus/client-runtime/state/thread-repositories";
+} from "@exodus/client-runtime/execution";
 import { useOpenLink } from "../browser/useOpenLink";
 
 type DiffThemeType = "light" | "dark";

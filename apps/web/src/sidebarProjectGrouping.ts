@@ -7,7 +7,7 @@ import {
   resolveScratchProjectScopeKey,
   selectGroupDefaultProject,
   type ProjectGroupingSettings,
-} from "@exodus/client-runtime/state/project-grouping";
+} from "@exodus/client-runtime/workspace";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "./i18n/messages";

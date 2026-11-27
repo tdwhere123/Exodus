@@ -1,10 +1,13 @@
 import { useNavigation, useRoute, StackActions } from "@react-navigation/native";
-import { isStandaloneIssueLink, resolveIssueLinkTarget } from "@exodus/client-runtime/issue-links";
+import {
+  isStandaloneIssueLink,
+  resolveIssueLinkTarget,
+} from "@exodus/client-runtime/workspace/source-control";
 import {
   nativePullRequestDestination,
   pullRequestCandidateForIssueLink,
 } from "../lib/pullRequestNavigation";
-import { isAtomCommandInterrupted } from "@exodus/client-runtime/state/runtime";
+import { isAtomCommandInterrupted } from "@exodus/client-runtime/transport/rpc";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { useProjects, useThreadShell } from "../state/entities";
 import { tryOpenExternalUrl } from "../lib/openExternalUrl";

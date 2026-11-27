@@ -1,6 +1,5 @@
-import { resolveFilesystemReadAccess } from "@exodus/client-runtime/state/filesystem";
-import { isScratchProject } from "@exodus/client-runtime/state/projects";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import { resolveFilesystemReadAccess, isScratchProject } from "@exodus/client-runtime/workspace";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import { EXODUS_PROJECT_FILE_NAME, type ProjectReadFileResult } from "@exodus/contracts/workspace";
 import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@exodus/shared/projectSettings";

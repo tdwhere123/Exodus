@@ -1,4 +1,4 @@
-import { turnDiffSections } from "@exodus/client-runtime/state/thread-repositories";
+import { turnDiffSections } from "@exodus/client-runtime/execution";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationGetTurnDiffResult } from "@exodus/contracts/workspace";
 import { quoteGitPatchPath, unquoteGitPatchPath } from "@exodus/shared/gitPatchPath";

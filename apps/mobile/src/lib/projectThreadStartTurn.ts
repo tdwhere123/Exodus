@@ -1,19 +1,11 @@
-import {
-  CommandId,
-  MessageId,
-  ThreadId,
-  type ProjectId,
-} from "@exodus/contracts/protocol/identity";
+import { CommandId, MessageId, ThreadId, type ProjectId, } from "@exodus/contracts/protocol/identity";
 import type { ChatAttachment, OrchestrationMessageContext } from "@exodus/contracts/content";
 import type {
-  ModelSelection,
-  ProviderInteractionMode,
-  RuntimeMode,
-} from "@exodus/contracts/execution";
+  ModelSelection, ProviderInteractionMode, RuntimeMode, } from "@exodus/contracts/execution";
 import {
   deriveThreadTitleSeed,
   threadTitleTextFromPrompt,
-} from "@exodus/client-runtime/operations";
+} from "@exodus/client-runtime/legacy-ade/thread-controls";
 import { msg } from "gt-react-native";
 
 import { m } from "../i18n/messages";

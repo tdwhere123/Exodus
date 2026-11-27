@@ -1,6 +1,6 @@
 import { PermissionChecklist, PermissionContinueButton } from "../permissions/PermissionChecklist";
 import { usePermissionStatus } from "../permissions/usePermissionStatus";
-import { browserImportFailureMessage } from "@exodus/client-runtime/contract-labels";
+import { browserImportFailureMessage } from "@exodus/client-runtime/host";
 import type { BROWSER_IMPORT_FAILURE_COPY, BrowserImportSource } from "@exodus/contracts/workspace";
 import { ArrowDownIcon, ArrowRightIcon, CheckIcon, HardDriveIcon } from "lucide-react";
 import { useRef, useState } from "react";

@@ -1,5 +1,5 @@
-import { EnvironmentRegistry, removedWithRelay } from "@exodus/client-runtime/connection";
-import { createRuntimeCommand } from "@exodus/client-runtime/state/runtime";
+import { EnvironmentRegistry, removedWithRelay } from "@exodus/client-runtime/host/connection";
+import { createRuntimeCommand } from "@exodus/client-runtime/transport/rpc";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";

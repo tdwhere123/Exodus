@@ -8,7 +8,7 @@ import {
   mapAtomCommandResult,
   type AtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { parseFileUrlHref, splitFilePathPosition } from "@exodus/shared/fileLinks";
 import { safeDecodeURIComponent } from "@exodus/shared/markdownLinks";
 import * as Cause from "effect/Cause";

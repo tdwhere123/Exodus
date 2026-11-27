@@ -1,4 +1,4 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useRef, useSyncExternalStore, use } from "react";
 import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
@@ -21,17 +21,17 @@ import {
   type EnvironmentIdentificationMode,
   type UnifiedSettings,
 } from "@exodus/contracts/host/settings";
-import { safeErrorLogAttributes } from "@exodus/client-runtime/errors";
+import { safeErrorLogAttributes } from "@exodus/client-runtime/host/diagnostics";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import {
   filterSharedServerPatch,
   splitSharedServerPatch,
   supportsSharedSettingsSync,
-} from "@exodus/client-runtime/state/shared-settings";
+} from "@exodus/client-runtime/host";
 import { ensureLocalApi } from "~/localApi";
 import { subscribeBrowserClientSettingsWrites } from "~/clientPersistenceStorage";
 import {

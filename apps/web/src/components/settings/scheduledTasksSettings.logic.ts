@@ -20,15 +20,15 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type { ServerSettings } from "@exodus/contracts/host";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/models";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import {
   parseMaxDeliveryAge,
   parseWebhookFilterDrafts,
   webhookFilterDrafts,
   webhookFilterDraftsChanged,
   type WebhookFilterDraft,
-} from "@exodus/client-runtime/scheduled-task-webhook";
-import { scheduleTimeZoneLabel } from "@exodus/client-runtime/scheduled-task-time-zone";
+  scheduleTimeZoneLabel,
+} from "@exodus/client-runtime/legacy-ade/scheduled-tasks";
 import type { TimestampFormat } from "@exodus/contracts/host/settings";
 import { msg } from "gt-react";
 

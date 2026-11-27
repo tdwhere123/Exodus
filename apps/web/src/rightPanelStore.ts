@@ -2,7 +2,7 @@ import {
   parseScopedThreadKey,
   scopedThreadKey,
   scopeThreadRef,
-} from "@exodus/client-runtime/environment";
+} from "@exodus/client-runtime/protocol/identity";
 import { EnvironmentId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { msg } from "gt-react";
@@ -12,7 +12,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { useClosedViewStore } from "./closedViewStore";
 import { m } from "./i18n/messages";
 import { resolveStorage } from "./lib/storage";
-import type { LinkedThreadTarget } from "@exodus/client-runtime/linked-thread";
+import type { LinkedThreadTarget } from "@exodus/client-runtime/host/connection";
 import {
   decodeLinkedThreadSurface,
   linkedThreadSurface,

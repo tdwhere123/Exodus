@@ -1,16 +1,14 @@
-import { resolveLinkedThreadOpen } from "@exodus/client-runtime/linked-thread";
+import { resolveLinkedThreadOpen } from "@exodus/client-runtime/host/connection";
 import {
   formatSubagentDisplayTitle,
   resolveSubagentMetadata,
   subagentCardDetail,
   subagentDetailPreview,
-} from "@exodus/client-runtime/state/subagent-display";
-import {
   isActiveSubagentStatus,
   type RuntimeSubagent,
   type SubagentWorkflowGroup,
-} from "@exodus/client-runtime/state/subagentRuntime";
-import { REASONING_EFFORT_OPTION_IDS } from "@exodus/client-runtime/state/thread-execution";
+  REASONING_EFFORT_OPTION_IDS,
+} from "@exodus/client-runtime/execution";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";

@@ -1,11 +1,13 @@
-import { ClientCapabilities, PlatformConnectionSource } from "@exodus/client-runtime/platform";
 import {
+  ClientCapabilities,
+  PlatformConnectionSource,
   ConnectionBlockedError,
   ConnectionTransientError,
   Connectivity,
   Wakeups,
-} from "@exodus/client-runtime/connection";
-import { managedRelayAccountChanges, managedRelaySessionAtom } from "@exodus/client-runtime/relay";
+  managedRelayAccountChanges,
+  managedRelaySessionAtom,
+} from "@exodus/client-runtime/host/connection";
 import * as Clock from "effect/Clock";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";

@@ -1,4 +1,4 @@
-import { PrimaryConnectionTarget } from "@exodus/client-runtime/connection";
+import { PrimaryConnectionTarget } from "@exodus/client-runtime/host/connection";
 import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { ServerConfig } from "@exodus/contracts/host";
 import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/host/settings";

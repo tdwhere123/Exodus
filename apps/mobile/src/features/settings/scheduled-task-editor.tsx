@@ -1,6 +1,6 @@
 import { msg, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { useMemo, useCallback, type Dispatch, type SetStateAction } from "react";
 

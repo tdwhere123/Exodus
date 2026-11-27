@@ -1,4 +1,4 @@
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import {
   PULL_REQUEST_LIST_PROJECT_LIMIT,
   type PullRequestProviderSummary,

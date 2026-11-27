@@ -1,4 +1,4 @@
-import { managedRelaySessionAtom } from "@exodus/client-runtime/relay";
+import { managedRelaySessionAtom } from "@exodus/client-runtime/host/connection";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { appAtomRegistry } from "../../state/atom-registry";

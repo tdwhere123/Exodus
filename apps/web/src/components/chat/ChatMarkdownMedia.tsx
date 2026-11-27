@@ -1,4 +1,4 @@
-import { mediaFileReference, mediaUrlReference } from "@exodus/client-runtime/media-reference";
+import { mediaFileReference, mediaUrlReference } from "@exodus/client-runtime/content";
 import type { AssetResource, SOURCE_CONTROL_MEDIA_ASSET } from "@exodus/contracts/content";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { msg, useGT, useMessages } from "gt-react";

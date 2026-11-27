@@ -1,5 +1,5 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import type { ThreadReferenceCopyTarget } from "@exodus/client-runtime/thread-reference";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
+import type { ThreadReferenceCopyTarget } from "@exodus/client-runtime/legacy-ade/thread-ui";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextFragment,

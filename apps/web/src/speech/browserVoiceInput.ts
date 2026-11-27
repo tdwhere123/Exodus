@@ -10,8 +10,8 @@ import {
   type VoiceInputErrorCode,
   VoiceTranscriptionError,
   type VoiceTranscriptionOptions,
-} from "@exodus/client-runtime/voice-input";
-import type { PreparedConnection } from "@exodus/client-runtime/connection";
+} from "@exodus/client-runtime/content";
+import type { PreparedConnection } from "@exodus/client-runtime/host/connection";
 import type {
   SpeechTranscriptionOptions,
   SpeechStreamText,

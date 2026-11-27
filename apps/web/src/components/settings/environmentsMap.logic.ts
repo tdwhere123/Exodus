@@ -1,9 +1,10 @@
-import type {
-  ConnectionRouteKind,
-  EnvironmentConnectionPhase,
-} from "@exodus/client-runtime/connection";
-import { linkBackOffer } from "@exodus/client-runtime/link-batch";
-import { peerLinkHealth, type PeerLinkHealth } from "@exodus/client-runtime/state/peerLinks";
+import {
+  type ConnectionRouteKind,
+  type EnvironmentConnectionPhase,
+  linkBackOffer,
+  peerLinkHealth,
+  type PeerLinkHealth,
+} from "@exodus/client-runtime/host/connection";
 import { AuthMcpClientAccess } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { EnvironmentMachineKind, PeerLinkSummary } from "@exodus/contracts/host";

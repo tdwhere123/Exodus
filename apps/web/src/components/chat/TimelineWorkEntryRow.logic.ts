@@ -3,7 +3,7 @@ import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import {
   resolveWorkEntryToolPresentation,
   toolGroupAction,
-} from "@exodus/client-runtime/work-log/presentation";
+} from "@exodus/client-runtime/execution/work-log";
 import { isJavaScriptReplTool } from "@exodus/shared/toolActivity";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import { m, type MessageResolver } from "../../i18n/messages";

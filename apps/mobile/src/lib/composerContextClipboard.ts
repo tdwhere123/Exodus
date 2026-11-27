@@ -19,8 +19,8 @@ import {
   threadContextsOutsideEnvironment,
   threadLinkContextReferences,
 } from "@exodus/shared/composerContextReferences";
-import { executeAtomQuery, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import { resolveAssetUrl } from "@exodus/client-runtime/state/assets";
+import { executeAtomQuery, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
+import { resolveAssetUrl } from "@exodus/client-runtime/content";
 import * as Option from "effect/Option";
 import { appAtomRegistry } from "../state/atom-registry";
 import { assetEnvironment } from "../state/assets";

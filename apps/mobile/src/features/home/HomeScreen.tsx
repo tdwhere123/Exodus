@@ -10,12 +10,9 @@ import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { THREAD_LIST_ROW_LAYOUT } from "../threads/threadListAnimations";
-import {
-  type EnvironmentProject,
-  type EnvironmentThreadShell,
-} from "@exodus/client-runtime/state/shell";
-import { pickableProjectGroups } from "@exodus/client-runtime/state/project-grouping";
-import { threadSearchMatchKey } from "@exodus/client-runtime/state/thread-search";
+import type { EnvironmentProject, EnvironmentThreadShell } from "@exodus/client-runtime/execution";
+import { pickableProjectGroups } from "@exodus/client-runtime/workspace";
+import { threadSearchMatchKey } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { SidebarProjectGroupingMode } from "@exodus/contracts/host";
 import { useAtomValue } from "@effect/atom-react";

@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { runAtomCommand } from "@exodus/client-runtime/state/runtime";
+import { runAtomCommand } from "@exodus/client-runtime/transport/rpc";
 import { sentMessageFromToolItem } from "@exodus/shared/toolOutput";
 import type * as Effect from "effect/Effect";
 import { Atom, type AtomRegistry } from "effect/reactivity";

@@ -4,7 +4,7 @@ import {
   withEmbeddedScripts,
   type EmbeddedScript,
   type SyntaxToken,
-} from "@exodus/client-runtime/work-log/embedded-scripts";
+} from "@exodus/client-runtime/execution/work-log";
 
 import { resolveDiffThemeName } from "../../lib/diffRendering";
 import { getSyntaxHighlighterPromise } from "../../lib/syntaxHighlighting";

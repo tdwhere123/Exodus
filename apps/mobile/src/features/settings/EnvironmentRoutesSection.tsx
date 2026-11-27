@@ -12,7 +12,7 @@ import {
   connectionRoutes,
   isLearned,
   pendingRouteOrder,
-} from "@exodus/client-runtime/connection";
+} from "@exodus/client-runtime/host/connection";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { sessionGrantsScope } from "@exodus/contracts/access";
 import {

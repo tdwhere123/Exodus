@@ -4,7 +4,7 @@ import {
   EnvironmentRegistry,
   PrimaryConnectionTarget,
   type ConnectionCatalogEntry,
-} from "@exodus/client-runtime/connection";
+} from "@exodus/client-runtime/host/connection";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -26,7 +26,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock("../../connection/runtime", async () => {
   const { Atom } = await import("effect/reactivity");
   const Layer = await import("effect/Layer");
-  const { EnvironmentRegistry } = await import("@exodus/client-runtime/connection");
+  const { EnvironmentRegistry } = await import("@exodus/client-runtime/host/connection");
   return {
     connectionAtomRuntime: Atom.runtime(
       Layer.suspend(() =>

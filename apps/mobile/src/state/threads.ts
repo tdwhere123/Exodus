@@ -1,4 +1,4 @@
-import { createChildThreadApprovalsAtom } from "@exodus/client-runtime/state/thread-requests";
+import { createChildThreadApprovalsAtom } from "@exodus/client-runtime/execution";
 import { useAtomValue } from "@effect/atom-react";
 import {
   createEnvironmentThreadDetailAtoms,
@@ -9,8 +9,8 @@ import {
   createOlderSettledThreadAtoms,
   createThreadEnvironmentAtoms,
   createThreadFamilyAtoms,
-} from "@exodus/client-runtime/state/threads";
-import { createSteadyShellAtoms } from "@exodus/client-runtime/state/shell";
+  createSteadyShellAtoms,
+} from "@exodus/client-runtime/execution";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { AsyncResult, Atom } from "effect/reactivity";
 

@@ -1,4 +1,4 @@
-import { resolveLocale } from "@exodus/client-runtime/locales";
+import { resolveLocale } from "@exodus/client-runtime/host";
 
 import gtConfig from "../../gt.config.json";
 

@@ -1,13 +1,13 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import { scopeProjectRef } from "@exodus/client-runtime/environment";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
+import { scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
 import { requestCustomSnooze } from "../components/CustomSnoozeDialog";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
-import { canSnooze, effectiveSnoozed } from "@exodus/client-runtime/state/thread-settled";
+} from "@exodus/client-runtime/transport/rpc";
+import { canSnooze, effectiveSnoozed } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
@@ -24,7 +24,7 @@ import { titleRegenerationToast } from "../components/threadTitleRegenerationToa
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { m } from "../i18n/messages";
-import { threadChipCopyTarget } from "@exodus/client-runtime/thread-reference";
+import { threadChipCopyTarget } from "@exodus/client-runtime/legacy-ade/thread-ui";
 import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { readEnvironmentScope } from "../state/session";
@@ -41,9 +41,9 @@ import {
   deriveLogicalProjectKeyFromSettings,
   derivePhysicalProjectKey,
   selectProjectGroupingSettings,
-} from "@exodus/client-runtime/state/project-grouping";
+} from "@exodus/client-runtime/workspace";
 import { buildPhysicalToLogicalProjectKeyMap } from "../sidebarProjectGrouping";
-import { threadRuntimeCanArchive } from "@exodus/client-runtime/state/models";
+import { threadRuntimeCanArchive } from "@exodus/client-runtime/execution";
 import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";

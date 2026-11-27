@@ -1,4 +1,4 @@
-import type { VoiceInputState } from "@exodus/client-runtime/voice-input";
+import type { VoiceInputState } from "@exodus/client-runtime/content";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";

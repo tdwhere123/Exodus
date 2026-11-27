@@ -1,4 +1,4 @@
-import type { ConnectionTarget } from "@exodus/client-runtime/connection";
+import type { ConnectionTarget } from "@exodus/client-runtime/host/connection";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 import { isLoopbackHostname } from "../environments/primary/target";

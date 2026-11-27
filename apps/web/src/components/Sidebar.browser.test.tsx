@@ -1,9 +1,9 @@
-import appCss from "../index.css?inline";
-import type { EnvironmentServerConfig } from "@exodus/client-runtime/connection";
-import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/environment";
-import * as shelfHooks from "../state/olderSettledShelf";
+import type { EnvironmentServerConfig } from "@exodus/client-runtime/host/connection";
+import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import { createWorkspaceFocusController, workspaceAreaProps } from "../lib/workspaceFocus";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
+import appCss from "../index.css?inline";
+import * as shelfHooks from "../state/olderSettledShelf";
 import {
   DEFAULT_CLIENT_SETTINGS,
   type LocalApi,
@@ -28,10 +28,10 @@ import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { readLocalApi } from "../localApi";
 import type { Project } from "../types";
-import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SidebarProvider } from "./ui/sidebar";
+import Sidebar from "./Sidebar";
 
 vi.mock(import("../state/olderSettledShelf"), async (original) => {
   const actual = await original();

@@ -1,7 +1,7 @@
 import {
   sourceControlClients,
   type ChangeRequestTerminology,
-} from "@exodus/client-runtime/source-control-clients";
+} from "@exodus/client-runtime/workspace/source-control";
 import type {
   PullRequestAction,
   PullRequestDetail,

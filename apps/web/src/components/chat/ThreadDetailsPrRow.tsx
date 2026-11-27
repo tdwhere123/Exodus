@@ -1,12 +1,14 @@
-import { resolvePullRequestDetailChecks } from "@exodus/client-runtime/pull-request-checks";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import {
+  resolvePullRequestDetailChecks,
+  sourceControlClients,
+} from "@exodus/client-runtime/workspace/source-control";
 import { changeRequestTermKind } from "../pullRequest/changeRequestTerm";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { PullRequestChangeBreakdownRows } from "../pullRequest/PullRequestChangeBreakdownStat";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
-import { selectEnvironmentQueryData } from "@exodus/client-runtime/state/runtime";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import { selectEnvironmentQueryData } from "@exodus/client-runtime/transport/rpc";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { PullRequestRef } from "@exodus/contracts/workspace";
 import {

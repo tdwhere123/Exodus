@@ -3,7 +3,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type RefObject } from
 import { m } from "~/i18n/messages";
 import { Spinner } from "~/components/ui/spinner";
 import { parseDelimitedPreview } from "@exodus/shared/delimitedPreview";
-import { formatAttachmentSize } from "@exodus/client-runtime/state/attachments";
+import { formatAttachmentSize } from "@exodus/client-runtime/content";
 import { useClientSettings } from "~/hooks/useSettings";
 import { FileSurfaceFailure, FileSurfaceLoading, FileSurfaceNotice } from "./fileSurfaceChrome";
 import { PREVIEW_PAGE_ROWS, type TextPreviewResult } from "./largeTextProtocol";

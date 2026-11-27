@@ -1,10 +1,10 @@
 import { isDraftThreadRoute } from "./thread-route-state";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import * as Dialog from "../../components/ui/Dialog";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { NavigationRow } from "../../components/ui/NavigationRow";
 import { AppBar } from "../../components/ui/AppBar";
+import * as Dialog from "../../components/ui/Dialog";
 import {
   StackActions,
   useFocusEffect,
@@ -13,13 +13,12 @@ import {
   type StaticScreenProps,
 } from "@react-navigation/native";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { pickableProjectGroups } from "@exodus/client-runtime/state/project-grouping";
-import { isScratchProject } from "@exodus/client-runtime/state/projects";
+import { pickableProjectGroups, isScratchProject } from "@exodus/client-runtime/workspace";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+} from "@exodus/client-runtime/transport/rpc";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

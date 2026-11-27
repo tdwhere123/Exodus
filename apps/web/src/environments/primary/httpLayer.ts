@@ -1,4 +1,4 @@
-import { layerRemoteHttpClient } from "@exodus/client-runtime/rpc";
+import { layerRemoteHttpClient } from "@exodus/client-runtime/transport/rpc";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http";

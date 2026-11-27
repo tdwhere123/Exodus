@@ -1,4 +1,4 @@
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { msg } from "gt-react";
 
 import {
@@ -20,8 +20,8 @@ import {
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { RepositoryIdentity } from "@exodus/contracts/host";
 
-import { isStalePullRequestReply } from "@exodus/client-runtime/pull-request-reply";
-import { toSortableTimestamp } from "@exodus/client-runtime/state/thread-sort";
+import { isStalePullRequestReply } from "@exodus/client-runtime/workspace/source-control";
+import { toSortableTimestamp } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import type { PullRequestListSort } from "./pullRequestListPreferences";
 
 export interface EnvironmentPullRequestEntry extends PullRequestListEntry {

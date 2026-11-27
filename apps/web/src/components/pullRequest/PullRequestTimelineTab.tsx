@@ -4,7 +4,7 @@ import {
   resolvePullRequestReviewAnchor,
 } from "@exodus/shared/pullRequestAnchor";
 import { holdLinkedNodeInView } from "./holdLinkedNodeInView";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { useAtomCommand } from "~/state/use-atom-command";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
@@ -51,12 +51,14 @@ import {
   type PullRequestTimelineEvent,
   type PullRequestTimelineThread,
 } from "./pullRequestDetail.logic";
-import { canEditPullRequestComment } from "@exodus/client-runtime/pull-request-editing";
+import {
+  canEditPullRequestComment,
+  canReactPullRequestComment,
+} from "@exodus/client-runtime/workspace/source-control";
 import { PullRequestMarkdown } from "./PullRequestMarkdown";
 import { PullRequestMoreReplies } from "./PullRequestMoreReplies";
 import { PullRequestMarkdownEditor } from "./PullRequestMarkdownEditor";
 import { PullRequestReactionBar } from "./PullRequestReactions";
-import { canReactPullRequestComment } from "@exodus/client-runtime/pull-request-reactions";
 import { PullRequestResolveThreadButton } from "./PullRequestResolveThreadButton";
 import {
   PullRequestActorAvatar,

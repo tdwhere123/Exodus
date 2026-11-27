@@ -1,4 +1,4 @@
-import type { Wakeups } from "@exodus/client-runtime/connection";
+import type { Wakeups } from "@exodus/client-runtime/host/connection";
 
 const MOBILE_LONG_BACKGROUND_AFTER_MS = 10_000;
 

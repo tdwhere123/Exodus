@@ -1,4 +1,4 @@
-import { resolveQueuedEditExit } from "@exodus/client-runtime/queued-run-edit";
+import { resolveQueuedEditExit } from "@exodus/client-runtime/conversation";
 import type {
   ChatAttachment,
   ChatFileAttachment,

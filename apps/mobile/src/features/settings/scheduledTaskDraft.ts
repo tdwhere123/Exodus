@@ -16,7 +16,7 @@ import {
   webhookFilterDrafts,
   webhookFilterDraftsChanged,
   type WebhookFilterDraft,
-} from "@exodus/client-runtime/scheduled-task-webhook";
+} from "@exodus/client-runtime/legacy-ade/scheduled-tasks";
 import {
   resolveProjectSettings,
   type LegacyProjectSettingsFields,

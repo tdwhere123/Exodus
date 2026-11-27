@@ -4,7 +4,7 @@ import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   clampFileAttachmentUploadBytes,
   formatAttachmentSize,
-} from "@exodus/client-runtime/state/attachments";
+} from "@exodus/client-runtime/content";
 import { msg, useGT } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";

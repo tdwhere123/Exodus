@@ -1,11 +1,11 @@
-import { scopedThreadKey, scopeThreadRef } from "@exodus/client-runtime/environment";
-import type { PendingUserInputDraftAnswer } from "@exodus/client-runtime/state/pending-user-input";
+import { scopedThreadKey, scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import {
+  type PendingUserInputDraftAnswer,
   onThreadRequestsResolved,
   pruneResolvedUserInputDrafts,
   resolvedQuestionDraftKeys,
   userInputDraftKey,
-} from "@exodus/client-runtime/state/thread-requests";
+} from "@exodus/client-runtime/execution";
 import type {
   EnvironmentId,
   RuntimeRequestId,

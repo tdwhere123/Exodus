@@ -1,4 +1,4 @@
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import type {
   PullRequestSummary,
   ThreadPullRequestKey,
@@ -8,7 +8,7 @@ import type {
 import {
   sourceControlClients,
   type ChangeRequestTerminology,
-} from "@exodus/client-runtime/source-control-clients";
+} from "@exodus/client-runtime/workspace/source-control";
 import { changeRequestTermKind } from "../lib/changeRequestTerm";
 
 import {
@@ -16,7 +16,7 @@ import {
   resolveThreadCurrentPullRequestLink,
   resolveThreadPullRequestBadge,
   threadPullRequestKeyOf,
-} from "@exodus/client-runtime/thread-pull-requests";
+} from "@exodus/client-runtime/workspace/source-control";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../i18n/messages";

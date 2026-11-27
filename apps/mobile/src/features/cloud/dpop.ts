@@ -10,7 +10,7 @@ import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";
 import * as SecureStore from "expo-secure-store";
-import { DpopProof } from "@exodus/client-runtime/relay";
+import { DpopProof } from "@exodus/client-runtime/host/connection";
 import { DpopPublicJwk } from "@exodus/shared/dpopCommon";
 import * as Layer from "effect/Layer";
 

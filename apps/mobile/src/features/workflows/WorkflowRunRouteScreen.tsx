@@ -9,7 +9,7 @@ import {
   workflowRunState,
   type WorkflowBeat,
   type WorkflowRunNode,
-} from "@exodus/client-runtime/workflows";
+} from "@exodus/client-runtime/workflow";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { WorkflowQuestion } from "@exodus/contracts/workflow";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";

@@ -7,7 +7,7 @@ import {
   makeQueuedRunEditStore,
   resolveQueuedEditExit,
   type QueuedRunsAtom,
-} from "@exodus/client-runtime/queued-run-edit";
+} from "@exodus/client-runtime/conversation";
 
 import { m } from "../i18n/messages";
 import { appAtomRegistry } from "./atom-registry";

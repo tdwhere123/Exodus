@@ -10,7 +10,7 @@ import {
   threadUndoClaimsShortcut,
   useThreadUndoNotice,
 } from "./showThreadUndoNotice";
-import * as ThreadUndo from "@exodus/client-runtime/state/thread-undo";
+import * as ThreadUndo from "@exodus/client-runtime/legacy-ade/thread-controls";
 
 vi.mock("../lib/announce", () => ({ announce: vi.fn(), cancelAnnouncement: vi.fn() }));
 

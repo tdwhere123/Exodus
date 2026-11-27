@@ -1,13 +1,13 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { RegistryContext } from "@effect/atom-react";
-import { scopeProjectRef } from "@exodus/client-runtime/environment";
-import { availableScratchWorkspaceRoot } from "@exodus/client-runtime/operations/projects";
+import { scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
+import { availableScratchWorkspaceRoot } from "@exodus/client-runtime/workspace";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+} from "@exodus/client-runtime/transport/rpc";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { AtomRegistry } from "effect/reactivity";
 import { msg } from "gt-react";

@@ -1,7 +1,7 @@
 import { T, useGT, Var } from "gt-react";
 import { ExternalLinkIcon, PaperclipIcon } from "lucide-react";
-import { markdownImageSourceFragment } from "@exodus/client-runtime/markdown-images";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { markdownImageSourceFragment } from "@exodus/client-runtime/content";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { SOURCE_CONTROL_MEDIA_ASSET, type AssetResource } from "@exodus/contracts/content";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";

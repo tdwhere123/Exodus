@@ -1,4 +1,4 @@
-import type { ConnectionTarget } from "@exodus/client-runtime/connection";
+import type { ConnectionTarget } from "@exodus/client-runtime/host/connection";
 import {
   REMOTE_CAPABLE_EDITOR_IDS,
   type EditorId,

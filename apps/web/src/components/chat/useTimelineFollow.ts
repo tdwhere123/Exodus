@@ -35,9 +35,11 @@ import {
   shouldReleaseTimelineAnchorForToolActivity,
 } from "../ChatView.logic";
 import type { Dispatch, RefObject } from "react";
-import type { ThreadStructure } from "@exodus/client-runtime/state/shell";
-import type { deriveThreadActivityRun } from "@exodus/client-runtime/state/thread-execution";
-import type { EnvironmentThreadStatus } from "@exodus/client-runtime/state/threads";
+import type {
+  ThreadStructure,
+  deriveThreadActivityRun,
+  EnvironmentThreadStatus,
+} from "@exodus/client-runtime/execution";
 import type { TimelineEntry } from "../../session-logic";
 
 interface TimelineAnchor {

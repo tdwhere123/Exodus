@@ -2,7 +2,7 @@ import {
   workflowReferenceIssue,
   workflowReferenceLabel,
   workflowReferencePullRequest,
-} from "@exodus/client-runtime/workflows";
+} from "@exodus/client-runtime/workflow";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { WorkflowRunReference } from "@exodus/contracts/workflow";
 import { useNavigate } from "@tanstack/react-router";

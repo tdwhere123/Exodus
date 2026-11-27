@@ -5,7 +5,7 @@ import type {
   RuntimeRequestId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { ThreadUserInputQuestion } from "@exodus/client-runtime/state/thread-requests";
+import type { ThreadUserInputQuestion } from "@exodus/client-runtime/execution";
 import {
   markdownProseDirection,
   textDirection,
@@ -39,7 +39,7 @@ import { useLiveThreadLinkLabels } from "../../state/entities";
 import {
   isPendingUserInputOptionSelected,
   type PendingUserInputDraftAnswer,
-} from "@exodus/client-runtime/state/pending-user-input";
+} from "@exodus/client-runtime/execution";
 import type { PendingUserInput } from "../../lib/threadActivity";
 
 export interface PendingUserInputCardProps {

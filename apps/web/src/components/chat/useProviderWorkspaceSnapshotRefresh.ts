@@ -4,7 +4,7 @@ import {
   createProviderWorkspaceSnapshotRefreshAtomFamily,
   isProviderWorkspaceSnapshotScanning,
   type ProviderWorkspaceSnapshotRefreshState,
-} from "@exodus/client-runtime/providerSkills";
+} from "@exodus/client-runtime/execution";
 import { Atom } from "effect/reactivity";
 
 import { serverEnvironment } from "../../state/server";

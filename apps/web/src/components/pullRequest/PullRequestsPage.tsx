@@ -1,14 +1,16 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import { heldPullRequestListEntriesAtom } from "@exodus/client-runtime/state/pull-requests";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
+import {
+  heldPullRequestListEntriesAtom,
+  sourceControlClients,
+  applyPullRequestDraftFilterChange,
+} from "@exodus/client-runtime/workspace/source-control";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
-import { applyPullRequestDraftFilterChange } from "@exodus/client-runtime/pull-request-query";
 import { Spinner } from "~/components/ui/spinner";
 import type { PullRequestSpeedActionResult } from "~/components/pullRequest/PullRequestSpeedActions";
 import { usePullRequestCloseBatch } from "~/components/pullRequest/usePullRequestActions";
 import { SidebarPointerSensor } from "~/components/Sidebar.pointer";
 import { resolveSidebarSweepKeys } from "~/components/Sidebar.logic";
-import { sortProjectsByGroupOrder } from "@exodus/client-runtime/state/project-grouping";
+import { sortProjectsByGroupOrder } from "@exodus/client-runtime/workspace";
 import { resolveEnvironmentMachineKind } from "@exodus/contracts/host";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type {

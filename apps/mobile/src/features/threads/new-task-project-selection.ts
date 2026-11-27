@@ -1,10 +1,10 @@
-import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
-import { availableScratchWorkspaceRoot } from "@exodus/client-runtime/operations/projects";
+import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/host/connection";
 import {
+  availableScratchWorkspaceRoot,
   isPickableProjectMember,
   isRepositoryRootProject,
-} from "@exodus/client-runtime/state/project-grouping";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+} from "@exodus/client-runtime/workspace";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import { repositoryGroupingKeyOf, type ServerConfig } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 

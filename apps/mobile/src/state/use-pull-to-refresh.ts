@@ -1,5 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import { executeAtomQuery } from "@exodus/client-runtime/state/runtime";
+import { executeAtomQuery } from "@exodus/client-runtime/transport/rpc";
 import { type AsyncResult, type Atom } from "effect/reactivity";
 import { use, useEffect, useRef, useState } from "react";
 

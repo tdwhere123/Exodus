@@ -1,4 +1,4 @@
-import type { ProjectGroupingSettings } from "@exodus/client-runtime/state/project-grouping";
+import type { ProjectGroupingSettings } from "@exodus/client-runtime/workspace";
 import type { SidebarProjectGroupingMode } from "@exodus/contracts/host";
 
 import type { Preferences } from "../persistence/mobile-preferences";

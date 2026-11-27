@@ -1,12 +1,12 @@
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { T, useGT, Var } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 import {

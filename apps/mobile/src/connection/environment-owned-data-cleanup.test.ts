@@ -1,4 +1,4 @@
-import { Persistence } from "@exodus/client-runtime/platform";
+import { Persistence } from "@exodus/client-runtime/host/connection";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

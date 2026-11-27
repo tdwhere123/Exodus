@@ -1,38 +1,43 @@
 /* oxlint-disable exodus/no-untranslated-copy -- dev-only debug client produces developer diagnostic strings intentionally kept out of i18n catalogs */
 import {
   getExodusEnvironmentStreams,
+  type DomainProjectionState,
+} from "@exodus/client-runtime/protocol/projection";
+import {
   makeCreateNativeForkEnvelope,
   makeCreateSummaryContinuationEnvelope,
   makeSegmentRestartEnvelope,
   makeSegmentSwitchProjectEnvelope,
-  makeStartWorkerEnvelope,
   selectActiveRoomMembers,
-  selectAllBots,
-  selectAutomationGrants,
-  selectAwaitingApprovalRules,
-  selectBotById,
   selectCurrentSegmentBindingForBot,
-  selectCurrentWorkAttempt,
-  selectDisclosureGrants,
   selectForksByOrigin,
-  selectLatestWorkDeliveryForItem,
   selectMainBindingForBot,
   selectMainConversationForBot,
-  selectObservationCursorHealth,
-  selectObservationSubscriptions,
   selectProjectSwitchTargetState,
   selectRoomById,
   selectRoomCoordinator,
   selectRooms,
   selectSegmentBindingsForConversation,
-  selectSuppressedDeliveryBreakdown,
+} from "@exodus/client-runtime/conversation";
+import {
+  makeStartWorkerEnvelope,
+  selectCurrentWorkAttempt,
+  selectLatestWorkDeliveryForItem,
   selectWorkItemsByOriginConversation,
-  type DomainProjectionState,
+} from "@exodus/client-runtime/work";
+import { selectAllBots, selectBotById } from "@exodus/client-runtime/bot";
+import {
+  selectAutomationGrants,
+  selectAwaitingApprovalRules,
+  selectDisclosureGrants,
+  selectObservationCursorHealth,
+  selectObservationSubscriptions,
+  selectSuppressedDeliveryBreakdown,
   type ObservationCursorHealthView,
   type ObservationProjectionState,
-} from "@exodus/client-runtime/exodus";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+} from "@exodus/client-runtime/observation";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import {
   RunId,
   RequestId,

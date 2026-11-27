@@ -135,7 +135,7 @@ vi.mock("../lib/uuid", () => ({ uuidv4: () => "uuid", randomHex: () => "0000" })
 vi.mock("../state/assets", () => ({ assetEnvironment: {} }));
 vi.mock("../state/attachments", () => ({ attachmentEnvironment: {} }));
 vi.mock("../state/session", () => ({ environmentSession: {} }));
-vi.mock("@exodus/client-runtime/state/runtime", () => ({
+vi.mock("@exodus/client-runtime/transport/rpc", () => ({
   createEnvironmentRpcCommand: () => Symbol("rpc-command"),
   settlePromise: vi.fn(),
   squashAtomCommandFailure: vi.fn(),

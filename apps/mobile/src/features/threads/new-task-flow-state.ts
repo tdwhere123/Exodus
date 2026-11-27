@@ -1,5 +1,5 @@
-import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
-import type { EnvironmentShellStatus } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/host/connection";
+import type { EnvironmentShellStatus } from "@exodus/client-runtime/execution";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 

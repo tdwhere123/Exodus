@@ -1,14 +1,17 @@
 import { useGT } from "gt-react";
 import { useEffect, useRef } from "react";
-import type { DuoViewer } from "@exodus/client-runtime/device/duo-viewer";
-import type { DeviceModelSource } from "@exodus/client-runtime/device/model";
-import type { createPhoneInteraction } from "@exodus/client-runtime/device/phone-interaction";
-import { createCanvasFrameSink } from "@exodus/client-runtime/device/frame";
-import type { DeviceScreenSize, DeviceStreamClient } from "@exodus/client-runtime/device/stream";
-import { createDuoPinch } from "@exodus/client-runtime/device/duo-control";
+import type { DuoViewer } from "@exodus/client-runtime/workspace/device/viewer";
+import {
+  type DeviceModelSource,
+  type createPhoneInteraction,
+  createCanvasFrameSink,
+  type DeviceScreenSize,
+  type DeviceStreamClient,
+  createDuoPinch,
+} from "@exodus/client-runtime/workspace/device";
 import { mountDeviceViewer } from "./mountDeviceViewer";
 
-const loadDuoViewer = () => import("@exodus/client-runtime/device/duo-viewer");
+const loadDuoViewer = () => import("@exodus/client-runtime/workspace/device/viewer");
 
 export function DeviceDuoViewport(props: {
   readonly model: DeviceModelSource;

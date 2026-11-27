@@ -1,5 +1,5 @@
 import { mediaKindFromPath } from "@exodus/shared/mediaPreview";
-import { mediaUrlReference } from "@exodus/client-runtime/media-reference";
+import { mediaUrlReference } from "@exodus/client-runtime/content";
 import type { ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
 import { resolveExternalWebLinkHost } from "./externalLinkContextMenu";
 import { resolveProtocolRelativeMediaUrl } from "../media/mediaContent";

@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentPresentation } from "@exodus/client-runtime/connection";
 import {
+  type EnvironmentPresentation,
   createEnvironmentPresentationAtoms,
   createEnvironmentSummaryAtoms,
-} from "@exodus/client-runtime/state/presentation";
+} from "@exodus/client-runtime/host/connection";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 

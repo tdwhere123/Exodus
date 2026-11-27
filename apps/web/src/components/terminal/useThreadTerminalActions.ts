@@ -1,7 +1,7 @@
 import { AuthTerminalOperateScope, AuthTerminalReadScope } from "@exodus/contracts/access";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
-import { scopeProjectRef } from "@exodus/client-runtime/environment";
-import { isAtomCommandInterrupted } from "@exodus/client-runtime/state/runtime";
+import { scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
+import { isAtomCommandInterrupted } from "@exodus/client-runtime/transport/rpc";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@exodus/shared/projectScripts";
 import { nextTerminalId } from "@exodus/shared/terminalLabels";
 import { useComposerDraftStore } from "../../composerDraftStore";

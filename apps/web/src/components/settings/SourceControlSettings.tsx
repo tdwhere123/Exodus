@@ -51,9 +51,9 @@ import {
 } from "./settingsLayout";
 import { useSearchableSetting, sourceControlHostSettingsSearchId } from "./settingsSearch";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
-import { sourceControlInstallHintText } from "@exodus/client-runtime/contract-labels";
-import { isSourceControlProviderOffered } from "@exodus/client-runtime/operations/projects";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { sourceControlInstallHintText } from "@exodus/client-runtime/host";
+import { isSourceControlProviderOffered } from "@exodus/client-runtime/workspace";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { sourceControlIcon } from "~/sourceControlPresentation";
 
 const EMPTY_DISCOVERY_RESULT: SourceControlDiscoveryResult = {

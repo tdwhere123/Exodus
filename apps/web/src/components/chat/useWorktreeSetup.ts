@@ -1,8 +1,10 @@
-import type { ThreadStructure } from "@exodus/client-runtime/state/shell";
+import {
+  type ThreadStructure,
+  workspacePreparationRetryRunIds,
+} from "@exodus/client-runtime/execution";
 import type { EnvironmentId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { WorktreeSetupSnapshot } from "@exodus/contracts/workspace";
-import { workspacePreparationRetryRunIds } from "@exodus/client-runtime/state/turn-item-presentation";
 import { useState } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useEnvironmentQuery } from "../../state/query";
@@ -13,7 +15,7 @@ import { useTerminalUiStateStore } from "../../terminalUiStateStore";
 import type { Thread } from "../../types";
 import { focusTerminal } from "../../lib/terminalFocus";
 import { resolveVisibleWorktreeSetup, resolveWorktreeSetupProgress } from "../ChatView.logic";
-import { worktreeSetupAgentStarted } from "@exodus/client-runtime/worktree-setup";
+import { worktreeSetupAgentStarted } from "@exodus/client-runtime/workspace";
 
 // Share in-flight preparation retries across ChatView instances.
 const retryingWorkspacePreparationRunIds = new Set<RunId>();

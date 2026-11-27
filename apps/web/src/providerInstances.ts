@@ -17,7 +17,7 @@ import {
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
-} from "@exodus/client-runtime/state/provider-instance-display";
+} from "@exodus/client-runtime/execution";
 
 export { normalizeProviderAccentColor, shouldShowInstanceBadge };
 

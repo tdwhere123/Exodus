@@ -1,4 +1,4 @@
-import type { ChildThreadApproval } from "@exodus/client-runtime/state/thread-requests";
+import type { ChildThreadApproval } from "@exodus/client-runtime/execution";
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";

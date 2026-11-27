@@ -3,8 +3,8 @@ import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identit
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+} from "@exodus/client-runtime/transport/rpc";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "../i18n/messages";
 import { useDebouncedValue } from "@tanstack/react-pacer";
 import { useRef, useState } from "react";
@@ -17,7 +17,7 @@ import {
   usePullRequestResolutionState,
 } from "~/state/sourceControlActions";
 import { cn } from "~/lib/utils";
-import { parsePullRequestReference } from "@exodus/client-runtime/pull-request-link-input";
+import { parsePullRequestReference } from "@exodus/client-runtime/workspace/source-control";
 import { getSourceControlPresentation } from "~/sourceControlPresentation";
 import { useEnvironmentQuery } from "~/state/query";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";

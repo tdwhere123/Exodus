@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { useNavigate } from "@tanstack/react-router";
 

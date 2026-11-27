@@ -1,11 +1,11 @@
-import type { ArchivedSnapshotEntry } from "@exodus/client-runtime/state/threads";
 import {
+  type ArchivedSnapshotEntry,
   scopeProject,
   scopeThreadShell,
   type EnvironmentProject,
   type EnvironmentThreadShell,
-} from "@exodus/client-runtime/state/shell";
-import { threadSearchSubject } from "@exodus/client-runtime/state/thread-search";
+} from "@exodus/client-runtime/execution";
+import { threadSearchSubject } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@exodus/shared/paletteSearch";
 import * as Arr from "effect/Array";

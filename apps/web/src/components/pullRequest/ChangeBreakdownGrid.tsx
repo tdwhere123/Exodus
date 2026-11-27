@@ -1,4 +1,4 @@
-import { formatDiffCount } from "@exodus/client-runtime/diff-count";
+import { formatDiffCount } from "@exodus/client-runtime/workspace/source-control";
 import type { PullRequestChangeBreakdown } from "@exodus/contracts/workspace";
 import { msg, useGT, useMessages } from "gt-react";
 

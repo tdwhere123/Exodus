@@ -1,6 +1,6 @@
-import { runAtomCommand } from "@exodus/client-runtime/state/runtime";
+import { runAtomCommand } from "@exodus/client-runtime/transport/rpc";
 import { useAtomValue } from "@effect/atom-react";
-import { providerClients } from "@exodus/client-runtime/provider-clients";
+import { providerClients } from "@exodus/client-runtime/execution";
 import {
   ProviderDriverKind,
   ProviderInstanceId,

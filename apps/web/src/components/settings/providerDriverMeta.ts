@@ -1,1 +1,1 @@
-export { providerClients } from "@exodus/client-runtime/provider-clients";
+export { providerClients } from "@exodus/client-runtime/execution";

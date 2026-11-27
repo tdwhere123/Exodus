@@ -1,9 +1,9 @@
-import type { ProjectFaviconTarget } from "@exodus/client-runtime/project-favicon-cache";
+import type { ProjectFaviconTarget } from "@exodus/client-runtime/workspace";
 import {
   createAssetEnvironmentAtoms,
   createProjectFaviconUrlAtomFamily,
   projectFaviconResource,
-} from "@exodus/client-runtime/state/assets";
+} from "@exodus/client-runtime/content";
 import { Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";

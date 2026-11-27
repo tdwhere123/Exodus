@@ -1,13 +1,13 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import {
   parseScopedThreadKey,
   scopeProjectRef,
   scopeThreadRef,
   scopedThreadKey,
-} from "@exodus/client-runtime/environment";
-import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import { canSnooze, threadWokeAt } from "@exodus/client-runtime/state/thread-settled";
-import { threadRuntimeCanArchive } from "@exodus/client-runtime/state/models";
+} from "@exodus/client-runtime/protocol/identity";
+import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
+import { canSnooze, threadWokeAt } from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { threadRuntimeCanArchive } from "@exodus/client-runtime/execution";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -28,7 +28,7 @@ import { useComposerDraftStore } from "../composerDraftStore";
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../state/server";
-import { isScratchProject } from "@exodus/client-runtime/state/projects";
+import { isScratchProject } from "@exodus/client-runtime/workspace";
 import { orchestrationEnvironment } from "../state/orchestration";
 import { projectEnvironment } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
@@ -58,7 +58,7 @@ import { buildThreadRouteParams, resolveThreadRouteRef } from "../threadRoutes";
 import { formatWorktreePathForDisplay, getOrphanedWorktreePathForThread } from "../worktreeCleanup";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { useClientSettings } from "./useSettings";
-import * as ThreadUndo from "@exodus/client-runtime/state/thread-undo";
+import * as ThreadUndo from "@exodus/client-runtime/legacy-ade/thread-controls";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";

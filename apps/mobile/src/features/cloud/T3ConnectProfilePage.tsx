@@ -1,10 +1,9 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage, findErrorTraceId } from "@exodus/client-runtime/host/diagnostics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import { findErrorTraceId } from "@exodus/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import type { MenuAction } from "@react-native-menu/menu";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { RelayClientEnvironmentRecord } from "@exodus/contracts/host/relay";
@@ -14,12 +13,12 @@ import { RefreshControl } from "../../components/ui/RefreshControl";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import * as Dialog from "../../components/ui/Dialog";
 import { Menu } from "../../components/ui/Menu";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { relayEnvironmentDiscovery } from "../../state/relay";
 import { useAtomCommand } from "../../state/use-atom-command";
+import * as Dialog from "../../components/ui/Dialog";
 import {
   deregisterManagedRelayEnvironmentCommand,
   useManagedRelayEnvironments,

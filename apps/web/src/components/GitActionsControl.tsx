@@ -1,5 +1,5 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import { sourceControlInstallHintText } from "@exodus/client-runtime/contract-labels";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
+import { sourceControlInstallHintText } from "@exodus/client-runtime/host";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
@@ -23,13 +23,13 @@ import type { ScopedThreadRef } from "@exodus/contracts/host";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { useNavigate } from "@tanstack/react-router";
-import * as Option from "effect/Option";
 import { memo, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { useDeadlinePassed } from "../hooks/useDeadline";
 import { useNowSecond } from "../hooks/useNowSecond";
 import { flushSync } from "react-dom";
+import * as Option from "effect/Option";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -129,10 +129,12 @@ import { getSourceControlPresentation, sourceControlIcon } from "~/sourceControl
 import {
   isSourceControlProviderOffered,
   type OfferedSourceControlProviders,
-} from "@exodus/client-runtime/operations/projects";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
-import { scopeProjectRef } from "@exodus/client-runtime/environment";
-import { formatDiffCount } from "@exodus/client-runtime/diff-count";
+} from "@exodus/client-runtime/workspace";
+import {
+  sourceControlClients,
+  formatDiffCount,
+} from "@exodus/client-runtime/workspace/source-control";
+import { scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
 import { ChangeBreakdownGrid } from "./pullRequest/ChangeBreakdownGrid";
 import { useOpenLink } from "~/browser/useOpenLink";
 

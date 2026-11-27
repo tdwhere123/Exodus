@@ -1,4 +1,4 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
 import { pipe } from "effect/Function";
 import { ChevronsLeftRightEllipsisIcon, PlusIcon, TerminalIcon } from "lucide-react";
@@ -9,11 +9,11 @@ import type { DesktopDiscoveredSshHost, DesktopSshEnvironmentTarget } from "@exo
 import {
   RelayConnectionRegistration,
   RelayConnectionTarget,
-} from "@exodus/client-runtime/connection";
+} from "@exodus/client-runtime/host/connection";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import * as Option from "effect/Option";
 
 import { cn } from "../../lib/utils";

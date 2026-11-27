@@ -1,5 +1,5 @@
-import { scopeProjectRef } from "@exodus/client-runtime/environment";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+import { scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ModelSelection } from "@exodus/contracts/execution";
 import type { ScopedProjectRef } from "@exodus/contracts/host";

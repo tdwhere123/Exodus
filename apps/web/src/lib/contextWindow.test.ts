@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { ThreadStructureTurnItem } from "@exodus/client-runtime/state/shell";
+import type { ThreadStructureTurnItem } from "@exodus/client-runtime/execution";
 import { OrchestrationV2ProviderTurnTokenUsage } from "@exodus/contracts/execution";
 import * as Schema from "effect/Schema";
 import { formatContextWindowCompactionMessage } from "../components/chat/compaction.logic";
@@ -17,7 +17,7 @@ import {
   deriveLatestContextWindowSnapshot,
   latestProviderTurnTokenUsage,
   shouldOfferResumeCompaction,
-} from "@exodus/client-runtime/state/context-window";
+} from "@exodus/client-runtime/execution";
 
 const decodeTokenUsage = Schema.decodeSync(OrchestrationV2ProviderTurnTokenUsage);
 

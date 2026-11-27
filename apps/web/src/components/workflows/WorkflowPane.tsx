@@ -1,5 +1,5 @@
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import { workflowReferenceLabel } from "@exodus/client-runtime/workflows";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
+import { workflowReferenceLabel } from "@exodus/client-runtime/workflow";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { WorkflowRunReference } from "@exodus/contracts/workflow";
 import { useGT } from "gt-react";

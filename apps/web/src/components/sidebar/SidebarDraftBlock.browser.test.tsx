@@ -1,4 +1,4 @@
-import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { Profiler } from "react";
 import { expect, it, vi } from "vite-plus/test";

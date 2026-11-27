@@ -7,8 +7,8 @@ import {
   EMPTY_ASSET_URL_ATOM,
   makeRevisionedAssetUrlFamily,
   resolveAssetUrl,
-} from "@exodus/client-runtime/state/assets";
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/content";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { AssetResource } from "@exodus/contracts/content";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { AsyncResult } from "effect/reactivity";
@@ -18,7 +18,7 @@ import { useFilesystemReadAccess } from "~/state/filesystem";
 import { usePreparedConnection } from "~/state/session";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 
-export { resolveAssetUrl } from "@exodus/client-runtime/state/assets";
+export { resolveAssetUrl } from "@exodus/client-runtime/content";
 
 export type AssetUrlState = RuntimeAssetUrlState & { readonly waiting?: boolean };
 

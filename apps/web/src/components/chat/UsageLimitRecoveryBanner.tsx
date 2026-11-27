@@ -1,5 +1,5 @@
 import { msg, useGT } from "gt-react";
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m, type MessageResolver } from "~/i18n/messages";
 import type {
   OrchestrationV2LimitRecovery,
@@ -7,8 +7,8 @@ import type {
 } from "@exodus/contracts/execution";
 import type { RunId } from "@exodus/contracts/protocol/identity";
 import type { TimestampFormat } from "@exodus/contracts/host/settings";
-import { deadlineStore } from "@exodus/client-runtime/clock";
-import { limitRecoveryOwnsSnooze } from "@exodus/client-runtime/state/thread-execution";
+import { deadlineStore } from "@exodus/client-runtime/host";
+import { limitRecoveryOwnsSnooze } from "@exodus/client-runtime/execution";
 import { GaugeIcon } from "lucide-react";
 import { useState } from "react";
 import { useDeadlinePassed } from "../../hooks/useDeadline";

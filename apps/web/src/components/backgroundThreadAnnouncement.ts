@@ -12,7 +12,7 @@ import type { SidebarThreadSummary } from "../types";
 import {
   runOutcomeText,
   THREAD_STATUS_TEXT,
-} from "@exodus/client-runtime/state/thread-activity-announcement";
+} from "@exodus/client-runtime/legacy-ade/thread-controls";
 
 export interface BackgroundThreadSnapshot {
   readonly key: string;

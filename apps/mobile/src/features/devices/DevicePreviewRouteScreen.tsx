@@ -5,7 +5,7 @@ import {
   deviceToolVersionLabels,
   deviceToolUpdateOwnership,
   deviceToolUpdatePolicy,
-} from "@exodus/client-runtime/state/device";
+} from "@exodus/client-runtime/workspace/device";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";

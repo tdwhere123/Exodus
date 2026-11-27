@@ -3,7 +3,7 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { isLoopbackHost, normalizePreviewUrl } from "@exodus/shared/preview";
 import { isLocalLoopbackHost, isPrivateNetworkHost } from "@exodus/shared/hostClassification";
 
-import type { ConnectionTarget } from "@exodus/client-runtime/connection";
+import type { ConnectionTarget } from "@exodus/client-runtime/host/connection";
 
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isElectron } from "~/env";

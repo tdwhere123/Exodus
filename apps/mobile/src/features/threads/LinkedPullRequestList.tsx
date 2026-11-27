@@ -1,12 +1,12 @@
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import {
   pullRequestListLines,
   resolveThreadPullRequestChains,
   threadPullRequestKeyOf,
   type PullRequestListLine,
-} from "@exodus/client-runtime/thread-pull-requests";
+} from "@exodus/client-runtime/workspace/source-control";
 import { useGT, useMessages } from "gt-react-native";
 import { memo, useMemo } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";

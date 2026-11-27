@@ -1,6 +1,6 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { chooseLoadBalancedEnvironment } from "@exodus/client-runtime/load-balancing";
-import { executeAtomQuery } from "@exodus/client-runtime/state/runtime";
+import { chooseLoadBalancedEnvironment } from "@exodus/client-runtime/execution";
+import { executeAtomQuery } from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 import { useContext } from "react";

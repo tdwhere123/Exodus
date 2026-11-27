@@ -1,22 +1,21 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
-import * as Dialog from "./ui/Dialog";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { ComposerContextId } from "@exodus/contracts/content";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
-import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { T, useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { encodeComposerContextFragment } from "@exodus/shared/composerContextClipboard";
 import { collectComposerContextReferences } from "@exodus/shared/composerContextReferences";
+import * as Dialog from "./ui/Dialog";
 import {
   collectAssistantCitations,
   serializeAssistantCitation,
   withAssistantCitationComment,
 } from "@exodus/shared/assistantCitations";
 import { AssistantCitationSheet } from "./AssistantCitationSheet";
-import { ComposerEditor as NativeComposerEditor } from "../native/T3ComposerEditor";
-import type { ComposerEditorProps as NativeComposerEditorProps } from "../native/T3ComposerEditor";
+import { ComposerEditor as NativeComposerEditor, type ComposerEditorProps as NativeComposerEditorProps } from "../native/T3ComposerEditor";
 import {
   appendComposerDraftAttachments,
   composerContextImportsAtom,

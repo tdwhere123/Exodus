@@ -1,4 +1,4 @@
-import { createTerminalEnvironmentAtoms } from "@exodus/client-runtime/state/terminal";
+import { createTerminalEnvironmentAtoms } from "@exodus/client-runtime/workspace";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 

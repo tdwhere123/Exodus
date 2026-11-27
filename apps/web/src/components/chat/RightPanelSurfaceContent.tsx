@@ -8,7 +8,7 @@ import type {
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { PreviewAnnotationPayload, ScopedThreadRef } from "@exodus/contracts/host";
 import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
-import { scopedThreadKey } from "@exodus/client-runtime/environment";
+import { scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
 import { lazy, Suspense } from "react";
 import { LinkedThreadPane } from "./LinkedThreadPane";
 import SideThreadPane from "./SideThreadPane";

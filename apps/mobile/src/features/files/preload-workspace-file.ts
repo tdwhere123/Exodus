@@ -1,6 +1,6 @@
 import { AuthFilesystemReadScope } from "@exodus/contracts/access";
 import { readEnvironmentScope } from "../../state/session";
-import { executeAtomQuery } from "@exodus/client-runtime/state/runtime";
+import { executeAtomQuery } from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   isWorkspaceBrowserPreviewPath,

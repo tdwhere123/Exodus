@@ -1,4 +1,4 @@
-import type { VoiceInputState } from "@exodus/client-runtime/voice-input";
+import type { VoiceInputState } from "@exodus/client-runtime/content";
 import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import { useEffect, useRef, type RefObject } from "react";
 

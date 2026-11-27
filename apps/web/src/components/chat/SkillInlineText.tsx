@@ -1,10 +1,9 @@
-import { collectComposerModelMentions } from "@exodus/client-runtime/composer-model-mentions";
+import { collectComposerModelMentions } from "@exodus/client-runtime/conversation";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef, ServerProviderSkill } from "@exodus/contracts/host";
-import { formatProviderSkillDisplayName } from "@exodus/shared/inlineSkills";
+import { formatProviderSkillDisplayName, matchInlineSkills } from "@exodus/shared/inlineSkills";
 import { T, useGT } from "gt-react";
 import { Children, cloneElement, isValidElement, type ReactNode } from "react";
-import { matchInlineSkills } from "@exodus/shared/inlineSkills";
 
 import { useRightPanelStore } from "~/rightPanelStore";
 import { SKILL_CHIP_ICON_SVG } from "../composerInlineChip";

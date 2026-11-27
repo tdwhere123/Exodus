@@ -1,4 +1,4 @@
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import type { UnifiedSettings, ServerProvider } from "@exodus/contracts/host";
 import { useMessages } from "gt-react";
 import type { Dispatch } from "react";
@@ -11,8 +11,8 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import { RuntimeMode, type ModelSelection } from "@exodus/contracts/execution";
-import type { deriveThreadStructureRuntime } from "@exodus/client-runtime/state/thread-execution";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import type { deriveThreadStructureRuntime } from "@exodus/client-runtime/execution";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import { type SetStateAction } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { toastManager } from "../ui/toast";

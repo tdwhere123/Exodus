@@ -9,8 +9,8 @@ import {
   turnItemNeedsDetailFetch,
   turnItemOutputImages,
   turnItemOutputText,
-} from "@exodus/client-runtime/work-log/item-detail";
-import { formatDiffCount } from "@exodus/client-runtime/diff-count";
+} from "@exodus/client-runtime/execution/work-log";
+import { formatDiffCount } from "@exodus/client-runtime/workspace/source-control";
 import { isJavaScriptReplTool } from "@exodus/shared/toolActivity";
 import { ExternalLinkIcon } from "lucide-react";
 import { memo, type ReactNode, Suspense, use } from "react";

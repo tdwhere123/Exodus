@@ -1,6 +1,6 @@
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import type { AtomCommandResult } from "@exodus/client-runtime/state/runtime";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
+import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import {
   EnvironmentId,
   ProviderDriverKind,

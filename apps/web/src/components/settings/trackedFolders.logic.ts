@@ -1,5 +1,5 @@
 import type { ProjectTrackedFolder } from "@exodus/contracts/workspace";
-import { hasTrailingPathSeparator } from "@exodus/client-runtime/state/projects";
+import { hasTrailingPathSeparator } from "@exodus/client-runtime/workspace";
 import {
   fileBasename,
   isAbsolutePath,

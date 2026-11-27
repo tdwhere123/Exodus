@@ -8,31 +8,27 @@ import {
   resolveSnoozePresets,
   snoozeWakeLabel,
   threadWokeAt,
-} from "@exodus/client-runtime/state/thread-settled";
-import {
   hasUnseenRunFailure,
   type SnoozePreset,
-} from "@exodus/client-runtime/state/thread-settled";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
-import { resolveThreadProviderStack } from "@exodus/client-runtime/state/models";
-import {
   threadSearchMatchKey,
   threadSearchSubject,
-} from "@exodus/client-runtime/state/thread-search";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
+import {
+  type EnvironmentThreadShell,
+  resolveThreadProviderStack,
+} from "@exodus/client-runtime/execution";
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@exodus/shared/paletteSearch";
 import {
   createInboxReturnTracker,
   isThreadWorking,
   sortInboxThreadsByReturn,
   sortWorkingThreadsBySend,
-} from "@exodus/client-runtime/state/thread-inbox";
-import {
   sortActiveThreadsByOrderKey,
   resolveSettledThreadTimestamp,
   resolveThreadActivityTimestamp,
   sortPinnedThreadsByOrderKey,
   sortSettledThreads,
-} from "@exodus/client-runtime/state/thread-sort";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { isListedThreadLineage } from "@exodus/contracts/execution";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { SnoozePresetSetting } from "@exodus/contracts/host/settings";

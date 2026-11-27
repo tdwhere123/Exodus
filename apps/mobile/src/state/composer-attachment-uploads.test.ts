@@ -146,10 +146,10 @@ vi.mock("./attachments", async () => {
   };
 });
 vi.mock("./assets", () => ({ assetEnvironment: { createUrl: (input: unknown) => input } }));
-vi.mock("@exodus/client-runtime/state/runtime", async (importOriginal) => {
+vi.mock("@exodus/client-runtime/transport/rpc", async (importOriginal) => {
   const Effect = await import("effect/Effect");
   return {
-    ...(await importOriginal<typeof import("@exodus/client-runtime/state/runtime")>()),
+    ...(await importOriginal<typeof import("@exodus/client-runtime/transport/rpc")>()),
     createEnvironmentRpcCommand: () => Symbol("rpc-command"),
     awaitAtomResult: (
       _registry: unknown,

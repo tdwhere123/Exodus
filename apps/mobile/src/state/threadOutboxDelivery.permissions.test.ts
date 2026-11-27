@@ -7,7 +7,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import { attachmentUploadError } from "@exodus/client-runtime/state/attachment-uploads";
+import { attachmentUploadError } from "@exodus/client-runtime/content";
 import * as Effect from "effect/Effect";
 import * as Cause from "effect/Cause";
 import { AsyncResult, type Atom } from "effect/reactivity";

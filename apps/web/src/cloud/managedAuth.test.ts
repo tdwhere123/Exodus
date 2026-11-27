@@ -1,4 +1,4 @@
-import { managedRelaySessionAtom } from "@exodus/client-runtime/relay";
+import { managedRelaySessionAtom } from "@exodus/client-runtime/host/connection";
 import * as Effect from "effect/Effect";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 

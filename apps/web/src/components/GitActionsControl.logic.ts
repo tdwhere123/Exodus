@@ -10,21 +10,17 @@ import { isTemporaryWorktreeBranch } from "@exodus/shared/git";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
-import type { ChangeRequestTerminology } from "@exodus/client-runtime/source-control-clients";
 import {
+  type ChangeRequestTerminology,
   changeRequestTerminologyFor,
   type DefaultBranchActionDialogCopy,
   type DefaultBranchConfirmableAction,
   type GitActionIconName,
   type GitDialogAction,
   vcsActionLabelText,
-} from "@exodus/client-runtime/state/vcs";
+} from "@exodus/client-runtime/workspace/source-control";
 
-export {
-  requiresDefaultBranchConfirmation,
-  type DefaultBranchConfirmableAction,
-  type GitActionIconName,
-} from "@exodus/client-runtime/state/vcs";
+export { requiresDefaultBranchConfirmation, type DefaultBranchConfirmableAction, type GitActionIconName } from "@exodus/client-runtime/workspace/source-control";
 
 export interface GitActionMenuItem {
   id: "commit" | "push" | "pr";

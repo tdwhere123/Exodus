@@ -1,13 +1,16 @@
 import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
 import type { ChangeTypes, FileDiffMetadata } from "@pierre/diffs/types";
-import type { ThreadCheckpointSummary } from "@exodus/client-runtime/state/thread-checkpoints";
-import { turnChanges, turnHasChanges } from "@exodus/client-runtime/state/thread-repositories";
+import {
+  type ThreadCheckpointSummary,
+  turnChanges,
+  turnHasChanges,
+} from "@exodus/client-runtime/execution";
 import type { ReviewDiffPreviewSource } from "@exodus/contracts/workspace";
 import { quoteGitPatchPath } from "@exodus/shared/gitPatchPath";
-import * as Arr from "effect/Array";
 import { pipe } from "effect/Function";
-import * as Order from "effect/Order";
 import { msg } from "gt-react-native";
+import * as Arr from "effect/Array";
+import * as Order from "effect/Order";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 

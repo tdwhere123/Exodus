@@ -1,4 +1,4 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import {
   ClientSettingsSchema,
   isNullableProjectSettingsOverride,
@@ -11,7 +11,7 @@ import {
 } from "@exodus/contracts/host";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ExodusProjectFile } from "@exodus/contracts/workspace";
-import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
+import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/host/connection";
 import {
   clearProjectSettingsOverrides,
   resolveProjectSettings,

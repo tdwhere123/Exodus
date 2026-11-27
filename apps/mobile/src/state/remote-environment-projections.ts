@@ -1,8 +1,8 @@
-import type {
-  EnvironmentPresentation,
-  PreparedConnection,
-} from "@exodus/client-runtime/connection";
-import { connectionCatalogDisplayUrl } from "@exodus/client-runtime/connection";
+import {
+  type EnvironmentPresentation,
+  type PreparedConnection,
+  connectionCatalogDisplayUrl,
+} from "@exodus/client-runtime/host/connection";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ServerConfig } from "@exodus/contracts/host";
 import * as Option from "effect/Option";

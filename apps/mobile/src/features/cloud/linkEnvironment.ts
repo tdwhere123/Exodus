@@ -16,11 +16,13 @@ import {
   type RelayEnvironmentLinkResponse as RelayEnvironmentLinkResponseType,
   type RelayManagedEndpointProviderKind,
 } from "@exodus/contracts/host/relay";
-import { EnvironmentSupervisor } from "@exodus/client-runtime/connection";
-import { findErrorTraceId } from "@exodus/client-runtime/errors";
-import { ManagedRelay, relayRequestFailureDetail } from "@exodus/client-runtime/relay";
-
-import { executeConnectedEnvironmentHttpRequest } from "@exodus/client-runtime/state/environmentHttpAuth";
+import {
+  EnvironmentSupervisor,
+  ManagedRelay,
+  relayRequestFailureDetail,
+} from "@exodus/client-runtime/host/connection";
+import { findErrorTraceId } from "@exodus/client-runtime/host/diagnostics";
+import { executeConnectedEnvironmentHttpRequest } from "@exodus/client-runtime/transport/rpc";
 import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";

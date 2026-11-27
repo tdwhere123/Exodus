@@ -1,14 +1,14 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { Atom, AsyncResult } from "effect/reactivity";
-import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import * as Dialog from "../components/ui/Dialog";
 import { msg, useMessages } from "gt-react-native";
 import { m } from "../i18n/messages";
 import { filePreviewDelimiter, parseDelimitedPreview } from "@exodus/shared/delimitedPreview";
 import type { AssetResource } from "@exodus/contracts/content";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { readFilePreviewResponse } from "@exodus/client-runtime/file-preview";
+import { readFilePreviewResponse } from "@exodus/client-runtime/workspace";
 import { filePreviewKind, FILE_TEXT_PREVIEW_MAX_BYTES } from "@exodus/shared/filePreview";
 import { fetch } from "expo/fetch";
 import { File } from "expo-file-system";

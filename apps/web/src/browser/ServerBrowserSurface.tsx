@@ -13,7 +13,7 @@ import {
   type PreviewStreamPointer,
   type PreviewStreamViewport,
   previewStreamHostSetupMessage,
-} from "@exodus/client-runtime/preview/server-browser-stream";
+} from "@exodus/client-runtime/workspace";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { PreviewStreamHostSetup, PreviewViewportSetting } from "@exodus/contracts/workspace";
 import {
@@ -36,7 +36,7 @@ import { CommandBlock } from "~/components/CommandBlock";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { toastManager } from "~/components/ui/toast";
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { refreshPreviewStreamAccess, usePreviewStreamAccess } from "~/state/previewStream";

@@ -3,7 +3,7 @@ import type { ServerProviderSkill } from "@exodus/contracts/host";
 import {
   dedupeProviderSkillsByName,
   isProviderSkillUserInvocable,
-} from "@exodus/client-runtime/providerSkills";
+} from "@exodus/client-runtime/execution";
 import {
   insertRankedSearchResult,
   normalizeSearchQuery,

@@ -6,7 +6,7 @@ import {
 } from "@exodus/contracts/access";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { EnvironmentCloudLinkStateResult } from "@exodus/contracts/host";
-import { ManagedRelay } from "@exodus/client-runtime/relay";
+import { ManagedRelay } from "@exodus/client-runtime/host/connection";
 import {
   RelayEnvironmentLinkLimitExceededError,
   type RelayManagedEndpointProviderKind,

@@ -1,5 +1,5 @@
-import type { EnvironmentProject } from "@exodus/client-runtime/state/models";
-import type { EnvironmentConnectionSummary } from "@exodus/client-runtime/state/presentation";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
+import type { EnvironmentConnectionSummary } from "@exodus/client-runtime/host/connection";
 
 export type PullRequestEnvironmentTarget = {
   readonly environmentId: string;

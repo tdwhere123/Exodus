@@ -1,4 +1,4 @@
-import { resolveUserMessagePresentation } from "@exodus/client-runtime/user-message";
+import { resolveUserMessagePresentation } from "@exodus/client-runtime/conversation";
 import {
   EnvironmentContextRecord,
   ThreadContextRecord,

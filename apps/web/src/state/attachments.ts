@@ -1,4 +1,4 @@
-import { createAttachmentEnvironmentAtoms } from "@exodus/client-runtime/state/attachments";
+import { createAttachmentEnvironmentAtoms } from "@exodus/client-runtime/content";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 

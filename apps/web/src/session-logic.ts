@@ -1,6 +1,8 @@
-import type { ThreadStructureRuntime } from "@exodus/client-runtime/state/shell";
+import {
+  type ThreadStructureRuntime,
+  resolveThreadWorkingStartedAt,
+} from "@exodus/client-runtime/execution";
 import { msg } from "gt-react";
-import { resolveThreadWorkingStartedAt } from "@exodus/client-runtime/state/models";
 import type { AssetResource } from "@exodus/contracts/content";
 import type {
   OrchestrationV2Checkpoint,
@@ -15,7 +17,7 @@ import type {
   ToolActivitySource,
 } from "@exodus/contracts/execution";
 import type { RunId } from "@exodus/contracts/protocol/identity";
-import { extractToolActivityPresentation } from "@exodus/client-runtime/work-log/tool-presentation";
+import { extractToolActivityPresentation } from "@exodus/client-runtime/execution/work-log";
 import { classifyToolActivity, collectToolFilePaths } from "@exodus/shared/toolActivity";
 import { formatReadToolLabel, formatSearchToolLabel } from "@exodus/shared/toolActivityCopy";
 import type { HtmlRenderReference } from "@exodus/shared/htmlRender";
@@ -23,16 +25,17 @@ import { htmlRenderFromToolItem, sentMessageFromToolItem } from "@exodus/shared/
 import {
   contextCompactionLabel,
   workEntryIndicatesToolFailure,
-} from "@exodus/client-runtime/work-log/presentation";
-import type { ThreadCheckpointSummary } from "@exodus/client-runtime/state/thread-checkpoints";
-import { repositoryCheckpointScopeIds } from "@exodus/client-runtime/state/thread-repositories";
-import type {
-  ThreadPendingApproval,
-  ThreadPendingUserInput,
-} from "@exodus/client-runtime/state/thread-requests";
-import type { ThreadRunSummary, ThreadRuntimeSummary } from "@exodus/client-runtime/state/shell";
-import { threadRuntimeHasInterruptibleRun } from "@exodus/client-runtime/state/thread-execution";
-import { turnItemIsWorkspacePreparation } from "@exodus/client-runtime/state/turn-item-presentation";
+} from "@exodus/client-runtime/execution/work-log";
+import {
+  type ThreadCheckpointSummary,
+  repositoryCheckpointScopeIds,
+  type ThreadPendingApproval,
+  type ThreadPendingUserInput,
+  type ThreadRunSummary,
+  type ThreadRuntimeSummary,
+  threadRuntimeHasInterruptibleRun,
+  turnItemIsWorkspacePreparation,
+} from "@exodus/client-runtime/execution";
 
 import {
   isImageAttachment,
@@ -43,14 +46,11 @@ import {
   type TurnDiffSummary,
 } from "./types";
 import { m, type MessageResolver } from "./i18n/messages";
+import { shallow } from "zustand/vanilla/shallow";
 import * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
-import { shallow } from "zustand/vanilla/shallow";
 
-export {
-  workEntryDisplayIndicatesToolFailure,
-  workEntryIndicatesToolFailure,
-} from "@exodus/client-runtime/work-log/presentation";
+export { workEntryDisplayIndicatesToolFailure, workEntryIndicatesToolFailure } from "@exodus/client-runtime/execution/work-log";
 
 export type WorkLogToolLifecycleStatus =
   | "idle"

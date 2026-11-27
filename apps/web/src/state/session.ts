@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { createEnvironmentSessionAtoms } from "@exodus/client-runtime/state/session";
+import { createEnvironmentSessionAtoms } from "@exodus/client-runtime/access";
 import {
   AuthRelayConfigureScope,
   sessionGrantsScope,

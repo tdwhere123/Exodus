@@ -8,9 +8,9 @@ import {
   issueOrder,
   type EnvironmentIssueEntry,
   type HeldIssuePage,
-} from "@exodus/client-runtime/issue-list";
-import { issueTrackerDetailText } from "@exodus/client-runtime/state/issue-trackers";
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+  issueTrackerDetailText,
+} from "@exodus/client-runtime/workspace/source-control";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
   IssueInvolvement,

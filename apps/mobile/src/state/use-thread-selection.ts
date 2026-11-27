@@ -10,11 +10,9 @@ import type { ScopedProjectRef, ScopedThreadRef } from "@exodus/contracts/host";
 import {
   presentThreadShell,
   type EnvironmentThreadShell,
-} from "@exodus/client-runtime/state/shell";
-import {
   deriveLatestThreadRun,
   deriveThreadRuntime,
-} from "@exodus/client-runtime/state/thread-execution";
+} from "@exodus/client-runtime/execution";
 import * as Option from "effect/Option";
 
 import { scopedThreadKey } from "../lib/scopedEntities";

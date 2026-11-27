@@ -1,11 +1,13 @@
 import {
   emptyDomainProjectionState,
-  emptyObservationProjectionState,
   foldDomainProjectionStream,
-  foldObservationProjectionStream,
   getExodusEnvironmentStreams,
-} from "@exodus/client-runtime/exodus";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+} from "@exodus/client-runtime/protocol/projection";
+import {
+  emptyObservationProjectionState,
+  foldObservationProjectionStream,
+} from "@exodus/client-runtime/observation";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import {
   EventId,
   PositiveInt,

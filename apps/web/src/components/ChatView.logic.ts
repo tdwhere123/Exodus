@@ -1,4 +1,4 @@
-import { toServerClock } from "@exodus/client-runtime/clock";
+import { toServerClock } from "@exodus/client-runtime/host";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import type { OrchestrationV2ProviderTurn, ModelSelection } from "@exodus/contracts/execution";
@@ -18,20 +18,23 @@ import {
 import {
   deriveLatestThreadRun,
   deriveThreadRuntime,
-} from "@exodus/client-runtime/state/thread-execution";
-import { turnChanges } from "@exodus/client-runtime/state/thread-repositories";
-import { COMPACT_COMMAND_PATTERN } from "@exodus/client-runtime/state/context-window";
+  turnChanges,
+  COMPACT_COMMAND_PATTERN,
+} from "@exodus/client-runtime/execution";
 import { derivePendingBackgroundWork } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import {
   latestUnheldRun,
   usageLimitRunPresentedAsLatest,
 } from "@exodus/shared/orchestrationV2ThreadError";
-import * as Option from "effect/Option";
 import type { SetStateAction } from "react";
 import { applyClaudePromptEffortPrefix, resolvePromptInjectedEffort } from "@exodus/shared/model";
 import { getProviderModelCapabilities } from "../providerModels";
-import { sanitizeThreadErrorMessage, thrownErrorMessage } from "@exodus/client-runtime/errors";
-import type { EnvironmentThread, ThreadStructure } from "@exodus/client-runtime/state/shell";
+import {
+  sanitizeThreadErrorMessage,
+  thrownErrorMessage,
+} from "@exodus/client-runtime/host/diagnostics";
+import type { EnvironmentThread, ThreadStructure } from "@exodus/client-runtime/execution";
+import * as Option from "effect/Option";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type AssetCreateUrlInput,
@@ -49,13 +52,13 @@ import type {
   ScopedThreadRef,
 } from "@exodus/contracts/host";
 import type { ThreadLinkedPullRequest, WorktreeSetupSnapshot } from "@exodus/contracts/workspace";
-import { worktreeSetupAgentStarted } from "@exodus/client-runtime/worktree-setup";
+import { worktreeSetupAgentStarted } from "@exodus/client-runtime/workspace";
+import { resolveAssetUrl } from "@exodus/client-runtime/content";
 import * as DateTime from "effect/DateTime";
-import { resolveAssetUrl } from "@exodus/client-runtime/state/assets";
 import {
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { readComposerImageBytes } from "./chat/composerAttachmentFiles";
 import { videoMimeType } from "@exodus/shared/video";
 import {
@@ -63,7 +66,7 @@ import {
   codexArtifactTemplateUsePrompt,
   type CodexArtifactTemplate,
 } from "@exodus/shared/codexArtifactTemplates";
-import { presentThreadShell } from "@exodus/client-runtime/state/shell";
+import { presentThreadShell } from "@exodus/client-runtime/execution";
 import {
   type ChatMessage,
   isImageAttachment,
@@ -77,10 +80,10 @@ import {
   type DraftId,
   type DraftThreadState,
 } from "../composerDraftStore";
-import * as Schema from "effect/Schema";
 import { threadHasStarted } from "../lib/chatThreadActions";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentThreadDetails } from "../state/threads";
+import * as Schema from "effect/Schema";
 import {
   filterTerminalContextsWithText,
   formatTerminalContextLabel,
@@ -95,7 +98,7 @@ import {
   reviewCommentContextLabel,
   terminalContextReference,
 } from "../lib/composerContextRecords";
-import type { ComposerDispatchMode } from "@exodus/client-runtime/state/composer-dispatch";
+import type { ComposerDispatchMode } from "@exodus/client-runtime/conversation";
 import type { DraftThreadEnvMode } from "../composerDraftStore";
 import { type ComposerSubmissionIntent } from "../composer-logic";
 import type { ReviewCommentContext } from "../reviewCommentContext";
@@ -304,7 +307,7 @@ export function shouldReleaseTimelineAnchorForToolActivity(input: {
   });
 }
 
-export { resolveVisibleWorktreeSetup } from "@exodus/client-runtime/worktree-setup";
+export { resolveVisibleWorktreeSetup } from "@exodus/client-runtime/workspace";
 
 export function resolveWorktreeSetupProgress(input: {
   threadId: ThreadId;
@@ -1216,7 +1219,7 @@ export function mergeDirectPreviewAnnotation(input: {
   return { images, previewAnnotations };
 }
 
-export { isThreadWokeUnseen } from "@exodus/client-runtime/state/thread-settled";
+export { isThreadWokeUnseen } from "@exodus/client-runtime/legacy-ade/thread-shell";
 
 export function formatOutgoingPrompt(params: {
   provider: ProviderDriverKind;

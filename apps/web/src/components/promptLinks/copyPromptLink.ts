@@ -1,5 +1,5 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import { isAttachmentOnlyBootstrapPrompt } from "@exodus/shared/composerContextReferences";
 import type { ModelSelection } from "@exodus/contracts/execution";
 import { repositoryGroupingKeyOf, type ServerProvider } from "@exodus/contracts/host";

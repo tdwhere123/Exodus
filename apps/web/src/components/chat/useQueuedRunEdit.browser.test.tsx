@@ -1,5 +1,5 @@
 import { useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
-import type { ThreadStructure } from "@exodus/client-runtime/state/shell";
+import type { ThreadStructure } from "@exodus/client-runtime/execution";
 import { EnvironmentId, MessageId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { useImperativeHandle, type RefObject } from "react";

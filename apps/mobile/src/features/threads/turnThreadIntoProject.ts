@@ -2,9 +2,9 @@ import {
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+} from "@exodus/client-runtime/transport/rpc";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import * as Haptics from "expo-haptics";
 import { msg } from "gt-react-native";

@@ -5,10 +5,10 @@ import {
   buildMenuItems,
   getGitActionDisabledReason,
   requiresDefaultBranchConfirmation,
-} from "@exodus/client-runtime/state/vcs";
-import type { ThreadRepositorySection } from "@exodus/client-runtime/state/thread-repositories";
+} from "@exodus/client-runtime/workspace/source-control";
+import type { ThreadRepositorySection } from "@exodus/client-runtime/execution";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { changeRequestTermKind } from "../../../lib/changeRequestTerm";
 import {
   CommonActions,

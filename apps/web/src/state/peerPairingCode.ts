@@ -1,8 +1,8 @@
 import {
   createMcpApprovalCodeCommand,
   createPeerPairingCodeCommand,
-} from "@exodus/client-runtime/state/peerPairingCode";
-import { runAtomCommand, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/access";
+import { runAtomCommand, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import type { AuthMcpClientAccess, AuthPairingCredentialResult } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Result from "effect/Result";

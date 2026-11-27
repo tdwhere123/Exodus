@@ -1,8 +1,7 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { DownloadIcon, PlusIcon } from "lucide-react";
-import type { ChangeEvent, DragEvent, UIEvent } from "react";
-import { settlePromise } from "@exodus/client-runtime/state/runtime";
-import { useEffect, useRef, useState } from "react";
+import { type ChangeEvent, type DragEvent, type UIEvent, useEffect, useRef, useState } from "react";
+import { settlePromise } from "@exodus/client-runtime/transport/rpc";
 import { formatBytes } from "../../lib/formatBytes";
 import { cn } from "../../lib/utils";
 import {

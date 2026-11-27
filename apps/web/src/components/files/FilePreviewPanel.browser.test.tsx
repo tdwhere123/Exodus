@@ -24,7 +24,7 @@ const state = vi.hoisted(() => ({
   openedBrowserUrls: [] as string[],
 }));
 
-vi.mock(import("@exodus/client-runtime/state/runtime"), async (original) => ({
+vi.mock(import("@exodus/client-runtime/transport/rpc"), async (original) => ({
   ...(await original()),
   runAtomCommand: ((_registry: unknown, _command: unknown, request: unknown) =>
     state.writeFile(request)) as never,

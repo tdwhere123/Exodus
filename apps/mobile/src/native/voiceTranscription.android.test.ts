@@ -25,7 +25,7 @@ vi.mock("expo", () => ({
 import {
   VoiceInputController,
   resetVoiceInputGlobalsForTests,
-} from "../../../../packages/client-runtime/src/voice-input/controller";
+} from "../../../../packages/client-runtime/src/content/media/voice/controller";
 import { Platform } from "react-native";
 
 import { createLiveVoiceRecorder, getLocalVoiceTranscriber } from "./voiceTranscription.android";

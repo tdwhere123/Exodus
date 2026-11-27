@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import type { AtomCommandResult } from "@exodus/client-runtime/state/runtime";
+import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 

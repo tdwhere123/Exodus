@@ -2,7 +2,7 @@ import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   readHostCredentialSettings,
   sourceControlClients,
-} from "@exodus/client-runtime/source-control-clients";
+} from "@exodus/client-runtime/workspace/source-control";
 import { T, Var } from "gt-react-native";
 import { Pressable, View } from "react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";

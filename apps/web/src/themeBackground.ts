@@ -1,5 +1,5 @@
-import { resolveAssetUrl } from "@exodus/client-runtime/state/assets";
-import { executeAtomQuery } from "@exodus/client-runtime/state/runtime";
+import { resolveAssetUrl } from "@exodus/client-runtime/content";
+import { executeAtomQuery } from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
 import { appAtomRegistry, subscribeAtomChanges } from "./rpc/atomRegistry";

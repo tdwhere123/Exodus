@@ -24,7 +24,7 @@ import {
   connectionRoutes,
   isLearned,
   pendingRouteOrder,
-} from "@exodus/client-runtime/connection";
+} from "@exodus/client-runtime/host/connection";
 import { GripVerticalIcon, PlusIcon, XIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";

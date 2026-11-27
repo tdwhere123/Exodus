@@ -1,14 +1,16 @@
+import { EMPTY_SHELL_STATE, type EnvironmentShellSummary } from "@exodus/client-runtime/execution";
 import {
-  EMPTY_SHELL_STATE,
-  type EnvironmentShellSummary,
-} from "@exodus/client-runtime/state/shell";
-import { BearerConnectionProfile, BearerConnectionTarget } from "@exodus/client-runtime/connection";
+  BearerConnectionProfile,
+  BearerConnectionTarget,
+} from "@exodus/client-runtime/host/connection";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 
 import { isEnvironmentShellPending, projectWorkspaceState } from "./workspaceModel";
-import { projectEnvironmentConnectionSummary as projectWorkspaceEnvironment } from "@exodus/client-runtime/state/presentation";
+import {
+  projectEnvironmentConnectionSummary as projectWorkspaceEnvironment,
+} from "@exodus/client-runtime/host/connection";
 import type { EnvironmentPresentation } from "./environments";
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");

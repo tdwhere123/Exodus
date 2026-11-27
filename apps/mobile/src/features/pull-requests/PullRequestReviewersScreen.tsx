@@ -1,4 +1,4 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { AppBar, type AppBarSearch } from "../../components/ui/AppBar";
 import { AsyncResult } from "effect/reactivity";
@@ -6,21 +6,19 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { usePullRequestConnected } from "./usePullRequestConnected";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import {
   hostReviewerQuery,
   reviewerCandidateView,
   type ReviewerTruncation,
-} from "@exodus/client-runtime/pull-request-reviewers";
-import {
   emptySelection,
   isSelected,
   changeBatches,
   selectionChanges,
   toggleSelection,
-} from "@exodus/client-runtime/pull-request-selection";
+} from "@exodus/client-runtime/workspace/source-control";
 import type { PullRequestReviewerCandidate } from "@exodus/contracts/workspace";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
@@ -30,7 +28,6 @@ import { useContentTopInset, useSearchToolbarInset } from "../../components/ui/u
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Button } from "../../components/ui/Button";
-import * as Dialog from "../../components/ui/Dialog";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { composerPullRequests } from "../../state/pull-requests";
 import { useEnvironmentQuery } from "../../state/query";
@@ -38,8 +35,8 @@ import { useDebouncedValue } from "../../state/queries";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { PullRequestAvatar } from "./PullRequestPresentation";
 import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff";
-import type { MessageResolver } from "../../i18n/messages";
-import { m as resolveMessage } from "../../i18n/messages";
+import { type MessageResolver, m as resolveMessage } from "../../i18n/messages";
+import * as Dialog from "../../components/ui/Dialog";
 
 const TRUNCATED_LABELS: Record<
   ReviewerTruncation,

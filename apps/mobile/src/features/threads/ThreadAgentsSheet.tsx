@@ -2,8 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   deriveWorkflowGroups,
   projectedSubagentsToRuntime,
-} from "@exodus/client-runtime/state/subagentRuntime";
-import type { ThreadTurnSubagents } from "@exodus/client-runtime/state/thread-subagents";
+  type ThreadTurnSubagents,
+} from "@exodus/client-runtime/execution";
 import {
   isOrchestrationV2WorkActive,
   type OrchestrationV2Subagent,

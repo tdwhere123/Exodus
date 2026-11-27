@@ -1,8 +1,8 @@
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
-import { toServerClock } from "@exodus/client-runtime/clock";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
+import { toServerClock } from "@exodus/client-runtime/host";
 import { formatDuration } from "@exodus/shared/orchestrationTimingCopy";
 import { Sheet } from "../../components/ui/Sheet";
 import { ListActionRow } from "../../components/ui/ListActionRow";
@@ -58,22 +58,24 @@ import {
   worktreeSetupHandedOff,
   type WorktreeSetupCardProps,
 } from "./worktree-setup-card";
-import * as Haptics from "expo-haptics";
 import { KeyboardAwareLegendList } from "@legendapp/list/keyboard";
 import { useViewabilityAmount, type LegendListRef } from "@legendapp/list/react-native";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import type { HandoffEndpoints } from "@exodus/client-runtime/handoff";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
+import type { HandoffEndpoints } from "@exodus/client-runtime/conversation";
+import * as Haptics from "expo-haptics";
 import {
   IDLE_COMPACTING_LABELS,
   resolveUserMessageFileCards,
   resolveUserMessagePresentation,
-} from "@exodus/client-runtime/user-message";
-import { canForkProjectedAssistantItem } from "@exodus/client-runtime/state/thread-workflows";
-import type { ThreadCheckpointSummary } from "@exodus/client-runtime/state/thread-checkpoints";
-import { turnChanges } from "@exodus/client-runtime/state/thread-repositories";
-import { formatDiffCount } from "@exodus/client-runtime/diff-count";
-import type { WorkflowOpening } from "@exodus/client-runtime/state/subagentRuntime";
-import { threadChipCopyTarget } from "@exodus/client-runtime/thread-reference";
+} from "@exodus/client-runtime/conversation";
+import {
+  canForkProjectedAssistantItem,
+  type ThreadCheckpointSummary,
+  turnChanges,
+  type WorkflowOpening,
+} from "@exodus/client-runtime/execution";
+import { formatDiffCount } from "@exodus/client-runtime/workspace/source-control";
+import { threadChipCopyTarget } from "@exodus/client-runtime/legacy-ade/thread-ui";
 import { AuthFilesystemReadScope } from "@exodus/contracts/access";
 import {
   idleCompactionOf,
@@ -102,19 +104,21 @@ import { ComposerContextSheet } from "../../components/ComposerContextSheet";
 import { writeComposerContextClipboard } from "../../lib/composerContextClipboard";
 import type { CodexArtifactTemplate } from "@exodus/shared/codexArtifactTemplates";
 import { codexArtifactTemplatePresentationLabel } from "@exodus/shared/codexArtifactTemplatesCopy";
-import { resolveAssetUrl } from "@exodus/client-runtime/state/assets";
-import { formatAttachmentSize } from "@exodus/client-runtime/state/attachments";
+import {
+  resolveAssetUrl,
+  formatAttachmentSize,
+  classifyMarkdownImageSource,
+} from "@exodus/client-runtime/content";
 import {
   executeAtomQuery,
   isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
-import { classifyMarkdownImageSource } from "@exodus/client-runtime/markdown-images";
+} from "@exodus/client-runtime/transport/rpc";
 import {
   contextCompactionTokenCounts,
   resolveViewedImageAsset,
-} from "@exodus/client-runtime/work-log/presentation";
+} from "@exodus/client-runtime/execution/work-log";
 import {
   renderCodexInlineDirectivesAsMarkdown,
   splitCodexArtifactTemplateMarkdown,
@@ -186,7 +190,6 @@ import { ThreadInlineFilePreview } from "./ThreadInlineFilePreview";
 import { flattenThemeColor, themeColorWithContrast } from "../../lib/mobileTheme";
 import { PresentationSource } from "../../components/ui/NativePresentation";
 import { NativeScrollViewMarker } from "../../native/NativeScrollViewMarker";
-import Animated, { FadeIn, FadeInDown, type SharedValue } from "react-native-reanimated";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { FONT_FAMILIES } from "../../lib/fontFamilies";
 import { scopedThreadKey } from "../../lib/scopedEntities";
@@ -196,6 +199,7 @@ import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
 import { splitMarkdownDetails } from "../../lib/markdownDetails";
 import { markdownReferenceDefinitions, withReferenceDefinitions } from "../../lib/markdownDocument";
 import { hasWideMarkdownBlock } from "../../lib/wideMarkdownBlocks";
+import Animated, { FadeIn, FadeInDown, type SharedValue } from "react-native-reanimated";
 import {
   SelectableMarkdownText,
   type MarkdownFileContextMenu,
@@ -290,7 +294,7 @@ import {
   pickWorkspaceLinkMatch,
   WORKSPACE_BASENAME_LOOKUP_LIMIT,
   workspaceLinkLookupQuery,
-} from "@exodus/client-runtime/workspace-basename-lookup";
+} from "@exodus/client-runtime/workspace";
 import {
   resolveThreadLink,
   useEnvironmentPreviewTunnelOff,
@@ -305,8 +309,8 @@ import { useLinkedEnvironments } from "../../state/peerLinks";
 import { serverEnvironment } from "../../state/server";
 import { useModelMentions } from "../../state/model-mentions";
 import { composerDocumentAttachmentRecord } from "../../lib/composerContext";
-import * as Option from "effect/Option";
 import { appAtomRegistry } from "../../state/atom-registry";
+import * as Option from "effect/Option";
 import {
   environmentThreadDetails,
   environmentThreadShells,

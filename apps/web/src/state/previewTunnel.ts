@@ -1,4 +1,4 @@
-import { createPreviewTunnelUrlReader } from "@exodus/client-runtime/state/previewTunnel";
+import { createPreviewTunnelUrlReader } from "@exodus/client-runtime/workspace";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";

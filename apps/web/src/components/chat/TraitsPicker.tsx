@@ -5,7 +5,7 @@ import {
   replaceDescriptorCurrentValue,
   selectableProviderOptionChoices,
   isReasoningSelect,
-} from "@exodus/client-runtime/model-traits";
+} from "@exodus/client-runtime/execution";
 import type {
   ModelSelection,
   ProviderOptionDescriptor,

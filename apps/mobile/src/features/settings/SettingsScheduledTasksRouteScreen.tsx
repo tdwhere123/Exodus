@@ -1,7 +1,7 @@
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react-native";
-import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import * as Dialog from "../../components/ui/Dialog";
 import {
   resolveProjectProviderInstanceEnabled,
   resolveEnvironmentMachineKind,
@@ -23,7 +23,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { resolvePastedPath } from "@exodus/shared/path";
 import {
   DEFAULT_WEBHOOK_PROMPT,
@@ -33,9 +33,9 @@ import {
   removeWebhookFilterDraft,
   WEBHOOK_FILTER_OPS,
   type WebhookFilterDraft,
-} from "@exodus/client-runtime/scheduled-task-webhook";
-import { scheduledTaskWorktreeBaseRef } from "@exodus/client-runtime/scheduled-task-worktree";
-import { scheduleTimeZoneLabel } from "@exodus/client-runtime/scheduled-task-time-zone";
+  scheduledTaskWorktreeBaseRef,
+  scheduleTimeZoneLabel,
+} from "@exodus/client-runtime/legacy-ade/scheduled-tasks";
 import type { MessageResolver } from "../../i18n/messages";
 import { useRef, useState, type ReactNode } from "react";
 import { useFocusEffect, useNavigation, usePreventRemove } from "@react-navigation/native";
@@ -55,7 +55,7 @@ import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
-import { webhookAddress } from "@exodus/client-runtime/webhook-address";
+import { webhookAddress } from "@exodus/client-runtime/legacy-ade/scheduled-tasks";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { usePreparedConnection } from "../../state/session";
 import { buildModelOptions } from "../../lib/modelOptions";

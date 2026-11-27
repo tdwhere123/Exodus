@@ -1,0 +1,10 @@
+export * from "./identity/envelopes.ts";
+export * from "./identity/selectors.ts";
+export * from "./lifecycle/envelopes.ts";
+export * from "./lifecycle/selectors.ts";
+export * from "./persona/envelopes.ts";
+export * from "./persona/state.ts";
+export * from "./presence/presence.ts";
+import * as PersonaEnvelopes from "./persona/envelopes.ts";
+import * as PersonaState from "./persona/state.ts";
+export const Persona = { ...PersonaEnvelopes, ...PersonaState };

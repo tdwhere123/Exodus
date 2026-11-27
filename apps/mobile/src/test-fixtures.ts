@@ -1,7 +1,4 @@
-import {
-  presentThreadShell,
-  type EnvironmentThreadShell,
-} from "@exodus/client-runtime/state/shell";
+import { presentThreadShell, type EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import {
   EnvironmentId,
   ProjectId,

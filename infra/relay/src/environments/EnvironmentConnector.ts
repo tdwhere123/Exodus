@@ -5,7 +5,7 @@ import {
   EnvironmentHttpInternalServerError,
   EnvironmentHttpUnauthorizedError,
 } from "@exodus/contracts/host";
-import { makeEnvironmentHttpApiClient } from "@exodus/client-runtime/rpc";
+import { makeEnvironmentHttpApiClient } from "@exodus/client-runtime/transport/rpc";
 import {
   RelayCloudEnvironmentHealthProofPayload,
   RelayEnvironmentHealthResponse,

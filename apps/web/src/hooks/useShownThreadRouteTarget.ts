@@ -1,4 +1,4 @@
-import { scopedThreadKey } from "@exodus/client-runtime/environment";
+import { scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
 import { useMatches } from "@tanstack/react-router";
 import { useState } from "react";
 

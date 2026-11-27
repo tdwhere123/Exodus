@@ -1,8 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { providerClients } from "@exodus/client-runtime/provider-clients";
-import { normalizeProviderAccentColor } from "@exodus/client-runtime/state/provider-instance-display";
+import { providerClients, normalizeProviderAccentColor } from "@exodus/client-runtime/execution";
 import {
   collectLimitAccounts,
   collectLimitPools,

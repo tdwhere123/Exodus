@@ -1,9 +1,9 @@
-import { formatDiffCount } from "@exodus/client-runtime/diff-count";
+import { formatDiffCount } from "@exodus/client-runtime/workspace/source-control";
 import { useAtomValue } from "@effect/atom-react";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import {
   addableTaskFolderRepositories,
   pinnableThreadRepositories,
@@ -15,7 +15,7 @@ import {
   type RepositorySectionSummary,
   type ThreadRepositorySection,
   type ThreadRepositorySections,
-} from "@exodus/client-runtime/state/thread-repositories";
+} from "@exodus/client-runtime/execution";
 import { AuthFilesystemReadScope } from "@exodus/contracts/access";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";

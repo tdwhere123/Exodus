@@ -1,4 +1,4 @@
-import { splitPullRequestBody } from "@exodus/client-runtime/pull-request-markdown";
+import { splitPullRequestBody } from "@exodus/client-runtime/workspace/source-control";
 import {
   PullRequestImageAttachment,
   PullRequestMedia,

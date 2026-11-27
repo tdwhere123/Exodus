@@ -1,7 +1,7 @@
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { DeviceDetail, DeviceSummary } from "@exodus/contracts/workspace";
-import type { DeviceHubAccess } from "@exodus/client-runtime/device/hub-access";
-import type { AtomCommandConcurrency } from "@exodus/client-runtime/state/runtime";
+import type { DeviceHubAccess } from "@exodus/client-runtime/workspace/device";
+import type { AtomCommandConcurrency } from "@exodus/client-runtime/transport/rpc";
 import { RegistryContext } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import type { Effect } from "effect/Effect";
@@ -21,7 +21,7 @@ const { read, action, subscribe } = vi.hoisted(() => ({
     vi.fn<(_target: unknown, onChange: (app: { id: string } | null) => void) => () => void>(),
 }));
 // Stubs only the transport; the device atoms' real scheduler and lanes decide ordering.
-vi.mock(import("@exodus/client-runtime/state/runtime"), async (original) => {
+vi.mock(import("@exodus/client-runtime/transport/rpc"), async (original) => {
   const runtime = await original();
   const Effects = await import("effect/Effect");
   const createEnvironmentRpcCommand = (

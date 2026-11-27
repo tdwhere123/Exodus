@@ -3,8 +3,8 @@ import {
   linkableMachines,
   linkedEnvironmentNames,
   offersLinkedEnvironments,
-} from "@exodus/client-runtime/link-request";
-import { createPeerLinkEnvironmentAtoms } from "@exodus/client-runtime/state/peerLinks";
+  createPeerLinkEnvironmentAtoms,
+} from "@exodus/client-runtime/host/connection";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useEffect, useEffectEvent, useMemo } from "react";
 

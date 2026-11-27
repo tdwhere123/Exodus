@@ -1,6 +1,6 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useAtomValue } from "@effect/atom-react";
-import { connectionStatusTitle } from "@exodus/client-runtime/connection";
+import { connectionStatusTitle } from "@exodus/client-runtime/host/connection";
 import { AsyncResult } from "effect/reactivity";
 import {
   ChevronDownIcon,
@@ -43,14 +43,14 @@ import {
   removeWebhookFilterDraft,
   WEBHOOK_FILTER_OPS,
   type WebhookFilterDraft,
-} from "@exodus/client-runtime/scheduled-task-webhook";
-import { scheduleTimeZoneLabel } from "@exodus/client-runtime/scheduled-task-time-zone";
-import { scheduledTaskWorktreeBaseRef } from "@exodus/client-runtime/scheduled-task-worktree";
+  scheduleTimeZoneLabel,
+  scheduledTaskWorktreeBaseRef,
+} from "@exodus/client-runtime/legacy-ade/scheduled-tasks";
 import { resolveEnvironmentMachineKind } from "@exodus/contracts/host";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../../i18n/messages";
 
@@ -61,7 +61,7 @@ import { filterPiRuntimeProviders } from "../../piRuntime";
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { usePrimaryCloudLinkState } from "../../cloud/cloudLinkState";
 import { requestConfirmDialog } from "../../confirmDialog";
-import { webhookAddress } from "@exodus/client-runtime/webhook-address";
+import { webhookAddress } from "@exodus/client-runtime/legacy-ade/scheduled-tasks";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -77,7 +77,7 @@ import {
   useVisibleThreadShells,
 } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
 import { usePaginatedBranches, useThreadSearch } from "../../state/queries";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";

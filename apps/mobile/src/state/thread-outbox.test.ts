@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentNotRegisteredError } from "@exodus/client-runtime/connection";
-import { isTransportConnectionErrorMessage } from "@exodus/client-runtime/errors";
-import { EnvironmentRpcUnavailableError } from "@exodus/client-runtime/rpc";
+import { EnvironmentNotRegisteredError } from "@exodus/client-runtime/host/connection";
+import { isTransportConnectionErrorMessage } from "@exodus/client-runtime/host/diagnostics";
+import { EnvironmentRpcUnavailableError } from "@exodus/client-runtime/transport/rpc";
 import {
   CommandId,
   EnvironmentId,

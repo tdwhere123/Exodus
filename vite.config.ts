@@ -345,13 +345,20 @@ export default defineConfig({
         rules: { "exodus/no-dom-test-environment": "error" },
       },
       {
-        files: ["packages/client-runtime/src/state/**", "apps/{web,mobile,desktop}/src/**"],
+        files: ["packages/client-runtime/src/**", "apps/{web,mobile,desktop}/src/**"],
+        excludeFiles: [
+          "packages/client-runtime/src/transport/rpc/**",
+          "packages/client-runtime/src/workspace/source-control/git/vcsAction.ts",
+          "packages/client-runtime/src/host/connection/lifecycle/outdatedHostUpdate.ts",
+          "packages/client-runtime/src/host/connection/relay/**",
+          "packages/client-runtime/src/protocol/projection/subscriptions.ts",
+        ],
         rules: { "exodus/no-rpc-permission-bypass": ["error", { allowRawClientAccess: false }] },
       },
       {
         files: [
-          "packages/client-runtime/src/state/runtime.ts",
-          "packages/client-runtime/src/state/vcsAction.ts",
+          "packages/client-runtime/src/transport/rpc/runtime.ts",
+          "packages/client-runtime/src/workspace/source-control/git/vcsAction.ts",
         ],
         rules: {
           "exodus/no-rpc-permission-bypass": [
@@ -370,12 +377,12 @@ export default defineConfig({
         rules: { "exodus/no-rpc-permission-bypass": ["error", { allowRawClientAccess: true }] },
       },
       {
-        files: ["packages/client-runtime/src/connection/outdatedHostUpdate.ts"],
+        files: ["packages/client-runtime/src/host/connection/lifecycle/outdatedHostUpdate.ts"],
         rules: { "exodus/no-rpc-permission-bypass": "off" },
       },
       {
         files: [
-          "packages/client-runtime/src/rpc/**",
+          "packages/client-runtime/src/transport/rpc/**",
           "packages/client-runtime/test/**",
           "**/*.{test,spec}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
         ],
@@ -587,7 +594,7 @@ export default defineConfig({
           "**/*.test-fixtures.ts",
           "**/{test-fixtures,*TestFixtures}.ts",
           "apps/mobile/src/features/development/**",
-          "packages/client-runtime/src/rpc/**",
+          "packages/client-runtime/src/transport/rpc/**",
         ],
         rules: { "exodus/no-untranslated-copy": "error" },
       },

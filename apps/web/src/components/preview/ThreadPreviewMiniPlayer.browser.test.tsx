@@ -1,7 +1,7 @@
 import "~/index.css";
 
 import { RegistryContext } from "@effect/atom-react";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import type { DeviceServiceState } from "@exodus/contracts/workspace";
 import { ThreadId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";

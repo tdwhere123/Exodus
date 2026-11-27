@@ -23,9 +23,9 @@ vi.mock("@effect/atom-react", async (importOriginal) => ({
   useAtomValue: (atom: Atom.Atom<unknown>) => registry.get(atom),
 }));
 vi.mock("../rpc/atomRegistry", () => ({ appAtomRegistry: registry }));
-vi.mock("@exodus/client-runtime/state/pull-requests", async (importOriginal) => {
+vi.mock("@exodus/client-runtime/workspace/source-control", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@exodus/client-runtime/state/pull-requests")>();
+    await importOriginal<typeof import("@exodus/client-runtime/workspace/source-control")>();
   return {
     ...actual,
     createPullRequestEnvironmentAtoms: (

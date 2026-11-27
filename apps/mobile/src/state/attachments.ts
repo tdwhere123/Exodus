@@ -1,5 +1,5 @@
-import { createAttachmentEnvironmentAtoms } from "@exodus/client-runtime/state/attachments";
-import type { AtomCommand } from "@exodus/client-runtime/state/runtime";
+import { createAttachmentEnvironmentAtoms } from "@exodus/client-runtime/content";
+import type { AtomCommand } from "@exodus/client-runtime/transport/rpc";
 import {
   AuthOrchestrationOperateScope,
   EnvironmentAuthorizationError,

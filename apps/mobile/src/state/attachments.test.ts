@@ -3,7 +3,7 @@ import {
   EnvironmentAuthorizationError,
 } from "@exodus/contracts/access";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { runAttachmentUploadCycle } from "@exodus/client-runtime/state/attachments";
+import { runAttachmentUploadCycle } from "@exodus/client-runtime/content";
 import * as Cause from "effect/Cause";
 import { AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "@effect/vitest";
@@ -21,8 +21,8 @@ vi.mock("./session", () => ({
   readEnvironmentScope: (environmentId: string, scope: string) =>
     scope === AuthOrchestrationOperateScope && state.grantedEnvironments.has(environmentId),
 }));
-vi.mock("@exodus/client-runtime/state/attachments", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@exodus/client-runtime/state/attachments")>()),
+vi.mock("@exodus/client-runtime/content", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@exodus/client-runtime/content")>()),
   createAttachmentEnvironmentAtoms: () => ({
     createUploadUrl: { label: "create", run: state.create },
     remove: { label: "remove", run: state.remove },

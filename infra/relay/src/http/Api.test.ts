@@ -38,7 +38,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { relayProtectedErrorMessage } from "@exodus/client-runtime/relay";
+import { relayProtectedErrorMessage } from "@exodus/client-runtime/host/connection";
 import { RELAY_MANAGED_TUNNEL_RECOVERY_TYP, signRelayJwt } from "@exodus/shared/relayJwt";
 
 import {

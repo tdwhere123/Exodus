@@ -1,4 +1,4 @@
-import { threadKey } from "@exodus/client-runtime/state/entities";
+import { threadKey } from "@exodus/client-runtime/protocol/identity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   EnvironmentId,

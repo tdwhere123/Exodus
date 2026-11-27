@@ -3,8 +3,8 @@ import type {
   SetThreadInteractionModeInput,
   SetThreadRuntimeModeInput,
   StartThreadTurnInput,
-} from "@exodus/client-runtime/operations";
-import type { AtomCommandResult } from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/legacy-ade/thread-controls";
+import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 import type {
   EnvironmentId,
   MessageId,

@@ -3,12 +3,11 @@ import {
   linkableMachines,
   linkedEnvironmentNames,
   offersLinkedEnvironments,
-} from "@exodus/client-runtime/link-request";
-import { linkBackOffer, type LinkBackOffer } from "@exodus/client-runtime/link-batch";
-import {
+  linkBackOffer,
+  type LinkBackOffer,
   createPeerLinkEnvironmentAtoms,
   linkThroughRoutes,
-} from "@exodus/client-runtime/state/peerLinks";
+} from "@exodus/client-runtime/host/connection";
 import { AuthAccessReadScope, AuthAccessWriteScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";

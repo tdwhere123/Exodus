@@ -9,12 +9,12 @@ import {
   linkedThreadFailure,
   type LinkedThreadFailure,
   type LinkedThreadTarget,
-} from "@exodus/client-runtime/linked-thread";
+} from "@exodus/client-runtime/host/connection";
 import {
   toolCallLines,
   turnItemDetailRevision,
   turnItemOutputText,
-} from "@exodus/client-runtime/work-log/item-detail";
+} from "@exodus/client-runtime/execution/work-log";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";

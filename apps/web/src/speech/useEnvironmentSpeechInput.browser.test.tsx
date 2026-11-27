@@ -4,8 +4,8 @@ import { page, userEvent } from "vite-plus/test/browser";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import type { PreparedConnection } from "@exodus/client-runtime/connection";
-import { getEnvironmentSpeechModels } from "@exodus/client-runtime/voice-input";
+import type { PreparedConnection } from "@exodus/client-runtime/host/connection";
+import { getEnvironmentSpeechModels } from "@exodus/client-runtime/content";
 import { DEFAULT_CLIENT_SETTINGS, DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import { EnvironmentId, type ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
@@ -119,8 +119,8 @@ vi.mock("../hooks/useSettings", () => ({
 }));
 vi.mock("./runEnvironmentSpeech", () => ({ runEnvironmentSpeech: Effect.runPromise }));
 vi.mock("../components/ui/toast", () => ({ toastManager: { add: vi.fn() } }));
-vi.mock("@exodus/client-runtime/voice-input", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@exodus/client-runtime/voice-input")>()),
+vi.mock("@exodus/client-runtime/content", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@exodus/client-runtime/content")>()),
   getEnvironmentSpeechStatus: (prepared: PreparedConnection) =>
     Effect.sync(() => {
       mocks.statusRequests.push(prepared.environmentId);

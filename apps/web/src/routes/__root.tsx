@@ -1,5 +1,5 @@
 import type { ServerLifecycleWelcomePayload } from "@exodus/contracts/host";
-import { scopedProjectKey, scopeProjectRef } from "@exodus/client-runtime/environment";
+import { scopedProjectKey, scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
 import {
   Outlet,
   Link,
@@ -45,7 +45,7 @@ import {
   deriveLogicalProjectKeyFromSettings,
   derivePhysicalProjectKeyFromPath,
   selectProjectGroupingSettings,
-} from "@exodus/client-runtime/state/project-grouping";
+} from "@exodus/client-runtime/workspace";
 import { useUiStateStore } from "../uiStateStore";
 import { configureClientTracing } from "../observability/clientTracing";
 import { resolveInitialServerAuthGateState } from "../environments/primary";

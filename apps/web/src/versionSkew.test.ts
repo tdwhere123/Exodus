@@ -1,5 +1,5 @@
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { ServerUpdateState } from "@exodus/client-runtime/state/server";
+import type { ServerUpdateState } from "@exodus/client-runtime/host";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const branding = vi.hoisted(() => ({ APP_VERSION: "0.0.34" }));

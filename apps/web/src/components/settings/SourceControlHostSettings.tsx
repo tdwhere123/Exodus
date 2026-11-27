@@ -1,5 +1,5 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { SourceControlDefinition } from "@exodus/client-runtime/source-control-clients";
+import type { SourceControlDefinition } from "@exodus/client-runtime/workspace/source-control";
 import * as Equal from "effect/Equal";
 import { T } from "gt-react";
 import { useState } from "react";

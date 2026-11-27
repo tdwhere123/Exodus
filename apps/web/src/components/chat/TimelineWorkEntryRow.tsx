@@ -5,23 +5,21 @@ import {
   getQuestionAnswerText,
   getQuestionTextPreview,
   hasQuestionAnswer,
-} from "@exodus/client-runtime/work-log/user-input";
+} from "@exodus/client-runtime/execution/work-log";
 import { ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE } from "@exodus/contracts/execution";
 import { ThreadId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import { Link } from "@tanstack/react-router";
-import { notificationChildThreadId } from "@exodus/client-runtime/state/thread-execution";
+import { notificationChildThreadId } from "@exodus/client-runtime/execution";
 import {
   resolveViewedImageAsset,
   resolveWorkEntryToolPresentation,
   toolGroupAction,
   workEntryViewedImagePath,
-} from "@exodus/client-runtime/work-log/presentation";
-import { exodusToolResultIndicatesFailure } from "@exodus/client-runtime/exodusToolSummary";
-import {
+  exodusToolResultIndicatesFailure,
   turnItemHasDetail,
   turnItemNeedsDetailFetch,
-} from "@exodus/client-runtime/work-log/item-detail";
+} from "@exodus/client-runtime/execution/work-log";
 import { claudeSkillInvocation } from "@exodus/shared/toolActivity";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, use, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";

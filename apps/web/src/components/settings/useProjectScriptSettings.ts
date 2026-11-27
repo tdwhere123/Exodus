@@ -1,4 +1,4 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@exodus/contracts/access";
 import { readEnvironmentScope } from "../../state/session";
 import {
@@ -6,7 +6,7 @@ import {
   mapAtomCommandResult,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ProjectScript } from "@exodus/contracts/workspace";
 import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";

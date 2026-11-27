@@ -1,4 +1,4 @@
-import { createRelayEnvironmentDiscoveryAtoms } from "@exodus/client-runtime/state/relay";
+import { createRelayEnvironmentDiscoveryAtoms } from "@exodus/client-runtime/host/connection";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 

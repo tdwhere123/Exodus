@@ -1,11 +1,11 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { scopedThreadKey, scopeThreadRef } from "@exodus/client-runtime/environment";
-import type { SideThreadOpenIntent } from "@exodus/client-runtime/side-thread";
+import { scopedThreadKey, scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
+import type { SideThreadOpenIntent } from "@exodus/client-runtime/legacy-ade/thread-ui";
 import {
   connectLinkedEnvironment,
   type LinkedThreadOpen,
   resolveLinkedThreadOpen,
-} from "@exodus/client-runtime/linked-thread";
+} from "@exodus/client-runtime/host/connection";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { useNavigate, useRouter } from "@tanstack/react-router";

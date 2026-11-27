@@ -6,7 +6,7 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
-import { makeThreadRequestsResolvedAnnouncer } from "@exodus/client-runtime/state/thread-requests";
+import { makeThreadRequestsResolvedAnnouncer } from "@exodus/client-runtime/execution";
 import { useLayoutEffect, useRef, type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";

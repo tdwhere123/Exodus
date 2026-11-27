@@ -1,4 +1,4 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
 import {
   cancelEnvironmentSpeechModelDownload,
@@ -10,9 +10,9 @@ import {
   selectEnvironmentSpeechModel,
   updateEnvironmentSpeechAcceleration,
   updateEnvironmentSpeechModelUnloadTimeout,
-} from "@exodus/client-runtime/voice-input";
-import type { PreparedConnection } from "@exodus/client-runtime/connection";
-import { openRouterIcon } from "@exodus/client-runtime/provider-clients";
+} from "@exodus/client-runtime/content";
+import type { PreparedConnection } from "@exodus/client-runtime/host/connection";
+import { openRouterIcon } from "@exodus/client-runtime/execution";
 import { AuthFilesystemReadScope, AuthSettingsWriteScope } from "@exodus/contracts/access";
 import {
   CLOUD_SPEECH_LABELS,

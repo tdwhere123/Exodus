@@ -1,4 +1,4 @@
-import type { DeviceHubAccess } from "@exodus/client-runtime/state/deviceHubAccess";
+import type { DeviceHubAccess } from "@exodus/client-runtime/workspace/device";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";

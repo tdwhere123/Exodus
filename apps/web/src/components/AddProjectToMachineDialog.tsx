@@ -1,12 +1,12 @@
 import { m } from "../i18n/messages";
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useParams } from "@tanstack/react-router";
-import { scopeProjectRef } from "@exodus/client-runtime/environment";
+import { scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
 import {
   getAddProjectInitialQuery,
   getCloneDestinationPath,
   getCloneDirectoryPath,
-} from "@exodus/client-runtime/operations/projects";
+} from "@exodus/client-runtime/workspace";
 import { resolvePastedPath } from "@exodus/shared/path";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ProjectIgnoredFile } from "@exodus/contracts/workspace";

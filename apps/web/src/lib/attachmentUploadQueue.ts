@@ -8,19 +8,17 @@ import {
   type ChatAttachment,
 } from "@exodus/contracts/content";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { parseScopedThreadKey } from "@exodus/client-runtime/environment";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
-import { resolveAssetUrl } from "@exodus/client-runtime/state/assets";
+import { parseScopedThreadKey } from "@exodus/client-runtime/protocol/identity";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import {
+  resolveAssetUrl,
   attachmentUploadError,
   createAttachmentUploadRegistry,
-} from "@exodus/client-runtime/state/attachment-uploads";
-import {
   deletePendingAttachmentUpload,
   runAttachmentUploadCycle,
   verifyPersistedAttachmentUpload,
   type PersistedAttachmentVerification,
-} from "@exodus/client-runtime/state/attachments";
+} from "@exodus/client-runtime/content";
 import { create } from "zustand";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

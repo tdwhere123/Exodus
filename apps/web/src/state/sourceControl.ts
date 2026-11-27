@@ -1,4 +1,6 @@
-import { createSourceControlEnvironmentAtoms } from "@exodus/client-runtime/state/source-control";
+import {
+  createSourceControlEnvironmentAtoms,
+} from "@exodus/client-runtime/workspace/source-control";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 

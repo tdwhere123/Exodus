@@ -1,5 +1,5 @@
-import { BearerConnectionTarget } from "@exodus/client-runtime/connection";
-import { VoiceInputController } from "@exodus/client-runtime/voice-input";
+import { BearerConnectionTarget } from "@exodus/client-runtime/host/connection";
+import { VoiceInputController } from "@exodus/client-runtime/content";
 import {
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
   type EnvironmentSpeechStatus,
@@ -19,7 +19,7 @@ import {
 vi.mock("../connection/runtime", async () => {
   const [{ Atom }, { layerRemoteHttpClient }] = await Promise.all([
     import("effect/reactivity"),
-    import("@exodus/client-runtime/rpc"),
+    import("@exodus/client-runtime/transport/rpc"),
   ]);
   return {
     connectionAtomRuntime: Atom.runtime(

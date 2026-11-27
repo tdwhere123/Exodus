@@ -3,8 +3,8 @@ import { m } from "~/i18n/messages";
 import {
   ConnectionBlockedError,
   ConnectionTransientError,
-} from "@exodus/client-runtime/connection";
-import { EnvironmentRpcUnavailableError } from "@exodus/client-runtime/rpc";
+} from "@exodus/client-runtime/host/connection";
+import { EnvironmentRpcUnavailableError } from "@exodus/client-runtime/transport/rpc";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import type { RefObject } from "react";

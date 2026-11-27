@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   type SavedViewIdentity as SavedViewIdentitySchema,
   savedViewNameError,
-} from "@exodus/client-runtime/saved-views";
+} from "@exodus/client-runtime/workspace";
 import { useGT, useMessages } from "gt-react-native";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";

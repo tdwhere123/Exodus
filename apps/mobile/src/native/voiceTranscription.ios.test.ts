@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { VoiceInputController, VoiceTranscriptionError } from "@exodus/client-runtime/voice-input";
-import { resetVoiceInputGlobalsForTests } from "../../../../packages/client-runtime/src/voice-input/controller";
+import { VoiceInputController, VoiceTranscriptionError } from "@exodus/client-runtime/content";
+import { resetVoiceInputGlobalsForTests } from "../../../../packages/client-runtime/src/content/media/voice/controller";
 
 const mocks = vi.hoisted(() => ({
   isAvailable: vi.fn<() => boolean>(),

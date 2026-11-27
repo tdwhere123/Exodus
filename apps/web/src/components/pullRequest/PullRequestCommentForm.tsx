@@ -1,4 +1,4 @@
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { useAtomCommand } from "~/state/use-atom-command";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { PullRequestDetailView, PullRequestRef } from "@exodus/contracts/workspace";

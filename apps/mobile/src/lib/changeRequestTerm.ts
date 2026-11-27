@@ -1,4 +1,4 @@
-import type { ChangeRequestTerminology } from "@exodus/client-runtime/source-control-clients";
+import type { ChangeRequestTerminology } from "@exodus/client-runtime/workspace/source-control";
 
 /** Selects the noun in translated sentences, so each language writes the whole sentence per host term. */
 type ChangeRequestTermKind = "mr" | "cr" | "pr";

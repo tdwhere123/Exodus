@@ -2,7 +2,7 @@ import {
   scopedProjectKey,
   scopeProjectRef,
   scopeThreadRef,
-} from "@exodus/client-runtime/environment";
+} from "@exodus/client-runtime/protocol/identity";
 import { DEFAULT_SERVER_SETTINGS, type ScopedProjectRef } from "@exodus/contracts/host";
 import type { ExodusProjectFile } from "@exodus/contracts/workspace";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
@@ -25,7 +25,7 @@ import {
   resolveGroupDefaultProject,
   selectProjectGroupingSettings,
   type ProjectGroupingSettings,
-} from "@exodus/client-runtime/state/project-grouping";
+} from "@exodus/client-runtime/workspace";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@exodus/shared/projectSettings";
 import {
   readProjects,
@@ -41,7 +41,7 @@ import {
   resolveNewThreadModelSelectionOverride,
   threadHasStarted,
 } from "../lib/chatThreadActions";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import { peekExodusProjectFile, readExodusProjectFile } from "../lib/exodusProjectFileDefaults";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "../state/presentation";

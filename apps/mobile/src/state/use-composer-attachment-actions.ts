@@ -1,12 +1,12 @@
 import * as Dialog from "../components/ui/Dialog";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { msg } from "gt-react-native";
 import { useRef } from "react";
 import { m } from "../i18n/messages";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@exodus/contracts/content";
 import type { ServerConfig } from "@exodus/contracts/host";
-import { clampFileAttachmentUploadBytes } from "@exodus/client-runtime/state/attachments";
-import { nextPastedTextFileName } from "@exodus/client-runtime/text-paste";
+import { clampFileAttachmentUploadBytes } from "@exodus/client-runtime/content";
+import { nextPastedTextFileName } from "@exodus/client-runtime/conversation";
 import type { ComposerTextPaste } from "../components/ComposerEditor";
 import {
   convertPastedImagesToAttachments,

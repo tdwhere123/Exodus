@@ -1,10 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { resolveFilesystemReadAccess } from "@exodus/client-runtime/state/filesystem";
+import { resolveFilesystemReadAccess } from "@exodus/client-runtime/workspace";
 import { Atom } from "effect/reactivity";
 import { useMemo } from "react";
 import { msg, useMessages } from "gt-react-native";
 
-import { deriveThreadCheckpointSummaries } from "@exodus/client-runtime/state/thread-checkpoints";
+import { deriveThreadCheckpointSummaries } from "@exodus/client-runtime/execution";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ReviewDiffPreviewSource } from "@exodus/contracts/workspace";
 

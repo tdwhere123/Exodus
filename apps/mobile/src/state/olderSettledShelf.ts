@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/models";
 import {
+  type EnvironmentThreadShell,
   isListedSettledThread,
   settledShelfFrontier,
   sortOlderSettledScopes,
@@ -8,7 +8,7 @@ import {
   wantedOlderSettledPages,
   type OlderSettled,
   type OlderSettledScope,
-} from "@exodus/client-runtime/state/threads";
+} from "@exodus/client-runtime/execution";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 import { useEffect, useMemo, useState } from "react";

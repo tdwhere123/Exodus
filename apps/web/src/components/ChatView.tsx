@@ -1,11 +1,11 @@
 import { m } from "../i18n/messages";
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useGT, useMessages } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { resolveNewThreadModelSelection } from "@exodus/shared/usageLimits";
-import { queuedRunEditBlockedReason } from "@exodus/client-runtime/queued-run-edit";
+import { queuedRunEditBlockedReason } from "@exodus/client-runtime/conversation";
 import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
 import { usePasteToFocusComposer } from "./chat/usePasteToFocusComposer";
 import { useFocusComposerOnThreadOpen } from "./chat/useFocusComposerOnThreadOpen";
@@ -13,7 +13,7 @@ import { configuredHostedAppUrl } from "../hostedPairing";
 import {
   announcedRun,
   isDetailBehindShell,
-} from "@exodus/client-runtime/state/thread-activity-announcement";
+} from "@exodus/client-runtime/legacy-ade/thread-controls";
 import {
   deriveAvailableRevertTurnCounts,
   deriveThreadPendingBackgroundTasks,
@@ -53,8 +53,8 @@ import { useStableCallback } from "../hooks/useStableCallback";
 import { useProjectScriptEditing } from "./chat/useProjectScriptEditing";
 import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
 import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
-import { isScratchProject } from "@exodus/client-runtime/state/projects";
-import { resolveWorktreeRepositorySelection } from "@exodus/client-runtime/state/thread-repositories";
+import { isScratchProject } from "@exodus/client-runtime/workspace";
+import { resolveWorktreeRepositorySelection } from "@exodus/client-runtime/execution";
 import { visibleThreadPullRequests } from "@exodus/shared/threadPullRequests";
 
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
@@ -101,34 +101,30 @@ import {
   deriveLatestThreadRun,
   deriveThreadStructureRuntime,
   limitRecoveryOwnsSnooze,
-} from "@exodus/client-runtime/state/thread-execution";
-import {
   resolveWorkflowOpening,
   workflowOpeningParentThreadId,
-} from "@exodus/client-runtime/state/subagentRuntime";
-import {
   getUserQueuedThreadRuns,
   threadCanSteer,
   threadSupportsProviderHandoff,
-} from "@exodus/client-runtime/state/thread-workflows";
-import { resolvePendingHandoff } from "@exodus/client-runtime/handoff";
+} from "@exodus/client-runtime/execution";
+import { resolvePendingHandoff } from "@exodus/client-runtime/conversation";
 import { HandoffRow } from "./chat/V2LifecycleRow";
 import {
   deriveWorkspaceMutationId,
   isCompleteTurnItemRow,
   shouldShowLoadEarlierControl,
-} from "@exodus/client-runtime/state/threads";
+} from "@exodus/client-runtime/execution";
 import {
   parseScopedThreadKey,
   scopedThreadKey,
   scopeProjectRef,
   scopeThreadRef,
-} from "@exodus/client-runtime/environment";
+} from "@exodus/client-runtime/protocol/identity";
 import { formatModelSlugName, resolveSelectableModel } from "@exodus/shared/model";
 import { projectScriptCwd, resolveProjectScripts } from "@exodus/shared/projectScripts";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import { orchestrationV2WorktreePending } from "@exodus/shared/orchestrationV2ThreadError";
-import { resolveThreadReferenceCopyTarget } from "@exodus/client-runtime/thread-reference";
+import { resolveThreadReferenceCopyTarget } from "@exodus/client-runtime/legacy-ade/thread-ui";
 import { resolveTerminalSessionLabel } from "@exodus/shared/terminalLabelsCopy";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -156,7 +152,7 @@ import {
   mapAtomCommandResult,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { AsyncResult } from "effect/reactivity";
 import { isElectron } from "../env";
 import { useActiveThreadRef } from "../hooks/useActiveThreadRef";
@@ -243,7 +239,7 @@ import { draftModelSelectionApplies, threadHasStarted } from "../lib/chatThreadA
 import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
-} from "@exodus/client-runtime/state/project-grouping";
+} from "@exodus/client-runtime/workspace";
 import {
   isSameSidebarThreadRef,
   useSidebarPendingFileDropStore,
@@ -270,7 +266,7 @@ import { threadEnvironment } from "../state/threads";
 import {
   resolveProviderSkillsForCwd,
   resolveProvidersForCwd,
-} from "@exodus/client-runtime/providerSkills";
+} from "@exodus/client-runtime/execution";
 import { chatGitStatusAtom, NO_CHAT_GIT_STATUS_ATOM, vcsEnvironment } from "../state/vcs";
 import {
   type EnvironmentPresentation,
@@ -313,7 +309,7 @@ import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
 import { useSideChat } from "./chat/useSideChat";
-import { sideThreadComposer, sideThreadKindOf } from "@exodus/client-runtime/side-thread";
+import { sideThreadComposer, sideThreadKindOf } from "@exodus/client-runtime/legacy-ade/thread-ui";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
 import { useRemoteOpenState } from "~/remoteOpen";
 import { shouldShowOpenInPicker } from "./chat/OpenInPicker.logic";
@@ -358,7 +354,7 @@ import {
   deriveLatestContextWindowSnapshot,
   latestProviderTurnTokenUsage,
   shouldOfferResumeCompaction,
-} from "@exodus/client-runtime/state/context-window";
+} from "@exodus/client-runtime/execution";
 import {
   MOBILE_COMPOSER_VIEW_TRANSITION_NAME,
   MOBILE_DRAFT_HEADLINE_VIEW_TRANSITION_NAME,
@@ -381,7 +377,7 @@ import {
 } from "./ChatView.logic";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useComposerHandleContext } from "../composerHandleContext";
-import { clampFileAttachmentUploadBytes } from "@exodus/client-runtime/state/attachments";
+import { clampFileAttachmentUploadBytes } from "@exodus/client-runtime/content";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { assetEnvironment } from "../state/assets";
 import { readEnvironmentScope, readPreparedConnection } from "../state/session";
@@ -395,7 +391,7 @@ import { ChatRightPanel } from "./chat/ChatRightPanel";
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, extensionStatusBannerItem } from "./chat/ThreadActivityBanners";
 import { ThreadNow } from "./chat/ThreadNow";
-import { threadRuntimeIsActive, type ThreadStructure } from "@exodus/client-runtime/state/shell";
+import { threadRuntimeIsActive, type ThreadStructure } from "@exodus/client-runtime/execution";
 import { useDelayedStatus } from "../hooks/useDelayedStatus";
 import { useTimelineFollow } from "./chat/useTimelineFollow";
 import {

@@ -1,4 +1,4 @@
-import type { CommandOutputView } from "@exodus/client-runtime/state/command-output";
+import type { CommandOutputView } from "@exodus/client-runtime/execution";
 import type { EnvironmentId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import { TERMINAL_PALETTES, terminalOutputSpans } from "@exodus/shared/terminalOutput";
 import { T, Var } from "gt-react";

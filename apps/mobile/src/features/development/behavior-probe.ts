@@ -289,7 +289,7 @@ Object.assign(globalThis, {
     state: () => JSON.stringify(snapshot()),
     /** Removes these saved environments (and their cached threads) through the app's own command. */
     async forgetEnvironments(ids: ReadonlyArray<string>) {
-      const { runAtomCommand } = require("@exodus/client-runtime/state/runtime") as {
+      const { runAtomCommand } = require("@exodus/client-runtime/transport/rpc") as {
         runAtomCommand: (
           registry: unknown,
           command: unknown,

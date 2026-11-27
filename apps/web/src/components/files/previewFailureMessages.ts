@@ -1,6 +1,5 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
-import { isZipError } from "@exodus/client-runtime/zip/error";
-import { ZIP_ERROR_MESSAGES } from "@exodus/client-runtime/zip/error-messages";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
+import { isZipError, ZIP_ERROR_MESSAGES } from "@exodus/client-runtime/workspace/files/zip";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";

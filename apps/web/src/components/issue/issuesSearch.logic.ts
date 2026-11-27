@@ -1,9 +1,9 @@
-import { pullRequestFilterProjects } from "@exodus/client-runtime/pull-request-project-filter";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/models";
+import { pullRequestFilterProjects } from "@exodus/client-runtime/workspace/source-control";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import { ISSUE_LIST_MAX_EXCLUDED_PROJECTS, type IssueListInput } from "@exodus/contracts/workspace";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 
-import type { IssueListTarget } from "@exodus/client-runtime/state/issues";
+import type { IssueListTarget } from "@exodus/client-runtime/workspace/source-control";
 
 import type { IssuesSearch } from "./IssuesPage";
 

@@ -7,7 +7,7 @@ import {
   pickWorkspaceBasenameMatch,
   pickWorkspaceLinkMatch,
   workspaceLinkLookupQuery,
-} from "@exodus/client-runtime/workspace-basename-lookup";
+} from "@exodus/client-runtime/workspace";
 
 describe("pickWorkspaceBasenameMatch", () => {
   const entries = [

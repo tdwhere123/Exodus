@@ -1,12 +1,12 @@
 import { msg } from "gt-react";
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ModelSelection, RuntimeMode } from "@exodus/contracts/execution";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import { deriveThreadTitleSeed } from "@exodus/client-runtime/operations";
-import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
+import { deriveThreadTitleSeed } from "@exodus/client-runtime/legacy-ade/thread-controls";
+import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import { useNavigate } from "@tanstack/react-router";
 import { newMessageId } from "~/lib/utils";
 import { collapseExpandedComposerCursor } from "../../composer-logic";

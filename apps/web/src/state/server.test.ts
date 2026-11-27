@@ -1,4 +1,4 @@
-import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
+import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/host/connection";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { KeybindingRule } from "@exodus/contracts/content";
 import type { ServerConfig } from "@exodus/contracts/host";

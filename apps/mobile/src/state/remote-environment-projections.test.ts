@@ -1,8 +1,8 @@
-import type {
-  EnvironmentPresentation,
-  PreparedConnection,
-} from "@exodus/client-runtime/connection";
-import { PrimaryConnectionTarget } from "@exodus/client-runtime/connection";
+import {
+  type EnvironmentPresentation,
+  type PreparedConnection,
+  PrimaryConnectionTarget,
+} from "@exodus/client-runtime/host/connection";
 import type { ServerConfig } from "@exodus/contracts/host";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "@effect/vitest";

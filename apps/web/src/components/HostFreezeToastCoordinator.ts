@@ -1,4 +1,4 @@
-import { hostFreezeNotice } from "@exodus/client-runtime/connection";
+import { hostFreezeNotice } from "@exodus/client-runtime/host/connection";
 import { m } from "../i18n/messages";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";

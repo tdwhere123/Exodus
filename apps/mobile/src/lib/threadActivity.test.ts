@@ -19,8 +19,8 @@ import type {
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
-import { deriveThreadCheckpointSummaries } from "@exodus/client-runtime/state/thread-checkpoints";
-import { summarizeToolGroup } from "@exodus/client-runtime/work-log/presentation";
+import { deriveThreadCheckpointSummaries } from "@exodus/client-runtime/execution";
+import { summarizeToolGroup } from "@exodus/client-runtime/execution/work-log";
 import { getReviewSectionIdForCheckpoint } from "../features/review/reviewModel";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";

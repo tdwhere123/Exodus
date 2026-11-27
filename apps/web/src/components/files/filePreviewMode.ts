@@ -1,7 +1,7 @@
 import type { AssetResource } from "@exodus/contracts/content";
 import type { ProjectReadFileError } from "@exodus/contracts/workspace";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
-import { mediaFileReference } from "@exodus/client-runtime/media-reference";
+import { mediaFileReference } from "@exodus/client-runtime/content";
 import { isHostPath, workspaceRelativeFilePath } from "@exodus/shared/path";
 import { msg } from "gt-react";
 

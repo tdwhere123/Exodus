@@ -1,8 +1,8 @@
 import {
   resolveWorktreeRepositorySelection,
   type WorktreeRepositoryChoice,
-} from "@exodus/client-runtime/state/thread-repositories";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+  type EnvironmentProject,
+} from "@exodus/client-runtime/execution";
 import { FolderGitIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
 import { memo, useState } from "react";

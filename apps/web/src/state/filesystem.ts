@@ -1,7 +1,7 @@
 import {
   createFilesystemEnvironmentAtoms,
   resolveFilesystemReadAccess,
-} from "@exodus/client-runtime/state/filesystem";
+} from "@exodus/client-runtime/workspace";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
 import { connectionAtomRuntime } from "../connection/runtime";

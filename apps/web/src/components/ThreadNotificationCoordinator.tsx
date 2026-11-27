@@ -4,10 +4,10 @@ import {
   type EnvironmentThreadShell,
   type PendingSubagentRequest,
   presentThreadShell,
-} from "@exodus/client-runtime/state/models";
-import { isShownUnderParent } from "@exodus/client-runtime/state/threads";
+  isShownUnderParent,
+} from "@exodus/client-runtime/execution";
 import type { AnyRouter } from "@tanstack/react-router";
-import { parseThreadKey, threadKey } from "@exodus/client-runtime/state/entities";
+import { parseThreadKey, threadKey } from "@exodus/client-runtime/protocol/identity";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
 import { monitorHoldsWakeCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";

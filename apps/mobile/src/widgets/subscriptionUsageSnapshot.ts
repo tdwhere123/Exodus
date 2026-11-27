@@ -1,4 +1,4 @@
-import { normalizeProviderAccentColor } from "@exodus/client-runtime/state/provider-instance-display";
+import { normalizeProviderAccentColor } from "@exodus/client-runtime/execution";
 import {
   collectLimitAccounts,
   collectLimitPools,

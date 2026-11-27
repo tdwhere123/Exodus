@@ -1,12 +1,9 @@
-import {
-  getPromptControlledTraits,
-  getTraitSelectChange,
-} from "@exodus/client-runtime/model-traits";
+import { getPromptControlledTraits, getTraitSelectChange } from "@exodus/client-runtime/execution";
 import { T, useGT, useLocale, useMessages } from "gt-react-native";
-import * as Dialog from "../../components/ui/Dialog";
 import { createV5StackNavigator as createNativeStackNavigator } from "../../native/createV5StackNavigator";
 import { useSheetStackOptions } from "../layout/nested-stacks";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@exodus/contracts/host";
+import * as Dialog from "../../components/ui/Dialog";
 import {
   ProviderInstanceId,
   type EnvironmentId,
@@ -34,8 +31,8 @@ import {
   type StaticScreenProps,
 } from "@react-navigation/native";
 import { type NativeStackNavigationProp } from "@react-navigation/native-stack";
-import * as Haptics from "expo-haptics";
 import { AsyncResult } from "effect/reactivity";
+import * as Haptics from "expo-haptics";
 import {
   createContext,
   use,
@@ -71,9 +68,8 @@ import {
   type ProviderGroup,
   withStoredThreadModelOptions,
 } from "../../lib/modelOptions";
-import { groupModelsBySubProvider } from "@exodus/client-runtime/providerSubProviders";
-import { applyProviderOptionSelection } from "../../lib/providerOptions";
-import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
+import { groupModelsBySubProvider } from "@exodus/client-runtime/execution";
+import { applyProviderOptionSelection, resolveProviderOptionDescriptors } from "../../lib/providerOptions";
 import {
   rememberModelOptions,
   withRememberedModelOptions,
@@ -121,7 +117,7 @@ import {
   providerSectionIsCollapsed,
   visibleCatalogModels,
 } from "./thread-settings-sheet-state";
-import { formatProviderUpdateRequiredNotice } from "@exodus/client-runtime/providerUpdateRequiredModels";
+import { formatProviderUpdateRequiredNotice } from "@exodus/client-runtime/execution";
 import type { MessageResolver } from "../../i18n/messages";
 
 const PRIMARY_PROVIDER_DRIVERS: ReadonlySet<string> = new Set(["pi"]);

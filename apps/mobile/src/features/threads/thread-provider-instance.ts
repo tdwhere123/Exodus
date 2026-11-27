@@ -1,11 +1,11 @@
 import { useMemo } from "react";
 
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
 import {
+  type EnvironmentThreadShell,
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
-} from "@exodus/client-runtime/state/provider-instance-display";
+} from "@exodus/client-runtime/execution";
 import type { EnvironmentId, ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 
 import type { ThreadListProvider } from "../../state/thread-list-environments";

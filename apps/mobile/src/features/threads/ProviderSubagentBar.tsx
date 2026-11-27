@@ -1,7 +1,7 @@
 import {
   formatProviderSubagentStatus,
   type ProviderSubagentStatus,
-} from "@exodus/client-runtime/state/thread-execution";
+} from "@exodus/client-runtime/execution";
 import { isOrchestrationV2WorkActive } from "@exodus/contracts/execution";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { View } from "react-native";

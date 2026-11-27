@@ -1,4 +1,4 @@
-import { isActiveSubagentStatus } from "@exodus/client-runtime/state/subagentRuntime";
+import { isActiveSubagentStatus } from "@exodus/client-runtime/execution";
 import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
 import { formatDuration } from "@exodus/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";

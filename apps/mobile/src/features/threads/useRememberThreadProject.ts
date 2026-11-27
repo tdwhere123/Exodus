@@ -1,7 +1,7 @@
 import { useFocusEffect } from "@react-navigation/native";
-import { isScratchProject } from "@exodus/client-runtime/state/projects";
-import { runAtomCommand } from "@exodus/client-runtime/state/runtime";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import { isScratchProject } from "@exodus/client-runtime/workspace";
+import { runAtomCommand } from "@exodus/client-runtime/transport/rpc";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import { AsyncResult } from "effect/reactivity";
 import { useCallback } from "react";
 

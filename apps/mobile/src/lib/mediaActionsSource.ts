@@ -1,4 +1,4 @@
-import type { MediaReference } from "@exodus/client-runtime/media-reference";
+import type { MediaReference } from "@exodus/client-runtime/content";
 import type { AssetResource } from "@exodus/contracts/content";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { FileBackedComposerAttachment } from "./composerImages";

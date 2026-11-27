@@ -1,7 +1,7 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useAuth } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
-import { offersLinkedEnvironments } from "@exodus/client-runtime/link-request";
+import { offersLinkedEnvironments } from "@exodus/client-runtime/host/connection";
 import {
   AuthAccessWriteScope,
   AuthMcpClientAccess,

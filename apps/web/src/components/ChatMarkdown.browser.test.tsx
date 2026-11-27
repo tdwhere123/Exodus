@@ -1,4 +1,4 @@
-import { MISSING_FILE_ACCESS_MESSAGE } from "@exodus/client-runtime/state/assets";
+import { MISSING_FILE_ACCESS_MESSAGE } from "@exodus/client-runtime/content";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactElement } from "react";

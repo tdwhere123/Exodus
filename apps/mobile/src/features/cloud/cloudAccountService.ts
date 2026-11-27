@@ -3,13 +3,13 @@ import {
   createCloudAccountService,
   ManagedRelay,
   setManagedRelaySession,
-} from "@exodus/client-runtime/relay";
+} from "@exodus/client-runtime/host/connection";
 import {
   reportAtomCommandResult,
   runAtomCommand,
   settleAsyncResult,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import * as Effect from "effect/Effect";
 
 import { runtime } from "../../lib/runtime";

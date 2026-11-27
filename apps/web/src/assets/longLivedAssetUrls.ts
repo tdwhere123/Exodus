@@ -5,7 +5,7 @@ import {
   assetUrlStateFromResult,
   blockedAssetUrlState,
   EMPTY_ASSET_URL_ATOM,
-} from "@exodus/client-runtime/state/assets";
+} from "@exodus/client-runtime/content";
 import { AssetResource, type AssetCreateUrlResult } from "@exodus/contracts/content";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";

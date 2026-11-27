@@ -8,7 +8,7 @@ import { EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/id
 import {
   AVAILABLE_CONNECTION_STATE,
   type SupervisorConnectionState,
-} from "@exodus/client-runtime/connection";
+} from "@exodus/client-runtime/host/connection";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { applyServerSettingsPatch } from "@exodus/shared/serverSettings";

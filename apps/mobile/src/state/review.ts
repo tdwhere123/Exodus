@@ -1,4 +1,4 @@
-import { createReviewEnvironmentAtoms } from "@exodus/client-runtime/state/review";
+import { createReviewEnvironmentAtoms } from "@exodus/client-runtime/workspace/source-control";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ReviewDiffPreviewSource } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";

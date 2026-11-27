@@ -4,7 +4,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { AtomCommandResult } from "@exodus/client-runtime/state/runtime";
+import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 

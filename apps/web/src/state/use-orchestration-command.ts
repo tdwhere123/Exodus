@@ -2,7 +2,7 @@ import type {
   AtomCommand,
   AtomCommandOptions,
   AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import {
   AuthOrchestrationOperateScope,
   EnvironmentAuthorizationError,

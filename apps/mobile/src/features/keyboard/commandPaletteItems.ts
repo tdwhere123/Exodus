@@ -1,4 +1,4 @@
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import {
   foldSearchQuery,
   PALETTE_SECONDARY_LIMIT,

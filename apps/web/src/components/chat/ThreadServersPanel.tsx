@@ -1,13 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import { AuthPreviewOperateScope, AuthTerminalOperateScope } from "@exodus/contracts/access";
 import type { DiscoveredLocalServer } from "@exodus/contracts/workspace";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { isLoopbackHost } from "@exodus/shared/preview";
 import { T, useGT, Var } from "gt-react";
 import { m } from "~/i18n/messages";

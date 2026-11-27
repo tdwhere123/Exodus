@@ -1,0 +1,95 @@
+import { describe, expect, it } from "@effect/vitest";
+import * as Layer from "effect/Layer";
+import * as Effect from "effect/Effect";
+import { Atom } from "effect/reactivity";
+
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import { BotId, Revision } from "@exodus/contracts/protocol/identity";
+import { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import * as Schema from "effect/Schema";
+
+import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/registry.ts";
+import { Persona } from "../../../src/bot/index.ts";
+import { createExodusDispatchCommand } from "../../../src/protocol/command/command.ts";
+
+const botId = BotId.make("bot-1");
+const revision1 = Revision.make(1);
+const revision2 = Revision.make(2);
+
+const decodeEnvelope = Schema.decodeSync(CommandEnvelope);
+
+describe("persona client helpers", () => {
+  it("binds persona dispatch to the operate permission", () => {
+    const dispatch = createExodusDispatchCommand(
+      Atom.runtime(
+        Layer.effect(
+          EnvironmentRegistry.EnvironmentRegistry,
+          Effect.die("Only reads command metadata"),
+        ),
+      ),
+    );
+    const envelope = Persona.makeEditAboutMeEnvelope({
+      requestId: "request-1",
+      expectedRevision: null,
+      content: "I prefer terse answers.",
+    });
+    expect(dispatch.requiredScopes(envelope)).toEqual([AuthOrchestrationOperateScope]);
+    expect(decodeEnvelope(envelope)).toEqual(envelope);
+    expect(envelope.command).toBe("persona.about_me.edit");
+  });
+
+  it("builds mutation envelopes and read RPC requests", () => {
+    const revert = Persona.makeRevertPersonaEnvelope({
+      requestId: "request-2",
+      selector: { kind: "about_me" },
+      expectedRevision: revision2,
+      targetRevision: revision1,
+    });
+    expect(revert.command).toBe("persona.revert");
+    expect(revert.payload).toMatchObject({
+      targetRevision: revision1,
+    });
+    const reset = Persona.makeResetPersonaEnvelope({
+      requestId: "request-3",
+      selector: { kind: "self_habits", botId },
+      expectedRevision: revision1,
+    });
+    expect(reset.command).toBe("persona.reset");
+  });
+
+  it("reads write results and empty documents", () => {
+    const empty = Persona.emptyPersonaDocument({ kind: "about_me" });
+    expect(empty.revision).toBeNull();
+    expect(empty.content).toBe("");
+    const document = { ...empty, revision: revision1, content: "hi", digest: "a".repeat(64) };
+    const committed = {
+      kind: "committed" as const,
+      selector: empty.selector,
+      revision: revision1,
+    };
+    const conflict = {
+      kind: "conflict" as const,
+      expectedRevision: revision1,
+      actualRevision: revision2,
+      selector: empty.selector,
+    };
+    expect(Persona.isPersonaWriteConflict(conflict)).toBe(true);
+    expect(Persona.isPersonaWriteConflict(committed)).toBe(false);
+    const documents = {
+      publicBaseline: Persona.emptyPersonaDocument({ kind: "public_baseline" }),
+      aboutMe: document,
+      selfAgreement: Persona.emptyPersonaDocument({
+        kind: "self_agreement",
+        botId,
+      }),
+      selfHabits: Persona.emptyPersonaDocument({ kind: "self_habits", botId }),
+    };
+    expect(Persona.currentPersonaDocument(documents, "aboutMe").content).toBe("hi");
+    expect(Persona.personaVersionRefsFromDocuments(documents)).toEqual({
+      publicBaselineVersion: null,
+      aboutMeVersion: revision1,
+      selfAgreementVersion: null,
+      selfHabitsVersion: null,
+    });
+  });
+});

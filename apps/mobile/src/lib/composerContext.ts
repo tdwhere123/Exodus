@@ -1,9 +1,9 @@
 import {
   collectComposerModelMentions,
   type ComposerModelMentionOccurrence,
-} from "@exodus/client-runtime/composer-model-mentions";
-import { isProviderSkillUserInvocable } from "@exodus/client-runtime/providerSkills";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+} from "@exodus/client-runtime/conversation";
+import { isProviderSkillUserInvocable } from "@exodus/client-runtime/execution";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { filePreviewKind } from "@exodus/shared/filePreview";
 import { videoMimeType } from "@exodus/shared/video";
 import { msg } from "gt-react-native";

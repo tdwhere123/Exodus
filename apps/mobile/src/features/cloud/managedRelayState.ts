@@ -4,11 +4,11 @@ import {
   deregisterManagedRelayEnvironment,
   managedRelaySessionAtom,
   readManagedRelaySnapshotState,
-} from "@exodus/client-runtime/relay";
+} from "@exodus/client-runtime/host/connection";
 import {
   createAtomCommandScheduler,
   createRuntimeCommand,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { RelayClientEnvironmentRecord } from "@exodus/contracts/host/relay";
 import { AsyncResult, Atom } from "effect/reactivity";

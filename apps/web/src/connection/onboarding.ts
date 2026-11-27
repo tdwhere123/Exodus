@@ -1,8 +1,8 @@
-import { ConnectionOnboarding } from "@exodus/client-runtime/connection";
+import { ConnectionOnboarding } from "@exodus/client-runtime/host/connection";
 import {
   createAtomCommandScheduler,
   createRuntimeCommand,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import type { DesktopSshEnvironmentTarget } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";

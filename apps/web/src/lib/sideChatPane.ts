@@ -1,13 +1,13 @@
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import {
   resolveSideThreadOpenTarget,
   type SideThreadOpenIntent,
-} from "@exodus/client-runtime/side-thread";
+} from "@exodus/client-runtime/legacy-ade/thread-ui";
 import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
 import type { ScopedThreadRef, SideThreadOpenTarget } from "@exodus/contracts/host";
 
 import type { ToolCallDiffTarget } from "../diffPanelStore";
-import type { LinkedThreadTarget } from "@exodus/client-runtime/linked-thread";
+import type { LinkedThreadTarget } from "@exodus/client-runtime/host/connection";
 import type { useNavigate } from "@tanstack/react-router";
 
 import { getClientSettings } from "../hooks/useSettings";

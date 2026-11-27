@@ -1,5 +1,5 @@
 import type { ScopedThreadRef } from "@exodus/contracts/host";
-import { isAtomCommandInterrupted } from "@exodus/client-runtime/state/runtime";
+import { isAtomCommandInterrupted } from "@exodus/client-runtime/transport/rpc";
 import * as Schema from "effect/Schema";
 
 import { resolveBrowserDefaults } from "~/browser/browserDefaults";

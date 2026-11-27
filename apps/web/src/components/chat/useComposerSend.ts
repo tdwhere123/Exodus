@@ -1,46 +1,26 @@
 import { msg } from "gt-react";
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
 import { isClearComposerCommand, parseSideChatCommand } from "@exodus/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
-  mergeDirectPreviewAnnotation,
-  resolveBackgroundDraftWorkspaceOptions,
-  shouldDockDraftHeroForSubmission,
-  buildExpiredTerminalContextToastCopy,
-  deriveComposerSendState,
-  boundAttachmentIds,
-  formatOutgoingPrompt,
-  optimisticMessageAttachments,
-  planComposerTurn,
-  sendTitleFallbackLabels,
-  snapshotComposerSend,
-  withMessageContext,
-  makeThreadErrorSetter,
-} from "../ChatView.logic";
+  mergeDirectPreviewAnnotation, resolveBackgroundDraftWorkspaceOptions, shouldDockDraftHeroForSubmission, buildExpiredTerminalContextToastCopy, deriveComposerSendState, boundAttachmentIds, formatOutgoingPrompt, optimisticMessageAttachments, planComposerTurn, sendTitleFallbackLabels, snapshotComposerSend, withMessageContext, makeThreadErrorSetter, } from "../ChatView.logic";
 import { isUsageLimitsCommand } from "@exodus/shared/usageLimits";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  DEFAULT_MODEL,
-  ProviderInteractionMode,
-  RuntimeMode,
-  type ModelSelection,
-} from "@exodus/contracts/execution";
+  DEFAULT_MODEL, ProviderInteractionMode, RuntimeMode, type ModelSelection, } from "@exodus/contracts/execution";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { PreviewAnnotationPayload, ScopedThreadRef } from "@exodus/contracts/host";
 import type { ResponseContextRecord, ThreadContextRecord } from "@exodus/contracts/content";
-import { deriveThreadTitleSeed } from "@exodus/client-runtime/operations";
-import { wasBootstrapThreadDeleted } from "@exodus/client-runtime/errors";
-import {
-  declinePendingApprovals,
-  sendApprovalFeedback,
-} from "@exodus/client-runtime/state/thread-requests";
+import { deriveThreadTitleSeed } from "@exodus/client-runtime/legacy-ade/thread-controls";
+import { wasBootstrapThreadDeleted } from "@exodus/client-runtime/host/diagnostics";
+import { declinePendingApprovals, sendApprovalFeedback } from "@exodus/client-runtime/execution";
 import {
   scopedThreadKey,
   scopeProjectRef,
   scopeThreadRef,
-} from "@exodus/client-runtime/environment";
+} from "@exodus/client-runtime/protocol/identity";
 import { createModelSelection } from "@exodus/shared/model";
 import { type SetStateAction, useLayoutEffect, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
@@ -49,7 +29,7 @@ import {
   settlePromise,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import {
   type ComposerSubmissionIntent,
   collapseExpandedComposerCursor,
@@ -102,7 +82,7 @@ import {
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
 import type { SideChatMessage } from "./useSideChat";
-import { type ComposerDispatchMode } from "@exodus/client-runtime/state/composer-dispatch";
+import type { ComposerDispatchMode } from "@exodus/client-runtime/conversation";
 import {
   getUploadedAttachments,
   refreshExpiredAttachmentUploads,
@@ -128,15 +108,11 @@ import {
   prepareTurnAttachments,
   restoreComposerDraft,
 } from "./chatViewSend";
-import type {
-  EnvironmentProject,
-  EnvironmentThreadShell,
-} from "@exodus/client-runtime/state/shell";
+import type { EnvironmentProject, EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import type { Dispatch } from "react";
-import type { ComposerThreadTarget } from "../../composerDraftStore";
+import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import type { SessionPhase } from "../../types";
-import type { DraftSessionState } from "../../composerDraftStore";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import type { useLogicalProjectEnvironments } from "../../hooks/useLogicalProjectEnvironments";
 import type { useDraftEnvironmentRouting } from "./useDraftEnvironmentRouting";

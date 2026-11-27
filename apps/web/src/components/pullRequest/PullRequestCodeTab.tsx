@@ -5,14 +5,14 @@ import {
   withFileDiffFold,
   withPullRequestDiffFold,
   type FileDiffFoldChoices,
-} from "@exodus/client-runtime/pull-request-diff-fold";
+} from "@exodus/client-runtime/workspace/source-control";
 import {
   parsePullRequestAnchor,
   pullRequestDiffPathMatches,
   pullRequestLinkCommit,
   resolvePullRequestAnchorRange,
 } from "@exodus/shared/pullRequestAnchor";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import type {
   CodeViewItem,
   DiffLineAnnotation,
@@ -78,10 +78,10 @@ import {
 import {
   canEditPullRequestComment,
   canResolvePullRequestThread,
-} from "@exodus/client-runtime/pull-request-editing";
-import { fileDiffRows } from "@exodus/client-runtime/review-guide-tour";
+  fileDiffRows,
+  orderDiffFilesForReview,
+} from "@exodus/client-runtime/workspace/source-control";
 import { isTestChangedFile } from "@exodus/shared/changedFileKind";
-import { orderDiffFilesForReview } from "@exodus/client-runtime/diff-file-order";
 import { isWorkspaceImagePreviewPath } from "@exodus/shared/mediaPreview";
 import {
   buildFileDiffIdentityKey,

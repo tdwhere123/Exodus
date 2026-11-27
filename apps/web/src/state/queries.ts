@@ -1,10 +1,10 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useAtomValue } from "@effect/atom-react";
 import { msg } from "gt-react";
-import {
-  type CheckpointDiffTarget,
-  type ComposerPathSearchTarget,
-} from "@exodus/client-runtime/state/threads";
+import type {
+  CheckpointDiffTarget,
+  ComposerPathSearchTarget,
+} from "@exodus/client-runtime/execution";
 import {
   createThreadSearchResultsAtomFamily,
   makeThreadSearchKey,
@@ -13,7 +13,7 @@ import {
   type SettledThreadSearch,
   type ThreadSearchResultsState,
   type ThreadSearchScope,
-} from "@exodus/client-runtime/state/thread-search";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import {
   ProjectSearchContentsError,
   PROJECT_SEARCH_CONTENTS_QUERY_MAX_LENGTH,
@@ -25,7 +25,7 @@ import {
 } from "@exodus/contracts/workspace";
 import { THREAD_SEARCH_QUERY_MAX_LENGTH } from "@exodus/contracts/legacy-ade";
 import { messageSearchTokens } from "@exodus/shared/paletteSearch";
-import { type VcsRefTarget } from "@exodus/client-runtime/state/vcs";
+import type { VcsRefTarget } from "@exodus/client-runtime/workspace/source-control";
 import type { EnvironmentId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2GetTurnItemResult } from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";

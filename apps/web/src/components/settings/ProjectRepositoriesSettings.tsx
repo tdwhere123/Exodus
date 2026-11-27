@@ -1,13 +1,11 @@
 import {
   filterFilesystemBrowseEntries,
   getFilesystemBrowsePath,
-} from "@exodus/client-runtime/state/filesystem";
-import {
   appendBrowsePathSegment,
   ensureBrowseDirectoryPath,
   getBrowseParentPath,
   suggestedTrackedFolders,
-} from "@exodus/client-runtime/state/projects";
+} from "@exodus/client-runtime/workspace";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
   PROJECT_TRACKED_FOLDERS_MAX,

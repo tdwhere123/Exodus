@@ -2,7 +2,7 @@ import { AuthTerminalOperateScope } from "@exodus/contracts/access";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
-import { scopeProjectRef } from "@exodus/client-runtime/environment";
+import { scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@exodus/shared/projectScripts";
 import { resolveTerminalSessionLabel } from "@exodus/shared/terminalLabelsCopy";
 import { useMessages } from "gt-react";

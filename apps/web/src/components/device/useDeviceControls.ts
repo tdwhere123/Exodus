@@ -1,5 +1,5 @@
 import { useAtomMount, useAtomSet, useAtomValue } from "@effect/atom-react";
-import type { DeviceHubAccess } from "@exodus/client-runtime/state/deviceHubAccess";
+import type { DeviceHubAccess } from "@exodus/client-runtime/workspace/device";
 import type { DeviceActionInput, DeviceSummary } from "@exodus/contracts/workspace";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useRef, useState } from "react";

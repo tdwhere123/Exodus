@@ -14,8 +14,8 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   formatProviderUpdateRequiredNotice,
   providerUpdateChannelLags,
-} from "@exodus/client-runtime/providerUpdateRequiredModels";
-import { groupModelsBySubProvider } from "@exodus/client-runtime/providerSubProviders";
+  groupModelsBySubProvider,
+} from "@exodus/client-runtime/execution";
 import { useNavigate } from "@tanstack/react-router";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import {
@@ -40,7 +40,7 @@ import {
   parseModelPickerLegacySectionKey,
   parseModelPickerModelKey,
 } from "./modelPickerKeys";
-import { rankModelPickerSearch } from "@exodus/client-runtime/model-search";
+import { rankModelPickerSearch } from "@exodus/client-runtime/execution";
 import {
   Combobox,
   ComboboxEmpty,

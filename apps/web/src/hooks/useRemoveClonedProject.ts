@@ -1,6 +1,6 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useRouter } from "@tanstack/react-router";
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import type { ScopedProjectRef } from "@exodus/contracts/host";
 import { msg } from "gt-react";
 

@@ -20,13 +20,13 @@ import type { OrchestrationMessageContext } from "@exodus/contracts/content";
 import {
   v2Now,
   v2Projection,
-} from "../../../../packages/client-runtime/test/state/orchestrationV2TestFixtures";
+} from "../../../../packages/client-runtime/test/testkit/orchestrationV2TestFixtures";
 import type { DraftComposerImageAttachment } from "../lib/composerImages";
-import type { PendingThreadRequests } from "@exodus/client-runtime/state/thread-requests";
 import {
+  type PendingThreadRequests,
   makeThreadRequestsResolvedAnnouncer,
   sendApprovalFeedback,
-} from "@exodus/client-runtime/state/thread-requests";
+} from "@exodus/client-runtime/execution";
 import { DateTime } from "effect";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -101,8 +101,8 @@ vi.mock("gt-react-native", async (importOriginal) => {
     useMessages: () => gt.mFallback,
   };
 });
-vi.mock("@exodus/client-runtime/state/context-window", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@exodus/client-runtime/state/context-window")>()),
+vi.mock("@exodus/client-runtime/execution", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@exodus/client-runtime/execution")>()),
   compactBeforeSendTokens: (input: { readonly selection: ModelSelection; readonly now: string }) =>
     input.selection.model === state.compactModel && input.now >= state.compactDueAt
       ? 248_000

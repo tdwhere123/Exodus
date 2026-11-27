@@ -1,15 +1,15 @@
 import { T, Var, msg, useGT, useMessages } from "gt-react";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { AgentElapsed } from "./AgentElapsed";
-import { projectedSubagentsToRuntime } from "@exodus/client-runtime/state/subagentRuntime";
+import { projectedSubagentsToRuntime } from "@exodus/client-runtime/execution";
 import { use, type ReactNode } from "react";
 import { useThreadShell, useProject } from "../../state/entities";
-import type { SideThreadOpenIntent } from "@exodus/client-runtime/side-thread";
+import type { SideThreadOpenIntent } from "@exodus/client-runtime/legacy-ade/thread-ui";
 import { SideThreadsOpenContext, useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useLinkedThreadOpener } from "../../state/linkedThreadView";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef, scopeProjectRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef, scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
 import { environmentThreadDetails } from "../../state/threads";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { MiddleTruncate } from "../ui/middle-truncate";
@@ -20,11 +20,8 @@ import {
   type HandoffEndpoints,
   type HandoffTimelineRun,
   resolveModelSwitchChange,
-} from "@exodus/client-runtime/handoff";
-import {
-  formatSubagentDisplayTitle,
-  subagentCardDetail,
-} from "@exodus/client-runtime/state/subagent-display";
+} from "@exodus/client-runtime/conversation";
+import { formatSubagentDisplayTitle, subagentCardDetail } from "@exodus/client-runtime/execution";
 import {
   ProviderDriverKind,
   type ProviderInstanceId,
@@ -70,7 +67,7 @@ import { subagentResumedSince } from "./V2LifecycleRow.logic";
 import { Button, InlineButton } from "../ui/button";
 import { T3Wordmark } from "../T3Wordmark";
 
-export type { HandoffTimelineRun } from "@exodus/client-runtime/handoff";
+export type { HandoffTimelineRun } from "@exodus/client-runtime/conversation";
 
 export function V2LifecycleRow(props: {
   readonly item: OrchestrationV2TurnItem;

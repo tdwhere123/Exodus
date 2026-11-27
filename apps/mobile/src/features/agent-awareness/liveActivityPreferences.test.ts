@@ -5,7 +5,7 @@ import * as Option from "effect/Option";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { ManagedRelay } from "@exodus/client-runtime/relay";
+import { ManagedRelay } from "@exodus/client-runtime/host/connection";
 
 import type { SavedRemoteConnection } from "../../lib/connection";
 import {

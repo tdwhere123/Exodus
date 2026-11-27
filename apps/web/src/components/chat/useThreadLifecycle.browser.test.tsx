@@ -1,6 +1,6 @@
 import * as Cause from "effect/Cause";
-import { scopedThreadKey, scopeThreadRef } from "@exodus/client-runtime/environment";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+import { scopedThreadKey, scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

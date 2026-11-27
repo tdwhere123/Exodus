@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { videoMimeType } from "@exodus/shared/video";
 import * as Effect from "effect/Effect";
 import { msg } from "gt-react-native";

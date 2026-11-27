@@ -1,12 +1,12 @@
-import { createCanvasFrameSink } from "@exodus/client-runtime/device/frame";
-import type { DuoControlState } from "@exodus/client-runtime/device/duo-control";
 import {
+  createCanvasFrameSink,
+  type DuoControlState,
   createDeviceStreamClient,
   type DeviceScreenSize,
   type DeviceStreamClient,
   type DeviceStreamStatus,
-} from "@exodus/client-runtime/device/stream";
-import type { DeviceHubAccess } from "@exodus/client-runtime/state/deviceHubAccess";
+  type DeviceHubAccess,
+} from "@exodus/client-runtime/workspace/device";
 import type { DevicePlatform } from "@exodus/contracts/workspace";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";

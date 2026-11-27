@@ -1,4 +1,4 @@
-import { scopedThreadKey } from "@exodus/client-runtime/environment";
+import { scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 
 // Lifecycle commands run in order, so a queued close ends whichever shell holds its ID by then.

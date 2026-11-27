@@ -2,8 +2,8 @@ import {
   connectionErrorText,
   connectionStatusText,
   type EnvironmentConnectionPresentation,
-} from "@exodus/client-runtime/connection";
-import type { MarkedText } from "@exodus/client-runtime/errors";
+} from "@exodus/client-runtime/host/connection";
+import type { MarkedText } from "@exodus/client-runtime/host/diagnostics";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 

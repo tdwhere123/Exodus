@@ -31,7 +31,7 @@ import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { expandedImageKey } from "./ExpandedImagePreview";
 import { registerThreadOverlay } from "./threadOverlayRetention";
-import { mediaReferenceFileName } from "@exodus/client-runtime/media-reference";
+import { mediaReferenceFileName } from "@exodus/client-runtime/content";
 import { mediaMimeType, mediaMimeTypeFromExtension } from "@exodus/shared/mediaPreview";
 
 interface ExpandedImageDialogProps {

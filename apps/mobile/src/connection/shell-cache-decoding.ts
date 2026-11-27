@@ -1,5 +1,8 @@
-import { StoredOrchestrationShellSnapshot } from "@exodus/client-runtime/platform";
-import { deferPullRequests, detachPullRequests } from "@exodus/client-runtime/state/shell";
+import {
+  StoredOrchestrationShellSnapshot,
+  deferPullRequests,
+  detachPullRequests,
+} from "@exodus/client-runtime/execution";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";

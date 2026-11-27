@@ -1,24 +1,23 @@
 import { msg } from "gt-react";
-import { errorDisplayMessage, thrownErrorMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage, thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { m } from "~/i18n/messages";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
-import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import type { ThreadPreviewState } from "../../previewStateStore";
-import { formatFilePathForClipboard } from "@exodus/client-runtime/media-actions";
+import { formatFilePathForClipboard } from "@exodus/client-runtime/content";
 import { resolvePathLinkTarget } from "@exodus/shared/fileLinks";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { RunId } from "@exodus/contracts/protocol/identity";
 import type { PreviewSessionSnapshot } from "@exodus/contracts/workspace";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import { sideThreadComposer, sideThreadKindOf } from "@exodus/client-runtime/side-thread";
+import { scopeThreadRef, scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
+import { sideThreadComposer, sideThreadKindOf } from "@exodus/client-runtime/legacy-ade/thread-ui";
 import { readThreadShell } from "../../state/entities";
-import { scopedThreadKey } from "@exodus/client-runtime/environment";
 import { useEffect } from "react";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/transport/rpc";
 import { useDiffPanelStore } from "../../diffPanelStore";
 import { type ThreadPanelPresentation } from "../../rightPanelLayout";
 import {

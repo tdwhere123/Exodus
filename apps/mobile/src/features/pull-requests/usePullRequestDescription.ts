@@ -1,12 +1,12 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   descriptionDraftInForce,
   settleDescriptionSave,
   startDescriptionSave,
   type DescriptionDraft,
-} from "@exodus/client-runtime/pull-request-editing";
-import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+} from "@exodus/client-runtime/workspace/source-control";
+import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import type { PullRequestDetail } from "@exodus/contracts/workspace";
 import { setMarkdownTaskChecked } from "@exodus/shared/markdownTaskEdits";
 import { AsyncResult } from "effect/reactivity";

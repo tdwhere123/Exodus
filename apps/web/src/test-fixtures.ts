@@ -1,4 +1,4 @@
-import { presentThreadShell } from "@exodus/client-runtime/state/shell";
+import { presentThreadShell } from "@exodus/client-runtime/execution";
 import {
   EnvironmentId,
   MessageId,

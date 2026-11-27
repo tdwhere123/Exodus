@@ -1,4 +1,6 @@
-import { createIssueTrackerEnvironmentAtoms } from "@exodus/client-runtime/state/issue-trackers";
+import {
+  createIssueTrackerEnvironmentAtoms,
+} from "@exodus/client-runtime/workspace/source-control";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 

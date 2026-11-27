@@ -27,7 +27,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   alternateComposerDispatchAction,
   resolveComposerDispatchMode,
-} from "@exodus/client-runtime/state/composer-dispatch";
+} from "@exodus/client-runtime/conversation";
 
 interface PendingActionState {
   questionIndex: number;

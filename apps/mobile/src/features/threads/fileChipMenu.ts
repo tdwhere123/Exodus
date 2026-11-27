@@ -1,4 +1,4 @@
-import { formatFilePathForClipboard } from "@exodus/client-runtime/media-actions";
+import { formatFilePathForClipboard } from "@exodus/client-runtime/content";
 import { fileBasename } from "@exodus/shared/path";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";

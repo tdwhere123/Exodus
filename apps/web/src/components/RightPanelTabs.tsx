@@ -1,11 +1,11 @@
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import {
   threadRuntimeIsActive,
   type EnvironmentThreadShell,
-} from "@exodus/client-runtime/state/shell";
+} from "@exodus/client-runtime/execution";
 import {
   useProjects,
   useQuietThreadShell,
@@ -15,7 +15,7 @@ import {
 import {
   threadPullRequestKeysEqual,
   visibleThreadPullRequests,
-} from "@exodus/client-runtime/thread-pull-requests";
+} from "@exodus/client-runtime/workspace/source-control";
 import type { ContextMenuItem } from "@exodus/contracts/host";
 import type { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
@@ -25,7 +25,7 @@ import type {
 } from "@exodus/contracts/workspace";
 import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import { getTerminalLabel } from "@exodus/shared/terminalLabelsCopy";
-import { formatSubagentDisplayTitle } from "@exodus/client-runtime/state/subagent-display";
+import { formatSubagentDisplayTitle } from "@exodus/client-runtime/execution";
 import {
   closestCenter,
   DndContext,

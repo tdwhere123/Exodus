@@ -39,7 +39,7 @@ import {
   resolveProjectDefaultProviderModelSelection,
 } from "./providerInstances";
 import { sortModelsForProviderInstance } from "./modelOrdering";
-import { resolveModelShortName } from "@exodus/client-runtime/provider-clients";
+import { resolveModelShortName } from "@exodus/client-runtime/execution";
 import { filterPiRuntimeProviders } from "./piRuntime";
 
 export const MAX_CUSTOM_MODEL_LENGTH = 256;

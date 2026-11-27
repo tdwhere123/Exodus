@@ -1,4 +1,4 @@
-import { AVAILABLE_CONNECTION_STATE } from "@exodus/client-runtime/connection";
+import { AVAILABLE_CONNECTION_STATE } from "@exodus/client-runtime/host/connection";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ServerConfig } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";

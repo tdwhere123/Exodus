@@ -77,7 +77,7 @@ vi.mock("../localApi", () => ({
     },
   }),
 }));
-vi.mock("@exodus/client-runtime/state/project-grouping", () => ({
+vi.mock("@exodus/client-runtime/workspace", () => ({
   deriveLogicalProjectKeyFromSettings: () => "project",
   derivePhysicalProjectKey: () => "project",
   selectProjectGroupingSettings: () => ({}),

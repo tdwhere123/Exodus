@@ -20,7 +20,7 @@ import {
   useGuideRunStore,
   type GuideProgress,
 } from "./guideRunStore";
-import { stepTourPosition, stopFilePaths } from "@exodus/client-runtime/review-guide-tour";
+import { stepTourPosition, stopFilePaths } from "@exodus/client-runtime/workspace/source-control";
 import { useGuideDiffFiles } from "./useGuideDiffFiles";
 
 export function GuideTour({

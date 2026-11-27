@@ -1,6 +1,6 @@
 import { pasteTextToFocusComposer, shouldRedirectInputToComposer } from "./composerFocusRedirect";
 import { readPastedComposerContext } from "../composerInlineTokenPaste";
-import { isPasteAsTextShortcut } from "@exodus/client-runtime/text-paste";
+import { isPasteAsTextShortcut } from "@exodus/client-runtime/conversation";
 import { useEffect, useRef } from "react";
 import { isMacPlatform } from "../../lib/utils";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";

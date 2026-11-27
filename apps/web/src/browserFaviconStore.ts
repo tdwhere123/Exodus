@@ -3,7 +3,7 @@ import {
   scopedProjectKey,
   scopedThreadKey,
   scopeProjectRef,
-} from "@exodus/client-runtime/environment";
+} from "@exodus/client-runtime/protocol/identity";
 import type {
   DesktopPreviewFavicon,
   ScopedProjectRef,

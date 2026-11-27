@@ -1,5 +1,7 @@
-import { createEnvironmentProjectAtoms } from "@exodus/client-runtime/state/projects";
-import { createProjectEnvironmentAtoms } from "@exodus/client-runtime/state/projects";
+import {
+  createEnvironmentProjectAtoms,
+  createProjectEnvironmentAtoms,
+} from "@exodus/client-runtime/workspace";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";

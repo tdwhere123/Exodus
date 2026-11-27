@@ -6,7 +6,7 @@ import type {
 import { Image } from "expo-image";
 import { Pressable, View } from "react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
-import { getQuestionAnswerText } from "@exodus/client-runtime/work-log/user-input";
+import { getQuestionAnswerText } from "@exodus/client-runtime/execution/work-log";
 import { AppText as Text } from "../../components/ui/AppText";
 import { assetImageSource } from "../../lib/assetImageSource";
 import { useAssetUrl } from "../../state/assets";

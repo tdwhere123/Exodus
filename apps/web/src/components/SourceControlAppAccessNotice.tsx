@@ -2,7 +2,7 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   readHostCredentialSettings,
   sourceControlClients,
-} from "@exodus/client-runtime/source-control-clients";
+} from "@exodus/client-runtime/workspace/source-control";
 import { ExternalLinkIcon } from "lucide-react";
 import { T, Var } from "gt-react";
 

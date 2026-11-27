@@ -1,10 +1,10 @@
-import { parseScopedThreadKey } from "@exodus/client-runtime/environment";
+import { parseScopedThreadKey } from "@exodus/client-runtime/protocol/identity";
 import { AuthPreviewOperateScope } from "@exodus/contracts/access";
 import type { DesktopPreviewBridge, DesktopPreviewOpenLinkEvent } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { FILL_PREVIEW_VIEWPORT } from "@exodus/contracts/workspace";
 import { useAtomValue } from "@effect/atom-react";
-import { runAtomCommand } from "@exodus/client-runtime/state/runtime";
+import { runAtomCommand } from "@exodus/client-runtime/transport/rpc";
 import { type ComponentProps, useState } from "react";
 
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";

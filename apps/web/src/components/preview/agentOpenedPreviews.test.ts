@@ -1,4 +1,4 @@
-import { scopedThreadKey, scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import type { DeviceServiceState, PreviewSessionSnapshot } from "@exodus/contracts/workspace";
 import { ThreadId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it, vi } from "vite-plus/test";

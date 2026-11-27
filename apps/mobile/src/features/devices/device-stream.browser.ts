@@ -1,7 +1,7 @@
 import {
   createDeviceStreamClient,
   type DeviceScreenSize,
-} from "@exodus/client-runtime/device/stream";
+} from "@exodus/client-runtime/workspace/device";
 
 import type { DeviceStreamConfiguration } from "./device-stream-document";
 

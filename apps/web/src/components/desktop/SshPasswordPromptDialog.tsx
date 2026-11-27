@@ -1,5 +1,5 @@
-import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import { settlePromise } from "@exodus/client-runtime/state/runtime";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
+import { settlePromise } from "@exodus/client-runtime/transport/rpc";
 import type { DesktopSshPasswordPromptRequest } from "@exodus/contracts/host";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";

@@ -31,11 +31,11 @@ import * as Schema from "effect/Schema";
 import { useEffect, useState } from "react";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import * as Option from "effect/Option";
-import { parseScopedThreadKey, scopedThreadKey } from "@exodus/client-runtime/environment";
+import { parseScopedThreadKey, scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
 import type {
   EnvironmentShellState,
   EnvironmentThreadShell,
-} from "@exodus/client-runtime/state/shell";
+} from "@exodus/client-runtime/execution";
 import { draftModelPickMatchesThread } from "@exodus/shared/model";
 
 import { writeFileAtomically } from "../lib/atomic-file";

@@ -2,9 +2,9 @@ import type { RelayEnvironmentStatusResponse } from "@exodus/contracts/host/rela
 import {
   orchestrationProtocolCompatibilityError,
   type EnvironmentConnectionPhase,
-} from "@exodus/client-runtime/connection";
-import { errorDisplayMessage } from "@exodus/client-runtime/errors";
-import { relayOfflineReasonMessage } from "@exodus/client-runtime/relay";
+  relayOfflineReasonMessage,
+} from "@exodus/client-runtime/host/connection";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";

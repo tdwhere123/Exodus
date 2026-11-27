@@ -1,4 +1,4 @@
-import { secondTick } from "@exodus/client-runtime/clock";
+import { secondTick } from "@exodus/client-runtime/host";
 import { useSyncExternalStore } from "react";
 
 export function useNowSecond(): number {

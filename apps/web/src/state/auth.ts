@@ -1,4 +1,4 @@
-import { createAuthEnvironmentAtoms } from "@exodus/client-runtime/state/auth";
+import { createAuthEnvironmentAtoms } from "@exodus/client-runtime/access";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 

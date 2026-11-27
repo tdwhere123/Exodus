@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import {
+  sourceControlClients,
   applyPullRequestSummaryEdits,
   createLinkedPullRequestSummaryAtomFamily,
   createPullRequestEnvironmentAtoms,
@@ -8,7 +8,7 @@ import {
   pullRequestPendingEditsFor,
   pullRequestHostAnswer,
   type PullRequestPendingEdit,
-} from "@exodus/client-runtime/state/pull-requests";
+} from "@exodus/client-runtime/workspace/source-control";
 import {
   PullRequestListResult,
   PullRequestOperationError,
@@ -27,7 +27,7 @@ import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identi
 import {
   threadPullRequestKeyOf,
   visibleThreadPullRequests,
-} from "@exodus/client-runtime/thread-pull-requests";
+} from "@exodus/client-runtime/workspace/source-control";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

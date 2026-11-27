@@ -1,10 +1,10 @@
-import * as Effect from "effect/Effect";
 import { msg } from "gt-react";
+import type { HttpClient } from "effect/http";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import type { HttpClient } from "effect/http";
 import {
   EnvironmentCloudEndpointUnavailableError,
   EnvironmentHttpBadRequestError,
@@ -21,10 +21,17 @@ import type {
   RelayEnvironmentLinkResponse,
   RelayManagedEndpointProviderKind,
 } from "@exodus/contracts/host/relay";
-import { EnvironmentRegistry, EnvironmentSupervisor } from "@exodus/client-runtime/connection";
-import { request, runStream } from "@exodus/client-runtime/rpc";
-import { ManagedRelay, relayRequestFailureDetail } from "@exodus/client-runtime/relay";
-import { executeConnectedEnvironmentHttpRequest } from "@exodus/client-runtime/state/environmentHttpAuth";
+import {
+  EnvironmentRegistry,
+  EnvironmentSupervisor,
+  ManagedRelay,
+  relayRequestFailureDetail,
+} from "@exodus/client-runtime/host/connection";
+import {
+  request,
+  runStream,
+  executeConnectedEnvironmentHttpRequest,
+} from "@exodus/client-runtime/transport/rpc";
 
 import { m } from "../i18n/messages";
 import { resolveCloudPublicConfig } from "./publicConfig";

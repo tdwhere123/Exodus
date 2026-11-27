@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { useRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";

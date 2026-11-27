@@ -4,7 +4,7 @@ import {
   AuthTerminalOperateScope,
 } from "@exodus/contracts/access";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import { getTerminalLabel } from "@exodus/shared/terminalLabelsCopy";
 import { agentControlledBrowserCloseConfirmation } from "../components/ChatView.logic";
 import { closePreviewSession } from "../components/preview/closePreviewSession";

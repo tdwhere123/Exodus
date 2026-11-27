@@ -1,8 +1,8 @@
-import {
-  type AddProjectRemoteSource,
-  type NewProjectPublishTarget,
-} from "@exodus/client-runtime/operations/projects";
-import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import type {
+  AddProjectRemoteSource,
+  NewProjectPublishTarget,
+} from "@exodus/client-runtime/workspace";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import type { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import { FolderGit2Icon, LinkIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";

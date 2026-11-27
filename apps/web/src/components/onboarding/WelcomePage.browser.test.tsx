@@ -32,7 +32,7 @@ const state = vi.hoisted(() => ({
   refreshLinkState: vi.fn(),
 }));
 
-vi.mock(import("@exodus/client-runtime/state/session"), async (original) => {
+vi.mock(import("@exodus/client-runtime/access"), async (original) => {
   const actual = await original();
   return {
     ...actual,

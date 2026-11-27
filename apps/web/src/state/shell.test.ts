@@ -2,9 +2,9 @@ import {
   AVAILABLE_CONNECTION_STATE,
   BearerConnectionTarget,
   PrimaryConnectionTarget,
-} from "@exodus/client-runtime/connection";
-import type { EnvironmentCatalogState } from "@exodus/client-runtime/state/connections";
-import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "@exodus/client-runtime/state/shell";
+  type EnvironmentCatalogState,
+} from "@exodus/client-runtime/host/connection";
+import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "@exodus/client-runtime/execution";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";

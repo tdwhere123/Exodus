@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   deriveWorkflowGroups,
   projectedSubagentsToRuntime,
-} from "@exodus/client-runtime/state/subagentRuntime";
+} from "@exodus/client-runtime/execution";
 import { NodeId, ProviderDriverKind, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2SubagentWorkflow } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";

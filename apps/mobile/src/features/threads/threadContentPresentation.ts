@@ -1,5 +1,5 @@
-import { type EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
-import type { EnvironmentThreadStatus } from "@exodus/client-runtime/state/threads";
+import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/host/connection";
+import type { EnvironmentThreadStatus } from "@exodus/client-runtime/execution";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";

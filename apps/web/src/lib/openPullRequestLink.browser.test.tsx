@@ -1,5 +1,5 @@
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
-import { scopeThreadRef, scopedThreadKey } from "@exodus/client-runtime/environment";
+import { scopeThreadRef, scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

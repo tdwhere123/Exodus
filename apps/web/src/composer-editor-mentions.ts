@@ -1,4 +1,4 @@
-import { collectComposerModelMentions } from "@exodus/client-runtime/composer-model-mentions";
+import { collectComposerModelMentions } from "@exodus/client-runtime/conversation";
 import type { AssistantCitation } from "@exodus/contracts/content";
 import { collectAssistantCitations } from "@exodus/shared/assistantCitations";
 import { collectComposerContextReferences } from "@exodus/shared/composerContextReferences";

@@ -1,6 +1,6 @@
 import { T, useGT, useMessages, Var } from "gt-react";
-import type { SideThreadOpenIntent } from "@exodus/client-runtime/side-thread";
-import { threadErrorText } from "@exodus/client-runtime/state/threads";
+import type { SideThreadOpenIntent } from "@exodus/client-runtime/legacy-ade/thread-ui";
+import { threadErrorText } from "@exodus/client-runtime/execution";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
@@ -22,9 +22,9 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import type { ServerProviderSkill } from "@exodus/contracts/host";
-import { parseScopedThreadKey } from "@exodus/client-runtime/environment";
-import { resolveWorkGroupScrollAnchor } from "@exodus/client-runtime/work-log/scroll-anchor";
-import type { WorkflowOpening } from "@exodus/client-runtime/state/subagentRuntime";
+import { parseScopedThreadKey } from "@exodus/client-runtime/protocol/identity";
+import { resolveWorkGroupScrollAnchor } from "@exodus/client-runtime/execution/work-log";
+import type { WorkflowOpening } from "@exodus/client-runtime/execution";
 import { observeResize } from "~/lib/observeResize";
 import { useStableCallback } from "~/hooks/useStableCallback";
 
@@ -78,7 +78,7 @@ import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { type AssistantCitationRequest } from "./AssistantCitationSource";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
-import { worktreeSetupAgentStarted } from "@exodus/client-runtime/worktree-setup";
+import { worktreeSetupAgentStarted } from "@exodus/client-runtime/workspace";
 import { resolveCitationPhase, type CitedHistory } from "./citationProcedure";
 import {
   resolveTimelineIsAtEnd,

@@ -1,7 +1,7 @@
 import {
   nextThreadAnnouncement,
   type ThreadAnnouncementMemory,
-} from "@exodus/client-runtime/state/thread-activity-announcement";
+} from "@exodus/client-runtime/legacy-ade/thread-controls";
 import { RunId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 

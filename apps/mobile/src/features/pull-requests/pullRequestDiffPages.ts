@@ -1,5 +1,7 @@
-import { orderDiffFilesForReview } from "@exodus/client-runtime/diff-file-order";
-import type { ChangeRequestTerminology } from "@exodus/client-runtime/source-control-clients";
+import {
+  orderDiffFilesForReview,
+  type ChangeRequestTerminology,
+} from "@exodus/client-runtime/workspace/source-control";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import type { PullRequestDiffResult } from "@exodus/contracts/workspace";
 import { msg } from "gt-react-native";

@@ -3,16 +3,17 @@ import {
   linkBackBlockLabel,
   linkBatchFailureLabel,
   linkWithMintedCode,
-} from "@exodus/client-runtime/link-batch";
-import { ANOTHER_ADDRESS, linkRequestFailureMessage } from "@exodus/client-runtime/link-request";
+  ANOTHER_ADDRESS,
+  linkRequestFailureMessage,
+} from "@exodus/client-runtime/host/connection";
 import { AuthAccessWriteScope, type AuthMcpClientAccess } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { PeerLinkSummary } from "@exodus/contracts/host";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@exodus/client-runtime/state/runtime";
-import { peerLinkHealth, type PeerLinkHealth } from "@exodus/client-runtime/state/peerLinks";
+} from "@exodus/client-runtime/transport/rpc";
+import { peerLinkHealth, type PeerLinkHealth } from "@exodus/client-runtime/host/connection";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";

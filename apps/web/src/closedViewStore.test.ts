@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import { ThreadId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   INCOGNITO_BROWSER_PROFILE_ID,

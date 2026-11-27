@@ -2,7 +2,7 @@ import {
   ANOTHER_ADDRESS,
   type LinkableMachine,
   linkDestination,
-} from "@exodus/client-runtime/link-request";
+} from "@exodus/client-runtime/host/connection";
 import { T, useGT } from "gt-react";
 import { useId } from "react";
 

@@ -1,6 +1,6 @@
-import { scopeThreadRef, scopedThreadKey } from "@exodus/client-runtime/environment";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
-import { runAtomCommand } from "@exodus/client-runtime/state/runtime";
+import { scopeThreadRef, scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
+import { runAtomCommand } from "@exodus/client-runtime/transport/rpc";
 import type { AtomRegistry } from "effect/reactivity";
 
 import { environmentThreadShells, threadEnvironment } from "../state/threads";

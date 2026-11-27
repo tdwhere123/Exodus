@@ -1,4 +1,4 @@
-import { createReviewEnvironmentAtoms } from "@exodus/client-runtime/state/review";
+import { createReviewEnvironmentAtoms } from "@exodus/client-runtime/workspace/source-control";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 

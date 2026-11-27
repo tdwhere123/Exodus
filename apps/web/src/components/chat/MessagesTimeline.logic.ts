@@ -1,24 +1,19 @@
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
-import { worktreeSetupAgentStarted } from "@exodus/client-runtime/worktree-setup";
-import { resolveUserMessagePresentation } from "@exodus/client-runtime/user-message";
-import {
-  isLiveSubagentTurnItem,
-  waitingOnSubagentsLabel,
-} from "@exodus/client-runtime/state/subagentRuntime";
+import { worktreeSetupAgentStarted } from "@exodus/client-runtime/workspace";
+import { resolveUserMessagePresentation } from "@exodus/client-runtime/conversation";
+import { isLiveSubagentTurnItem, waitingOnSubagentsLabel } from "@exodus/client-runtime/execution";
 import * as Equal from "effect/Equal";
 import { shallow } from "zustand/vanilla/shallow";
 import {
   IDLE_COMPACTING_LABELS,
   IDLE_COMPACTION_TITLES,
-} from "@exodus/client-runtime/user-message";
-import type { HandoffTimelineRun } from "@exodus/client-runtime/handoff";
+  type HandoffTimelineRun,
+} from "@exodus/client-runtime/conversation";
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
 import {
   commandDisplayText,
   commandProgramName,
-} from "@exodus/client-runtime/work-log/command-label";
-import {
   commandlessCommandLabel,
   genericCommandStatusLabel,
   liveActivityToolStatus,
@@ -32,7 +27,7 @@ import {
   type ToolGroupSummaryKind,
   liveThoughtLine,
   workEntryHiddenByToolCallVisibility,
-} from "@exodus/client-runtime/work-log/presentation";
+} from "@exodus/client-runtime/execution/work-log";
 import {
   deriveRevertTurnCountByUserMessageId,
   isStreamingMessageTextUpdate,
@@ -65,7 +60,7 @@ import {
   type RuntimeRequestId,
 } from "@exodus/contracts/protocol/identity";
 import type { WorktreeSetupSnapshot } from "@exodus/contracts/workspace";
-import type { ThreadRunSummary } from "@exodus/client-runtime/state/shell";
+import type { ThreadRunSummary } from "@exodus/client-runtime/execution";
 import type { ToolCallVisibility } from "@exodus/contracts/host/settings";
 import { resolveExodusMcpToolDefinition } from "@exodus/shared/exodusMcpToolPresentation";
 import { compactDynamicToolOutput } from "@exodus/shared/toolOutput";

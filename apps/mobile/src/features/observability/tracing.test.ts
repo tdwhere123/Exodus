@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { vi } from "vite-plus/test";
 
-import { layerRemoteHttpClient } from "@exodus/client-runtime/rpc";
+import { layerRemoteHttpClient } from "@exodus/client-runtime/transport/rpc";
 import { withRelayClientTracing } from "@exodus/shared/relayTracing";
 
 import * as Tracing from "./tracing";

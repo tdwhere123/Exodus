@@ -1,6 +1,6 @@
 import { pipe } from "effect/Function";
 import type { DesktopBridge } from "@exodus/contracts/host";
-import { safeErrorLogAttributes } from "@exodus/client-runtime/errors";
+import { safeErrorLogAttributes } from "@exodus/client-runtime/host/diagnostics";
 import * as Schema from "effect/Schema";
 import { useSyncExternalStore } from "react";
 import {

@@ -1,4 +1,4 @@
-import type { ChangeRequestTerminology } from "@exodus/client-runtime/source-control-clients";
+import type { ChangeRequestTerminology } from "@exodus/client-runtime/workspace/source-control";
 import { msg } from "gt-react";
 
 import { m } from "~/i18n/messages";

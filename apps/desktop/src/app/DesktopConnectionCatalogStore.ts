@@ -1,4 +1,6 @@
-import { ConnectionCatalogDocument as RuntimeConnectionCatalogDocument } from "@exodus/client-runtime/platform";
+import {
+  ConnectionCatalogDocument as RuntimeConnectionCatalogDocument,
+} from "@exodus/client-runtime/host/connection";
 import { fromLenientJson } from "@exodus/shared/schemaJson";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";

@@ -1,8 +1,7 @@
-import type { DraftId } from "~/composerDraftStore";
-import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDraftStore";
+import { type DraftId, composerDraftHasUserContent, useComposerDraftStore } from "~/composerDraftStore";
 import { resolveEnvironmentMachineKind, type ScopedProjectRef } from "@exodus/contracts/host";
-import { scopedProjectKey, scopeProjectRef } from "@exodus/client-runtime/environment";
-import { isScratchProject } from "@exodus/client-runtime/state/projects";
+import { scopedProjectKey, scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
+import { isScratchProject } from "@exodus/client-runtime/workspace";
 import { T, useGT, Var } from "gt-react";
 import { FolderPlusIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
@@ -21,7 +20,7 @@ import {
   deriveLogicalProjectKeyFromSettings,
   pickableProjectGroups,
   selectProjectGroupingSettings,
-} from "@exodus/client-runtime/state/project-grouping";
+} from "@exodus/client-runtime/workspace";
 import {
   buildSidebarProjectPickerEntries,
   projectGroupsSpanEnvironments,
