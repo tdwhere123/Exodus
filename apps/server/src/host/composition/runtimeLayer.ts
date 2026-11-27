@@ -12,6 +12,7 @@ import { associateExecutionRun } from "../../exodus/runtime/executionSnapshots.t
 import { invalidatePromotedScratchBindings } from "../../exodus/authorization/scratchBindingPromotion.ts";
 import { updateMainUserMessageSource } from "../../exodus/sources/mainMessageSources.ts";
 import * as BotService from "../../exodus/bots/BotService.ts";
+import * as FormalSourceCatalog from "../../exodus/experience/FormalSourceCatalog.ts";
 import * as ChapterService from "../../exodus/chapters/chapterService.ts";
 import { RichContentService } from "../../exodus/rich-content/richContentService.ts";
 import * as ContextAssembler from "../../exodus/context/ContextAssembler.ts";
@@ -23,6 +24,8 @@ import * as MilestoneDeepLink from "../../exodus/notifications/milestoneDeepLink
 import { awaitStartupRecovery } from "../../exodus/recovery/startupBarriers.ts";
 import { ObservationExecutionAdmission } from "../../exodus/observation/observationExecution.ts";
 import { layerAutomationGrants } from "../../exodus/observation/automationGrants.ts";
+import * as ObservationFactSinkLive from "../../exodus/observation/core/ObservationFactSinkLive.ts";
+import * as ObservationFeedLive from "../../exodus/observation/core/ObservationFeedLive.ts";
 import { Workflows } from "../../workflows/Workflows.ts";
 import * as ObservationQuery from "../../exodus/observation/observationQuery.ts";
 import * as PersonaDocuments from "../../exodus/persona/PersonaDocuments.ts";
@@ -51,6 +54,7 @@ import * as ProviderInstallationGate from "../../provider/installation/ProviderI
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../../project/ProjectSetupScriptRunner.ts";
 import * as PullRequestSharedObservation from "../../pullRequest/observation/PullRequestSharedObservation.ts";
+import { writePullRequestWatchFactsInTx } from "../../pullRequest/observation/pullRequestWatchDelivery.ts";
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import * as ScratchThreadPromotion from "../../project/ScratchThreadPromotion.ts";
 import * as CheckpointCaptureService from "../../orchestration-v2/checkpoints/CheckpointCaptureService.ts";
@@ -67,6 +71,7 @@ import * as ThreadViewers from "../../orchestration-v2/live/ThreadViewers.ts";
 import * as EventStore from "../../orchestration-v2/journal/EventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Orchestrator from "../../orchestration-v2/commands/Orchestrator.ts";
+import { PullRequestWatchFactCommitParticipant } from "../../orchestration-v2/commands/pullRequestWatchFacts.ts";
 import * as ProjectionStore from "../../orchestration-v2/projection/ProjectionStore.ts";
 import * as ProjectionMaintenance from "../../orchestration-v2/projection/ProjectionMaintenance.ts";
 import * as ProjectStore from "../../orchestration-v2/projects/ProjectStore.ts";
@@ -305,6 +310,15 @@ const layerRunFinalizationServiceProvided = RunFinalizationService.layer.pipe(
   Layer.provide(Layer.merge(layerCheckpointCaptureServiceProvided, ProjectionStore.layer)),
 );
 
+const layerPullRequestWatchFactCommit = Layer.effect(
+  PullRequestWatchFactCommitParticipant,
+  Effect.map(
+    OrchestrationEventStore.OrchestrationEventStore,
+    ({ notifyExodusCommitted }): typeof PullRequestWatchFactCommitParticipant.Service =>
+      (events, batch) => writePullRequestWatchFactsInTx(events, batch, notifyExodusCommitted),
+  ),
+).pipe(Layer.provide(layerEventInfrastructure));
+
 const layerOrchestratorProvided = Orchestrator.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -314,6 +328,7 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
       layerEventSink,
       layerCommandReceiptStoreProvided,
       layerContextHandoffServiceProvided,
+      layerPullRequestWatchFactCommit,
       IdAllocator.layer,
       ProjectStore.layer,
       TaskFolderStore.layer,
@@ -589,6 +604,9 @@ export const layerProduction = Layer.mergeAll(
   RichContentService.layer,
   MilestoneDeepLink.layer,
   ObservationQuery.layer,
+  ObservationFactSinkLive.layer,
+  ObservationFeedLive.layer,
+  FormalSourceCatalog.layer,
   layerObservationExecutionAdmission,
   layerAutomationGrants.pipe(
     Layer.provide(Layer.merge(layerCommandAdmission, layerEventInfrastructure)),

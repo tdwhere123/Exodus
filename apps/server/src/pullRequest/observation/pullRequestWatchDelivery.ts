@@ -10,12 +10,8 @@ import {
   type ThreadPullRequestLink,
   type ThreadPullRequestWatch,
 } from "@exodus/contracts";
-import {
-  type ObservationEvent,
-  ObservationSubscriptionId,
-} from "@exodus/contracts/exodus";
+import { ObservationSubscriptionId } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -25,10 +21,10 @@ import {
   createSubscriptionInTx,
   readCursorInTx,
   readSubscriptionInTx,
-  notifyObservationCommitted,
   recordObservationFactInTx,
 } from "../../exodus/observation/observationStore.ts";
 import type { OrchestratorV2Error } from "../../orchestration-v2/commands/errors.ts";
+import { PullRequestWatchFactBatch } from "../../orchestration-v2/commands/pullRequestWatchFacts.ts";
 import {
   combinePullRequestWatchWakes,
   type PullRequestWatchWake,
@@ -75,7 +71,7 @@ export const pullRequestWatchSyncEntry = ({
   ...(endedWatch === undefined ? {} : { endedWatch }),
 });
 
-function watchSyncCommand(
+function buildWatchSyncCommand(
   items: readonly [PullRequestWatchNotice, ...ReadonlyArray<PullRequestWatchNotice>],
   native: boolean,
   commandId: CommandId,
@@ -121,17 +117,16 @@ function watchSyncCommand(
   };
 }
 
-const recordPullRequestWatchFactsInTx = Effect.fnUntraced(function* (input: {
-  readonly subscriptionId: ObservationSubscriptionId;
-  readonly projectId: ProjectId;
-  readonly now: string;
-  readonly updates: ReadonlyArray<{
+const appendWatchObservationsInTx = Effect.fn("PullRequestWatchDelivery.appendFacts")(function* (
+  projectId: ProjectId,
+  updates: ReadonlyArray<{
     readonly key: ThreadPullRequestKey;
     readonly eventKey: string;
     readonly payload: Schema.Json;
-  }>;
-}) {
-  const { subscriptionId, projectId, now, updates } = input;
+  }>,
+) {
+  const subscriptionId = ObservationSubscriptionId.make(`pull-request-watches:${projectId}`);
+  const now = DateTime.formatIso(yield* DateTime.now);
   const subscription =
     (yield* readSubscriptionInTx(subscriptionId)) ??
     (yield* createSubscriptionInTx({
@@ -150,10 +145,9 @@ const recordPullRequestWatchFactsInTx = Effect.fnUntraced(function* (input: {
       createdAt: now,
       updatedAt: now,
     }));
-  const events: ObservationEvent[] = [];
   for (const update of updates) {
     const cursor = yield* readCursorInTx(subscriptionId);
-    const result = yield* recordObservationFactInTx({
+    yield* recordObservationFactInTx({
       subscriptionId,
       expectedSubscriptionVersion: subscription.version,
       dedupeKey: update.eventKey,
@@ -174,41 +168,27 @@ const recordPullRequestWatchFactsInTx = Effect.fnUntraced(function* (input: {
       },
       notificationView: true,
     });
-    events.push(result.event);
   }
-  return events;
-})
-export class PullRequestWatchFactBatch extends Context.Reference<{
-  readonly commandId: CommandId;
-  readonly items: readonly PullRequestWatchNotice[];
-} | undefined>("@exodus/server/pullRequest/PullRequestWatchFactBatch", {
-  defaultValue: () => undefined,
-}) {}
+});
 
 export const writePullRequestWatchFactsInTx = Effect.fn("PullRequestWatchDelivery.recordFacts")(
   function* (
     events: readonly OrchestrationV2DomainEvent[],
-    items: readonly PullRequestWatchNotice[],
+    { projectId, items }: PullRequestWatchFactBatch,
+    notifyCommitted: Effect.Effect<void>,
   ) {
-    const first = items[0];
-    if (first === undefined) return;
-    const { projectId } = first.target.thread;
-    const now = DateTime.formatIso(yield* DateTime.now);
-    const updates = items.flatMap(({ target, payload }) => {
-      const key = normalizeThreadPullRequestKey(target.link);
+    const updates = items.flatMap(({ key, payload }) => {
       const recorded = events.find(
-        (event) => event.type === "thread.pull-request-link-updated" &&
+        (event) =>
+          event.type === "thread.pull-request-link-updated" &&
           threadPullRequestKeyOf(event.payload) === threadPullRequestKeyOf(key),
       );
       return recorded === undefined ? [] : [{ key, payload, eventKey: recorded.id }];
     });
     if (updates.length === 0) return;
-    yield* recordPullRequestWatchFactsInTx({
-      subscriptionId: ObservationSubscriptionId.make(`pull-request-watches:${projectId}`),
-      projectId,
-      now,
-      updates,
-    });
+    const sql = yield* SqlClient.SqlClient;
+    yield* appendWatchObservationsInTx(projectId, updates);
+    yield* sql.afterCommit(notifyCommitted);
   },
 );
 
@@ -218,8 +198,11 @@ export const dispatchPullRequestWatchBatch = Effect.fn("PullRequestWatchDelivery
     readonly commandId: CommandId;
     readonly messageId: MessageId;
     readonly dispatch: (
-      command: ReturnType<typeof watchSyncCommand>,
-    ) => Effect.Effect<{ readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent> }, OrchestratorV2Error>;
+      command: ReturnType<typeof buildWatchSyncCommand>,
+    ) => Effect.Effect<
+      { readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent> },
+      OrchestratorV2Error
+    >;
     readonly sql: SqlClient.SqlClient | undefined;
     readonly authorization: SourceAuthorization["Service"] | undefined;
     readonly onSuppressed: (suppression: PullRequestWakeSuppression) => Effect.Effect<void>;
@@ -240,23 +223,30 @@ export const dispatchPullRequestWatchBatch = Effect.fn("PullRequestWatchDelivery
           onSuppressed: input.onSuppressed,
         })
       : undefined;
-    const command = watchSyncCommand(
+    const command = buildWatchSyncCommand(
       items,
       binding === undefined && decision?.allowed === true && decision.subject === "native",
       commandId,
       input.messageId,
     );
     const dispatch = input.dispatch(command).pipe(
-      Effect.provideService(PullRequestWatchFactBatch, { commandId, items }),
+      Effect.provideService(PullRequestWatchFactBatch, {
+        commandId,
+        projectId,
+        items: items.map(({ target, payload, commentOnly }) => ({
+          key: normalizeThreadPullRequestKey(target.link),
+          payload,
+          commentOnly: commentOnly === true,
+        })),
+      }),
     );
     const withAuth =
       authorization === undefined
         ? dispatch
         : Effect.provideService(dispatch, SourceAuthorization, authorization);
-    const { storedEvents } = yield* sql === undefined
-      ? withAuth
-      : Effect.provideService(withAuth, SqlClient.SqlClient, sql);
-    yield* notifyObservationCommitted;
+    const { storedEvents } = yield* (
+      sql === undefined ? withAuth : Effect.provideService(withAuth, SqlClient.SqlClient, sql)
+    );
     return storedEvents.some(
       ({ event }) => event.type === "message.updated" && event.payload.id === input.messageId,
     );

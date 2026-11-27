@@ -3,16 +3,15 @@ import {
   CommandId,
   EventId,
   MessageId,
+  ProjectId,
   ThreadId,
   type ThreadPullRequestLink,
   type ThreadPullRequestWatch,
 } from "@exodus/contracts";
-import {
-  BindingId,
-  ConversationId,
-} from "@exodus/contracts/exodus";
+import { BindingId, ConversationId } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as PubSub from "effect/PubSub";
 import * as SqlClient from "effect/sql/SqlClient";
 import { TestClock } from "effect/testing";
 
@@ -32,10 +31,17 @@ import {
 } from "../../exodus/authorization/Authorization.testkit.ts";
 import {
   dispatchPullRequestWatchBatch,
-  PullRequestWatchFactBatch,
   writePullRequestWatchFactsInTx,
   type PullRequestWatchNotice,
 } from "../../../src/pullRequest/observation/pullRequestWatchDelivery.ts";
+import { OrchestratorV2 } from "../../../src/orchestration-v2/commands/Orchestrator.ts";
+import { PullRequestWatchFactBatch } from "../../../src/orchestration-v2/commands/pullRequestWatchFacts.ts";
+import { EventSinkV2 } from "../../../src/orchestration-v2/commit/EventSink.ts";
+import { OrchestrationEventStore } from "../../../src/persistence/OrchestrationEventStore.ts";
+import {
+  layerSharedApplicationDataPlaneTest,
+  modelSelection,
+} from "../../host/composition/runtimeLayer.testkit.ts";
 
 const NOW = "2026-11-26T10:00:00.000Z";
 const STARTED_AT = "2026-11-26T09:50:00.000Z";
@@ -123,7 +129,6 @@ const seedWatchThread = Effect.fn("PullRequestWatchDeliveryFixture.seed")(functi
   return threadId;
 });
 
-
 const dispatchWatch = Effect.fn("PullRequestWatchDeliveryFixture.dispatch")(function* (
   threadId: ThreadId,
 ) {
@@ -139,25 +144,28 @@ const dispatchWatch = Effect.fn("PullRequestWatchDeliveryFixture.dispatch")(func
     payload: link,
   };
   return yield* dispatchPullRequestWatchBatch({
-    items: [{
-      target: { thread: { id: threadId, projectId: projectA }, link, watch },
-      next: watch,
-      payload: { checks: "updated" },
-      wake: nativeWake,
-    }],
+    items: [
+      {
+        target: { thread: { id: threadId, projectId: projectA }, link, watch },
+        next: watch,
+        payload: { checks: "updated" },
+        wake: nativeWake,
+      },
+    ],
     commandId,
     messageId: MessageId.make("message:pr-watch-delivery"),
-    dispatch: (command) => Effect.gen(function* () {
-      assert.equal(command.type, "thread.pull-request-watch.sync");
-      if (command.type !== "thread.pull-request-watch.sync") return yield* Effect.die("Unexpected command");
-      assert.isUndefined(command.wake);
-      const batch = yield* PullRequestWatchFactBatch;
-      assert.equal(batch?.commandId, commandId);
-      yield* sql.withTransaction(
-        writePullRequestWatchFactsInTx([event], batch?.items ?? []),
-      ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie);
-      return { sequence: 1, storedEvents: [{ sequence: 1, commandId, event }] };
-    }),
+    dispatch: (command) =>
+      Effect.gen(function* () {
+        assert.equal(command.type, "thread.pull-request-watch.sync");
+        assert.isUndefined(command.wake);
+        const batch = yield* PullRequestWatchFactBatch;
+        if (batch === undefined) return yield* Effect.die("Missing PR watch fact batch");
+        assert.equal(batch.commandId, commandId);
+        yield* sql
+          .withTransaction(writePullRequestWatchFactsInTx([event], batch, Effect.void))
+          .pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie);
+        return { sequence: 1, storedEvents: [{ sequence: 1, commandId, event }] };
+      }),
     sql,
     authorization: undefined,
     onSuppressed: () => Effect.void,
@@ -180,4 +188,94 @@ it.effect.each(["bot_main", "bot_fork", "ephemeral_worker", "room_member"] as co
         SELECT channel, status FROM exodus_observation_deliveries
       `, [{ channel: "notification_view", status: "delivered" }]);
     }).pipe(Effect.provide(authorizationLayer)),
+);
+
+it.effect("commits watch facts with the baseline and only notifies after the outer commit", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(NOW));
+    const orchestrator = yield* OrchestratorV2;
+    const eventSink = yield* EventSinkV2;
+    const eventStore = yield* OrchestrationEventStore;
+    const sql = yield* SqlClient.SqlClient;
+    const projectId = ProjectId.make("watch-observation-project");
+    const threadId = ThreadId.make("watch-observation-thread");
+    const commandId = CommandId.make("watch-observation-sync");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      createdBy: "user",
+      creationSource: "web",
+      commandId: CommandId.make("watch-observation-create"),
+      threadId,
+      projectId,
+      title: "Watch observations",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+    });
+    const { host, repository, number, url, source } = makeWatchLink();
+    yield* orchestrator.dispatch({
+      type: "thread.pull-request.watch",
+      commandId: CommandId.make("watch-observation-start"),
+      threadId,
+      host,
+      repository,
+      number,
+      watching: true,
+      link: { url, source },
+    });
+    const readLink = orchestrator
+      .getThreadShell(threadId)
+      .pipe(Effect.map((thread) => thread?.pullRequests?.[0]));
+    const link = yield* readLink;
+    if (link?.watch === undefined) return yield* Effect.die("Missing initial PR watch");
+    const watch = link.watch;
+    const next = { ...watch, headSha: "sha-after-sync" };
+    const sync = dispatchPullRequestWatchBatch({
+      items: [{ target: { thread: { id: threadId, projectId }, link, watch }, next, payload: {} }],
+      commandId,
+      messageId: MessageId.make("watch-observation-message"),
+      dispatch: orchestrator.dispatch,
+      sql,
+      authorization: undefined,
+      onSuppressed: () => Effect.void,
+    });
+    const readFacts = sql<{ readonly dedupeKey: string }>`
+      SELECT dedupe_key AS dedupeKey FROM exodus_observation_events
+      WHERE subscription_id = ${`pull-request-watches:${projectId}`}
+    `;
+    const { commits } = yield* eventStore.subscribeExodusCommits;
+    const notifications = PubSub.takeUpTo(commits, 2);
+
+    const rollback = yield* Effect.flip(
+      eventSink.withProviderBatch(
+        Effect.gen(function* () {
+          assert.isFalse(yield* sync);
+          assert.equal((yield* readLink)?.watch?.headSha, next.headSha);
+          assert.lengthOf(yield* readFacts, 1);
+          assert.isEmpty(yield* notifications);
+          return yield* Effect.fail("rollback watch sync");
+        }),
+      ),
+    );
+    assert.equal(rollback, "rollback watch sync");
+    assert.deepEqual((yield* readLink)?.watch, watch);
+    assert.isEmpty(yield* readFacts);
+    assert.isEmpty(yield* notifications);
+
+    assert.isFalse(yield* sync);
+    assert.equal((yield* readLink)?.watch?.headSha, next.headSha);
+    const linkEvents = yield* sql<{ readonly dedupeKey: string }>`
+      SELECT event_id AS dedupeKey FROM orchestration_events
+      WHERE command_id = ${commandId} AND event_type = 'thread.pull-request-link-updated'
+    `;
+    assert.lengthOf(linkEvents, 1);
+    assert.deepEqual(yield* readFacts, linkEvents);
+    assert.lengthOf(yield* notifications, 1);
+
+    assert.isFalse(yield* sync);
+    assert.deepEqual(yield* readFacts, linkEvents);
+    assert.isEmpty(yield* notifications);
+  }).pipe(Effect.provide(layerSharedApplicationDataPlaneTest)),
 );

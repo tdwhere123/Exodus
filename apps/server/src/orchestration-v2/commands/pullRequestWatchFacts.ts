@@ -1,0 +1,34 @@
+import type {
+  CommandId,
+  OrchestrationV2DomainEvent,
+  ProjectId,
+  ThreadPullRequestKey,
+} from "@exodus/contracts";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import type * as Schema from "effect/Schema";
+import type * as SqlClient from "effect/sql/SqlClient";
+
+export interface PullRequestWatchFactBatch {
+  readonly commandId: CommandId;
+  readonly projectId: ProjectId;
+  readonly items: ReadonlyArray<{
+    readonly key: ThreadPullRequestKey;
+    readonly payload: Schema.Json;
+    readonly commentOnly: boolean;
+  }>;
+}
+
+export const PullRequestWatchFactBatch = Context.Reference<PullRequestWatchFactBatch | undefined>(
+  "@exodus/server/orchestration-v2/PullRequestWatchFactBatch",
+  { defaultValue: () => undefined },
+);
+
+export const PullRequestWatchFactCommitParticipant = Context.Reference<
+  (
+    events: ReadonlyArray<OrchestrationV2DomainEvent>,
+    batch: PullRequestWatchFactBatch,
+  ) => Effect.Effect<void, unknown, SqlClient.SqlClient>
+>("@exodus/server/orchestration-v2/PullRequestWatchFactCommitParticipant", {
+  defaultValue: () => () => Effect.fail(new Error("The PR watch fact writer is unavailable.")),
+});

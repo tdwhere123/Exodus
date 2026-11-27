@@ -32,10 +32,6 @@ import { DispatchExecutionSnapshot } from "../../exodus/runtime/executionSnapsho
 import { withCommandMetrics } from "../../observability/Metrics.ts";
 import { AcceptedCommandSettlement } from "../../persistence/OrchestrationCommandReceipts.ts";
 import {
-  PullRequestWatchFactBatch,
-  writePullRequestWatchFactsInTx,
-} from "../../pullRequest/observation/pullRequestWatchDelivery.ts";
-import {
   applyThreadPullRequestLinkUpdate,
   threadPullRequestKeyOf,
 } from "../../sourceControl/threadPullRequests.ts";
@@ -87,6 +83,10 @@ import {
   type OrchestratorV2Error,
 } from "./errors.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
+import {
+  PullRequestWatchFactBatch,
+  PullRequestWatchFactCommitParticipant,
+} from "./pullRequestWatchFacts.ts";
 import { startOrchestratorReactions } from "./reactions.ts";
 import { makeOrchestratorReadFacade, type OrchestratorV2ReadShape } from "./readFacade.ts";
 
@@ -167,25 +167,37 @@ const provideDispatchContext =
 
 const commitDispatchPlan = Effect.fn("orchestrationV2.dispatch.commitPlan")(function* (
   eventSink: EventSinkV2["Service"],
+  writeWatchFacts: typeof PullRequestWatchFactCommitParticipant.Service,
   input: Parameters<typeof buildCommandCommitInput>[0],
 ) {
   const { command } = input;
   let { plan } = input;
-  const watchFacts = yield* PullRequestWatchFactBatch;
-  const watchItems = command.type === "thread.pull-request-watch.sync" &&
-    watchFacts?.commandId === command.commandId ? watchFacts.items : undefined;
-  if (watchItems !== undefined && command.type === "thread.pull-request-watch.sync" &&
-      plan.events.some((event) => event.type === "message.updated" &&
-        event.payload.id === command.wake?.messageId)) {
-    const commentKeys = new Set(watchItems.filter((item) => item.commentOnly)
-      .map((item) => threadPullRequestKeyOf(item.target.link)));
+  const batch = yield* PullRequestWatchFactBatch;
+  const watchFacts =
+    command.type === "thread.pull-request-watch.sync" && batch?.commandId === command.commandId
+      ? batch
+      : undefined;
+  if (
+    watchFacts !== undefined &&
+    command.type === "thread.pull-request-watch.sync" &&
+    plan.events.some(
+      (event) => event.type === "message.updated" && event.payload.id === command.wake?.messageId,
+    )
+  ) {
+    const commentKeys = new Set(
+      watchFacts.items
+        .filter((item) => item.commentOnly)
+        .map((item) => threadPullRequestKeyOf(item.key)),
+    );
     const incrementedLinks = new Map<string, ThreadPullRequestLink>();
     plan = {
       ...plan,
       events: plan.events.map((event) => {
-        if (event.type === "thread.pull-request-link-updated" &&
-            event.payload.watch !== undefined &&
-            commentKeys.has(threadPullRequestKeyOf(event.payload))) {
+        if (
+          event.type === "thread.pull-request-link-updated" &&
+          event.payload.watch !== undefined &&
+          commentKeys.has(threadPullRequestKeyOf(event.payload))
+        ) {
           const link: ThreadPullRequestLink = {
             ...event.payload,
             watch: { ...event.payload.watch, wakes: event.payload.watch.wakes + 1 },
@@ -211,17 +223,45 @@ const commitDispatchPlan = Effect.fn("orchestrationV2.dispatch.commitPlan")(func
       Effect.provideService(AcceptedCommandSettlement, {
         commandId: command.commandId,
         proof,
-        writeFactInTx: watchItems === undefined
-          ? undefined
-          : writePullRequestWatchFactsInTx(plan.events, watchItems).pipe(
-              Effect.mapError(toPersistenceSqlError("PullRequestWatchDelivery.recordFacts")),
-            ),
+        writeFactInTx:
+          watchFacts === undefined
+            ? undefined
+            : Effect.suspend(() => writeWatchFacts(plan.events, watchFacts)).pipe(
+                Effect.mapError(toPersistenceSqlError("Orchestrator.commitPullRequestWatchFacts")),
+              ),
       }),
       mapDispatchError(command),
     );
 
   return { committed, proof };
 });
+
+const createSystemEventWriter = (
+  idAllocator: IdAllocator.IdAllocatorV2["Service"],
+  eventSink: EventSinkV2["Service"],
+) => {
+  const makeSystemEvent =
+    /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
+    Effect.fnUntraced(function* <Event extends OrchestrationV2DomainEvent>(
+      event: Omit<Event, "id">,
+    ) {
+      const eventId = yield* idAllocator.allocate.event({ threadId: event.threadId });
+      return { ...event, id: eventId } as Event;
+    });
+
+  const writeSystemEvents =
+    /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
+    Effect.fnUntraced(function* (
+      events: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">>,
+      effects: ReadonlyArray<PendingOrchestrationEffectV2> = [],
+      options: { readonly updateDelegatedCompletionOnly?: boolean } = {},
+    ) {
+      const withIds = yield* Effect.forEach(events, (event) => makeSystemEvent(event));
+      yield* eventSink.writeWithEffects({ events: withIds, effects, ...options });
+    });
+
+  return { makeSystemEvent, writeSystemEvents };
+};
 
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
   const executionSql = yield* Effect.serviceOption(SqlClient.SqlClient);
@@ -232,6 +272,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const commandPolicy = yield* CommandPolicyV2;
   const contextHandoffService = yield* ContextHandoffServiceV2;
   const eventSink = yield* EventSinkV2;
+  const writeWatchFacts = yield* PullRequestWatchFactCommitParticipant;
   const commandReceipts = yield* CommandReceiptStoreV2;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
@@ -249,31 +290,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const threadForkService = yield* ThreadForkServiceV2;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
   const messageIntake = yield* KeyedLock.make<ThreadId>();
-
-  const makeSystemEvent =
-    /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
-    Effect.fnUntraced(function* <Event extends OrchestrationV2DomainEvent>(
-      event: Omit<Event, "id">,
-    ) {
-      const eventId = yield* idAllocator.allocate.event({
-        threadId: event.threadId,
-      });
-      return {
-        ...event,
-        id: eventId,
-      } as Event;
-    });
-
-  const writeSystemEvents =
-    /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
-    Effect.fnUntraced(function* (
-      events: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">>,
-      effects: ReadonlyArray<PendingOrchestrationEffectV2> = [],
-      options: { readonly updateDelegatedCompletionOnly?: boolean } = {},
-    ) {
-      const withIds = yield* Effect.forEach(events, (event) => makeSystemEvent(event));
-      yield* eventSink.writeWithEffects({ events: withIds, effects, ...options });
-    });
+  const { makeSystemEvent, writeSystemEvents } = createSystemEventWriter(idAllocator, eventSink);
 
   const router = makeCommandRouter({
     checkpointService,
@@ -472,7 +489,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             occurredAt: cancelledTask.updatedAt,
             payload: cancelledTask,
           }).pipe(mapDispatchError(command));
-    const { committed, proof } = yield* commitDispatchPlan(eventSink, {
+    const { committed, proof } = yield* commitDispatchPlan(eventSink, writeWatchFacts, {
       command,
       plan,
       acceptedAt,

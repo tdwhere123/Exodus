@@ -930,7 +930,7 @@
       "apps/server/src/orchestration-v2/checkpoints/CheckpointRestoreSafety.ts#orchestrationV2.isCheckpointRestoreIsolated": 196,
       "apps/server/src/orchestration-v2/checkpoints/CheckpointRollbackService.ts#orchestrationV2.checkpointRollback.execute": 389,
       "apps/server/src/orchestration-v2/checkpoints/CheckpointService.ts#captureSummarized": 196,
-      "apps/server/src/orchestration-v2/commands/Orchestrator.ts#orchestrationV2.Orchestrator.layer": 430,
+      "apps/server/src/orchestration-v2/commands/Orchestrator.ts#orchestrationV2.Orchestrator.layer": 407,
       "apps/server/src/orchestration-v2/commands/Orchestrator.ts#orchestrationV2.dispatch.withReceipt": 185,
       "apps/server/src/orchestration-v2/commands/ThreadDeletion.ts#ThreadDeletion.planThreadDeletion": 224,
       "apps/server/src/orchestration-v2/commands/commandRouter.ts#makeCommandRouter": 616,
