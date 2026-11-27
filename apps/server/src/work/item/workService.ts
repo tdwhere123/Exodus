@@ -1,8 +1,10 @@
+import type { ProjectGrantRequest } from "@exodus/contracts/access";
 import {
   CommandId,
   type IsoDateTime,
   type ReceiptId,
   type RequestId,
+  type WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import {
   AnswerWorkRuntimeRequestPayload,
@@ -18,27 +20,35 @@ import {
   WorkMarkUserViewedCommand,
   WorkRetryCommand,
   type WorkAttempt,
+  type WorkItem,
 } from "@exodus/contracts/work";
 import type {
   CommandEnvelope,
   CommandError,
   CommandReceipt,
 } from "@exodus/contracts/protocol/command";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
+import {
+  createProjectGrantRequestInTx,
+  type FrozenWorkerDispatchActor,
+  type PendingWorkerDispatchPayload,
+} from "../../access/project-grants/projectGrantRequestStore.ts";
 import { isIdenticalResolvedReplay } from "../../execution/engine/commands/thread/runtimeRequests.ts";
 import {
   decodeRuntimeRequestPayload,
   decodeTurnItemPayload,
 } from "../../execution/engine/projection/codecs.ts";
 import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
-import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
-import { requireExpectedVersion } from "../../protocol/command/CommandPreconditions.ts";
+import { CommandAdmission, type PreconditionError } from "../../execution/binding/CommandAdmission.ts";
+import { requireActiveBot, requireExpectedVersion } from "../../protocol/command/CommandPreconditions.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import {
   fingerprintRequest,
@@ -49,19 +59,34 @@ import {
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
 import {
   WorkBotParticipant,
+  admitResumedWorkerAttemptInTx,
   admitWorkerAttempt,
   hasWorkerGrant,
   invalidateWorkerBindingInTx,
   prepareWorkerAttempt,
+  prepareWorkerAttemptForGrantResume,
+  readWorkerOrigin,
+  requireActiveNonScratchProject,
+  resolveOriginWorkOrigin,
+  resolveParent,
+  resolveWorkerAudience,
+  revalidateWorkerTarget,
+  verifyWorkerExplicitSources,
+  verifyWorkflowStepRunningInTx,
+  type PreparedWorkerAttempt,
   type WorkerActor,
 } from "../attempt/workAdmission.ts";
 import {
   cancelWorkItemInTx,
+  createWaitingWorkItemForProjectGrantInTx,
   markDeliveryUiDeliveredInTx,
   markDeliveryUserViewedInTx,
   readWorkAttemptInTx,
   readWorkItemInTx,
+  rejectWorkItemForProjectGrantInTx,
 } from "./workStore.ts";
+
+export { rejectWorkItemForProjectGrantInTx } from "./workStore.ts";
 
 const invalidated = { _tag: "target_invalidated" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
@@ -119,6 +144,13 @@ export type WorkCommandTag =
 
 export type StartWorkerActor = Exclude<WorkerActor, { readonly kind: "retry" }>;
 
+export interface PreparedWorkItemApprovalResume {
+  readonly workItemId: WorkItemId;
+  readonly payload: StartWorkerPayload;
+  readonly actor: FrozenWorkerDispatchActor;
+  readonly prepared: PreparedWorkerAttempt;
+}
+
 export class WorkService extends Context.Service<
   WorkService,
   {
@@ -129,6 +161,27 @@ export class WorkService extends Context.Service<
     readonly dispatch: <K extends WorkCommandTag>(
       envelope: CommandEnvelope<K>,
     ) => Effect.Effect<CommandReceipt<K>, CommandError>;
+    readonly prepareWorkItemApprovalResume: (
+      request: ProjectGrantRequest,
+      pendingPayload: PendingWorkerDispatchPayload,
+    ) => Effect.Effect<PreparedWorkItemApprovalResume, PreconditionError>;
+    readonly admitResumedWorkerInTx: (
+      resume: PreparedWorkItemApprovalResume,
+    ) => Effect.Effect<
+      {
+        readonly attemptId: WorkAttempt["attemptId"];
+        readonly value: {
+          readonly workItem: WorkItem;
+          readonly attempt: WorkAttempt;
+          readonly workerBindingId: WorkAttempt["bindingId"];
+          readonly childThreadId: WorkAttempt["childThreadId"];
+        };
+        readonly changes: ReadonlyArray<DomainProjectionChange>;
+        readonly effects: Effect.Success<ReturnType<typeof admitResumedWorkerAttemptInTx>>["effects"];
+      },
+      PreconditionError | SqlError,
+      SqlClient.SqlClient
+    >;
   }
 >()("@exodus/server/work/item/workService") {}
 
@@ -142,6 +195,93 @@ const make = Effect.gen(function* () {
     Effect.provideService(effect, WorkBotParticipant, workBotParticipant);
   const retryActor: WorkerActor = { kind: "retry" };
 
+  const preparePendingGrantWorkerPreflight = Effect.fn("WorkService.preparePendingGrantPreflight")(
+    function* (payload: StartWorkerPayload, actor: FrozenWorkerDispatchActor) {
+      if (payload.projectId === null) return yield* Effect.fail(invalidated);
+      const origin =
+        payload.origin.conversationId === null
+          ? null
+          : yield* readWorkerOrigin(payload.origin, actor);
+      const parent = yield* resolveParent(origin, actor, payload.parentRunId, false);
+      yield* verifyWorkerExplicitSources(resolveWorkerAudience(origin, payload), payload);
+      const botParticipant = yield* WorkBotParticipant;
+      const bot = yield* botParticipant.readBotById(
+        yield* SqlClient.SqlClient,
+        payload.responsibleBotId,
+      );
+      if (bot?.lifecycle !== "active") return yield* Effect.fail(invalidated);
+      const project = yield* requireActiveNonScratchProject(payload.projectId);
+      return {
+        origin,
+        parent,
+        botVersion: bot.version,
+        projectId: payload.projectId,
+        projectRoot: project.workspaceRoot as string | null,
+      };
+    },
+  );
+
+  type PendingGrantWorkerPreflight = Effect.Success<
+    ReturnType<typeof preparePendingGrantWorkerPreflight>
+  >;
+
+  const admitPendingGrantWorkerInTx = Effect.fn("WorkService.admitPendingGrant")(function* (
+    payload: StartWorkerPayload,
+    actor: FrozenWorkerDispatchActor,
+    preflight: PendingGrantWorkerPreflight,
+  ) {
+    if (payload.projectId === null) return yield* Effect.fail(invalidated);
+    const origin =
+      payload.origin.conversationId === null ? null : yield* readWorkerOrigin(payload.origin, actor);
+    yield* requireActiveBot(payload.responsibleBotId, preflight.botVersion);
+    const parent = yield* resolveParent(origin, actor, preflight.parent?.runId ?? null, false);
+    if (yield* hasWorkerGrant(payload.responsibleBotId, payload.projectId)) {
+      return yield* Effect.fail(invalidated);
+    }
+    yield* verifyWorkflowStepRunningInTx(actor);
+    yield* revalidateWorkerTarget(
+      { projectId: preflight.projectId, projectRoot: preflight.projectRoot },
+      origin?.threadId,
+      payload.origin.messageId,
+    );
+    const resolvedAudience = resolveWorkerAudience(origin, payload);
+    yield* verifyWorkerExplicitSources(resolvedAudience, payload);
+    const resolvedOrigin = yield* resolveOriginWorkOrigin(
+      payload,
+      actor,
+      origin,
+      parent?.messageId,
+      resolvedAudience,
+    );
+    const created = yield* createWaitingWorkItemForProjectGrantInTx({
+      goal: payload.goal,
+      completionCondition: payload.completionCondition,
+      title: payload.title ?? null,
+      origin: resolvedOrigin,
+      responsibleBotId: payload.responsibleBotId,
+      projectId: payload.projectId,
+      ...(payload.causalRootId !== undefined ? { causalRootId: payload.causalRootId } : {}),
+      ...(payload.causalDepth !== undefined ? { causalDepth: payload.causalDepth } : {}),
+    });
+    const grantRequest = yield* createProjectGrantRequestInTx({
+      targetKind: "worker_dispatch",
+      botId: payload.responsibleBotId,
+      projectId: payload.projectId,
+      conversationId: resolvedOrigin.conversationId,
+      workItemId: created.workItem.workItemId,
+      pendingPayload: { kind: "worker_dispatch", payload, actor },
+    });
+    return {
+      value: {
+        kind: "project_grant_pending" as const,
+        request: grantRequest.request,
+        workItem: created.workItem,
+      },
+      changes: [...created.changes, ...grantRequest.changes],
+      effects: [] as const,
+    };
+  });
+
   const prepareWorkerExecution = Effect.fn("WorkService.prepare")(function* (
     payload: StartWorkerPayload,
     actor: WorkerActor,
@@ -150,9 +290,26 @@ const make = Effect.gen(function* () {
     const ready =
       payload.projectId === null ||
       (yield* hasWorkerGrant(payload.responsibleBotId, payload.projectId));
-    return ready
-      ? yield* Effect.result(prepareWorkerAttempt(payload, actor, retry))
-      : Result.succeed(undefined);
+    if (ready) {
+      return yield* Effect.result(
+        prepareWorkerAttempt(payload, actor, retry).pipe(
+          Effect.map((attempt) => ({ kind: "ready" as const, attempt })),
+        ),
+      );
+    }
+    if (actor.kind === "automation" || actor.kind === "retry" || retry) {
+      return Result.succeed({ kind: "grant_required" as const });
+    }
+    const frozenActor: FrozenWorkerDispatchActor = actor;
+    return yield* Effect.result(
+      preparePendingGrantWorkerPreflight(payload, frozenActor).pipe(
+        Effect.map((preflight) => ({
+          kind: "pending_grant" as const,
+          actor: frozenActor,
+          preflight,
+        })),
+      ),
+    );
   });
 
   type PrepareContext = Effect.Services<ReturnType<typeof prepareWorkerExecution>>;
@@ -269,10 +426,14 @@ const make = Effect.gen(function* () {
         },
         Effect.gen(function* () {
           if (Result.isFailure(prepared)) return yield* Effect.fail(prepared.failure);
+          const plan = prepared.success;
+          if (plan.kind === "pending_grant") {
+            return yield* admitPendingGrantWorkerInTx(payload, plan.actor, plan.preflight);
+          }
           return yield* admitWorkerAttempt(
             payload,
             actor,
-            prepared.success,
+            plan.kind === "ready" ? plan.attempt : undefined,
             authorization,
           );
         }).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) })),
@@ -426,7 +587,7 @@ const make = Effect.gen(function* () {
         const admitted = yield* admitWorkerAttempt(
           retryStartPayload,
           retryActor,
-          prepared.success,
+          prepared.success.kind === "ready" ? prepared.success.attempt : undefined,
           authorization,
           currentItem,
         );
@@ -510,6 +671,70 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const prepareWorkItemApprovalResume: WorkService["Service"]["prepareWorkItemApprovalResume"] =
+    Effect.fn("WorkService.prepareApprovalResume")(function* (request, pendingPayload) {
+      if (
+        request.targetKind !== "worker_dispatch" ||
+        request.workItemId === null ||
+        pendingPayload.payload.projectId !== request.projectId ||
+        pendingPayload.payload.responsibleBotId !== request.botId
+      ) {
+        return yield* Effect.fail(invalidated);
+      }
+      const workItem = yield* readWorkItemInTx(request.workItemId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(() => internalFault),
+      );
+      if (
+        workItem === undefined ||
+        workItem.status !== "waiting" ||
+        workItem.waitingReason !== "project_grant_approval" ||
+        workItem.currentAttemptId !== null
+      ) {
+        return yield* Effect.fail(invalidated);
+      }
+      const prepared = yield* prepareWorkerAttemptForGrantResume(
+        pendingPayload.payload,
+        pendingPayload.actor,
+      ).pipe(
+        Effect.provide(runtime),
+        provideBotParticipant,
+        Effect.catchTags({ SqlError: () => Effect.fail(internalFault) }),
+      );
+      return {
+        workItemId: workItem.workItemId,
+        payload: pendingPayload.payload,
+        actor: pendingPayload.actor,
+        prepared,
+      };
+    });
+
+  const admitResumedWorkerInTx: WorkService["Service"]["admitResumedWorkerInTx"] = Effect.fn(
+    "WorkService.admitResumedWorkerInTx",
+  )(function* (resume) {
+    const workItem = yield* readWorkItemInTx(resume.workItemId).pipe(
+      Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) }),
+    );
+    if (
+      workItem === undefined ||
+      workItem.status !== "waiting" ||
+      workItem.waitingReason !== "project_grant_approval" ||
+      workItem.currentAttemptId !== null
+    ) {
+      return yield* Effect.fail(invalidated);
+    }
+    return yield* admitResumedWorkerAttemptInTx(
+      workItem,
+      resume.payload,
+      resume.actor,
+      resume.prepared,
+      authorization,
+    ).pipe(
+      provideBotParticipant,
+      Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) }),
+    );
+  });
+
   function dispatch<K extends WorkCommandTag>(
     envelope: CommandEnvelope<K>,
   ): Effect.Effect<CommandReceipt<K>, CommandError>;
@@ -517,7 +742,12 @@ const make = Effect.gen(function* () {
     return dispatchImpl(envelope).pipe(provideBotParticipant);
   }
 
-  return WorkService.of({ startWorker, dispatch });
+  return WorkService.of({
+    startWorker,
+    dispatch,
+    prepareWorkItemApprovalResume,
+    admitResumedWorkerInTx,
+  });
 });
 
 export const layer = Layer.effect(WorkService, make);

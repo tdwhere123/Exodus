@@ -101,10 +101,17 @@ it.effect("keeps versioned Main pointers isolated across project and projectless
     const switchProject = (id: string, version: number | null, projectId: ProjectId | null) =>
       dispatch(request(id, version, "segment.switchProject", { botId, projectId }));
     const denied = yield* switchProject("denied", null, projectA);
-    assert.deepEqual(denied.outcome, {
-      kind: "success",
-      value: { kind: "project_grant_required", botId, projectId: projectA, currentBindingId: null },
-    });
+    assert(denied.outcome.kind === "success");
+    const pendingDenied = decodeSwitch(denied.outcome.value);
+    assert(pendingDenied.kind === "project_grant_pending");
+    assert.equal(pendingDenied.currentBindingId, null);
+    assert.equal(pendingDenied.request.targetKind, "main_project_switch");
+    assert.equal(pendingDenied.request.projectId, projectA);
+    assert.equal(pendingDenied.request.status, "pending");
+    assert.deepEqual(
+      yield* sql`SELECT request_id FROM exodus_project_grant_requests WHERE status = 'pending'`,
+      [{ request_id: pendingDenied.request.requestId }],
+    );
     assert.deepEqual(yield* sql`SELECT binding_id FROM exodus_current_bindings`, []);
     assert.deepEqual(yield* sql`SELECT binding_id FROM exodus_execution_bindings`, []);
     yield* grantProject("grant-a");
@@ -169,7 +176,7 @@ it.effect("keeps versioned Main pointers isolated across project and projectless
     yield* revokeProject("revoke-a");
     const revoked = yield* switchProject("try-revoked", 8, projectA);
     assert(revoked.outcome.kind === "success");
-    assert.equal(decodeSwitch(revoked.outcome.value).kind, "project_grant_required");
+    assert.equal(decodeSwitch(revoked.outcome.value).kind, "project_grant_pending");
     const forbiddenRestore = yield* dispatch(
       request("restore-revoked", 8, "segment.restore", {
         botId,

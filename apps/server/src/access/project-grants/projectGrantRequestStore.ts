@@ -1,30 +1,438 @@
 import {
-  ApproveProjectGrantRequestCommand,
-  ProjectGrantRequestUserCommands,
-  RejectProjectGrantRequestCommand,
+  ExecutionCallerContext,
+  ProjectGrantRequest,
+  type ProjectGrantRequestTargetKind,
 } from "@exodus/contracts/access";
-import type {
-  CommandEnvelope,
-  CommandError,
-  CommandReceipt,
-  ExodusCommandTag,
-} from "@exodus/contracts/protocol/command";
+import type { CommandError } from "@exodus/contracts/protocol/command";
+import {
+  BindingId,
+  BotId,
+  ConversationId,
+  EntityVersion,
+  ProjectGrantRequestId,
+  ProjectId,
+  RunId,
+  TrimmedNonEmptyString,
+  type IsoDateTime,
+  type WorkItemId,
+} from "@exodus/contracts/protocol/identity";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import { StartWorkerPayload } from "@exodus/contracts/work";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
+import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
-export type ProjectGrantRequestCommandTag =
-  | typeof ApproveProjectGrantRequestCommand
-  | typeof RejectProjectGrantRequestCommand;
+export const FrozenWorkerDispatchActor = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("bot"),
+    caller: ExecutionCallerContext,
+    runId: RunId,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("workflow_step"),
+    runId: TrimmedNonEmptyString,
+    stepName: TrimmedNonEmptyString,
+  }),
+]);
+export type FrozenWorkerDispatchActor = typeof FrozenWorkerDispatchActor.Type;
 
-const projectGrantRequestCommands = new Set<string>(ProjectGrantRequestUserCommands);
+export const PendingWorkerDispatchPayload = Schema.Struct({
+  kind: Schema.Literal("worker_dispatch"),
+  payload: StartWorkerPayload,
+  actor: FrozenWorkerDispatchActor,
+});
+export type PendingWorkerDispatchPayload = typeof PendingWorkerDispatchPayload.Type;
 
-export const isProjectGrantRequestCommand = (
-  command: ExodusCommandTag,
-): command is ProjectGrantRequestCommandTag => projectGrantRequestCommands.has(command);
+export const PendingMainProjectSwitchPayload = Schema.Struct({
+  kind: Schema.Literal("main_project_switch"),
+  botId: BotId,
+  conversationId: ConversationId,
+  projectId: ProjectId,
+  createNew: Schema.optionalKey(Schema.Boolean),
+  expectedBindingId: Schema.NullOr(BindingId),
+  expectedVersion: Schema.NullOr(EntityVersion),
+});
+export type PendingMainProjectSwitchPayload = typeof PendingMainProjectSwitchPayload.Type;
 
-export const dispatchProjectGrantRequestCommand = Effect.fn(
-  "ProjectGrantRequestStore.dispatch",
+export const PendingProjectGrantPayload = Schema.Union([
+  PendingWorkerDispatchPayload,
+  PendingMainProjectSwitchPayload,
+]);
+export type PendingProjectGrantPayload = typeof PendingProjectGrantPayload.Type;
+
+const PendingPayloadJson = Schema.fromJsonString(PendingProjectGrantPayload);
+const encodePendingPayload = Schema.encodeEffect(PendingPayloadJson);
+export const decodePendingProjectGrantPayload = Schema.decodeUnknownEffect(PendingPayloadJson);
+const decodeProjectGrantRequest = Schema.decodeUnknownEffect(ProjectGrantRequest);
+
+export type ProjectGrantRequestStoreError = Extract<
+  CommandError,
+  {
+    readonly _tag:
+      | "target_invalidated"
+      | "version_conflict"
+      | "configuration_unavailable"
+      | "internal_fault";
+  }
+>;
+
+interface ProjectGrantRequestRow {
+  readonly requestId: string;
+  readonly targetKind: string;
+  readonly botId: string;
+  readonly projectId: string;
+  readonly conversationId: string | null;
+  readonly workItemId: string | null;
+  readonly status: string;
+  readonly reason: string | null;
+  readonly decidedAt: string | null;
+  readonly version: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+interface ProjectGrantRequestWithPayloadRow extends ProjectGrantRequestRow {
+  readonly pendingPayloadJson: string | null;
+}
+
+const REQUEST_COLUMNS = `
+  request_id AS requestId,
+  target_kind AS targetKind,
+  bot_id AS botId,
+  project_id AS projectId,
+  conversation_id AS conversationId,
+  work_item_id AS workItemId,
+  status,
+  reason,
+  decided_at AS decidedAt,
+  version,
+  created_at AS createdAt,
+  updated_at AS updatedAt
+`;
+
+const REQUEST_WITH_PAYLOAD_COLUMNS = `
+  ${REQUEST_COLUMNS},
+  pending_payload_json AS pendingPayloadJson
+`;
+
+export const projectGrantRequestChange = (
+  value: ProjectGrantRequest,
+): DomainProjectionChange => ({
+  kind: "upsert",
+  entity: { entity: "project_grant_request", value },
+});
+
+const resolveNow = (now?: string): Effect.Effect<string> =>
+  now === undefined ? Effect.map(DateTime.now, DateTime.formatIso) : Effect.succeed(now);
+
+const normalizeReason = (reason: string | null | undefined): string | null => {
+  const trimmed = reason?.trim();
+  return trimmed && trimmed.length > 0 ? trimmed : null;
+};
+
+const toProjectGrantRequest = (row: ProjectGrantRequestRow) =>
+  decodeProjectGrantRequest(row).pipe(Effect.orDie);
+
+const toProjectGrantRequestWithPayload = Effect.fn(
+  "ProjectGrantRequestStore.toRequestWithPayload",
+)(function* (row: ProjectGrantRequestWithPayloadRow) {
+  const { pendingPayloadJson, ...requestRow } = row;
+  const request = yield* toProjectGrantRequest(requestRow);
+  return { request, pendingPayloadJson };
+});
+
+export const readProjectGrantRequestInTx = Effect.fn("ProjectGrantRequestStore.read")(function* (
+  requestId: ProjectGrantRequestId,
+): Effect.fn.Return<ProjectGrantRequest | undefined, SqlError, SqlClient.SqlClient> {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<ProjectGrantRequestRow>`
+    SELECT ${sql.unsafe(REQUEST_COLUMNS)}
+    FROM exodus_project_grant_requests
+    WHERE request_id = ${requestId}
+    LIMIT 1
+  `;
+  return row === undefined ? undefined : yield* toProjectGrantRequest(row);
+});
+
+export const readProjectGrantRequestWithPayloadInTx = Effect.fn(
+  "ProjectGrantRequestStore.readWithPayload",
 )(function* (
-  _envelope: CommandEnvelope<ProjectGrantRequestCommandTag>,
-): Effect.fn.Return<CommandReceipt<ProjectGrantRequestCommandTag>, CommandError> {
-  return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
+  requestId: ProjectGrantRequestId,
+): Effect.fn.Return<
+  { readonly request: ProjectGrantRequest; readonly pendingPayloadJson: string | null } | undefined,
+  SqlError,
+  SqlClient.SqlClient
+> {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<ProjectGrantRequestWithPayloadRow>`
+    SELECT ${sql.unsafe(REQUEST_WITH_PAYLOAD_COLUMNS)}
+    FROM exodus_project_grant_requests
+    WHERE request_id = ${requestId}
+    LIMIT 1
+  `;
+  return row === undefined ? undefined : yield* toProjectGrantRequestWithPayload(row);
+});
+
+export const listPendingProjectGrantRequestsInTx = Effect.fn(
+  "ProjectGrantRequestStore.listPending",
+)(function* (filter?: {
+  readonly botId?: BotId;
+  readonly projectId?: ProjectId;
+}): Effect.fn.Return<ReadonlyArray<ProjectGrantRequest>, SqlError, SqlClient.SqlClient> {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<ProjectGrantRequestRow>`
+    SELECT ${sql.unsafe(REQUEST_COLUMNS)}
+    FROM exodus_project_grant_requests
+    WHERE status = 'pending'
+      ${filter?.botId === undefined ? sql`` : sql`AND bot_id = ${filter.botId}`}
+      ${filter?.projectId === undefined ? sql`` : sql`AND project_id = ${filter.projectId}`}
+    ORDER BY created_at ASC, request_id ASC
+  `;
+  return yield* Effect.forEach(rows, toProjectGrantRequest);
+});
+
+const findExistingPendingRequestInTx = Effect.fn("ProjectGrantRequestStore.findExistingPending")(
+  function* (input: {
+    readonly targetKind: ProjectGrantRequestTargetKind;
+    readonly botId: BotId;
+    readonly projectId: ProjectId;
+    readonly conversationId: ConversationId | null;
+    readonly workItemId: WorkItemId | null;
+  }) {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] =
+      input.targetKind === "worker_dispatch"
+        ? yield* sql<ProjectGrantRequestWithPayloadRow>`
+            SELECT ${sql.unsafe(REQUEST_WITH_PAYLOAD_COLUMNS)}
+            FROM exodus_project_grant_requests
+            WHERE status = 'pending' AND work_item_id = ${input.workItemId}
+            LIMIT 1
+          `
+        : yield* sql<ProjectGrantRequestWithPayloadRow>`
+            SELECT ${sql.unsafe(REQUEST_WITH_PAYLOAD_COLUMNS)}
+            FROM exodus_project_grant_requests
+            WHERE status = 'pending'
+              AND target_kind = 'main_project_switch'
+              AND bot_id = ${input.botId}
+              AND project_id = ${input.projectId}
+              AND conversation_id IS ${input.conversationId}
+            LIMIT 1
+          `;
+    return row === undefined ? undefined : yield* toProjectGrantRequestWithPayload(row);
+  },
+);
+
+export const createProjectGrantRequestInTx = Effect.fn("ProjectGrantRequestStore.create")(
+  function* (input: {
+    readonly requestId?: ProjectGrantRequestId;
+    readonly targetKind: ProjectGrantRequestTargetKind;
+    readonly botId: BotId;
+    readonly projectId: ProjectId;
+    readonly conversationId: ConversationId | null;
+    readonly workItemId: WorkItemId | null;
+    readonly pendingPayload: PendingProjectGrantPayload;
+    readonly now?: IsoDateTime;
+  }): Effect.fn.Return<
+    {
+      readonly request: ProjectGrantRequest;
+      readonly rawPayloadJson: string;
+      readonly changes: ReadonlyArray<DomainProjectionChange>;
+    },
+    ProjectGrantRequestStoreError | SqlError,
+    SqlClient.SqlClient
+  > {
+    if (
+      (input.targetKind === "worker_dispatch") !== (input.workItemId !== null) ||
+      input.pendingPayload.kind !== input.targetKind
+    ) {
+      return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
+    }
+    const existing = yield* findExistingPendingRequestInTx(input);
+    if (existing !== undefined) {
+      if (
+        existing.request.botId !== input.botId ||
+        existing.request.projectId !== input.projectId ||
+        existing.request.targetKind !== input.targetKind ||
+        existing.pendingPayloadJson === null
+      ) {
+        return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+      }
+      return {
+        request: existing.request,
+        rawPayloadJson: existing.pendingPayloadJson,
+        changes: [] as const,
+      };
+    }
+
+    const sql = yield* SqlClient.SqlClient;
+    const now = yield* resolveNow(input.now);
+    const requestId = input.requestId ?? ProjectGrantRequestId.make(uuidV4Unsafe());
+    const rawPayloadJson = yield* encodePendingPayload(input.pendingPayload).pipe(
+      Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
+    );
+    const [row] = yield* sql<ProjectGrantRequestRow>`
+      INSERT INTO exodus_project_grant_requests (
+        request_id, target_kind, bot_id, project_id, conversation_id, work_item_id,
+        status, pending_payload_json, reason, decided_at, version, created_at, updated_at
+      ) VALUES (
+        ${requestId}, ${input.targetKind}, ${input.botId}, ${input.projectId},
+        ${input.conversationId}, ${input.workItemId}, 'pending', ${rawPayloadJson},
+        NULL, NULL, 1, ${now}, ${now}
+      )
+      RETURNING ${sql.unsafe(REQUEST_COLUMNS)}
+    `;
+    if (row === undefined) return yield* Effect.fail({ _tag: "internal_fault" } as const);
+    const request = yield* toProjectGrantRequest(row);
+    return {
+      request,
+      rawPayloadJson,
+      changes: [projectGrantRequestChange(request)] as const,
+    };
+  },
+);
+
+const decidePendingRequestInTx = Effect.fnUntraced(function* (input: {
+  readonly requestId: ProjectGrantRequestId;
+  readonly expectedVersion: EntityVersion;
+  readonly status: "approved" | "rejected";
+  readonly reason: string | null;
+  readonly now?: IsoDateTime;
+}): Effect.fn.Return<
+  { readonly request: ProjectGrantRequest; readonly changes: ReadonlyArray<DomainProjectionChange> },
+  ProjectGrantRequestStoreError | SqlError,
+  SqlClient.SqlClient
+> {
+  // Callers supply their own traced store operation span around this shared decision transition.
+  const existing = yield* readProjectGrantRequestInTx(input.requestId);
+  if (existing === undefined || existing.status !== "pending") {
+    return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+  }
+  if (existing.version !== input.expectedVersion) {
+    return yield* Effect.fail({
+      _tag: "version_conflict",
+      expectedVersion: input.expectedVersion,
+      actualVersion: existing.version,
+    } as const);
+  }
+  const sql = yield* SqlClient.SqlClient;
+  const now = yield* resolveNow(input.now);
+  const normalizedReason = normalizeReason(input.reason);
+  const [row] = yield* sql<ProjectGrantRequestRow>`
+    UPDATE exodus_project_grant_requests
+    SET status = ${input.status},
+        reason = ${normalizedReason},
+        decided_at = ${now},
+        version = version + 1,
+        updated_at = ${now}
+    WHERE request_id = ${input.requestId}
+      AND status = 'pending'
+      AND version = ${input.expectedVersion}
+    RETURNING ${sql.unsafe(REQUEST_COLUMNS)}
+  `;
+  if (row === undefined) {
+    return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+  }
+  const request = yield* toProjectGrantRequest(row);
+  return {
+    request,
+    changes: [projectGrantRequestChange(request)] as const,
+  };
+});
+
+export const markProjectGrantRequestApprovedInTx = Effect.fn(
+  "ProjectGrantRequestStore.markApproved",
+)(function* (
+  requestId: ProjectGrantRequestId,
+  expectedVersion: EntityVersion,
+  now?: IsoDateTime,
+) {
+  return yield* decidePendingRequestInTx({
+    requestId,
+    expectedVersion,
+    status: "approved",
+    reason: null,
+    ...(now === undefined ? {} : { now }),
+  });
+});
+
+export const markProjectGrantRequestRejectedInTx = Effect.fn(
+  "ProjectGrantRequestStore.markRejected",
+)(function* (
+  requestId: ProjectGrantRequestId,
+  expectedVersion: EntityVersion,
+  reason: string | null | undefined,
+  now?: IsoDateTime,
+) {
+  return yield* decidePendingRequestInTx({
+    requestId,
+    expectedVersion,
+    status: "rejected",
+    reason: reason ?? null,
+    ...(now === undefined ? {} : { now }),
+  });
+});
+
+const cancelPendingRequestsInTx = Effect.fnUntraced(function* (input: {
+  readonly scope: "work_item" | "main_switch_conversation";
+  readonly workItemId?: WorkItemId;
+  readonly conversationId?: ConversationId;
+  readonly reason?: string | null;
+  readonly now?: string;
+}): Effect.fn.Return<
+  {
+    readonly requests: ReadonlyArray<ProjectGrantRequest>;
+    readonly changes: ReadonlyArray<DomainProjectionChange>;
+  },
+  SqlError,
+  SqlClient.SqlClient
+> {
+  // Callers supply their own traced store operation span around this cancellation update.
+  const sql = yield* SqlClient.SqlClient;
+  const at = yield* resolveNow(input.now);
+  const normalizedReason = normalizeReason(input.reason);
+  const rows = yield* sql<ProjectGrantRequestRow>`
+    UPDATE exodus_project_grant_requests
+    SET status = 'cancelled',
+        reason = ${normalizedReason},
+        decided_at = ${at},
+        version = version + 1,
+        updated_at = ${at}
+    WHERE status = 'pending'
+      AND ${
+        input.scope === "work_item"
+          ? sql`work_item_id = ${input.workItemId!}`
+          : sql`target_kind = 'main_project_switch' AND conversation_id = ${input.conversationId!}`
+      }
+    RETURNING ${sql.unsafe(REQUEST_COLUMNS)}
+  `;
+  const requests = yield* Effect.forEach(rows, toProjectGrantRequest);
+  return {
+    requests,
+    changes: requests.map(projectGrantRequestChange),
+  };
+});
+
+export const cancelPendingProjectGrantRequestsForWorkItemInTx = Effect.fn(
+  "ProjectGrantRequestStore.cancelForWorkItem",
+)(function* (workItemId: WorkItemId, reason?: string | null, now?: string) {
+  return yield* cancelPendingRequestsInTx({
+    scope: "work_item",
+    workItemId,
+    ...(reason === undefined ? {} : { reason }),
+    ...(now === undefined ? {} : { now }),
+  });
+});
+
+export const cancelPendingMainSwitchRequestsInTx = Effect.fn(
+  "ProjectGrantRequestStore.cancelForMainSwitchConversation",
+)(function* (conversationId: ConversationId, reason?: string | null, now?: string) {
+  return yield* cancelPendingRequestsInTx({
+    scope: "main_switch_conversation",
+    conversationId,
+    ...(reason === undefined ? {} : { reason }),
+    ...(now === undefined ? {} : { now }),
+  });
 });

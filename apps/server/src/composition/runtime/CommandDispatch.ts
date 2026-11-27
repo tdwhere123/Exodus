@@ -60,10 +60,10 @@ import {
   type ProjectGrantCommandTag,
 } from "../../access/project-grants/ProjectGrants.ts";
 import {
-  dispatchProjectGrantRequestCommand,
   isProjectGrantRequestCommand,
+  makeProjectGrantRequestDispatch,
   type ProjectGrantRequestCommandTag,
-} from "../../access/project-grants/projectGrantRequestStore.ts";
+} from "./projectGrantRequestCommands.ts";
 import {
   isVerifiedHumanOperatePrincipal,
   type VerifiedHumanPrincipal,
@@ -483,6 +483,7 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
   const roomDelivery = Option.getOrUndefined(yield* Effect.serviceOption(RoomDeliveryDispatch));
   const richContent = Option.getOrUndefined(yield* Effect.serviceOption(RichContentService));
   const dispatchSegment = yield* makeSegmentDispatch();
+  const dispatchProjectGrantRequest = yield* makeProjectGrantRequestDispatch();
   const removalCleanup: RemovalCleanupServices = {
     sql: Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient)),
     events: Option.getOrUndefined(yield* Effect.serviceOption(OrchestrationEventStore)),
@@ -501,7 +502,7 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
       return yield* Effect.fail({ _tag: "permission_denied" } as const);
     }
     if (isProjectGrantRequestCommand(envelope.command)) {
-      return yield* dispatchProjectGrantRequestCommand(
+      return yield* dispatchProjectGrantRequest(
         envelope as CommandEnvelope<ProjectGrantRequestCommandTag>,
       );
     }

@@ -3,6 +3,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { PI_DRIVER_KIND, ExecutionSnapshot } from "@exodus/contracts/execution";
 import {
   ProviderInstanceId,
+  ObservationDeliveryId,
+  ProjectId,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -14,19 +16,23 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type { ServerProvider } from "@exodus/contracts/host";
 import {
+  StartWorkerCommandResult,
   StartWorkerResult,
   WorkAnswerRuntimeRequestCommand,
+  WorkCancelCommand,
 } from "@exodus/contracts/work";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 const decodeStartWorkerResult = Schema.decodeUnknownSync(StartWorkerResult);
+const decodeStartWorkerCommandResult = Schema.decodeUnknownSync(StartWorkerCommandResult);
 const isExecutionSnapshot = Schema.is(ExecutionSnapshot);
 
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
@@ -38,6 +44,7 @@ import {
   layerNoScratchProjects,
   mainCaller,
   projectA,
+  projectB,
   roomCaller,
   roomId,
   seedMainBot,
@@ -502,6 +509,185 @@ it.effect(
             );
           }),
         ).pipe(Layer.provide(NodeServices.layer)),
+      ),
+    ),
+);
+
+it.effect(
+  "parks ungranted Bot Worker dispatch in waiting project_grant_approval until cancelled, while automation keeps immediate project_grant_required",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      const sql = yield* SqlClient.SqlClient;
+      const service = yield* WorkService;
+      const now = "2026-11-26T00:00:00.000Z";
+      yield* sql`
+        UPDATE exodus_execution_bindings SET project_id = NULL WHERE binding_id = ${mainCaller.bindingId}
+      `;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_threads (
+          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+          created_at, updated_at, payload_json
+        ) VALUES (
+          ${mainCaller.threadId}, ${projectA}, 'Origin Run', 'pi', 'approval-required',
+          'default', ${now}, ${now}, '{}'
+        )
+      `;
+      const parentRunId = RunId.make(`run:${mainCaller.threadId}`);
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_runs (
+          run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
+        ) VALUES (
+          ${parentRunId}, ${mainCaller.threadId}, 1, 'pi', 'running',
+          ${now}, '{"rootNodeId":"node-root-1"}', 'pi-main'
+        )
+      `;
+      yield* sql`
+        INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+        VALUES (${projectB}, 'Project B', '/tmp/project-b', '[]', ${now}, ${now})
+      `;
+
+      const pendingReceipt = yield* service.startWorker(
+        {
+          requestId: RequestId.make("req-bot-ungranted-worker"),
+          payload: {
+            origin: {
+              conversationId: mainCaller.conversationId,
+              bindingId: mainCaller.bindingId,
+              messageId: null,
+              initiator: { kind: "bot", botId: mainCaller.botId },
+              audience: { kind: "bot_private", botId: mainCaller.botId },
+            },
+            responsibleBotId: mainCaller.botId,
+            projectId: projectB,
+            title: "Inspect Project B",
+            goal: "Inspect ungranted repo",
+            completionCondition: "Summarize status",
+            prompt: "Run read-only checks",
+          },
+        },
+        { kind: "bot", caller: mainCaller, runId: parentRunId },
+      );
+      expect(pendingReceipt.outcome.kind).toBe("success");
+      if (pendingReceipt.outcome.kind !== "success") return;
+      const pending = decodeStartWorkerCommandResult(pendingReceipt.outcome.value);
+      expect(pending.kind).toBe("project_grant_pending");
+      if (pending.kind !== "project_grant_pending") return;
+      expect(pending.request).toMatchObject({
+        targetKind: "worker_dispatch",
+        botId: mainCaller.botId,
+        projectId: projectB,
+        workItemId: pending.workItem.workItemId,
+        status: "pending",
+        version: 1,
+      });
+      expect(pending.workItem).toMatchObject({
+        status: "waiting",
+        waitingReason: "project_grant_approval",
+        currentAttemptId: null,
+      });
+      expect(
+        yield* sql`SELECT attempt_id FROM exodus_work_attempts WHERE work_item_id = ${pending.workItem.workItemId}`,
+      ).toEqual([]);
+      expect(
+        yield* sql`SELECT effect_id FROM orchestration_v2_effect_outbox WHERE effect_type = 'exodus.native.dispatch'`,
+      ).toEqual([]);
+
+      const cancelled = yield* service.dispatch({
+        requestId: RequestId.make("req-cancel-pending-worker"),
+        command: WorkCancelCommand,
+        payload: {
+          workItemId: pending.workItem.workItemId,
+          expectedVersion: pending.workItem.version,
+        },
+      });
+      expect(cancelled.outcome.kind).toBe("success");
+      expect(yield* readWorkItemInTx(pending.workItem.workItemId)).toMatchObject({
+        status: "cancelled",
+        currentAttemptId: null,
+      });
+      expect(
+        yield* sql`SELECT status FROM exodus_project_grant_requests WHERE request_id = ${pending.request.requestId}`,
+      ).toEqual([{ status: "cancelled" }]);
+
+      const automationDeliveryId = ObservationDeliveryId.make("obs-deliv-ungranted");
+      const autoDenied = yield* service.startWorker(
+        {
+          requestId: RequestId.make("req-auto-ungranted-worker"),
+          payload: {
+            origin: {
+              conversationId: null,
+              bindingId: null,
+              messageId: null,
+              initiator: { kind: "automation", deliveryId: automationDeliveryId },
+              audience: { kind: "bot_private", botId: mainCaller.botId },
+            },
+            responsibleBotId: mainCaller.botId,
+            projectId: projectB,
+            goal: "Automated run",
+            completionCondition: "Report",
+            prompt: "Run automatically",
+          },
+        },
+        {
+          kind: "automation",
+          deliveryId: automationDeliveryId,
+          authorize: () => Effect.die("Must not authorize ungranted automation Worker"),
+        },
+      );
+      expect(autoDenied.outcome).toEqual({
+        kind: "success",
+        value: {
+          kind: "project_grant_required",
+          botId: mainCaller.botId,
+          projectId: projectB,
+        },
+      });
+      expect(
+        yield* sql`SELECT request_id FROM exodus_project_grant_requests WHERE status = 'pending'`,
+      ).toEqual([]);
+    }).pipe(
+      Effect.provide(
+        workLayer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(ServerConfig)({ stateDir: "/tmp" } as never),
+              Layer.mock(ThreadManagementService)({}),
+              Layer.mock(RuntimePolicyV2)({}),
+              Layer.mock(ProjectStoreV2)({
+                get: (id) =>
+                  Effect.succeed(
+                    id === projectB
+                      ? Option.some({
+                          projectId: projectB,
+                          title: "Project B",
+                          workspaceRoot: "/tmp/project-b",
+                          defaultModelSelection: null,
+                          defaultThreadEnvMode: null,
+                          hasCustomTitle: false,
+                          autoPull: false,
+                          faviconPath: null,
+                          projectIcon: null,
+                          scripts: [],
+                          trackedFolders: [],
+                          pinnedAt: null,
+                          archivedAt: null,
+                          createdAt: "2026-11-26T00:00:00.000Z" as never,
+                          updatedAt: "2026-11-26T00:00:00.000Z" as never,
+                          deletedAt: null,
+                        })
+                      : Option.none(),
+                  ),
+              }),
+              Layer.mock(ProviderInstanceRegistry)({}),
+              Layer.mock(ProviderRegistry)({}),
+              layerNoScratchProjects,
+              layerWorkBotParticipant,
+              NodeServices.layer,
+            ),
+          ),
+          Layer.provideMerge(layer),
+        ),
       ),
     ),
 );

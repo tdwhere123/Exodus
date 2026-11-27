@@ -12,6 +12,7 @@ import type { ObservationDelivery } from "@exodus/contracts/observation";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type { WorkWaitingReason } from "@exodus/contracts/work";
 
+import { selectPendingProjectGrantRequests } from "../../access/project-grants/selectors.ts";
 import { selectActiveBots } from "../../bot/identity/selectors.ts";
 import { selectMainActiveProjectGrant, selectMainBindingForBot } from "../../conversation/main/selectors.ts";
 import { buildObservationNotificationFeed } from "../../observation/awareness/feeds.ts";
@@ -196,12 +197,66 @@ function collectDomainAttentionItems(
   resolve: MFunctionType,
 ): Array<PendingAttentionItem> {
   const items: PendingAttentionItem[] = [];
+  const pendingRequests = selectPendingProjectGrantRequests(domainState);
+  const pendingWorkItemIds = new Set<WorkItemId>();
+  const pendingMainSwitchKeys = new Set<string>();
+
+  for (const request of pendingRequests) {
+    if (request.workItemId !== null) pendingWorkItemIds.add(request.workItemId);
+    if (request.targetKind === "main_project_switch") {
+      pendingMainSwitchKeys.add(
+        `${request.botId}:${request.projectId}:${request.conversationId ?? ""}`,
+      );
+    }
+    const bot = domainState.bots[request.botId];
+    const workItem =
+      request.workItemId === null ? undefined : domainState.workItems[request.workItemId];
+    const candidate: PendingAttentionItem = {
+      id: `project-grant-request:${request.requestId}`,
+      kind: "project_grant_required",
+      botId: request.botId,
+      projectId: request.projectId,
+      workItemId: request.workItemId,
+      ruleId: null,
+      threadId: null,
+      waitingReason: request.targetKind === "worker_dispatch" ? "project_grant_approval" : null,
+      title:
+        request.targetKind === "worker_dispatch"
+          ? (workItem?.title ??
+            workItem?.goal ??
+            resolve(
+              msg("{botName} awaits project permission", {
+                botName: bot?.name ?? request.botId,
+              }),
+            ))
+          : resolve(
+              msg("{botName} awaits project permission", {
+                botName: bot?.name ?? request.botId,
+              }),
+            ),
+      detail: request.projectId,
+      occurredAt: request.createdAt,
+      target:
+        request.targetKind === "worker_dispatch" && request.workItemId !== null
+          ? { kind: "background-work", filter: { workItemId: request.workItemId } }
+          : request.conversationId !== null
+            ? {
+                kind: "conversation",
+                conversationId: request.conversationId,
+                presentation: "timeline",
+              }
+            : { kind: "attention" },
+    };
+    if (matchesScope(candidate, filter)) items.push(candidate);
+  }
+
   for (const bot of selectActiveBots(domainState)) {
     const binding = selectMainBindingForBot(domainState, bot.botId);
     if (
       binding !== null &&
       binding.status === "valid" &&
       binding.projectId !== null &&
+      !pendingMainSwitchKeys.has(`${bot.botId}:${binding.projectId}:${binding.conversationId}`) &&
       selectMainActiveProjectGrant(domainState, bot.botId, binding.projectId) === null
     ) {
       const candidate: PendingAttentionItem = {
@@ -228,6 +283,12 @@ function collectDomainAttentionItems(
 
   for (const workItem of Object.values(domainState.workItems)) {
     if (workItem.status !== "waiting") continue;
+    if (
+      workItem.waitingReason === "project_grant_approval" &&
+      pendingWorkItemIds.has(workItem.workItemId)
+    ) {
+      continue;
+    }
     const candidate: PendingAttentionItem = {
       id: `work-waiting:${workItem.workItemId}`,
       kind: "work_waiting",

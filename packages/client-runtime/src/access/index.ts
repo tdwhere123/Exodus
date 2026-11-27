@@ -12,3 +12,4 @@ export * from "./secrets/secretRequest.ts";
 export * from "./disclosure/envelopes.ts";
 export * from "./disclosure/selectors.ts";
 export * from "./project-grants/envelopes.ts";
+export * from "./project-grants/selectors.ts";
