@@ -2,24 +2,43 @@ import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { issueSourceDefinition } from "@exodus/connector-issue/definition";
 import { pullRequestSourceDefinition } from "@exodus/connector-pull-request/definition";
-import { IssueTrackerKind, type OrchestrationProjectShell } from "@exodus/contracts/workspace";
+import {
+  IssueTrackerKind,
+  PullRequestState,
+  type OrchestrationProjectShell,
+  type PullRequestActor,
+  type PullRequestComment,
+} from "@exodus/contracts/workspace";
 import { PositiveInt, ProjectId } from "@exodus/contracts/protocol/identity";
 import { ScopedObservationSubscription } from "@exodus/observation-core/collector";
-import type { EnvironmentSourceDefinition } from "@exodus/observation-core/source";
+import { ObservationFactSink } from "@exodus/observation-core/sink";
+import { layerFromDefinitions, type EnvironmentSourceDefinition } from "@exodus/observation-core/source";
 import type { ForgeObservationCredential, SourceControlDriverInstance } from "@exodus/source-control-core/server/driver";
 import type { IssueTrackerApi, TrackerIssueDetail } from "@exodus/source-control-core/server/IssueTracker";
+import type {
+  ProviderChangeRequest,
+  ProviderChangeRequestActivity,
+  ProviderChangeRequestDetail,
+  PullRequestProviderApi,
+} from "@exodus/source-control-core/server/PullRequestProvider";
 import { driver as github } from "@exodus/source-control-github/server/driver";
 import { fakeSourceControlDriverInstance } from "@exodus/source-control-testing/fakeSourceControlDriver";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { HttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import { ServerSecretStore } from "../../../src/access/secrets/ServerSecretStore.ts";
 import { makeForgeObservationCollectors } from "../../../src/composition/connectors/forgeObservationCollectors.ts";
+import { layerSqliteMigrator } from "../../../src/composition/startup/migrations/Migrations.ts";
+import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
+import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
+import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as IssueTrackerBindings from "../../../src/workspace/source-control/issue/IssueTrackerBindings.ts";
-import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import { RepositoryIdentityResolver } from "../../../src/workspace/project/store/RepositoryIdentityResolver.ts";
 import { pullRequestReadScopeKey } from "../../../src/workspace/source-control/pull-request/core/pullRequestSyncKey.ts";
 import { SourceControlDrivers } from "../../../src/composition/drivers/sourceControlBuiltInDrivers.ts";
@@ -97,9 +116,75 @@ const issue = {
   linkedPullRequests: [],
 } satisfies TrackerIssueDetail;
 
-function collectors() {
+function prSummary(number: number, overrides: Partial<ProviderChangeRequest> = {}): ProviderChangeRequest {
+  return {
+    number,
+    title: `Pull request #${number}`,
+    url: `https://github.com/acme/exodus/pull/${number}`,
+    author: { login: "alice", name: "Alice", avatarUrl: null },
+    headBranch: `feat/pr-${number}`,
+    baseBranch: "main",
+    state: PullRequestState.make("open"),
+    isDraft: false,
+    mergeability: "mergeable",
+    additions: 10,
+    deletions: 2,
+    createdAt: at,
+    updatedAt: at,
+    closedAt: null,
+    mergedAt: null,
+    reviewRequestLogins: [],
+    labels: [],
+    reviewDecision: "review-required",
+    checksState: "passing",
+    ...overrides,
+  };
+}
+
+function prDetail(
+  number: number,
+  overrides: Partial<ProviderChangeRequestDetail> = {},
+): ProviderChangeRequestDetail {
+  return {
+    ...prSummary(number, overrides),
+    headSha: "1111111111111111111111111111111111111111",
+    body: "",
+    changedFiles: 1,
+    mergedAt: null,
+    closedAt: null,
+    reviewers: [],
+    checks: [{ name: "unit", status: "success", description: null, url: null, required: true }],
+    mergeCapabilities: { merge: true, squash: true, rebase: true },
+    viewerPermissions: {
+      actions: [],
+      comment: true,
+      resolve: true,
+      verdicts: [],
+      requestReviewers: false,
+    },
+    ...overrides,
+  };
+}
+
+function prActivity(overrides: Partial<ProviderChangeRequestActivity> = {}): ProviderChangeRequestActivity {
+  return {
+    comments: [],
+    commentCount: 0,
+    commentsTruncated: false,
+    reviewThreadsTruncated: false,
+    reviewThreads: [],
+    commits: [],
+    ...overrides,
+  };
+}
+
+function collectors(options?: {
+  readonly issues?: Partial<IssueTrackerApi>;
+  readonly pullRequests?: Partial<PullRequestProviderApi>;
+}) {
   const calls = {
     issueLists: 0,
+    issueListInputs: [] as Array<Parameters<IssueTrackerApi["listIssues"]>[0]>,
     issueReads: [] as Array<Parameters<IssueTrackerApi["getIssue"]>[0]>,
     credentials: [] as string[],
   };
@@ -110,6 +195,8 @@ function collectors() {
         getViewer: () => Effect.die("Unexpected pull request viewer read"),
         listChangeRequests: () => Effect.die("Unexpected pull request list"),
         getChangeRequest: () => Effect.die("Unexpected pull request read"),
+        getChangeRequestActivity: () => Effect.succeed(prActivity()),
+        ...options?.pullRequests,
       },
     }),
     issues: {
@@ -120,14 +207,16 @@ function collectors() {
       },
       getViewer: () => Effect.die("Unexpected issue viewer read"),
       getComments: () => Effect.die("Unexpected issue comment read"),
-      listIssues: () => Effect.sync(() => {
+      listIssues: (input: Parameters<IssueTrackerApi["listIssues"]>[0]) => Effect.sync(() => {
         calls.issueLists++;
+        calls.issueListInputs.push(input);
         return { items: [{ ...issue, key: "1" }], nextCursor: "second-page" };
       }),
       getIssue: (input: Parameters<IssueTrackerApi["getIssue"]>[0]) => Effect.sync(() => {
         calls.issueReads.push(input);
         return issue;
       }),
+      ...options?.issues,
     },
     observationCredential: (host: string) => Effect.sync(() => {
       calls.credentials.push(host);
@@ -135,9 +224,9 @@ function collectors() {
     }),
   } satisfies SourceControlDriverInstance;
 
-  const make = makeForgeObservationCollectors().pipe(
-    Effect.provideService(SourceControlDrivers, [{ driver: github, instance }]),
-    Effect.provideService(ProjectStoreV2, {
+  const baseDeps = Layer.mergeAll(
+    Layer.succeed(SourceControlDrivers, [{ driver: github, instance }]),
+    Layer.succeed(ProjectStoreV2, {
       apply: () => Effect.die("Unexpected project write"),
       get: () => Effect.die("Unexpected project row read"),
       list: () => Effect.die("Unexpected project row list"),
@@ -145,21 +234,39 @@ function collectors() {
       getShell: () => Effect.succeedSome(project),
       listShells: () => Effect.die("Unexpected project shell list"),
     }),
-    Effect.provideService(RepositoryIdentityResolver, { resolve: () => Effect.succeed(project.repositoryIdentity) }),
-    Effect.provideService(ServerSecretStore, {
+    Layer.succeed(RepositoryIdentityResolver, { resolve: () => Effect.succeed(project.repositoryIdentity) }),
+    Layer.succeed(ServerSecretStore, {
       get: () => Effect.succeedNone,
       set: () => Effect.die("Unexpected credential write"),
       create: () => Effect.die("Unexpected credential creation"),
       getOrCreateRandom: () => Effect.die("Unexpected credential generation"),
       remove: () => Effect.die("Unexpected credential removal"),
     }),
-    Effect.provideService(HttpClient.HttpClient, HttpClient.make(() => Effect.die("Unexpected HTTP request"))),
-    Effect.provide(Layer.merge(
-      IssueTrackerBindings.layer.pipe(Layer.provide(Sqlite.layerMemory)),
-      NodeCrypto.layer,
-    )),
+    Layer.succeed(HttpClient.HttpClient, HttpClient.make(() => Effect.die("Unexpected HTTP request"))),
+    NodeCrypto.layer,
   );
-  return { make, calls };
+
+  const dbLayer = Sqlite.layerMemory.pipe(Layer.provide(layerSqliteMigrator));
+  const bindingsLayer = IssueTrackerBindings.layer.pipe(Layer.provide(dbLayer));
+  const make = makeForgeObservationCollectors().pipe(
+    Effect.provide(Layer.merge(baseDeps, bindingsLayer)),
+  );
+  const makeWithLedger = () => {
+    const sinkDeps = Layer.mergeAll(
+      OrchestrationEventStore.layer,
+      layerFromDefinitions([pullRequestSourceDefinition, issueSourceDefinition]).pipe(Layer.orDie),
+    ).pipe(Layer.provideMerge(dbLayer));
+    const sinkLayer = ObservationFactSinkLive.layer.pipe(Layer.provideMerge(sinkDeps));
+    return Effect.gen(function* () {
+      const drivers = yield* makeForgeObservationCollectors();
+      const sql = yield* SqlClient.SqlClient;
+      const sink = yield* ObservationFactSink;
+      return { drivers, sql, sink };
+    }).pipe(
+      Effect.provide(Layer.mergeAll(baseDeps, IssueTrackerBindings.layer.pipe(Layer.provideMerge(dbLayer)), sinkLayer)),
+    );
+  };
+  return { make, makeWithLedger, calls };
 }
 
 it.effect("refuses a rotated forge credential scope before any Issue or pull request read", () =>
@@ -193,5 +300,281 @@ it.effect("resolves the project tracker host and reads an issue by key without l
     assert.equal(fixture.calls.issueLists, 0);
     const state = result.baselineSnapshot?.entities[0]?.state;
     assert.equal((yield* decodeIssueState(state)).issueKey, issue.key);
+  }),
+);
+
+it.effect("forwards issue filters, finds matching issues on page two, and reports unread-page truncation", () =>
+  Effect.gen(function* () {
+    const listInputs: Array<Parameters<IssueTrackerApi["listIssues"]>[0]> = [];
+    const pagedFixture = collectors({
+      issues: {
+        listIssues: (input) => Effect.sync(() => {
+          listInputs.push(input);
+          if (input.cursor === undefined) {
+            return {
+              items: [{
+                ...issue,
+                key: "10",
+                displayKey: "#10",
+                state: { name: "Backlog", category: "open" },
+                labels: [{ name: "bug", color: null }],
+                assignees: [{ login: "alice", name: null, avatarUrl: null }],
+              }],
+              nextCursor: "page-2",
+            };
+          }
+          return {
+            items: [{
+              ...issue,
+              key: "88",
+              displayKey: "#88",
+              state: { name: "In Progress", category: "open" },
+              labels: [{ name: "bug", color: null }],
+              assignees: [{ login: "alice", name: null, avatarUrl: null }],
+            }],
+            nextCursor: null,
+          };
+        }),
+      },
+    });
+    const pagedDrivers = yield* pagedFixture.make;
+    const listConfig = {
+      tracker: issueConfig.tracker,
+      scope: "acme/exodus",
+      filters: {
+        state: "open" as const,
+        stateNames: ["In Progress"],
+        labels: ["bug"],
+        assignees: ["alice"],
+      },
+    };
+    const pagedBatch = yield* pagedDrivers.issue.collect(
+      subscription(issueSourceDefinition, listConfig, activeScope),
+      null,
+      budget,
+    );
+    assert.equal(listInputs.length, 2);
+    assert.deepEqual(listInputs[0]?.labels, ["bug"]);
+    assert.equal(listInputs[0]?.assignee, "alice");
+    assert.isUndefined(listInputs[0]?.cursor);
+    assert.equal(listInputs[1]?.cursor, "page-2");
+    assert.equal(pagedBatch.baselineSnapshot?.entities.length, 1);
+    assert.equal((yield* decodeIssueState(pagedBatch.baselineSnapshot?.entities[0]?.state)).issueKey, "88");
+    assert.isUndefined(pagedBatch.historyGap);
+
+    // When unread pages remain past the page cap with zero local matches, record a coverage gap.
+    let truncatedCalls = 0;
+    const truncatedInputs: Array<Parameters<IssueTrackerApi["listIssues"]>[0]> = [];
+    const truncatedFixture = collectors({
+      issues: {
+        listIssues: (input) => Effect.sync(() => {
+          truncatedCalls += 1;
+          truncatedInputs.push(input);
+          return {
+            items: [{
+              ...issue,
+              key: String(truncatedCalls),
+              displayKey: `#${truncatedCalls}`,
+              state: { name: "Backlog", category: "open" },
+              labels: [{ name: "bug", color: null }],
+              assignees: [{ login: "bob", name: null, avatarUrl: null }],
+            }],
+            nextCursor: `page-${truncatedCalls + 1}`,
+          };
+        }),
+      },
+    });
+    const truncatedDrivers = yield* truncatedFixture.make;
+    const multiAssigneeConfig = {
+      tracker: issueConfig.tracker,
+      scope: "acme/exodus",
+      filters: {
+        state: "open" as const,
+        stateNames: ["In Progress"],
+        assignees: ["alice", "carol"],
+      },
+    };
+    const truncatedBatch = yield* truncatedDrivers.issue.collect(
+      subscription(issueSourceDefinition, multiAssigneeConfig, activeScope),
+      null,
+      budget,
+    );
+    assert.equal(truncatedCalls, 5);
+    assert.isUndefined(truncatedInputs[0]?.assignee);
+    assert.deepEqual(truncatedBatch.baselineSnapshot?.entities, []);
+    assert.isDefined(truncatedBatch.historyGap);
+    assert.isNotNull(truncatedBatch.coverageInterval.historyGap);
+    assert.isNotNull(truncatedBatch.nextCursor.historyGap);
+    assert.include(truncatedBatch.nextCursor.cursorToken ?? "", "page-6");
+  }),
+);
+
+it.effect("observes comment-only PR activity with remarksComplete true and flags truncated activity", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:00:00.000Z")));
+    let activityComments: ReadonlyArray<PullRequestComment> = [];
+    let commentsTruncated = false;
+
+    const fixture = collectors({
+      pullRequests: {
+        getChangeRequest: () => Effect.succeed(prDetail(42)),
+        getChangeRequestActivity: () =>
+          Effect.succeed(
+            prActivity({
+              comments: activityComments,
+              commentCount: activityComments.length,
+              commentsTruncated,
+            }),
+          ),
+      },
+    });
+    const drivers = yield* fixture.make;
+    const sub = subscription(pullRequestSourceDefinition, prConfig, activeScope);
+
+    const poll1 = yield* drivers.pullRequest.collect(sub, null, budget);
+    assert.equal(poll1.facts.length, 0);
+    assert.isUndefined(poll1.historyGap);
+
+    activityComments = [{
+      id: "comment-1",
+      kind: "issue-comment",
+      author: { login: "reviewer", name: "Reviewer", avatarUrl: null } satisfies PullRequestActor,
+      body: "Please add a regression test",
+      createdAt: "2026-11-27T00:02:00.000Z",
+      url: "https://github.com/acme/exodus/pull/42#issuecomment-1",
+      path: null,
+      reviewState: null,
+    }];
+    yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:03:00.000Z")));
+    const poll2 = yield* drivers.pullRequest.collect(sub, poll1.nextCursor, budget);
+    assert.equal(poll2.facts.length, 1);
+    assert.isUndefined(poll2.historyGap);
+    assert.isNull(poll2.coverageInterval.historyGap);
+    const payload = poll2.facts[0]!.payload as { readonly eventType: string };
+    assert.equal(payload.eventType, "remarks_added");
+    const state = poll2.facts[0]!.stateSnapshot as { readonly remarks: { readonly complete: boolean } };
+    assert.isTrue(state.remarks.complete);
+
+    commentsTruncated = true;
+    yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:04:00.000Z")));
+    const poll3 = yield* drivers.pullRequest.collect(sub, poll2.nextCursor, budget);
+    assert.isDefined(poll3.historyGap);
+    assert.include(poll3.historyGap?.reason ?? "", "incomplete");
+  }),
+);
+
+it.effect("applies explicit watchFilter.state to numbered PR subscriptions and ignores exact-limit non-truncated pages", () =>
+  Effect.gen(function* () {
+    const requestedLimits: number[] = [];
+    const fixture = collectors({
+      pullRequests: {
+        listChangeRequests: (input) =>
+          Effect.sync(() => {
+            requestedLimits.push(input.limit);
+            return {
+              items: [prSummary(1), prSummary(2)],
+              truncated: false,
+              continues: false,
+            };
+          }),
+        getChangeRequest: ({ number }) =>
+          Effect.succeed(
+            prDetail(number, {
+              state: number === 42 ? PullRequestState.make("closed") : PullRequestState.make("open"),
+            }),
+          ),
+        getChangeRequestActivity: () => Effect.succeed(prActivity()),
+      },
+    });
+    const drivers = yield* fixture.make;
+
+    const closedFilteredOut = yield* drivers.pullRequest.collect(
+      subscription(
+        pullRequestSourceDefinition,
+        { ...prConfig, watchFilter: { state: "open" } },
+        activeScope,
+      ),
+      null,
+      budget,
+    );
+    assert.equal(closedFilteredOut.baselineSnapshot?.entities.length, 0);
+
+    const closedIncludedWithAll = yield* drivers.pullRequest.collect(
+      subscription(
+        pullRequestSourceDefinition,
+        { ...prConfig, watchFilter: { state: "all" } },
+        activeScope,
+      ),
+      null,
+      budget,
+    );
+    assert.equal(closedIncludedWithAll.baselineSnapshot?.entities.length, 1);
+
+    const repoSub = subscription(
+      pullRequestSourceDefinition,
+      { host: "github.com", repository: "acme/exodus" },
+      activeScope,
+    );
+    const exactLimitBudget = { maxFacts: PositiveInt.make(2), timeoutMs: PositiveInt.make(1_000) };
+    const exactPageBatch = yield* drivers.pullRequest.collect(repoSub, null, exactLimitBudget);
+    assert.deepEqual(requestedLimits, [2]);
+    assert.equal(exactPageBatch.baselineSnapshot?.entities.length, 2);
+    assert.isUndefined(exactPageBatch.historyGap);
+    assert.isNull(exactPageBatch.coverageInterval.historyGap);
+  }),
+);
+
+it.effect("recovers overflowed PR checkpoints from SQLite exodus_observation_baselines across polls", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:00:00.000Z")));
+    const prNumbers = Array.from({ length: 12 }, (_, idx) => idx + 1);
+    let mergedNumber: number | null = null;
+    const fixture = collectors({
+      pullRequests: {
+        listChangeRequests: () =>
+          Effect.succeed({
+            items: prNumbers.map((num) => prSummary(num, {
+              title: `Long pull request baseline title number ${num} exceeding checkpoint capacity`,
+              ...(num === mergedNumber ? { state: PullRequestState.make("merged"), mergedAt: "2026-11-27T00:05:00.000Z" } : {}),
+            })),
+            truncated: false,
+            continues: false,
+          }),
+        getChangeRequest: ({ number }) =>
+          Effect.succeed(prDetail(number, {
+            title: `Long pull request baseline title number ${number} exceeding checkpoint capacity`,
+            ...(number === mergedNumber ? { state: PullRequestState.make("merged"), mergedAt: "2026-11-27T00:05:00.000Z" } : {}),
+          })),
+        getChangeRequestActivity: () => Effect.succeed(prActivity()),
+      },
+    });
+
+    const { drivers, sql, sink } = yield* fixture.makeWithLedger();
+    const repoConfig = { host: "github.com", repository: "acme/exodus", watchFilter: { state: "all" as const } };
+    const sub = subscription(pullRequestSourceDefinition, repoConfig, activeScope);
+
+    yield* sql`
+      INSERT INTO exodus_observation_subscriptions (
+        subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+        owner_kind, owner_id, project_id, status, version, created_at, updated_at
+      ) VALUES (
+        ${sub.subscriptionId}, ${sub.sourceKind}, ${sub.normalizedTarget}, ${activeScope},
+        ${sub.normalizedFilter}, 'project', ${project.id}, ${project.id}, 'active', 1, ${at}, ${at}
+      )
+    `;
+
+    const pollBudget = { maxFacts: PositiveInt.make(16), timeoutMs: PositiveInt.make(5_000) };
+    const batch1 = yield* drivers.pullRequest.collect(sub, null, pollBudget);
+    assert.equal(batch1.facts.length, 0);
+    assert.isUndefined(batch1.historyGap);
+    assert.include(batch1.nextCursor.cursorToken ?? "", '"baselineOverflow":true');
+    yield* sink.commit(batch1, null);
+
+    mergedNumber = 7;
+    yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:05:00.000Z")));
+    const batch2 = yield* drivers.pullRequest.collect(sub, batch1.nextCursor, pollBudget);
+    assert.equal(batch2.facts.length, 1);
+    assert.include(batch2.facts[0]!.dedupeKey, "#7:pull_request_merged:");
+    assert.isUndefined(batch2.historyGap);
   }),
 );

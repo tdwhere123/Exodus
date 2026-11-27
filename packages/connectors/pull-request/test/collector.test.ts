@@ -410,3 +410,121 @@ it.effect("maps read, provider, rate-limit, and config errors to ObservationColl
     assert.strictEqual(err7._tag, "invalid_config");
   }),
 );
+
+it.effect(
+  "recovers overflowed PR baselines via readPersistedBaselines and emits subsequent transition facts",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe(T1)));
+      const initialSet = Array.from({ length: 12 }, (_, idx) =>
+        makeSnapshot({
+          number: idx + 1,
+          url: `https://github.com/acme/exodus/pull/${idx + 1}`,
+          title: `Overflow baseline PR #${idx + 1} with long title to exceed inline cursor limit`,
+          updatedAt: T1,
+        }),
+      );
+      let persisted: ReadonlyArray<PullRequestObservedSnapshot> | null = null;
+      let currentSet = initialSet;
+
+      const driver = makePullRequestCollectorDriver({
+        readPullRequestSnapshot: () =>
+          Effect.succeed({
+            snapshots: currentSet,
+            coverageMode: "full_catchup",
+            cursorToken: "etag-overflow",
+          }),
+        readPersistedBaselines: () => Effect.succeed(persisted),
+      });
+
+      const first = decodeBatch(yield* driver.collect(subscription, null, budget));
+      assert.strictEqual(first.facts.length, 0);
+      assert.isUndefined(first.historyGap);
+      assert.strictEqual(first.nextCursor.coverageMode, "full_catchup");
+      assert.include(first.nextCursor.cursorToken ?? "", '"baselineOverflow":true');
+
+      persisted = first.baselineSnapshot?.entities.map(
+        (entity) => entity.state as PullRequestObservedSnapshot,
+      ) ?? null;
+
+      currentSet = initialSet.map((snap) =>
+        snap.number === 7
+          ? makeSnapshot({
+              ...snap,
+              updatedAt: T2,
+              state: "merged",
+              mergedAt: T2,
+            })
+          : snap,
+      );
+      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe(T2)));
+      const recovered = decodeBatch(yield* driver.collect(subscription, first.nextCursor, budget));
+      assert.strictEqual(recovered.facts.length, 1);
+      assert.include(recovered.facts[0]!.dedupeKey, "#7:pull_request_merged:");
+      assert.isUndefined(recovered.historyGap);
+
+      // When persisted baselines are unavailable, overflow stays unverified and records a gap.
+      persisted = null;
+      const unrecoverable = decodeBatch(
+        yield* driver.collect(subscription, recovered.nextCursor, budget),
+      );
+      assert.strictEqual(unrecoverable.facts.length, 0);
+      assert.include(unrecoverable.historyGap?.reason ?? "", "exceeded cursor storage bounds");
+    }),
+);
+
+it.effect(
+  "retains prior baselines for PRs deferred past maxFacts so transitions emit on the next unchanged poll",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe(T0)));
+      const pr1 = makeSnapshot({
+        number: 1,
+        url: "https://github.com/acme/exodus/pull/1",
+        updatedAt: T0,
+      });
+      const pr2 = makeSnapshot({
+        number: 2,
+        url: "https://github.com/acme/exodus/pull/2",
+        updatedAt: T0,
+      });
+      let snapshots = [pr1, pr2];
+
+      const driver = makePullRequestCollectorDriver({
+        readPullRequestSnapshot: () =>
+          Effect.succeed({
+            snapshots,
+            coverageMode: "full_catchup",
+            cursorToken: "etag-pr-budget",
+          }),
+      });
+
+      const poll1 = decodeBatch(yield* driver.collect(subscription, null, budget));
+      assert.strictEqual(poll1.facts.length, 0);
+
+      // Both PR #1 (1 fact) and PR #2 (2 facts) change under maxFacts = 2.
+      snapshots = [
+        makeSnapshot({ ...pr1, state: "merged", mergedAt: T1, updatedAt: T1 }),
+        makeSnapshot({
+          ...pr2,
+          state: "merged",
+          mergedAt: T1,
+          mergeability: "conflicting",
+          updatedAt: T1,
+        }),
+      ];
+      const tightBudget = decodeBudget({ maxFacts: 2, timeoutMs: 5_000 });
+      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe(T1)));
+      const poll2 = decodeBatch(yield* driver.collect(subscription, poll1.nextCursor, tightBudget));
+      assert.strictEqual(poll2.facts.length, 1);
+      assert.include(poll2.facts[0]!.dedupeKey, "#1:pull_request_merged:");
+      assert.include(poll2.historyGap?.reason ?? "", "maxFacts");
+
+      // Poll 3 with unchanged snapshots must deliver both deferred transitions for PR #2.
+      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe(T2)));
+      const poll3 = decodeBatch(yield* driver.collect(subscription, poll2.nextCursor, tightBudget));
+      assert.strictEqual(poll3.facts.length, 2);
+      assert.isTrue(poll3.facts.every((fact) => fact.dedupeKey.includes("#2:")));
+      assert.isUndefined(poll3.historyGap);
+    }),
+);

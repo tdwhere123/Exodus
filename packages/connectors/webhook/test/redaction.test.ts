@@ -59,6 +59,20 @@ describe("webhook redaction and untrusted framing", () => {
     }
   });
 
+  it("redacts configured custom extraSensitiveHeaders case-insensitively", () => {
+    const redacted = redactWebhookHeaders(
+      {
+        "content-type": "application/json",
+        "x-my-digest": "custom-digest-secret",
+        "X-Custom-Verify": "custom-verify-secret",
+      },
+      ["X-My-Digest", "x-custom-verify"],
+    );
+    assert.strictEqual(redacted["content-type"], "application/json");
+    assert.strictEqual(redacted["x-my-digest"], "[redacted]");
+    assert.strictEqual(redacted["X-Custom-Verify"], "[redacted]");
+  });
+
   it("redacts credential query parameters including encoded names and malformed percent escapes", () => {
     const redactedQuery = redactWebhookQuery(sampleRequest.query);
     assert.strictEqual(

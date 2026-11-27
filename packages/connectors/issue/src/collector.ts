@@ -100,6 +100,8 @@ export interface IssueObservationReadResult {
   readonly coveredThroughAt?: ObservationInstant | null | undefined;
   readonly nextCursorToken?: string | null | undefined;
   readonly historyGap?: ObservationHistoryGap | null | undefined;
+  readonly truncated?: boolean | undefined;
+  readonly truncationReason?: string | undefined;
 }
 
 export interface IssueObservationReadPort {
@@ -341,16 +343,32 @@ function resolveCoverageAndGap(input: {
     input.readResult.historyGap == null
       ? null
       : Option.getOrNull(decodeHistoryGapOption(input.readResult.historyGap));
-  const overflowGap = input.baselineOverflow
-    ? Option.getOrNull(
-        decodeHistoryGapOption({
-          reason: "Prior issue baseline exceeded inline cursor storage without truth query",
-          gapFromAt: input.priorCursor?.coveredThroughAt ?? null,
-          gapThroughAt: coveredThroughAt,
-          detectedAt: input.observedAt,
-        }),
-      )
-    : null;
+  const reasons: string[] = [];
+  if (input.readResult.truncated === true) {
+    reasons.push(
+      input.readResult.truncationReason?.trim() || "Issue result list was truncated",
+    );
+  }
+  if (input.budgetGap !== null) reasons.push(input.budgetGap.reason);
+  if (input.baselineOverflow) {
+    reasons.push("Prior issue baseline exceeded inline cursor storage without truth query");
+  }
+  const rawGapFrom = input.priorCursor?.coveredThroughAt ?? coveredFromAt;
+  const clampedGapFrom = rawGapFrom <= coveredThroughAt ? rawGapFrom : coveredFromAt;
+  const derivedGap =
+    reasons.length === 0
+      ? null
+      : reasons.length === 1 && input.budgetGap !== null
+        ? input.budgetGap
+        : Option.getOrNull(
+            decodeHistoryGapOption({
+              reason: truncate(reasons.join("; "), 512),
+              gapFromAt: clampedGapFrom,
+              gapThroughAt: coveredThroughAt,
+              detectedAt: input.observedAt,
+            }),
+          );
+  const newGap = explicitGap ?? derivedGap;
   const preservedGap =
     input.readResult.coverageMode === "latest_snapshot"
       ? (input.priorCursor?.historyGap ?? null)
@@ -358,7 +376,8 @@ function resolveCoverageAndGap(input: {
   return {
     coveredFromAt,
     coveredThroughAt,
-    historyGap: explicitGap ?? input.budgetGap ?? overflowGap ?? preservedGap,
+    newGap,
+    historyGap: newGap ?? preservedGap,
   };
 }
 
@@ -460,10 +479,10 @@ export function makeIssueCollectorDriver(
           coverageMode: readResult.coverageMode,
           coveredFromAt: coverage.coveredFromAt,
           coveredThroughAt: coverage.coveredThroughAt,
-          historyGap: coverage.historyGap,
+          historyGap: coverage.newGap,
           recordedAt: observedAt,
         },
-        ...(coverage.historyGap === null ? {} : { historyGap: coverage.historyGap }),
+        ...(coverage.newGap === null ? {} : { historyGap: coverage.newGap }),
         baselineSnapshot: {
           baselineId: computeBaselineId(nextVersion, planned.committedSnapshots),
           capturedAt: observedAt,

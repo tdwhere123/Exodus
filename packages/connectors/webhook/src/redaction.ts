@@ -31,11 +31,17 @@ export function isCredentialFieldName(name: string): boolean {
 
 export function redactWebhookHeaders(
   headers: Readonly<Record<string, string>>,
+  extraSensitiveHeaders?: ReadonlyArray<string>,
 ): Record<string, string> {
+  const extra = new Set(
+    (extraSensitiveHeaders ?? []).map((name) => name.trim().toLowerCase()).filter(Boolean),
+  );
   const entries: Array<readonly [string, string]> = [];
   for (const [name, value] of Object.entries(headers)) {
-    if (FORBIDDEN_PATH_SEGMENTS.has(name.toLowerCase())) continue;
-    entries.push([name, isCredentialFieldName(name) ? REDACTED_PLACEHOLDER : value]);
+    const normalized = name.toLowerCase();
+    if (FORBIDDEN_PATH_SEGMENTS.has(normalized)) continue;
+    const sensitive = extra.has(normalized) || isCredentialFieldName(name);
+    entries.push([name, sensitive ? REDACTED_PLACEHOLDER : value]);
   }
   return Object.fromEntries(entries);
 }

@@ -191,7 +191,8 @@ export function buildPullRequestObservedSnapshot(input: {
   const { detail, activity } = input;
   const activityTruncated =
     activity != null &&
-    ((activity.commentsTruncated && activity.reviewThreadsTruncated !== false) ||
+    (activity.commentsTruncated ||
+      activity.reviewThreadsTruncated === true ||
       activity.reviewThreads.some((thread) => thread.nextCommentsCursor != null));
   const rawRemarks = input.remarks ?? (activity != null ? flattenActivityRemarks(activity) : []);
 

@@ -193,6 +193,20 @@ it("handles placeholder checks, required gates, truncated remarks, and snippet s
   });
   assert.isFalse(truncatedSnap.remarks.complete);
 
+  const commentsOnlyTruncatedSnap = buildPullRequestObservedSnapshot({
+    host: "github.com",
+    detail: makeDetail(),
+    activity: {
+      comments: [],
+      commentCount: 5,
+      commentsTruncated: true,
+      reviewThreadsTruncated: false,
+      reviewThreads: [],
+      commits: [],
+    },
+  });
+  assert.isFalse(commentsOnlyTruncatedSnap.remarks.complete);
+
   const remarks = summarizePullRequestRemarks({
     complete: true,
     remarks: [

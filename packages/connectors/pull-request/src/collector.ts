@@ -100,6 +100,9 @@ export interface PullRequestObservationReadPort {
     cursor: ObservationCursor | null,
     budget: ObservationCollectBudget,
   ) => Effect.Effect<PullRequestSnapshotReadResult, PullRequestObservationPortFailure>;
+  readonly readPersistedBaselines?: (
+    subscriptionId: ObservationSubscriptionId,
+  ) => Effect.Effect<ReadonlyArray<PullRequestObservedSnapshot> | null>;
 }
 
 const decodeConfig = makeSubscriptionConfigDecoder(pullRequestSourceDefinition);
@@ -175,34 +178,89 @@ export function mapPullRequestReadError(
   };
 }
 
+// Untraced helper: resolves overflowed baselines within PullRequestCollector.collect's span.
+const resolvePriorCursorState = Effect.fnUntraced(function* (
+  readPort: PullRequestObservationReadPort,
+  subscriptionId: ObservationSubscriptionId,
+  cursor: ObservationCursor | null,
+): Effect.fn.Return<DecodedCursorState> {
+  const cursorState = decodePriorCursorState(cursor);
+  if (
+    cursorState.kind !== "unverified" ||
+    cursorState.baselineOverflow !== true ||
+    readPort.readPersistedBaselines === undefined
+  ) {
+    return cursorState;
+  }
+  const persisted = yield* readPort.readPersistedBaselines(subscriptionId);
+  if (persisted === null) return cursorState;
+  const baselinesByKey = new Map<string, PullRequestObservedSnapshot>();
+  for (const snapshot of persisted) {
+    const canonical = canonicalizePullRequestSnapshot(snapshot);
+    baselinesByKey.set(pullRequestEntityKey(canonical), canonical);
+  }
+  return {
+    kind: "verified",
+    providerToken: cursorState.providerToken,
+    baselinesByKey,
+  };
+});
+
 function planSnapshotsForBatch(input: {
   readonly rawSnapshots: ReadonlyArray<PullRequestObservedSnapshot>;
   readonly cursorState: DecodedCursorState;
   readonly ignoreAuthorLogin: string | null;
   readonly observedAt: ObservationInstant;
+  readonly maxFacts: number;
 }): {
   readonly nextBaselines: ReadonlyArray<PullRequestObservedSnapshot>;
-  readonly plannedFacts: ReadonlyArray<NormalizedObservationFactInput>;
+  readonly facts: ReadonlyArray<NormalizedObservationFactInput>;
+  readonly budgetExceeded: boolean;
 } {
   const snapshots = input.rawSnapshots.map(canonicalizePullRequestSnapshot);
-  const plannedFacts: NormalizedObservationFactInput[] = [];
+  const facts: NormalizedObservationFactInput[] = [];
   const nextBaselines: PullRequestObservedSnapshot[] = [];
+  let budgetExceeded = false;
 
   for (const rawSnapshot of snapshots) {
     const previous =
       input.cursorState.kind === "verified"
         ? (input.cursorState.baselinesByKey.get(pullRequestEntityKey(rawSnapshot)) ?? null)
         : null;
+    if (input.cursorState.kind !== "verified") {
+      const plan = planPullRequestObservationFacts(
+        previous,
+        stabilizePullRequestMergeability(previous, rawSnapshot),
+        input.observedAt,
+        { ignoreAuthorLogin: input.ignoreAuthorLogin },
+      );
+      nextBaselines.push(plan.nextBaseline);
+      continue;
+    }
+    if (budgetExceeded) {
+      if (previous !== null) nextBaselines.push(previous);
+      continue;
+    }
     const plan = planPullRequestObservationFacts(
       previous,
       stabilizePullRequestMergeability(previous, rawSnapshot),
       input.observedAt,
       { ignoreAuthorLogin: input.ignoreAuthorLogin },
     );
-    nextBaselines.push(plan.nextBaseline);
-    if (input.cursorState.kind === "verified") plannedFacts.push(...plan.facts);
+    if (facts.length + plan.facts.length <= input.maxFacts) {
+      facts.push(...plan.facts);
+      nextBaselines.push(plan.nextBaseline);
+      continue;
+    }
+    budgetExceeded = true;
+    if (facts.length === 0) {
+      facts.push(...plan.facts.slice(0, input.maxFacts));
+      nextBaselines.push(plan.nextBaseline);
+    } else if (previous !== null) {
+      nextBaselines.push(previous);
+    }
   }
-  return { nextBaselines, plannedFacts };
+  return { nextBaselines, facts, budgetExceeded };
 }
 
 function assembleBatchInput(input: {
@@ -213,17 +271,17 @@ function assembleBatchInput(input: {
   readonly readResult: PullRequestSnapshotReadResult;
   readonly budget: ObservationCollectBudget;
   readonly observedAt: ObservationInstant;
+  readonly supportsPersistedBaselineRecovery: boolean;
 }) {
   const { subscription, cursor, cursorState, config, readResult, budget, observedAt } = input;
-  const { nextBaselines, plannedFacts } = planSnapshotsForBatch({
+  const { nextBaselines, facts, budgetExceeded } = planSnapshotsForBatch({
     rawSnapshots: readResult.snapshots,
     cursorState,
     ignoreAuthorLogin: config.watchFilter?.viewerLogin ?? null,
     observedAt,
+    maxFacts: budget.maxFacts,
   });
 
-  const budgetExceeded = plannedFacts.length > budget.maxFacts;
-  const facts = budgetExceeded ? plannedFacts.slice(0, budget.maxFacts) : [...plannedFacts];
   const encodedCursor = encodeNextCursorToken(readResult.cursorToken, nextBaselines);
   const newGap = resolvePullRequestHistoryGap({
     explicitGap: readResult.historyGap,
@@ -232,7 +290,7 @@ function assembleBatchInput(input: {
     cursorState,
     snapshots: nextBaselines,
     budgetExceeded,
-    overflowed: encodedCursor.overflowed,
+    overflowed: encodedCursor.overflowed && !input.supportsPersistedBaselineRecovery,
     cursor,
     observedAt,
   });
@@ -302,7 +360,11 @@ export function makePullRequestCollectorDriver(
       const now = DateTime.toUtc(yield* DateTime.now);
       const nowMs = DateTime.toEpochMillis(now);
       const observedAt = ObservationInstant.make(DateTime.formatIso(now));
-      const cursorState = decodePriorCursorState(cursor);
+      const cursorState = yield* resolvePriorCursorState(
+        readPort,
+        subscription.subscriptionId,
+        cursor,
+      );
       const target: PullRequestReadTarget = {
         subscriptionId: subscription.subscriptionId,
         host: normalizePullRequestHost(config.host),
@@ -328,6 +390,7 @@ export function makePullRequestCollectorDriver(
           readResult,
           budget,
           observedAt,
+          supportsPersistedBaselineRecovery: readPort.readPersistedBaselines !== undefined,
         }),
       ).pipe(Effect.orDie);
     }),

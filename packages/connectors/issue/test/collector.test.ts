@@ -428,6 +428,54 @@ describe("makeIssueCollectorDriver", () => {
   );
 
   it.effect(
+    "records a coverage gap when readResult.truncated is true and clears interval gaps on a clean follow-up",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(EPOCH_T1);
+        const subscription = makeSubscription();
+        let truncated = true;
+        const driver = makeIssueCollectorDriver({
+          readIssueSnapshot: () =>
+            Effect.succeed({
+              snapshots: [],
+              coverageMode: "latest_snapshot",
+              nextCursorToken: truncated ? "page-6" : null,
+              ...(truncated
+                ? {
+                    truncated: true,
+                    truncationReason: "Issue listing reached pagination budget before reading all pages",
+                  }
+                : {}),
+            }),
+        });
+
+        const first = decodeFactBatch(
+          yield* driver.collect(subscription, null, decodeBudget({ maxFacts: 5, timeoutMs: 5_000 })),
+        );
+        assert.deepEqual(first.facts, []);
+        assert.strictEqual(
+          first.historyGap?.reason,
+          "Issue listing reached pagination budget before reading all pages",
+        );
+        assert.strictEqual(first.coverageInterval.historyGap?.reason, first.historyGap?.reason);
+        assert.strictEqual(first.nextCursor.historyGap?.reason, first.historyGap?.reason);
+
+        truncated = false;
+        yield* TestClock.setTime(EPOCH_T2);
+        const second = decodeFactBatch(
+          yield* driver.collect(
+            subscription,
+            first.nextCursor,
+            decodeBudget({ maxFacts: 5, timeoutMs: 5_000 }),
+          ),
+        );
+        assert.isUndefined(second.historyGap);
+        assert.isNull(second.coverageInterval.historyGap);
+        assert.strictEqual(second.nextCursor.historyGap?.reason, first.historyGap?.reason);
+      }),
+  );
+
+  it.effect(
     "defers excess multi-issue transitions under maxFacts without losing baselines across polls",
     () =>
       Effect.gen(function* () {

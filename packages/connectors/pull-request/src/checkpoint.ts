@@ -42,6 +42,7 @@ export type DecodedCursorState =
       readonly kind: "unverified";
       readonly providerToken: string | null;
       readonly reason: string;
+      readonly baselineOverflow?: boolean | undefined;
     };
 
 export function decodePriorCursorState(cursor: ObservationCursor | null): DecodedCursorState {
@@ -66,6 +67,7 @@ export function decodePriorCursorState(cursor: ObservationCursor | null): Decode
       kind: "unverified",
       providerToken: decoded.value.providerToken,
       reason: "Prior pull request baseline exceeded cursor storage bounds",
+      baselineOverflow: true,
     };
   }
   const baselinesByKey = new Map<string, PullRequestObservedSnapshot>();

@@ -397,4 +397,42 @@ describe("evaluateWebhookDelivery and WebhookIngressCollector", () => {
         assert.strictEqual(committedBatches.length, 1);
       }),
   );
+
+  it("redacts custom signature headers without credential keywords from emitted observation facts", () => {
+    const customConfig: WebhookSubscriptionConfig = {
+      hookId: "hook-custom-header",
+      signature: {
+        header: "X-Custom-Verify",
+        encoding: "hex",
+        prefix: "",
+      },
+    };
+    const bodyText = JSON.stringify({ action: "opened" });
+    const rawDigest = NodeCrypto.createHmac("sha256", SECRET).update(bodyText, "utf8").digest("hex");
+    const result = evaluateWebhookDelivery({
+      subscription: makeSubscription({ config: customConfig as unknown as Record<string, unknown> }),
+      deliveryId: "delivery:custom-sig",
+      request: {
+        method: "POST",
+        path: "/api/hooks/hook-custom-header",
+        query: "",
+        headers: {
+          "content-type": "application/json",
+          "x-custom-verify": rawDigest,
+        },
+        bodyText,
+      },
+      secret: SECRET,
+      receivedAt: T_NOW,
+    });
+
+    assert.strictEqual(result.outcome, "accepted");
+    if (result.outcome !== "accepted") return;
+
+    const payload = result.fact.payload as {
+      readonly request: { readonly headers: Readonly<Record<string, string>> };
+    };
+    assert.strictEqual(payload.request.headers["x-custom-verify"], "[redacted]");
+    assert.notInclude(JSON.stringify(result.fact.payload), rawDigest);
+  });
 });

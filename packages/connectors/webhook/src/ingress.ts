@@ -206,7 +206,10 @@ export function buildWebhookObservationBatch(
         method: input.request.method,
         path: input.request.path,
         query: redactWebhookQuery(input.request.query),
-        headers: redactWebhookHeaders(input.request.headers),
+        headers: redactWebhookHeaders(
+          input.request.headers,
+          input.config.signature == null ? undefined : [input.config.signature.header],
+        ),
         body: input.request.bodyText,
       },
       dedupe: {
