@@ -2558,6 +2558,9 @@ it.live("Ws.layer routes PR RPCs and cancels a stream while keeping its socket u
       Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({
         requestSync: (syncKey) => Effect.sync(() => void events.push(["sync", syncKey])),
       }),
+      Layer.mock(PullRequestMutationCoordinator.PullRequestMutationSync)({
+        requestSync: (syncKey) => Effect.sync(() => void events.push(["sync", syncKey])),
+      }),
       Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({
         get: (input) =>
           Effect.sync(() => {
