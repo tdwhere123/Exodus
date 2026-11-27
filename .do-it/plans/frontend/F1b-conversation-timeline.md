@@ -1,71 +1,67 @@
-# F1b — 会话时间线与长历史导航
+# F1b — 会话时间线、左缘静息智能细轨与长历史导航
 
-| 状态    | 依赖                          | 实现                                  | 评审                     |
-| ------- | ----------------------------- | ------------------------------------- | ------------------------ |
-| planned | F0R、F1a（头像）；设计门 议题 B | AGY2 Hydrogen + Sol（跨段连续与锚点） | Neon 单评审一轮 |
+| 状态    | 依赖                                  | 实现                                                                                                                  | 评审                               |
+| ------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| planned | F0R1、F0R2、F1a（头像）；游标依赖 B16 | Sol（跨段连续、锚点与游标）+ AGY1 Opus 5.5 high（细轨与阅读节奏，回退 Neon）+ AGY2/1 Hydrogen xhigh（顶栏/搜索/轨迹） | `Neon high`（语义 + 交叉看图审美） |
 
-**规范**：[product](../../specs/product.md) D08–D13、D30；[conversations §3–§5](../../specs/conversations.md#3-main-连续时间线与执行段)；[space-architecture §5、§8](../../ui-ux/space-architecture.md)。
+**规范**：[product](../../specs/product.md) D08–D13、D30、D32；[conversations §3–§5](../../specs/conversations.md#3-main-连续时间线与执行段)；[space-architecture §5、§8](../../ui-ux/space-architecture.md)；[ui-ux README §3](../../ui-ux/README.md#3-默认空间与核心交互已全部确认含议题-be-结论)；[DESIGN.md §4](../../ui-ux/DESIGN.md)。
 
 ## 目标
 
-`conversation` 视图（时间线呈现）承载 Main、Room、Fork，以及只读的 Worker。时间线要求：
-- 跨执行段连续显示，段边界可展开查看交接内容；
-- 项目切换与跨天有路标；
-- 章节可以标记、命名、删除；
-- 全历史刻度条按整条历史计算；
-- 可以通过锚点跳读并回到最新，会话内可以搜索；
-- 工具调用与执行轨迹渐进披露。
+`conversation` 视图（时间线呈现）承载 Main、Room、Fork 与只读 Worker：
 
-浏览、跳转、搜索均零模型唤醒。
+- 跨执行段连续显示，段边界可展开“本次带入了什么”；
+- **左缘 `18px` 静息智能细轨**统一承载全历史比例刻度、章节标记、段边界与 Fork 切点（零常驻文字、零 Worker 混入）；
+- 极简会话顶栏只显对象名（点之开伴侣卡）与项目胶囊，搜索按 `⌘/Ctrl+F` 或细轨按需呼出；
+- 按 `B16` 规则在视口可见且读到最新正式消息时显式推进阅读游标；
+- 工具调用单行折叠 + 左 `1px` gutter 渐进披露。浏览、跳转、搜索全程零模型唤醒。
 
 ## 范围内
 
-- **时间线骨架**：基于 `@legendapp/list`，`keepAlive`，按跨段稳定的展示顺序排列，旧段晚到的结果原位更新。
-  - 段边界的原因（切项目、重新开始、上下文不可安全重放）显示在时间线上，可展开"本次带入了什么"并回跳原文。
-  - Pi 压缩显示为轻提示，可展开。
-- **会话顶栏**：对象身份；当前项目上下文切换器（切换项目、回到无项目、开新段）；"重新开始"及"带本段摘要续接"确认（L1）；分叉列表入口（内容由 `F1e` 提供）。
-- **长历史导航**：
-  - 全历史刻度条：比例不随已加载页数伸缩，叠加章节与段标记；
-  - 章节大纲与命名：标题默认为日期加首句截断，不调用模型；
-  - 跳转：`windowAround` 跳转，并有"回到最新"；
-  - 会话内搜索：已加载部分在前端搜，更早的历史由后端返回锚点。
-- **工具轨迹渐进披露**：
-  - 复用 `F0R` 抽出的行渲染器；默认折叠为一行摘要，展开逐级显示。
-  - 流式输出原位稳定，部分参数从不显示为"已完成"。
+- **跨段连续时间线与阅读游标**（`exodus/conversation/timeline/`）：
+  - 基于 `@legendapp/list`，`keepAlive`，按跨段稳定展示顺序排列，旧段晚到结果原位更新；
+  - 段边界（切项目、重新开始、上下文不可安全重放）可展开交接摘要并回跳原文；Pi 压缩为轻提示可展开；
+  - **`B16` 阅读游标推进**：仅当会话在当前可见窗口、最新正式消息进入视口（停留 ~1 秒或用户发出新消息）时显式发送已读命令；手动翻看早期历史或锚点跳读绝不清除后续未读；另提供手动「全部已读」。
+- **左缘静息智能细轨与长历史导航**（`exodus/conversation/history/`）：
+  - 贴活动区左缘悬浮 `18px`（无背景、无边框，`<560px` 自动隐藏）：`1px` 竖轴 + 按整条历史计算的比例短横刻度（不随已加载页数伸缩）+ 章节/段边界/Fork 切点微点；
+  - 悬停（`24px` 感应区）或键盘聚焦时向右柔和浮出单行日期/章节/段预览，或在 Fork 切点向右折出分支条目直切临时层；点击刻度经 `windowAround` 锚点跳读并出现「回到最新」；
+  - 章节标记、改名与删除（默认标题为日期+首句截断，零模型调用）；
+  - 会话内搜索弹层（`⌘/Ctrl+F` 或细轨顶部触发，不在顶栏常驻大搜索框）：已加载前端搜、更早历史由后端返回锚点。
+- **极简会话顶栏**（`exodus/conversation/header/`）：
+  - 对象名/小头像（点击轻开高频伴侣卡或房间信息卡，右键进管理，不另堆顶栏图标）；
+  - 当前项目上下文胶囊（无项目时隐藏；可切换项目、回到无项目、开新段）；「重新开始」及「带本段摘要续接」L1 确认；不堆叠多余工具图标。
+- **工具轨迹渐进披露**（`exodus/conversation/trace/`）：
+  - 复用 `F0R2` 抽出的行渲染器；默认单行折叠，展开仅用左 `1px` gutter 缩进逐级披露；流式原位稳定，部分参数从不显示“已完成”。
 
 ## 范围外
 
-- Composer（`F1c`）；富内容渲染器（`F1d`，本卡只提供行内挂载位）。
-- Room 收件人状态与成员条（`F1e`）；Worker 专有的头部与审批卡（`F1f`）。
-- 旧 `ChatView` 与 `MessagesTimeline` 仍被旧外壳使用，登记到 `F1i`。
+- Composer（`F1c`）；富内容渲染器（`F1d`，本卡只提供行内挂载位）；Room 收件人状态与房间信息卡（`F1e`）；Worker 专有头部与审批卡（`F1f`）。
+- 旧 `ChatView` 与旧 `MessagesTimeline` 编排登记到 `F1i`。
 
 ## 写入范围
 
-`apps/web/src/exodus/conversation/`（时间线、顶栏、导航、搜索）；`space/` 注册表登记（单写者）。
+`apps/web/src/exodus/conversation/{timeline,history,header,trace}/`、`exodus/space/` 注册表登记（单写者）。
 
 ## 分片与并行计划
 
-| 波次 | 切片 | 模型 | 独占写入范围 | 内容与自绿检查 |
-| --- | --- | --- | --- | --- |
-| Wave 1 | `F1b1` | Sol | `conversation/timeline/` | 跨段连续显示、段边界与交接展开、路标；长历史虚拟滚动测试 |
-| Wave 2（并行） | `F1b2` | AGY2 Hydrogen | `conversation/header/` | 顶栏与项目切换、重新开始确认卡 |
-| Wave 2（并行） | `F1b3` | AGY2 Hydrogen | `conversation/history/` | 刻度条、章节、锚点跳转、搜索 |
-| Wave 2（并行） | `F1b4` | AGY1 Hydrogen | `conversation/trace/` | 工具轨迹渐进披露与流式稳定 |
+| 波次           | 切片   | 模型                                  | 独占写入范围                    | 内容与自绿检查                                                                    |
+| -------------- | ------ | ------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------- |
+| Wave 1         | `F1b1` | Sol `high`                            | `exodus/conversation/timeline/` | 跨段连续、段边界交接、`B16` 视口阅读游标推进规则与长历史虚拟滚动测试              |
+| Wave 2（并行） | `F1b2` | **AGY1 Opus 5.5 `high`**（回退 Neon） | `exodus/conversation/history/`  | 左缘 `18px` 静息智能细轨（比例刻度 + 章节 + Fork 折出）、锚点跳转与阅读流视觉节奏 |
+| Wave 2（并行） | `F1b3` | AGY2/1 Hydrogen `xhigh`               | `exodus/conversation/header/`   | 极简会话顶栏、项目切换器、重新开始确认、按需搜索弹层                              |
+| Wave 2（并行） | `F1b4` | AGY2/1 Hydrogen `xhigh`               | `exodus/conversation/trace/`    | 工具轨迹单行折叠 + 左 `1px` gutter 渐进披露与流式稳定                             |
 
 ## 关键事实与落点
 
-- 时间线相关：`createTimelineQueryInvoker`、`makeTimelineRulerRequest`、`makeTimelineWindowAroundAnchorRequest`、`makeTimelineWindowPageRequest`、`makeTimelineSearchRequest`。
-- 章节与锚点：`makeChapterCreateMarkEnvelope` / `Rename` / `Delete`、`selectChapterAnchorsForConversation`、`selectForkCutPointAnchors`、`selectWorkerDispatchAnchors`、`selectRulerBucketAtOffset`。
-- 执行段：`selectSegmentBindingsForConversation`、`makeSegmentSwitchProjectEnvelope`、`makeSegmentRestartEnvelope`、`makeSegmentConfirmRestartSummaryEnvelope`、`selectProjectSwitchTargetState`。
-- 切项目时如果没有准入，返回"需授予准入"，这条走 `F1f` 的待处理审批。
+- 按 `B13R2` 从 `@exodus/client-runtime/conversation`（及 `/conversation/timeline`）消费：`createTimelineQueryInvoker`、`makeTimelineRulerRequest`、`makeTimelineWindowAroundAnchorRequest`、`makeTimelineWindowPageRequest`、`makeTimelineSearchRequest`、`makeChapterCreateMarkEnvelope`/`Rename`/`Delete`、`selectChapterAnchorsForConversation`、`selectForkCutPointAnchors`、`selectWorkerDispatchAnchors`、`selectRulerBucketAtOffset`、`selectSegmentBindingsForConversation`、`makeSegmentSwitchProjectEnvelope`、`makeSegmentRestartEnvelope`、`makeSegmentConfirmRestartSummaryEnvelope`、`selectProjectSwitchTargetState` 及 `B16` 阅读游标命令/选择器。
+- 切项目缺准入返回阻塞审批，交 `F1f` 待处理通道。
 
 ## 验收
 
-- 只加载最近十轮时，仍可直接定位到半年前的某一轮；看完回来，新消息仍发往当前段。
-- 刻度条比例按整条历史计算；章节创建不改变模型上下文，测试端点零请求。
-- 浏览、跳转、搜索、展开交接均零模型请求。
-- 长历史滚动与跳转无可见卡顿（定量基线在 `F2` 确定）。
-- 分层快门禁，加画廊五态与浏览器测试。
+- 仅加载最近十轮时，经左缘细轨或搜索可直接定位到半年前的某一轮；翻看历史不清除后续未读；回到最新后新消息仍发往当前段。
+- 细轨静息零文字无遮挡，悬停精准预览/折枝且不混入 Worker；`<560px` 自动隐藏；章节创建零模型请求。
+- 浏览、跳转、搜索、展开交接均零模型请求；**看图审美验收**：`Neon high` 核对 `Grove`/`Ocean` 双态下消息流留白、细轨静息/悬停与顶栏克制度。
+- 分层快门禁 + 画廊五态 + 隔离浏览器测试。
 
 ## 完成记录
 

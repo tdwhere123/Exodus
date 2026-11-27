@@ -1,69 +1,57 @@
 # F1e — Room 与 Fork
 
-| 状态    | 依赖      | 实现                                 | 评审                                   |
-| ------- | --------- | ------------------------------------ | -------------------------------------- |
-| planned | F1b、F1c | AGY2/AGY1 Hydrogen + Sol（逐收件人状态） | Astra 单评审一轮（终态权威与重试红线） |
+| 状态    | 依赖     | 实现                                                           | 评审                                                                           |
+| ------- | -------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| planned | F1b、F1c | Sol（逐收件人状态机）+ AGY2/1 Hydrogen xhigh（Room/Fork 视图） | 代码红线 `Astra high` + 轻量交叉看图 `AGY1 Opus 5.5 high`（额度紧回退 `Neon`） |
 
-**规范**：[product](../../specs/product.md) D15–D17、D20、D21；[conversations §7、§9](../../specs/conversations.md#7-room)；[ui-ux README §3](../../ui-ux/README.md#3-默认空间与核心交互已确认)。
+**规范**：[product](../../specs/product.md) D15–D17、D20、D21；[conversations §7、§9](../../specs/conversations.md#7-room)；[ui-ux README §3](../../ui-ux/README.md#3-默认空间与核心交互已全部确认含议题-be-结论)；[DESIGN.md §4](../../ui-ux/DESIGN.md)。
 
 ## 目标
 
 Room：
-- 成员条、Coordinator 与挂载项目清晰可见；
-- Composer 收件人行常驻；用户消息下方显示逐收件人状态；
-- Bot 回复按 `seq` 在主时间线排列；
-- 成员可单独停止；只重试失败的收件人。
 
-Fork：
-- 从可证明的切点分叉；以临时层打开，带"返回原对话"与"带回结论"；
-- 原对话显示锚点；失败时提供"带摘要续接"。
+- 极简顶栏展示 Room 名与叠放头像，点之轻开**房间信息伴侣卡**（成员、Coordinator、挂载项目、成员状态），增删成员/换 Coordinator/挂载项目收进右键或 `…` 管理；
+- Composer 收件人行常驻，用户消息下方显逐收件人状态；Bot 回复按 `seq` 排列；成员可单独停止；只重试确定失败的收件人。
+  Fork：
+- 仅从可证明的已关闭切点分叉；以临时层打开带「返回原对话」与「带回结论」；左缘智能细轨与原对话显示锚点；原生失败提供「带摘要续接」。
 
 ## 范围内
 
-- **Room 视图**：
-  - 头部：成员纹章叠放、Coordinator 标识、挂载项目。
-  - 成员管理：添加；移除时说明会停止其活跃运行；更换 Coordinator，移除 Coordinator 时必须指定继任者；挂载或取消挂载项目。
-  - 新建 Room。
-- **收件人行与逐收件人状态**：
-  - 收件人行：默认"→ Coordinator"；`@` 后显示所选成员；没有有效 Coordinator 时，不带 `@` 的发送被禁用并说明原因。
-  - 状态：投递状态 `accepted / dispatching / native_accepted / rejected / unknown / cancelled`，被原生接受后跟随真实 Run。
-  - `unknown` 显示为"正在核对"，不可直接重试；只重试确定失败的收件人；成员单独停止。
-  - 作者被移出 Room 时，其回复显示"已中断"。
-- **Fork**：
-  - 消息菜单"从这里分叉"，只对可证明切点可用，否则灰显并说明原因；原生分叉失败时报错，并提供"带摘要续接"；跨项目时直接引导"带摘要续接"。
-  - Fork 视图以临时层打开，带面包屑来源；Fork 内的模型覆盖只影响本 Fork。
-  - "带回结论"编辑器：在原对话写入引用 Fork 来源的消息，零模型请求。
-  - 分叉锚点卡（L1）；会话顶栏的分叉列表。
+- **Room 视图与房间信息卡**（`exodus/conversation/room/`）：
+  - 高频**房间信息卡**（与单 Bot 伴侣卡同构）：成员列表、Coordinator 标识、挂载项目与各成员实时运行态；
+  - 低频管理（通讯录右键 / 信息卡 `…`）：新建 Room、添加成员、移除成员（说明停止活跃运行）、更换 Coordinator（移除 Coordinator 必选继任者）、挂载/取消挂载项目。
+- **收件人行与逐收件人状态**（`exodus/conversation/room/delivery/` + `interaction/` 收件人扩展位）：
+  - 收件人行默认 `→ Coordinator`，`@` 后显所选成员；无有效 Coordinator 时禁用无 `@` 发送并说明原因；
+  - 严格对齐 `RecipientDelivery` 终态（`accepted / dispatching / native_accepted / rejected / unknown / cancelled`），原生接受后跟真实 Run；`unknown` 显「正在核对」禁直接重试；只重试确定失败项；成员单独停止；被移出作者回复显「已中断」。
+- **Fork**（`exodus/conversation/fork/`）：
+  - 消息菜单「从这里分叉」仅对可证明切点启用，否则灰显说明原因；原生失败明确报错并提供「带摘要续接」；跨项目直接引导「带摘要续接」；
+  - Fork 临时层视图带来源面包屑，内改模型仅影响本 Fork；「带回结论」在原对话生成来源引用消息，零模型请求；L1 分叉锚点卡与左缘细轨折枝数据联动。
 
 ## 范围外
 
-- Room 中派发 Worker 的委派卡与回报（`F1f`）。
-- 旧 Side Chat 与 `useSideChat` 入口，登记到 `F1i` 删除。
+- Room 派发 Worker 委派卡与回报（`F1f`）；旧 Side Chat 与 `useSideChat` 登记到 `F1i` 删除。
 
 ## 写入范围
 
-`apps/web/src/exodus/conversation/room/`、`apps/web/src/exodus/conversation/fork/`、`interaction/` 中的收件人行扩展位实现；`space/` 注册表登记（单写者）。
+`apps/web/src/exodus/conversation/{room,fork}/`、`exodus/interaction/` 收件人行扩展实现、`exodus/space/` 注册表登记（单写者）。
 
 ## 分片与并行计划
 
-| 波次 | 切片 | 模型 | 独占写入范围 | 内容与自绿检查 |
-| --- | --- | --- | --- | --- |
-| Wave 1（并行） | `F1e1` | AGY2 Hydrogen | `conversation/room/`（头部、成员管理、新建） | 成员增删、更换 Coordinator 与挂载项目 |
-| Wave 1（并行） | `F1e2` | Sol | `conversation/room/delivery/`、收件人行扩展 | 逐收件人状态与重试；`unknown` 不可直接重试的测试 |
-| Wave 1（并行） | `F1e3` | AGY1 Hydrogen | `conversation/fork/` | 分叉、视图、锚点、带回结论、带摘要续接 |
+| 波次           | 切片   | 模型                    | 独占写入范围                                                | 内容与自绿检查                                      |
+| -------------- | ------ | ----------------------- | ----------------------------------------------------------- | --------------------------------------------------- |
+| Wave 1（并行） | `F1e1` | AGY2/1 Hydrogen `xhigh` | `exodus/conversation/room/`（头部、房间信息卡、管理与新建） | 房间信息卡、成员增删、换 Coordinator 与挂载项目     |
+| Wave 1（并行） | `F1e2` | Sol `high`              | `exodus/conversation/room/delivery/`、收件人扩展位          | 逐收件人终态权威、重试与 `unknown` 禁止直接重试测试 |
+| Wave 1（并行） | `F1e3` | AGY2/1 Hydrogen `xhigh` | `exodus/conversation/fork/`                                 | 严格分叉、临时层、锚点卡、带回结论、带摘要续接      |
 
 ## 关键事实与落点
 
-- Room：`makeCreateRoomEnvelope`、`makeAddRoomMemberEnvelope`、`makeRemoveRoomMemberEnvelope`、`makeChangeRoomCoordinatorEnvelope`、`makeSetRoomProjectEnvelope`、`makeRetryRoomDeliveryEnvelope`、`makeCancelRoomDeliveryEnvelope`、`makeStopRoomMemberRunEnvelope`、`selectRoomCoordinator`、`selectDeliveriesForMessage`、`canRetryDelivery`、`canCancelDelivery`。
-- Fork：`makeCreateNativeForkEnvelope`、`makeCreateSummaryContinuationEnvelope`、`makeBringBackForkConclusionEnvelope`、`selectForksByOrigin`、`selectForkEffectiveModel`。
-- 投递状态联合见 `packages/contracts/src/exodus/rooms/room.ts:135`；服务端是终态的唯一权威，客户端不得以独立状态机否决更高版本的事实。
+- 按 `B13R2` 从 `@exodus/client-runtime/conversation` 与 `@exodus/contracts/conversation` 消费 Room 与 Fork 全部命令、选择器与投递状态联合；服务端为终态唯一权威，客户端绝不以本地状态机否决更高版本事实。
 
 ## 验收
 
-- 无 `@` 的消息只投 Coordinator，`@A @B` 只投 A、B；部分失败只重试失败项；`unknown` 先核对。
-- 先开始、后完成的回复不重排；停止一个成员不影响其他成员。
-- 两类 Fork 失败都明确报错，并提供续接；"带回结论"零模型请求。
-- 分层快门禁，加画廊五态与浏览器测试（本地可编程模型端点）。
+- 无 `@` 只投 Coordinator，`@A @B` 只投 A/B；部分失败只重试失败项；`unknown` 先核对；先开始后完成不重排；停一人不停他员。
+- 两类 Fork 失败明确报错并提供续接；「带回结论」零模型请求；**看图审美验收**：`AGY1 Opus 5.5 high`（额度紧回退 `Neon`）核对 Room 叠放头像、收件人行、逐人状态与 Fork 临时层截图。
+- 分层快门禁 + 画廊五态 + 隔离浏览器测试（本地可编程模型端点）。
 
 ## 完成记录
 

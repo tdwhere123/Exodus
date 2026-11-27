@@ -1,14 +1,15 @@
 # B15 — Worker 派发、回报、提问路由、准入审批与 Automation 报告送达
 
-| 状态    | 依赖 | 实现                                                            | 评审                                         |
-| ------- | ---- | --------------------------------------------------------------- | -------------------------------------------- |
-| planned | B13  | AGY2 Hydrogen（合同与删除）+ Sol（回报与提问路由）+ AGY1 Hydrogen（送达）+ Grok（验收改写与门禁） | Astra 单评审一轮（队列、权限通道与因果红线） |
+| 状态    | 依赖  | 实现                                                                                              | 评审                                         |
+| ------- | ----- | ------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| planned | B13R2 | AGY2 Hydrogen（合同与删除）+ Sol（回报与提问路由）+ AGY1 Hydrogen（送达）+ Grok（验收改写与门禁） | Astra 单评审一轮（队列、权限通道与因果红线） |
 
 **规范**：[product](../../specs/product.md) D14、D18、D19、D22、D27；[conversations §3、§8、§10](../../specs/conversations.md#8-worker)；[architecture](../../specs/architecture.md) 权威域表的 Work 与 Automation 行、受控 Automation 执行。来源：F0 产品修订（2026-11-26）。
 
 ## 目标
 
 后端行为与修订后的规范一致：
+
 - Worker 与 Bot 身份分离，只能由 Bot 或 Automation/Workflow 派发；
 - Bot 派发的 Worker 完成后回报派发 Bot；
 - 任务细节提问先路由给派发 Bot，权限审批只认用户；
@@ -58,14 +59,14 @@
 
 ## 分片与并行计划
 
-| 波次 | 切片 | 模型 | 独占写入范围 | 内容与自绿检查 |
-| --- | --- | --- | --- | --- |
-| Wave 1（基座） | `B15a` | AGY2 Hydrogen | 合同、迁移、用户派发删除 | 第 1 项与第 2、4、5 项所需的合同与表；旧用户派发测试删除 |
-| Wave 2（并行） | `B15b` | Sol | `apps/server/src/work/`（回报）、`apps/server/src/execution/`（派发与 `engine/` 回报接纳）、`apps/server/src/transport/mcp/` | 第 2 项；真实 Pi 回报只出现一次，暂停时不启动 |
-| Wave 2（并行） | `B15c` | Sol | `apps/server/src/work/`（请求路由与回答路径） | 第 3 项；审批通道由 Bot 回答被拒 |
-| Wave 2（并行） | `B15d` | AGY2 Hydrogen | `apps/server/src/work/` 准入段、主会话切项目的准入路径（`apps/server/src/conversation/main/`） | 第 4 项 |
-| Wave 2（并行） | `B15e` | AGY1 Hydrogen | `apps/server/src/automation/` 送达、`apps/server/src/observation/` 与 `content/` 报告 L1 合同的服务端 | 第 5 项；送达零模型请求、披露拒绝留在受限视图 |
-| Wave 3 | `B15f` | Grok | `acceptance.md`、受影响测试 | 第 6 项与分层快门禁 |
+| 波次           | 切片   | 模型          | 独占写入范围                                                                                                                 | 内容与自绿检查                                           |
+| -------------- | ------ | ------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Wave 1（基座） | `B15a` | AGY2 Hydrogen | 合同、迁移、用户派发删除                                                                                                     | 第 1 项与第 2、4、5 项所需的合同与表；旧用户派发测试删除 |
+| Wave 2（并行） | `B15b` | Sol           | `apps/server/src/work/`（回报）、`apps/server/src/execution/`（派发与 `engine/` 回报接纳）、`apps/server/src/transport/mcp/` | 第 2 项；真实 Pi 回报只出现一次，暂停时不启动            |
+| Wave 2（并行） | `B15c` | Sol           | `apps/server/src/work/`（请求路由与回答路径）                                                                                | 第 3 项；审批通道由 Bot 回答被拒                         |
+| Wave 2（并行） | `B15d` | AGY2 Hydrogen | `apps/server/src/work/` 准入段、主会话切项目的准入路径（`apps/server/src/conversation/main/`）                               | 第 4 项                                                  |
+| Wave 2（并行） | `B15e` | AGY1 Hydrogen | `apps/server/src/automation/` 送达、`apps/server/src/observation/` 与 `content/` 报告 L1 合同的服务端                        | 第 5 项；送达零模型请求、披露拒绝留在受限视图            |
+| Wave 3         | `B15f` | Grok          | `acceptance.md`、受影响测试                                                                                                  | 第 6 项与分层快门禁                                      |
 
 `B15b` 与 `B15c` 都改 `apps/server/src/work/`：开工前按文件切分独占范围，或改为顺序执行。
 

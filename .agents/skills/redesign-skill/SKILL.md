@@ -1,99 +1,45 @@
 ---
 name: redesign-skill
-description: "Repository-local UI audit, detail polish, and refinement skill for Exodus (adapted from MIT Leonxlnx/taste-skill-classics minimalist-ui), used after initial frontend implementation to refine visual hierarchy, painterly green depth, Zen whitespace, typography, and micro-interactions."
+description: "Repository-local Exodus UI visual QA, real-screenshot audit, and detail polish skill, used by visual reviewers (Opus 5.5 / Neon) and F2 polish passes against DESIGN.md (Grove/Ocean OKLCH)."
 ---
 
-# Exodus UI Audit & Detail Polish Skill (`redesign-skill`)
+# Exodus UI Visual Audit & Detail Polish Skill (`redesign-skill`)
 
-> **EXODUS POLISH PROTOCOL (MANDATORY):**
-> This skill applies only after F0 design approval and a first frontend
-> implementation. Until then, do not use it to invent layouts or visuals.
-> 1. **Audit before editing:** Inspect the actual rendered DOM/CSS and viewport screenshots (desktop 1440px + narrow responsive) against the approved F0 spec. The DSH-era files `.do-it/ui-ux/visual-spec.md` and `ux-ui-design.md` were deleted and are not current requirements. Until F0, `.do-it/ui-ux/README.md` is the constraint source.
-> 2. **Preserve functional contracts:** Never break T3 RPC bindings, client-runtime projections, accessibility landmarks, keyboard focus order, Chinese IME composition safety, or `prefers-reduced-motion`.
-> 3. **Keep authorized Exodus assets:** Override generic Inter/Lucide bans below — keep Exodus's offline OFL stack (**Inter**, **思源黑体**, **JetBrains Mono**, **霞鹜文楷** with `tabular-nums`) and crisp thin-stroke **Lucide** icons.
-> 4. **Elevate the signature aesthetic:**
->    - **Impressionist Oil-Painting Green:** refine Bot Orbs (20/28/40/64px & all 6 states) and subtle accent/surface glazing with layered Giverny celadon, sage, moss, and warm mineral pigment light rather than flat digital fills.
->    - **Japanese Zen *Ma* Whitespace:** eliminate cramped spacing, harsh `1px` gray SaaS boxes, noisy badges, and visual jitter; keep generous quiet margins, whisper-thin ink-mist hairlines, and serene reading rhythm.
->    - **Anti-Slop Copy & Zero Emojis:** eliminate cliché filler text, keep domain terminology sharp, never introduce emojis or fake unbacked controls.
+> **MANDATORY AUDIT PROTOCOL:**
+> Never judge frontend craft from code diffs alone. Every UI card review and polish pass MUST inspect real rendered browser screenshots across themes and widths against [`.do-it/ui-ux/DESIGN.md`](../../../.do-it/ui-ux/DESIGN.md), [`.do-it/ui-ux/README.md`](../../../.do-it/ui-ux/README.md), and [`.do-it/ui-ux/space-architecture.md`](../../../.do-it/ui-ux/space-architecture.md).
 
-# Protocol: Premium Utilitarian Minimalism UI Architect
+## 1. Visual QA Capture Matrix
 
-## 1. Protocol Overview
-Name: Premium Utilitarian Minimalism & Editorial UI
-Description: An advanced frontend engineering directive for generating highly refined, ultra-minimalist, "document-style" web interfaces analogous to top-tier workspace platforms. This protocol strictly enforces a high-contrast warm monochrome palette, bespoke typographic hierarchies, meticulous structural macro-whitespace, bento-grid layouts, and an ultra-flat component architecture with deliberate muted pastel accents. It actively rejects standard generic SaaS design trends.
+Before approving or polishing any frontend slice, capture real rendered screenshots in the isolated app (`test-exodus-app`) and the dev five-state gallery (`exodus/gallery/`):
 
-## 2. Absolute Negative Constraints (Banned Elements)
-The AI must strictly avoid the following generic web development defaults:
-- DO NOT use the "Inter", "Roboto", or "Open Sans" typefaces.
-- DO NOT use generic, thin-line icon libraries like "Lucide", "Feather", or standard "Heroicons".
-- DO NOT use Tailwind's default heavy drop shadows (e.g., `shadow-md`, `shadow-lg`, `shadow-xl`). Shadows must be practically non-existent or heavily customized to be ultra-diffuse and low opacity (< 0.05).
-- DO NOT use primary colored backgrounds for large elements or sections (e.g., no bright blue, green, or red hero sections).
-- DO NOT use gradients, neon colors, or 3D glassmorphism (beyond subtle navbar blurs).
-- DO NOT use `rounded-full` (pill shapes) for large containers, cards, or primary buttons.
-- DO NOT use emojis anywhere in code, markup, text content, headings, or alt text. Replace with proper icons or clean SVG primitives.
-- DO NOT use generic placeholder names like "John Doe", "Acme Corp", or "Lorem Ipsum". Use realistic, contextual content.
-- DO NOT use AI copywriting clichés: "Elevate", "Seamless", "Unleash", "Next-Gen", "Game-changer", "Delve". Write plain, specific language.
+1. **Theme Matrix:** `Grove` Light (default) + `Grove` Dark + `Ocean` Light + `Ocean` Dark.
+2. **Viewport Matrix:** Desktop wide (`1440×900`) + narrow desktop / split state (verifying conversation retains ≥`380–420px` and left-edge spine hides below `560px`).
+3. **State Matrix:** Normal, loading skeleton, empty, error, and key interactive states (hovering bottom-corner cluster, hovering left-edge spine, Companion Card open, right-click menu, Composer paused queue bar).
 
-## 3. Typographic Architecture
-The interface must rely on extreme typographic contrast and premium font selection to establish an editorial feel.
-- Primary Sans-Serif (Body, UI, Buttons): Use clean, geometric, or system-native fonts with character. Target: `font-family: 'SF Pro Display', 'Geist Sans', 'Helvetica Neue', 'Switzer', sans-serif`.
-- Editorial Serif (Hero Headings & Quotes): Target: `font-family: 'Lyon Text', 'Newsreader', 'Playfair Display', 'Instrument Serif', serif`. Apply tight tracking (`letter-spacing: -0.02em` to `-0.04em`) and tight line-height (`1.1`).
-- Monospace (Code, Keystrokes, Meta-data): Target: `font-family: 'Geist Mono', 'SF Mono', 'JetBrains Mono', monospace`.
-- Text Colors: Body text must never be absolute black (`#000000`). Use off-black/charcoal (`#111111` or `#2F3437`) with a generous `line-height` of `1.6` for legibility. Secondary text should be muted gray (`#787774`).
+## 2. Six-Point Aesthetic & Ergonomic Audit
 
-## 4. Color Palette (Warm Monochrome + Spot Pastels)
-Color is a scarce resource, utilized only for semantic meaning or subtle accents.
-- Canvas / Background: Pure White `#FFFFFF` or Warm Bone/Off-White `#F7F6F3` / `#FBFBFA`.
-- Primary Surface (Cards): `#FFFFFF` or `#F9F9F8`.
-- Structural Borders / Dividers: Ultra-light gray `#EAEAEA` or `rgba(0,0,0,0.06)`.
-- Accent Colors: Exclusively use highly desaturated, washed-out pastels for tags, inline code backgrounds, or subtle icon backgrounds.
-  - Pale Red: `#FDEBEC` (Text: `#9F2F2D`)
-  - Pale Blue: `#E1F3FE` (Text: `#1F6C9F`)
-  - Pale Green: `#EDF3EC` (Text: `#346538`)
-  - Pale Yellow: `#FBF3DB` (Text: `#956400`)
+Inspect every screenshot and rendered DOM tree against these concrete checks:
 
-## 5. Component Specifications
-- Bento Box Feature Grids:
-  - Utilize asymmetrical CSS Grid layouts.
-  - Cards must have exactly `border: 1px solid #EAEAEA`.
-  - Border-radius must be crisp: `8px` or `12px` maximum.
-  - Internal padding must be generous (e.g., `24px` to `40px`).
-- Primary Call-To-Action (Buttons):
-  - Solid background `#111111`, text `#FFFFFF`.
-  - Slight border-radius (`4px` to `6px`). No box-shadow.
-  - Hover state should be a subtle color shift to `#333333` or a micro-scale `transform: scale(0.98)`.
-- Tags & Status Badges:
-  - Pill-shaped (`border-radius: 9999px`), very small typography (`text-xs`), uppercase with wide tracking (`letter-spacing: 0.05em`).
-  - Background must use the defined Muted Pastels.
-- Accordions (FAQ):
-  - Strip all container boxes. Separate items only with a `border-bottom: 1px solid #EAEAEA`.
-  - Use a clean, sharp `+` and `-` icon for the toggle state.
-- Keystroke Micro-UIs:
-  - Render shortcuts as physical keys using `<kbd>` tags: `border: 1px solid #EAEAEA`, `border-radius: 4px`, `background: #F7F6F3`, using the Monospace font.
-- Faux-OS Window Chrome:
-  - When mocking up software, wrap it in a minimalist container with a white top bar containing three small, light gray circles (replicating macOS window controls).
+1. **Top-Bar Restraint & Visual Quiet:**
+   - Is the top bar truly empty on the right when there are zero Pending items?
+   - Have settings, background work, activity, automation, and search stayed out of the top chrome?
+   - Does the conversation header stay minimal (name + optional project pill, zero extra icon clutter)?
+2. **Surface Hierarchy & Hairline Discipline:**
+   - Are surfaces cleanly separated by `Grove`/`Ocean` OKLCH luminance steps and `1px solid var(--border)` rather than heavy shadows or boxed SaaS cards?
+   - Are work surfaces (messages, Composer, code, Diff, terminal) 100% opaque with zero texture bleed or blurry glass?
+   - Do right-panel connected tabs seamlessly merge into the top-left bordered panel frame without double borders or pixel jitter?
+3. **Chinese / Mixed Typography & Numeric Alignment:**
+   - Clean `Inter Variable` + `Noto Sans SC` + `JetBrains Mono` hierarchy (`11 / 12 / 13 / 14.5 / 16 / 20px`), `400/500/600` weights only, zero Chinese italics, `tabular-nums` on all timestamps/counts/metrics.
+   - Check CJK/Latin baseline alignment, line-height breathing (`1.72` body, max `680px` reading measure), and zero awkward wrapping in narrow widths.
+4. **Honest Status & Accessibility:**
+   - Check contrast on both Light and Dark variants (body ≥`10:1`, muted text ≥`4.5:1`).
+   - Verify no status relies solely on color; Activity/background completions never show red dots; Bot avatars never get recolored to express errors or activity.
+5. **Anti-Slop Check:**
+   - Flag and remove any leaked marketing aesthetics (oversized radii, `py-24` gaps, Bento grids, double-bezel cards, emoji icons, AI filler copy, perpetual shimmer/float loops, or unbacked fake controls).
+6. **Functional Contract Preservation:**
+   - Polishing must never break `@exodus/client-runtime/*` single authority, RPC boundaries, keyboard navigation, Chinese IME composition, `keepAlive` state preservation, zero-wake browsing, or `prefers-reduced-motion`.
 
-## 6. Iconography & Imagery Directives
-- System Icons: Use "Phosphor Icons (Bold or Fill weights)" or "Radix UI Icons" for a technical, slightly thicker-stroke aesthetic. Standardize stroke width across all icons.
-- Illustrations: Monochromatic, rough continuous-line ink sketches on a white background, featuring a single offset geometric shape filled with a muted pastel color.
-- Photography: Use high-quality, desaturated images with a warm tone. Apply subtle overlays (`opacity: 0.04` warm grain) to blend photos into the monochrome palette. Never use oversaturated stock photos. Use reliable placeholders like `https://picsum.photos/seed/{context}/1200/800` when real assets are unavailable.
-- Hero & Section Backgrounds: Sections should not feel empty and flat. Use subtle full-width background imagery at very low opacity, soft radial light spots (`radial-gradient` with warm tones at `opacity: 0.03`), or minimal geometric line patterns to add depth without breaking the clean aesthetic.
+## 3. Severity Bar for Visual Review Findings
 
-## 7. Subtle Motion & Micro-Animations
-Motion should feel invisible — present but never distracting. The goal is quiet sophistication, not spectacle.
-- Scroll Entry: Elements fade in gently as they enter the viewport. Use `translateY(12px)` + `opacity: 0` resolving over `600ms` with `cubic-bezier(0.16, 1, 0.3, 1)`. Use `IntersectionObserver`, never `window.addEventListener('scroll')`.
-- Hover States: Cards lift with an ultra-subtle shadow shift (`box-shadow` transitioning from `0 0 0` to `0 2px 8px rgba(0,0,0,0.04)` over `200ms`). Buttons respond with `scale(0.98)` on `:active`.
-- Staggered Reveals: Lists and grid items enter with a cascade delay (`animation-delay: calc(var(--index) * 80ms)`). Never mount everything at once.
-- Background Ambient Motion: Optional. A single, very slow-moving radial gradient blob (`animation-duration: 20s+`, `opacity: 0.02-0.04`) drifting behind hero sections. Must be applied to a `position: fixed; pointer-events: none` layer. Never on scrolling containers.
-- Performance: Animate exclusively via `transform` and `opacity`. No layout-triggering properties (`top`, `left`, `width`, `height`). Use `will-change: transform` sparingly and only on actively animating elements.
-- Reduced Motion (mandatory): Gate scroll-entry, staggered reveals, and ambient background motion behind `@media (prefers-reduced-motion: no-preference)`, and add a `@media (prefers-reduced-motion: reduce)` block that disables them so content appears instantly at rest. Hover and `:active` feedback may remain.
-
-## 8. Execution Protocol
-When tasked with writing frontend code (HTML, React, Tailwind, Vue) or designing a layout:
-1. Establish the macro-whitespace first. Use massive vertical padding between sections (e.g., `py-24` or `py-32` in Tailwind).
-2. Constrain the main typography content width to `max-w-4xl` or `max-w-5xl`.
-3. Apply the custom typographic hierarchy and monochromatic color variables immediately.
-4. Ensure every card, divider, and border adheres strictly to the `1px solid #EAEAEA` rule.
-5. Add scroll-entry animations to all major content blocks.
-6. Ensure sections have visual depth through imagery, ambient gradients, or subtle textures — no empty flat backgrounds.
-7. Provide code that reflects this high-end, uncluttered, editorial aesthetic natively without requiring manual adjustments.
+- **P0 / P1 (Blocking):** Unreadable contrast, clipped/overlapping interactive controls, broken layout under narrow width or dark theme, top-bar chrome bloat violating `DESIGN.md`, hardcoded non-token colors, fake/misleading state cues, or broken IME/keyboard access.
+- **P2 (Non-blocking polish note):** Minor `2–4px` spacing rhythm refinements, subtle hover transition smoothing, or optional density tuning (fix opportunistically or track for `F2`).

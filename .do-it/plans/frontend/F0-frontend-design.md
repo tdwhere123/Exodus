@@ -4,33 +4,36 @@
 | ----------- | ---- | ------------- | ---- |
 | in_progress | —    | 协调者 + 用户 | Neon |
 
-**输入与产出**：[ui-ux/README.md](../../ui-ux/README.md)、[ui-ux/space-architecture.md](../../ui-ux/space-architecture.md)、[product.md](../../specs/product.md) D29–D33 及修订后的 D14、D18、D19、D27、[conversations.md](../../specs/conversations.md)、[rich-content.md](../../specs/rich-content.md)。
+**输入与产出**：[ui-ux/README.md](../../ui-ux/README.md)、[ui-ux/space-architecture.md](../../ui-ux/space-architecture.md)、[ui-ux/DESIGN.md](../../ui-ux/DESIGN.md)、[product.md](../../specs/product.md) D29–D33 及修订后的 D14、D18、D19、D27、[conversations.md](../../specs/conversations.md)、[rich-content.md](../../specs/rich-content.md)。
 
 ## 目标
 
-与用户定稿以 Space 为基础的前端产品架构、信息架构、核心交互规则、复用策略与 `DESIGN.md`，并据此拆出紧凑执行卡片：`F0R`（Space 基座与集中减负）→ `F1a–F1i`（按能力域实现与随卡替代）→ `F2`（精修与全局审计），以及前端设计引出的后端回补卡 `B15–B17`。
+与用户定稿以 Space 为基础的前端产品架构、信息架构、核心交互规则、复用策略与 [DESIGN.md](../../ui-ux/DESIGN.md)，定稿前端五轨子智能体编排与双轨看图评审纪律，并据此拆出紧凑执行卡片：`F0R1`（空间与视觉底座）→ `F0R2`（交互权威、内核抽取与结构守卫）→ `F1a–F1i`（按能力域实现与随卡替代）→ `F2`（精修与全局审计），以及前端设计引出的后端回补卡 `B15–B17`。
 
 ## 范围内
 
-1. **产品理念与架构（已完成）**：对话是接入形态；以 Space 组织前端；三种切换分离与交互目标；Worker 与 Bot 身份分离及派发、回报、提问、准入、送达语义；待处理与动态；阅读游标；组件启用独立于授权；动效分层。写入 `product.md`、`conversations.md`、`architecture.md` 与两份 ui-ux 文档。
-2. **默认空间与核心交互（已完成）**：壳层、通讯录与 Presence、Worker、Fork、Room 的流程与状态呈现（ui-ux README §3）。
-3. **调研与候选方向（已完成）**：参考产品、布局引擎、多主体信息架构、依赖、现存界面盘点、Open Vetta 资源区与 Git、油画风格与头像、中文字体（本地 `.do-it/tmp/f0-research/R1–R8`、`R2b`），结论以候选方向记录，不锁定。
-4. **拆卡（已完成）**：本卡收尾时拆出 `F0R`、`F1a–F1i`、`F2`、`B15–B17` 并更新 [plans/README](../README.md) 总表。
-5. **待设计议题（进行中）**：按 [ui-ux README §5](../../ui-ux/README.md#5-待设计议题f0-内继续作为-f1-设计门) 的议题 B–E 与用户逐项确认；每个议题定稿即解锁对应 F1 卡的设计门，结论写入 ui-ux 文档。
-6. **`DESIGN.md` 定稿（进行中）**：语义 Token 终值（浅色、深色）、字阶、间距、圆角、图标、动效曲线、头像素材规范（纹章库制作与验收标准）、OpenVSX 主题导入的去留；保持精简 `<20 KB`。可在 F0R 新外壳与开发期画廊中迭代原型。
+1. **产品理念与架构（已完成）**：对话是接入形态；以 Space 组织前端；三种切换分离与交互目标；Worker 与 Bot 身份分离及派发、回报、提问、准入、送达语义；待处理与动态；阅读游标；组件启用独立于授权；动效分层。写入 `product.md`、`conversations.md`、`architecture.md` 与 `ui-ux/` 文档。
+2. **默认空间、核心交互与议题 B–E（已完成）**：顶部极致清空（仅留字标/空间下拉与有事才现的待处理暖点；设置与工作/动态收缩入口沉至导航槽底角，点击在右栏或临时层打开）、导航槽通讯录（支持 `52px` 窄图标轨）、左缘 `18px` 静息智能细轨与 `B16` 视口阅读游标、高频伴侣卡 vs 低频右键管理（Room 同构）、Composer 极简与暂停队列条、Open Vetta 连接式右栏与单写者只读提示/三选一冲突条。全部沉淀至 [ui-ux/README.md](../../ui-ux/README.md) 与 [space-architecture.md](../../ui-ux/space-architecture.md)。
+3. **视觉契约 `DESIGN.md` 与主题收口（主干已完成，仅留素材试样）**：直接复用 `packages/shared/src/appearance/themePalettes.ts` 的 **`Grove`（绿，默认）** 与 **`Ocean`（蓝，可选）** 61 色 OKLCH 双明暗主题；淘汰其余旧内置主题与 OpenVSX 主题导入；确定中文字体本地切片管线、六档字阶、空间比例、三层动效与透明底头像容器规范（方案 A）；清理重写 `.agents/skills/` 三份前端技能消除营销页冲突。
+4. **拆卡与前端五轨子智能体配比（已完成）**：拆出 `F0R1`、`F0R2`、`F1a–F1i`、`F2`、`B15–B17`，对齐 `B13R2` 12+2 领域路径，更新 [plans/README](../README.md) 总表与 §4.1（审美主笔 `AGY1 Opus 5.5 high → AGY2/1 Neon high`、硬注 `cursor` 不可自动编排、硬状态机 `Sol high`、拼装 `AGY2/1 Hydrogen xhigh`、清理与门禁 `AGY2/1 Hydrogen high` 替代 Grok、双轨看图评审）。
+5. **视觉素材试样（进行中）**：用户在 `.do-it/tmp/asset-inbox/` 通过网页端 GPT 按 `prompts.md` 试样 Bot 透明底头像与空态视觉，看实图定调后批量生成 24 枚头像落盘（不阻塞 `F0R1`/`F0R2` 与 `F1a` 占位开发）。
 
 ## 范围外
 
-- 生产代码修改（`F0R` 起执行）。
-- 后端行为合同的具体实现（归 `B15–B17`）；若后续议题需要新的后端合同，先改 specs 与对应后端卡。
+- 生产代码修改（`F0R1` 起执行）。
+- 后端行为合同的具体实现（归 `B15–B17`）。
 
 ## 验收
 
-- 用户确认 ui-ux README、`space-architecture.md`、议题 B–E 结论与 `DESIGN.md`。
+- 用户确认 `ui-ux/README.md`、`space-architecture.md`、`DESIGN.md`、前端五轨编排与全部前端卡片。
 - Neon 单评审一轮：设计与行为合同一致、遵守十条前端工程准则、无为展示虚构的状态。
-- `F0R`、`F1a–F1i`、`F2`、`B15–B17` 卡片具备互斥自绿分片、删旧清单与评审/门禁边界。
+- `F0R1`、`F0R2`、`F1a–F1i`、`F2`、`B15–B17` 卡片具备互斥自绿分片、删旧清单、看图审美验收与门禁边界。
 
 ## 完成记录
 
-- **2026-11-26 架构定稿与拆卡**：确认决定记录于本地 `.do-it/tmp/f0-design/decisions.md`；规范更新 `product.md`（§1 原则、§2、§3、D14、D18、D19、D27、D29–D33、§5、§7）、`conversations.md`（§3、§7、§8、§10）、`architecture.md`（流图、Automation 行、WorkItem origin、受控 Automation 执行）；新增 `ui-ux/space-architecture.md`，重写 `ui-ux/README.md`；拆出 `F0R`、`F1a–F1i`、`F2`、`B15`、`B16`、`B17`。
-- **待完成**：议题 B–E、`DESIGN.md`；独立评审（用户安排）。
+- **2026-11-26 架构定稿与初版拆卡**：更新 `product.md`、`conversations.md`、`architecture.md`、`ui-ux/space-architecture.md`、`ui-ux/README.md`，初拆 `F0R`、`F1a–F1i`、`F2`、`B15–B17`。
+- **2026-11-27 议题 B–E 收口、`DESIGN.md` 落盘与前端细化**：
+  - 确定顶部极致清空 + 导航槽底角收缩入口 + 右栏承载、左缘静息智能细轨、高频伴侣卡 vs 低频右键管理、`B16` 视口游标、单写者只读与三选一冲突条；
+  - `DESIGN.md` 收口为复用 T3 `Grove`（默认）+ `Ocean` 61 色 OKLCH 双明暗主题，淘汰 OpenVSX 主题导入，确定透明底头像容器方案 A，建立 `.do-it/tmp/asset-inbox/` 供用户网页端 GPT 试样；
+  - 将 `F0R` 拆为 `F0R1`（空间与视觉底座）+ `F0R2`（交互权威、内核抽取与结构守卫），全部前端卡对齐 `B13R2` 12+2 领域路径与前端五轨子智能体配比，重写三份前端技能，清理 `.do-it/tmp/f0-{design,research}/`。
+- **待完成**：`.do-it/tmp/asset-inbox/` 头像/空态画风实样定调；Neon 独立评审（用户安排）。

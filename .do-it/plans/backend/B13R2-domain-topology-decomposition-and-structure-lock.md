@@ -85,7 +85,7 @@
 
 ## 范围外
 
-- 新增 `B15` / `B16` 业务功能（本卡完成后立即解锁 [`B15`](B15-worker-dispatch-semantics.md)、[`B16`](B16-conversation-read-cursor.md) 与以 F0 定稿为前置的 [`F0R`](../frontend/F0R-space-foundation.md)）。
+- 新增 `B15` / `B16` 业务功能（本卡完成后立即解锁 [`B15`](B15-worker-dispatch-semantics.md)、[`B16`](B16-conversation-read-cursor.md) 与以 F0 定稿为前置的 [`F0R1`](../frontend/F0R1-space-and-visual-foundation.md)）。
 - 彻底重写 `GitVcsDriverCore`、`ServerBrowser`、`terminal/Manager`、`DeviceService` 等纯 ADE 内聚核心。
 - Web 界面重构与视觉设计（`F0R–F2`）及移动端原生架构重构（保留 `legacy-ade/` 出口确保 `apps/mobile` 持续编译通过）。
 
@@ -94,7 +94,7 @@
 - `packages/contracts/{src,test,package.json}`、`packages/client-runtime/{src,test,package.json}`、`packages/shared/{src,test,package.json}`、`packages/observation-core/`、`packages/connectors/*`、`packages/secret-provider-definitions/`、`apps/server/{src,test,package.json}`、`pnpm-workspace.yaml`。
 - 活消费者导入同步：`apps/web/src/`、`apps/mobile/src/`、`apps/desktop/src/`（机械导入迁徙与最小适配）。
 - 结构检查器与策略：`scripts/ci/check-repository-structure.mjs`、`scripts/ci/structureRules.mjs`、`scripts/ci/repository-structure-policy.json` 及对应测试夹具。
-- 文档同步：`AGENTS.md`、`.do-it/specs/architecture.md`、`docs/handbook/fork-baseline.md`、`.do-it/plans/backend/{B15,B16,B17}-*.md`、`.do-it/plans/frontend/F0R-*.md`。
+- 文档同步：`AGENTS.md`、`.do-it/specs/architecture.md`、`docs/handbook/fork-baseline.md`、`.do-it/plans/backend/{B15,B16,B17}-*.md`、`.do-it/plans/frontend/F0R{1,2}-*.md`。
 - **单写者共享文件**：各包 `package.json`（`exports`）、`scripts/ci/repository-structure-policy.json`、`apps/server/src/composition/`。
 
 ## 分片与执行计划（顺序波次为主，纯搬迁与语义改动分提交）

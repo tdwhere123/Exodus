@@ -4,18 +4,18 @@
 
 ## 1. 层次与概念
 
-| 概念 | 定义 | 拥有 | 不拥有 |
-| --- | --- | --- | --- |
-| Shell 壳层 | 最小全局壳：字标、空间切换、待处理指示、命令面板、设置入口、布局恢复 | 当前活动空间、壳层覆盖层（设置、待处理列表） | 任何业务状态；不硬编码任何能力视图 |
-| Space 空间 | 前端的视图组合 | 布局（只存资源引用）、视图实例、活动视图、必要定位 | 资源、Bot、会话、执行状态 |
-| Container 容器 | 挂载形态 | 尺寸、可见性、折叠 | 视图内部状态 |
-| View 视图 | 可独立挂载的功能视图：“种类”由清单声明，“实例”由资源引用加容器位置确定 | 局部交互状态 | 业务状态（只读 `client-runtime`） |
-| Component 组件 | 构成视图的可复用部件，含 `components/ui` 原语 | 自身展示与组件内动效 | 路由、全局状态 |
-| Resource 资源引用 | 真实对象的稳定引用 `ResourceRef` | — | 载荷；不凭绝对路径读盘 |
-| Interaction 交互能力 | Composer、语音输入、选区指令、审批应答 | 目标会话绑定；按目标持久的草稿 | 执行目标的隐式推断 |
-| Target 交互目标 | 交互发往的会话（Main、Room、Fork） | — | 只能由用户显式改变 |
-| Context 工作上下文 | 会话当前执行段所在的 Project | — | 只经“切换项目”命令改变 |
-| Presence 在场 | Bot 身份、参与关系与分维度真实状态的呈现 | 呈现规则 | 状态本身（来自投影） |
+| 概念                 | 定义                                                                                                                                           | 拥有                                               | 不拥有                                               |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------- |
+| Shell 壳层           | 极致清空的最小全局壳：左上角字标与空间切换、右上角仅在有事时出现的待处理指示、导航槽底角收缩入口（工作/动态/唯一设置）、命令面板宿主、布局恢复 | 当前活动空间、壳层覆盖层（设置、待处理浮层）       | 任何业务状态；不硬编码任何能力视图；不堆顶栏杂项图标 |
+| Space 空间           | 前端的视图组合                                                                                                                                 | 布局（只存资源引用）、视图实例、活动视图、必要定位 | 资源、Bot、会话、执行状态                            |
+| Container 容器       | 挂载形态                                                                                                                                       | 尺寸、可见性、折叠                                 | 视图内部状态                                         |
+| View 视图            | 可独立挂载的功能视图：“种类”由清单声明，“实例”由资源引用加容器位置确定                                                                         | 局部交互状态                                       | 业务状态（只读 `client-runtime`）                    |
+| Component 组件       | 构成视图的可复用部件，含 `components/ui` 原语                                                                                                  | 自身展示与组件内动效                               | 路由、全局状态                                       |
+| Resource 资源引用    | 真实对象的稳定引用 `ResourceRef`                                                                                                               | —                                                  | 载荷；不凭绝对路径读盘                               |
+| Interaction 交互能力 | Composer、语音输入、选区指令、审批应答                                                                                                         | 目标会话绑定；按目标持久的草稿                     | 执行目标的隐式推断                                   |
+| Target 交互目标      | 交互发往的会话（Main、Room、Fork）                                                                                                             | —                                                  | 只能由用户显式改变                                   |
+| Context 工作上下文   | 会话当前执行段所在的 Project                                                                                                                   | —                                                  | 只经“切换项目”命令改变                               |
+| Presence 在场        | Bot 身份、参与关系与分维度真实状态的呈现                                                                                                       | 呈现规则                                           | 状态本身（来自投影）                                 |
 
 ## 2. 依赖方向
 
@@ -28,19 +28,19 @@
 
 `apps/web/src/exodus/` 按能力域组织，不按左中右栏组织：
 
-| 目录 | 能力域 | 一期主要视图与组件 |
-| --- | --- | --- |
-| `shell/` | 壳层 | 字标、空间切换、待处理指示、命令面板宿主、设置覆盖层宿主 |
-| `space/` | 空间 | Space 模型与持久化、布局引擎适配器、容器宿主、视图注册表、临时层、通用资源卡 |
-| `relations/` | 关系 | 通讯录、Presence 呈现、身份头像、Bot 资料、首次启动与创建 Bot |
-| `conversation/` | 交流 | 会话时间线（Main、Room、Fork，Worker 只读）、长历史导航、富内容渲染 |
-| `interaction/` | 交互 | Composer、交互目标与草稿、编辑器内核与提及、语音输入 |
-| `work/` | 工作 | 后台工作、待处理、动态、Automation 管理 |
-| `files/` | 文件 | 文件树、文件预览器 |
-| `editing/` | 编辑 | 项目文件编辑、专注模式 |
-| `git/` | Git | Diff 渲染、Git 工作台 |
-| `environment/` | 环境 | 终端、浏览器预览、设备、环境订阅与观察空间 |
-| `settings/` | 全局应用 | 设置分组、空间与组件管理、关于我、模型与连接、次级入口 |
+| 目录            | 能力域   | 一期主要视图与组件                                                           |
+| --------------- | -------- | ---------------------------------------------------------------------------- |
+| `shell/`        | 壳层     | 字标、空间切换、待处理指示、命令面板宿主、设置覆盖层宿主                     |
+| `space/`        | 空间     | Space 模型与持久化、布局引擎适配器、容器宿主、视图注册表、临时层、通用资源卡 |
+| `relations/`    | 关系     | 通讯录、Presence 呈现、身份头像、Bot 资料、首次启动与创建 Bot                |
+| `conversation/` | 交流     | 会话时间线（Main、Room、Fork，Worker 只读）、长历史导航、富内容渲染          |
+| `interaction/`  | 交互     | Composer、交互目标与草稿、编辑器内核与提及、语音输入                         |
+| `work/`         | 工作     | 后台工作、待处理、动态、Automation 管理                                      |
+| `files/`        | 文件     | 文件树、文件预览器                                                           |
+| `editing/`      | 编辑     | 项目文件编辑、专注模式                                                       |
+| `git/`          | Git      | Diff 渲染、Git 工作台                                                        |
+| `environment/`  | 环境     | 终端、浏览器预览、设备、环境订阅与观察空间                                   |
+| `settings/`     | 全局应用 | 设置分组、空间与组件管理、关于我、模型与连接、次级入口                       |
 
 - 认知域（记忆图谱等）随 Alaya 二期再建，一期不建空目录。
 - 每个能力域对外只暴露视图清单、公开组件与类型，其余为内部实现。
@@ -80,23 +80,23 @@ type ViewProps<K extends ResourceKind> = {
 
 ## 5. 资源引用（一期种类）
 
-| 种类 | 关键字段 | 说明 |
-| --- | --- | --- |
-| `conversation` | `conversationId`、`presentation: timeline \| composer` | Main、Room、Fork、Worker 视图；同一会话只允许一个时间线实例，附加呈现共享同一投影与草稿 |
-| `contacts` | — | 通讯录，单例 |
-| `bot-profile` | `botId` | 身份、人格安全阀、模型与 Skills、生命周期 |
-| `attention` | — | 待处理列表，单例 |
-| `activity-feed` | `filter` | 动态 |
-| `background-work` | `filter` | 后台工作列表 |
-| `automation` | `ruleId?` | Automation 管理 |
-| `file` | `projectId`、`path`、`revealLine?` | 项目文件预览与编辑 |
-| `diff` | `projectId`、`scope` | 工作区或回合范围的变更 |
-| `git` | `projectId` | Git 工作台 |
-| `terminal` | `terminalId` | 终端 |
-| `preview` | `sessionId` | 浏览器预览 |
-| `artifact` | `artifactId` | `html_render` 与受管产物 |
-| `pr`、`issue`、`workflow`、`device` | 各自稳定标识 | D24 次级能力 |
-| `observation` | `subscriptionId` | 环境订阅与事件 |
+| 种类                                | 关键字段                                               | 说明                                                                                                              |
+| ----------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `conversation`                      | `conversationId`、`presentation: timeline \| composer` | Main、Room、Fork、Worker 视图；同一会话只允许一个时间线实例，附加呈现共享同一投影与草稿                           |
+| `contacts`                          | —                                                      | 通讯录，单例                                                                                                      |
+| `bot-profile`                       | `botId`、`mode?: companion \| manage`                  | `companion` 高频伴侣卡（点击对象名轻开，宽屏停靠/窄屏浮层）；`manage` 低频完整管理与人格安全阀（右键或 `…` 进入） |
+| `attention`                         | —                                                      | 待处理列表，单例                                                                                                  |
+| `activity-feed`                     | `filter`                                               | 动态                                                                                                              |
+| `background-work`                   | `filter`                                               | 后台工作列表                                                                                                      |
+| `automation`                        | `ruleId?`                                              | Automation 管理                                                                                                   |
+| `file`                              | `projectId`、`path`、`revealLine?`                     | 项目文件预览与编辑                                                                                                |
+| `diff`                              | `projectId`、`scope`                                   | 工作区或回合范围的变更                                                                                            |
+| `git`                               | `projectId`                                            | Git 工作台                                                                                                        |
+| `terminal`                          | `terminalId`                                           | 终端                                                                                                              |
+| `preview`                           | `sessionId`                                            | 浏览器预览                                                                                                        |
+| `artifact`                          | `artifactId`                                           | `html_render` 与受管产物                                                                                          |
+| `pr`、`issue`、`workflow`、`device` | 各自稳定标识                                           | D24 次级能力                                                                                                      |
+| `observation`                       | `subscriptionId`                                       | 环境订阅与事件                                                                                                    |
 
 - `threadId` 不作为资源主键或凭据；布局里不存任何载荷。
 - 打开资源只改变布局，不改变任何交互目标或其工作目录。
@@ -108,7 +108,7 @@ type ViewProps<K extends ResourceKind> = {
 - 两层布局：
   - **保存层**：Space 的长期布局，自动保存（去抖）。
   - **临时层栈**：打开资源、进入 Worker 或 Fork、打开待处理或动态、分屏、专注都压入临时层；“返回”或关闭即弹出并恢复保存层；只有“固定到此空间”才写回保存层。
-- 布局引擎通过适配器接入：`LayoutEngine { mount, apply(layout), read(): SpaceLayout, onChange }`。业务层只认 `SpaceLayout`，不读写引擎自有格式。引擎选型由 F0R 技术验证决定。
+- 布局引擎通过适配器接入：`LayoutEngine { mount, apply(layout), read(): SpaceLayout, onChange }`。业务层只认 `SpaceLayout`，不读写引擎自有格式。引擎选型由 `F0R1` 技术验证决定。
 - 一期按客户端本地持久化，键名统一使用 `exodus:` 前缀；跨设备同步后置。
 
 ## 7. 空间生命周期与切换
@@ -142,7 +142,7 @@ type ViewProps<K extends ResourceKind> = {
 
 ## 11. 结构守卫
 
-由 F0R 落地、F2 收紧，写入 `scripts/ci/repository-structure-policy.json`：
+由 `F0R2` 落地、`F1i`/`F2` 收紧，写入 `scripts/ci/repository-structure-policy.json`：
 
 - `apps/web/src/exodus/**` 不得导入旧 ADE 外壳（`components/ChatView`、`components/Sidebar`、`components/chat/ChatComposer`、`composerDraftStore`、`rightPanelStore` 等）。
 - 旧代码只能导入能力域的公开组件；能力域之间只经公开清单、组件与类型；禁止循环依赖。
