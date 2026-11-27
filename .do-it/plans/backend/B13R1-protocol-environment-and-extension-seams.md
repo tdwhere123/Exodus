@@ -2,7 +2,7 @@
 
 | 状态        | 依赖 | 实现                                                       | 评审                                           |
 | ----------- | ---- | ---------------------------------------------------------- | ---------------------------------------------- |
-| in_progress | B13  | AGY2 Hydrogen（优先）+ Sol（按波次顺序推进、先语义后搬迁） | Astra 单评审一轮（协议、事务、权限与恢复红线） |
+| done        | B13  | AGY2 Hydrogen（优先）+ Sol（按波次顺序推进、先语义后搬迁） | Astra 单评审一轮（协议、事务、权限与恢复红线） |
 
 **规范**：[product](../../specs/product.md) §1–§2、§6、D22、D24–D28、D31；[architecture](../../specs/architecture.md) §1–§12（含七项正交原则、正式事实与执行见证、Alaya 二期合同）；[conversations](../../specs/conversations.md) §2–§10；[rich-content](../../specs/rich-content.md)；[space-architecture](../../ui-ux/space-architecture.md) §5（18 种 `ResourceRef`）。
 
@@ -112,4 +112,14 @@
 
 ## 完成记录
 
-（待填写）
+- **最终代码提交**：`22460ddb07fab8d573e11e014af5e1ec7ef33477`（`22460ddb`，本地 `main`，未推送；构建于 `1451d79e` 至 `83a2ab36`–`22460ddb` 之上）。
+- **核心交付**：
+  - **类型化命令目录与单入口人类写边界**：按领域落地判别式 `CommandEnvelope` / `CommandReceipt` 目录与分命令回执/业务错误编解码器（`apps/server/src/exodus/persistence/CommandReceipts.ts`、`apps/server/src/exodus/admission/requestReservation.ts`）；在路由/重放前强制校验 `requiresHumanPrincipal`（verified-human 主体）；落地具体披露修订版本检查与事务内规则激活/扩权/CAS（`apps/server/src/exodus/observation/crud/automationRuleActivation.ts`）。
+  - **领域 WS RPC 分组、`ResourceRef` 与客户端绑定**：拆分为 7 个按领域划分的 WS `RpcGroup` 并做严格启动装配；以规范 18 种 `ResourceRef` 取代旧 `DeepLinkTarget`；实现单调 `BotReadiness` 断线重连对账与 Observation `snapshotPage` 分页快照；补齐 Fork / Room / Main 队列与停止控制对称及 `client-runtime` 完整绑定矩阵。
+  - **三段式环境真相架构（Environment Truth）**：新增纯细腰端口包 `packages/observation-core`、外部只读连接器 `@exodus/connector-{webhook,pull-request,issue}`、本机传感 `apps/server/src/host/perception/` 与纯 SQLite `apps/server/src/exodus/observation/core/` 事实账本 + 持久游标 `automationFeedConsumer.ts` + `apps/server/src/workflows/observation/observationFeedWait.ts` + `WorkflowMilestoneFactParticipant`（`workflowAdmissionPort.ts`）；开放 `ObservationSourceKind` 并提供一等 `observation.subscription.*` / `automation.rule.*` CRUD 与查询；完成 Forge 凭据作用域核验与固定、无宿主单 Issue 查询、PR 等待缺口保留、保留宿主订阅命名空间、仅覆盖率写入（coverage-only sink writes）、单 hook 限流准入与非活跃触发/等待守卫；落地 SQLite 观察迁移 `015`–`017`（`015_ObservationTruthLedger.ts`、`016_ObservationLedgerHardening.ts`、`017_ObservationLedgerGenerationRepair.ts`，预发布阶段，将在正式上线前并入基线压平）。
+  - **反向依赖切断、扩展接缝与脚本修复**：清零全部 3 条 `orchestration-v2 → mcp` 反向依赖（剩余 `0` 条）；将通用 `toolCeiling` 从 `provider-pi` 迁入 `packages/provider-core/src/server/sessions/toolCeiling.ts`；落地基于必填 `ExodusToolCategory` 的声明式 MCP 工具目录与曝光策略；在 `ContextAssembler` 接入一期关闭态二期 Alaya `ExperiencePort` 与 `FormalSourceCatalogPort` 接缝；抽出浏览器安全 Secret/Issue 定义注册表（`packages/secret-provider-core/src/shared/definition.ts`、`packages/source-control-definitions/src/issueTrackers.ts`）；修复 `scripts/exodus/verify-isolated-coexistence.ts` 在 Node 24 下的信号绑定并将 `packages/connectors/*/package.json` 纳入 `scripts/lib/third-party-licenses/first-party-package-roots.ts`。
+- **已验证门禁**：
+  - 在 `22460ddb` 上：`vp lint`（触及文件 0 error）、`node scripts/ci/check-repository-structure.mjs --no-check-merge-base`（PASS：7,217 文件 / 32 工作区，`errors=0`、`staleRatchets=0`）、`vp run --filter @exodus/server typecheck`（exit 0）、`Migrations.test.ts`（25/25 PASS）、`vp run --filter @exodus/server build`（2/2 PASS）、`node scripts/exodus/verify-isolated-coexistence.ts`（PASS，0 诱饵/哨兵违规）。
+  - 在 `926c2e9c` / `8bedc3dd`（运行时与非迁移代码与 `22460ddb` 一致）上：`vp run -r --cache --concurrency-limit 2 typecheck`（32/32 工作区 PASS）、`vp lint --report-unused-disable-directives`（7,214 文件，0 error，14 条既有 warning）、`knip --include files,dependencies --no-config-hints`（0 issue）、`cargo test --locked --manifest-path native/resource-monitor/Cargo.toml`（20/20 PASS）、`observationEndToEnd.integration.test.ts`（8/8 真实 Pi 1.6.0 PASS）、`Workflows.test.ts` + `observationCrud.test.ts` + `observation.test.ts` + `workflowWaitCollector.test.ts`（71/71 PASS），以及覆盖 `contracts`、`client-runtime`、`connectors` 与 `server` 的 Fix-A/B/C/D/E/F1/F2 定向测试集。
+- **评审记录**：Astra 红线评审已覆盖全部协议、授权、观察、连接器、Workflow 与 SQL 对账修复（所有功能红线及 Migration 17 SQL 均已验证；最终 `CHANGES_REQUESTED` 仅针对未推送本地提交 `8bedc3dd` 要求补写 Migration 18，已由用户依据预发布零历史兼容及上线前 SQLite 基线压平政策明确豁免）。
+- **`NOT_VERIFIED` 与已知限制**：`knip:check:exports` 当前在 `packages/client-runtime/src/exodus/` 报告 99 项 `F1` 前置公开导出（其余所有工作区 0 issue，已纳入 [`B13R2`](B13R2-domain-topology-decomposition-and-structure-lock.md) 子路径导出清理）；原生 iOS/Android 运行时、桌面端 Electron/SEA 打包、Windows/macOS 宿主以及真实第三方 Forge OAuth 端点为 `NOT_VERIFIED`。
