@@ -28,6 +28,7 @@ import {
 } from "../../access/session/Authorization.testkit.ts";
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
 import { layerWorkBotParticipant } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
+import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import { RuntimePolicyV2 } from "../../../src/execution/engine/projects/RuntimePolicy.ts";
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStore.ts";
@@ -147,6 +148,12 @@ it.live.each(["before_check", "before_work_tx"] as const)(
           "success",
         );
         const sql = yield* SqlClient.SqlClient;
+        const admission = yield* CommandAdmission;
+        const revokeParent = (requestId: string) =>
+          revokeProject(requestId, { botId, projectId: projectA }).pipe(
+            Effect.provideService(CommandAdmission, admission),
+            Effect.provideService(SqlClient.SqlClient, sql),
+          );
         const now = "2026-11-26T00:00:00.000Z";
         const piInstanceId = ProviderInstanceId.make("pi-main");
         yield* sql`
@@ -189,10 +196,7 @@ it.live.each(["before_check", "before_work_tx"] as const)(
                 yield* step(
                   "revoke-parent-grant",
                   { returns: Schema.Void },
-                  revokeProject("revoke-parent-midrun", { botId, projectId: projectA }).pipe(
-                    Effect.asVoid,
-                    Effect.orDie,
-                  ),
+                  revokeParent("revoke-parent-midrun").pipe(Effect.asVoid, Effect.orDie),
                 );
               }
               const ended = yield* invoke("run-child", childWorkflow, {});
@@ -288,10 +292,9 @@ it.live.each(["before_check", "before_work_tx"] as const)(
                           Effect.gen(function* () {
                             if (!revoked) {
                               revoked = true;
-                              const res = yield* revokeProject("revoke-parent-before-work-tx", {
-                                botId,
-                                projectId: projectA,
-                              }).pipe(Effect.orDie);
+                              const res = yield* revokeParent("revoke-parent-before-work-tx").pipe(
+                                Effect.orDie,
+                              );
                               assert.equal(res.outcome.kind, "success");
                             }
                             return yield* inner.startWorker(request, actor, options);

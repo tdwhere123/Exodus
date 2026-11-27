@@ -673,7 +673,10 @@ it.live(
           },
         } satisfies CommandEnvelope;
         const commandDispatcher = yield* CommandDispatcher;
-        const removeMember = commandDispatcher.dispatch(removal, { principal: operatorPrincipal });
+        const removeMember = commandDispatcher.dispatch(
+          removal,
+          operatorPrincipal === undefined ? undefined : { principal: operatorPrincipal },
+        );
         const removeReceipt = yield* removeMember;
         expect(removeReceipt.outcome.kind).toBe("success");
         expect(

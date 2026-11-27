@@ -406,7 +406,7 @@ it.effect(
       });
 
       const restrictedAction = {
-        schemaVersion: 1,
+        schemaVersion: 1 as const,
         executorKind: "bot_worker" as const,
         subject: "Unsupported audience",
         params: {},
@@ -743,7 +743,7 @@ it.effect(
       const audience = { kind: "bot_private", botId } as const;
       const baseMs = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-26T00:00:00.000Z"));
       const isoAt = (offsetSec: number) =>
-        DateTime.formatIso(DateTime.makeUnsafe(new Date(baseMs + offsetSec * 1000)));
+        DateTime.formatIso(DateTime.makeUnsafe(baseMs + offsetSec * 1000));
       const createdAt = isoAt(0);
       yield* TestClock.setTime(baseMs + 70_000);
       const receivedAt = isoAt(70);
