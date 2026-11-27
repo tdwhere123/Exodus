@@ -1,8 +1,8 @@
 # B16 — 会话阅读游标
 
-| 状态    | 依赖  | 实现                 | 评审            |
-| ------- | ----- | -------------------- | --------------- |
-| planned | B13R2 | AGY2 Hydrogen + Grok | Neon 单评审一轮 |
+| 状态 | 依赖  | 实现          | 评审            |
+| ---- | ----- | ------------- | --------------- |
+| done | B13R2 | AGY2 Hydrogen | Neon 单评审一轮 |
 
 **规范**：[product](../../specs/product.md) D31、D32；[conversations §7](../../specs/conversations.md#7-room)（已读不按最大 `seq` 推断）；[architecture](../../specs/architecture.md) 六类独立感知与执行见证（`user_viewed` 与模型已读分离）。来源：F0 产品修订（2026-11-26）。
 
@@ -52,4 +52,14 @@
 
 ## 完成记录
 
-（待填写）
+- **提交范围与基线**：本地 `main` 提交 `563fb224`（`B16a`）、`18ea27c3`（`B16b`）、`546d4faf`（测试修型）、`c9b38487`（`B16-R1`）及本收口提交（零远程推送）。
+- **核心交付**：
+  - 契约与线协议：`@exodus/contracts/conversation` 新增阅读游标模型、错误明细与人类操作命令（`packages/contracts/src/conversation/read-cursor/readCursor.ts`），并在 `protocol/command` 与 `protocol/projection` 接入命令注册与投影实体同步；
+  - 存储迁移：新增 SQLite 迁移 `018_ConversationReadCursors.ts`（`BUILD_MIGRATION_HEAD = 18`），落盘 `exodus_conversation_read_cursors` 表及目标归属与单调前进触发器；
+  - 服务端域模块：`apps/server/src/conversation/read-cursor/`（`readCursorCommands.ts`、`readCursorProjection.ts`、`readCursorStore.ts`、`readCursorQuery.ts`、`readCursorObserver.ts`）实现跨段稳定的 Main/Fork 展示锚点、Room 已提交 `seq` 与乱序 read-ahead 压缩（不按最大 `seq` 推断）、纯人类操作权限边界与零模型唤醒/零 outbox 副作用、启动补齐的 `ConversationReadCursorObserver`、快照（`ProjectionSnapshot.ts`）与增量投影同步，以及 Bot 永久删除时的游标清理；
+  - 客户端运行时：`@exodus/client-runtime/conversation` 新增命令信封与选择器（`packages/client-runtime/src/conversation/read-cursor/{envelopes,selectors}.ts`），并同步 `projectionReducer.ts` 与 `rpcCoverage.ts` 绑定矩阵。
+- **Neon 单评审一轮闭环**：
+  - 2 项 P0 阻断（Room 删除与 Main/Fork `rolled_back` 回滚下 `version` 严格单调；已归档/删除中 Bot 与已归档 Fork 未读计数/全部已读对齐及永久删除游标清理）、2 项 P1 问题（read-ahead 背后非 assistant 锚点向后标记保持幂等；`ConversationReadCursorObserver` 启动追赶与 `rolled_back` 监听）、3 项 P2 清理（移除 `CommandDispatch` 重复死注册、复用 `ConversationReadCursorInvalidDetail` 并删除未用 `ConversationReadCursorError`、去重 `readCursorStore.ts` 持久化逻辑）均已修复并补齐回归测试。
+- **验证记录（`c9b38487` 同 SHA 验证，并在本收口提交后于本地 `main` 复核）**：
+  - `check:structure`（`errors=0 staleRatchets=0`）、`pnpm lint`（0 errors）、`typecheck`（32/32 workspaces）、`knip:check:files` 与 `knip:check:exports`（0 issues），以及 contracts、client-runtime、Migration 018、服务端 read-cursor / bot-lifecycle / room / timeline 套件全部通过。
+  - **`NOT_VERIFIED`**：前端未读徽标/自动推进 UI（`F1a`/`F1b`）与通知强度（`F1f`，属范围外）。

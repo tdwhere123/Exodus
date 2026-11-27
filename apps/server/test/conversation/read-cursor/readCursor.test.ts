@@ -13,6 +13,7 @@ import {
   ConversationMarkReadCommand,
   type ConversationReadAnchor,
 } from "@exodus/contracts/conversation";
+import { OrchestrationV2RunJson } from "@exodus/contracts/execution";
 import {
   BindingId,
   BotId,
@@ -43,6 +44,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -158,6 +160,8 @@ const readOnlyPrincipal = requireHumanPrincipal(
   }),
 );
 
+const encodeRunPayloadJson = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2RunJson));
+
 const seedTimelineItem = Effect.fn("ReadCursorTest.seedTimelineItem")(function* (input: {
   readonly threadId: ThreadId;
   readonly runId: string;
@@ -175,6 +179,28 @@ const seedTimelineItem = Effect.fn("ReadCursorTest.seedTimelineItem")(function* 
   const messageId = `msg-${input.turnItemId}`;
   const itemType = input.role === "assistant" ? "assistant_message" : "user_message";
   const startedAt = input.startedAt ?? input.timestamp;
+  const runStatus = input.streaming ? "running" : "completed";
+  const runCompletedAt = input.streaming ? null : input.timestamp;
+  const runPayloadJson = yield* encodeRunPayloadJson({
+    id: RunId.make(input.runId),
+    threadId: input.threadId,
+    ordinal: PositiveInt.make(input.runOrdinal),
+    providerInstanceId: ProviderInstanceId.make("pi"),
+    modelSelection: {
+      instanceId: ProviderInstanceId.make("pi"),
+      model: TrimmedNonEmptyString.make("local/fixture"),
+    },
+    providerThreadId: ProviderThreadId.make("pi-thr-rc"),
+    userMessageId: NativeMessageId.make(`msg-user-${input.runId}`),
+    rootNodeId: null,
+    activeAttemptId: null,
+    status: runStatus,
+    requestedAt: DateTime.makeUnsafe(startedAt),
+    startedAt: DateTime.makeUnsafe(startedAt),
+    completedAt: runCompletedAt === null ? null : DateTime.makeUnsafe(runCompletedAt),
+    checkpointId: null,
+    contextHandoffId: null,
+  }).pipe(Effect.orDie);
   const payloadJson = JSON.stringify({
     id: input.turnItemId,
     threadId: input.threadId,
@@ -197,12 +223,13 @@ const seedTimelineItem = Effect.fn("ReadCursorTest.seedTimelineItem")(function* 
       requested_at, completed_at, payload_json, provider_instance_id
     ) VALUES (
       ${input.runId}, ${input.threadId}, ${input.runOrdinal}, 'pi', 'pi-thr-rc',
-      ${input.streaming ? "running" : "completed"}, ${startedAt},
-      ${input.streaming ? null : input.timestamp}, '{}', 'pi'
+      ${runStatus}, ${startedAt},
+      ${runCompletedAt}, ${runPayloadJson}, 'pi'
     )
     ON CONFLICT(run_id) DO UPDATE SET
       status = excluded.status,
-      completed_at = excluded.completed_at
+      completed_at = excluded.completed_at,
+      payload_json = excluded.payload_json
   `;
   yield* sql`
     INSERT INTO orchestration_v2_projection_messages (
@@ -1295,7 +1322,9 @@ describe("conversation read cursor", () => {
 
         yield* sql`
           UPDATE orchestration_v2_projection_runs
-          SET status = 'rolled_back', completed_at = ${T2}
+          SET status = 'rolled_back',
+              completed_at = ${T2},
+              payload_json = json_set(payload_json, '$.status', 'rolled_back', '$.completedAt', ${T2})
           WHERE run_id = 'run-rb-1'
         `;
         const [rbStored] = yield* events.appendAgentEvents({
