@@ -5,50 +5,45 @@ import {
   EntityVersion,
   ObservationRule,
   ObservationRuleId,
-  type AutomationGrantId,
+  type AutomationConfirmProposalCommand,
   type AutomationRuleCreateCommand,
   type AutomationRulePauseCommand,
+  type AutomationRulePolicyPatch,
   type AutomationRuleResumeCommand,
   type AutomationRuleRevokeCommand,
   type AutomationRuleUpdateCommand,
+  type AutomationSetPausedCommand,
   type CommandEnvelope,
   type ObservationDeliveryId,
   type ObservationInstant,
-  type ObservationSubscription,
   type RequestId,
   type Revision,
 } from "@exodus/contracts/exodus";
-import {
-  BUILTIN_OBSERVATION_SOURCE_KINDS,
-  type EnvironmentSourceRegistry,
-} from "@exodus/observation-core/source";
+import type { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { listActiveSourceDisclosuresInTx } from "../../authorization/sourceDisclosureStore.ts";
 import { canonicalJsonDigest } from "../../persistence/CommandReceipts.ts";
-import {
-  automationScopeInTx,
-  evaluateAutomationGrant,
-  listAutomationGrantsInTx,
-} from "../automationGrants.ts";
 import {
   appendObservationChangeInTx,
   createRuleInTx,
   readObservationDeliveryInTx,
   readObservationRuleInTx,
-  readSubscriptionInTx,
 } from "../observationStore.ts";
-import { isSupportedObservationSourceKind, unsupportedSourceKindError } from "./sourceKindSupport.ts";
+import { automationProposalDigest, checkRuleActivationInTx } from "./automationRuleActivation.ts";
 
 type Registry = EnvironmentSourceRegistry["Service"] | undefined;
-type RuleMutation = CommandEnvelope<
-  | typeof AutomationRuleUpdateCommand
+type SetRuleStatusCommand =
   | typeof AutomationRulePauseCommand
   | typeof AutomationRuleResumeCommand
+  | typeof AutomationSetPausedCommand;
+type RuleMutation = CommandEnvelope<
+  | typeof AutomationConfirmProposalCommand
   | typeof AutomationRuleRevokeCommand
+  | typeof AutomationRuleUpdateCommand
+  | SetRuleStatusCommand
 >;
 const invalidated = { _tag: "target_invalidated" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
@@ -57,71 +52,23 @@ const decodeRule = Schema.decodeUnknownEffect(ObservationRule);
 const encodeAction = Schema.encodeEffect(Schema.fromJsonString(AutomationRuleAction));
 const encodeProposal = Schema.encodeEffect(Schema.fromJsonString(AutomationRuleProposal));
 
-const readRuleSubscription = Effect.fn("ObservationCrud.readRuleSubscription")(function* (
-  subscriptionId: ObservationSubscription["subscriptionId"],
-  registry: Registry,
-) {
-  const sub = yield* readSubscriptionInTx(subscriptionId);
-  if (sub === undefined || sub.status === "deleted" || sub.status === "revoked") {
-    return yield* Effect.fail(invalidated);
-  }
-  if (!isSupportedObservationSourceKind(sub.sourceKind, registry)) {
-    return yield* Effect.fail(unsupportedSourceKindError(sub.sourceKind));
-  }
-  return sub;
-});
-
-const readGrantAuthority = Effect.fn("ObservationCrud.readGrantAuthority")(function* (
-  subscription: ObservationSubscription,
-  rule: ObservationRule,
-  grantId: AutomationGrantId | null,
-) {
-  const botId = rule.responsibleBotId;
-  if (botId === null || grantId === null) return { grant: undefined, authorized: false };
-  const grants = yield* listAutomationGrantsInTx(botId, rule.targetProjectId);
-  const grant = grants.find((candidate) => candidate.grantId === grantId);
-  if (grant === undefined) return { grant, authorized: false };
-
-  const scope = yield* automationScopeInTx(subscription, botId, rule.targetProjectId, rule.ruleId);
-  if (subscription.ownerKind === "user_private") {
-    const disclosures = yield* listActiveSourceDisclosuresInTx({
-      targetBotId: botId,
-      subscriptionId: subscription.subscriptionId,
-    });
-    if (!disclosures.some((item) => item.ruleId === null || item.ruleId === rule.ruleId)) {
-      return { grant, authorized: false };
-    }
-  }
-  const authorized =
-    (subscription.sourceKind !== BUILTIN_OBSERVATION_SOURCE_KINDS.webhook ||
-      grant.ceiling.allowWebhook) &&
-    Object.values(evaluateAutomationGrant({ ...scope, subscription, rule, grant })).every(Boolean);
-  return { grant, authorized };
-});
-
 function propose(
-  action: AutomationRuleAction,
+  candidate: Pick<ObservationRule, "action" | keyof AutomationRulePolicyPatch>,
   version: EntityVersion,
   grantRevision: Revision | null,
   requestId: RequestId,
-  policy?: {
-    readonly coalesceWindowMs: ObservationRule["coalesceWindowMs"];
-    readonly offlineCatchupEnabled: boolean;
-    readonly maxWakesPerWindow: ObservationRule["maxWakesPerWindow"];
-    readonly quotaWindowMs: ObservationRule["quotaWindowMs"];
-  },
 ): AutomationRuleProposal {
+  const { action, coalesceWindowMs, offlineCatchupEnabled, maxWakesPerWindow, quotaWindowMs } =
+    candidate;
+  const policy = { coalesceWindowMs, offlineCatchupEnabled, maxWakesPerWindow, quotaWindowMs };
   return {
     schemaVersion: 1,
-    proposalDigest:
-      policy === undefined
-        ? canonicalJsonDigest(action)
-        : canonicalJsonDigest({ action, policy }),
+    proposalDigest: automationProposalDigest(action, policy),
     expectedRuleVersion: version,
     expectedGrantRevision: grantRevision,
     requestId,
     proposedAction: action,
-    ...(policy === undefined ? {} : { proposedPolicy: policy }),
+    proposedPolicy: policy,
   };
 }
 
@@ -131,12 +78,18 @@ export const createRule = Effect.fn("ObservationCrud.createRule")(function* (
   registry: Registry,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const subscription = yield* readRuleSubscription(payload.subscriptionId, registry);
   const ruleId = payload.ruleId ?? ObservationRuleId.make(uuidV4Unsafe());
   if ((yield* readObservationRuleInTx(ruleId)) !== undefined) {
     return yield* Effect.fail(invalidated);
   }
   const version = EntityVersion.make(1);
+  const policy = {
+    coalesceWindowMs: payload.coalesceWindowMs ?? NonNegativeInt.make(0),
+    offlineCatchupEnabled: payload.offlineCatchupEnabled ?? false,
+    maxWakesPerWindow: payload.maxWakesPerWindow ?? PositiveInt.make(10),
+    quotaWindowMs: payload.quotaWindowMs ?? PositiveInt.make(3_600_000),
+  };
+  const proposal = propose({ action: payload.action, ...policy }, version, null, requestId);
   const candidate = yield* decodeRule({
     ...payload,
     ruleId,
@@ -144,12 +97,9 @@ export const createRule = Effect.fn("ObservationCrud.createRule")(function* (
     grantId: null,
     grantRevision: null,
     resumeAfterSequence: null,
-    coalesceWindowMs: payload.coalesceWindowMs ?? NonNegativeInt.make(0),
-    offlineCatchupEnabled: payload.offlineCatchupEnabled ?? false,
-    maxWakesPerWindow: payload.maxWakesPerWindow ?? PositiveInt.make(10),
-    quotaWindowMs: payload.quotaWindowMs ?? PositiveInt.make(3_600_000),
+    ...policy,
     status: "awaiting_approval",
-    pendingProposal: propose(payload.action, version, null, requestId),
+    pendingProposal: proposal,
     version,
     createdAt: now,
     updatedAt: now,
@@ -169,19 +119,23 @@ export const createRule = Effect.fn("ObservationCrud.createRule")(function* (
     `;
     if (project === undefined) return yield* Effect.fail(invalidated);
   }
-  const { grant, authorized } = yield* readGrantAuthority(subscription, candidate, payload.grantId ?? null);
+  const { grant, authorized } = yield* checkRuleActivationInTx(
+    candidate,
+    payload.grantId ?? null,
+    registry,
+  );
   const active = authorized && grant !== undefined;
   const rule = yield* createRuleInTx({
     ...candidate,
     grantId: active ? grant.grantId : null,
     grantRevision: active ? grant.revision : null,
     status: active ? "active" : "awaiting_approval",
-    pendingProposal: active ? null : propose(candidate.action, version, grant?.revision ?? null, requestId),
+    pendingProposal: active ? null : { ...proposal, expectedGrantRevision: grant?.revision ?? null },
   });
   return { rule, approvalRequired: !active };
 });
 
-const readRuleForMutation = Effect.fn("ObservationCrud.readRuleForMutation")(function* (
+export const readRuleForMutation = Effect.fn("ObservationCrud.readRuleForMutation")(function* (
   envelope: RuleMutation,
 ) {
   const rule = yield* readObservationRuleInTx(envelope.payload.ruleId);
@@ -189,9 +143,7 @@ const readRuleForMutation = Effect.fn("ObservationCrud.readRuleForMutation")(fun
     rule === undefined ||
     rule.subscriptionId !== envelope.payload.subscriptionId ||
     rule.status === "revoked" ||
-    (rule.status === "unbound" && envelope.command !== "automation.rule.revoke") ||
-    (rule.status === "awaiting_approval" &&
-      (envelope.command === "automation.rule.pause" || envelope.command === "automation.rule.resume"))
+    (rule.status === "unbound" && envelope.command !== "automation.rule.revoke")
   ) {
     return yield* Effect.fail(invalidated);
   }
@@ -205,7 +157,7 @@ const readRuleForMutation = Effect.fn("ObservationCrud.readRuleForMutation")(fun
   return rule;
 });
 
-const writeRuleInTx = Effect.fn("ObservationCrud.writeRule")(function* (
+export const writeRuleInTx = Effect.fn("ObservationCrud.writeRule")(function* (
   rule: ObservationRule,
   requestId: RequestId,
 ) {
@@ -238,6 +190,9 @@ function widensRule(current: ObservationRule, next: ObservationRule): boolean {
     canonicalJsonDigest(next.action.audience) !== canonicalJsonDigest(current.action.audience) ||
     next.action.executorKind !== current.action.executorKind ||
     next.action.workflowVersion !== current.action.workflowVersion ||
+    next.action.subject !== current.action.subject ||
+    canonicalJsonDigest(next.action.params) !== canonicalJsonDigest(current.action.params) ||
+    next.coalesceWindowMs < current.coalesceWindowMs ||
     next.maxWakesPerWindow > current.maxWakesPerWindow ||
     next.quotaWindowMs < current.quotaWindowMs ||
     (next.offlineCatchupEnabled && !current.offlineCatchupEnabled)
@@ -250,29 +205,15 @@ export const updateRule = Effect.fn("ObservationCrud.updateRule")(function* (
   registry: Registry,
 ) {
   const current = yield* readRuleForMutation(envelope);
-  const subscription = yield* readRuleSubscription(current.subscriptionId, registry);
   const { grantId, ...patch } = envelope.payload;
   const nextVersion = EntityVersion.make(current.version + 1);
   const candidate = { ...current, ...patch, updatedAt: now, version: nextVersion };
-  const { grant, authorized } = yield* readGrantAuthority(
-    subscription,
+  const { grant, authorized } = yield* checkRuleActivationInTx(
     candidate,
     grantId === undefined ? current.grantId : grantId,
+    registry,
   );
   const canApply = authorized && grant !== undefined && !widensRule(current, candidate);
-  const policyChanged =
-    candidate.coalesceWindowMs !== current.coalesceWindowMs ||
-    candidate.offlineCatchupEnabled !== current.offlineCatchupEnabled ||
-    candidate.maxWakesPerWindow !== current.maxWakesPerWindow ||
-    candidate.quotaWindowMs !== current.quotaWindowMs;
-  const proposedPolicy = policyChanged
-    ? {
-        coalesceWindowMs: candidate.coalesceWindowMs,
-        offlineCatchupEnabled: candidate.offlineCatchupEnabled,
-        maxWakesPerWindow: candidate.maxWakesPerWindow,
-        quotaWindowMs: candidate.quotaWindowMs,
-      }
-    : undefined;
   const rule: ObservationRule = canApply
     ? {
         ...candidate,
@@ -285,34 +226,33 @@ export const updateRule = Effect.fn("ObservationCrud.updateRule")(function* (
         ...current,
         updatedAt: now,
         version: nextVersion,
-        pendingProposal: propose(
-          candidate.action,
-          nextVersion,
-          grant?.revision ?? null,
-          envelope.requestId,
-          proposedPolicy,
-        ),
+        pendingProposal: propose(candidate, nextVersion, grant?.revision ?? null, envelope.requestId),
       };
   yield* writeRuleInTx(rule, envelope.requestId);
   return { rule, approvalRequired: !canApply };
 });
 
 export const setRuleStatus = Effect.fn("ObservationCrud.setRuleStatus")(function* (
-  envelope: CommandEnvelope<typeof AutomationRulePauseCommand | typeof AutomationRuleResumeCommand>,
+  envelope: CommandEnvelope<SetRuleStatusCommand>,
   now: ObservationInstant,
   registry: Registry,
 ) {
-  const sql = yield* SqlClient.SqlClient;
   const current = yield* readRuleForMutation(envelope);
-  const resume = envelope.command === "automation.rule.resume";
+  const paused =
+    envelope.command === "automation.setPaused"
+      ? envelope.payload.paused
+      : envelope.command === "automation.rule.pause";
+  if (current.status === "awaiting_approval") {
+    return yield* Effect.fail(invalidated);
+  }
   let resumeAfterSequence = current.resumeAfterSequence;
-  if (resume) {
-    const subscription = yield* readRuleSubscription(current.subscriptionId, registry);
-    const { grant, authorized } = yield* readGrantAuthority(subscription, current, current.grantId);
+  if (!paused) {
+    const { grant, authorized } = yield* checkRuleActivationInTx(current, current.grantId, registry);
     if (!authorized || grant?.revision !== current.grantRevision) {
       return yield* Effect.fail(denied);
     }
     // Execution compares replayed event positions in the projection sequence space.
+    const sql = yield* SqlClient.SqlClient;
     const [cursor] = yield* sql<{ head: number }>`
       SELECT coalesce(max(sequence), 0) AS head FROM orchestration_events
       WHERE aggregate_kind = 'exodus_observation'
@@ -322,11 +262,12 @@ export const setRuleStatus = Effect.fn("ObservationCrud.setRuleStatus")(function
   const version = EntityVersion.make(current.version + 1);
   const rule: ObservationRule = {
     ...current,
-    status: resume ? "active" : "paused",
+    status: paused ? "paused" : "active",
     resumeAfterSequence,
-    pendingProposal: current.pendingProposal === null
-      ? null
-      : { ...current.pendingProposal, expectedRuleVersion: version },
+    pendingProposal:
+      current.pendingProposal === null
+        ? null
+        : { ...current.pendingProposal, expectedRuleVersion: version },
     version,
     updatedAt: now,
   };

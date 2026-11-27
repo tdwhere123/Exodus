@@ -1,4 +1,4 @@
-import { NonNegativeInt, PositiveInt, ProjectId } from "@exodus/contracts";
+import { PositiveInt } from "@exodus/contracts";
 import {
   AutomationConfirmProposalCommand,
   AutomationGrant,
@@ -6,14 +6,9 @@ import {
   AutomationPutGrantCommand,
   AutomationRejectProposalCommand,
   AutomationRevokeGrantCommand,
-  AutomationRuleAction,
-  AutomationRuleProposal,
   AutomationSetPausedCommand,
-  BotId,
   ConfirmAutomationProposalPayload,
   EntityVersion,
-  ObservationRuleId,
-  ObservationSubscriptionId,
   PutAutomationGrantPayload,
   RejectAutomationProposalPayload,
   RevokeAutomationGrantPayload,
@@ -23,19 +18,23 @@ import {
   type CommandError,
   type CommandReceipt,
   type ObservationRule,
-  type ObservationSubscription,
 } from "@exodus/contracts/exodus";
+import { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { listActiveSourceDisclosuresInTx } from "../authorization/sourceDisclosureStore.ts";
 import { CommandAdmission } from "../admission/CommandAdmission.ts";
-import { canonicalJsonDigest } from "../persistence/CommandReceipts.ts";
-import { workerToolPolicy } from "../work/workAdmission.ts";
+import {
+  automationProposalDigest,
+  checkRuleActivationInTx,
+  listAutomationGrantsInTx,
+} from "./crud/automationRuleActivation.ts";
+import { readRuleForMutation, setRuleStatus, writeRuleInTx } from "./crud/automationRuleCrud.ts";
 import {
   appendObservationChangeInTx,
   listObservationRulesInTx,
@@ -43,192 +42,17 @@ import {
   readSubscriptionInTx,
 } from "./observationStore.ts";
 
-const CeilingJson = Schema.fromJsonString(AutomationGrantCeiling);
-const GrantRow = Schema.Struct({ ...AutomationGrant.fields, ceiling: CeilingJson });
-const decodeGrant = Schema.decodeUnknownEffect(GrantRow);
-const encodeCeiling = Schema.encodeEffect(CeilingJson);
-const encodeAction = Schema.encodeEffect(Schema.fromJsonString(AutomationRuleAction));
-const encodeExactSelectors = Schema.encodeEffect(
-  Schema.fromJsonString(Schema.Array(Schema.Tuple([Schema.String, Schema.NullOr(Schema.Number)]))),
-);
+export {
+  automationScopeInTx,
+  evaluateAutomationGrant,
+  listAutomationGrantsInTx,
+} from "./crud/automationRuleActivation.ts";
+
+const encodeCeiling = Schema.encodeEffect(Schema.fromJsonString(AutomationGrantCeiling));
 const unavailable = { _tag: "configuration_unavailable" } as const;
 const denied = { _tag: "permission_denied" } as const;
 const invalidated = { _tag: "target_invalidated" } as const;
 const internalFault = { _tag: "internal_fault" } as const;
-
-export const listAutomationGrantsInTx = Effect.fn("AutomationGrants.list")(function* (
-  botId: BotId,
-  projectId: ProjectId | null,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql`
-    SELECT grant_id AS grantId, bot_id AS botId, project_id AS projectId,
-      ceiling_json AS ceiling, revision, revoked_at AS revokedAt,
-      command_request_id AS commandRequestId, created_at AS createdAt, updated_at AS updatedAt
-    FROM exodus_automation_grants WHERE bot_id = ${botId} AND project_id IS ${projectId}
-    ORDER BY grant_id
-  `;
-  return yield* Effect.forEach(rows, (row) => decodeGrant(row));
-});
-
-export function evaluateAutomationGrant(input: {
-  readonly subscription: ObservationSubscription;
-  readonly rule: Pick<
-    ObservationRule,
-    | "responsibleBotId"
-    | "targetProjectId"
-    | "action"
-    | "executorKind"
-    | "workflowName"
-    | "offlineCatchupEnabled"
-    | "maxWakesPerWindow"
-    | "quotaWindowMs"
-  >;
-  readonly grant: AutomationGrant;
-  readonly liveSourceRead: boolean;
-  readonly projectGranted: boolean;
-  readonly effectiveToolIds: readonly string[];
-  readonly intervalMs: number;
-}) {
-  const { subscription, rule, grant, intervalMs } = input;
-  const { ceiling } = grant;
-  const action = rule.action;
-  const sameAudience = (audience: AutomationRuleProposal["proposedAction"]["audience"]) => {
-    const target = action.audience;
-    switch (audience.kind) {
-      case "bot_private":
-        return target.kind === audience.kind && target.botId === audience.botId;
-      case "room":
-        return target.kind === audience.kind && target.roomId === audience.roomId;
-      case "project":
-        return target.kind === audience.kind && target.projectId === audience.projectId;
-      default:
-        return target.kind === audience.kind;
-    }
-  };
-  const source =
-    input.liveSourceRead &&
-    (subscription.ownerKind !== "user_private" ||
-      action.audience.kind === "user_private" ||
-      action.audience.kind === "restricted_work" ||
-      (action.audience.kind === "bot_private" && action.audience.botId === grant.botId)) &&
-    ceiling.sourceSelectors.some((selector) => {
-      if (
-        selector.ownerKind !== subscription.ownerKind ||
-        (selector.sourceKind !== undefined && selector.sourceKind !== subscription.sourceKind)
-      )
-        return false;
-      switch (selector.ownerKind) {
-        case "user_private":
-          return true;
-        case "project":
-          return selector.projectId === subscription.ownerId;
-        case "room":
-          return selector.roomId === subscription.ownerId;
-        case "bot_private":
-          return selector.botId === subscription.ownerId;
-      }
-    });
-  const project =
-    rule.targetProjectId === grant.projectId &&
-    (rule.targetProjectId === null || input.projectGranted);
-  const tools = action.toolIds.every(
-    (id) => input.effectiveToolIds.includes(id) && ceiling.allowedToolIds.includes(id),
-  );
-  const execution =
-    grant.revokedAt === null &&
-    grant.botId === rule.responsibleBotId &&
-    ceiling.triggers.includes(subscription.sourceKind) &&
-    ceiling.allowedAudiences.some(sameAudience) &&
-    ceiling.allowedActions.some((allowed) => {
-      if (!sameAudience(allowed.audience) || allowed.executorKind !== action.executorKind)
-        return false;
-      return allowed.executorKind === "bot_worker"
-        ? action.toolIds.every((id) => allowed.toolIds.includes(id))
-        : allowed.workflowName === rule.workflowName &&
-            allowed.workflowVersion !== undefined &&
-            action.workflowVersion === allowed.workflowVersion;
-    });
-  const cadence =
-    intervalMs >= ceiling.minIntervalMs &&
-    rule.maxWakesPerWindow <= ceiling.maxRunsPerWindow &&
-    rule.quotaWindowMs >= ceiling.quotaWindowMs &&
-    ((subscription.sourceKind !== "webhook" && subscription.sourceKind !== "builtin.webhook") ||
-      ceiling.allowWebhook) &&
-    (!rule.offlineCatchupEnabled || ceiling.allowOfflineCatchup);
-  return { source, project, tools, execution, cadence };
-}
-
-const hasPrivateObservationRead = Effect.fn("AutomationGrants.hasPrivateObservationRead")(
-  function* (
-    subscriptionId: ObservationSubscriptionId,
-    targetBotId: BotId,
-    ruleId?: ObservationRuleId,
-  ) {
-    const grants = (yield* listActiveSourceDisclosuresInTx({ targetBotId })).filter(
-      (grant) => grant.ruleId === null || grant.ruleId === ruleId,
-    );
-    if (grants.some((grant) => grant.subscriptionId === subscriptionId)) return true;
-    const exact = grants.flatMap((grant) =>
-      grant.sourceId === null ? [] : [[grant.sourceId, grant.sourceRevision] as const],
-    );
-    if (exact.length === 0) return false;
-    const sql = yield* SqlClient.SqlClient;
-    const selectors = yield* encodeExactSelectors(exact).pipe(Effect.orDie);
-    const [match] = yield* sql`
-    SELECT 1 FROM json_each(${selectors}) selector
-    JOIN exodus_source_refs source ON source.source_id = json_extract(selector.value, '$[0]')
-      AND source.revision = json_extract(selector.value, '$[1]')
-    WHERE source.native_kind = 'environment_event' AND source.native_scope_id = ${subscriptionId}
-      AND source.owner_kind = 'user_private' AND source.deleted_at IS NULL
-    LIMIT 1
-  `;
-    return match !== undefined;
-  },
-);
-
-export const automationScopeInTx = Effect.fn("AutomationGrants.readScope")(function* (
-  subscription: ObservationSubscription,
-  botId: BotId,
-  projectId: ProjectId | null,
-  ruleId?: ObservationRuleId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [bot] = yield* sql`
-    SELECT 1 FROM exodus_bots WHERE bot_id = ${botId}
-      AND lifecycle = 'active' AND deletion_barrier_at IS NULL
-  `;
-  const [grant] =
-    projectId === null
-      ? []
-      : yield* sql`
-    SELECT 1 FROM exodus_bot_project_grants
-    WHERE bot_id = ${botId} AND project_id = ${projectId} AND status = 'active'
-  `;
-  const projectGranted = bot !== undefined && (projectId === null || grant !== undefined);
-  const liveSourceRead =
-    bot !== undefined &&
-    (subscription.exclusiveBotId === null || subscription.exclusiveBotId === botId) &&
-    ((subscription.ownerKind === "project" &&
-      subscription.ownerId === projectId &&
-      projectGranted) ||
-      (subscription.ownerKind === "bot_private" && subscription.ownerId === botId) ||
-      (subscription.ownerKind === "user_private" &&
-        (yield* hasPrivateObservationRead(subscription.subscriptionId, botId, ruleId))));
-  return {
-    projectGranted,
-    liveSourceRead,
-    effectiveToolIds: workerToolPolicy(projectId, undefined),
-    intervalMs:
-      subscription.schedule?.type === "interval"
-        ? subscription.schedule.everyMs
-        : subscription.schedule?.type === "fixed_time"
-          ? 23 * 60 * 60 * 1_000
-          : subscription.schedule?.type === "once"
-            ? Number.POSITIVE_INFINITY
-            : 0,
-  };
-});
 
 const decodePutGrantPayload = Schema.decodeUnknownEffect(PutAutomationGrantPayload, {
   onExcessProperty: "error",
@@ -261,72 +85,37 @@ const confirmProposalInTx = Effect.fn("AutomationGrants.confirmProposal")(functi
   envelope: CommandEnvelope<typeof AutomationConfirmProposalCommand>,
   input: ConfirmAutomationProposalPayload,
   now: string,
+  registry: EnvironmentSourceRegistry["Service"] | undefined,
 ) {
-  const sql = yield* SqlClient.SqlClient;
-  const sub = yield* readSubscriptionInTx(input.subscriptionId).pipe(
+  const rule = yield* readRuleForMutation({ ...envelope, payload: input }).pipe(
     Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }),
   );
-  const rules = yield* listObservationRulesInTx(input.subscriptionId).pipe(
-    Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }),
-  );
-  const rule = rules.find((candidate) => candidate.ruleId === input.ruleId);
-  const proposal = rule?.pendingProposal;
+  const proposal = rule.pendingProposal;
   if (
-    sub?.status !== "active" ||
-    rule?.responsibleBotId == null ||
-    rule.status === "revoked" ||
-    rule.status === "unbound" ||
-    proposal == null ||
-    rule.version !== envelope.expectedVersion ||
+    proposal === null ||
     proposal.expectedRuleVersion !== rule.version ||
     (proposal.expectedGrantRevision !== null &&
       proposal.expectedGrantRevision !== input.expectedGrantRevision) ||
     proposal.requestId !== input.proposalRequestId ||
-    proposal.proposalDigest !== input.proposalDigest
+    proposal.proposalDigest !== input.proposalDigest ||
+    proposal.proposedAction.executorKind !== rule.executorKind ||
+    automationProposalDigest(proposal.proposedAction, proposal.proposedPolicy) !==
+      proposal.proposalDigest
   ) {
     return yield* Effect.fail(invalidated);
   }
-  const expectedDigest =
-    proposal.proposedPolicy === undefined
-      ? canonicalJsonDigest(proposal.proposedAction)
-      : canonicalJsonDigest({ action: proposal.proposedAction, policy: proposal.proposedPolicy });
-  if (expectedDigest !== proposal.proposalDigest) {
-    return yield* Effect.fail(invalidated);
-  }
-  const grants = yield* listAutomationGrantsInTx(rule.responsibleBotId, rule.targetProjectId).pipe(
-    Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }),
-  );
-  const grant = grants.find((item) => item.grantId === input.grantId);
-  if (
-    grant === undefined ||
-    grant.revision !== input.expectedGrantRevision ||
-    proposal.proposedAction.executorKind !== rule.executorKind
-  )
-    return yield* Effect.fail(invalidated);
   const candidate = {
     ...rule,
     action: proposal.proposedAction,
     ...proposal.proposedPolicy,
   };
-  const [pausedPeer] = yield* sql`
-    SELECT 1 FROM exodus_observation_rules
-    WHERE responsible_bot_id = ${rule.responsibleBotId} AND target_project_id IS ${rule.targetProjectId}
-      AND rule_id <> ${rule.ruleId} AND status = 'paused'
-      AND grant_id = ${grant.grantId}
-  `;
-  if (pausedPeer !== undefined) return yield* Effect.fail(denied);
-  const scope = yield* automationScopeInTx(
-    sub,
-    rule.responsibleBotId,
-    rule.targetProjectId,
-    rule.ruleId,
+  const { grant, authorized } = yield* checkRuleActivationInTx(candidate, input.grantId, registry).pipe(
+    Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }),
   );
-  if (
-    !Object.values(
-      evaluateAutomationGrant({ ...scope, subscription: sub, rule: candidate, grant }),
-    ).every(Boolean)
-  )
-    return yield* Effect.fail(denied);
+  if (grant === undefined || grant.revision !== input.expectedGrantRevision) {
+    return yield* Effect.fail(invalidated);
+  }
+  if (!authorized) return yield* Effect.fail(denied);
   const updated: ObservationRule = {
     ...candidate,
     grantId: grant.grantId,
@@ -336,23 +125,9 @@ const confirmProposalInTx = Effect.fn("AutomationGrants.confirmProposal")(functi
     version: EntityVersion.make(rule.version + 1),
     updatedAt: now,
   };
-  const action = yield* encodeAction(updated.action).pipe(Effect.mapError(() => invalidated));
-  yield* sql`
-    UPDATE exodus_observation_rules
-    SET action_json = ${action}, grant_id = ${grant.grantId},
-      grant_revision = ${grant.revision}, pending_proposal_json = NULL,
-      coalesce_window_ms = ${updated.coalesceWindowMs},
-      offline_catchup_enabled = ${Number(updated.offlineCatchupEnabled)},
-      max_wakes_per_window = ${updated.maxWakesPerWindow},
-      quota_window_ms = ${updated.quotaWindowMs},
-      status = ${updated.status}, version = ${updated.version}, updated_at = ${now}
-    WHERE rule_id = ${rule.ruleId} AND version = ${rule.version}
-  `;
-  yield* appendObservationChangeInTx(
-    { kind: "upsert", entity: { entity: "rule", value: updated } },
-    now,
-    envelope.requestId,
-  ).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }));
+  yield* writeRuleInTx(updated, envelope.requestId).pipe(
+    Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }),
+  );
   return { value: { ruleId: rule.ruleId, version: updated.version }, changes: [], effects: [] };
 });
 
@@ -425,66 +200,6 @@ const rejectProposalInTx = Effect.fn("AutomationGrants.rejectProposal")(function
   };
 });
 
-const setRulePausedInTx = Effect.fn("AutomationGrants.setRulePaused")(function* (
-  envelope: CommandEnvelope<typeof AutomationSetPausedCommand>,
-  input: SetAutomationRulePausedPayload,
-  now: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const rules = yield* listObservationRulesInTx(input.subscriptionId).pipe(
-    Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }),
-  );
-  const rule = rules.find((candidate) => candidate.ruleId === input.ruleId);
-  if (
-    rule === undefined ||
-    rule.version !== envelope.expectedVersion ||
-    rule.status !== (input.paused ? "active" : "paused")
-  ) {
-    return yield* Effect.fail(invalidated);
-  }
-  if (!input.paused) {
-    if (rule.responsibleBotId === null || rule.grantId === null) return yield* Effect.fail(denied);
-    const grants = yield* listAutomationGrantsInTx(
-      rule.responsibleBotId,
-      rule.targetProjectId,
-    ).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }));
-    if (
-      !grants.some(
-        (grant) =>
-          grant.grantId === rule.grantId &&
-          grant.revision === rule.grantRevision &&
-          grant.revokedAt === null,
-      )
-    ) {
-      return yield* Effect.fail(denied);
-    }
-  }
-  const [cursor] = yield* sql<{ sequence: typeof NonNegativeInt.Type }>`
-    SELECT coalesce(max(sequence), 0) AS sequence FROM orchestration_events
-    WHERE aggregate_kind = 'exodus_observation'
-  `;
-  const next: ObservationRule = {
-    ...rule,
-    status: input.paused ? "paused" : "active",
-    resumeAfterSequence: input.paused
-      ? rule.resumeAfterSequence
-      : (cursor?.sequence ?? NonNegativeInt.make(0)),
-    version: EntityVersion.make(rule.version + 1),
-    updatedAt: now,
-  };
-  yield* sql`
-    UPDATE exodus_observation_rules SET status = ${next.status}, version = ${next.version},
-      resume_after_sequence = ${next.resumeAfterSequence}, updated_at = ${now}
-    WHERE rule_id = ${rule.ruleId} AND version = ${rule.version}
-  `;
-  yield* appendObservationChangeInTx(
-    { kind: "upsert", entity: { entity: "rule", value: next } },
-    now,
-    envelope.requestId,
-  ).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }));
-  return { value: { ruleId: rule.ruleId, version: next.version }, changes: [], effects: [] };
-});
-
 const putOrRevokeGrantInTx = Effect.fn("AutomationGrants.putOrRevokeGrant")(function* (
   envelope: CommandEnvelope<typeof AutomationPutGrantCommand | typeof AutomationRevokeGrantCommand>,
   command: GrantWriteCommand,
@@ -540,9 +255,15 @@ const putOrRevokeGrantInTx = Effect.fn("AutomationGrants.putOrRevokeGrant")(func
 
 const make = Effect.gen(function* () {
   const admission = yield* CommandAdmission;
+  const configuredRegistry = Option.getOrUndefined(
+    yield* Effect.serviceOption(EnvironmentSourceRegistry),
+  );
   const dispatchCommandImpl = Effect.fn("AutomationGrants.dispatchCommand")(function* (
     envelope: CommandEnvelope<AutomationGrantCommandTag>,
   ): Effect.fn.Return<CommandReceipt<AutomationGrantCommandTag>, CommandError> {
+    const registry =
+      Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry)) ??
+      configuredRegistry;
     switch (envelope.command) {
       case AutomationSetPausedCommand: {
         const input = yield* decodeSetPausedPayload(envelope.payload).pipe(
@@ -552,7 +273,10 @@ const make = Effect.gen(function* () {
           envelope,
           Effect.gen(function* () {
             const now = DateTime.formatIso(yield* DateTime.now);
-            return yield* setRulePausedInTx(envelope, input, now);
+            const { rule } = yield* setRuleStatus({ ...envelope, payload: input }, now, registry).pipe(
+              Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }),
+            );
+            return { value: { ruleId: rule.ruleId, version: rule.version }, changes: [], effects: [] };
           }),
         );
         if (receipt.outcome.kind === "success") yield* notifyObservationCommitted;
@@ -566,7 +290,7 @@ const make = Effect.gen(function* () {
           envelope,
           Effect.gen(function* () {
             const now = DateTime.formatIso(yield* DateTime.now);
-            return yield* confirmProposalInTx(envelope, input, now);
+            return yield* confirmProposalInTx(envelope, input, now, registry);
           }),
         );
         if (receipt.outcome.kind === "success") yield* notifyObservationCommitted;
