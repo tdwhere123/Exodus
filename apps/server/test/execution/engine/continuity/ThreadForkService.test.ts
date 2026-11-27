@@ -4,6 +4,9 @@ import {
   ContextTransferId,
   EnvironmentId,
   MessageId,
+  NodeId,
+  ProviderTurnId,
+  RunAttemptId,
   ProjectId,
   ProviderInstanceId,
   ProviderThreadId,
@@ -16,9 +19,13 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import * as StrictForkCut from "../../../../src/execution/engine/continuity/StrictForkCutProvider.ts";
 import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 
 import * as ThreadForkService from "../../../../src/execution/engine/continuity/ThreadForkService.ts";
 
@@ -370,5 +377,89 @@ it.effect("marks only requested forks as side chats and inherits parent permissi
       { sideChat: true },
     ).pipe(Effect.flip);
     assert.equal(fromDelegated.cause, "A subagent cannot start a side chat.");
+  }),
+);
+
+it.effect("plans a strict fork only with an injected native boundary proof", () =>
+  Effect.gen(function* () {
+    const instanceId = ProviderInstanceId.make("pi");
+    const selection = { instanceId, model: "test-model" };
+    const sourceThread = {
+      ...makeSourceThread(),
+      providerInstanceId: instanceId,
+      modelSelection: selection,
+    };
+    const attemptId = RunAttemptId.make("attempt:strict-fork");
+    const sourceRun = {
+      ...makeSourceRun("completed"),
+      providerInstanceId: instanceId,
+      modelSelection: selection,
+      activeAttemptId: attemptId,
+    };
+    const providerThreadId = ProviderThreadId.make("provider-thread:fork-snoozed-source");
+    const nativeThreadRef = {
+      driver: PI_DRIVER_KIND,
+      nativeId: "session:native",
+      strength: "strong",
+    } as const;
+    const providerTurn = {
+      id: ProviderTurnId.make("turn:strict-fork"),
+      nodeId: NodeId.make("node:strict-fork"),
+      providerThreadId,
+      runAttemptId: attemptId,
+      nativeThreadRef,
+      nativeTurnRef: { ...nativeThreadRef, nativeId: "turn:native" },
+      ordinal: 1,
+      status: "completed",
+      startedAt: sourceCreatedAt,
+      completedAt: snoozedAt,
+    } as const;
+    const plan = Effect.gen(function* () {
+      const service = yield* ThreadForkService.ThreadForkServiceV2;
+      return yield* service.plan({
+        sourceProjection: { thread: sourceThread },
+        sourceRun,
+        sourceProviderThread: {
+          id: providerThreadId,
+          driver: PI_DRIVER_KIND,
+          providerInstanceId: instanceId,
+          providerSessionId: null,
+          appThreadId: sourceThread.id,
+          ownerNodeId: null,
+          nativeThreadRef,
+          nativeConversationHeadRef: null,
+          status: "idle",
+          firstRunOrdinal: 1,
+          lastRunOrdinal: 1,
+          handoffIds: [],
+          forkedFrom: null,
+          createdAt: sourceCreatedAt,
+          updatedAt: snoozedAt,
+        },
+        sourceProviderTurn: providerTurn,
+        sourceProviderTurns: [providerTurn],
+        canonicalSourcePoint: { threadId: sourceThread.id, runId: sourceRun.id },
+        transferId: ContextTransferId.make("transfer:strict-fork"),
+        targetThreadId,
+        strictNativeFork: true,
+        createdBy: "user",
+        creationSource: "web",
+        createdAt: forkCreatedAt,
+      });
+    });
+    const layer = ThreadForkService.layer.pipe(Layer.provide(FileSystem.layerNoop({})));
+    const missingProof = yield* plan.pipe(Effect.provide(layer), Effect.flip);
+    assert.equal(missingProof._tag, "StrictNativeForkUnavailableError");
+
+    const proof = Layer.succeed(StrictForkCut.StrictForkCutProvider, {
+      proveStrictForkCut: (target, turns) =>
+        Effect.sync(() => {
+          assert.equal(target, providerTurn);
+          assert.deepEqual(turns, [providerTurn]);
+          return { boundary: { entryId: "entry:proof" } };
+        }),
+    });
+    const result = yield* plan.pipe(Effect.provide(layer.pipe(Layer.provide(proof))));
+    assert.equal(result.transfer.basePoint?.providerTurnRef?.nativeId, "entry:proof");
   }),
 );

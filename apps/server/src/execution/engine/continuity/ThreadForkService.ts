@@ -1,21 +1,21 @@
-import { ContextTransferId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { type ContextTransferId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  OrchestrationV2Actor,
-  OrchestrationV2AppThread,
-  OrchestrationV2ContextSourcePoint,
-  OrchestrationV2ContextTransfer,
-  OrchestrationV2CreationSource,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ProviderTurnTokenUsage,
-  OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
+  type OrchestrationV2Actor,
+  PI_DRIVER_KIND,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2ContextSourcePoint,
+  type OrchestrationV2ContextTransfer,
+  type OrchestrationV2CreationSource,
+  type OrchestrationV2ProviderThread,
+  type OrchestrationV2ProviderTurnTokenUsage,
+  type OrchestrationV2Run,
+  type OrchestrationV2ThreadProjection,
   latestProviderTurnForAttempt,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2TurnItem,
   type OrchestrationV2ProviderTurn,
 } from "@exodus/contracts/execution";
 import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
-import { PiAdapterV2Driver } from "@exodus/provider-pi/server";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -32,6 +32,7 @@ import {
   readForkBindings,
   StrictNativeForkUnavailableError,
 } from "../policy/CommandPolicy.ts";
+import { StrictForkCutProvider } from "./StrictForkCutProvider.ts";
 import type { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
 import {
   type ContextHandoffServiceV2,
@@ -270,7 +271,7 @@ const executeStrictFork = Effect.fn("ThreadForkService.executeStrictFork")(funct
     return yield* new StrictNativeForkUnavailableError({ reason: "missing_native_session" });
   }
   if (
-    session.driver !== PiAdapterV2Driver.driverKind ||
+    session.driver !== PI_DRIVER_KIND ||
     sourceProviderThread.driver !== session.driver ||
     sourceProviderThread.providerInstanceId !== run.providerInstanceId ||
     sourceRun.providerInstanceId !== run.providerInstanceId
@@ -337,6 +338,7 @@ export const startStrictForkIfRequired = Effect.fn("ThreadForkService.startStric
 const planStrictForkCut = Effect.fn("ThreadForkService.planStrictForkCut")(function* (
   input: Parameters<ThreadForkServiceV2Shape["plan"]>[0],
   fileSystem: FileSystem.FileSystem | undefined,
+  provider: StrictForkCutProvider["Service"] | undefined,
 ) {
   const { sourceRun, sourceProviderThread, sourceProviderTurn } = input;
   if (sourceRun?.status !== "completed" || sourceRun.completedAt === null) {
@@ -350,7 +352,7 @@ const planStrictForkCut = Effect.fn("ThreadForkService.planStrictForkCut")(funct
     return yield* new StrictNativeForkUnavailableError({ reason: "missing_native_session" });
   }
   if (
-    sourceProviderThread.driver !== PiAdapterV2Driver.driverKind ||
+    sourceProviderThread.driver !== PI_DRIVER_KIND ||
     sourceProviderThread.providerInstanceId !== sourceRun.providerInstanceId ||
     input.sourceProjection.thread.modelSelection.instanceId !== sourceRun.providerInstanceId
   ) {
@@ -358,6 +360,7 @@ const planStrictForkCut = Effect.fn("ThreadForkService.planStrictForkCut")(funct
   }
   if (
     fileSystem === undefined ||
+    provider === undefined ||
     sourceProviderTurn === undefined ||
     sourceRun.activeAttemptId === null ||
     sourceProviderTurn.runAttemptId !== sourceRun.activeAttemptId ||
@@ -366,16 +369,15 @@ const planStrictForkCut = Effect.fn("ThreadForkService.planStrictForkCut")(funct
   ) {
     return yield* new StrictNativeForkUnavailableError({ reason: "unprovable_session_boundary" });
   }
-  const cut = yield* PiAdapterV2Driver.proveStrictForkCut(
-    sourceProviderTurn,
-    input.sourceProviderTurns ?? [],
-  ).pipe(
-    Effect.provideService(FileSystem.FileSystem, fileSystem),
-    Effect.mapError(
-      (cause) =>
-        new StrictNativeForkUnavailableError({ reason: "unprovable_session_boundary", cause }),
-    ),
-  );
+  const cut = yield* provider
+    .proveStrictForkCut(sourceProviderTurn, input.sourceProviderTurns ?? [])
+    .pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.mapError(
+        (cause) =>
+          new StrictNativeForkUnavailableError({ reason: "unprovable_session_boundary", cause }),
+      ),
+    );
   return {
     sourcePoint: {
       ...input.canonicalSourcePoint,
@@ -386,7 +388,7 @@ const planStrictForkCut = Effect.fn("ThreadForkService.planStrictForkCut")(funct
       threadId: input.sourceProjection.thread.id,
       providerThreadRef: sourceProviderTurn.nativeThreadRef,
       providerTurnRef: {
-        driver: PiAdapterV2Driver.driverKind,
+        driver: PI_DRIVER_KIND,
         strength: "strong",
         nativeId: cut.boundary.entryId,
       },
@@ -459,6 +461,9 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.effect(
   Effect.gen(function* () {
     const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
     const fileSystem = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
+    const strictForkCutProvider = Option.getOrUndefined(
+      yield* Effect.serviceOption(StrictForkCutProvider),
+    );
     return ThreadForkServiceV2.of({
       plan: Effect.fn("ThreadForkService.plan")(function* (input) {
         const { sourceRun } = input;
@@ -509,7 +514,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.effect(
         if (strict) {
           const reason = forkBindingMismatch(bindings, sourceThread.id, input.targetThreadId);
           if (reason !== undefined) return yield* new StrictNativeForkUnavailableError({ reason });
-          cut = yield* planStrictForkCut(input, fileSystem);
+          cut = yield* planStrictForkCut(input, fileSystem, strictForkCutProvider);
         }
         const targetThread = createForkThread(input, strict, sideChat);
         const transfer: OrchestrationV2ContextTransfer = {

@@ -7,29 +7,17 @@ import type { SourceRevisionRef } from "@exodus/contracts/source";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import { ContextHandoffBudgetError } from "@exodus/provider-core/server/failure";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
 import {
   historyCost,
   renderHistory,
   selectHistory,
 } from "@exodus/provider-core/server/handoffBudget";
 
-import { SourceAuthorization } from "../../../access/disclosure/SourceAuthorization.ts";
 import type { ContextReferenceMaterial } from "../../context/contextMaterial.ts";
 import { ExodusTurnPrepareError } from "../../context/turnContext.ts";
-import {
-  bindExodusTurnSession,
-  type getExodusTurnServices,
-} from "../../context/turnSession.ts";
-import {
-  reserveHandoffDelivery,
-  settleHandoffDelivery,
-  type PreparedHandoff,
-} from "../../../conversation/handoff/handoffEvidence.ts";
-import { prepareSegmentHandoffDelivery } from "../../../conversation/handoff/handoffService.ts";
+import { bindExodusTurnSession, type getExodusTurnServices } from "../../context/turnSession.ts";
+import type { ContextHandoffPort } from "./ContextHandoffPort.ts";
 
 export function protectedSegmentDelivery(
   services: Effect.Success<ReturnType<typeof getExodusTurnServices>>,
@@ -37,6 +25,7 @@ export function protectedSegmentDelivery(
     | (ExecutionSnapshot & { readonly explicitSources?: ReadonlyArray<SourceRevisionRef> })
     | undefined,
   { threadId, runId }: Pick<ProviderAdapter.ProviderAdapterV2TurnInput, "threadId" | "runId">,
+  handoffPort: ContextHandoffPort["Service"] | undefined,
 ) {
   type Session = ProviderAdapter.ProviderAdapterV2SessionRuntime;
   const bind = (
@@ -55,33 +44,10 @@ export function protectedSegmentDelivery(
           ]
         : delivery.protectedReferences,
     });
-  const { authorization, sql, fileSystem, path } = services;
-  if (snapshot === undefined || authorization === undefined || sql === undefined) {
+  if (snapshot === undefined || handoffPort === undefined) {
     return { options: {}, bind, accepted: Effect.void };
   }
-  let handoffs: ReadonlyArray<PreparedHandoff> = [];
-  const references = Effect.gen(function* () {
-    const caller = yield* authorization.readLiveCallerByThread(threadId);
-    if (
-      caller?.bindingId !== snapshot.bindingId ||
-      (caller.kind !== "bot_main" && caller.kind !== "bot_fork")
-    ) {
-      return [];
-    }
-    let deliver = prepareSegmentHandoffDelivery(caller, runId, snapshot).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.provideService(SourceAuthorization, authorization),
-    );
-    if (fileSystem !== undefined) {
-      deliver = deliver.pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
-    }
-    if (path !== undefined) {
-      deliver = deliver.pipe(Effect.provideService(Path.Path, path));
-    }
-    const prepared = yield* deliver;
-    handoffs = prepared.handoffs;
-    return prepared.references;
-  });
+  const delivery = handoffPort.forTurn({ snapshot, threadId, runId });
   const guardSession = (session: Session) => {
     const guard = (start: typeof session.startTurn) =>
       Effect.fn("SegmentHandoff.guardReplay")(function* (turn: Parameters<typeof start>[0]) {
@@ -94,12 +60,9 @@ export function protectedSegmentDelivery(
               runId,
               cause,
             });
-          const permitted = yield* reserveHandoffDelivery(
-            snapshot.bindingId,
-            runId,
-            turn.assembledContext.assemblyId,
-            handoffs,
-          ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(startError));
+          const permitted = yield* delivery
+            .reserve(turn.assembledContext.assemblyId)
+            .pipe(Effect.mapError(startError));
           if (!permitted) {
             return yield* startError(
               new ExodusTurnPrepareError({ reason: "unsafe_handoff_replay" }),
@@ -116,14 +79,13 @@ export function protectedSegmentDelivery(
         : { compactThread: guard(session.compactThread) }),
     };
   };
-  const accepted = Effect.suspend(() => settleHandoffDelivery(runId, handoffs)).pipe(
-    Effect.provideService(SqlClient.SqlClient, sql),
+  const accepted = delivery.settle.pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("Failed to record accepted Exodus handoff delivery", { runId, cause }),
     ),
   );
   return {
-    options: { prepareProtectedReferences: references },
+    options: { prepareProtectedReferences: delivery.prepareReferences },
     bind: (session: Session, ...args: [Parameters<typeof bind>[1], boolean]) =>
       bind(guardSession(session), ...args),
     accepted,
