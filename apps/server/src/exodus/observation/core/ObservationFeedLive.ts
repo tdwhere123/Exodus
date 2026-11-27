@@ -30,6 +30,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { OrchestrationEventStore } from "../../../persistence/OrchestrationEventStore.ts";
+import { sourceKindAliases } from "../crud/sourceKindSupport.ts";
 import {
   decodeCoverageDetails,
   decodeCursorDetails,
@@ -37,7 +38,6 @@ import {
   parseOffset,
   readSourceKind,
   scopeKey,
-  sourceKindAliases,
   sourceOwnerInput,
   sourceTrustTier,
 } from "./observationLedgerCodec.ts";
@@ -292,32 +292,18 @@ const readFacts = Effect.fn("ObservationTruthQuery.readFacts")(function* (
   );
 });
 
-const SUBSCRIPTION_BASELINE_RESET_REASON =
-  "Subscription identity or credential scope changed; new baseline required";
-
 const readBaseline = Effect.fn("ObservationTruthQuery.readBaseline")(function* (
   subscriptionId: ObservationSubscriptionId,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ payload: string }>`
-    SELECT e.payload_json AS payload FROM exodus_observation_changes c
-    JOIN exodus_observation_events e ON e.event_id = c.event_id
+    SELECT e.payload_json AS payload FROM exodus_observation_baselines b
+    JOIN exodus_observation_subscriptions s
+      ON s.subscription_id = b.subscription_id AND s.collection_generation = b.collection_generation
+    JOIN exodus_observation_changes c ON c.event_id = b.event_id
+    JOIN exodus_observation_events e ON e.event_id = b.event_id
     JOIN exodus_source_refs r ON r.source_id = e.source_id
-    WHERE c.subscription_id = ${subscriptionId} AND e.is_baseline = 1 AND r.deleted_at IS NULL
-      AND c.sequence > COALESCE(
-        (
-          SELECT max(gap_change.sequence)
-          FROM exodus_observation_changes gap_change
-          JOIN exodus_observation_coverage_intervals gap_interval
-            ON gap_interval.subscription_id = gap_change.subscription_id
-            AND gap_interval.cursor_version = gap_change.cursor_version
-            AND gap_interval.interval_ordinal = gap_change.interval_ordinal
-          WHERE gap_change.subscription_id = ${subscriptionId}
-            AND gap_interval.coverage_mode = 'history_gap'
-            AND gap_interval.gap_reason = ${SUBSCRIPTION_BASELINE_RESET_REASON}
-        ),
-        0
-      )
+    WHERE b.subscription_id = ${subscriptionId} AND r.deleted_at IS NULL
     ORDER BY c.sequence DESC LIMIT 1
   `;
   return row === undefined ? null : yield* decodeBaseline(row.payload);

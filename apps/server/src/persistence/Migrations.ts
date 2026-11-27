@@ -10,11 +10,13 @@ import {
 import EngineBaselineV2 from "./Migrations/001_EngineBaselineV2.ts";
 import WorkflowsBaseline from "./Migrations/002_WorkflowsBaseline.ts";
 import ExodusBaseline from "./Migrations/003_ExodusBaseline.ts";
+import ObservationTruthLedger from "./Migrations/015_ObservationTruthLedger.ts";
 
 const migrationEntries = [
   [1, "EngineBaselineV2", EngineBaselineV2],
   [2, "WorkflowsBaseline", WorkflowsBaseline],
   [3, "ExodusBaseline", ExodusBaseline],
+  [15, "ObservationTruthLedger", ObservationTruthLedger],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

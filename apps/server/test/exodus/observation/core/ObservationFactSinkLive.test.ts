@@ -1,12 +1,17 @@
 import { assert, it } from "@effect/vitest";
-import { EntityVersion, ObservationSubscriptionId } from "@exodus/contracts/exodus";
-import { ObservationTruthQuery } from "@exodus/observation-core/feed";
+import { PositiveInt } from "@exodus/contracts";
+import { EntityVersion, ObservationSubscriptionId, RequestId } from "@exodus/contracts/exodus";
+import { ObservationChangeFeed, ObservationTruthQuery } from "@exodus/observation-core/feed";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
-import { BUILTIN_OBSERVATION_SOURCE_KINDS as builtins } from "@exodus/observation-core/source";
+import {
+  BUILTIN_OBSERVATION_SOURCE_KINDS as builtins,
+  ObservationSourceKind,
+} from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { updateSubscription } from "../../../../src/exodus/observation/crud/subscriptionCrud.ts";
 import { readObservationEventBody } from "../../../../src/exodus/observation/observationSourceReader.ts";
 import { lookupFormalSource } from "../../../../src/exodus/sources/SourceReader.ts";
 import { OrchestrationEventStore } from "../../../../src/persistence/OrchestrationEventStore.ts";
@@ -14,6 +19,7 @@ import {
   batch,
   externalKind,
   later,
+  ledgerSourceRegistry,
   memoryLedger,
   observedAt,
   readCounts,
@@ -34,7 +40,7 @@ it.effect(
         ["pull_request", builtins.pullRequest],
         ["issue", builtins.issue],
         ["workflow", builtins.workflow],
-        [builtins.hostPerception, builtins.hostPerception],
+        ["host_perception", builtins.hostPerception],
         [externalKind, externalKind],
       ] as const;
       for (const [storedKind, sourceKind] of kinds) {
@@ -70,6 +76,85 @@ it.effect(
         projections: 21,
       });
     }).pipe(Effect.provide(memoryLedger)),
+);
+
+it.effect("keeps a removed connector's facts readable and refuses further commits", () =>
+  Effect.gen(function* () {
+    const sourceKind = ObservationSourceKind.make("connector.retired-feed");
+    yield* seedSubscription(subscriptionId, sourceKind);
+    const sink = yield* ObservationFactSink;
+    const query = yield* ObservationTruthQuery;
+    const scope = { subscriptionId, sourceKind };
+    const first = yield* sink
+      .commit(batch(["archived"], 1, scope), null)
+      .pipe(Effect.provide(ledgerSourceRegistry(sourceKind)));
+    const before = yield* readCounts;
+
+    assert.deepEqual(yield* Effect.flip(sink.commit(batch(["new"], 2, scope), first.cursor.version)), {
+      _tag: "unsupported_source_kind",
+      subscriptionId,
+      sourceKind,
+    });
+    const truth = yield* query.readTruthSnapshot({ subscriptionId });
+    assert.deepEqual(truth.recentFacts.map(({ dedupeKey }) => dedupeKey), ["archived"]);
+    assert.equal(truth.cursor?.version, first.cursor.version);
+    const feed = yield* ObservationChangeFeed;
+    const page = yield* feed.readAfter(
+      { ...scope, consumer: "automation", consumerId: "retired-source" },
+      null,
+      PositiveInt.make(8),
+    );
+    assert.deepEqual(page.facts.map(({ dedupeKey }) => dedupeKey), ["archived"]);
+    assert.deepEqual(yield* readCounts, before);
+  }).pipe(Effect.provide(memoryLedger)),
+);
+
+it.effect("accepts reused dedupe keys and earlier entity times after credential rotation", () =>
+  Effect.gen(function* () {
+    const sourceKind = builtins.webhook;
+    yield* seedSubscription(subscriptionId, sourceKind);
+    const sql = yield* SqlClient.SqlClient;
+    const sink = yield* ObservationFactSink;
+    const query = yield* ObservationTruthQuery;
+    const scope = { subscriptionId, sourceKind };
+    const first = yield* sink.commit({
+      ...batch(["same"], 1, scope),
+      baselineSnapshot: {
+        baselineId: "prior-target",
+        capturedAt: later,
+        replacesPriorBaseline: true,
+        entities: [],
+      },
+    }, null);
+
+    const changed = yield* sql.withTransaction(updateSubscription({
+      command: "observation.subscription.update",
+      requestId: RequestId.make("rotate"),
+      expectedVersion: EntityVersion.make(1),
+      payload: { subscriptionId, credentialScopeKey: "new-credentials" },
+    }, later, undefined));
+    assert.isTrue(changed.baselineReset);
+
+    const input = batch(["same"], 3, scope);
+    const second = yield* sink.commit({
+      ...input,
+      facts: input.facts.map((fact) => ({ ...fact, entityKey: "current", stateSnapshot: "new" })),
+    }, EntityVersion.make(2));
+
+    assert.equal(second.recordedCount, 1);
+    assert.notDeepEqual(second.recordedFacts[0]?.sourceRef, first.recordedFacts[0]?.sourceRef);
+    const truth = yield* query.readTruthSnapshot({ subscriptionId });
+    assert.isNull(truth.baseline);
+    assert.deepEqual(truth.entities.map(({ state }) => state), ["new"]);
+    assert.deepEqual(truth.recentFacts.map(({ dedupeKey }) => dedupeKey), ["same", "same"]);
+    assert.deepEqual(yield* sql`
+      SELECT dedupe_key AS dedupeKey, collection_generation AS generation
+      FROM exodus_observation_events WHERE is_baseline = 0 ORDER BY collection_generation
+    `, [{ dedupeKey: "same", generation: 1 }, { dedupeKey: "same", generation: 2 }]);
+    assert.deepEqual(yield* sql`
+      SELECT collection_generation AS generation FROM exodus_observation_baselines
+    `, [{ generation: 1 }]);
+  }).pipe(Effect.provide(memoryLedger)),
 );
 
 it.effect(

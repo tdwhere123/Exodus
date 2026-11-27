@@ -35,6 +35,7 @@ import { makeObservationExecution } from "../../../src/exodus/observation/observ
 import {
   createRuleInTx,
   createSubscriptionInTx,
+  readObservationDeliveryInTx,
 } from "../../../src/exodus/observation/observationStore.ts";
 import { recordScheduledObservationInTx } from "../../../src/exodus/observation/webhookObservation.ts";
 
@@ -144,6 +145,29 @@ const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* (
     );
   return { sql, grants, rule, record };
 });
+
+it.effect("settles pending execution for an uninstalled source with a durable status", () =>
+  Effect.gen(function* () {
+    const { sql, rule, record } = yield* fixture();
+    yield* record("historical");
+    yield* sql`
+      UPDATE exodus_observation_subscriptions SET source_kind = 'connector.retired-feed'
+      WHERE subscription_id = ${rule.subscriptionId}
+    `;
+    const [row] = yield* sql<{ deliveryId: string }>`
+      SELECT delivery_id AS deliveryId FROM exodus_observation_deliveries WHERE rule_id = ${rule.ruleId}
+    `;
+    const execution = makeObservationExecution({
+      work: { startWorker: () => Effect.die("Unsupported source reached Worker admission") },
+    });
+    yield* execution.dispatch(row!.deliveryId);
+    expect(yield* readObservationDeliveryInTx(row!.deliveryId)).toMatchObject({
+      status: "unsupported_source",
+      executionRef: null,
+      reason: "unsupported: source kind 'connector.retired-feed' is not supported",
+    });
+  }).pipe(Effect.provide(layerAutomationGrants.pipe(Layer.provideMerge(authorizationLayer)))),
+);
 
 it.effect("prunes expired members before proposing a detached Worker with a thin prompt", () =>
   Effect.gen(function* () {

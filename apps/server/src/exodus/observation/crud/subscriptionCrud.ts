@@ -169,6 +169,11 @@ const resetCoverageInTx = Effect.fn("ObservationCrud.resetCoverage")(function* (
     version: EntityVersion.make((previous?.version ?? 0) + 1),
   } as const;
   // Baseline events are immutable. Clear materialized state and record the coverage boundary.
+  yield* sql`
+    UPDATE exodus_observation_subscriptions
+    SET collection_generation = collection_generation + 1
+    WHERE subscription_id = ${subscriptionId}
+  `;
   yield* sql`DELETE FROM exodus_observation_entities WHERE subscription_id = ${subscriptionId}`;
   yield* sql`
     INSERT INTO exodus_observation_cursors (

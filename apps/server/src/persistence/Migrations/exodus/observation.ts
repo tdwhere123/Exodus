@@ -7,7 +7,7 @@ export const createObservationSchema = Effect.gen(function* () {
   yield* sql`
     CREATE TABLE exodus_observation_subscriptions (
       subscription_id TEXT PRIMARY KEY,
-      source_kind TEXT NOT NULL CHECK (length(trim(source_kind, char(9, 10, 11, 12, 13, 32))) > 0),
+      source_kind TEXT NOT NULL CHECK (source_kind IN ('schedule', 'webhook', 'pull_request', 'issue', 'workflow')),
       target_key TEXT NOT NULL,
       credential_scope_key TEXT NOT NULL,
       filter_digest TEXT NOT NULL,
@@ -49,7 +49,6 @@ export const createObservationSchema = Effect.gen(function* () {
       gap_reason TEXT,
       last_sync_at TEXT NOT NULL,
       version INTEGER NOT NULL CHECK (version >= 1),
-      coverage_details_json TEXT CHECK (coverage_details_json IS NULL OR json_valid(coverage_details_json)),
       CHECK (
         (coverage_mode = 'history_gap' AND gap_reason IS NOT NULL
           AND length(trim(gap_reason, char(9, 10, 11, 12, 13, 32))) > 0)
@@ -70,8 +69,6 @@ export const createObservationSchema = Effect.gen(function* () {
       summary_title TEXT NOT NULL CHECK (length(trim(summary_title)) > 0 AND length(summary_title) <= 256),
       payload_json TEXT NOT NULL CHECK (json_valid(payload_json)),
       created_at TEXT NOT NULL,
-      is_baseline INTEGER NOT NULL DEFAULT 0 CHECK (is_baseline IN (0, 1)),
-      fact_details_json TEXT CHECK (fact_details_json IS NULL OR json_valid(fact_details_json)),
       UNIQUE (subscription_id, dedupe_key)
     ) STRICT
   `;
@@ -416,7 +413,6 @@ export const createObservationSchema = Effect.gen(function* () {
       ),
       gap_reason TEXT,
       created_at TEXT NOT NULL CHECK (created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'),
-      coverage_details_json TEXT CHECK (coverage_details_json IS NULL OR json_valid(coverage_details_json)),
       PRIMARY KEY (subscription_id, cursor_version, interval_ordinal),
       CHECK (
         (coverage_mode = 'history_gap' AND gap_reason IS NOT NULL
@@ -442,57 +438,6 @@ export const createObservationSchema = Effect.gen(function* () {
     BEFORE DELETE ON exodus_observation_coverage_intervals
     BEGIN
       SELECT RAISE(ABORT, 'Observation coverage intervals cannot be deleted');
-    END
-  `;
-
-  yield* sql`
-    CREATE TABLE exodus_observation_entities (
-      subscription_id TEXT NOT NULL REFERENCES exodus_observation_subscriptions(subscription_id),
-      entity_key TEXT NOT NULL CHECK (length(trim(entity_key)) > 0),
-      state_json TEXT NOT NULL CHECK (json_valid(state_json)),
-      source_id TEXT NOT NULL REFERENCES exodus_source_refs(source_id),
-      source_revision INTEGER NOT NULL CHECK (source_revision >= 1),
-      observed_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      PRIMARY KEY (subscription_id, entity_key)
-    ) STRICT
-  `;
-
-  // Consumer ordering survives projection-log retention and includes coverage-only commits.
-  yield* sql`
-    CREATE TABLE exodus_observation_changes (
-      sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-      subscription_id TEXT NOT NULL REFERENCES exodus_observation_subscriptions(subscription_id),
-      event_id TEXT UNIQUE REFERENCES exodus_observation_events(event_id),
-      cursor_version INTEGER,
-      interval_ordinal INTEGER,
-      UNIQUE (subscription_id, cursor_version, interval_ordinal),
-      FOREIGN KEY (subscription_id, cursor_version, interval_ordinal)
-        REFERENCES exodus_observation_coverage_intervals(subscription_id, cursor_version, interval_ordinal),
-      CHECK (
-        (event_id IS NOT NULL AND cursor_version IS NULL AND interval_ordinal IS NULL)
-        OR (event_id IS NULL AND cursor_version IS NOT NULL AND interval_ordinal IS NOT NULL)
-      )
-    ) STRICT
-  `;
-  yield* sql`
-    CREATE INDEX exodus_observation_changes_subscription_idx
-    ON exodus_observation_changes (subscription_id, sequence)
-  `;
-  yield* sql`
-    CREATE TRIGGER exodus_observation_events_append_change
-    AFTER INSERT ON exodus_observation_events
-    BEGIN
-      INSERT INTO exodus_observation_changes (subscription_id, event_id)
-      VALUES (NEW.subscription_id, NEW.event_id);
-    END
-  `;
-  yield* sql`
-    CREATE TRIGGER exodus_observation_coverage_append_change
-    AFTER INSERT ON exodus_observation_coverage_intervals
-    BEGIN
-      INSERT INTO exodus_observation_changes (subscription_id, cursor_version, interval_ordinal)
-      VALUES (NEW.subscription_id, NEW.cursor_version, NEW.interval_ordinal);
     END
   `;
 });

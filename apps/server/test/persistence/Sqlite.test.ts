@@ -233,7 +233,7 @@ it.effect("opens a fresh baseline beside a pre-release legacy database", () =>
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig", (it) => {
   it.effect("does not migrate a T3 home a running server owns", () =>
     Effect.gen(function* () {
-      const recorded = Math.max(...migrationManifest.map(([id]) => id)) - 1;
+      const recorded = migrationManifest.at(-2)![0];
       yield* migrateTo(recorded);
       yield* ownT3Home();
 

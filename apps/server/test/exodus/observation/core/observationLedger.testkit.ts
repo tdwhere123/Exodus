@@ -1,8 +1,14 @@
+import { PositiveInt } from "@exodus/contracts";
 import { EntityVersion, ObservationSubscriptionId, Revision } from "@exodus/contracts/exodus";
 import type { ObservationFactBatch } from "@exodus/observation-core/collector";
-import { ObservationSourceKind } from "@exodus/observation-core/source";
+import {
+  defineEnvironmentSource,
+  layerFromDefinitions,
+  ObservationSourceKind,
+} from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ObservationFactSinkLive from "../../../../src/exodus/observation/core/ObservationFactSinkLive.ts";
@@ -15,8 +21,22 @@ export const later = "2026-11-26T00:01:00.000Z";
 export const externalKind = ObservationSourceKind.make("acme.news-feed");
 export const subscriptionId = ObservationSubscriptionId.make("news");
 
+export const ledgerSourceRegistry = (kind: ObservationSourceKind) =>
+  layerFromDefinitions([
+    defineEnvironmentSource({
+      kind,
+      trustTier: "external_untrusted",
+      configVersion: PositiveInt.make(1),
+      configSchema: Schema.String,
+      supportedCoverageModes: ["push_stream"],
+      normalizeTarget: (target) => target,
+      normalizeFilter: () => "all",
+    }),
+  ]);
+
 export const ledger = Layer.merge(ObservationFactSinkLive.layer, ObservationFeedLive.layer).pipe(
   Layer.provideMerge(OrchestrationEventStore.layer),
+  Layer.provide(ledgerSourceRegistry(externalKind)),
 );
 export const memoryLedger = ledger.pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
 

@@ -23,6 +23,7 @@ import {
   type RequestId,
 } from "@exodus/contracts/exodus";
 import { NonNegativeInt, ProjectId } from "@exodus/contracts";
+import { BUILTIN_OBSERVATION_SOURCE_KINDS as builtins } from "@exodus/observation-core/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -32,6 +33,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { createFormalSource } from "../sources/sourceStore.ts";
 import { OrchestrationEventStore } from "../../persistence/OrchestrationEventStore.ts";
+import { sourceKindAliases } from "./crud/sourceKindSupport.ts";
 
 class ObservationWriteConflict extends Schema.TaggedError<ObservationWriteConflict>()(
   "ObservationWriteConflict",
@@ -273,8 +275,9 @@ interface DueKey {
   readonly subscriptionId: ObservationSubscriptionId;
 }
 
+const scheduleKinds = sourceKindAliases(builtins.schedule);
 const botlessScheduleMatches = (sql: SqlClient.SqlClient) =>
-  sql`source_kind IN ('schedule', 'builtin.schedule') AND exclusive_bot_id IS NULL AND owner_kind <> 'bot_private'`;
+  sql`source_kind IN ${sql.in(scheduleKinds)} AND exclusive_bot_id IS NULL AND owner_kind <> 'bot_private'`;
 
 export const listDueSubscriptionsInTx = Effect.fn("ObservationStore.listDueSubscriptions")(
   function* (
@@ -339,11 +342,13 @@ const readFactInTx = Effect.fn("ObservationStore.readFact")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ payloadJson: string; sourceId: string; revision: number }>`
-    SELECT event_id AS eventId, subscription_id AS subscriptionId, dedupe_key AS dedupeKey,
+    SELECT event_id AS eventId, e.subscription_id AS subscriptionId, dedupe_key AS dedupeKey,
            source_id AS sourceId, source_revision AS revision, occurred_at AS occurredAt,
            received_at AS receivedAt, relay_received_at AS relayReceivedAt, summary_title AS summaryTitle,
-           payload_json AS payloadJson, created_at AS createdAt
-    FROM exodus_observation_events WHERE subscription_id = ${subscriptionId} AND dedupe_key = ${dedupeKey}
+           payload_json AS payloadJson, e.created_at AS createdAt
+    FROM exodus_observation_events e
+    JOIN exodus_observation_subscriptions s USING (subscription_id, collection_generation)
+    WHERE e.subscription_id = ${subscriptionId} AND dedupe_key = ${dedupeKey}
   `.pipe(NodeSqliteClient.readOnly);
   if (row === undefined) return undefined;
   const { payloadJson, sourceId, revision, ...event } = row;
@@ -379,12 +384,12 @@ const insertFactInTx = Effect.fn("ObservationStore.insertFact")(function* (
   yield* sql`
     INSERT INTO exodus_observation_events (
       event_id, subscription_id, dedupe_key, source_id, source_revision, occurred_at,
-      received_at, relay_received_at, summary_title, payload_json, created_at
-    ) VALUES (
-      ${eventId}, ${subscriptionId}, ${event.dedupeKey}, ${sourceRef.sourceId}, ${sourceRef.revision},
-      ${event.occurredAt}, ${event.receivedAt}, ${event.relayReceivedAt}, ${event.summaryTitle},
-      ${payload}, ${createdAt}
+      received_at, relay_received_at, summary_title, payload_json, created_at, collection_generation
     )
+    SELECT ${eventId}, subscription_id, ${event.dedupeKey}, ${sourceRef.sourceId}, ${sourceRef.revision},
+      ${event.occurredAt}, ${event.receivedAt}, ${event.relayReceivedAt}, ${event.summaryTitle},
+      ${payload}, ${createdAt}, collection_generation
+    FROM exodus_observation_subscriptions WHERE subscription_id = ${subscriptionId}
   `;
 });
 

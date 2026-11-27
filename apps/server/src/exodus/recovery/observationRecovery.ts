@@ -6,6 +6,10 @@ import {
   type EntityVersion,
   type ObservationSubscriptionId,
 } from "@exodus/contracts/exodus";
+import {
+  BUILTIN_OBSERVATION_SOURCE_KINDS as builtins,
+  EnvironmentSourceRegistry,
+} from "@exodus/observation-core/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -14,6 +18,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
+import {
+  canonicalObservationSourceKind,
+  isSupportedObservationSourceKind,
+  sourceKindAliases,
+  unsupportedSourceKindReason,
+} from "../observation/crud/sourceKindSupport.ts";
 import { authorizeObservationRuleTarget } from "../observation/observationExecution.ts";
 import {
   appendObservationDeliveryInTx,
@@ -45,6 +55,11 @@ const decodeWorkerStart = Schema.decodeUnknownOption(StartWorkerResult);
 const encodeStringArray = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 const RESTART_GAP_REASON = "Source continuity across process loss is unverified.";
+const scheduleKinds = sourceKindAliases(builtins.schedule);
+const pollingKinds = [
+  ...sourceKindAliases(builtins.pullRequest),
+  ...sourceKindAliases(builtins.issue),
+];
 
 const reconcileExternalCursors = Effect.fn("ObservationRecovery.reconcileExternalCursors")(
   function* (startedAt: string, preExistingExternalSubscriptionIds: ReadonlySet<string>) {
@@ -76,13 +91,13 @@ const reconcileExternalCursors = Effect.fn("ObservationRecovery.reconcileExterna
       LEFT JOIN exodus_observation_cursors AS cursor
         ON cursor.subscription_id = subscription.subscription_id
       WHERE subscription.status = 'active'
-        AND subscription.source_kind <> 'schedule'
+        AND subscription.source_kind NOT IN ${sql.in(scheduleKinds)}
         AND (
           cursor.subscription_id IS NULL
           OR (
             cursor.last_sync_at < ${startedAt}
             AND (
-              subscription.source_kind NOT IN ('pull_request', 'issue')
+              subscription.source_kind NOT IN ${sql.in(pollingKinds)}
               OR cursor.coverage_mode <> 'latest_snapshot'
             )
           )
@@ -346,6 +361,21 @@ const evaluateOfflinePendingWake = Effect.fn("ObservationRecovery.evaluateOfflin
   ) {
     const sql = yield* SqlClient.SqlClient;
     if (wake.ruleId === null) return { outcome: "skip" as const, changed: false };
+    const subscription = yield* readSubscriptionInTx(wake.subscriptionId);
+    const registry = Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry));
+    if (
+      subscription !== undefined &&
+      !isSupportedObservationSourceKind(subscription.sourceKind, registry)
+    ) {
+      const changed = yield* settlePendingWakeRow(
+        sql,
+        startedAt,
+        wake.deliveryId,
+        "unsupported_source",
+        unsupportedSourceKindReason(subscription.sourceKind),
+      );
+      return { outcome: "unsupported_source" as const, changed };
+    }
     if (Option.isNone(bucket)) {
       const changed = yield* settlePendingWakeRow(
         sql,
@@ -356,7 +386,6 @@ const evaluateOfflinePendingWake = Effect.fn("ObservationRecovery.evaluateOfflin
       );
       return { outcome: "suppressed_offline" as const, changed };
     }
-    const subscription = yield* readSubscriptionInTx(wake.subscriptionId);
     const rule = (yield* listObservationRulesInTx(wake.subscriptionId)).find(
       ({ ruleId }) => ruleId === wake.ruleId,
     );
@@ -397,7 +426,7 @@ const evaluateOfflinePendingWake = Effect.fn("ObservationRecovery.evaluateOfflin
       !matchesVersions ||
       rule.status !== "active" ||
       !scheduledTaskActive ||
-      subscription.sourceKind === "workflow" ||
+      canonicalObservationSourceKind(subscription.sourceKind) === builtins.workflow ||
       (yield* authorizeObservationRuleTarget(subscription, rule)) === undefined
     ) {
       const changed = yield* settlePendingWakeRow(
@@ -624,14 +653,18 @@ export const reconcileObservationSubscriptionsOnStartup = Effect.fn(
   "ObservationRecovery.reconcile",
 )(function* (startedAt: string) {
   const sql = yield* SqlClient.SqlClient;
+  const registry = Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry));
   // Snapshot the pre-existing cohort before running the scheduler so recovery
   // never relies on startedAt wall-clock ordering.
+  const active = yield* sql<{ subscriptionId: string; sourceKind: string }>`
+    SELECT subscription_id AS subscriptionId, source_kind AS sourceKind
+    FROM exodus_observation_subscriptions
+    WHERE status = 'active' AND source_kind NOT IN ${sql.in(scheduleKinds)}
+  `;
   const preExistingExternalSubscriptionIds = new Set(
-    (yield* sql<{ subscriptionId: string }>`
-        SELECT subscription_id AS subscriptionId
-        FROM exodus_observation_subscriptions
-        WHERE status = 'active' AND source_kind <> 'schedule'
-      `).map(({ subscriptionId }) => subscriptionId),
+    active
+      .filter(({ sourceKind }) => isSupportedObservationSourceKind(sourceKind, registry))
+      .map(({ subscriptionId }) => subscriptionId),
   );
   const preExistingDeliveryIds = new Set(
     (yield* sql<{ deliveryId: string }>`

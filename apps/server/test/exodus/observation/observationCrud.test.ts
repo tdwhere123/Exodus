@@ -47,7 +47,14 @@ import {
 } from "../../../src/exodus/observation/observationStore.ts";
 import { canonicalJsonDigest } from "../../../src/exodus/persistence/CommandReceipts.ts";
 import { botId, layer as authorizationLayer, seedMainBot } from "../authorization/Authorization.testkit.ts";
-import { batch, ledger, observedAt, readCounts, seedSubscription } from "./core/observationLedger.testkit.ts";
+import {
+  batch,
+  ledger,
+  ledgerSourceRegistry,
+  observedAt,
+  readCounts,
+  seedSubscription,
+} from "./core/observationLedger.testkit.ts";
 
 const services = Layer.mergeAll(
   layerObservationCrud,
@@ -612,7 +619,9 @@ it.effect("inspects unknown sources while rejecting activation and execution wit
     const unknown = ObservationSourceKind.make("connector.legacy-rss");
     yield* seedSubscription(subscriptionId, unknown);
     const sink = yield* ObservationFactSink;
-    yield* sink.commit(batch(["archived"], 1, { subscriptionId, sourceKind: unknown }), null);
+    yield* sink
+      .commit(batch(["archived"], 1, { subscriptionId, sourceKind: unknown }), null)
+      .pipe(Effect.provide(ledgerSourceRegistry(unknown)));
     const query = yield* ObservationQuery.ObservationQuery;
     const truth = yield* ObservationTruthQuery;
     const feed = yield* ObservationChangeFeed;
@@ -658,7 +667,8 @@ it.effect("inspects unknown sources while rejecting activation and execution wit
     });
     yield* execution.dispatch(deliveryId);
     expect(yield* readObservationDeliveryInTx(deliveryId)).toMatchObject({
-      status: "failed", reason: "unsupported: source kind 'connector.legacy-rss' is not supported",
+      status: "unsupported_source",
+      reason: "unsupported: source kind 'connector.legacy-rss' is not supported",
     });
     const payload = { subscriptionId, ruleId };
     const { rule: paused } = success(yield* dispatch<"automation.rule.pause">({

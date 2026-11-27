@@ -64,6 +64,7 @@ export const ObservationDeliveryStatus = Schema.Literals([
   "failed",
   "unknown",
   "expired",
+  "unsupported_source",
 ]);
 export type ObservationDeliveryStatus = typeof ObservationDeliveryStatus.Type;
 

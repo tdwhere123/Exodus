@@ -32,9 +32,12 @@ const normalizeSchema = (rows: ReadonlyArray<SchemaEntry>) =>
 
 // The observation migration tests cover the deliberately revised tables and their new indexes.
 const revisedObservationTables = new Set([
+  "exodus_observation_baselines",
   "exodus_observation_changes",
+  "exodus_observation_consumer_cursors",
   "exodus_observation_coverage_intervals",
   "exodus_observation_cursors",
+  "exodus_observation_deliveries",
   "exodus_observation_entities",
   "exodus_observation_events",
   "exodus_observation_subscriptions",
@@ -47,6 +50,8 @@ const unchangedSchema = (rows: ReadonlyArray<SchemaEntry>) =>
         !revisedObservationTables.has(tbl_name) ||
         (type !== "table" &&
           tbl_name !== "exodus_observation_changes" &&
+          tbl_name !== "exodus_observation_baselines" &&
+          tbl_name !== "exodus_observation_consumer_cursors" &&
           tbl_name !== "exodus_observation_entities" &&
           name !== "exodus_observation_events_append_change" &&
           name !== "exodus_observation_coverage_append_change"),
@@ -61,6 +66,72 @@ const readHistory = Effect.gen(function* () {
   return rows.map(({ migration_id, name }) => [migration_id, name] as const);
 });
 
+const readSchema = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<SchemaEntry>`
+    SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name
+  `;
+});
+
+const seedObservationHistory = Effect.fn("MigrationTest.seedObservationHistory")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO exodus_observation_subscriptions (
+      subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+      owner_kind, owner_id, status, version, created_at, updated_at
+    ) VALUES ('sub', 'webhook', 'target', 'credentials', 'filter', 'user_private', 'user',
+      'active', 1, ${now}, ${now})
+  `;
+  yield* sql`
+    INSERT INTO exodus_observation_cursors (
+      subscription_id, cursor_value, coverage_mode, last_sync_at, version
+    ) VALUES ('sub', 'cursor', 'full_catchup', ${now}, 1)
+  `;
+  yield* sql`
+    INSERT INTO exodus_observation_coverage_intervals (
+      subscription_id, cursor_version, interval_ordinal, coverage_mode, created_at
+    ) VALUES ('sub', 1, 0, 'full_catchup', ${now})
+  `;
+  yield* sql`
+    INSERT INTO exodus_source_refs (
+      source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+      author_kind, revision, digest, publication_status, created_at
+    ) VALUES ('source', 'user_private', 'user', 'environment_event', 'sub', 'event',
+      'system', 1, 'digest', 'committed', ${now})
+  `;
+  yield* sql`
+    INSERT INTO exodus_observation_events (
+      event_id, subscription_id, dedupe_key, source_id, source_revision, occurred_at,
+      received_at, summary_title, payload_json, created_at
+    ) VALUES ('event', 'sub', 'upstream-id', 'source', 1, ${now}, ${now}, 'Observed', '{}', ${now})
+  `;
+  yield* sql`
+    INSERT INTO exodus_observation_correlations (
+      correlation_id, event_id, target_kind, target_id, created_at
+    ) VALUES ('correlation', 'event', 'issue', 'issue:1', ${now})
+  `;
+  yield* sql`
+    INSERT INTO exodus_observation_rules (
+      rule_id, subscription_id, executor_kind, workflow_name, creator_kind, action_json,
+      status, version, created_at, updated_at
+    ) VALUES ('rule', 'sub', 'deterministic_workflow', 'watch', 'user', ${JSON.stringify({
+      schemaVersion: 1,
+      executorKind: "deterministic_workflow",
+      toolIds: [],
+      audience: { kind: "user_private" },
+      subject: "Inspect observation",
+      params: {},
+    })}, 'active', 1, ${now}, ${now})
+  `;
+  yield* sql`
+    INSERT INTO exodus_observation_deliveries (
+      delivery_id, subscription_id, rule_id, rule_version, channel, coalesce_key,
+      event_ids_json, source_refs_json, status, created_at, updated_at
+    ) VALUES ('delivery', 'sub', 'rule', 1, 'deterministic_execution', 'occurrence',
+      '["event"]', '[{"sourceId":"source","revision":1}]', 'pending', ${now}, ${now})
+  `;
+});
+
 describe("runMigrations", () => {
   it.effect("resumes the baselines after an interrupted migration sequence", () =>
     Effect.gen(function* () {
@@ -73,7 +144,10 @@ describe("runMigrations", () => {
         [2, "WorkflowsBaseline"],
       ]);
       assert.isTrue(yield* hasPendingMigrations);
-      assert.deepStrictEqual(yield* runMigrations(), [[3, "ExodusBaseline"]]);
+      assert.deepStrictEqual(yield* runMigrations(), [
+        [3, "ExodusBaseline"],
+        [15, "ObservationTruthLedger"],
+      ]);
       assert.isFalse(yield* hasPendingMigrations);
     }).pipe(Effect.provide(sqlite)),
   );
@@ -83,9 +157,7 @@ describe("runMigrations", () => {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`PRAGMA foreign_keys = ON`;
       assert.deepStrictEqual(yield* runMigrations(), migrationManifest);
-      const schema = yield* sql<SchemaEntry>`
-        SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name
-      `;
+      const schema = yield* readSchema;
 
       // The historical catalog and final DDL include automatic indexes, FTS shadow tables and the ledger.
       assert.deepStrictEqual(unchangedSchema(schema), unchangedSchema(preSquashSchema));
@@ -106,6 +178,54 @@ describe("runMigrations", () => {
         yield* sql<SchemaEntry>`SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name`,
         schema,
       );
+    }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("upgrades populated observation history to the fresh catalog and backfills feed positions", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA foreign_keys = ON`;
+      yield* runMigrations({ toMigrationInclusive: 3 });
+      yield* seedObservationHistory();
+
+      assert.deepStrictEqual(yield* runMigrations(), [[15, "ObservationTruthLedger"]]);
+      assert.deepStrictEqual(yield* sql`PRAGMA foreign_keys`, [{ foreign_keys: 1 }]);
+      assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+      const freshSchema = yield* Effect.gen(function* () {
+        const fresh = yield* SqlClient.SqlClient;
+        yield* fresh`PRAGMA foreign_keys = ON`;
+        yield* runMigrations();
+        return yield* readSchema;
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" })));
+      assert.deepStrictEqual(yield* readSchema, freshSchema);
+
+      assert.deepStrictEqual(yield* sql`
+        SELECT s.source_kind AS sourceKind, s.collection_generation AS subscriptionGeneration,
+          e.source_id AS sourceId, e.collection_generation AS eventGeneration, c.cursor_value AS cursor,
+          r.workflow_name AS workflow, d.status AS delivery, x.target_id AS correlation
+        FROM exodus_observation_subscriptions s
+        JOIN exodus_observation_events e USING (subscription_id)
+        JOIN exodus_observation_cursors c USING (subscription_id)
+        JOIN exodus_observation_rules r USING (subscription_id)
+        JOIN exodus_observation_deliveries d ON d.rule_id = r.rule_id
+        JOIN exodus_observation_correlations x ON x.event_id = e.event_id
+      `, [{
+        sourceKind: "webhook", subscriptionGeneration: 1, sourceId: "source", eventGeneration: 1,
+        cursor: "cursor", workflow: "watch", delivery: "pending", correlation: "issue:1",
+      }]);
+      yield* sql`
+        INSERT INTO exodus_observation_coverage_intervals (
+          subscription_id, cursor_version, interval_ordinal, coverage_mode, created_at
+        ) VALUES ('sub', 2, 0, 'latest_snapshot', ${now})
+      `;
+      assert.deepStrictEqual(yield* sql`
+        SELECT sequence, event_id AS eventId, cursor_version AS cursorVersion
+        FROM exodus_observation_changes ORDER BY sequence
+      `, [
+        { sequence: 1, eventId: "event", cursorVersion: null },
+        { sequence: 2, eventId: null, cursorVersion: 1 },
+        { sequence: 3, eventId: null, cursorVersion: 2 },
+      ]);
     }).pipe(Effect.provide(sqlite)),
   );
 
@@ -220,7 +340,10 @@ describe("runMigrations", () => {
         const error = yield* Effect.flip(runMigrations());
         assert.include(error.message, "incompatible migration history");
         assert.include(error.message, `${id}_${name}`);
-        assert.deepStrictEqual(yield* readHistory, [...migrationManifest, [id, name]]);
+        const expected = [...migrationManifest, [id, name] as const].toSorted(
+          ([left], [right]) => left - right,
+        );
+        assert.deepStrictEqual(yield* readHistory, expected);
         yield* sql`PRAGMA query_only = OFF`;
         yield* sql`DELETE FROM effect_sql_migrations WHERE migration_id = ${id}`;
       }

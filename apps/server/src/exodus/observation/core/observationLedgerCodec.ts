@@ -13,30 +13,12 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import { canonicalObservationSourceKind } from "../crud/sourceKindSupport.ts";
 import { observationPayloadDigest } from "../observationStore.ts";
-
-const legacyKinds = {
-  schedule: builtins.schedule,
-  webhook: builtins.webhook,
-  pull_request: builtins.pullRequest,
-  issue: builtins.issue,
-  host_perception: builtins.hostPerception,
-  workflow: builtins.workflow,
-} as const;
 
 const decodeKind = Schema.decodeUnknownEffect(ObservationSourceKind);
 
-export const readSourceKind = (stored: string) =>
-  decodeKind(
-    Object.hasOwn(legacyKinds, stored) ? legacyKinds[stored as keyof typeof legacyKinds] : stored,
-  );
-
-export function sourceKindAliases(kind: ObservationSourceKind): ReadonlyArray<string> {
-  return [
-    kind,
-    ...Object.entries(legacyKinds).flatMap(([key, value]) => (value === kind ? [key] : [])),
-  ];
-}
+export const readSourceKind = (stored: string) => decodeKind(canonicalObservationSourceKind(stored));
 
 export function sourceTrustTier(kind: ObservationSourceKind): SourceTrustTier {
   return kind === builtins.schedule ||

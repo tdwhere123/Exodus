@@ -1,20 +1,47 @@
-import { LEGACY_OBSERVATION_SOURCE_KINDS } from "@exodus/contracts/exodus";
 import {
-  BUILTIN_OBSERVATION_SOURCE_KINDS,
+  BUILTIN_OBSERVATION_SOURCE_KINDS as builtins,
   type EnvironmentSourceRegistry,
+  type ObservationSourceKind,
 } from "@exodus/observation-core/source";
 
-const builtInKinds = new Set<string>([
-  ...LEGACY_OBSERVATION_SOURCE_KINDS,
-  ...Object.values(BUILTIN_OBSERVATION_SOURCE_KINDS),
-]);
+const legacyKinds = {
+  schedule: builtins.schedule,
+  webhook: builtins.webhook,
+  pull_request: builtins.pullRequest,
+  issue: builtins.issue,
+  host_perception: builtins.hostPerception,
+  workflow: builtins.workflow,
+} as const;
+
+const builtInKinds = new Set<string>(Object.values(builtins));
+
+export function canonicalObservationSourceKind(sourceKind: string): string {
+  return Object.hasOwn(legacyKinds, sourceKind)
+    ? legacyKinds[sourceKind as keyof typeof legacyKinds]
+    : sourceKind;
+}
+
+export function sourceKindAliases(kind: ObservationSourceKind): ReadonlyArray<string> {
+  return [
+    kind,
+    ...Object.entries(legacyKinds).flatMap(([alias, canonical]) =>
+      canonical === kind ? [alias] : [],
+    ),
+  ];
+}
 
 export function isSupportedObservationSourceKind(
   sourceKind: string,
   registry?: EnvironmentSourceRegistry["Service"],
 ): boolean {
-  return builtInKinds.has(sourceKind) || registry?.definitions.some((definition) => definition.kind === sourceKind) === true;
+  return (
+    builtInKinds.has(canonicalObservationSourceKind(sourceKind)) ||
+    registry?.definitions.some((definition) => definition.kind === sourceKind) === true
+  );
 }
 
 export const unsupportedSourceKindError = (sourceKind: string) =>
   ({ _tag: "configuration_unavailable", detail: { _tag: "unsupported", sourceKind } }) as const;
+
+export const unsupportedSourceKindReason = (sourceKind: string) =>
+  `unsupported: source kind '${sourceKind}' is not supported`;
