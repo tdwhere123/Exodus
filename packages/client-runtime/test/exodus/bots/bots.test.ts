@@ -36,9 +36,11 @@ import {
   createExodusDispatchCommand,
   emptyDomainProjectionState,
   makeCreateBotEnvelope,
+  makeGrantBotProjectEnvelope,
   makeRenameBotEnvelope,
   makeRetryFailedBatchFromCardEnvelope,
   makeRetryFailedBotBatchEnvelope,
+  makeRevokeBotProjectEnvelope,
   makeSetBotSkillEnabledEnvelope,
   makeSetBotSkillsConfigEnvelope,
   makeSetMainBotEnvelope,
@@ -87,6 +89,18 @@ const readyProvider = (
   slashCommands: [],
   skills,
   ...(workspaceSnapshots === undefined ? {} : { workspaceSnapshots }),
+});
+
+it("builds grant and revoke envelopes with their distinct revision preconditions", () => {
+  const requestId = "project-grant";
+  const payload = { botId: BotId.make("bot-1"), projectId: ProjectId.make("project-1"), reason: "Work" };
+  expect(makeGrantBotProjectEnvelope({ requestId, ...payload, expectedVersion: null })).toEqual({
+    requestId, command: "bot.project.grant", expectedVersion: null, payload,
+  });
+  expect(makeRevokeBotProjectEnvelope({ requestId, ...payload, expectedVersion: 3 })).toEqual({
+    requestId, command: "bot.project.revoke", expectedVersion: 3, payload,
+  });
+  expect(() => makeRevokeBotProjectEnvelope({ requestId, ...payload, expectedVersion: 0 })).toThrow();
 });
 
 describe("Bot client-runtime helpers", () => {

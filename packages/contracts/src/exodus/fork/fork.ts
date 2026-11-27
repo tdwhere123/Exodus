@@ -5,7 +5,9 @@ import {
   IsoDateTime,
   MessageId as NativeMessageId,
   NonNegativeInt,
+  PositiveInt,
   ProjectId,
+  RunAttemptId,
   RunId,
   ThreadId,
   TrimmedNonEmptyString,
@@ -28,6 +30,9 @@ export const ForkCreateSummaryContinuationCommand = "fork.createSummaryContinuat
 export const ForkUpdateModelOverrideCommand = "fork.updateModelOverride";
 export const ForkSendMessageCommand = "fork.sendMessage";
 export const ForkBringBackConclusionCommand = "fork.bringBackConclusion";
+export const ForkStopRunCommand = "fork.stopRun";
+export const ForkResumeQueueCommand = "fork.resumeQueue";
+export const ForkClearQueueCommand = "fork.clearQueue";
 
 export const ForkUserCommands = [
   ForkCreateNativeCommand,
@@ -35,6 +40,9 @@ export const ForkUserCommands = [
   ForkUpdateModelOverrideCommand,
   ForkSendMessageCommand,
   ForkBringBackConclusionCommand,
+  ForkStopRunCommand,
+  ForkResumeQueueCommand,
+  ForkClearQueueCommand,
 ] as const;
 
 export const ForkMode = Schema.Literals(["native_fork", "summary_continuation"]);
@@ -222,6 +230,50 @@ export const ForkBringBackConclusionResult = Schema.Struct({
 });
 export type ForkBringBackConclusionResult = typeof ForkBringBackConclusionResult.Type;
 
+const ForkControlTargetFields = {
+  forkConversationId: ConversationId,
+  botId: BotId,
+  bindingId: BindingId,
+  threadId: ThreadId,
+};
+
+export const ForkStopRunPayload = strictCommandStruct({
+  forkConversationId: ConversationId,
+  runId: RunId,
+  expectedVersion: RunAttemptId,
+  reason: Schema.optionalKey(Schema.String),
+});
+export type ForkStopRunPayload = typeof ForkStopRunPayload.Type;
+
+export const ForkStopRunResult = Schema.Struct({
+  ...ForkControlTargetFields,
+  runId: RunId,
+});
+export type ForkStopRunResult = typeof ForkStopRunResult.Type;
+
+export const ForkResumeQueuePayload = strictCommandStruct({
+  forkConversationId: ConversationId,
+  expectedPauseVersion: PositiveInt,
+});
+export type ForkResumeQueuePayload = typeof ForkResumeQueuePayload.Type;
+
+export const ForkResumeQueueResult = Schema.Struct({
+  ...ForkControlTargetFields,
+  pauseVersion: PositiveInt,
+  resumedRunIds: Schema.Array(RunId),
+});
+export type ForkResumeQueueResult = typeof ForkResumeQueueResult.Type;
+
+export const ForkClearQueuePayload = ForkResumeQueuePayload;
+export type ForkClearQueuePayload = typeof ForkClearQueuePayload.Type;
+
+export const ForkClearQueueResult = Schema.Struct({
+  ...ForkControlTargetFields,
+  pauseVersion: PositiveInt,
+  cancelledRunIds: Schema.Array(RunId),
+});
+export type ForkClearQueueResult = typeof ForkClearQueueResult.Type;
+
 export const ForkCommandDescriptors = {
   [ForkCreateNativeCommand]: defineCommandDescriptor({
     command: ForkCreateNativeCommand,
@@ -253,6 +305,24 @@ export const ForkCommandDescriptors = {
     payload: ForkBringBackConclusionPayload,
     result: ForkBringBackConclusionResult,
   }),
+  [ForkStopRunCommand]: defineCommandDescriptor({
+    command: ForkStopRunCommand,
+    precondition: {},
+    payload: ForkStopRunPayload,
+    result: ForkStopRunResult,
+  }),
+  [ForkResumeQueueCommand]: defineCommandDescriptor({
+    command: ForkResumeQueueCommand,
+    precondition: {},
+    payload: ForkResumeQueuePayload,
+    result: ForkResumeQueueResult,
+  }),
+  [ForkClearQueueCommand]: defineCommandDescriptor({
+    command: ForkClearQueueCommand,
+    precondition: {},
+    payload: ForkClearQueuePayload,
+    result: ForkClearQueueResult,
+  }),
 } as const;
 
 export const ForkCommand = Schema.Union([
@@ -261,5 +331,8 @@ export const ForkCommand = Schema.Union([
   makeCommandEnvelopeSchema(ForkCommandDescriptors[ForkUpdateModelOverrideCommand]),
   makeCommandEnvelopeSchema(ForkCommandDescriptors[ForkSendMessageCommand]),
   makeCommandEnvelopeSchema(ForkCommandDescriptors[ForkBringBackConclusionCommand]),
+  makeCommandEnvelopeSchema(ForkCommandDescriptors[ForkStopRunCommand]),
+  makeCommandEnvelopeSchema(ForkCommandDescriptors[ForkResumeQueueCommand]),
+  makeCommandEnvelopeSchema(ForkCommandDescriptors[ForkClearQueueCommand]),
 ]);
 export type ForkCommand = typeof ForkCommand.Type;

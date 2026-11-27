@@ -24,8 +24,10 @@ import {
   RichViewActionCommandPayload,
   type RichViewActionError,
   RoomCancelDeliveryCommand,
+  RoomClearMemberQueueCommand,
   RoomCrudCommands,
   RoomRemoveMemberCommand,
+  RoomResumeMemberQueueCommand,
   RoomRetryDeliveryCommand,
   RoomSendMessageCommand,
   RoomStopMemberRunCommand,
@@ -106,6 +108,8 @@ const roomDeliveryCommands = new Set<string>([
   RoomRetryDeliveryCommand,
   RoomCancelDeliveryCommand,
   RoomStopMemberRunCommand,
+  RoomResumeMemberQueueCommand,
+  RoomClearMemberQueueCommand,
 ]);
 
 const isForkCommand = (command: ExodusCommandTag): command is ForkCommandTag =>

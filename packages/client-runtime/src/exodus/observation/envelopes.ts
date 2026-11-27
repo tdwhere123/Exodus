@@ -4,6 +4,7 @@ import {
   AutomationPutGrantCommand,
   AutomationRejectProposalCommand,
   AutomationRevokeGrantCommand,
+  AutomationSetPausedCommand,
   ConfirmAutomationProposalPayload,
   GrantSourceDisclosureCommand,
   GrantSourceDisclosurePayload,
@@ -12,6 +13,7 @@ import {
   RevokeAutomationGrantPayload,
   RevokeSourceDisclosureCommand,
   RevokeSourceDisclosurePayload,
+  SetAutomationRulePausedPayload,
   type AutomationGrantCeiling,
   type AutomationGrantId,
   type BotId,
@@ -54,6 +56,20 @@ const encodeConfirmProposalPayload = Schema.encodeSync(ConfirmAutomationProposal
 const encodeRejectProposalPayload = Schema.encodeSync(RejectAutomationProposalPayload);
 const encodeGrantDisclosurePayload = Schema.encodeSync(GrantSourceDisclosurePayload);
 const encodeRevokeDisclosurePayload = Schema.encodeSync(RevokeSourceDisclosurePayload);
+const encodeSetPausedPayload = Schema.encodeSync(SetAutomationRulePausedPayload);
+
+export const makeSetAutomationRulePausedEnvelope = ({
+  requestId, expectedVersion, subscriptionId, ruleId, paused,
+}: SetAutomationRulePausedPayload & {
+  readonly requestId: string;
+  readonly expectedVersion: number;
+}) =>
+  makeCommandEnvelope<typeof AutomationSetPausedCommand>({
+    requestId,
+    expectedVersion,
+    command: AutomationSetPausedCommand,
+    payload: encodeSetPausedPayload({ subscriptionId, ruleId, paused }),
+  });
 
 export const makePutAutomationGrantEnvelope = (input: {
   readonly requestId: string;

@@ -22,11 +22,14 @@ import {
   RoomAddMemberCommand,
   RoomCancelDeliveryCommand,
   RoomChangeCoordinatorCommand,
+  RoomClearMemberQueueCommand,
   RoomCreateCommand,
   type RoomId,
   type RoomMention,
   RoomRemoveMemberCommand,
   RoomRenameCommand,
+  RoomResumeMemberQueueCommand,
+  RoomResumeMemberQueuePayload,
   RoomRetryDeliveryCommand,
   RoomSendMessageCommand,
   RoomSetProjectCommand,
@@ -59,6 +62,33 @@ const decodeSetRoomProjectPayload = Schema.decodeUnknownSync(SetRoomProjectPaylo
 const decodeRetryRoomDeliveryPayload = Schema.decodeUnknownSync(RetryRoomDeliveryPayload);
 const decodeCancelRoomDeliveryPayload = Schema.decodeUnknownSync(CancelRoomDeliveryPayload);
 const decodeStopRoomMemberRunPayload = Schema.decodeUnknownSync(StopRoomMemberRunPayload);
+const decodeMemberQueueControl = Schema.decodeUnknownSync(RoomResumeMemberQueuePayload);
+const encodeMemberQueueControl = Schema.encodeSync(RoomResumeMemberQueuePayload);
+
+type RoomMemberQueueInput = {
+  readonly requestId: string;
+  readonly roomId: RoomId;
+  readonly botId: BotId;
+  readonly expectedPauseVersion: number;
+};
+
+export const makeRoomResumeMemberQueueEnvelope = ({
+  requestId, roomId, botId, expectedPauseVersion,
+}: RoomMemberQueueInput) =>
+  makeCommandEnvelope<typeof RoomResumeMemberQueueCommand>({
+    requestId,
+    command: RoomResumeMemberQueueCommand,
+    payload: encodeMemberQueueControl(decodeMemberQueueControl({ roomId, botId, expectedPauseVersion })),
+  });
+
+export const makeRoomClearMemberQueueEnvelope = ({
+  requestId, roomId, botId, expectedPauseVersion,
+}: RoomMemberQueueInput) =>
+  makeCommandEnvelope<typeof RoomClearMemberQueueCommand>({
+    requestId,
+    command: RoomClearMemberQueueCommand,
+    payload: encodeMemberQueueControl(decodeMemberQueueControl({ roomId, botId, expectedPauseVersion })),
+  });
 
 export const makeCreateRoomEnvelope = (input: {
   readonly requestId: string;

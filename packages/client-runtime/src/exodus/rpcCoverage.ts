@@ -1,0 +1,171 @@
+import type { ExodusCommandTag, ExodusRpcGroup } from "@exodus/contracts/exodus";
+import type * as RpcGroup from "effect/rpc/RpcGroup";
+
+type ExodusRpc = RpcGroup.Rpcs<typeof ExodusRpcGroup>;
+export type ExodusRpcTag = ExodusRpc["_tag"];
+
+type ServerOnlyBinding = { readonly kind: "server_only"; readonly reason: string };
+type ClientRuntimeBinding = { readonly kind: "client_runtime"; readonly binding: string };
+export type RpcBindingEntry =
+  | (ClientRuntimeBinding & { readonly member?: string })
+  | ServerOnlyBinding;
+export type CommandBindingEntry = ClientRuntimeBinding | ServerOnlyBinding;
+
+export const EXODUS_RPC_BINDING_MATRIX = {
+  "exodus.command.dispatch": {
+    kind: "client_runtime",
+    binding: "createExodusDispatchCommand",
+  },
+  "exodus.projection.subscribe": {
+    kind: "client_runtime",
+    binding: "subscribeDomainProjection",
+  },
+  "exodus.evidence.query": {
+    kind: "client_runtime",
+    binding: "createExodusEvidenceQueryCommand",
+  },
+  "exodus.persona.current": {
+    kind: "client_runtime",
+    binding: "getExodusEnvironmentStreams",
+    member: "personaCurrent",
+  },
+  "exodus.persona.history": {
+    kind: "client_runtime",
+    binding: "getExodusEnvironmentStreams",
+    member: "personaHistory",
+  },
+  "exodus.timeline.ruler": {
+    kind: "client_runtime",
+    binding: "createTimelineQueryInvoker",
+    member: "ruler",
+  },
+  "exodus.timeline.windowAround": {
+    kind: "client_runtime",
+    binding: "createTimelineQueryInvoker",
+    member: "windowAround",
+  },
+  "exodus.timeline.search": {
+    kind: "client_runtime",
+    binding: "createTimelineQueryInvoker",
+    member: "search",
+  },
+  "exodus.richContent.list": {
+    kind: "client_runtime",
+    binding: "createExodusRichContentListCommand",
+  },
+  "exodus.richContent.replay": {
+    kind: "client_runtime",
+    binding: "createExodusRichContentReplayCommand",
+  },
+  "exodus.observation.snapshot": {
+    kind: "client_runtime",
+    binding: "createExodusObservationSnapshotCommand",
+  },
+  "exodus.observation.subscribe": {
+    kind: "client_runtime",
+    binding: "getExodusEnvironmentStreams",
+    member: "observationProjection",
+  },
+  "exodus.observation.summary": {
+    kind: "client_runtime",
+    binding: "createExodusObservationSummaryCommand",
+  },
+  "exodus.observation.history": {
+    kind: "client_runtime",
+    binding: "createExodusObservationHistoryCommand",
+  },
+  "exodus.usage.query": {
+    kind: "client_runtime",
+    binding: "createExodusUsageQueryCommand",
+  },
+  "exodus.lifecycle.archiveImpact": {
+    kind: "client_runtime",
+    binding: "createExodusArchiveImpactQueryCommand",
+  },
+  "exodus.lifecycle.deletionJob": {
+    kind: "client_runtime",
+    binding: "createExodusDeletionJobQueryCommand",
+  },
+  "exodus.milestoneDeepLink.open": {
+    kind: "client_runtime",
+    binding: "createResolveResourceRefCommand",
+  },
+  "exodus.physicalResource.snapshot": {
+    kind: "client_runtime",
+    binding: "createExodusPhysicalResourceSnapshotCommand",
+  },
+  "exodus.physicalResource.subscribe": {
+    kind: "client_runtime",
+    binding: "subscribePhysicalResourceAdmission",
+  },
+} as const satisfies Record<ExodusRpcTag, RpcBindingEntry>;
+
+export const EXODUS_COMMAND_BINDING_MATRIX = {
+  "bot.project.grant": { kind: "client_runtime", binding: "makeGrantBotProjectEnvelope" },
+  "bot.project.revoke": { kind: "client_runtime", binding: "makeRevokeBotProjectEnvelope" },
+  "bot.create": { kind: "client_runtime", binding: "makeCreateBotEnvelope" },
+  "bot.rename": { kind: "client_runtime", binding: "makeRenameBotEnvelope" },
+  "bot.updateAvatar": { kind: "client_runtime", binding: "makeUpdateBotAvatarEnvelope" },
+  "bot.updateDefaultModel": { kind: "client_runtime", binding: "makeUpdateBotDefaultModelEnvelope" },
+  "bot.setMain": { kind: "client_runtime", binding: "makeSetMainBotEnvelope" },
+  "bot.batchRetryFailed": { kind: "client_runtime", binding: "makeRetryFailedBotBatchEnvelope" },
+  "bot.setSkillEnabled": { kind: "client_runtime", binding: "makeSetBotSkillEnabledEnvelope" },
+  "bot.setSkillsConfig": { kind: "client_runtime", binding: "makeSetBotSkillsConfigEnvelope" },
+  "bot.archive": { kind: "client_runtime", binding: "makeArchiveBotEnvelope" },
+  "bot.restore": { kind: "client_runtime", binding: "makeRestoreBotEnvelope" },
+  "bot.permanentDelete": { kind: "client_runtime", binding: "makePermanentDeleteBotEnvelope" },
+  "bot.resumeDeletionCleanup": { kind: "client_runtime", binding: "makeResumeDeletionCleanupEnvelope" },
+  "persona.about_me.edit": { kind: "client_runtime", binding: "makeEditAboutMeEnvelope" },
+  "persona.revert": { kind: "client_runtime", binding: "makeRevertPersonaEnvelope" },
+  "persona.reset": { kind: "client_runtime", binding: "makeResetPersonaEnvelope" },
+  "main.send": { kind: "client_runtime", binding: "makeMainSendEnvelope" },
+  "main.stopRun": { kind: "client_runtime", binding: "makeMainStopRunEnvelope" },
+  "main.editQueuedItem": { kind: "client_runtime", binding: "makeMainEditQueuedItemEnvelope" },
+  "main.cancelQueuedItem": { kind: "client_runtime", binding: "makeMainCancelQueuedItemEnvelope" },
+  "main.promoteQueuedItemToSteer": { kind: "client_runtime", binding: "makeMainPromoteQueuedItemToSteerEnvelope" },
+  "main.resumeQueue": { kind: "client_runtime", binding: "makeMainResumeQueueEnvelope" },
+  "main.clearQueue": { kind: "client_runtime", binding: "makeMainClearQueueEnvelope" },
+  "main.updateModel": { kind: "client_runtime", binding: "makeMainUpdateModelEnvelope" },
+  "segment.switchProject": { kind: "client_runtime", binding: "makeSegmentSwitchProjectEnvelope" },
+  "segment.openNew": { kind: "client_runtime", binding: "makeSegmentOpenNewEnvelope" },
+  "segment.restore": { kind: "client_runtime", binding: "makeSegmentRestoreEnvelope" },
+  "segment.restart": { kind: "client_runtime", binding: "makeSegmentRestartEnvelope" },
+  "segment.confirmRestartSummary": { kind: "client_runtime", binding: "makeSegmentConfirmRestartSummaryEnvelope" },
+  "chapter.createMark": { kind: "client_runtime", binding: "makeChapterCreateMarkEnvelope" },
+  "chapter.renameMark": { kind: "client_runtime", binding: "makeChapterRenameMarkEnvelope" },
+  "chapter.deleteMark": { kind: "client_runtime", binding: "makeChapterDeleteMarkEnvelope" },
+  "room.create": { kind: "client_runtime", binding: "makeCreateRoomEnvelope" },
+  "room.rename": { kind: "client_runtime", binding: "makeRenameRoomEnvelope" },
+  "room.addMember": { kind: "client_runtime", binding: "makeAddRoomMemberEnvelope" },
+  "room.removeMember": { kind: "client_runtime", binding: "makeRemoveRoomMemberEnvelope" },
+  "room.changeCoordinator": { kind: "client_runtime", binding: "makeChangeRoomCoordinatorEnvelope" },
+  "room.setProject": { kind: "client_runtime", binding: "makeSetRoomProjectEnvelope" },
+  "room.sendMessage": { kind: "client_runtime", binding: "makeSendRoomMessageEnvelope" },
+  "room.retryDelivery": { kind: "client_runtime", binding: "makeRetryRoomDeliveryEnvelope" },
+  "room.cancelDelivery": { kind: "client_runtime", binding: "makeCancelRoomDeliveryEnvelope" },
+  "room.stopMemberRun": { kind: "client_runtime", binding: "makeStopRoomMemberRunEnvelope" },
+  "room.resumeMemberQueue": { kind: "client_runtime", binding: "makeRoomResumeMemberQueueEnvelope" },
+  "room.clearMemberQueue": { kind: "client_runtime", binding: "makeRoomClearMemberQueueEnvelope" },
+  "fork.createNative": { kind: "client_runtime", binding: "makeCreateNativeForkEnvelope" },
+  "fork.createSummaryContinuation": { kind: "client_runtime", binding: "makeCreateSummaryContinuationEnvelope" },
+  "fork.updateModelOverride": { kind: "client_runtime", binding: "makeUpdateForkModelOverrideEnvelope" },
+  "fork.sendMessage": { kind: "client_runtime", binding: "makeSendForkMessageEnvelope" },
+  "fork.bringBackConclusion": { kind: "client_runtime", binding: "makeBringBackForkConclusionEnvelope" },
+  "fork.stopRun": { kind: "client_runtime", binding: "makeForkStopRunEnvelope" },
+  "fork.resumeQueue": { kind: "client_runtime", binding: "makeForkResumeQueueEnvelope" },
+  "fork.clearQueue": { kind: "client_runtime", binding: "makeForkClearQueueEnvelope" },
+  "work.startWorker": { kind: "client_runtime", binding: "makeStartWorkerEnvelope" },
+  "work.cancel": { kind: "client_runtime", binding: "makeCancelWorkEnvelope" },
+  "work.retry": { kind: "client_runtime", binding: "makeRetryWorkEnvelope" },
+  "work.markUiDelivered": { kind: "client_runtime", binding: "makeMarkWorkUiDeliveredEnvelope" },
+  "work.markUserViewed": { kind: "client_runtime", binding: "makeMarkWorkUserViewedEnvelope" },
+  "work.answerRuntimeRequest": { kind: "client_runtime", binding: "makeAnswerWorkRuntimeRequestEnvelope" },
+  "rich_view.action": { kind: "client_runtime", binding: "makeRichViewCommandEnvelope" },
+  "automation.putGrant": { kind: "client_runtime", binding: "makePutAutomationGrantEnvelope" },
+  "automation.revokeGrant": { kind: "client_runtime", binding: "makeRevokeAutomationGrantEnvelope" },
+  "automation.confirmProposal": { kind: "client_runtime", binding: "makeConfirmAutomationProposalEnvelope" },
+  "automation.rejectProposal": { kind: "client_runtime", binding: "makeRejectAutomationProposalEnvelope" },
+  "automation.setPaused": { kind: "client_runtime", binding: "makeSetAutomationRulePausedEnvelope" },
+  "disclosure.grant": { kind: "client_runtime", binding: "makeGrantSourceDisclosureEnvelope" },
+  "disclosure.revoke": { kind: "client_runtime", binding: "makeRevokeSourceDisclosureEnvelope" },
+} as const satisfies Record<ExodusCommandTag, CommandBindingEntry>;

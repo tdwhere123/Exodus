@@ -4,6 +4,7 @@ import { ChatAttachment } from "../../content/chatAttachment.ts";
 import { OrchestrationMessageContext } from "../../content/composerContext.ts";
 import { OrchestrationV2HeldQueueDisposition } from "../../orchestration/v2/v2ThreadRecords.ts";
 import {
+  PositiveInt,
   ProjectId,
   RunAttemptId,
   RunId,
@@ -37,6 +38,8 @@ export const RoomSendMessageCommand = "room.sendMessage";
 export const RoomRetryDeliveryCommand = "room.retryDelivery";
 export const RoomCancelDeliveryCommand = "room.cancelDelivery";
 export const RoomStopMemberRunCommand = "room.stopMemberRun";
+export const RoomResumeMemberQueueCommand = "room.resumeMemberQueue";
+export const RoomClearMemberQueueCommand = "room.clearMemberQueue";
 
 export const RoomCrudCommands = [
   RoomCreateCommand,
@@ -53,6 +56,8 @@ export const RoomUserCommands = [
   RoomRetryDeliveryCommand,
   RoomCancelDeliveryCommand,
   RoomStopMemberRunCommand,
+  RoomResumeMemberQueueCommand,
+  RoomClearMemberQueueCommand,
 ] as const;
 
 export const CreateRoomPayload = strictCommandStruct({
@@ -185,6 +190,36 @@ export const RoomStopMemberRunResult = Schema.Struct({
 });
 export type RoomStopMemberRunResult = typeof RoomStopMemberRunResult.Type;
 
+export const RoomResumeMemberQueuePayload = strictCommandStruct({
+  roomId: RoomId,
+  botId: BotId,
+  expectedPauseVersion: PositiveInt,
+});
+export type RoomResumeMemberQueuePayload = typeof RoomResumeMemberQueuePayload.Type;
+
+export const RoomClearMemberQueuePayload = RoomResumeMemberQueuePayload;
+export type RoomClearMemberQueuePayload = typeof RoomClearMemberQueuePayload.Type;
+
+const RoomMemberQueueResultFields = {
+  roomId: RoomId,
+  botId: BotId,
+  bindingId: BindingId,
+  threadId: ThreadId,
+  pauseVersion: PositiveInt,
+};
+
+export const RoomResumeMemberQueueResult = Schema.Struct({
+  ...RoomMemberQueueResultFields,
+  resumedRunIds: Schema.Array(RunId),
+});
+export type RoomResumeMemberQueueResult = typeof RoomResumeMemberQueueResult.Type;
+
+export const RoomClearMemberQueueResult = Schema.Struct({
+  ...RoomMemberQueueResultFields,
+  cancelledRunIds: Schema.Array(RunId),
+});
+export type RoomClearMemberQueueResult = typeof RoomClearMemberQueueResult.Type;
+
 export const RoomCommandDescriptors = {
   [RoomCreateCommand]: defineCommandDescriptor({
     command: RoomCreateCommand,
@@ -246,6 +281,18 @@ export const RoomCommandDescriptors = {
     payload: StopRoomMemberRunPayload,
     result: RoomStopMemberRunResult,
   }),
+  [RoomResumeMemberQueueCommand]: defineCommandDescriptor({
+    command: RoomResumeMemberQueueCommand,
+    precondition: {},
+    payload: RoomResumeMemberQueuePayload,
+    result: RoomResumeMemberQueueResult,
+  }),
+  [RoomClearMemberQueueCommand]: defineCommandDescriptor({
+    command: RoomClearMemberQueueCommand,
+    precondition: {},
+    payload: RoomClearMemberQueuePayload,
+    result: RoomClearMemberQueueResult,
+  }),
 } as const;
 
 export const RoomCommand = Schema.Union([
@@ -259,5 +306,7 @@ export const RoomCommand = Schema.Union([
   makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomRetryDeliveryCommand]),
   makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomCancelDeliveryCommand]),
   makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomStopMemberRunCommand]),
+  makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomResumeMemberQueueCommand]),
+  makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomClearMemberQueueCommand]),
 ]);
 export type RoomCommand = typeof RoomCommand.Type;

@@ -7,12 +7,17 @@ import {
   type EntityVersion,
   ForkBringBackConclusionCommand,
   ForkBringBackConclusionPayload,
+  ForkClearQueueCommand,
   ForkCreateNativeCommand,
   ForkCreateNativePayload,
   ForkCreateSummaryContinuationCommand,
   ForkCreateSummaryContinuationPayload,
+  ForkResumeQueueCommand,
+  ForkResumeQueuePayload,
   ForkSendMessageCommand,
   ForkSendMessagePayload,
+  ForkStopRunCommand,
+  ForkStopRunPayload,
   ForkUpdateModelOverrideCommand,
   ForkUpdateModelOverridePayload,
   type MainHeldQueueDisposition,
@@ -28,6 +33,47 @@ const encodeCreateSummaryContinuation = Schema.encodeSync(ForkCreateSummaryConti
 const encodeUpdateModelOverride = Schema.encodeSync(ForkUpdateModelOverridePayload);
 const encodeSendMessage = Schema.encodeSync(ForkSendMessagePayload);
 const encodeBringBackConclusion = Schema.encodeSync(ForkBringBackConclusionPayload);
+const encodeStopRun = Schema.encodeSync(ForkStopRunPayload);
+const decodeQueueControl = Schema.decodeUnknownSync(ForkResumeQueuePayload);
+const encodeQueueControl = Schema.encodeSync(ForkResumeQueuePayload);
+
+type ForkQueueControlInput = {
+  readonly requestId: string;
+  readonly forkConversationId: ConversationId;
+  readonly expectedPauseVersion: number;
+};
+
+export const makeForkStopRunEnvelope = ({
+  requestId, forkConversationId, runId, expectedVersion, reason,
+}: ForkStopRunPayload & { readonly requestId: string }) =>
+  makeCommandEnvelope<typeof ForkStopRunCommand>({
+    requestId,
+    command: ForkStopRunCommand,
+    payload: encodeStopRun({
+      forkConversationId,
+      runId,
+      expectedVersion,
+      ...(reason === undefined ? {} : { reason }),
+    }),
+  });
+
+export const makeForkResumeQueueEnvelope = ({
+  requestId, forkConversationId, expectedPauseVersion,
+}: ForkQueueControlInput) =>
+  makeCommandEnvelope<typeof ForkResumeQueueCommand>({
+    requestId,
+    command: ForkResumeQueueCommand,
+    payload: encodeQueueControl(decodeQueueControl({ forkConversationId, expectedPauseVersion })),
+  });
+
+export const makeForkClearQueueEnvelope = ({
+  requestId, forkConversationId, expectedPauseVersion,
+}: ForkQueueControlInput) =>
+  makeCommandEnvelope<typeof ForkClearQueueCommand>({
+    requestId,
+    command: ForkClearQueueCommand,
+    payload: encodeQueueControl(decodeQueueControl({ forkConversationId, expectedPauseVersion })),
+  });
 
 export const makeCreateNativeForkEnvelope = (input: {
   readonly requestId: string;

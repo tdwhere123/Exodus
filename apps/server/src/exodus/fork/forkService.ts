@@ -12,17 +12,21 @@ import {
   type CommandEnvelope,
   type CommandError,
   type CommandReceipt,
+  type CommandResultFor,
   type CompactionId,
   type ConversationId,
   type EntityVersion,
   ForkBringBackConclusionCommand,
   ForkBringBackConclusionResult,
+  ForkClearQueueCommand,
   ForkCreateNativeCommand,
   ForkCreateResult,
   ForkCreateSummaryContinuationCommand,
   type ForkProjection,
+  ForkResumeQueueCommand,
   ForkSendMessageCommand,
   ForkSendMessageResult,
+  ForkStopRunCommand,
   ForkUpdateModelOverrideCommand,
   ForkUpdateModelOverrideResult,
   type MainHeldQueueDisposition,
@@ -49,6 +53,7 @@ import * as NativeReceipts from "../../orchestration-v2/journal/CommandReceiptSt
 import * as TurnItemPositions from "../../orchestration-v2/journal/TurnItemPositionStore.ts";
 import { RuntimePolicyV2 } from "../../orchestration-v2/projects/RuntimePolicy.ts";
 import { ProjectStoreV2 } from "../../orchestration-v2/projects/ProjectStore.ts";
+import { ThreadManagementService } from "../../orchestration-v2/threads/ThreadManagementService.ts";
 import { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
@@ -70,6 +75,13 @@ import {
   prepareSummaryScratch,
   writeNativeForkInTx,
 } from "./forkCommands.ts";
+import {
+  decodeForkClearQueueResult,
+  decodeForkResumeQueueResult,
+  decodeForkStopRunResult,
+  dispatchForkControl,
+  type ForkControlTag,
+} from "./forkControl.ts";
 import type { ForkSendDependencies } from "./forkSendContext.ts";
 import { type ForkBindingRow, readForkAndBindingInTx } from "./forkStore.ts";
 
@@ -144,6 +156,8 @@ function decodeReceiptOutcome<A>(
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const admission = yield* CommandAdmission;
+  const threads = Option.getOrUndefined(yield* Effect.serviceOption(ThreadManagementService));
+  const controlDeps = { sql, admission, threads };
   const nativeReceipts = yield* NativeReceipts.CommandReceiptStoreV2;
   const nativeCreation = yield* Semaphore.make(1);
   const orchestrator = yield* OrchestratorV2;
@@ -501,6 +515,10 @@ const make = Effect.gen(function* () {
           writeBringBackConclusionInTx(envelope, authorization, positions),
           eventSink,
         );
+      case ForkStopRunCommand:
+      case ForkResumeQueueCommand:
+      case ForkClearQueueCommand:
+        return yield* dispatchForkControl(controlDeps, envelope);
     }
   });
 
@@ -511,6 +529,39 @@ const make = Effect.gen(function* () {
     return dispatchImpl(envelope);
   }
 
+  const stopRun: ForkControlMethod<typeof ForkStopRunCommand> = Effect.fn(
+    "ExodusForkService.stopRun",
+  )(function* ({ requestId, ...payload }) {
+    const receipt = yield* dispatch<typeof ForkStopRunCommand>({
+      requestId: makeRequestId(requestId),
+      command: ForkStopRunCommand,
+      payload,
+    }).pipe(Effect.mapError(mapCommandError));
+    return yield* decodeReceiptOutcome(receipt, decodeForkStopRunResult);
+  });
+
+  const resumeQueue: ForkControlMethod<typeof ForkResumeQueueCommand> = Effect.fn(
+    "ExodusForkService.resumeQueue",
+  )(function* ({ requestId, ...payload }) {
+    const receipt = yield* dispatch<typeof ForkResumeQueueCommand>({
+      requestId: makeRequestId(requestId),
+      command: ForkResumeQueueCommand,
+      payload,
+    }).pipe(Effect.mapError(mapCommandError));
+    return yield* decodeReceiptOutcome(receipt, decodeForkResumeQueueResult);
+  });
+
+  const clearQueue: ForkControlMethod<typeof ForkClearQueueCommand> = Effect.fn(
+    "ExodusForkService.clearQueue",
+  )(function* ({ requestId, ...payload }) {
+    const receipt = yield* dispatch<typeof ForkClearQueueCommand>({
+      requestId: makeRequestId(requestId),
+      command: ForkClearQueueCommand,
+      payload,
+    }).pipe(Effect.mapError(mapCommandError));
+    return yield* decodeReceiptOutcome(receipt, decodeForkClearQueueResult);
+  });
+
   return {
     getFork,
     dispatch,
@@ -519,6 +570,9 @@ const make = Effect.gen(function* () {
     updateModelOverride,
     sendMessage,
     bringBackConclusion,
+    stopRun,
+    resumeQueue,
+    clearQueue,
   };
 });
 
@@ -527,7 +581,15 @@ export type ForkCommandTag =
   | typeof ForkCreateSummaryContinuationCommand
   | typeof ForkUpdateModelOverrideCommand
   | typeof ForkSendMessageCommand
-  | typeof ForkBringBackConclusionCommand;
+  | typeof ForkBringBackConclusionCommand
+  | ForkControlTag;
+
+type ForkControlMethod<K extends ForkControlTag> = (
+  input: CommandEnvelope<K>["payload"] & { readonly requestId?: RequestId },
+) => Effect.Effect<
+  { readonly receipt: CommandReceipt; readonly result: CommandResultFor<K> },
+  ForkCommandError
+>;
 
 export class ForkService extends Context.Service<
   ForkService,
@@ -592,6 +654,9 @@ export class ForkService extends Context.Service<
       { readonly receipt: CommandReceipt; readonly result: ForkBringBackConclusionResult },
       ForkCommandError
     >;
+    readonly stopRun: ForkControlMethod<typeof ForkStopRunCommand>;
+    readonly resumeQueue: ForkControlMethod<typeof ForkResumeQueueCommand>;
+    readonly clearQueue: ForkControlMethod<typeof ForkClearQueueCommand>;
   }
 >()("@exodus/server/exodus/fork/forkService") {}
 

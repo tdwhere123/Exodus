@@ -31,8 +31,10 @@ import {
   emptyDomainProjectionState,
   grantKey,
   makeMainCancelQueuedItemEnvelope,
+  makeMainClearQueueEnvelope,
   makeMainEditQueuedItemEnvelope,
   makeMainPromoteQueuedItemToSteerEnvelope,
+  makeMainResumeQueueEnvelope,
   makeMainSendEnvelope,
   makeMainStopRunEnvelope,
   makeMainUpdateModelEnvelope,
@@ -50,6 +52,14 @@ const decodeCurrentBinding = Schema.decodeUnknownSync(CurrentExecutionBinding);
 const decodeGrant = Schema.decodeUnknownSync(BotProjectGrant);
 const decodeReadiness = Schema.decodeUnknownSync(BotModelReadiness);
 const decodeCursor = Schema.decodeUnknownSync(ProjectionCursor);
+
+it("builds Main queue commands with an explicit pause version", () => {
+  const input = { requestId: "queue-request", botId: BotId.make("bot-1"), expectedPauseVersion: 3 };
+  const { requestId, ...payload } = input;
+  expect(makeMainResumeQueueEnvelope(input)).toEqual({ requestId, command: "main.resumeQueue", payload });
+  expect(makeMainClearQueueEnvelope(input)).toEqual({ requestId, command: "main.clearQueue", payload });
+  expect(() => makeMainClearQueueEnvelope({ ...input, expectedPauseVersion: 0 })).toThrow();
+});
 
 describe("main client-runtime envelopes and selectors", () => {
   const timestamp = "2026-06-21T00:00:00.000Z";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { AuthOrchestrationOperateScope, ProjectId, RunId, ThreadId } from "@exodus/contracts";
+import { AuthOrchestrationOperateScope, ProjectId, RunAttemptId, RunId, ThreadId } from "@exodus/contracts";
 import {
   BindingId,
   Bot,
@@ -31,6 +31,9 @@ import {
   makeBringBackForkConclusionEnvelope,
   makeCreateNativeForkEnvelope,
   makeCreateSummaryContinuationEnvelope,
+  makeForkClearQueueEnvelope,
+  makeForkResumeQueueEnvelope,
+  makeForkStopRunEnvelope,
   makeSendForkMessageEnvelope,
   makeUpdateForkModelOverrideEnvelope,
   selectForkById,
@@ -50,6 +53,27 @@ const ORIGIN_CONV = ConversationId.make("conv-main-1");
 const ORIGIN_BIND = BindingId.make("bind-main-1");
 const FORK_1 = ConversationId.make("conv-fork-1");
 const FORK_2 = ConversationId.make("conv-fork-2");
+
+it("builds Fork controls scoped to the conversation and expected version", () => {
+  const forkConversationId = ConversationId.make("fork-1");
+  const requestId = "fork-control";
+  const queue = { forkConversationId, expectedPauseVersion: 4 };
+  const stop = {
+    forkConversationId,
+    runId: RunId.make("run-1"),
+    expectedVersion: RunAttemptId.make("attempt-1"),
+  };
+  expect(makeForkStopRunEnvelope({ requestId, ...stop })).toEqual({
+    requestId, command: "fork.stopRun", payload: stop,
+  });
+  expect(makeForkResumeQueueEnvelope({ requestId, ...queue })).toEqual({
+    requestId, command: "fork.resumeQueue", payload: queue,
+  });
+  expect(makeForkClearQueueEnvelope({ requestId, ...queue })).toEqual({
+    requestId, command: "fork.clearQueue", payload: queue,
+  });
+  expect(() => makeForkResumeQueueEnvelope({ requestId, ...queue, expectedPauseVersion: 0 })).toThrow();
+});
 
 describe("Exodus client-runtime fork", () => {
   it("builds fork command envelopes and selects forks and effective models", () => {

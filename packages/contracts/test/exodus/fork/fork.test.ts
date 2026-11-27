@@ -2,20 +2,25 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  CommandEnvelope,
+  CommandReceipt,
   CrossProjectForkGuidance,
   DomainProjectionChange,
   ForkAnchorL1,
   ForkBringBackConclusionCommand,
   ForkBringBackConclusionResult,
   ForkBringBackRecord,
+  ForkClearQueueCommand,
   ForkCommand,
   ForkCreateNativeCommand,
   ForkCreateResult,
   ForkCreateSummaryContinuationCommand,
   ForkProjection,
   ForkProjectGrantRequired,
+  ForkResumeQueueCommand,
   ForkSendMessageCommand,
   ForkSendMessageResult,
+  ForkStopRunCommand,
   ForkUpdateModelOverrideCommand,
   ForkUpdateModelOverrideResult,
   ForkUserCommands,
@@ -23,6 +28,53 @@ import {
 } from "@exodus/contracts/exodus";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
+const decodeEnvelope = Schema.decodeUnknownSync(CommandEnvelope);
+const decodeReceipt = Schema.decodeUnknownSync(CommandReceipt);
+
+it.each([
+  {
+    command: ForkStopRunCommand,
+    input: { runId: "run-1", expectedVersion: "attempt-1", reason: "Pause" },
+    invalidInput: { runId: "run-1" },
+    result: { runId: "run-1" },
+  },
+  {
+    command: ForkResumeQueueCommand,
+    input: { expectedPauseVersion: 2 },
+    invalidInput: { expectedPauseVersion: 0 },
+    result: { pauseVersion: 3, resumedRunIds: ["run-2"] },
+  },
+  {
+    command: ForkClearQueueCommand,
+    input: { expectedPauseVersion: 2 },
+    invalidInput: {},
+    result: { pauseVersion: 3, cancelledRunIds: ["run-2"] },
+  },
+])("decodes $command with typed preconditions and receipts", ({
+  command,
+  input,
+  invalidInput,
+  result,
+}) => {
+  const target = { forkConversationId: "fork-1" };
+  const envelope = { requestId: "request-1", command, payload: { ...target, ...input } };
+  expect(decodeEnvelope(envelope)).toEqual(envelope);
+  expect(() => decodeEnvelope({ ...envelope, payload: { ...target, ...invalidInput } })).toThrow();
+  expect(() =>
+    decodeEnvelope({ ...envelope, payload: { ...envelope.payload, threadId: "spoofed" } }),
+  ).toThrow();
+  const receipt = {
+    requestId: envelope.requestId,
+    receiptId: "receipt-1",
+    command,
+    createdAt: timestamp,
+    outcome: {
+      kind: "success",
+      value: { ...target, botId: "bot-1", bindingId: "binding-1", threadId: "thread-1", ...result },
+    },
+  };
+  expect(decodeReceipt(receipt)).toEqual(receipt);
+});
 
 function expectRoundTrip<S extends Schema.Constraint>(
   schema: S & { readonly DecodingServices: never; readonly EncodingServices: never },
@@ -39,6 +91,9 @@ describe("Exodus fork contracts", () => {
       ForkUpdateModelOverrideCommand,
       ForkSendMessageCommand,
       ForkBringBackConclusionCommand,
+      ForkStopRunCommand,
+      ForkResumeQueueCommand,
+      ForkClearQueueCommand,
     ]);
 
     expectRoundTrip(ForkCommand, {

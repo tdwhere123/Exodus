@@ -31,11 +31,14 @@ import {
 } from "./commands/primitives.ts";
 import {
   ForkBringBackConclusionCommand,
+  ForkClearQueueCommand,
   ForkCommand,
   ForkCommandDescriptors,
   ForkCreateNativeCommand,
   ForkCreateSummaryContinuationCommand,
+  ForkResumeQueueCommand,
   ForkSendMessageCommand,
+  ForkStopRunCommand,
   ForkUpdateModelOverrideCommand,
 } from "./fork/fork.ts";
 import {
@@ -85,11 +88,13 @@ import {
   RoomAddMemberCommand,
   RoomCancelDeliveryCommand,
   RoomChangeCoordinatorCommand,
+  RoomClearMemberQueueCommand,
   RoomCommand,
   RoomCommandDescriptors,
   RoomCreateCommand,
   RoomRemoveMemberCommand,
   RoomRenameCommand,
+  RoomResumeMemberQueueCommand,
   RoomRetryDeliveryCommand,
   RoomSendMessageCommand,
   RoomSetProjectCommand,
@@ -236,6 +241,8 @@ const RoomCommandResult = Schema.Union([
   RoomCommandDescriptors[RoomRetryDeliveryCommand].result,
   RoomCommandDescriptors[RoomCancelDeliveryCommand].result,
   RoomCommandDescriptors[RoomStopMemberRunCommand].result,
+  RoomCommandDescriptors[RoomResumeMemberQueueCommand].result,
+  RoomCommandDescriptors[RoomClearMemberQueueCommand].result,
 ]);
 const ForkCommandResult = Schema.Union([
   ForkCommandDescriptors[ForkCreateNativeCommand].result,
@@ -243,6 +250,9 @@ const ForkCommandResult = Schema.Union([
   ForkCommandDescriptors[ForkUpdateModelOverrideCommand].result,
   ForkCommandDescriptors[ForkSendMessageCommand].result,
   ForkCommandDescriptors[ForkBringBackConclusionCommand].result,
+  ForkCommandDescriptors[ForkStopRunCommand].result,
+  ForkCommandDescriptors[ForkResumeQueueCommand].result,
+  ForkCommandDescriptors[ForkClearQueueCommand].result,
 ]);
 const WorkCommandResult = Schema.Union([
   WorkCommandDescriptors[WorkStartWorkerCommand].result,
@@ -342,6 +352,8 @@ const RoomCommandReceipt = Schema.Union([
   makeCommandReceiptSchema(RoomCommandDescriptors[RoomRetryDeliveryCommand], CommandError),
   makeCommandReceiptSchema(RoomCommandDescriptors[RoomCancelDeliveryCommand], CommandError),
   makeCommandReceiptSchema(RoomCommandDescriptors[RoomStopMemberRunCommand], CommandError),
+  makeCommandReceiptSchema(RoomCommandDescriptors[RoomResumeMemberQueueCommand], CommandError),
+  makeCommandReceiptSchema(RoomCommandDescriptors[RoomClearMemberQueueCommand], CommandError),
 ]);
 const ForkCommandReceipt = Schema.Union([
   makeCommandReceiptSchema(ForkCommandDescriptors[ForkCreateNativeCommand], CommandError),
@@ -352,6 +364,9 @@ const ForkCommandReceipt = Schema.Union([
   makeCommandReceiptSchema(ForkCommandDescriptors[ForkUpdateModelOverrideCommand], CommandError),
   makeCommandReceiptSchema(ForkCommandDescriptors[ForkSendMessageCommand], CommandError),
   makeCommandReceiptSchema(ForkCommandDescriptors[ForkBringBackConclusionCommand], CommandError),
+  makeCommandReceiptSchema(ForkCommandDescriptors[ForkStopRunCommand], CommandError),
+  makeCommandReceiptSchema(ForkCommandDescriptors[ForkResumeQueueCommand], CommandError),
+  makeCommandReceiptSchema(ForkCommandDescriptors[ForkClearQueueCommand], CommandError),
 ]);
 const WorkCommandReceipt = Schema.Union([
   makeCommandReceiptSchema(WorkCommandDescriptors[WorkStartWorkerCommand], CommandError),

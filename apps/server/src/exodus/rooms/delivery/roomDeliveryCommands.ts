@@ -15,7 +15,9 @@ import {
   ExplicitPiModelSelection,
   RetryRoomDeliveryPayload,
   RoomCancelDeliveryCommand,
+  RoomClearMemberQueueCommand,
   type RoomId,
+  RoomResumeMemberQueueCommand,
   RoomRetryDeliveryCommand,
   RoomSendMessageCommand,
   RoomStopMemberRunCommand,
@@ -54,6 +56,10 @@ import {
   reconcileRoomNativeDelivery,
   updateRoomDeliveryStatus,
 } from "./roomDeliveryControl.ts";
+import {
+  dispatchRoomMemberQueueControl,
+  type RoomMemberQueueCommandTag,
+} from "./roomMemberQueueControl.ts";
 
 const decodeRetry = Schema.decodeUnknownEffect(RetryRoomDeliveryPayload);
 const decodeCancel = Schema.decodeUnknownEffect(CancelRoomDeliveryPayload);
@@ -467,7 +473,8 @@ export type RoomDeliveryCommandTag =
   | typeof RoomSendMessageCommand
   | typeof RoomRetryDeliveryCommand
   | typeof RoomCancelDeliveryCommand
-  | typeof RoomStopMemberRunCommand;
+  | typeof RoomStopMemberRunCommand
+  | RoomMemberQueueCommandTag;
 
 const dispatchRoomDeliveryCommandImpl = Effect.fn("RoomDeliveryCommands.dispatch")(function* (
   envelope: CommandEnvelope<RoomDeliveryCommandTag>,
@@ -481,6 +488,9 @@ const dispatchRoomDeliveryCommandImpl = Effect.fn("RoomDeliveryCommands.dispatch
       return yield* cancelRoomDelivery(envelope);
     case RoomStopMemberRunCommand:
       return yield* stopRoomMemberRun(envelope);
+    case RoomResumeMemberQueueCommand:
+    case RoomClearMemberQueueCommand:
+      return yield* dispatchRoomMemberQueueControl(envelope);
   }
 });
 

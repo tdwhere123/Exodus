@@ -60,6 +60,8 @@ import {
   makeRemoveRoomMemberEnvelope,
   makeRenameRoomEnvelope,
   makeRetryRoomDeliveryEnvelope,
+  makeRoomClearMemberQueueEnvelope,
+  makeRoomResumeMemberQueueEnvelope,
   makeSendRoomMessageEnvelope,
   makeSetRoomProjectEnvelope,
   makeStopRoomMemberRunEnvelope,
@@ -171,6 +173,18 @@ const makeDeliveryFixture = (input: {
       ? {}
       : { createdAt: input.createdAt, updatedAt: input.createdAt }),
   });
+
+it("builds queue commands for one Room member", () => {
+  const requestId = "room-control";
+  const payload = { roomId: RoomId.make("room-1"), botId: botMain, expectedPauseVersion: 2 };
+  expect(makeRoomResumeMemberQueueEnvelope({ requestId, ...payload })).toEqual({
+    requestId, command: "room.resumeMemberQueue", payload,
+  });
+  expect(makeRoomClearMemberQueueEnvelope({ requestId, ...payload })).toEqual({
+    requestId, command: "room.clearMemberQueue", payload,
+  });
+  expect(() => makeRoomClearMemberQueueEnvelope({ requestId, ...payload, expectedPauseVersion: 0 })).toThrow();
+});
 
 describe("Exodus Room client-runtime envelopes and selectors", () => {
   it("builds valid Room command envelopes and binds dispatch to operate permission", () => {

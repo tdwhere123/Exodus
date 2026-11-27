@@ -3,11 +3,15 @@ import {
   type CommandEnvelope,
   MainCancelQueuedItemCommand,
   MainCancelQueuedItemPayload,
+  MainClearQueueCommand,
+  MainClearQueuePayload,
   MainEditQueuedItemCommand,
   MainEditQueuedItemPayload,
   type MainHeldQueueDisposition,
   MainPromoteQueuedItemToSteerCommand,
   MainPromoteQueuedItemToSteerPayload,
+  MainResumeQueueCommand,
+  MainResumeQueuePayload,
   MainSendCommand,
   MainSendPayload,
   MainStopRunCommand,
@@ -34,6 +38,34 @@ const encodePromoteQueuedItemToSteerPayload = Schema.encodeSync(
   MainPromoteQueuedItemToSteerPayload,
 );
 const encodeUpdateModelPayload = Schema.encodeSync(MainUpdateModelPayload);
+const decodeResumeQueuePayload = Schema.decodeUnknownSync(MainResumeQueuePayload);
+const encodeResumeQueuePayload = Schema.encodeSync(MainResumeQueuePayload);
+const decodeClearQueuePayload = Schema.decodeUnknownSync(MainClearQueuePayload);
+const encodeClearQueuePayload = Schema.encodeSync(MainClearQueuePayload);
+
+type MainQueueControlInput = {
+  readonly requestId: string;
+  readonly botId: BotId;
+  readonly expectedPauseVersion: number;
+};
+
+export const makeMainResumeQueueEnvelope = ({
+  requestId, botId, expectedPauseVersion,
+}: MainQueueControlInput) =>
+  makeCommandEnvelope<typeof MainResumeQueueCommand>({
+    requestId,
+    command: MainResumeQueueCommand,
+    payload: encodeResumeQueuePayload(decodeResumeQueuePayload({ botId, expectedPauseVersion })),
+  });
+
+export const makeMainClearQueueEnvelope = ({
+  requestId, botId, expectedPauseVersion,
+}: MainQueueControlInput) =>
+  makeCommandEnvelope<typeof MainClearQueueCommand>({
+    requestId,
+    command: MainClearQueueCommand,
+    payload: encodeClearQueuePayload(decodeClearQueuePayload({ botId, expectedPauseVersion })),
+  });
 
 export const makeMainSendEnvelope = (input: {
   readonly requestId: string;

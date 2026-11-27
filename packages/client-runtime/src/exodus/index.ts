@@ -1,8 +1,10 @@
 export {
   makeCreateBotEnvelope,
+  makeGrantBotProjectEnvelope,
   makeRenameBotEnvelope,
   makeRetryFailedBatchFromCardEnvelope,
   makeRetryFailedBotBatchEnvelope,
+  makeRevokeBotProjectEnvelope,
   makeSetBotSkillEnabledEnvelope,
   makeSetBotSkillsConfigEnvelope,
   makeSetMainBotEnvelope,
@@ -51,8 +53,10 @@ export {
 } from "./lifecycle/selectors.ts";
 export {
   makeMainCancelQueuedItemEnvelope,
+  makeMainClearQueueEnvelope,
   makeMainEditQueuedItemEnvelope,
   makeMainPromoteQueuedItemToSteerEnvelope,
+  makeMainResumeQueueEnvelope,
   makeMainSendEnvelope,
   makeMainStopRunEnvelope,
   makeMainUpdateModelEnvelope,
@@ -87,6 +91,11 @@ export {
 } from "./work/selectors.ts";
 export { createExodusDispatchCommand, makeCommandEnvelope, newRequestId } from "./command.ts";
 export * as Persona from "./persona/index.ts";
+export {
+  makeEditAboutMeEnvelope,
+  makeResetPersonaEnvelope,
+  makeRevertPersonaEnvelope,
+} from "./persona/envelopes.ts";
 export * as Recovery from "./recovery/recovery.ts";
 export {
   applyDomainProjectionStreamItem,
@@ -108,6 +117,8 @@ export {
   makeRemoveRoomMemberEnvelope,
   makeRenameRoomEnvelope,
   makeRetryRoomDeliveryEnvelope,
+  makeRoomClearMemberQueueEnvelope,
+  makeRoomResumeMemberQueueEnvelope,
   makeSendRoomMessageEnvelope,
   makeSetRoomProjectEnvelope,
   makeStopRoomMemberRunEnvelope,
@@ -169,6 +180,9 @@ export {
   makeBringBackForkConclusionEnvelope,
   makeCreateNativeForkEnvelope,
   makeCreateSummaryContinuationEnvelope,
+  makeForkClearQueueEnvelope,
+  makeForkResumeQueueEnvelope,
+  makeForkStopRunEnvelope,
   makeSendForkMessageEnvelope,
   makeUpdateForkModelOverrideEnvelope,
 } from "./fork/envelopes.ts";
@@ -210,6 +224,7 @@ export {
   makeRejectAutomationProposalEnvelope,
   makeRevokeAutomationGrantEnvelope,
   makeRevokeSourceDisclosureEnvelope,
+  makeSetAutomationRulePausedEnvelope,
 } from "./observation/envelopes.ts";
 export {
   applyObservationProjectionStreamItem,
@@ -272,6 +287,25 @@ export {
   type ExodusEnvironmentStreamsOptions,
   type PhysicalResourceWaitSummary,
 } from "./subscriptions.ts";
+export {
+  createExodusArchiveImpactQueryCommand,
+  createExodusDeletionJobQueryCommand,
+  createExodusEvidenceQueryCommand,
+  createExodusObservationHistoryCommand,
+  createExodusObservationSnapshotCommand,
+  createExodusObservationSummaryCommand,
+  createExodusPhysicalResourceSnapshotCommand,
+  createExodusRichContentListCommand,
+  createExodusRichContentReplayCommand,
+  createExodusUsageQueryCommand,
+} from "./queries.ts";
+export {
+  EXODUS_COMMAND_BINDING_MATRIX,
+  EXODUS_RPC_BINDING_MATRIX,
+  type CommandBindingEntry,
+  type ExodusRpcTag,
+  type RpcBindingEntry,
+} from "./rpcCoverage.ts";
 export {
   selectBotReadiness,
   selectBotReadinessMap,

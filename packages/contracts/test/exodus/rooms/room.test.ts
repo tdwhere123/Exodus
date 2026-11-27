@@ -2,6 +2,8 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  CommandEnvelope,
+  CommandReceipt,
   CreateRoomPayload,
   CreateRoomResult,
   DomainProjectionStreamItem,
@@ -10,6 +12,7 @@ import {
   RoomAddMemberCommand,
   RoomCancelDeliveryCommand,
   RoomChangeCoordinatorCommand,
+  RoomClearMemberQueueCommand,
   RoomCommand,
   RoomCreateCommand,
   RoomCrudCommands,
@@ -18,6 +21,7 @@ import {
   RoomMessage,
   RoomRemoveMemberCommand,
   RoomRenameCommand,
+  RoomResumeMemberQueueCommand,
   RoomRetryDeliveryCommand,
   RoomSendMessageCommand,
   RoomSetProjectCommand,
@@ -36,6 +40,39 @@ const decodeMention = Schema.decodeUnknownSync(RoomMention);
 const decodeDelivery = Schema.decodeUnknownSync(RecipientDelivery);
 const decodeCreatePayload = Schema.decodeUnknownSync(CreateRoomPayload);
 const decodeRoomCommand = Schema.decodeUnknownSync(RoomCommand);
+const decodeEnvelope = Schema.decodeUnknownSync(CommandEnvelope);
+const decodeReceipt = Schema.decodeUnknownSync(CommandReceipt);
+
+it.each([
+  { command: RoomResumeMemberQueueCommand, result: { resumedRunIds: ["run-1"] } },
+  { command: RoomClearMemberQueueCommand, result: { cancelledRunIds: ["run-1"] } },
+])("decodes $command with a pause version and a binding-scoped receipt", ({ command, result }) => {
+  const recipient = { roomId: "room-1", botId: "bot-1" };
+  const envelope = {
+    requestId: "request-1",
+    command,
+    payload: { ...recipient, expectedPauseVersion: 1 },
+  };
+  expect(decodeEnvelope(envelope)).toEqual(envelope);
+  expect(() => decodeEnvelope({ ...envelope, payload: recipient })).toThrow();
+  expect(() =>
+    decodeEnvelope({ ...envelope, payload: { ...recipient, expectedPauseVersion: 0 } }),
+  ).toThrow();
+  expect(() =>
+    decodeEnvelope({ ...envelope, payload: { ...envelope.payload, bindingId: "spoofed" } }),
+  ).toThrow();
+  const receipt = {
+    requestId: envelope.requestId,
+    receiptId: "receipt-1",
+    command,
+    createdAt: timestamp,
+    outcome: {
+      kind: "success",
+      value: { ...recipient, bindingId: "binding-1", threadId: "thread-1", pauseVersion: 2, ...result },
+    },
+  };
+  expect(decodeReceipt(receipt)).toEqual(receipt);
+});
 
 it("decodes explicit held-queue choices for individual Room bindings", () => {
   const send = {
@@ -262,6 +299,8 @@ describe("Exodus Room contracts", () => {
       RoomRetryDeliveryCommand,
       RoomCancelDeliveryCommand,
       RoomStopMemberRunCommand,
+      RoomResumeMemberQueueCommand,
+      RoomClearMemberQueueCommand,
     ]);
 
     expectRoundTrip(RoomCommand, {

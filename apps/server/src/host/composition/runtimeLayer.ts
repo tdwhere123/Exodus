@@ -477,6 +477,7 @@ const layerForkService = ForkService.layer.pipe(
     Layer.mergeAll(
       layerCommandAdmission,
       layerOrchestratorProvided,
+      layerThreadManagementProvided,
       layerSourceAuthorization,
       layerManagedProjectFoldersProvided,
       layerRuntimePolicyProvided,
