@@ -2,13 +2,13 @@ import { PrimaryConnectionTarget } from "@exodus/client-runtime/host/connection"
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import {
-  createEnvironmentThreadShellAtoms,
   applyShellStreamEvent,
   createEnvironmentSnapshotAtom,
   EMPTY_SHELL_STATE,
   type EnvironmentShellState,
   type EnvironmentShellStatus,
 } from "@exodus/client-runtime/execution";
+import { createEnvironmentThreadShellAtoms } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import {
   v2ShellSnapshot,
   v2ThreadShell,

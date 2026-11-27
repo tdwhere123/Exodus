@@ -28,7 +28,7 @@ import type {
 } from "@exodus/contracts/workspace";
 import { THREAD_JUMP_KEYBINDING_COMMANDS, type KeybindingCommand } from "@exodus/contracts/content";
 import { filterFilesystemBrowseEntries } from "@exodus/client-runtime/workspace";
-import { isShownUnderParent } from "@exodus/client-runtime/execution";
+import { isShownUnderParent } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { type ReactNode } from "react";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";

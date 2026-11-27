@@ -2,15 +2,17 @@ import { createChildThreadApprovalsAtom } from "@exodus/client-runtime/execution
 import { useAtomValue } from "@effect/atom-react";
 import {
   createEnvironmentThreadDetailAtoms,
-  createEnvironmentThreadShellAtoms,
   createEnvironmentThreadStateAtoms,
   EMPTY_ENVIRONMENT_THREAD_STATE,
   type EnvironmentThreadState,
-  createOlderSettledThreadAtoms,
-  createThreadEnvironmentAtoms,
-  createThreadFamilyAtoms,
   createSteadyShellAtoms,
 } from "@exodus/client-runtime/execution";
+import {
+  createEnvironmentThreadShellAtoms,
+  createOlderSettledThreadAtoms,
+  createThreadFamilyAtoms,
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { createThreadEnvironmentAtoms } from "@exodus/client-runtime/legacy-ade/thread-controls";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { AsyncResult, Atom } from "effect/reactivity";
 

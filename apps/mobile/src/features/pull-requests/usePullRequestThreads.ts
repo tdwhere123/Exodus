@@ -1,6 +1,6 @@
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useAtomValue } from "@effect/atom-react";
-import { visibleLinkedThreads } from "@exodus/client-runtime/execution";
+import { visibleLinkedThreads } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";
 import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";

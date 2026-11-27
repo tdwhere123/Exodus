@@ -5,9 +5,11 @@ import * as Dialog from "../components/ui/Dialog";
 import {
   type EnvironmentProject,
   type EnvironmentThreadShell,
+} from "@exodus/client-runtime/execution";
+import {
   threadFamilyRead,
   type ThreadFamilyRead,
-} from "@exodus/client-runtime/execution";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import {
   type AtomCommand,
   type AtomCommandResult,

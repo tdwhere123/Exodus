@@ -4,7 +4,6 @@ import {
   createDuoControl,
   type DuoCommand,
   type DuoControlState,
-  type DuoPose,
 } from "./duoControl.ts";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
@@ -13,21 +12,10 @@ import { type DeviceHubAccess, withDeviceHubQuery } from "./hubAccess.ts";
 import type { DevicePlatform } from "@exodus/contracts/workspace";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
+import type { DeviceScreenSize } from "./types.ts";
 
 export type DeviceStreamStatus = "connecting" | "streaming" | "error";
-
-export interface DeviceScreenSize {
-  readonly width: number;
-  readonly height: number;
-  readonly orientation: "portrait" | "portrait_upside_down" | "landscape_left" | "landscape_right";
-  readonly screenId?: number;
-  readonly supportsHingeAngle?: boolean;
-  readonly supportsPhysicalOrientation?: boolean;
-  readonly hingeAngle?: number;
-  readonly hingePose?: DuoPose | null;
-  readonly tableMode?: boolean;
-  readonly tableModeAvailable?: boolean;
-}
+export type { DeviceScreenSize } from "./types.ts";
 
 const screenConfigSchema = Schema.Struct({
   width: Schema.Finite.check(Schema.isGreaterThan(0)),

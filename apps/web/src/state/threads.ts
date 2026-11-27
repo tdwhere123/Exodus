@@ -4,14 +4,16 @@ import { enabledEnvironmentIds } from "@exodus/client-runtime/host/connection";
 import { arrayElementsEqual } from "@exodus/client-runtime/protocol/identity";
 import {
   createEnvironmentThreadDetailAtoms,
-  createEnvironmentThreadShellAtoms,
   createEnvironmentThreadStateAtoms,
   EMPTY_ENVIRONMENT_THREAD_STATE,
   type EnvironmentThreadState,
-  createOlderSettledThreadAtoms,
-  createThreadEnvironmentAtoms,
-  createThreadFamilyAtoms,
 } from "@exodus/client-runtime/execution";
+import {
+  createEnvironmentThreadShellAtoms,
+  createOlderSettledThreadAtoms,
+  createThreadFamilyAtoms,
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { createThreadEnvironmentAtoms } from "@exodus/client-runtime/legacy-ade/thread-controls";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
 import * as Option from "effect/Option";

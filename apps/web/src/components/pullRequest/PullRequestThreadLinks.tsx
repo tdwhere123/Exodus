@@ -2,7 +2,7 @@ import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
-import { visibleLinkedThreads } from "@exodus/client-runtime/execution";
+import { visibleLinkedThreads } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { PullRequestRef } from "@exodus/contracts/workspace";

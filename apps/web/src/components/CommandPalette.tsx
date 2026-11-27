@@ -150,7 +150,10 @@ import {
   useVisibleThreadShells,
   waitForProject,
 } from "../state/entities";
-import { isShownUnderParent, visibleLinkedThreads } from "@exodus/client-runtime/execution";
+import {
+  isShownUnderParent,
+  visibleLinkedThreads,
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import {
   resolveThreadActionProjectRef,
   startNewThreadFromContext,

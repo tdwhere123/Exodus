@@ -47,6 +47,10 @@
       "types": "./src/observation/index.ts",
       "default": "./src/observation/index.ts"
     },
+    "./automation": {
+      "types": "./src/automation/index.ts",
+      "default": "./src/automation/index.ts"
+    },
     "./workflow": {
       "types": "./src/workflow/index.ts",
       "default": "./src/workflow/index.ts"

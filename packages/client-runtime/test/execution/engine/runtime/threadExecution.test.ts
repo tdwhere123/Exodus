@@ -35,13 +35,15 @@ import {
   deriveThreadRuntime,
   formatModelSelectionEffort,
   formatSubagentEffort,
+  readSelectedEffortValue,
+} from "../../../../src/execution/engine/runtime/threadExecution.ts";
+import {
   isBackgroundWorkStopPending,
   presentPendingBackgroundWork,
   presentProviderGoal,
   presentRunStop,
-  readSelectedEffortValue,
   threadRuntimeHasInterruptibleRun,
-} from "../../../../src/execution/engine/runtime/threadExecution.ts";
+} from "../../../../src/execution/engine/runtime/threadRunPresentation.ts";
 
 const now = DateTime.makeUnsafe("2026-07-28T10:00:00.000Z");
 

@@ -5,7 +5,8 @@ import {
   clampFileAttachmentUploadBytes,
   fileAttachmentTooLargeMessage,
 } from "@exodus/client-runtime/content";
-import type { EnvironmentShellStatus, ThreadFamilyRead } from "@exodus/client-runtime/execution";
+import type { EnvironmentShellStatus } from "@exodus/client-runtime/execution";
+import type { ThreadFamilyRead } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import {
   CommandId,
   EnvironmentId,

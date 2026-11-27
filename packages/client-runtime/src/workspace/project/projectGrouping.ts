@@ -8,7 +8,7 @@ import {
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ClientSettings } from "@exodus/contracts/host/settings";
 
-import type { EnvironmentProject } from "../../execution/engine/projection/models.ts";
+import type { EnvironmentProject } from "./projectModel.ts";
 import { normalizeProjectPathForComparison } from "./projects.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";

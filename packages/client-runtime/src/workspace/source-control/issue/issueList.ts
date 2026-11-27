@@ -12,7 +12,7 @@ import type {
 
 import { mergeIssueListPage } from "./issues.ts";
 import { sourceControlClients } from "../forge/sourceControlClients.ts";
-import type { EnvironmentProject } from "../../../execution/engine/shell/shell.ts";
+import type { EnvironmentProject } from "../../project/projectModel.ts";
 
 export interface EnvironmentIssueEntry extends IssueListEntry {
   readonly environmentId: EnvironmentId;

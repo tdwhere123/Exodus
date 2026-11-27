@@ -1,14 +1,109 @@
-import type { ProjectId, BotId, BotProjectGrant } from "@exodus/contracts/protocol/identity";
+import type {
+  ProjectId,
+  BotId,
+  BotProjectGrant,
+  Conversation,
+  ConversationId,
+  CurrentExecutionBinding,
+  ExecutionBindingProjection,
+} from "@exodus/contracts/protocol/identity";
 import type { BotModelReadiness } from "@exodus/contracts/bot";
-import {
-  selectMainConversation,
-  toMainBindingView,
-  type MainBindingView,
-  type MainConversation,
-} from "@exodus/contracts/conversation";
+import type { MainBindingView, MainConversation } from "@exodus/contracts/conversation";
+import type { DomainProjectionSnapshot } from "@exodus/contracts/protocol/projection";
 
 import { selectBotById, selectBotModelReadiness } from "../../bot/identity/selectors.ts";
 import { currentBindingKey, type DomainProjectionState, grantKey } from "../../protocol/projection/projectionReducer.ts";
+
+function isMainConversation(conversation: Conversation): conversation is MainConversation {
+  return conversation.kind === "main";
+}
+
+export function selectMainConversation(
+  conversations: ReadonlyArray<Conversation>,
+  botId: BotId,
+): MainConversation | null {
+  for (const conversation of conversations) {
+    if (isMainConversation(conversation) && conversation.botId === botId) {
+      return conversation;
+    }
+  }
+  return null;
+}
+
+export function toMainBindingView(
+  binding: Omit<
+    Pick<
+      ExecutionBindingProjection,
+      | "botId"
+      | "conversationId"
+      | "bindingId"
+      | "generation"
+      | "threadId"
+      | "projectId"
+      | "status"
+      | "invalidationReason"
+      | "version"
+    >,
+    "conversationId"
+  > & { readonly conversationId: ConversationId },
+  isInternalScratchProject?: (projectId: ProjectId) => boolean,
+): MainBindingView {
+  const projectId =
+    binding.projectId === null || isInternalScratchProject?.(binding.projectId) === true
+      ? null
+      : binding.projectId;
+  return {
+    botId: binding.botId,
+    conversationId: binding.conversationId,
+    bindingId: binding.bindingId,
+    generation: binding.generation,
+    threadId: binding.threadId,
+    projectId,
+    status: binding.status,
+    invalidationReason: binding.invalidationReason,
+    version: binding.version,
+  };
+}
+
+export function findCurrentMainBinding(
+  currentBindings: ReadonlyArray<CurrentExecutionBinding>,
+  bindings: ReadonlyArray<ExecutionBindingProjection>,
+  conversationId: ConversationId,
+  isInternalScratchProject?: (projectId: ProjectId) => boolean,
+): MainBindingView | null {
+  const pointer = currentBindings.find(
+    (entry) => entry.scope.kind === "conversation" && entry.scope.conversationId === conversationId,
+  );
+  if (pointer === undefined) return null;
+  const binding = bindings.find(
+    (entry) =>
+      entry.bindingId === pointer.bindingId &&
+      entry.kind === "bot_main" &&
+      entry.conversationId === conversationId,
+  );
+  return binding === undefined
+    ? null
+    : toMainBindingView(
+        { ...binding, conversationId, version: pointer.version },
+        isInternalScratchProject,
+      );
+}
+
+export function selectMainBindingFromSnapshot(
+  snapshot: Pick<DomainProjectionSnapshot, "conversations" | "currentBindings" | "bindings">,
+  botId: BotId,
+  isInternalScratchProject?: (projectId: ProjectId) => boolean,
+): MainBindingView | null {
+  const conversation = selectMainConversation(snapshot.conversations, botId);
+  if (conversation === null) return null;
+  return findCurrentMainBinding(
+    snapshot.currentBindings,
+    snapshot.bindings,
+    conversation.conversationId,
+    isInternalScratchProject,
+  );
+}
+
 
 export type MainSendEligibility =
   | {

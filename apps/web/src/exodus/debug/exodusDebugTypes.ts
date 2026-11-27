@@ -8,7 +8,7 @@ import type {
   ObservationCursorHealthView,
   SuppressedDeliveryBreakdown,
 } from "@exodus/client-runtime/observation";
-import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/protocol/projection";
+import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
 import type {
   EnvironmentId,
   ProjectId,

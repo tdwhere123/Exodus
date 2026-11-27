@@ -6,7 +6,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { AVAILABLE_CONNECTION_STATE, type SupervisorConnectionState } from "../../../host/connection/model/model.ts";
 import { presentConnectionState } from "../../../host/connection/model/presentation.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "../../../host/connection/connections.ts";
-import type { EnvironmentShellState, EnvironmentShellStatus } from "./shell.ts";
+import type { EnvironmentShellState, EnvironmentShellStatus } from "./shellTypes.ts";
 
 /**
  * How long fresh rows wait for environments that are still connecting. Each environment

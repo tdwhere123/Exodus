@@ -1,4 +1,4 @@
-import type { OlderSettledScope } from "@exodus/client-runtime/execution";
+import type { OlderSettledScope } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";

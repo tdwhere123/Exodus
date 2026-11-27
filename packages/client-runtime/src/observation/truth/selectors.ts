@@ -5,7 +5,6 @@ import type {
   ObservationRuleId,
   ObservationSubscriptionId,
 } from "@exodus/contracts/protocol/identity";
-import type { AutomationGrant, SourceDisclosureGrant } from "@exodus/contracts/automation";
 import type {
   ObservationCoverageInterval,
   ObservationCoverageMode,
@@ -403,42 +402,6 @@ export function selectObservationRuleStatusSummary(
     }
   }
   return { active, paused, awaitingApproval, detached, revoked, unbound, total: rules.length };
-}
-
-export function selectAutomationGrants(
-  state: ObservationProjectionState,
-  filter?: { readonly botId?: BotId; readonly includeRevoked?: boolean },
-): ReadonlyArray<AutomationGrant> {
-  return Object.values(state.automationGrants)
-    .filter(
-      (grant) =>
-        (filter?.includeRevoked === true || grant.revokedAt === null) &&
-        (filter?.botId === undefined || grant.botId === filter.botId),
-    )
-    .sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.grantId.localeCompare(right.grantId));
-}
-
-export function selectDisclosureGrants(
-  state: ObservationProjectionState,
-  filter?: {
-    readonly targetBotId?: BotId;
-    readonly subscriptionId?: ObservationSubscriptionId;
-    readonly includeRevoked?: boolean;
-  },
-): ReadonlyArray<SourceDisclosureGrant> {
-  return Object.values(state.disclosureGrants)
-    .filter(
-      (disclosure) =>
-        (filter?.includeRevoked === true || disclosure.revokedAt === null) &&
-        (filter?.targetBotId === undefined || disclosure.targetBotId === filter.targetBotId) &&
-        (filter?.subscriptionId === undefined ||
-          disclosure.subscriptionId === filter.subscriptionId),
-    )
-    .sort(
-      (left, right) =>
-        left.createdAt.localeCompare(right.createdAt) ||
-        left.disclosureId.localeCompare(right.disclosureId),
-    );
 }
 
 export function selectObservationDeliveriesByChannel(

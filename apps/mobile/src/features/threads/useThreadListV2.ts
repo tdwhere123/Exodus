@@ -1,4 +1,4 @@
-import type { OlderSettledScope } from "@exodus/client-runtime/execution";
+import type { OlderSettledScope } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useMemo, useSyncExternalStore } from "react";
 

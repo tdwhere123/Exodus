@@ -57,7 +57,7 @@ import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
   resolveListedAncestorThreadRef,
   type OlderSettledScope,
-} from "@exodus/client-runtime/execution";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 
 import {
   CheckIcon,

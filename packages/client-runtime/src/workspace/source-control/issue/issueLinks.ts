@@ -7,8 +7,10 @@ import {
 import type { RepositoryIdentity } from "@exodus/contracts/host";
 import { builtInStandaloneIssueTrackerDefinitions } from "@exodus/source-control-definitions/issue-trackers";
 
+export { builtInStandaloneIssueTrackerDefinitions };
+
 import { sourceControlClients } from "../forge/sourceControlClients.ts";
-import type { EnvironmentProject } from "../../../execution/engine/shell/shell.ts";
+import type { EnvironmentProject } from "../../project/projectModel.ts";
 
 type LinkProject = Pick<EnvironmentProject, "id" | "environmentId" | "repositoryIdentity">;
 

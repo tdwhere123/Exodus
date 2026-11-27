@@ -21,7 +21,7 @@ import {
   withoutUsageLimitNoticeRows,
   type RunStopPresentation,
   type UsageLimitNoticeRows,
-} from "./threadExecution.ts";
+} from "./threadRunPresentation.ts";
 import {
   deriveThreadCheckpointSummaries,
   type ThreadCheckpointSummary,

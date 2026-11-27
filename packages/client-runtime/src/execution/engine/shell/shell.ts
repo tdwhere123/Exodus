@@ -7,7 +7,7 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@exodus/contracts/execution";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { ExecutionEnvironmentDescriptor, ServerConfig } from "@exodus/contracts/host";
+import type { ExecutionEnvironmentDescriptor } from "@exodus/contracts/host";
 import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -22,10 +22,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SynchronizedRef from "effect/SynchronizedRef";
-import { AsyncResult, Atom } from "effect/reactivity";
-
 import { observeServerTime } from "../../../host/settings/formatting/clock.ts";
-import * as EnvironmentRegistry from "../../../host/connection/supervisor/registry.ts";
 import { connectionProjectionPhase, type PreparedConnection } from "../../../host/connection/model/model.ts";
 import * as EnvironmentSupervisor from "../../../host/connection/supervisor/supervisor.ts";
 import * as ConnectionWakeups from "../../../host/connection/supervisor/wakeups.ts";
@@ -43,36 +40,22 @@ import {
   reuseUnchangedThreadShells,
   sameThreadPullRequests,
 } from "./shellReducer.ts";
-import { type EnvironmentCatalogState, enabledEnvironmentIds } from "../../../host/connection/connections.ts";
 import { followStreamInEnvironment } from "../../../transport/rpc/runtime.ts";
+import {
+  EMPTY_SHELL_STATE,
+  type EnvironmentShellState,
+  type EnvironmentShellStatus,
+} from "./shellTypes.ts";
 
-export type EnvironmentShellStatus = "empty" | "cached" | "synchronizing" | "live";
-
-export interface EnvironmentShellState {
-  readonly snapshot: Option.Option<OrchestrationV2ShellSnapshot>;
-  readonly status: EnvironmentShellStatus;
-  readonly error: Option.Option<string>;
-  /**
-   * Changes with each authoritative snapshot (not enrichment refreshes); 0 until the first one.
-   * Thread families read for an older generation may miss changes from before the latest snapshot,
-   * so they are read again.
-   */
-  readonly generation: number;
-  /** Sequences of the thread removals applied since the latest authoritative snapshot. */
-  readonly removedAt: ReadonlyMap<ThreadId, number>;
-}
+export {
+  EMPTY_SHELL_STATE,
+  type EnvironmentShellState,
+  type EnvironmentShellStatus,
+} from "./shellTypes.ts";
 
 const EMPTY_REMOVALS: ReadonlyMap<ThreadId, number> = new Map();
 // Shared by every shell state, so a rebuilt one never reuses a generation another already used.
 let lastShellGeneration = 0;
-
-export const EMPTY_SHELL_STATE: EnvironmentShellState = {
-  snapshot: Option.none(),
-  status: "empty",
-  error: Option.none(),
-  generation: 0,
-  removedAt: EMPTY_REMOVALS,
-};
 
 function shellStatusForSnapshot(
   snapshot: Option.Option<OrchestrationV2ShellSnapshot>,
@@ -759,156 +742,11 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   return state;
 });
 
-function shellStateChanges(environmentId: EnvironmentId) {
+export function shellStateChanges(environmentId: EnvironmentId) {
   return followStreamInEnvironment(
     environmentId,
     Stream.unwrap(makeEnvironmentShellState().pipe(Effect.map(SubscriptionRef.changes))),
   );
-}
-
-export interface EnvironmentShellSummary {
-  readonly hasSnapshot: boolean;
-  readonly hasSynchronizingShell: boolean;
-  readonly firstError: string | null;
-}
-
-const EMPTY_ENVIRONMENT_SHELL_SUMMARY: EnvironmentShellSummary = Object.freeze({
-  hasSnapshot: false,
-  hasSynchronizingShell: false,
-  firstError: null,
-});
-
-const EMPTY_SERVER_CONFIGS: ReadonlyMap<EnvironmentId, ServerConfig> = new Map();
-
-function shellSummariesEqual(
-  left: EnvironmentShellSummary,
-  right: EnvironmentShellSummary,
-): boolean {
-  return (
-    left.hasSnapshot === right.hasSnapshot &&
-    left.hasSynchronizingShell === right.hasSynchronizingShell &&
-    left.firstError === right.firstError
-  );
-}
-
-function mapsEqual<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boolean {
-  if (left.size !== right.size) {
-    return false;
-  }
-  for (const [key, value] of left) {
-    if (right.get(key) !== value) {
-      return false;
-    }
-  }
-  return true;
-}
-
-export function createEnvironmentShellSummaryAtom(input: {
-  readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
-  readonly shellStateValueAtom: (environmentId: EnvironmentId) => Atom.Atom<EnvironmentShellState>;
-}) {
-  let previousSummary = EMPTY_ENVIRONMENT_SHELL_SUMMARY;
-  return Atom.make((get) => {
-    let hasSnapshot = false;
-    let hasSynchronizingShell = false;
-    let firstError: string | null = null;
-
-    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
-      const state = get(input.shellStateValueAtom(environmentId));
-      hasSynchronizingShell ||= state.status === "synchronizing";
-      if (firstError === null) {
-        firstError = Option.getOrNull(state.error);
-      }
-      if (Option.isNone(state.snapshot)) {
-        continue;
-      }
-      hasSnapshot = true;
-    }
-
-    const next: EnvironmentShellSummary = {
-      hasSnapshot,
-      hasSynchronizingShell,
-      firstError,
-    };
-    if (shellSummariesEqual(previousSummary, next)) {
-      return previousSummary;
-    }
-    previousSummary = next;
-    return previousSummary;
-  }).pipe(Atom.withLabel("environment-shell-summary"));
-}
-
-export function createEnvironmentServerConfigsAtom(input: {
-  readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
-  readonly serverConfigValueAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>;
-}) {
-  let previousServerConfigs = EMPTY_SERVER_CONFIGS;
-  return Atom.make((get) => {
-    const next = new Map<EnvironmentId, ServerConfig>();
-    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
-      const config = get(input.serverConfigValueAtom(environmentId));
-      if (config !== null) {
-        next.set(environmentId, config);
-      }
-    }
-    if (mapsEqual(previousServerConfigs, next)) {
-      return previousServerConfigs;
-    }
-    previousServerConfigs = next;
-    return previousServerConfigs;
-  }).pipe(Atom.withLabel("environment-server-configs"));
-}
-
-/**
- * Every shell push replaces the state, so views that gate on load progress read these
- * primitives instead and stay put while threads stream.
- */
-function createEnvironmentShellProgressAtoms(
-  stateValueAtom: (environmentId: EnvironmentId) => Atom.Atom<EnvironmentShellState>,
-) {
-  return {
-    statusAtom: Atom.family((environmentId: EnvironmentId) =>
-      Atom.make((get) => get(stateValueAtom(environmentId)).status).pipe(
-        Atom.withLabel(`environment-shell-status:${environmentId}`),
-      ),
-    ),
-    hasSnapshotAtom: Atom.family((environmentId: EnvironmentId) =>
-      Atom.make((get) => Option.isSome(get(stateValueAtom(environmentId)).snapshot)).pipe(
-        Atom.withLabel(`environment-shell-has-snapshot:${environmentId}`),
-      ),
-    ),
-  };
-}
-
-export function createEnvironmentShellAtoms<R, E>(
-  runtime: Atom.AtomRuntime<
-    | EnvironmentRegistry.EnvironmentRegistry
-    | Persistence.EnvironmentCacheStore
-    | ShellSnapshotLoader.ShellSnapshotLoader
-    | R,
-    E
-  >,
-) {
-  const stateAtom = Atom.family((environmentId: EnvironmentId) =>
-    runtime.atom(shellStateChanges(environmentId), {
-      initialValue: EMPTY_SHELL_STATE,
-    }),
-  );
-
-  const stateValueAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get) =>
-      AsyncResult.getOrElse(get(stateAtom(environmentId)), () => EMPTY_SHELL_STATE),
-    ).pipe(Atom.withLabel(`environment-shell-state-value:${environmentId}`)),
-  );
-
-  const { statusAtom, hasSnapshotAtom } = createEnvironmentShellProgressAtoms(stateValueAtom);
-
-  return {
-    stateAtom,
-    stateValueAtom,
-    statusAtom,
-    hasSnapshotAtom,
-  };
 }
 
 export * from "../projection/models.ts";
@@ -916,5 +754,3 @@ export * from "./shellCommands.ts";
 export * from "./shellReducer.ts";
 export * from "./shellPullRequests.ts";
 export * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";
-export * from "./snapshots.ts";
-export * from "./steadyShells.ts";

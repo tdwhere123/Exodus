@@ -3,7 +3,7 @@ import type { OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-import type { EnvironmentShellState } from "./shell.ts";
+import type { EnvironmentShellState } from "./shellTypes.ts";
 
 export function createEnvironmentSnapshotAtom<E>(
   shellStateAtom: (

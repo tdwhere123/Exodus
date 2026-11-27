@@ -1,6 +1,7 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { SecretProviderConfig } from "@exodus/contracts/host";
 import type { SecretProviderId } from "@exodus/contracts/access";
+import { ONE_PASSWORD_ACCOUNT_HOST_PLACEHOLDER } from "@exodus/secret-provider-definitions/onepassword";
 import * as Result from "effect/Result";
 import { useState } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
@@ -125,7 +126,7 @@ export function SecretProviderDialog({
               </Label>
               <Input
                 id="secret-provider-account"
-                placeholder="my.1password.com"
+                placeholder={ONE_PASSWORD_ACCOUNT_HOST_PLACEHOLDER}
                 value={draft.account}
                 onChange={(event) => update({ account: event.target.value })}
                 maxLength={253}

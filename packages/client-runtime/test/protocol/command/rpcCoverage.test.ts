@@ -4,9 +4,12 @@ import {
   type CommandBindingEntry,
   type RpcBindingEntry,
 } from "@exodus/client-runtime/protocol/command";
+import * as Access from "@exodus/client-runtime/access";
+import * as Automation from "@exodus/client-runtime/automation";
 import * as Bot from "@exodus/client-runtime/bot";
 import * as Conversation from "@exodus/client-runtime/conversation";
 import * as Timeline from "@exodus/client-runtime/conversation/timeline";
+import * as Host from "@exodus/client-runtime/host";
 import * as Work from "@exodus/client-runtime/work";
 import * as Content from "@exodus/client-runtime/content";
 import * as Observation from "@exodus/client-runtime/observation";
@@ -18,9 +21,12 @@ import { ExodusRpcGroup } from "@exodus/contracts/protocol/rpc";
 import { expect, it } from "vite-plus/test";
 
 const domainEntrypoints = [
+  Access,
+  Automation,
   Bot,
   Conversation,
   Timeline,
+  Host,
   Work,
   Content,
   Observation,

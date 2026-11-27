@@ -1,11 +1,14 @@
-import { isListedThreadLineage } from "@exodus/contracts/execution";
+import { isListedThreadLineage, type OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
-import type { EnvironmentProject, EnvironmentThreadShell } from "../../execution/engine/projection/models.ts";
+import type { EnvironmentProject } from "./projectModel.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
 export function planProjectRemoval<
-  Thread extends Pick<EnvironmentThreadShell, "environmentId" | "projectId" | "lineage">,
+  Thread extends Pick<OrchestrationV2ThreadShell, "projectId" | "lineage"> & {
+    readonly environmentId: EnvironmentId;
+  },
 >(
   options: {
     readonly members: ReadonlyArray<

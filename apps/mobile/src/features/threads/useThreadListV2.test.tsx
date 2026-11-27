@@ -1,10 +1,8 @@
 import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { RegistryContext } from "@effect/atom-react";
-import {
-  type OlderSettledShelfEnvironment,
-  presentThreadShell,
-} from "@exodus/client-runtime/execution";
+import { presentThreadShell } from "@exodus/client-runtime/execution";
+import { type OlderSettledShelfEnvironment } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";

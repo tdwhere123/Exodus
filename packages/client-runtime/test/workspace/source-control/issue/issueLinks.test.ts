@@ -186,6 +186,7 @@ describe("resolveIssueLinkTarget", () => {
     const jiraDefinition = {
       kind: jiraKind,
       host: "issues.example.test",
+      displayName: "Jira",
       parseIssueUrl: (url: URL) =>
         url.host === "issues.example.test" && url.pathname === "/browse/CORE-9"
           ? { host: "issues.example.test", workspace: "acme", scope: "CORE", key: "CORE-9" }

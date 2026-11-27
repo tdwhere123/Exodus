@@ -5,7 +5,7 @@ import {
   parseThreadKey,
   threadKey,
 } from "@exodus/client-runtime/protocol/identity";
-import { visibilityParentKey } from "@exodus/client-runtime/execution";
+import { visibilityParentKey } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import * as Option from "effect/Option";
 import { Navigate, useNavigate } from "@tanstack/react-router";

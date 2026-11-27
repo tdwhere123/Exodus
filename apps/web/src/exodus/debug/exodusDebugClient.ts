@@ -26,10 +26,10 @@ import {
   selectWorkItemsByOriginConversation,
 } from "@exodus/client-runtime/work";
 import { selectAllBots, selectBotById } from "@exodus/client-runtime/bot";
+import { selectAutomationGrants } from "@exodus/client-runtime/automation";
+import { selectDisclosureGrants } from "@exodus/client-runtime/access";
 import {
-  selectAutomationGrants,
   selectAwaitingApprovalRules,
-  selectDisclosureGrants,
   selectObservationCursorHealth,
   selectObservationSubscriptions,
   selectSuppressedDeliveryBreakdown,

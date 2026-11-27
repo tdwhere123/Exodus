@@ -1,3 +1,5 @@
+export * from "./project/projectDispatch.ts";
+export * from "./project/projectModel.ts";
 export * from "./project/projectOperations.ts";
 export * from "./project/projectFaviconCache.ts";
 export * from "./project/savedViews.ts";

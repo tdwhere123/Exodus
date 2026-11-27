@@ -1,6 +1,7 @@
 import { SecretReference, type SecretProviderId } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { SecretProviderConfig, SecretProviderKind } from "@exodus/contracts/host";
+import { ONE_PASSWORD_PROVIDER_KIND } from "@exodus/secret-provider-definitions/onepassword";
 import { builtInSecretProviderDefinitions } from "@exodus/secret-provider-definitions/registry";
 import { invalidSecretReferenceText } from "@exodus/client-runtime/access";
 import { hasFeatureFlag } from "@exodus/client-runtime/host";
@@ -12,7 +13,7 @@ import { AlertTriangleIcon, CheckIcon, KeyRoundIcon, RefreshCwIcon, TypeIcon } f
 import { useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
-import { OnePasswordIcon } from "../Icons";
+import { OnePasswordIcon, type Icon } from "../Icons";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
@@ -32,6 +33,13 @@ export interface SecretSource {
 const NO_SECRET_SOURCES: ReadonlyArray<SecretSource> = [];
 const STORED_VALUE = "__stored__";
 const decodeSecretReference = Schema.decodeUnknownOption(SecretReference);
+const SECRET_PROVIDER_ICONS: Readonly<Record<string, Icon>> = {
+  [ONE_PASSWORD_PROVIDER_KIND]: OnePasswordIcon,
+};
+
+function secretProviderSourceIcon(kind: string | undefined): Icon {
+  return (kind !== undefined ? SECRET_PROVIDER_ICONS[kind] : undefined) ?? OnePasswordIcon;
+}
 
 /** Secret providers a setting can point at; empty when the environment cannot read references. */
 export function useSecretSources(environmentId: EnvironmentId): ReadonlyArray<SecretSource> {
@@ -65,7 +73,9 @@ function SourceLabel(props: {
 /** Picks Value (`null`) or one of `sources`; a `value` no longer among them stays listed. */
 export function SecretSourceSelect(props: {
   readonly value: SecretProviderId | null;
-  readonly sources: ReadonlyArray<Pick<SecretSource, "id" | "label">>;
+  readonly sources: ReadonlyArray<
+    Pick<SecretSource, "id" | "label"> & { readonly kind?: string }
+  >;
   readonly label: string;
   readonly disabled?: boolean;
   readonly onValueChange: (provider: SecretProviderId | null) => void;
@@ -94,7 +104,15 @@ export function SecretSourceSelect(props: {
         title={title}
       >
         <SelectValue>
-          <SourceIcon icon={value === null ? TypeIcon : known ? OnePasswordIcon : KeyRoundIcon} />
+          <SourceIcon
+            icon={
+              value === null
+                ? TypeIcon
+                : known
+                  ? secretProviderSourceIcon(sources.find((source) => source.id === value)?.kind)
+                  : KeyRoundIcon
+            }
+          />
         </SelectValue>
       </SelectTrigger>
       <SelectPopup align="start" alignItemWithTrigger={false}>
@@ -106,7 +124,7 @@ export function SecretSourceSelect(props: {
         </SelectItem>
         {sources.map((source) => (
           <SelectItem key={source.id} value={source.id}>
-            <SourceLabel icon={OnePasswordIcon} label={source.label} />
+            <SourceLabel icon={secretProviderSourceIcon(source.kind)} label={source.label} />
           </SelectItem>
         ))}
         {known ? null : (

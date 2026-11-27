@@ -7,6 +7,7 @@ import {
 } from "@exodus/contracts/access";
 import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import type { ServerConfig, ServerSettings } from "@exodus/contracts/host";
+import { ONE_PASSWORD_INVALID_REFERENCE_MESSAGE } from "@exodus/secret-provider-definitions/onepassword";
 import { builtInSecretProviderDefinitions } from "@exodus/secret-provider-definitions/registry";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -173,7 +174,7 @@ const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
 // Secret provider packages author this text in English; the same English, translatable here.
 const INVALID_REFERENCE_MESSAGES: ReadonlyMap<string, string> = new Map([
   [
-    "Use a 1Password reference like op://vault/item/field.",
+    ONE_PASSWORD_INVALID_REFERENCE_MESSAGE,
     msg("Use a 1Password reference like {example}.", { example: "op://vault/item/field" }),
   ],
 ]);

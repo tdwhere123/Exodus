@@ -34,12 +34,14 @@ import { RpcClientError } from "effect/rpc";
 
 import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/registry.ts";
 import { scopeRequiredError } from "../../../src/transport/rpc/client.ts";
+import { followObservationProjection } from "../../../src/observation/feed/subscription.ts";
+import {
+  followPhysicalResourceAdmission,
+  selectPhysicalResourceWaitSummary,
+} from "../../../src/host/admission/subscription.ts";
 import {
   createExodusEnvironmentStreams,
-  followObservationProjection,
-  followPhysicalResourceAdmission,
   getExodusEnvironmentStreams,
-  selectPhysicalResourceWaitSummary,
 } from "../../../src/protocol/projection/subscriptions.ts";
 
 const t0 = "2026-11-26T00:00:00.000Z";

@@ -18,14 +18,14 @@ import {
   request,
   requestGuarded,
 } from "../../transport/rpc/client.ts";
-import type { EnvironmentProject } from "../../execution/engine/projection/models.ts";
+import type { EnvironmentProject } from "./projectModel.ts";
 import {
   createAtomCommandScheduler,
   createEnvironmentCommand,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
 } from "../../transport/rpc/runtime.ts";
-import { createProject, deleteProject, updateProject } from "../../legacy-ade/thread-controls/commands.ts";
+import { createProject, deleteProject, updateProject } from "./projectDispatch.ts";
 import type { EnvironmentRegistry } from "../../host/connection/supervisor/registry.ts";
 import { createFileMetadataAtoms } from "../files/fileMetadata.ts";
 import { resolveWorkspaceFilePath } from "@exodus/shared/path";
@@ -34,7 +34,7 @@ export type {
   CreateProjectInput,
   DeleteProjectInput,
   UpdateProjectInput,
-} from "../../legacy-ade/thread-controls/commands.ts";
+} from "./projectDispatch.ts";
 
 export type OptimisticProjectFile = {
   readonly data: ProjectReadFileResult;

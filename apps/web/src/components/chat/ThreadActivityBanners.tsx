@@ -10,8 +10,8 @@ import {
   presentPendingBackgroundWork,
   presentProviderGoal,
   type RunStopPresentation,
-  childThreadInputsTitle,
 } from "@exodus/client-runtime/execution";
+import { childThreadInputsTitle } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { commandDisplayText } from "@exodus/client-runtime/execution/work-log";
 import { formatDuration } from "@exodus/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";

@@ -13,7 +13,7 @@ import {
 
 import { isReasoningSelect } from "../../execution/provider/modelTraits.ts";
 import type { ThreadStructure } from "../../execution/engine/projection/models.ts";
-import { REASONING_EFFORT_OPTION_IDS } from "../../execution/engine/runtime/threadExecution.ts";
+import { REASONING_EFFORT_OPTION_IDS } from "../../execution/provider/modelTraits.ts";
 
 export type HandoffTimelineRun = Pick<
   OrchestrationV2Run,

@@ -1,9 +1,6 @@
 import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestsOf } from "../../../workspace/source-control/pull-request/links/threadPullRequests.ts";
-import type {
-  ThreadLinkedPullRequest,
-  OrchestrationProjectShell,
-} from "@exodus/contracts/workspace";
+import type { ThreadLinkedPullRequest } from "@exodus/contracts/workspace";
 import type {
   EnvironmentId,
   MessageId,
@@ -26,10 +23,8 @@ import type { MFunctionType } from "gt-i18n/types";
 
 import { formatSubagentDisplayTitle } from "../subagents/subagentDisplay.ts";
 
-export interface EnvironmentProject extends OrchestrationProjectShell {
-  readonly environmentId: EnvironmentId;
-  readonly isScratch?: true;
-}
+export type { EnvironmentProject } from "../../../workspace/project/projectModel.ts";
+export { scopeProject } from "../../../workspace/project/projectModel.ts";
 
 /**
  * The projection stays nested so the server projection and all structurally
@@ -262,13 +257,6 @@ function shellRuntime(thread: OrchestrationV2ThreadShell): ThreadRuntimeSummary 
     usageLimitResetAt: thread.usageLimitResetAt ?? null,
     updatedAt: iso(thread.updatedAt),
   };
-}
-
-export function scopeProject(
-  environmentId: EnvironmentId,
-  project: OrchestrationProjectShell,
-): EnvironmentProject {
-  return { ...project, environmentId };
 }
 
 export type PendingSubagentRequest = "approval" | "user_input";

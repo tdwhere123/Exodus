@@ -2,9 +2,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   emptyDomainProjectionState,
-  selectPhysicalResourceWaitSummary,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
+import { selectPhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
 import {
   emptyObservationProjectionState,
   foldObservationProjectionStream,

@@ -1,5 +1,8 @@
 import type { IssueState, IssueTrackerKind } from "@exodus/contracts/workspace";
-import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
+import {
+  builtInStandaloneIssueTrackerDefinitions,
+  sourceControlClients,
+} from "@exodus/client-runtime/workspace/source-control";
 import { CircleCheckIcon, CircleDotIcon, CircleSlashIcon, TicketIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
@@ -11,9 +14,9 @@ import { PULL_REQUEST_STATE_PRESENTATION } from "../pullRequest/pullRequestIcons
 
 export const IssueGlyph = { issue: CircleDotIcon } as const;
 
-/** Name and mark per standalone tracker kind; one missing here falls back to its kind and a ticket. */
-const STANDALONE_TRACKERS: Partial<Record<string, { providerName: string; Icon: Icon }>> = {
-  linear: { providerName: "Linear", Icon: LinearIcon },
+/** Mark per standalone tracker kind; the registry owns the display name. */
+const STANDALONE_TRACKER_ICONS: Partial<Record<string, Icon>> = {
+  linear: LinearIcon,
 };
 
 /** A git host's tracker wears the host's own icon and name; a standalone tracker wears its kind. */
@@ -21,7 +24,11 @@ export function issueTrackerPresentation(tracker: IssueTrackerKind | string) {
   if (sourceControlClients.find(tracker) !== undefined) {
     return getSourceControlPresentationForKind(tracker);
   }
-  return STANDALONE_TRACKERS[tracker] ?? { providerName: tracker, Icon: TicketIcon };
+  const definition = builtInStandaloneIssueTrackerDefinitions.find(tracker);
+  return {
+    providerName: definition?.displayName ?? tracker,
+    Icon: STANDALONE_TRACKER_ICONS[tracker] ?? TicketIcon,
+  };
 }
 
 /**

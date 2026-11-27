@@ -1,6 +1,8 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { SecretProviderConfig } from "@exodus/contracts/host";
 import type { SecretProviderId } from "@exodus/contracts/access";
+import { builtInSecretProviderDefinitions } from "@exodus/secret-provider-definitions/registry";
+import { ONE_PASSWORD_PROVIDER_KIND } from "@exodus/secret-provider-definitions/onepassword";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
@@ -31,11 +33,15 @@ import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { useSearchableSetting } from "./settingsSearch";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 
-const SECRET_PROVIDER_KINDS: Readonly<
-  Record<string, { readonly name: string; readonly icon: Icon }>
-> = {
-  one_password: { name: "1Password", icon: OnePasswordIcon },
+const SECRET_PROVIDER_ICONS: Readonly<Record<string, Icon>> = {
+  [ONE_PASSWORD_PROVIDER_KIND]: OnePasswordIcon,
 };
+
+function secretProviderKindPresentation(kind: string) {
+  const icon = SECRET_PROVIDER_ICONS[kind];
+  const name = builtInSecretProviderDefinitions.find(kind)?.label;
+  return icon === undefined || name === undefined ? undefined : { name, icon };
+}
 
 export function SecretsSettingsPanel() {
   const setting = useSearchableSetting();
@@ -137,7 +143,7 @@ function EnvironmentSecretProviders({
             const kind =
               classified.kind === "unsupported"
                 ? undefined
-                : SECRET_PROVIDER_KINDS[classified.kind];
+                : secretProviderKindPresentation(classified.kind);
             return (
               <SettingsRow
                 key={id}
@@ -150,7 +156,7 @@ function EnvironmentSecretProviders({
                   </span>
                 }
                 description={
-                  classified.kind === "one_password" && kind ? (
+                  classified.kind === ONE_PASSWORD_PROVIDER_KIND && kind ? (
                     <span className="flex min-w-0 items-center gap-1">
                       <span className="shrink-0">{kind.name} ·</span>
                       <RedactedSensitiveText

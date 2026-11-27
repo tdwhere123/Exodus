@@ -352,6 +352,7 @@ export default defineConfig({
           "packages/client-runtime/src/host/connection/lifecycle/outdatedHostUpdate.ts",
           "packages/client-runtime/src/host/connection/relay/**",
           "packages/client-runtime/src/protocol/projection/subscriptions.ts",
+          "packages/client-runtime/src/host/admission/subscription.ts",
         ],
         rules: { "exodus/no-rpc-permission-bypass": ["error", { allowRawClientAccess: false }] },
       },

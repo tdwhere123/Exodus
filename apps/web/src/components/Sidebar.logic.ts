@@ -1,9 +1,7 @@
 import type { EnvironmentServerConfig } from "@exodus/client-runtime/host/connection";
 import { scopeThreadRef, scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
-import {
-  resolveThreadWorkingStartedAt,
-  isShownUnderParent,
-} from "@exodus/client-runtime/execution";
+import { resolveThreadWorkingStartedAt } from "@exodus/client-runtime/execution";
+import { isShownUnderParent } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@exodus/shared/threadPullRequests";
 import { msg } from "gt-react";

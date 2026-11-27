@@ -1,13 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
+import { type EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import {
-  type EnvironmentThreadShell,
   isListedSettledThread,
   settledShelfFrontier,
   sortOlderSettledScopes,
   unloadedOlderSettledCount,
   wantedOlderSettledPages,
   type OlderSettledScope,
-} from "@exodus/client-runtime/execution";
+} from "@exodus/client-runtime/legacy-ade/thread-shell";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { useEffect, useState } from "react";
 

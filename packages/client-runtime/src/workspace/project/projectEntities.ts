@@ -4,7 +4,7 @@ import type { OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
 import type { ScopedProjectRef, ServerConfig } from "@exodus/contracts/host";
 import { Atom } from "effect/reactivity";
 
-import { type EnvironmentProject, scopeProject } from "../../execution/engine/projection/models.ts";
+import { type EnvironmentProject, scopeProject } from "./projectModel.ts";
 import { isScratchProject } from "./projectPredicates.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "../../host/connection/connections.ts";
 import { arrayElementsEqual, parseProjectKey, projectKey, projectRefsEqual } from "../../protocol/identity/entities.ts";

@@ -4,8 +4,8 @@ import {
   type EnvironmentThreadShell,
   type PendingSubagentRequest,
   presentThreadShell,
-  isShownUnderParent,
 } from "@exodus/client-runtime/execution";
+import { isShownUnderParent } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@exodus/client-runtime/protocol/identity";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";

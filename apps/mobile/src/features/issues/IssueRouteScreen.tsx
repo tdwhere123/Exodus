@@ -5,7 +5,7 @@ import {
   sourceControlClients,
   createIssueCommentPager,
 } from "@exodus/client-runtime/workspace/source-control";
-import { visibleLinkedThreads } from "@exodus/client-runtime/execution";
+import { visibleLinkedThreads } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import type {
   IssueComment,
   IssueEvent,

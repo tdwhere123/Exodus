@@ -28,9 +28,9 @@ import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
 import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/host/connection";
 import {
   type EnvironmentThreadShell,
-  childThreadInputsTitle,
   resolveProviderSkillsForCwd,
 } from "@exodus/client-runtime/execution";
+import { childThreadInputsTitle } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import {
   type HandoffEndpoints,
   queuedRunEditBlockedReason,

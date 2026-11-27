@@ -39,26 +39,32 @@ import {
   makePauseObservationSubscriptionEnvelope,
   makeResumeObservationSubscriptionEnvelope,
   makeDeleteObservationSubscriptionEnvelope,
+} from "../../src/observation/subscription/envelopes.ts";
+import {
   makeCreateAutomationRuleEnvelope,
   makeUpdateAutomationRuleEnvelope,
   makePauseAutomationRuleEnvelope,
   makeResumeAutomationRuleEnvelope,
   makeRevokeAutomationRuleEnvelope,
   makeConfirmAutomationProposalEnvelope,
-  makeGrantSourceDisclosureEnvelope,
-  makePutAutomationGrantEnvelope,
   makeRejectAutomationProposalEnvelope,
+} from "../../src/automation/rule/envelopes.ts";
+import {
+  makePutAutomationGrantEnvelope,
   makeRevokeAutomationGrantEnvelope,
+} from "../../src/automation/grant/envelopes.ts";
+import { selectAutomationGrants } from "../../src/automation/rule/selectors.ts";
+import {
+  makeGrantSourceDisclosureEnvelope,
   makeRevokeSourceDisclosureEnvelope,
-} from "../../src/observation/subscription/envelopes.ts";
+} from "../../src/access/disclosure/envelopes.ts";
+import { selectDisclosureGrants } from "../../src/access/disclosure/selectors.ts";
 import {
   classifyObservationRuleLifecycle,
   classifySuppressedDelivery,
-  selectAutomationGrants,
   selectAwaitingApprovalRules,
   selectBotlessSubscriptions,
   selectCoverageIntervalsForSubscription,
-  selectDisclosureGrants,
   selectObservationCursorHealth,
   selectObservationDeliveriesByChannel,
   selectObservationRules,

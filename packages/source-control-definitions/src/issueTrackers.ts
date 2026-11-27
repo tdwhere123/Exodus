@@ -11,6 +11,7 @@ export interface ParsedStandaloneIssueUrl {
 export interface StandaloneIssueTrackerDefinition {
   readonly kind: IssueTrackerKind;
   readonly host: string;
+  readonly displayName: string;
   readonly parseIssueUrl: (url: URL) => ParsedStandaloneIssueUrl | null;
 }
 
@@ -59,5 +60,5 @@ export function makeStandaloneIssueTrackerDefinitionRegistry(
 }
 
 export const builtInStandaloneIssueTrackerDefinitions = makeStandaloneIssueTrackerDefinitionRegistry(
-  [linearIssueTrackerDefinition],
+  [{ ...linearIssueTrackerDefinition, displayName: "Linear" }],
 );

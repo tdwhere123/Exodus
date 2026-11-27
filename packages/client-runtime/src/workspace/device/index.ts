@@ -1,3 +1,4 @@
+export type { DeviceScreenSize } from "./stream/types.ts";
 export * from "./stream/stream.ts";
 export * from "./stream/frame.ts";
 export * from "./stream/hubAccess.ts";

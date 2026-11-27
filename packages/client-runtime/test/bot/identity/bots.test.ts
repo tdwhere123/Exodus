@@ -17,7 +17,8 @@ import { Atom } from "effect/reactivity";
 import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/registry.ts";
 import { createExodusDispatchCommand } from "../../../src/protocol/command/command.ts";
 import { applyDomainProjectionStreamItem, emptyDomainProjectionState } from "../../../src/protocol/projection/projectionReducer.ts";
-import { makeCreateBotEnvelope, makeGrantBotProjectEnvelope, makeRenameBotEnvelope, makeRetryFailedBatchFromCardEnvelope, makeRetryFailedBotBatchEnvelope, makeRevokeBotProjectEnvelope, makeSetBotSkillEnabledEnvelope, makeSetBotSkillsConfigEnvelope, makeSetMainBotEnvelope, makeUpdateBotAvatarEnvelope, makeUpdateBotDefaultModelEnvelope } from "../../../src/bot/identity/envelopes.ts";
+import { makeCreateBotEnvelope, makeRenameBotEnvelope, makeRetryFailedBatchFromCardEnvelope, makeRetryFailedBotBatchEnvelope, makeSetBotSkillEnabledEnvelope, makeSetBotSkillsConfigEnvelope, makeSetMainBotEnvelope, makeUpdateBotAvatarEnvelope, makeUpdateBotDefaultModelEnvelope } from "../../../src/bot/identity/envelopes.ts";
+import { makeGrantBotProjectEnvelope, makeRevokeBotProjectEnvelope } from "../../../src/access/project-grants/envelopes.ts";
 import { selectActiveBots, selectAllBots, selectAllBotsModelReadiness, selectAvailableSkillsForBot, selectBotBatchCreateCardView, selectBotById, selectBotModelReadiness, selectBotSkillConfigs, selectBotSkillEnabledMap, selectMainBot } from "../../../src/bot/identity/selectors.ts";
 
 const timestamp = "2026-11-25T00:00:00.000Z";
