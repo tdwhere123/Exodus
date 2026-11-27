@@ -1,3 +1,5 @@
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 import type { ProjectId, ThreadId } from "@exodus/contracts";
 import type {
   BotId,
@@ -10,7 +12,7 @@ import type {
 } from "@exodus/contracts/exodus";
 
 import { selectActiveBots } from "./bots/selectors.ts";
-import { selectMainSendEligibility } from "./main/selectors.ts";
+import { selectMainActiveProjectGrant, selectMainBindingForBot } from "./main/selectors.ts";
 import { buildObservationNotificationFeed } from "./observation/feeds.ts";
 import {
   selectAwaitingApprovalRules,
@@ -139,6 +141,7 @@ function collectThreadAttentionItems(
   domainState: DomainProjectionState,
   threads: Iterable<ThreadAttentionInput> | undefined,
   filter: { readonly botId?: BotId; readonly projectId?: ProjectId },
+  resolve: MFunctionType,
 ): Array<PendingAttentionItem> {
   if (threads === undefined) return [];
   const threadBindings = selectThreadBindingIndex(domainState);
@@ -158,7 +161,7 @@ function collectThreadAttentionItems(
         ruleId: null,
         threadId: thread.id,
         waitingReason: null,
-        title: thread.title ?? "Approval requested",
+        title: thread.title ?? resolve(msg("Approval requested")),
         detail: null,
         occurredAt: thread.updatedAt,
         target,
@@ -175,7 +178,7 @@ function collectThreadAttentionItems(
         ruleId: null,
         threadId: thread.id,
         waitingReason: null,
-        title: thread.title ?? "Input requested",
+        title: thread.title ?? resolve(msg("Input requested")),
         detail: null,
         occurredAt: thread.pendingUserInputAt ?? thread.updatedAt,
         target,
@@ -189,31 +192,32 @@ function collectThreadAttentionItems(
 function collectDomainAttentionItems(
   domainState: DomainProjectionState,
   filter: { readonly botId?: BotId; readonly projectId?: ProjectId },
+  resolve: MFunctionType,
 ): Array<PendingAttentionItem> {
   const items: PendingAttentionItem[] = [];
   for (const bot of selectActiveBots(domainState)) {
-    const eligibility = selectMainSendEligibility(domainState, bot.botId);
+    const binding = selectMainBindingForBot(domainState, bot.botId);
     if (
-      !eligibility.eligible &&
-      eligibility.reason === "project_grant_required" &&
-      eligibility.binding !== null &&
-      eligibility.projectId !== null
+      binding !== null &&
+      binding.status === "valid" &&
+      binding.projectId !== null &&
+      selectMainActiveProjectGrant(domainState, bot.botId, binding.projectId) === null
     ) {
       const candidate: PendingAttentionItem = {
-        id: `project-grant:${bot.botId}:${eligibility.projectId}`,
+        id: `project-grant:${bot.botId}:${binding.projectId}`,
         kind: "project_grant_required",
         botId: bot.botId,
-        projectId: eligibility.projectId,
+        projectId: binding.projectId,
         workItemId: null,
         ruleId: null,
         threadId: null,
         waitingReason: null,
-        title: `${bot.name} awaits project permission`,
-        detail: eligibility.projectId,
-        occurredAt: eligibility.binding.updatedAt,
+        title: resolve(msg("{botName} awaits project permission", { botName: bot.name })),
+        detail: binding.projectId,
+        occurredAt: binding.updatedAt,
         target: {
           kind: "conversation",
-          conversationId: eligibility.binding.conversationId,
+          conversationId: binding.conversationId,
           presentation: "timeline",
         },
       };
@@ -245,6 +249,7 @@ function collectDomainAttentionItems(
 function collectAutomationAttentionItems(
   observationState: ObservationProjectionState,
   filter: { readonly botId?: BotId; readonly projectId?: ProjectId },
+  resolve: MFunctionType,
 ): Array<PendingAttentionItem> {
   const items: PendingAttentionItem[] = [];
   for (const rule of selectAwaitingApprovalRules(observationState)) {
@@ -257,7 +262,10 @@ function collectAutomationAttentionItems(
       ruleId: rule.ruleId,
       threadId: null,
       waitingReason: null,
-      title: rule.pendingProposal?.subject ?? rule.action.subject ?? "Automation approval required",
+      title:
+        rule.pendingProposal?.proposedAction.subject ??
+        rule.action.subject ??
+        resolve(msg("Automation approval required")),
       detail: rule.workflowName,
       occurredAt: rule.updatedAt,
       target: { kind: "automation", ruleId: rule.ruleId },
@@ -273,12 +281,14 @@ export function pendingAttentionItems(input: {
   readonly threads?: Iterable<ThreadAttentionInput>;
   readonly botId?: BotId;
   readonly projectId?: ProjectId;
+  readonly resolve?: MFunctionType;
 }): ReadonlyArray<PendingAttentionItem> {
   const observationState = input.observationState ?? emptyObservationProjectionState;
+  const resolve = input.resolve ?? mFallback;
   const items = [
-    ...collectThreadAttentionItems(input.domainState, input.threads, input),
-    ...collectDomainAttentionItems(input.domainState, input),
-    ...collectAutomationAttentionItems(observationState, input),
+    ...collectThreadAttentionItems(input.domainState, input.threads, input, resolve),
+    ...collectDomainAttentionItems(input.domainState, input, resolve),
+    ...collectAutomationAttentionItems(observationState, input, resolve),
   ];
 
   items.sort(
@@ -327,6 +337,7 @@ function collectObservationExecutionActivityItems(
     readonly projectId?: ProjectId;
     readonly subscriptionId?: ObservationSubscriptionId;
   },
+  resolve: MFunctionType,
 ): Array<ActivityFeedItem> {
   const items: ActivityFeedItem[] = [];
   const channelFilter =
@@ -350,7 +361,11 @@ function collectObservationExecutionActivityItems(
         botId,
         projectId,
         subscriptionId: delivery.subscriptionId,
-        title: rule?.action.subject ?? rule?.workflowName ?? sub?.targetKey ?? "Automation execution",
+        title:
+          rule?.action.subject ??
+          rule?.workflowName ??
+          sub?.targetKey ??
+          resolve(msg("Automation execution")),
         status: delivery.status,
         occurredAt: delivery.updatedAt,
         target: {
@@ -373,11 +388,13 @@ export function activityFeedItems(input: {
   readonly projectId?: ProjectId;
   readonly subscriptionId?: ObservationSubscriptionId;
   readonly limit?: number;
+  readonly resolve?: MFunctionType;
 }): ReadonlyArray<ActivityFeedItem> {
   const observationState = input.observationState ?? emptyObservationProjectionState;
+  const resolve = input.resolve ?? mFallback;
   const items: ActivityFeedItem[] = [
     ...collectWorkActivityItems(input.domainState, input),
-    ...collectObservationExecutionActivityItems(observationState, input),
+    ...collectObservationExecutionActivityItems(observationState, input, resolve),
   ];
 
   if (input.botId === undefined) {

@@ -909,7 +909,6 @@
     "staleDropThreshold": 15,
     "maxFunctionLines": {
       "apps/server/src/exodus/persona/PersonaMutations.ts#personaMutations": 151,
-      "apps/server/src/exodus/projections/ProjectionStream.ts#ExodusProjection.makeSubscription": 122,
       "apps/server/src/mcp/McpSessionRegistry.ts#McpSessionRegistry.make": 291,
       "apps/server/src/mcp/PreviewAutomationBroker.ts#PreviewAutomationBroker.invoke": 192,
       "apps/server/src/mcp/PreviewAutomationBroker.ts#classifyResponseError": 144,

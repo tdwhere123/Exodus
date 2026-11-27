@@ -70,23 +70,27 @@ const openStreamWakeups = Effect.fn("ExodusProjection.openWakeups")(function* (
   return wakeups;
 });
 
-const waitAndDrainWakeups = (wakeups: Queue.Queue<StreamWakeupSignal>) =>
-  Effect.gen(function* () {
-    const first = yield* Queue.take(wakeups);
-    const rest = yield* Queue.takeAll(wakeups);
-    let latestProviders: ReadonlyArray<ServerProvider> | undefined;
-    for (const signal of [first, ...rest]) {
-      if (signal.kind === "providers") latestProviders = signal.providers;
-    }
-    return latestProviders;
-  });
+// Hot wakeup drain inside the stream pagination loop; per-tick spans duplicate stream tracing.
+const waitAndDrainWakeups = Effect.fnUntraced(function* (wakeups: Queue.Queue<StreamWakeupSignal>) {
+  const first = yield* Queue.take(wakeups);
+  const rest = yield* Queue.clear(wakeups).pipe(
+    Effect.orElseSucceed((): ReadonlyArray<StreamWakeupSignal> => []),
+  );
+  let latestProviders: ReadonlyArray<ServerProvider> | undefined;
+  for (const signal of [first, ...rest]) {
+    if (signal.kind === "providers") latestProviders = signal.providers;
+  }
+  return latestProviders;
+});
 
-const readStreamBoundsInTx = (events: OrchestrationEventStore["Service"]) =>
-  Effect.gen(function* () {
-    const watermark = yield* events.prunedThroughSequence;
-    const latest = yield* events.latestExodusSequence;
-    return { watermark, head: Math.max(watermark, latest) };
-  });
+// Tiny helper already enclosed by traced page/snapshot read boundaries.
+const readStreamBoundsInTx = Effect.fnUntraced(function* (
+  events: OrchestrationEventStore["Service"],
+) {
+  const watermark = yield* events.prunedThroughSequence;
+  const latest = yield* events.latestExodusSequence;
+  return { watermark, head: Math.max(watermark, latest) };
+});
 
 const createReplayTailStream = (deps: {
   readonly sql: SqlClient.SqlClient;
@@ -114,72 +118,72 @@ const createReplayTailStream = (deps: {
     return { expired: false, through, rows } as const;
   });
 
-  const advanceTailStep = (state: ReplayCursorState) =>
-    Effect.gen(function* () {
-      const { sequence, replayHead } = state;
-      if (replayHead === sequence) {
-        yield* deps.sql
-          .withTransaction(
-            deps.readinessTracker.ensureMissingBotsFromDatabaseInTx(deps.sql, currentProviders),
-          )
-          .pipe(NodeSqliteClient.readOnly);
-        return [
-          [{ kind: "synchronized", cursor: deps.makeCursor(sequence) }],
-          Option.some({ sequence, replayHead: null }),
-        ] as const;
-      }
-
-      const step = yield* deps.sql
+  // Stream.paginate hot step; inner readEventLogPage carries the span boundary.
+  const advanceTailStep = Effect.fnUntraced(function* (state: ReplayCursorState) {
+    const { sequence, replayHead } = state;
+    if (replayHead === sequence) {
+      yield* deps.sql
         .withTransaction(
-          Effect.gen(function* () {
-            const page = yield* readEventLogPage(sequence, replayHead);
-            if (page.expired) return page;
-            const items: Array<DomainProjectionStreamItem> = [];
-            for (const { sequence: rowSequence, event } of page.rows) {
-              items.push({
-                kind: "delta",
-                delta: { cursor: deps.makeCursor(rowSequence), event },
-              });
-              const readinessDeltas = yield* deps.readinessTracker.projectEventInTx(
-                deps.sql,
-                rowSequence,
-                event,
-                currentProviders,
-              );
-              for (const delta of readinessDeltas) items.push({ kind: "delta", delta });
-            }
-            const lastSequence = page.rows.at(-1)?.sequence ?? sequence;
-            const nextSequence =
-              page.rows.length < PROJECTION_STREAM_PAGE_SIZE ? page.through : lastSequence;
-            if (replayHead === null && pendingProviders !== undefined) {
-              currentProviders = pendingProviders;
-              pendingProviders = undefined;
-              const providerDeltas = yield* deps.readinessTracker.reconcileProviders(
-                nextSequence,
-                currentProviders,
-              );
-              for (const delta of providerDeltas) items.push({ kind: "delta", delta });
-            }
-            return { expired: false as const, nextSequence, items };
-          }),
+          deps.readinessTracker.ensureMissingBotsFromDatabaseInTx(deps.sql, currentProviders),
         )
         .pipe(NodeSqliteClient.readOnly);
-
-      if (step.expired) {
-        return [
-          [{ kind: "snapshot_required", reason: "cursor_expired" }],
-          Option.none(),
-        ] as const;
-      }
-      if (replayHead === null && step.items.length === 0) {
-        const updatedProviders = yield* waitAndDrainWakeups(deps.wakeups);
-        if (updatedProviders !== undefined) pendingProviders = updatedProviders;
-      }
       return [
-        step.items,
-        Option.some({ sequence: step.nextSequence, replayHead }),
+        [{ kind: "synchronized", cursor: deps.makeCursor(sequence) }],
+        Option.some({ sequence, replayHead: null }),
       ] as const;
-    });
+    }
+
+    const step = yield* deps.sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const page = yield* readEventLogPage(sequence, replayHead);
+          if (page.expired) return page;
+          const items: Array<DomainProjectionStreamItem> = [];
+          for (const { sequence: rowSequence, event } of page.rows) {
+            items.push({
+              kind: "delta",
+              delta: { cursor: deps.makeCursor(rowSequence), event },
+            });
+            const readinessDeltas = yield* deps.readinessTracker.projectEventInTx(
+              deps.sql,
+              rowSequence,
+              event,
+              currentProviders,
+            );
+            for (const delta of readinessDeltas) items.push({ kind: "delta", delta });
+          }
+          const lastSequence = page.rows.at(-1)?.sequence ?? sequence;
+          const nextSequence =
+            page.rows.length < PROJECTION_STREAM_PAGE_SIZE ? page.through : lastSequence;
+          if (replayHead === null && pendingProviders !== undefined) {
+            currentProviders = pendingProviders;
+            pendingProviders = undefined;
+            const providerDeltas = yield* deps.readinessTracker.reconcileProviders(
+              nextSequence,
+              currentProviders,
+            );
+            for (const delta of providerDeltas) items.push({ kind: "delta", delta });
+          }
+          return { expired: false as const, nextSequence, items };
+        }),
+      )
+      .pipe(NodeSqliteClient.readOnly);
+
+    if (step.expired) {
+      return [
+        [{ kind: "snapshot_required", reason: "cursor_expired" }],
+        Option.none(),
+      ] as const;
+    }
+    if (replayHead === null && step.items.length === 0) {
+      const updatedProviders = yield* waitAndDrainWakeups(deps.wakeups);
+      if (updatedProviders !== undefined) pendingProviders = updatedProviders;
+    }
+    return [
+      step.items,
+      Option.some({ sequence: step.nextSequence, replayHead }),
+    ] as const;
+  });
 
   return (initial: ReplayCursorState) =>
     Stream.paginate<
@@ -225,7 +229,7 @@ export const makeProjectionSubscription = Effect.fn("ExodusProjection.makeSubscr
     const events = yield* OrchestrationEventStore;
 
     return ({ after }: DomainProjectionSubscribeRequest) =>
-      Stream.unwrapScoped(
+      Stream.unwrap(
         Effect.gen(function* () {
           // Subscribe before reading bounds so neither SQLite commits nor provider changes drop across snapshot boundary.
           const { commits, streamId } = yield* events.subscribeExodusCommits;

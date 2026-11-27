@@ -573,13 +573,23 @@ it.effect(
       const decodeEvt = Schema.decodeUnknownSync(ObservationEvent);
 
       yield* sql`
+        INSERT INTO exodus_source_refs (
+          source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+          author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at, metadata_json
+        ) VALUES
+          ('src-obs-zz-1', 'project', ${projectA}, 'environment_event', ${subProject}, 'obs-evt-zz-1',
+           'system', NULL, 1, 'digest-zz-1', 'committed', ${t1}, NULL, NULL),
+          ('src-obs-zz-2', 'project', ${projectA}, 'environment_event', ${subProject}, 'obs-evt-zz-2',
+           'system', NULL, 1, 'digest-zz-2', 'committed', ${t2}, NULL, NULL)
+      `;
+      yield* sql`
         INSERT INTO exodus_observation_events (
           event_id, subscription_id, dedupe_key, source_id, source_revision,
           occurred_at, received_at, relay_received_at, summary_title, payload_json, created_at
         )
         VALUES
-          ('obs-evt-zz-1', ${subProject}, 'd-zz-1', ${sourceA}, 2, ${t1}, ${t1}, NULL, 'Extra 1', '{}', ${t1}),
-          ('obs-evt-zz-2', ${subProject}, 'd-zz-2', ${sourceA}, 3, ${t2}, ${t2}, NULL, 'Extra 2', '{}', ${t2})
+          ('obs-evt-zz-1', ${subProject}, 'd-zz-1', 'src-obs-zz-1', 1, ${t1}, ${t1}, NULL, 'Extra 1', '{}', ${t1}),
+          ('obs-evt-zz-2', ${subProject}, 'd-zz-2', 'src-obs-zz-2', 1, ${t2}, ${t2}, NULL, 'Extra 2', '{}', ${t2})
       `;
 
       const firstPage = yield* query.snapshot({ botId: botA, limit: 1 });

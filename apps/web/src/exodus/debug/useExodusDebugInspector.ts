@@ -3,7 +3,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   emptyDomainProjectionState,
   emptyObservationProjectionState,
-  foldObservationProjectionUpdates,
+  foldObservationProjectionStream,
   selectMainBindingForBot,
   selectMainBot,
   selectPhysicalResourceWaitSummary,
@@ -269,7 +269,7 @@ function useObservationInspector(
       setRefreshError({ environmentId, value: formatDebugFailureCause(result.cause) });
       return;
     }
-    const folded = foldObservationProjectionUpdates(
+    const folded = foldObservationProjectionStream(
       [{ kind: "snapshot", snapshot: result.value }],
       emptyObservationProjectionState,
     );

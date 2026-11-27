@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   Bot,
+  BotId,
   BotModelReadiness,
   BotProjectGrant,
   BotSkillConfig,

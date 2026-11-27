@@ -38,7 +38,11 @@ describe("client-runtime multi-dimensional Bot presence selectors", () => {
     const convA = ConversationId.make("conv:multi");
     const bindA = BindingId.make("bind:multi");
     const threadA = ThreadId.make("thread:multi");
-    const model = { instanceId: ProviderInstanceId.make("pi"), model: "claude", effort: null };
+    const model = {
+      instanceId: ProviderInstanceId.make("pi"),
+      model: "anthropic/claude-sonnet",
+      effort: "medium" as const,
+    };
 
     const activeBot = decodeBot({
       botId: botA,

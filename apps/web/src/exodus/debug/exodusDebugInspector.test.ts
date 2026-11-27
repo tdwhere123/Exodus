@@ -2,11 +2,11 @@ import {
   emptyDomainProjectionState,
   emptyObservationProjectionState,
   foldDomainProjectionStream,
-  foldObservationProjectionUpdates,
+  foldObservationProjectionStream,
   getExodusEnvironmentStreams,
 } from "@exodus/client-runtime/exodus";
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
-import { PositiveInt, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
+import { EventId, PositiveInt, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
 import {
   AnchorId,
   AutomationGrant,
@@ -31,7 +31,7 @@ import {
   ObservationDelivery,
   ObservationDeliveryId,
   ObservationEventId,
-  ObservationProjectionUpdate,
+  ObservationProjectionStreamItem,
   ObservationRule,
   ObservationRuleId,
   ObservationSubscription,
@@ -99,7 +99,7 @@ const decodeObservationRule = Schema.decodeUnknownSync(ObservationRule);
 const decodeObservationDelivery = Schema.decodeUnknownSync(ObservationDelivery);
 const decodeAutomationGrant = Schema.decodeUnknownSync(AutomationGrant);
 const decodeDisclosureGrant = Schema.decodeUnknownSync(SourceDisclosureGrant);
-const decodeObservationUpdate = Schema.decodeUnknownSync(ObservationProjectionUpdate);
+const decodeObservationStreamItem = Schema.decodeUnknownSync(ObservationProjectionStreamItem);
 const decodeReceipt = Schema.decodeUnknownSync(CommandReceipt);
 
 describe("resolveExodusDebugBarEnabled", () => {
@@ -150,9 +150,12 @@ describe("buildObservationHealthView", () => {
     };
 
     const updates = [
-      decodeObservationUpdate({
+      decodeObservationStreamItem({
         kind: "snapshot",
         snapshot: {
+          cursor: ProjectionCursor.make({ streamId: "obs-test-epoch", sequence: 10 }),
+          events: [],
+          correlations: [],
           subscriptions: [
             decodeObservationSubscription({
               subscriptionId: subCompleteId,
@@ -487,47 +490,71 @@ describe("buildObservationHealthView", () => {
           ],
         },
       }),
-      decodeObservationUpdate({
-        kind: "upsert_cursor",
-        cursor: decodeObservationCursor({
-          subscriptionId: subPartialId,
-          cursorValue: "c-2-caught-up",
-          coverageMode: "full_catchup",
-          coveredFromAt: T0,
-          coveredThroughAt: T2,
-          gapReason: null,
-          lastSyncAt: T2,
-          version: EntityVersion.make(2),
-        }),
+      decodeObservationStreamItem({
+        kind: "delta",
+        delta: {
+          cursor: ProjectionCursor.make({ streamId: "obs-test-epoch", sequence: 11 }),
+          eventId: EventId.make("obs-proj-evt-11"),
+          requestId: null,
+          occurredAt: T2,
+          change: {
+            kind: "upsert",
+            entity: {
+              entity: "cursor",
+              value: decodeObservationCursor({
+                subscriptionId: subPartialId,
+                cursorValue: "c-2-caught-up",
+                coverageMode: "full_catchup",
+                coveredFromAt: T0,
+                coveredThroughAt: T2,
+                gapReason: null,
+                lastSyncAt: T2,
+                version: EntityVersion.make(2),
+              }),
+            },
+          },
+        },
       }),
-      decodeObservationUpdate({
-        kind: "upsert_delivery",
-        delivery: decodeObservationDelivery({
-          deliveryId: ObservationDeliveryId.make("obs-del-3"),
-          subscriptionId: subCompleteId,
-          ruleId: rulePausedId,
-          ruleVersion: EntityVersion.make(1),
-          channel: "worker_execution",
-          grantId,
-          grantRevision: Revision.make(1),
-          coalesceKey: "k-3",
-          eventIds: [ObservationEventId.make("obs-evt-3")],
-          sourceRefs: [{ sourceId: SourceId.make("src-obs-3"), revision: Revision.make(1) }],
-          sealedAction: null,
-          timingGeneration: null,
-          dueMonoMs: null,
-          claimGeneration: null,
-          claimedMonoMs: null,
-          status: "suppressed_offline",
-          executionRef: null,
-          reason: "client offline",
-          createdAt: T2,
-          updatedAt: T2,
-        }),
+      decodeObservationStreamItem({
+        kind: "delta",
+        delta: {
+          cursor: ProjectionCursor.make({ streamId: "obs-test-epoch", sequence: 12 }),
+          eventId: EventId.make("obs-proj-evt-12"),
+          requestId: null,
+          occurredAt: T2,
+          change: {
+            kind: "upsert",
+            entity: {
+              entity: "delivery",
+              value: decodeObservationDelivery({
+                deliveryId: ObservationDeliveryId.make("obs-del-3"),
+                subscriptionId: subCompleteId,
+                ruleId: rulePausedId,
+                ruleVersion: EntityVersion.make(1),
+                channel: "worker_execution",
+                grantId,
+                grantRevision: Revision.make(1),
+                coalesceKey: "k-3",
+                eventIds: [ObservationEventId.make("obs-evt-3")],
+                sourceRefs: [{ sourceId: SourceId.make("src-obs-3"), revision: Revision.make(1) }],
+                sealedAction: null,
+                timingGeneration: null,
+                dueMonoMs: null,
+                claimGeneration: null,
+                claimedMonoMs: null,
+                status: "suppressed_offline",
+                executionRef: null,
+                reason: "client offline",
+                createdAt: T2,
+                updatedAt: T2,
+              }),
+            },
+          },
+        },
       }),
     ];
 
-    const folded = foldObservationProjectionUpdates(updates, emptyObservationProjectionState);
+    const folded = foldObservationProjectionStream(updates, emptyObservationProjectionState);
     const view = buildObservationHealthView(folded, T2);
 
     expect(view.subscriptions).toHaveLength(4);

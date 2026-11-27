@@ -736,12 +736,19 @@ it.effect(
         status,
         auth: { status: "authenticated", type: "pi" },
         checkedAt: now,
-        models: [{ slug: "claude-sonnet", name: "Claude Sonnet", isCustom: false, capabilities: null }],
+        models: [
+          {
+            slug: "anthropic/claude-sonnet",
+            name: "Claude Sonnet",
+            isCustom: false,
+            capabilities: null,
+          },
+        ],
         slashCommands: [],
         skills: [],
       });
 
-      const providersRef = yield* Ref.make<ReadonlyArray<ServerProvider>>([makeProvider("down")]);
+      const providersRef = yield* Ref.make<ReadonlyArray<ServerProvider>>([makeProvider("error")]);
       const changesPubSub = yield* PubSub.unbounded<ReadonlyArray<ServerProvider>>();
       const liveTestLayer = Layer.merge(
         testLayer,
@@ -788,7 +795,7 @@ it.effect(
           lifecycle: "active" as const,
           deletionBarrierAt: null,
           isMain: true,
-          defaultModel: { instanceId: piInstance, model: "claude-sonnet", effort: null },
+          defaultModel: { instanceId: piInstance, model: "anthropic/claude-sonnet", effort: null },
           version: EntityVersion.make(1),
           createdAt: now,
           updatedAt: now,
@@ -799,7 +806,7 @@ it.effect(
             default_provider_instance_id, default_model, default_effort, version, created_at, updated_at
           ) VALUES (
             ${targetBotId}, 'Readiness Bot', NULL, 'green', 'active', NULL, 1,
-            ${piInstance}, 'claude-sonnet', NULL, 1, ${now}, ${now}
+            ${piInstance}, 'anthropic/claude-sonnet', NULL, 1, ${now}, ${now}
           )
         `;
         yield* events.appendExodusEvents([

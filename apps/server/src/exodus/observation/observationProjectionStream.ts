@@ -1,4 +1,4 @@
-import { EventId, NonNegativeInt } from "@exodus/contracts";
+import { EventId, NonNegativeInt, PositiveInt } from "@exodus/contracts";
 import {
   type InternalFault,
   ObservationInstant,
@@ -9,7 +9,6 @@ import {
   type ObservationSnapshotRequest,
   type ObservationSubscribeRequest,
   ObservationSubscription,
-  PositiveInt,
   ProjectionCursor,
   RequestId,
 } from "@exodus/contracts/exodus";

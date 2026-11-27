@@ -213,15 +213,13 @@ export {
 } from "./observation/envelopes.ts";
 export {
   applyObservationProjectionStreamItem,
-  applyObservationProjectionUpdate,
   coverageIntervalKey,
   emptyObservationProjectionState,
   foldObservationProjectionStream,
-  foldObservationProjectionUpdates,
   type ObservationProjectionSnapshot,
+  type ObservationProjectionSnapshotPage,
   type ObservationProjectionState,
   type ObservationProjectionStreamItem,
-  type ObservationProjectionUpdate,
 } from "./observation/state.ts";
 export {
   classifyObservationRuleLifecycle,
@@ -266,12 +264,55 @@ export {
 export {
   createExodusEnvironmentStreams,
   followObservationProjection,
+  followPhysicalResourceAdmission,
   getExodusEnvironmentStreams,
   selectPhysicalResourceWaitSummary,
+  subscribePhysicalResourceAdmission,
   type ExodusEnvironmentStreams,
   type ExodusEnvironmentStreamsOptions,
   type PhysicalResourceWaitSummary,
 } from "./subscriptions.ts";
+export {
+  selectBotReadiness,
+  selectBotReadinessMap,
+  selectThreadBindingIndex,
+  selectUnviewedWorkDeliveriesForBot,
+  selectWorkItemsForBot,
+  type ThreadBindingContext,
+  type UnviewedWorkDelivery,
+} from "./projection.ts";
+export {
+  activityFeedItems,
+  pendingAttentionItems,
+  type ActivityFeedItem,
+  type ActivityFeedItemKind,
+  type PendingAttentionItem,
+  type PendingAttentionKind,
+  type ThreadAttentionInput,
+} from "./attention.ts";
+export {
+  selectAllBotsPresence,
+  selectBotPresence,
+  type BotBackgroundWorkPresenceDimension,
+  type BotConversationPresenceDimension,
+  type BotLifecyclePresenceDimension,
+  type BotNewOutcomesPresenceDimension,
+  type BotPendingAttentionPresenceDimension,
+  type BotPresenceDimensions,
+  type BotPresencePrimaryHint,
+  type BotPresenceSelectionInput,
+  type BotPresenceSummary,
+  type BotUnreadPresenceDimension,
+  type DirectConversationPresenceState,
+} from "./presence.ts";
+export {
+  CLIENT_LOCAL_RESOURCE_KINDS,
+  createResolveResourceRefCommand,
+  createResourceRefResolutionInvoker,
+  makeMilestoneDeepLinkOpenRequest,
+  requiresServerResourceResolution,
+  resourceRefIdentityKey,
+} from "./notifications.ts";
 export {
   aggregateAttributedUsage,
   buildUsageProjectionState,
