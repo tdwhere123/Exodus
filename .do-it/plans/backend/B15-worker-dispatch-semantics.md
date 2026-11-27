@@ -2,7 +2,7 @@
 
 | 状态    | 依赖  | 实现                                                                                              | 评审                                         |
 | ------- | ----- | ------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| planned | B13R2 | AGY2 Hydrogen（合同与删除）+ Sol（回报与提问路由）+ AGY1 Hydrogen（送达）+ Grok（验收改写与门禁） | Astra 单评审一轮（队列、权限通道与因果红线） |
+| done    | B13R2 | AGY2 Hydrogen（合同与删除）+ Sol（回报与提问路由）+ AGY1 Hydrogen（送达）+ Grok（验收改写与门禁） | Astra 单评审一轮（队列、权限通道与因果红线） |
 
 **规范**：[product](../../specs/product.md) D14、D18、D19、D22、D27；[conversations §3、§8、§10](../../specs/conversations.md#8-worker)；[architecture](../../specs/architecture.md) 权威域表的 Work 与 Automation 行、受控 Automation 执行。来源：F0 产品修订（2026-11-26）。
 
@@ -96,4 +96,36 @@
 
 ## 完成记录
 
-（待填写）
+- **提交范围与基线**：本地 `main` 提交 `6e981d90`..`d4e219ec`（贯穿 `B15a`..`B15f` `6e981d90`–`6fbef2f2` + Astra 单评审一轮红线修复 `843a5047`..`d4e219ec`）及本收口提交，合入基线为 `B16`（`ff7a1480`），零远程推送。
+- **核心交付**：
+  - **契约、迁移与用户直接派发清零**：删除 `WorkStartWorkerCommand`（`work.startWorker`）、`origin.initiator.kind = "user"`、`actor.kind === "user"` 分支、`grantProjectAccessOnConfirm`、`client-runtime` 用户派发封装及 `apps/web/src/exodus/debug/` 用户派发入口，将受信任派发统一收敛至 `WorkService` 内部 `InternalStartWorkerCommand`（`internal.work.startWorker`）；新增 SQLite 迁移 `019_WorkerDispatchAndReports.ts`（`BUILD_MIGRATION_HEAD = 19`），重建 `exodus_work_items`（仅保留 `bot` / `automation` / `workflow_step`，将未终态历史 `'user'` 行与 attempt 置为 `'cancelled'` 使零迁移行获得 Bot 路由或唤醒权，新增 `waiting_reason = 'project_grant_approval'`、`status = 'rejected'` / `rejection_reason`、`causal_root_id` / `causal_depth`）、重建 `exodus_source_refs`（纳入 `native_kind = 'automation_report'`）、新建 `exodus_project_grant_requests` 与 `exodus_automation_reports` 并在 `exodus_observation_rules` 新增 `report_target_conversation_id`。
+  - **Pre-flight 核心算法、Bot 完成回报与因果守卫**：Bot 派发 Worker 采用 `completionWake: "always"`（Automation / Workflow 维持 `completionWake: "never"`，且已取消或被替代 Automation Worker 晚到完成零发送报告）；同一 binding 上多个 Worker 终态合并进原生 FIFO（零并行队列），严格服从 `queuePause` 硬暂停及 `queue.clear` 原子 cohort 清理（含 `ProviderContinuationService` 尚未物化 FIFO Run 的开放 cohort），跨所有贡献因果根继承并扣减因果根 / 深度（`MAX_WORKER_CAUSAL_DEPTH = 4`）/ fan-out（`MAX_WORKER_CAUSAL_FAN_OUT = 16`）/ 唤醒预算（`MAX_COMPLETION_WAKES_PER_CAUSAL_ROOT = 12`），并在 Bot / 会话 / 目标项目准入不可用（含跨项目撤权）时清理唤醒，同时在切换 Main 执行段时保留原 binding 合法唤醒。
+  - **提问路由、通道分离与人类追加覆盖**：运行时请求按通道分离，权限/安全审批严格仅认用户主体；Bot 派发 `user_input` 提问经 `mcp__exodus__exodus_pending_request` 路由给原会话派发 Bot 署名回答（未升级前不触发人类 `waiting(user_decision)` / `PendingAttention`）或升级到用户待处理并原子取消排队的 Bot 提问唤醒，无项目 Bot 仅在提问唤醒期内获授 `mcp__exodus__task_status`（普通无项目回合保持禁用），用户可随时追加覆盖 Bot 原答且保留 Bot 原始回答；Automation / Workflow 提问直达用户。
+  - **共享阻塞式项目准入审批**：新增 `@exodus/contracts/access` `ProjectGrantRequest`（`access.approveProjectGrantRequest` / `access.rejectProjectGrantRequest`）与 `projectGrantRequestStore.ts`，由 `worker_dispatch`（缺准入停在 `waiting(project_grant_approval)`，批准后保留 `parent_run_delegation`、回报路由、提问路由与因果守卫续跑；`work.retry` 拒绝 `currentAttemptId === null` 与 `waiting(project_grant_approval)`；pre-flight/commit 准入 TOCTOU 竞态无脏状态干净重试，无头 Automation 失败返回 `permission_denied`）和 `main_project_switch`（冲突旧待批请求自动作废让位给最新人类选择）共享。
+  - **Automation L1 报告送达与正式来源**：仅在配置 `reportTargetConversationId` 时向目标会话零模型请求、零唤醒写入署名 `AutomationReportCardL1` 并注册 `automation_report` 正式来源（可经 `SourceReader` 读取）；投递发生项将 `reportTargetConversationId` 冻结进 `sealed_action_json` 并严格按 `delivery_id` 去重（规则修改目标不回溯重发历史已完成 workflow run），送达时按实时 `DateTime.now` 重验披露过期与受众（Room 严格要求 `roomProjectId === projectId`，Main `restricted_work` 证据附加不可变 `origin.audience` 与项目准入校验），不满足则留在 `withheld_disclosure`。
+  - **验收改写**：重写并闭环 [acceptance.md](../acceptance.md) 中 `S15`、`S23`、`S24`、`S25`、`S32`。
+- **Astra 单评审一轮闭环（`gpt-6.2-astra` high on `ff7a1480..e1e1b738`）**：
+  - 评审返回 `CHANGES_REQUESTED`，含 5 P0 + 13 P1；其中全部 **5 P0 + 12 P1** 具体缺陷均已修复并补齐真实边界回归测试（`843a5047`、`6a10312f`、`9bcf621c`、`b09db0fe`、`d4e219ec`）：
+    - `P0-1`：Room 目标严格要求 `roomProjectId === projectId`（未挂载 Room 扣留项目级报告）；
+    - `P0-2`：延迟 Workflow 报告按投递实时 `DateTime.now` 评估披露过期而非历史 `endedAt`；
+    - `P0-3`：Main 目标 `restricted_work` 证据除实时披露外附加不可变 `origin.audience` 与项目准入校验；
+    - `P0-4`：`work.retry` 拒绝 `currentAttemptId === null` 与 `waiting(project_grant_approval)`；
+    - `P0-5`：Migration `019` 取消未终态历史 `'user'` 行与 attempt，确保零迁移行获得 Bot 路由/唤醒权；
+    - `P1-1`：`queue.clear` 在 `ProviderContinuationService` 物化 FIFO Run 前亦清理开放 Worker cohort；
+    - `P1-2`：原父 Run 完成后恢复准入审批继续保留 `parent_run_delegation`、回报路由、提问路由与因果守卫，独立重试亦强制因果守卫；
+    - `P1-3`：切换 Main 执行段不再丢弃原 binding 合法 Worker 完成唤醒；
+    - `P1-4`：跨项目撤权清理完成与提问唤醒；
+    - `P1-5`：多根合并唤醒向所有贡献根扣减并校验深度 / fan-out / 唤醒预算；
+    - `P1-6`：提问唤醒快照授予精确工具 ID `mcp__exodus__exodus_pending_request`；
+    - `P1-7`：无项目 Bot 仅在获唤醒授权时可调 `mcp__exodus__task_status`，普通无项目回合保持禁调；
+    - `P1-8`：未升级的 Bot 路由 `user_input` 提问不触发人类 `waiting(user_decision)` / `PendingAttention`；
+    - `P1-9`：pre-flight/commit 准入 TOCTOU 竞态无脏 `target_invalidated` / 已退役 `project_grant_required` 落库并干净重试（无头 Automation 以 `permission_denied` 失败）；
+    - `P1-10`：冲突待批 `main_project_switch` 意图作废旧请求并持久化最新人类选择；
+    - `P1-11`：投递发生项将 `reportTargetConversationId` 冻结进 `sealed_action_json` 并严格按 `delivery_id` 去重，避免规则修改目标后回溯重发历史完成 run；
+    - `P1-12`：已取消或被替代 Automation Worker 晚到完成发表零会话报告；
+    - `P1-13`（按设计保留）：Exodus 绑定上裸 `delegate_task` 返回 `capability_denied` 引导使用 `exodus_start_worker`，有意保留为已定稿 `B8` fail-closed 边界（绝不在旧 `delegate_task` 伪造 WorkItem `goal` / `completionCondition`）。
+- **验证记录（最终代码 SHA `d4e219ec`，未改动套件沿用同源 `b09db0fe` / `9bcf621c` / `60ad310e` 零 src 差异验证）**：
+  - 结构与静态构建门禁：`node scripts/ci/check-repository-structure.mjs` PASS（`7,447` 代码文件 / `32` 工作区，`errors=0 staleRatchets=0`）；`pnpm lint` PASS（`0` errors）；`pnpm knip:check:files` 与 `pnpm knip:check:exports` PASS（`0 / 0`）；`vp run -r --cache --concurrency-limit 1 typecheck` PASS（**32/32** 工作区）；`pnpm --filter @exodus/server build:bundle` PASS（`exodus v0.1.11`）；`pnpm --filter @exodus/web build` PASS（`60ad310e`，其后零 web 差异）。
+  - 真实 Pi `1.6.0` 边界（隔离本地可编程端点，零付费调用，零访问 `~/.t3`/`~/.pi`/`~/.codex`/`~/.claude`）：`workerCompletionWake.integration.test.ts`（**10/10**）、`workerQuestionRouting.integration.test.ts`（**5/5**，含人类追加覆盖保留 Bot 原答）、`workerExecution.integration.test.ts`（**1/1**），以及核心红线烟测（`CommandAdmission`、`SourceAuthorization` **15/15**、`piToolCeiling`、`piNodeTransportGuard`、`executionMcp`、`personaMcp`、`personaInjection` **6/6**、`progressiveToolExposure`、`verify-isolated-coexistence` **8/8**）。
+  - 单元与集成套件：`automationReportDelivery`（**11/11**）、`observationExecution`（**6/6**）、`projectGrantRequest`（**8/8**）、`toolExposurePolicy`（**10/10**）、`workService`（**6/6**）、`workStore`（**8/8**）、`workCausalGuards`（**4/4**）、`DelegatedCompletionDelivery`（**74/74**）、`runtimeRequests`（**5/5**）、`DelegatedTaskQuestionReactor`（**2/2**）、`segments`（**3/3**）、`roomWorker`（**4/4**）、`recovery`（**15/15**）、`workerAndRichContent.e2e`（**3/3**）、`Migrations`（**27/27**）、`003_ExodusBaseline`、`domain/work`、`readCursor`（**9/9**）、`ProjectionStream`（**9/9**）、`packages/contracts`（**4/4** 文件 / **11/11**）、`packages/client-runtime`（**3/3** 文件 / **6/6**）、`apps/web/src/exodus/debug/exodusDebugInspector.test.ts`（**6/6**）。
+  - **`NOT_VERIFIED`**：正式前端界面（`F1f` / `F1b` / `F1c`）、原生移动端、桌面/SEA 发行包与商业付费模型端点。
