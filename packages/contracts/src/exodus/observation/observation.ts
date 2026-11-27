@@ -336,7 +336,20 @@ export const ThinObservationWakeHeader = Schema.Struct({
 export type ThinObservationWakeHeader = typeof ThinObservationWakeHeader.Type;
 
 export const ObservationProjectionSnapshot = Schema.Struct({
-  cursor: Schema.optionalKey(ProjectionCursor),
+  cursor: ProjectionCursor,
+  subscriptions: Schema.Array(ObservationSubscription),
+  cursors: Schema.Array(ObservationCursor),
+  coverageIntervals: Schema.Array(ObservationCoverageInterval),
+  events: Schema.Array(ObservationEvent),
+  correlations: Schema.Array(ObservationCorrelation),
+  rules: Schema.Array(ObservationRule),
+  deliveries: Schema.Array(ObservationDelivery),
+  automationGrants: Schema.Array(AutomationGrant),
+  disclosureGrants: Schema.Array(SourceDisclosureGrant),
+});
+export type ObservationProjectionSnapshot = typeof ObservationProjectionSnapshot.Type;
+
+const observationSnapshotPageCollections = {
   subscriptions: Schema.optionalKey(Schema.Array(ObservationSubscription)),
   cursors: Schema.optionalKey(Schema.Array(ObservationCursor)),
   coverageIntervals: Schema.optionalKey(Schema.Array(ObservationCoverageInterval)),
@@ -346,8 +359,25 @@ export const ObservationProjectionSnapshot = Schema.Struct({
   deliveries: Schema.optionalKey(Schema.Array(ObservationDelivery)),
   automationGrants: Schema.optionalKey(Schema.Array(AutomationGrant)),
   disclosureGrants: Schema.optionalKey(Schema.Array(SourceDisclosureGrant)),
-});
-export type ObservationProjectionSnapshot = typeof ObservationProjectionSnapshot.Type;
+};
+
+export const ObservationProjectionSnapshotPage = Schema.Struct({
+  kind: Schema.Literal("snapshotPage"),
+  cursor: ProjectionCursor,
+  pageIndex: NonNegativeInt,
+  totalPages: Schema.optionalKey(PositiveInt),
+  isLastPage: Schema.Boolean,
+  ...observationSnapshotPageCollections,
+}).check(
+  Schema.makeFilter(
+    (page) =>
+      page.totalPages === undefined ||
+      (page.pageIndex < page.totalPages &&
+        page.isLastPage === (page.pageIndex === page.totalPages - 1)),
+    { expected: "snapshotPage pageIndex and isLastPage consistent with totalPages" },
+  ),
+);
+export type ObservationProjectionSnapshotPage = typeof ObservationProjectionSnapshotPage.Type;
 
 export const ObservationProjectionKey = Schema.Union([
   Schema.Struct({ entity: Schema.Literal("subscription"), subscriptionId: ObservationSubscriptionId }),
@@ -402,10 +432,9 @@ export type ObservationProjectionDelta = typeof ObservationProjectionDelta.Type;
 export const ObservationProjectionStreamItem = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("snapshot"),
-    page: NonNegativeInt,
-    last: Schema.Boolean,
     snapshot: ObservationProjectionSnapshot,
   }),
+  ObservationProjectionSnapshotPage,
   Schema.Struct({ kind: Schema.Literal("delta"), delta: ObservationProjectionDelta }),
   Schema.Struct({ kind: Schema.Literal("synchronized"), cursor: ProjectionCursor }),
   Schema.Struct({
@@ -414,31 +443,6 @@ export const ObservationProjectionStreamItem = Schema.Union([
   }),
 ]);
 export type ObservationProjectionStreamItem = typeof ObservationProjectionStreamItem.Type;
-
-export const ObservationProjectionUpdate = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("snapshot"), snapshot: ObservationProjectionSnapshot }),
-  Schema.Struct({ kind: Schema.Literal("upsert_subscription"), subscription: ObservationSubscription }),
-  Schema.Struct({ kind: Schema.Literal("remove_subscription"), subscriptionId: ObservationSubscriptionId, version: NonNegativeInt }),
-  Schema.Struct({ kind: Schema.Literal("upsert_cursor"), cursor: ObservationCursor }),
-  Schema.Struct({ kind: Schema.Literal("upsert_coverage_interval"), interval: ObservationCoverageInterval }),
-  Schema.Struct({ kind: Schema.Literal("upsert_event"), event: ObservationEvent }),
-  Schema.Struct({ kind: Schema.Literal("upsert_correlation"), correlation: ObservationCorrelation }),
-  Schema.Struct({ kind: Schema.Literal("remove_correlation"), correlationId: ObservationCorrelationId }),
-  Schema.Struct({ kind: Schema.Literal("upsert_rule"), rule: ObservationRule }),
-  Schema.Struct({ kind: Schema.Literal("remove_rule"), ruleId: ObservationRuleId, version: NonNegativeInt }),
-  Schema.Struct({ kind: Schema.Literal("upsert_delivery"), delivery: ObservationDelivery }),
-  Schema.Struct({ kind: Schema.Literal("remove_delivery"), deliveryId: ObservationDeliveryId, version: NonNegativeInt }),
-  Schema.Struct({ kind: Schema.Literal("upsert_automation_grant"), grant: AutomationGrant }),
-  Schema.Struct({ kind: Schema.Literal("remove_automation_grant"), grantId: AutomationGrantId, version: PositiveInt }),
-  Schema.Struct({ kind: Schema.Literal("upsert_disclosure_grant"), disclosure: SourceDisclosureGrant }),
-  Schema.Struct({ kind: Schema.Literal("remove_disclosure_grant"), disclosureId: SourceDisclosureId, version: PositiveInt }),
-  Schema.Struct({ kind: Schema.Literal("synchronized"), cursor: ProjectionCursor }),
-  Schema.Struct({
-    kind: Schema.Literal("snapshot_required"),
-    reason: Schema.Literals(["cursor_expired", "stream_changed", "gap"]),
-  }),
-]);
-export type ObservationProjectionUpdate = typeof ObservationProjectionUpdate.Type;
 
 export const ObservationSnapshotRequest = Schema.Struct({
   subscriptionId: Schema.optionalKey(ObservationSubscriptionId),

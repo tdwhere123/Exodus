@@ -3,11 +3,13 @@ import {
   type InternalFault,
   ObservationInstant,
   ObservationProjectionChange,
+  type ObservationProjectionSnapshot,
+  type ObservationProjectionSnapshotPage,
   type ObservationProjectionStreamItem,
-  type ObservationProjectionUpdate,
   type ObservationSnapshotRequest,
   type ObservationSubscribeRequest,
   ObservationSubscription,
+  PositiveInt,
   ProjectionCursor,
   RequestId,
 } from "@exodus/contracts/exodus";
@@ -37,6 +39,7 @@ export const OBSERVATION_PROJECTION_STREAM_ID = "exodus_observation" as const;
 const OBSERVATION_PROJECTION_EVENT_TYPE = "exodus.observation.changed" as const;
 
 const OBSERVATION_REPLAY_PAGE_SIZE = 128;
+const OBSERVATION_STREAM_SNAPSHOT_PAGE_LIMIT = 128;
 
 export interface ObservationProjectionStoredEvent {
   readonly eventId: EventId;
@@ -95,90 +98,74 @@ export const appendObservationEventsInTx = Effect.fn("ObservationQuery.appendEve
   }
 });
 
-export function toObservationProjectionUpdates(
-  item: ObservationProjectionStreamItem,
-): ReadonlyArray<ObservationProjectionUpdate> {
-  switch (item.kind) {
-    case "snapshot":
-      return [{ kind: "snapshot", snapshot: item.snapshot }];
-    case "synchronized":
-      return [{ kind: "synchronized", cursor: item.cursor }];
-    case "snapshot_required":
-      return [{ kind: "snapshot_required", reason: item.reason }];
-    case "delta": {
-      const { change } = item.delta;
-      if (change.kind === "upsert") {
-        switch (change.entity.entity) {
-          case "subscription":
-            return [{ kind: "upsert_subscription", subscription: change.entity.value }];
-          case "cursor":
-            return [{ kind: "upsert_cursor", cursor: change.entity.value }];
-          case "coverage_interval":
-            return [{ kind: "upsert_coverage_interval", interval: change.entity.value }];
-          case "event":
-            return [{ kind: "upsert_event", event: change.entity.value }];
-          case "correlation":
-            return [{ kind: "upsert_correlation", correlation: change.entity.value }];
-          case "rule":
-            return [{ kind: "upsert_rule", rule: change.entity.value }];
-          case "delivery":
-            return [{ kind: "upsert_delivery", delivery: change.entity.value }];
-          case "automation_grant":
-            return [{ kind: "upsert_automation_grant", grant: change.entity.value }];
-          case "disclosure_grant":
-            return [{ kind: "upsert_disclosure_grant", disclosure: change.entity.value }];
-        }
-      }
-      switch (change.key.entity) {
-        case "subscription":
-          return [
-            {
-              kind: "remove_subscription",
-              subscriptionId: change.key.subscriptionId,
-              version: change.version,
-            },
-          ];
-        case "correlation":
-          return [{ kind: "remove_correlation", correlationId: change.key.correlationId }];
-        case "rule":
-          return [{ kind: "remove_rule", ruleId: change.key.ruleId, version: change.version }];
-        case "delivery":
-          return [
-            {
-              kind: "remove_delivery",
-              deliveryId: change.key.deliveryId,
-              version: change.version,
-            },
-          ];
-        case "automation_grant":
-          return [
-            {
-              kind: "remove_automation_grant",
-              grantId: change.key.grantId,
-              version: change.version,
-            },
-          ];
-        case "disclosure_grant":
-          return [
-            {
-              kind: "remove_disclosure_grant",
-              disclosureId: change.key.disclosureId,
-              version: change.version,
-            },
-          ];
-        case "cursor":
-        case "coverage_interval":
-        case "event":
-          return [{ kind: "snapshot_required", reason: "gap" }];
-      }
-    }
-  }
-}
-
 type ReplayPageState = {
   readonly sequence: number;
   readonly replayHead: number | null;
 };
+
+type SnapshotCollectionKey = Exclude<keyof ObservationProjectionSnapshot, "cursor">;
+
+const SNAPSHOT_COLLECTION_KEYS: ReadonlyArray<SnapshotCollectionKey> = [
+  "subscriptions",
+  "cursors",
+  "coverageIntervals",
+  "events",
+  "correlations",
+  "rules",
+  "deliveries",
+  "automationGrants",
+  "disclosureGrants",
+];
+
+type MutableSnapshotPageCollections = {
+  [K in SnapshotCollectionKey]?: Array<ObservationProjectionSnapshot[K][number]>;
+};
+
+export function partitionSnapshotStreamItems(
+  snapshot: ObservationProjectionSnapshot,
+  pageItemLimit: number = OBSERVATION_STREAM_SNAPSHOT_PAGE_LIMIT,
+): ReadonlyArray<ObservationProjectionStreamItem> {
+  const safeLimit = Math.max(1, Math.floor(pageItemLimit));
+  let totalItems = 0;
+  for (const key of SNAPSHOT_COLLECTION_KEYS) {
+    totalItems += snapshot[key].length;
+  }
+  if (totalItems <= safeLimit) {
+    return [{ kind: "snapshot", snapshot }];
+  }
+
+  const rawPages: Array<MutableSnapshotPageCollections> = [];
+  let current: MutableSnapshotPageCollections = {};
+  let currentCount = 0;
+  for (const key of SNAPSHOT_COLLECTION_KEYS) {
+    for (const item of snapshot[key]) {
+      if (currentCount >= safeLimit) {
+        rawPages.push(current);
+        current = {};
+        currentCount = 0;
+      }
+      const existing = (current[key] ?? []) as Array<unknown>;
+      existing.push(item);
+      (current as Record<SnapshotCollectionKey, Array<unknown>>)[key] = existing;
+      currentCount += 1;
+    }
+  }
+  if (currentCount > 0 || rawPages.length === 0) {
+    rawPages.push(current);
+  }
+
+  const totalPages = PositiveInt.make(rawPages.length);
+  return rawPages.map(
+    (slice, pageIndex): ObservationProjectionSnapshotPage => ({
+      kind: "snapshotPage",
+      cursor: snapshot.cursor,
+      pageIndex,
+      totalPages,
+      isLastPage: pageIndex === rawPages.length - 1,
+      ...slice,
+    }),
+  );
+}
 
 const makeCursor = (sequence: number) =>
   ProjectionCursor.make({
@@ -186,11 +173,11 @@ const makeCursor = (sequence: number) =>
     sequence,
   });
 
-export const makeProjectionStream = Effect.gen(function* () {
+export const makeObservationProjectionStream = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const eventStore = yield* OrchestrationEventStore;
 
-  const readObservationBoundsInTx = Effect.gen(function* () {
+  const readObservationBoundsInTx = Effect.fn("ObservationQuery.readBounds")(function* () {
     const watermark = yield* eventStore.prunedThroughSequence;
     const [row] = yield* sql<{ readonly sequence: number | null }>`
       SELECT MAX(sequence) AS sequence
@@ -202,11 +189,11 @@ export const makeProjectionStream = Effect.gen(function* () {
     return { watermark, head: Math.max(watermark, latest) } as const;
   });
 
-  const readObservationEventsPageInTx = Effect.fn("ObservationQuery.readReplayPage")(function* (
+  const readReplayEventsPageInTx = Effect.fn("ObservationQuery.readReplayPage")(function* (
     afterSequence: number,
     throughSequence: number,
   ) {
-    const { watermark, head } = yield* readObservationBoundsInTx;
+    const { watermark, head } = yield* readObservationBoundsInTx();
     if (afterSequence < watermark) return { expired: true } as const;
     const through = Math.min(head, throughSequence);
     const rows = yield* sql<{
@@ -244,7 +231,8 @@ export const makeProjectionStream = Effect.gen(function* () {
     );
     return { expired: false, through, rows: decodedRows } as const;
   });
-  const projectReplayedRow = Effect.fn("ObservationQuery.projectReplayRow")(function* (
+
+  const projectReplayRowInTx = Effect.fn("ObservationQuery.projectReplayRow")(function* (
     row: {
       readonly sequence: number;
       readonly eventId: EventId;
@@ -322,7 +310,7 @@ export const makeProjectionStream = Effect.gen(function* () {
     return applied.removals.map(({ key, version }) => toDelta({ kind: "remove", key, version }));
   });
 
-  const makeReplayTail = (
+  const buildReplayTailStream = (
     request: ObservationSubscribeRequest,
     filterRequest: ObservationSnapshotRequest,
     tracker: ScopedStreamTracker,
@@ -345,7 +333,7 @@ export const makeProjectionStream = Effect.gen(function* () {
             .withTransaction(
               Effect.gen(function* () {
                 const nowIso = DateTime.formatIso(yield* DateTime.now) as ObservationInstant;
-                const page = yield* readObservationEventsPageInTx(
+                const page = yield* readReplayEventsPageInTx(
                   sequence,
                   replayHead ?? Number.MAX_SAFE_INTEGER,
                 );
@@ -357,7 +345,7 @@ export const makeProjectionStream = Effect.gen(function* () {
                 const visibleSubIds = new Set(visibleSubs.map((s) => s.subscriptionId));
                 const items: Array<ObservationProjectionStreamItem> = [];
                 for (const row of page.rows) {
-                  const projected = yield* projectReplayedRow(
+                  const projected = yield* projectReplayRowInTx(
                     row,
                     request,
                     tracker,
@@ -398,7 +386,56 @@ export const makeProjectionStream = Effect.gen(function* () {
       );
   };
 
-  const subscribeStream = (request: ObservationSubscribeRequest = {}) =>
+  const openInitialSnapshotStream = (
+    filterRequest: ObservationSnapshotRequest,
+    tracker: ScopedStreamTracker,
+    tail: (state: ReplayPageState) => Stream.Stream<
+      ObservationProjectionStreamItem,
+      SqlError | Schema.SchemaError | OrchestrationEventStoreError
+    >,
+    snapshotPageSize: number,
+  ) => {
+    const snapshotStream = Stream.callback<ObservationProjectionStreamItem, unknown>(
+      (queue) =>
+        Effect.gen(function* () {
+          const snap = yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                const { head } = yield* readObservationBoundsInTx();
+                return yield* readSnapshotInTx(sql, filterRequest, makeCursor(head));
+              }),
+            )
+            .pipe(NodeSqliteClient.readOnly);
+          tracker.seedSnapshot(snap);
+          for (const frame of partitionSnapshotStreamItems(snap, snapshotPageSize)) {
+            yield* Queue.offer(queue, frame);
+          }
+          yield* Queue.end(queue);
+        }),
+      { bufferSize: 16 },
+    );
+    return snapshotStream.pipe(
+      Stream.flatMap((item) => {
+        const sequence =
+          item.kind === "snapshot"
+            ? item.snapshot.cursor.sequence
+            : item.kind === "snapshotPage" && item.isLastPage
+              ? item.cursor.sequence
+              : null;
+        return sequence === null
+          ? Stream.succeed<ObservationProjectionStreamItem>(item)
+          : Stream.concat(
+              Stream.succeed<ObservationProjectionStreamItem>(item),
+              tail({ sequence, replayHead: sequence }),
+            );
+      }),
+    );
+  };
+
+  const subscribeStream = (
+    request: ObservationSubscribeRequest = {},
+    options?: { readonly snapshotPageSize?: number },
+  ) =>
     Stream.unwrap(
       Effect.gen(function* () {
         // Subscribe before reading SQLite bounds so no commit notification is missed across snapshot boundary.
@@ -411,54 +448,24 @@ export const makeProjectionStream = Effect.gen(function* () {
           ...(request.botId === undefined ? {} : { botId: request.botId }),
         };
 
-        const tail = makeReplayTail(request, filterRequest, tracker, commits);
+        const tail = buildReplayTailStream(request, filterRequest, tracker, commits);
 
         const after = request.after ?? null;
         if (after === null) {
-          const initialStream = Stream.callback<
-            Extract<ObservationProjectionStreamItem, { kind: "snapshot" }>,
-            unknown
-          >(
-            (queue) =>
-              Effect.gen(function* () {
-                const snap = yield* sql
-                  .withTransaction(
-                    Effect.gen(function* () {
-                      const { head } = yield* readObservationBoundsInTx;
-                      const cursor = makeCursor(head);
-                      return yield* readSnapshotInTx(sql, filterRequest, cursor);
-                    }),
-                  )
-                  .pipe(NodeSqliteClient.readOnly);
-                tracker.seedSnapshot(snap);
-                yield* Queue.offer(queue, {
-                  kind: "snapshot",
-                  page: 0,
-                  last: true,
-                  snapshot: snap,
-                });
-                yield* Queue.end(queue);
-              }),
-            { bufferSize: 1 },
-          );
-          return initialStream.pipe(
-            Stream.flatMap((item) => {
-              const sequence = item.snapshot.cursor?.sequence ?? 0;
-              return Stream.concat(
-                Stream.succeed<ObservationProjectionStreamItem>(item),
-                tail({ sequence, replayHead: sequence }),
-              );
-            }),
+          return openInitialSnapshotStream(
+            filterRequest,
+            tracker,
+            tail,
+            options?.snapshotPageSize ?? OBSERVATION_STREAM_SNAPSHOT_PAGE_LIMIT,
           );
         }
 
         const resumeState = yield* sql
           .withTransaction(
             Effect.gen(function* () {
-              const bounds = yield* readObservationBoundsInTx;
-              const nowIso = DateTime.formatIso(yield* DateTime.now) as ObservationInstant;
+              const bounds = yield* readObservationBoundsInTx();
               const snap = yield* readSnapshotInTx(sql, filterRequest, makeCursor(bounds.head));
-              return { bounds, snap, nowIso } as const;
+              return { bounds, snap } as const;
             }),
           )
           .pipe(NodeSqliteClient.readOnly);

@@ -29,29 +29,21 @@ import {
 } from "@exodus/contracts/exodus";
 import * as Schema from "effect/Schema";
 
+import { buildObservationNotificationFeed, selectCorrelatedEventsForTarget, selectCorrelationsForEvent, selectRecentObservationEvents } from "../../../src/exodus/observation/feeds.ts";
 import {
-  applyObservationProjectionStreamItem,
-  applyObservationProjectionUpdate,
-  buildObservationNotificationFeed,
-  classifyObservationRuleLifecycle,
-  classifySuppressedDelivery,
-  coverageIntervalKey,
-  emptyObservationProjectionState,
-  foldObservationProjectionStream,
-  foldObservationProjectionUpdates,
-  isBotlessSubscription,
-  isProjectScopedSubscription,
   makeConfirmAutomationProposalEnvelope,
   makeGrantSourceDisclosureEnvelope,
   makePutAutomationGrantEnvelope,
   makeRejectAutomationProposalEnvelope,
   makeRevokeAutomationGrantEnvelope,
   makeRevokeSourceDisclosureEnvelope,
+} from "../../../src/exodus/observation/envelopes.ts";
+import {
+  classifyObservationRuleLifecycle,
+  classifySuppressedDelivery,
   selectAutomationGrants,
   selectAwaitingApprovalRules,
   selectBotlessSubscriptions,
-  selectCorrelatedEventsForTarget,
-  selectCorrelationsForEvent,
   selectCoverageIntervalsForSubscription,
   selectDisclosureGrants,
   selectObservationCursorHealth,
@@ -61,13 +53,23 @@ import {
   selectObservationSubscriptionHealth,
   selectObservationSubscriptions,
   selectProjectScopedSubscriptions,
-  selectRecentObservationEvents,
   selectSubscriptionsWithHistoryGap,
   selectSuppressedDeliveryBreakdown,
   selectSuppressedObservationDeliveries,
   selectWithheldRulePausedDeliveries,
+} from "../../../src/exodus/observation/selectors.ts";
+import {
+  applyObservationProjectionStreamItem,
+  coverageIntervalKey,
+  emptyObservationProjectionState,
+  foldObservationProjectionStream,
   type ObservationProjectionState,
-} from "../../../src/exodus/index.ts";
+} from "../../../src/exodus/observation/state.ts";
+
+import {
+  isBotlessSubscription,
+  isProjectScopedSubscription,
+} from "../../../src/exodus/observation/selectors.ts";
 
 const decodeSubscription = Schema.decodeUnknownSync(ObservationSubscription);
 const decodeCursor = Schema.decodeUnknownSync(ObservationCursor);
@@ -599,7 +601,7 @@ const unauthorizedSuppressedDelivery = decodeDelivery({
 });
 
 function buildSampleState(): ObservationProjectionState {
-  return applyObservationProjectionUpdate(emptyObservationProjectionState, {
+  return applyObservationProjectionStreamItem(emptyObservationProjectionState, {
     kind: "snapshot",
     snapshot: {
       cursor: ProjectionCursor.make({ streamId: "exodus_observation", sequence: 10 }),
@@ -705,29 +707,31 @@ describe("client-runtime observation projections and selectors", () => {
     ]);
   });
 
-  it("folds ObservationProjectionStreamItem with cursor sequence ordering, explicit removals, grants, and resnapshot", () => {
+  it("folds ObservationProjectionStreamItem with atomic snapshotPage buffering, cursor sequence ordering, explicit removals, and resnapshot", () => {
     const page0 = decodeStreamItem({
-      kind: "snapshot",
-      page: 0,
-      last: false,
-      snapshot: {
-        cursor: ProjectionCursor.make({ streamId: "obs-stream", sequence: 10 }),
-        subscriptions: [botlessProjectSub],
-        cursors: [gapCursor],
-        coverageIntervals: [preservedGapInterval],
-      },
+      kind: "snapshotPage",
+      cursor: ProjectionCursor.make({ streamId: "obs-stream", sequence: 10 }),
+      pageIndex: 0,
+      totalPages: 2,
+      isLastPage: false,
+      subscriptions: [botlessProjectSub],
+      cursors: [gapCursor],
+      coverageIntervals: [preservedGapInterval],
     });
+    const afterPage0 = applyObservationProjectionStreamItem(emptyObservationProjectionState, page0);
+    expect(afterPage0.pendingSnapshot).not.toBeNull();
+    expect(afterPage0.subscriptions).toEqual({});
+
     const page1 = decodeStreamItem({
-      kind: "snapshot",
-      page: 1,
-      last: true,
-      snapshot: {
-        cursor: ProjectionCursor.make({ streamId: "obs-stream", sequence: 10 }),
-        rules: [awaitingApprovalRule],
-        deliveries: [quotaSuppressedDelivery],
-        automationGrants: [grantAlpha],
-        disclosureGrants: [disclosurePersonal],
-      },
+      kind: "snapshotPage",
+      cursor: ProjectionCursor.make({ streamId: "obs-stream", sequence: 10 }),
+      pageIndex: 1,
+      totalPages: 2,
+      isLastPage: true,
+      rules: [awaitingApprovalRule],
+      deliveries: [quotaSuppressedDelivery],
+      automationGrants: [grantAlpha],
+      disclosureGrants: [disclosurePersonal],
     });
     const staleCursorDelta = decodeStreamItem({
       kind: "delta",
@@ -847,10 +851,28 @@ describe("client-runtime observation projections and selectors", () => {
       version: EntityVersion.make(3),
     });
 
-    const next = foldObservationProjectionUpdates(
+    const next = foldObservationProjectionStream(
       [
-        { kind: "upsert_cursor", cursor: staleCursor },
-        { kind: "upsert_cursor", cursor: newerGapCursor },
+        decodeStreamItem({
+          kind: "delta",
+          delta: {
+            cursor: ProjectionCursor.make({ streamId: "exodus_observation", sequence: 11 }),
+            eventId: EventId.make("evt-cursor-stale"),
+            requestId: null,
+            occurredAt: t1,
+            change: { kind: "upsert", entity: { entity: "cursor", value: staleCursor } },
+          },
+        }),
+        decodeStreamItem({
+          kind: "delta",
+          delta: {
+            cursor: ProjectionCursor.make({ streamId: "exodus_observation", sequence: 12 }),
+            eventId: EventId.make("evt-cursor-newer"),
+            requestId: null,
+            occurredAt: t2,
+            change: { kind: "upsert", entity: { entity: "cursor", value: newerGapCursor } },
+          },
+        }),
       ],
       initial,
     );
@@ -998,7 +1020,12 @@ describe("client-runtime observation projections and selectors", () => {
       sourceRefs: [projectEvent.sourceRef],
       eventIds: [projectEvent.eventId],
       deepLink: {
-        target: { kind: "source", sourceId: projectEvent.sourceRef.sourceId },
+        target: {
+          kind: "observation",
+          subscriptionId: botlessProjectSub.subscriptionId,
+          sourceId: projectEvent.sourceRef.sourceId,
+          eventId: projectEvent.eventId,
+        },
         sourceRef: projectEvent.sourceRef,
         subscriptionId: botlessProjectSub.subscriptionId,
         sourceKind: "webhook",
@@ -1018,7 +1045,12 @@ describe("client-runtime observation projections and selectors", () => {
       gapReason: null,
       primarySourceRef: personalEvent.sourceRef,
       deepLink: {
-        target: { kind: "source", sourceId: personalEvent.sourceRef.sourceId },
+        target: {
+          kind: "observation",
+          subscriptionId: botlessPersonalSub.subscriptionId,
+          sourceId: personalEvent.sourceRef.sourceId,
+          eventId: personalEvent.eventId,
+        },
         ownerKind: "user_private",
         projectId: null,
         requiresLiveAuthorizationCheck: true,

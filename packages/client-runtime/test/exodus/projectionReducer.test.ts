@@ -31,7 +31,7 @@ import {
   grantKey,
   roomMemberKey,
   skillConfigKey,
-} from "../../src/exodus/index.ts";
+} from "../../src/exodus/projectionReducer.ts";
 
 const timestamp = "2025-03-04T00:00:00.000Z";
 const decodeItem = Schema.decodeUnknownSync(DomainProjectionStreamItem);
@@ -1098,4 +1098,68 @@ it("hydrates forks from snapshots and applies versioned upserts monotonically", 
 
   expect(state.forks["conv-fork-1"]?.version).toBe(3);
   expect(state.forks["conv-fork-1"]?.modelOverride?.model).toBe("openai/gpt-5");
+});
+
+it("applies versioned bot_readiness upserts and removals monotonically across same or newer cursor sequences", () => {
+  const ready = decodeReadiness({
+    botId: "bot-1",
+    status: "ready",
+    model: { instanceId: "pi", model: "local/model", effort: "medium" },
+    reason: null,
+  });
+  const unready = decodeReadiness({
+    botId: "bot-1",
+    status: "unready",
+    model: { instanceId: "pi", model: "local/model", effort: "medium" },
+    reason: "provider_unavailable",
+  });
+
+  const base = foldDomainProjectionStream([snapshot(5, { bots: [bot(1)], botReadiness: [ready] })]);
+  // Same SQLite cursor sequence (5) is accepted for derived bot_readiness deltas.
+  const updated = applyDomainProjectionStreamItem(
+    base,
+    delta(5, {
+      kind: "upsert",
+      entity: { entity: "bot_readiness", value: unready, version: 2 },
+    }),
+  );
+  expect(updated.cursor).toEqual(cursor(5));
+  expect(updated.botReadiness["bot-1"]).toEqual(unready);
+
+  // Stale readiness version at newer or equal cursor cannot overwrite version 2.
+  const staleVersion = applyDomainProjectionStreamItem(
+    updated,
+    delta(6, {
+      kind: "upsert",
+      entity: { entity: "bot_readiness", value: ready, version: 1 },
+    }),
+  );
+  expect(staleVersion.botReadiness["bot-1"]).toEqual(unready);
+
+  // Older SQLite cursor sequence (< state.cursor.sequence) is ignored even for newer readiness version.
+  const staleCursor = applyDomainProjectionStreamItem(
+    staleVersion,
+    delta(4, {
+      kind: "upsert",
+      entity: { entity: "bot_readiness", value: ready, version: 3 },
+    }),
+  );
+  expect(staleCursor.botReadiness["bot-1"]).toEqual(unready);
+
+  // Removal tombstone clears entry and blocks older upsert re-application.
+  const removed = foldDomainProjectionStream(
+    [
+      delta(6, {
+        kind: "remove",
+        key: { entity: "bot_readiness", botId: BotId.make("bot-1") },
+        version: 4,
+      }),
+      delta(6, {
+        kind: "upsert",
+        entity: { entity: "bot_readiness", value: ready, version: 4 },
+      }),
+    ],
+    staleCursor,
+  );
+  expect(removed.botReadiness["bot-1"]).toBeUndefined();
 });

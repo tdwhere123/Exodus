@@ -65,6 +65,7 @@ export type DomainProjectionSnapshot = typeof DomainProjectionSnapshot.Type;
 
 export const DomainProjectionKey = Schema.Union([
   Schema.Struct({ entity: Schema.Literal("bot"), botId: BotId }),
+  Schema.Struct({ entity: Schema.Literal("bot_readiness"), botId: BotId }),
   Schema.Struct({ entity: Schema.Literal("grant"), botId: BotId, projectId: ProjectId }),
   Schema.Struct({ entity: Schema.Literal("conversation"), conversationId: ConversationId }),
   Schema.Struct({ entity: Schema.Literal("binding"), bindingId: BindingId }),
@@ -84,6 +85,11 @@ export type DomainProjectionKey = typeof DomainProjectionKey.Type;
 
 export const DomainProjectionEntity = Schema.Union([
   Schema.Struct({ entity: Schema.Literal("bot"), value: Bot }),
+  Schema.Struct({
+    entity: Schema.Literal("bot_readiness"),
+    value: BotModelReadiness,
+    version: PositiveInt,
+  }),
   Schema.Struct({ entity: Schema.Literal("grant"), value: BotProjectGrant }),
   Schema.Struct({ entity: Schema.Literal("conversation"), value: Conversation }),
   Schema.Struct({ entity: Schema.Literal("binding"), value: ExecutionBindingProjection }),

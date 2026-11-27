@@ -9,10 +9,13 @@ import {
 import {
   BotId,
   EntityVersion,
+  EventId,
   ObservationCursor,
+  ObservationProjectionSnapshot,
   ObservationProjectionStreamItem,
   ObservationSubscription,
   ObservationSubscriptionId,
+  type PhysicalResourceAdmissionProjectionSnapshotSchema,
   ProjectionCursor,
   type ObservationSubscribeRequest,
 } from "@exodus/contracts/exodus";
@@ -31,17 +34,38 @@ import { scopeRequiredError } from "../../src/rpc/client.ts";
 import {
   createExodusEnvironmentStreams,
   followObservationProjection,
+  followPhysicalResourceAdmission,
   getExodusEnvironmentStreams,
   selectPhysicalResourceWaitSummary,
-} from "../../src/exodus/index.ts";
+} from "../../src/exodus/subscriptions.ts";
 
 const t0 = "2026-11-26T00:00:00.000Z";
 const t1 = "2026-11-26T00:01:00.000Z";
 
 const decodeItem = Schema.decodeUnknownSync(ObservationProjectionStreamItem);
+const decodeSnapshot = Schema.decodeUnknownSync(ObservationProjectionSnapshot);
 const decodeCursor = Schema.decodeUnknownSync(ProjectionCursor);
 const decodeSub = Schema.decodeUnknownSync(ObservationSubscription);
 const decodeObsCursor = Schema.decodeUnknownSync(ObservationCursor);
+
+function makeFullSnapshot(
+  sequence: number,
+  overrides: Partial<ObservationProjectionSnapshot> = {},
+): ObservationProjectionSnapshot {
+  return decodeSnapshot({
+    cursor: decodeCursor({ streamId: "obs", sequence }),
+    subscriptions: [],
+    cursors: [],
+    coverageIntervals: [],
+    events: [],
+    correlations: [],
+    rules: [],
+    deliveries: [],
+    automationGrants: [],
+    disclosureGrants: [],
+    ...overrides,
+  });
+}
 
 const socketClosed = new RpcClientError.RpcClientError({
   reason: new RpcClientError.RpcClientDefect({
@@ -107,8 +131,8 @@ describe("shared Exodus client-runtime subscriptions", () => {
         attempts,
         Stream.fromIterable([
           decodeItem({
-            kind: "snapshot", page: 0, last: true,
-            snapshot: { cursor: decodeCursor({ streamId: "obs", sequence: 2 }), subscriptions: [sub] },
+            kind: "snapshot",
+            snapshot: makeFullSnapshot(2, { subscriptions: [sub] }),
           }),
           decodeItem({ kind: "synchronized", cursor: decodeCursor({ streamId: "obs", sequence: 2 }) }),
         ]).pipe(Stream.concat(Stream.fail(socketClosed))),
@@ -121,8 +145,10 @@ describe("shared Exodus client-runtime subscriptions", () => {
           decodeItem({
             kind: "delta",
             delta: {
-              cursor: { streamId: "obs", sequence: 3 }, eventId: "cursor-advanced",
-              requestId: null, occurredAt: t1,
+              cursor: { streamId: "obs", sequence: 3 },
+              eventId: EventId.make("cursor-advanced"),
+              requestId: null,
+              occurredAt: t1,
               change: { kind: "upsert", entity: { entity: "cursor", value: obsCursor } },
             },
           }),
@@ -135,8 +161,8 @@ describe("shared Exodus client-runtime subscriptions", () => {
         attempts,
         Stream.fromIterable([
           decodeItem({
-            kind: "snapshot", page: 0, last: true,
-            snapshot: { cursor: decodeCursor({ streamId: "obs", sequence: 5 }), subscriptions: [] },
+            kind: "snapshot",
+            snapshot: makeFullSnapshot(5),
           }),
         ]),
       );
@@ -159,6 +185,66 @@ describe("shared Exodus client-runtime subscriptions", () => {
     }),
   );
 
+  it.effect("publishes snapshotPage sequence only when the final page for the same cursor arrives", () =>
+    Effect.gen(function* () {
+      const sub = decodeSub({
+        subscriptionId: ObservationSubscriptionId.make("sub:paged-1"),
+        sourceKind: "webhook",
+        targetKey: "hook:deploy",
+        credentialScopeKey: "cred:deploy",
+        filterDigest: "all",
+        ownerKind: "user_private",
+        ownerId: "user",
+        projectId: null,
+        exclusiveBotId: null,
+        schedule: null,
+        nextDueAt: null,
+        status: "active",
+        version: EntityVersion.make(1),
+        createdAt: t0,
+        updatedAt: t0,
+      });
+      const obsCursor = decodeObsCursor({
+        subscriptionId: sub.subscriptionId,
+        cursorValue: "c-page",
+        coverageMode: "latest_snapshot",
+        coveredFromAt: null,
+        coveredThroughAt: t1,
+        gapReason: null,
+        lastSyncAt: t1,
+        version: EntityVersion.make(1),
+      });
+
+      const emitted = yield* followObservationProjection(() =>
+        Stream.fromIterable([
+          decodeItem({
+            kind: "snapshotPage",
+            cursor: decodeCursor({ streamId: "obs", sequence: 9 }),
+            pageIndex: 0,
+            totalPages: 2,
+            isLastPage: false,
+            subscriptions: [sub],
+          }),
+          decodeItem({
+            kind: "snapshotPage",
+            cursor: decodeCursor({ streamId: "obs", sequence: 9 }),
+            pageIndex: 1,
+            totalPages: 2,
+            isLastPage: true,
+            cursors: [obsCursor],
+          }),
+        ]),
+      ).pipe(Stream.take(1), Stream.runCollect);
+
+      const states = Array.from(emitted);
+      expect(states).toHaveLength(1);
+      expect(states[0]?.pendingSnapshot).toBeNull();
+      expect(states[0]?.cursor?.sequence).toBe(9);
+      expect(states[0]?.subscriptions[sub.subscriptionId]?.targetKey).toBe("hook:deploy");
+      expect(states[0]?.cursors[sub.subscriptionId]?.cursorValue).toBe("c-page");
+    }),
+  );
+
   it.effect("stops immediately when observation stream fails with authorization error", () =>
     Effect.gen(function* () {
       const error = scopeRequiredError(AuthOrchestrationReadScope);
@@ -170,7 +256,82 @@ describe("shared Exodus client-runtime subscriptions", () => {
     }),
   );
 
-  it("shares one environment stream composition per AtomRuntime with immediate idle cleanup", () => {
+  it.effect("deduplicates stale revisions and retries transient failures in followPhysicalResourceAdmission", () =>
+    Effect.gen(function* () {
+      const makeSnapshot = (
+        epoch: string,
+        revision: number,
+      ): PhysicalResourceAdmissionProjectionSnapshotSchema => ({
+        hostResources: {
+          epoch,
+          revision,
+          sampledAt: 100 + revision,
+          freshness: { status: "fresh", maxStalenessMs: 6_000 },
+          measurementScope: {
+            containment: "cgroup_and_host",
+            cgroupPath: "/sys/fs/cgroup/exodus",
+            memoryDomain: "cgroup_clamped_host",
+          },
+          provenance: {
+            cpuUtilization: "cgroup_v2",
+            cpuCount: "cgroup_v2",
+            availableMemoryBytes: "cgroup_v2",
+            totalMemoryBytes: "cgroup_v2",
+            cgroupHeadroom: "cgroup_v2",
+          },
+          cpuUtilization: 0.25,
+          cpuCount: 4,
+          availableMemoryBytes: 8_000,
+          totalMemoryBytes: 16_000,
+          limitingHeadroomBytes: 8_000,
+          swapFreeBytes: null,
+          cpuQuotaPercent: 200,
+        },
+        epoch,
+        revision,
+        reservedBytes: 1024,
+        availableBytes: 8_000,
+        operations: [],
+        notices: [],
+      });
+
+      const attempts = yield* Queue.unbounded<
+        Stream.Stream<
+          PhysicalResourceAdmissionProjectionSnapshotSchema,
+          RpcClientError.RpcClientError | EnvironmentAuthorizationError
+        >
+      >();
+
+      const fiber = yield* followPhysicalResourceAdmission(() =>
+        Stream.unwrap(Queue.take(attempts)),
+      ).pipe(Stream.take(3), Stream.runCollect, Effect.forkChild);
+
+      yield* Queue.offer(
+        attempts,
+        Stream.fromIterable([
+          makeSnapshot("epoch-1", 1),
+          makeSnapshot("epoch-1", 1),
+          makeSnapshot("epoch-1", 2),
+        ]).pipe(Stream.concat(Stream.fail(socketClosed))),
+      );
+      yield* TestClock.adjust("500 millis");
+      yield* Queue.offer(attempts, Stream.succeed(makeSnapshot("epoch-2", 1)));
+
+      const collected = Array.from(yield* Fiber.join(fiber));
+      expect(collected.map((entry) => `${entry.epoch}:${entry.revision}`)).toEqual([
+        "epoch-1:1",
+        "epoch-1:2",
+        "epoch-2:1",
+      ]);
+
+      const denied = yield* followPhysicalResourceAdmission(() =>
+        Stream.fail(scopeRequiredError(AuthOrchestrationReadScope)),
+      ).pipe(Stream.runDrain, Effect.exit);
+      expect(denied._tag).toBe("Failure");
+    }),
+  );
+
+  it("shares one environment stream composition per AtomRuntime with all read and projection RPC bindings", () => {
     const registryLayer = Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
       list: Effect.succeed([]),
       get: () => Effect.die("unused"),
@@ -199,6 +360,19 @@ describe("shared Exodus client-runtime subscriptions", () => {
         input: { botId: BotId.make("bot-shared") },
       }),
     );
+    expect(first.physicalResource({ environmentId: envId, input: {} })).toBe(
+      second.physicalResource({ environmentId: envId, input: {} }),
+    );
+
+    expect(first.physicalResourceSnapshot).toBeDefined();
+    expect(first.observationSummary).toBeDefined();
+    expect(first.observationHistory).toBeDefined();
+    expect(first.richContentList).toBeDefined();
+    expect(first.richContentReplay).toBeDefined();
+    expect(first.usageQuery).toBeDefined();
+    expect(first.lifecycleArchiveImpact).toBeDefined();
+    expect(first.lifecycleDeletionJob).toBeDefined();
+    expect(first.openDeepLink).toBeDefined();
 
     const atomRegistry = AtomRegistry.make();
     const unmount = atomRegistry.mount(first.hostResources({ environmentId: envId, input: {} }));

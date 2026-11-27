@@ -24,7 +24,13 @@ function projectionFollower() {
       stream.pipe(
         Stream.map((item) => {
           const next = applyDomainProjectionStreamItem(current, item);
-          if (next.cursor !== current.cursor) retries = 0;
+          if (
+            next.pendingSnapshot === null &&
+            next.resync === null &&
+            (next.cursor !== current.cursor || (item.kind === "snapshot" && item.last))
+          ) {
+            retries = 0;
+          }
           current = next;
           return current;
         }),

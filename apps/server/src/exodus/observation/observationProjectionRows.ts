@@ -12,6 +12,7 @@ import {
   ObservationRule,
   AutomationRuleAction,
   AutomationRuleProposal,
+  type ObservationSnapshotPaginatedRequest,
   type ObservationSnapshotRequest,
   ObservationSubscription,
   type ObservationSubscriptionId,
@@ -26,6 +27,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 const OBSERVATION_SNAPSHOT_EVENT_LIMIT = 128;
 const OBSERVATION_SNAPSHOT_DELIVERY_LIMIT = 128;
+const OBSERVATION_SNAPSHOT_MAX_PAGINATED_LIMIT = 500;
 const OBSERVATION_SNAPSHOT_COVERAGE_LIMIT = 256;
 const PRIVATE_SUMMARY_TITLE = "Private observation event";
 const PRIVATE_REDACTED_PAYLOAD: Schema.Json = { redacted: true, ownerKind: "user_private" };
@@ -167,7 +169,9 @@ export const readSubscriptionsInTx = Effect.fn("ObservationQuery.readSubscriptio
   return yield* Effect.forEach(rows, (row) => decodeSubscriptionRow(row));
 });
 
-const readCursorsAndCoverageInTx = Effect.fn("ObservationQuery.readCursorsAndCoverage")(function* (
+const readSnapshotCursorsAndCoverageInTx = Effect.fn(
+  "ObservationQuery.readSnapshotCursorsAndCoverage",
+)(function* (
   sql: SqlClient.SqlClient,
   subIds: ReadonlyArray<ObservationSubscriptionId>,
   hasFilter: boolean,
@@ -238,52 +242,99 @@ export const decodeEventRows = (rows: ReadonlyArray<EventQueryRow>) =>
     ),
   );
 
-const readBoundedEventsAndCorrelationsInTx = Effect.fn("ObservationQuery.readBoundedEvents")(
-  function* (
-    sql: SqlClient.SqlClient,
-    subIds: ReadonlyArray<ObservationSubscriptionId>,
-    hasFilter: boolean,
-  ) {
-    const eventRows = yield* sql<EventQueryRow>`
-      SELECT e.event_id AS eventId, e.subscription_id AS subscriptionId, s.owner_kind AS ownerKind,
-             e.dedupe_key AS dedupeKey, e.source_id AS sourceId, e.source_revision AS revision,
-             e.occurred_at AS occurredAt, e.received_at AS receivedAt,
-             e.relay_received_at AS relayReceivedAt,
-             CASE
-               WHEN s.owner_kind = 'user_private' THEN ${PRIVATE_SUMMARY_TITLE}
-               ELSE e.summary_title
-             END AS summaryTitle,
-             CASE
-               WHEN s.owner_kind = 'user_private' THEN NULL
-               ELSE e.payload_json
-             END AS payloadJson,
-             e.created_at AS createdAt
-      FROM exodus_observation_events AS e
-      JOIN exodus_observation_subscriptions AS s ON s.subscription_id = e.subscription_id
-      ${hasFilter ? sql`WHERE e.subscription_id IN ${sql.in(subIds)}` : sql``}
-      ORDER BY e.occurred_at DESC, e.event_id DESC
-      LIMIT ${OBSERVATION_SNAPSHOT_EVENT_LIMIT}
-    `;
-    const events = yield* decodeEventRows(eventRows);
+interface SnapshotPagination {
+  readonly cursor: string | null;
+  readonly limit: number | undefined;
+  readonly active: boolean;
+}
+
+function normalizeSnapshotPagination(
+  request: Pick<ObservationSnapshotPaginatedRequest, "cursor" | "limit">,
+): SnapshotPagination {
+  const cursor = request.cursor ?? null;
+  const limit =
+    request.limit === undefined
+      ? undefined
+      : Math.min(OBSERVATION_SNAPSHOT_MAX_PAGINATED_LIMIT, Math.max(1, Math.floor(request.limit)));
+  return {
+    cursor,
+    limit,
+    active: limit !== undefined || cursor !== null,
+  };
+}
+
+const readSnapshotEventsAndCorrelationsInTx = Effect.fn(
+  "ObservationQuery.readSnapshotEventsAndCorrelations",
+)(function* (
+  sql: SqlClient.SqlClient,
+  subIds: ReadonlyArray<ObservationSubscriptionId>,
+  hasFilter: boolean,
+  pagination: SnapshotPagination,
+) {
+  const eventRows = pagination.active
+    ? yield* sql<EventQueryRow>`
+        SELECT e.event_id AS eventId, e.subscription_id AS subscriptionId, s.owner_kind AS ownerKind,
+               e.dedupe_key AS dedupeKey, e.source_id AS sourceId, e.source_revision AS revision,
+               e.occurred_at AS occurredAt, e.received_at AS receivedAt,
+               e.relay_received_at AS relayReceivedAt,
+               CASE
+                 WHEN s.owner_kind = 'user_private' THEN ${PRIVATE_SUMMARY_TITLE}
+                 ELSE e.summary_title
+               END AS summaryTitle,
+               CASE
+                 WHEN s.owner_kind = 'user_private' THEN NULL
+                 ELSE e.payload_json
+               END AS payloadJson,
+               e.created_at AS createdAt
+        FROM exodus_observation_events AS e
+        JOIN exodus_observation_subscriptions AS s ON s.subscription_id = e.subscription_id
+        WHERE 1 = 1
+          ${hasFilter ? sql`AND e.subscription_id IN ${sql.in(subIds)}` : sql``}
+          ${pagination.cursor === null ? sql`` : sql`AND e.event_id > ${pagination.cursor}`}
+        ORDER BY e.event_id ASC
+        ${pagination.limit === undefined ? sql`` : sql`LIMIT ${pagination.limit}`}
+      `
+    : yield* sql<EventQueryRow>`
+        SELECT e.event_id AS eventId, e.subscription_id AS subscriptionId, s.owner_kind AS ownerKind,
+               e.dedupe_key AS dedupeKey, e.source_id AS sourceId, e.source_revision AS revision,
+               e.occurred_at AS occurredAt, e.received_at AS receivedAt,
+               e.relay_received_at AS relayReceivedAt,
+               CASE
+                 WHEN s.owner_kind = 'user_private' THEN ${PRIVATE_SUMMARY_TITLE}
+                 ELSE e.summary_title
+               END AS summaryTitle,
+               CASE
+                 WHEN s.owner_kind = 'user_private' THEN NULL
+                 ELSE e.payload_json
+               END AS payloadJson,
+               e.created_at AS createdAt
+        FROM exodus_observation_events AS e
+        JOIN exodus_observation_subscriptions AS s ON s.subscription_id = e.subscription_id
+        ${hasFilter ? sql`WHERE e.subscription_id IN ${sql.in(subIds)}` : sql``}
+        ORDER BY e.occurred_at DESC, e.event_id DESC
+        LIMIT ${OBSERVATION_SNAPSHOT_EVENT_LIMIT}
+      `;
+  const events = yield* decodeEventRows(eventRows);
+  if (!pagination.active) {
     events.sort(
       (left, right) =>
         left.occurredAt.localeCompare(right.occurredAt) || left.eventId.localeCompare(right.eventId),
     );
-    const eventIds = events.map((event) => event.eventId);
-    const correlationRows =
-      eventIds.length === 0
-        ? []
-        : yield* sql`
-            SELECT correlation_id AS correlationId, event_id AS eventId, target_kind AS targetKind,
-                   target_id AS targetId, created_at AS createdAt
-            FROM exodus_observation_correlations
-            WHERE event_id IN ${sql.in(eventIds)}
-            ORDER BY created_at ASC, correlation_id ASC
-          `;
-    const correlations = yield* Effect.forEach(correlationRows, (row) => decodeCorrelation(row));
-    return { events, correlations } as const;
-  },
-);
+  }
+  const eventIds = events.map((event) => event.eventId);
+  const correlationRows =
+    eventIds.length === 0
+      ? []
+      : yield* sql`
+          SELECT correlation_id AS correlationId, event_id AS eventId, target_kind AS targetKind,
+                 target_id AS targetId, created_at AS createdAt
+          FROM exodus_observation_correlations
+          WHERE event_id IN ${sql.in(eventIds)}
+          ORDER BY created_at ASC, correlation_id ASC
+        `;
+  const correlations = yield* Effect.forEach(correlationRows, (row) => decodeCorrelation(row));
+  return { events, correlations } as const;
+});
 
 type DeliveryQueryRow = {
   readonly deliveryId: string;
@@ -340,11 +391,14 @@ export function deliveryFilterClause(
   `;
 }
 
-const readRulesAndDeliveriesInTx = Effect.fn("ObservationQuery.readRulesAndDeliveries")(function* (
+const readSnapshotRulesAndDeliveriesInTx = Effect.fn(
+  "ObservationQuery.readSnapshotRulesAndDeliveries",
+)(function* (
   sql: SqlClient.SqlClient,
   subIds: ReadonlyArray<ObservationSubscriptionId>,
   hasFilter: boolean,
   request: ObservationSnapshotRequest,
+  pagination: SnapshotPagination,
 ) {
   const ruleRows = yield* sql<{
     readonly ruleId: string;
@@ -399,33 +453,51 @@ const readRulesAndDeliveriesInTx = Effect.fn("ObservationQuery.readRulesAndDeliv
     ),
   );
 
-  const deliveryRows = yield* sql<DeliveryQueryRow>`
-    SELECT d.delivery_id AS deliveryId, d.subscription_id AS subscriptionId, d.rule_id AS ruleId,
-           d.rule_version AS ruleVersion, d.channel, d.grant_id AS grantId,
-           d.grant_revision AS grantRevision, d.coalesce_key AS coalesceKey,
-           d.event_ids_json AS eventIdsJson, d.source_refs_json AS sourceRefsJson,
-           d.sealed_action_json AS sealedActionJson, d.timing_generation AS timingGeneration,
-           d.due_mono_ms AS dueMonoMs, d.claim_generation AS claimGeneration,
-           d.claimed_mono_ms AS claimedMonoMs, d.status, d.execution_ref AS executionRef,
-           d.reason, d.created_at AS createdAt, d.updated_at AS updatedAt
-    FROM exodus_observation_deliveries AS d
-    ${deliveryFilterClause(sql, subIds, hasFilter, request.botId)}
-    ORDER BY
-      CASE WHEN d.status IN ('pending', 'withheld_rule_paused', 'admitted', 'unknown') THEN 0 ELSE 1 END ASC,
-      d.created_at DESC,
-      d.delivery_id DESC
-    LIMIT ${OBSERVATION_SNAPSHOT_DELIVERY_LIMIT}
-  `;
+  const deliveryRows = pagination.active
+    ? yield* sql<DeliveryQueryRow>`
+        SELECT d.delivery_id AS deliveryId, d.subscription_id AS subscriptionId, d.rule_id AS ruleId,
+               d.rule_version AS ruleVersion, d.channel, d.grant_id AS grantId,
+               d.grant_revision AS grantRevision, d.coalesce_key AS coalesceKey,
+               d.event_ids_json AS eventIdsJson, d.source_refs_json AS sourceRefsJson,
+               d.sealed_action_json AS sealedActionJson, d.timing_generation AS timingGeneration,
+               d.due_mono_ms AS dueMonoMs, d.claim_generation AS claimGeneration,
+               d.claimed_mono_ms AS claimedMonoMs, d.status, d.execution_ref AS executionRef,
+               d.reason, d.created_at AS createdAt, d.updated_at AS updatedAt
+        FROM exodus_observation_deliveries AS d
+        ${deliveryFilterClause(sql, subIds, hasFilter, request.botId)}
+          ${pagination.cursor === null ? sql`` : sql`AND d.delivery_id > ${pagination.cursor}`}
+        ORDER BY d.delivery_id ASC
+        ${pagination.limit === undefined ? sql`` : sql`LIMIT ${pagination.limit}`}
+      `
+    : yield* sql<DeliveryQueryRow>`
+        SELECT d.delivery_id AS deliveryId, d.subscription_id AS subscriptionId, d.rule_id AS ruleId,
+               d.rule_version AS ruleVersion, d.channel, d.grant_id AS grantId,
+               d.grant_revision AS grantRevision, d.coalesce_key AS coalesceKey,
+               d.event_ids_json AS eventIdsJson, d.source_refs_json AS sourceRefsJson,
+               d.sealed_action_json AS sealedActionJson, d.timing_generation AS timingGeneration,
+               d.due_mono_ms AS dueMonoMs, d.claim_generation AS claimGeneration,
+               d.claimed_mono_ms AS claimedMonoMs, d.status, d.execution_ref AS executionRef,
+               d.reason, d.created_at AS createdAt, d.updated_at AS updatedAt
+        FROM exodus_observation_deliveries AS d
+        ${deliveryFilterClause(sql, subIds, hasFilter, request.botId)}
+        ORDER BY
+          CASE WHEN d.status IN ('pending', 'withheld_rule_paused', 'admitted', 'unknown') THEN 0 ELSE 1 END ASC,
+          d.created_at DESC,
+          d.delivery_id DESC
+        LIMIT ${OBSERVATION_SNAPSHOT_DELIVERY_LIMIT}
+      `;
   const deliveries = yield* decodeDeliveryRows(deliveryRows);
-  deliveries.sort(
-    (left, right) =>
-      left.createdAt.localeCompare(right.createdAt) ||
-      left.deliveryId.localeCompare(right.deliveryId),
-  );
+  if (!pagination.active) {
+    deliveries.sort(
+      (left, right) =>
+        left.createdAt.localeCompare(right.createdAt) ||
+        left.deliveryId.localeCompare(right.deliveryId),
+    );
+  }
   return { rules, deliveries } as const;
 });
 
-const readGrantsInTx = Effect.fn("ObservationQuery.readGrants")(function* (
+const readSnapshotGrantsInTx = Effect.fn("ObservationQuery.readSnapshotGrants")(function* (
   sql: SqlClient.SqlClient,
   subIds: ReadonlyArray<ObservationSubscriptionId>,
   hasFilter: boolean,
@@ -520,23 +592,28 @@ const readGrantsInTx = Effect.fn("ObservationQuery.readGrants")(function* (
 
 export const readSnapshotInTx = Effect.fn("ObservationQuery.readSnapshot")(function* (
   sql: SqlClient.SqlClient,
-  request: ObservationSnapshotRequest = {},
-  cursor?: ProjectionCursor,
+  request: ObservationSnapshotPaginatedRequest = {},
+  cursor: ProjectionCursor,
 ) {
   const nowIso = DateTime.formatIso(yield* DateTime.now) as ObservationInstant;
-  const subscriptions = yield* readSubscriptionsInTx(sql, request, nowIso);
+  const scopeFilter: ObservationSnapshotRequest = {
+    ...(request.subscriptionId === undefined ? {} : { subscriptionId: request.subscriptionId }),
+    ...(request.botId === undefined ? {} : { botId: request.botId }),
+  };
+  const pagination = normalizeSnapshotPagination(request);
+  const subscriptions = yield* readSubscriptionsInTx(sql, scopeFilter, nowIso);
   const subIds = subscriptions.map((sub) => sub.subscriptionId);
-  const hasFilter = request.subscriptionId !== undefined || request.botId !== undefined;
+  const hasFilter = scopeFilter.subscriptionId !== undefined || scopeFilter.botId !== undefined;
   if (hasFilter && subIds.length === 0) {
-    const emptyGrants = yield* readGrantsInTx(
+    const emptyGrants = yield* readSnapshotGrantsInTx(
       sql,
       [],
       false,
-      request.botId === undefined ? {} : { botId: request.botId },
+      scopeFilter.botId === undefined ? {} : { botId: scopeFilter.botId },
       nowIso,
     );
     return {
-      ...(cursor === undefined ? {} : { cursor }),
+      cursor,
       subscriptions: [],
       cursors: [],
       coverageIntervals: [],
@@ -544,37 +621,39 @@ export const readSnapshotInTx = Effect.fn("ObservationQuery.readSnapshot")(funct
       correlations: [],
       rules: [],
       deliveries: [],
-      automationGrants: request.subscriptionId !== undefined ? [] : emptyGrants.automationGrants,
+      automationGrants: scopeFilter.subscriptionId !== undefined ? [] : emptyGrants.automationGrants,
       disclosureGrants: emptyGrants.disclosureGrants,
     } satisfies ObservationProjectionSnapshot;
   }
 
-  const { cursors, coverageIntervals } = yield* readCursorsAndCoverageInTx(
+  const { cursors, coverageIntervals } = yield* readSnapshotCursorsAndCoverageInTx(
     sql,
     subIds,
     hasFilter,
   );
-  const { events, correlations } = yield* readBoundedEventsAndCorrelationsInTx(
+  const { events, correlations } = yield* readSnapshotEventsAndCorrelationsInTx(
     sql,
     subIds,
     hasFilter,
+    pagination,
   );
-  const { rules, deliveries } = yield* readRulesAndDeliveriesInTx(
+  const { rules, deliveries } = yield* readSnapshotRulesAndDeliveriesInTx(
     sql,
     subIds,
     hasFilter,
-    request,
+    scopeFilter,
+    pagination,
   );
-  const { automationGrants, disclosureGrants } = yield* readGrantsInTx(
+  const { automationGrants, disclosureGrants } = yield* readSnapshotGrantsInTx(
     sql,
     subIds,
     hasFilter,
-    request,
+    scopeFilter,
     nowIso,
   );
 
   return {
-    ...(cursor === undefined ? {} : { cursor }),
+    cursor,
     subscriptions,
     cursors,
     coverageIntervals,

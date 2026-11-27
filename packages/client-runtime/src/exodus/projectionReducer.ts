@@ -344,7 +344,18 @@ function applyDelta(
   if (state.resync !== null) return state;
   if (state.cursor === null) return requireSnapshot(state, "gap");
   if (state.cursor.streamId !== cursor.streamId) return requireSnapshot(state, "stream_changed");
-  if (cursor.sequence <= state.cursor.sequence) return state;
+  const isBotReadinessChange =
+    change.kind === "upsert"
+      ? change.entity.entity === "bot_readiness"
+      : change.key.entity === "bot_readiness";
+  // Derived readiness updates share the latest SQLite cursor sequence without advancing it ahead of the store.
+  if (
+    isBotReadinessChange
+      ? cursor.sequence < state.cursor.sequence
+      : cursor.sequence <= state.cursor.sequence
+  ) {
+    return state;
+  }
   const next = applyChange(state, change);
   if (next === null) return requireSnapshot(state, "gap");
   return { ...next, cursor };
@@ -551,20 +562,19 @@ function applyChange(
   const records =
     change.kind === "upsert" ? { ...state[table], [id]: upsertValue } : { ...state[table] };
   if (change.kind === "remove") delete records[id];
-  const botReadiness =
-    entity.entity === "bot"
-      ? updateReadinessOnBotChange(state.botReadiness, id, change)
-      : state.botReadiness;
   return {
     ...state,
     [table]: records,
-    botReadiness,
+    ...(entity.entity === "bot"
+      ? { botReadiness: updateReadinessOnBotChange(state.botReadiness, id, change) }
+      : {}),
     watermarks: { ...state.watermarks, [key]: version },
   };
 }
 
 const projectionTables = {
   bot: "bots",
+  bot_readiness: "botReadiness",
   grant: "grants",
   conversation: "conversations",
   binding: "bindings",
@@ -584,6 +594,7 @@ const projectionTables = {
 function entityKey(entity: DomainProjectionUpsert | DomainProjectionKey): string {
   switch (entity.entity) {
     case "bot":
+    case "bot_readiness":
       return ("value" in entity ? entity.value : entity).botId;
     case "grant": {
       const { botId, projectId } = "value" in entity ? entity.value : entity;
@@ -624,6 +635,8 @@ function entityKey(entity: DomainProjectionUpsert | DomainProjectionKey): string
 
 function upsertVersion(entity: DomainProjectionUpsert): number {
   switch (entity.entity) {
+    case "bot_readiness":
+      return entity.version;
     case "grant":
     case "room":
     case "room_member":

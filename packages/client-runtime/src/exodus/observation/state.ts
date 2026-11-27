@@ -11,7 +11,6 @@ import {
   type ObservationProjectionKey,
   type ObservationProjectionSnapshot,
   ObservationProjectionStreamItem,
-  ObservationProjectionUpdate,
   type ObservationRule,
   type ObservationSubscribeRequest,
   type ObservationSubscription,
@@ -21,20 +20,15 @@ import {
 } from "@exodus/contracts/exodus";
 import * as Schema from "effect/Schema";
 
-export type {
-  ObservationProjectionSnapshot,
-  ObservationProjectionStreamItem,
-  ObservationProjectionUpdate,
-};
+export type { ObservationProjectionSnapshot, ObservationProjectionStreamItem };
 
-type SnapshotPage = Extract<ObservationProjectionStreamItem, { kind: "snapshot" }>;
+type SnapshotPage = Extract<ObservationProjectionStreamItem, { kind: "snapshotPage" }>;
 type PendingSnapshot = {
   readonly page: SnapshotPage;
   readonly previous: PendingSnapshot | null;
 };
 
 const isStreamItem = Schema.is(ObservationProjectionStreamItem);
-const isUpdateItem = Schema.is(ObservationProjectionUpdate);
 
 export interface ObservationProjectionState {
   readonly cursor: ProjectionCursor | null;
@@ -127,37 +121,37 @@ function deliverySnapshotRank(delivery: ObservationDelivery): number {
 
 function replaceWithSnapshot(snapshot: ObservationProjectionSnapshot): ObservationProjectionState {
   const subscriptions = indexByKey(
-    snapshot.subscriptions ?? [],
+    snapshot.subscriptions,
     (item) => item.subscriptionId,
     (item) => item.version,
   );
   const cursors = indexByKey(
-    snapshot.cursors ?? [],
+    snapshot.cursors,
     (item) => item.subscriptionId,
     (item) => item.version,
   );
-  const coverageIntervals = indexByKey(snapshot.coverageIntervals ?? [], (item) =>
+  const coverageIntervals = indexByKey(snapshot.coverageIntervals, (item) =>
     coverageIntervalKey(item.subscriptionId, item.cursorVersion, item.intervalOrdinal),
   );
-  const events = indexByKey(snapshot.events ?? [], (item) => item.eventId);
-  const correlations = indexByKey(snapshot.correlations ?? [], (item) => item.correlationId);
+  const events = indexByKey(snapshot.events, (item) => item.eventId);
+  const correlations = indexByKey(snapshot.correlations, (item) => item.correlationId);
   const rules = indexByKey(
-    snapshot.rules ?? [],
+    snapshot.rules,
     (item) => item.ruleId,
     (item) => item.version,
   );
   const deliveries = indexByKey(
-    snapshot.deliveries ?? [],
+    snapshot.deliveries,
     (item) => item.deliveryId,
     deliverySnapshotRank,
   );
   const automationGrants = indexByKey(
-    snapshot.automationGrants ?? [],
+    snapshot.automationGrants,
     (item) => item.grantId,
     (item) => item.revision,
   );
   const disclosureGrants = indexByKey(
-    snapshot.disclosureGrants ?? [],
+    snapshot.disclosureGrants,
     (item) => item.disclosureId,
     (item) => item.revision,
   );
@@ -179,14 +173,14 @@ function replaceWithSnapshot(snapshot: ObservationProjectionSnapshot): Observati
     watermarks[watermarkKey("disclosure_grant", id)] = disclosure.revision;
   }
 
-  const cursorSeq = snapshot.cursor?.sequence ?? 0;
+  const cursorSeq = snapshot.cursor.sequence;
   const deliverySequences: Record<string, number> = {};
   for (const id of Object.keys(deliveries)) {
     deliverySequences[id] = cursorSeq;
   }
 
   return {
-    cursor: snapshot.cursor ?? null,
+    cursor: snapshot.cursor,
     pendingSnapshot: null,
     resync: null,
     subscriptions,
@@ -218,19 +212,18 @@ function adoptCursor(
 ): ObservationProjectionState {
   if (state.pendingSnapshot !== null) return requireSnapshot(state, "gap");
   if (state.resync !== null) return state;
-  if (state.cursor === null) return { ...state, cursor };
+  if (state.cursor === null) return requireSnapshot(state, "gap");
   if (state.cursor.streamId !== cursor.streamId) return requireSnapshot(state, "stream_changed");
   if (cursor.sequence <= state.cursor.sequence) return state;
   return { ...state, cursor };
 }
 
-function applySnapshotPage(
+function applyFullSnapshot(
   state: ObservationProjectionState,
-  page: SnapshotPage,
+  snapshot: ObservationProjectionSnapshot,
 ): ObservationProjectionState {
-  const cursor = page.snapshot.cursor;
+  const { cursor } = snapshot;
   if (
-    cursor !== undefined &&
     state.resync === null &&
     state.cursor !== null &&
     state.cursor.streamId === cursor.streamId &&
@@ -238,39 +231,57 @@ function applySnapshotPage(
   ) {
     return state;
   }
-  const previous = page.page === 0 ? null : state.pendingSnapshot;
+  return replaceWithSnapshot(snapshot);
+}
+
+function applySnapshotPage(
+  state: ObservationProjectionState,
+  page: SnapshotPage,
+): ObservationProjectionState {
+  const { cursor } = page;
   if (
-    page.page !== 0 &&
+    state.resync === null &&
+    state.cursor !== null &&
+    state.cursor.streamId === cursor.streamId &&
+    cursor.sequence < state.cursor.sequence
+  ) {
+    return state;
+  }
+  const previous = page.pageIndex === 0 ? null : state.pendingSnapshot;
+  if (
+    page.pageIndex !== 0 &&
     (previous === null ||
-      previous.page.page + 1 !== page.page ||
-      previous.page.snapshot.cursor?.streamId !== cursor?.streamId ||
-      previous.page.snapshot.cursor?.sequence !== cursor?.sequence)
+      previous.page.pageIndex + 1 !== page.pageIndex ||
+      previous.page.cursor.streamId !== cursor.streamId ||
+      previous.page.cursor.sequence !== cursor.sequence ||
+      (previous.page.totalPages !== undefined &&
+        page.totalPages !== undefined &&
+        previous.page.totalPages !== page.totalPages))
   ) {
     return requireSnapshot(state, "gap");
   }
-  if (!page.last) return { ...state, pendingSnapshot: { page, previous } };
-  if (previous === null) return replaceWithSnapshot(page.snapshot);
+  if (!page.isLastPage) return { ...state, pendingSnapshot: { page, previous } };
 
-  const pages: Array<ObservationProjectionSnapshot> = [page.snapshot];
+  const pages: Array<SnapshotPage> = [page];
   for (
     let pending: PendingSnapshot | null = previous;
     pending !== null;
     pending = pending.previous
   ) {
-    pages.push(pending.page.snapshot);
+    pages.push(pending.page);
   }
   pages.reverse();
   return replaceWithSnapshot({
-    ...(cursor === undefined ? {} : { cursor }),
-    subscriptions: pages.flatMap((snapshot) => snapshot.subscriptions ?? []),
-    cursors: pages.flatMap((snapshot) => snapshot.cursors ?? []),
-    coverageIntervals: pages.flatMap((snapshot) => snapshot.coverageIntervals ?? []),
-    events: pages.flatMap((snapshot) => snapshot.events ?? []),
-    correlations: pages.flatMap((snapshot) => snapshot.correlations ?? []),
-    rules: pages.flatMap((snapshot) => snapshot.rules ?? []),
-    deliveries: pages.flatMap((snapshot) => snapshot.deliveries ?? []),
-    automationGrants: pages.flatMap((snapshot) => snapshot.automationGrants ?? []),
-    disclosureGrants: pages.flatMap((snapshot) => snapshot.disclosureGrants ?? []),
+    cursor,
+    subscriptions: pages.flatMap((entry) => entry.subscriptions ?? []),
+    cursors: pages.flatMap((entry) => entry.cursors ?? []),
+    coverageIntervals: pages.flatMap((entry) => entry.coverageIntervals ?? []),
+    events: pages.flatMap((entry) => entry.events ?? []),
+    correlations: pages.flatMap((entry) => entry.correlations ?? []),
+    rules: pages.flatMap((entry) => entry.rules ?? []),
+    deliveries: pages.flatMap((entry) => entry.deliveries ?? []),
+    automationGrants: pages.flatMap((entry) => entry.automationGrants ?? []),
+    disclosureGrants: pages.flatMap((entry) => entry.disclosureGrants ?? []),
   });
 }
 
@@ -541,6 +552,8 @@ export function applyObservationProjectionStreamItem(
   }
   switch (item.kind) {
     case "snapshot":
+      return applyFullSnapshot(state, item.snapshot);
+    case "snapshotPage":
       return applySnapshotPage(state, item);
     case "synchronized":
       return adoptCursor(state, item.cursor);
@@ -558,84 +571,6 @@ export function foldObservationProjectionStream(
   let state = start;
   for (const item of items) {
     state = applyObservationProjectionStreamItem(state, item);
-  }
-  return state;
-}
-
-export function applyObservationProjectionUpdate(
-  state: ObservationProjectionState,
-  update: ObservationProjectionUpdate,
-): ObservationProjectionState {
-  if (!isUpdateItem(update)) {
-    return requireSnapshot(state, "gap");
-  }
-  switch (update.kind) {
-    case "snapshot":
-      return replaceWithSnapshot(update.snapshot);
-    case "synchronized":
-      return adoptCursor(state, update.cursor);
-    case "snapshot_required":
-      return requireSnapshot(state, update.reason);
-    case "upsert_subscription":
-      return upsertEntity(state, { entity: "subscription", value: update.subscription });
-    case "remove_subscription":
-      return removeByKey(
-        state,
-        { entity: "subscription", subscriptionId: update.subscriptionId },
-        update.version,
-      );
-    case "upsert_cursor":
-      return upsertEntity(state, { entity: "cursor", value: update.cursor });
-    case "upsert_coverage_interval":
-      return upsertEntity(state, { entity: "coverage_interval", value: update.interval });
-    case "upsert_event":
-      return upsertEntity(state, { entity: "event", value: update.event });
-    case "upsert_correlation":
-      return upsertEntity(state, { entity: "correlation", value: update.correlation });
-    case "remove_correlation":
-      return removeByKey(
-        state,
-        { entity: "correlation", correlationId: update.correlationId },
-        1,
-      );
-    case "upsert_rule":
-      return upsertEntity(state, { entity: "rule", value: update.rule });
-    case "remove_rule":
-      return removeByKey(state, { entity: "rule", ruleId: update.ruleId }, update.version);
-    case "upsert_delivery":
-      return upsertEntity(state, { entity: "delivery", value: update.delivery });
-    case "remove_delivery":
-      return removeByKey(
-        state,
-        { entity: "delivery", deliveryId: update.deliveryId },
-        update.version,
-      );
-    case "upsert_automation_grant":
-      return upsertEntity(state, { entity: "automation_grant", value: update.grant });
-    case "remove_automation_grant":
-      return removeByKey(
-        state,
-        { entity: "automation_grant", grantId: update.grantId },
-        update.version,
-      );
-    case "upsert_disclosure_grant":
-      return upsertEntity(state, { entity: "disclosure_grant", value: update.disclosure });
-    case "remove_disclosure_grant":
-      return removeByKey(
-        state,
-        { entity: "disclosure_grant", disclosureId: update.disclosureId },
-        update.version,
-      );
-  }
-}
-
-export function foldObservationProjectionUpdates(
-  updates: Iterable<ObservationProjectionUpdate>,
-  start: ObservationProjectionState = emptyObservationProjectionState,
-): ObservationProjectionState {
-  let state = start;
-  for (const update of updates) {
-    state = applyObservationProjectionUpdate(state, update);
   }
   return state;
 }

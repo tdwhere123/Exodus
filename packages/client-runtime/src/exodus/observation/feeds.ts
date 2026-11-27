@@ -7,9 +7,9 @@ import type {
   ObservationDeliveryId,
   ObservationEvent,
   ObservationEventId,
+  ObservationResourceRef,
   ObservationSubscription,
   ObservationSubscriptionId,
-  SourceId,
   SourceRevisionRef,
 } from "@exodus/contracts/exodus";
 
@@ -37,7 +37,7 @@ export interface ObservationCorrelationHintView {
 }
 
 export interface ObservationNotificationDeepLink {
-  readonly target: { readonly kind: "source"; readonly sourceId: SourceId };
+  readonly target: ObservationResourceRef;
   readonly sourceRef: SourceRevisionRef;
   readonly subscriptionId: ObservationSubscriptionId;
   readonly sourceKind: ObservationSubscription["sourceKind"] | null;
@@ -157,9 +157,15 @@ function buildDeepLink(
   sourceRef: SourceRevisionRef,
   subscriptionId: ObservationSubscriptionId,
   subscription: ObservationSubscription | undefined,
+  eventId?: ObservationEventId,
 ): ObservationNotificationDeepLink {
   return {
-    target: { kind: "source", sourceId: sourceRef.sourceId },
+    target: {
+      kind: "observation",
+      subscriptionId,
+      sourceId: sourceRef.sourceId,
+      ...(eventId === undefined ? {} : { eventId }),
+    },
     sourceRef,
     subscriptionId,
     sourceKind: subscription?.sourceKind ?? null,
@@ -167,6 +173,25 @@ function buildDeepLink(
     projectId: subscription?.projectId ?? null,
     requiresLiveAuthorizationCheck: true,
   };
+}
+
+function findMatchingEventId(
+  state: ObservationProjectionState,
+  delivery: ObservationDelivery,
+  sourceRef: SourceRevisionRef,
+  fallbackEvent: ObservationEvent | undefined,
+): ObservationEventId | undefined {
+  let sameSourceMatch: ObservationEventId | undefined;
+  for (const eventId of delivery.eventIds) {
+    const candidate = state.events[eventId];
+    if (candidate === undefined || candidate.sourceRef.sourceId !== sourceRef.sourceId) continue;
+    if (candidate.sourceRef.revision === sourceRef.revision) return candidate.eventId;
+    sameSourceMatch ??= candidate.eventId;
+  }
+  if (sameSourceMatch !== undefined) return sameSourceMatch;
+  return fallbackEvent?.sourceRef.sourceId === sourceRef.sourceId
+    ? fallbackEvent.eventId
+    : undefined;
 }
 
 function latestEventForDelivery(
@@ -225,7 +250,12 @@ export function buildObservationNotificationFeed(
     const latestEvent = latestEventForDelivery(state, delivery);
     const cursorHealth = selectObservationCursorHealth(state, delivery.subscriptionId);
     const links = delivery.sourceRefs.map((ref) =>
-      buildDeepLink(ref, delivery.subscriptionId, subscription),
+      buildDeepLink(
+        ref,
+        delivery.subscriptionId,
+        subscription,
+        findMatchingEventId(state, delivery, ref, latestEvent),
+      ),
     );
     const [primaryLink = null, ...additionalSourceLinks] = links;
     // Never forward raw webhook/event payload bodies into notification items.

@@ -120,21 +120,21 @@ export class ScopedStreamTracker {
     this.disclosureTargets.clear();
     this.automationGrantBots.clear();
 
-    for (const value of snapshot.subscriptions ?? []) {
+    for (const value of snapshot.subscriptions) {
       this.record({ entity: "subscription", value });
     }
-    for (const value of snapshot.cursors ?? []) this.record({ entity: "cursor", value });
-    for (const value of snapshot.coverageIntervals ?? []) {
+    for (const value of snapshot.cursors) this.record({ entity: "cursor", value });
+    for (const value of snapshot.coverageIntervals) {
       this.record({ entity: "coverage_interval", value });
     }
-    for (const value of snapshot.events ?? []) this.record({ entity: "event", value });
-    for (const value of snapshot.correlations ?? []) this.record({ entity: "correlation", value });
-    for (const value of snapshot.rules ?? []) this.record({ entity: "rule", value });
-    for (const value of snapshot.deliveries ?? []) this.record({ entity: "delivery", value });
-    for (const value of snapshot.automationGrants ?? []) {
+    for (const value of snapshot.events) this.record({ entity: "event", value });
+    for (const value of snapshot.correlations) this.record({ entity: "correlation", value });
+    for (const value of snapshot.rules) this.record({ entity: "rule", value });
+    for (const value of snapshot.deliveries) this.record({ entity: "delivery", value });
+    for (const value of snapshot.automationGrants) {
       this.record({ entity: "automation_grant", value });
     }
-    for (const value of snapshot.disclosureGrants ?? []) {
+    for (const value of snapshot.disclosureGrants) {
       this.record({ entity: "disclosure_grant", value });
     }
   }

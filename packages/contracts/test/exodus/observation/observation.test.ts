@@ -6,6 +6,8 @@ import {
   ObservationCoverageInterval,
   ObservationCursor,
   ObservationDelivery,
+  ObservationProjectionSnapshot,
+  ObservationProjectionSnapshotPage,
   ObservationProjectionStreamItem,
   ObservationRule,
   SourceDisclosureGrant,
@@ -28,6 +30,8 @@ const decodeDelivery = Schema.decodeUnknownSync(ObservationDelivery);
 const encodeDelivery = Schema.encodeSync(ObservationDelivery);
 const decodeStreamItem = Schema.decodeUnknownSync(ObservationProjectionStreamItem);
 const encodeStreamItem = Schema.encodeSync(ObservationProjectionStreamItem);
+const decodeSnapshot = Schema.decodeUnknownSync(ObservationProjectionSnapshot);
+const decodeSnapshotPage = Schema.decodeUnknownSync(ObservationProjectionSnapshotPage);
 
 it("requires explicit, bounded coverage for cursors and append-only intervals", () => {
   const isCursor = Schema.is(ObservationCursor);
@@ -264,5 +268,50 @@ it("round-trips automation grants, disclosure grants, rules, deliveries, and sco
       reason: "gap",
     }),
     { kind: "snapshot_required", reason: "gap" },
+  );
+
+  const fullSnapshot = {
+    cursor: { streamId: "stream-obs", sequence: 10 },
+    subscriptions: [],
+    cursors: [],
+    coverageIntervals: [],
+    events: [],
+    correlations: [],
+    rules: [],
+    deliveries: [],
+    automationGrants: [grant],
+    disclosureGrants: [],
+  } as const;
+  assert.deepEqual(
+    encodeStreamItem(decodeStreamItem({ kind: "snapshot", snapshot: fullSnapshot })),
+    { kind: "snapshot", snapshot: fullSnapshot },
+  );
+  assert.equal(decodeSnapshot(fullSnapshot).cursor.sequence, 10);
+  assert.throws(() => decodeSnapshot({ subscriptions: [] }));
+  assert.throws(() =>
+    decodeSnapshot({
+      cursor: { streamId: "stream-obs", sequence: 10 },
+      subscriptions: [],
+    }),
+  );
+
+  const pageFrame = {
+    kind: "snapshotPage",
+    cursor: { streamId: "stream-obs", sequence: 10 },
+    pageIndex: 0,
+    totalPages: 2,
+    isLastPage: false,
+    automationGrants: [grant],
+  } as const;
+  assert.deepEqual(encodeStreamItem(decodeStreamItem(pageFrame)), pageFrame);
+  assert.equal(decodeSnapshotPage(pageFrame).isLastPage, false);
+  assert.throws(() =>
+    decodeSnapshotPage({
+      kind: "snapshotPage",
+      cursor: { streamId: "stream-obs", sequence: 10 },
+      pageIndex: 1,
+      totalPages: 2,
+      isLastPage: false,
+    }),
   );
 });

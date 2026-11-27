@@ -38,6 +38,7 @@ import {
   layer as orchestrationEventStoreLayer,
 } from "../../../src/persistence/OrchestrationEventStore.ts";
 import * as ObservationQuery from "../../../src/exodus/observation/observationQuery.ts";
+import { partitionSnapshotStreamItems } from "../../../src/exodus/observation/observationProjectionStream.ts";
 
 const t0 = "2026-11-26T00:00:00.000Z";
 const t1 = "2026-11-26T00:01:00.000Z";
@@ -559,5 +560,74 @@ it.effect(
           newDelivery.deliveryId !== undefined &&
           newDisclosure.disclosureId !== undefined,
       );
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "paginates observation snapshot events and deliveries in SQL and chunks large snapshots into snapshotPage frames",
+  () =>
+    Effect.gen(function* () {
+      yield* insertBaseFixtures;
+      const sql = yield* SqlClient.SqlClient;
+      const query = yield* ObservationQuery.ObservationQuery;
+      const decodeEvt = Schema.decodeUnknownSync(ObservationEvent);
+
+      yield* sql`
+        INSERT INTO exodus_observation_events (
+          event_id, subscription_id, dedupe_key, source_id, source_revision,
+          occurred_at, received_at, relay_received_at, summary_title, payload_json, created_at
+        )
+        VALUES
+          ('obs-evt-zz-1', ${subProject}, 'd-zz-1', ${sourceA}, 2, ${t1}, ${t1}, NULL, 'Extra 1', '{}', ${t1}),
+          ('obs-evt-zz-2', ${subProject}, 'd-zz-2', ${sourceA}, 3, ${t2}, ${t2}, NULL, 'Extra 2', '{}', ${t2})
+      `;
+
+      const firstPage = yield* query.snapshot({ botId: botA, limit: 1 });
+      expect(firstPage.cursor.streamId).toBe(ObservationQuery.OBSERVATION_PROJECTION_STREAM_ID);
+      expect(firstPage.events.map((event) => event.eventId)).toEqual(["obs-evt-pr"]);
+      expect(firstPage.deliveries.map((delivery) => delivery.deliveryId)).toEqual([
+        "obs-del-paused-exec",
+      ]);
+
+      const secondPage = yield* query.snapshot({
+        botId: botA,
+        cursor: firstPage.events[0]!.eventId,
+        limit: 1,
+      });
+      expect(secondPage.events.map((event) => event.eventId)).toEqual(["obs-evt-zz-1"]);
+
+      const deliveryPage2 = yield* query.snapshot({
+        botId: botA,
+        cursor: firstPage.deliveries[0]!.deliveryId,
+        limit: 1,
+      });
+      expect(deliveryPage2.deliveries.map((delivery) => delivery.deliveryId)).toEqual([
+        "obs-del-ruleless-pr",
+      ]);
+
+      const pagedFrames = partitionSnapshotStreamItems(yield* query.snapshot({ botId: botA }), 2);
+      expect(pagedFrames.length).toBeGreaterThan(1);
+      expect(pagedFrames.every((item) => item.kind === "snapshotPage")).toBe(true);
+      const snapshotPages = pagedFrames.filter((item) => item.kind === "snapshotPage");
+      expect(snapshotPages.map((p) => p.pageIndex)).toEqual(
+        snapshotPages.map((_, index) => index),
+      );
+      expect(snapshotPages.every((p) => p.cursor.sequence === snapshotPages[0]!.cursor.sequence)).toBe(
+        true,
+      );
+      expect(snapshotPages.slice(0, -1).every((p) => !p.isLastPage)).toBe(true);
+      expect(snapshotPages.at(-1)?.isLastPage).toBe(true);
+
+      const streamedPages = Array.from(
+        yield* query
+          .subscribeStream({ botId: botA }, { snapshotPageSize: 2 })
+          .pipe(
+            Stream.takeUntil((item) => item.kind === "synchronized"),
+            Stream.runCollect,
+          ),
+      );
+      expect(streamedPages.at(-1)?.kind).toBe("synchronized");
+      expect(streamedPages.slice(0, -1).every((item) => item.kind === "snapshotPage")).toBe(true);
+      expect(decodeEvt(firstPage.events[0]!).eventId).toBe("obs-evt-pr");
     }).pipe(Effect.provide(testLayer)),
 );

@@ -120,7 +120,7 @@ type WorkDeliveryRow = {
   readonly version: number;
 };
 
-const decodeSnapshot = Schema.decodeUnknownEffect(DomainProjectionSnapshot);
+const decodeProjectionSnapshot = Schema.decodeUnknownEffect(DomainProjectionSnapshot);
 const decodeAudienceJson = Schema.decodeUnknownEffect(Schema.fromJsonString(SourceOwner));
 const decodeArtifactsJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Array(SourceRevisionRef)),
@@ -644,7 +644,7 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
     yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
   );
   const providers = registry === undefined ? [] : yield* registry.getProviders;
-  const empty = {
+  const emptySnapshotPage = {
     cursor,
     bots: [],
     grants: [],
@@ -666,7 +666,7 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
   let page = 0;
   let pending: DomainProjectionSnapshot | undefined;
   const stage = Effect.fn("ExodusProjection.stageSnapshotPage")(function* (rows: SnapshotRows) {
-    const snapshot = yield* decodeSnapshot({ ...empty, ...rows });
+    const snapshot = yield* decodeProjectionSnapshot({ ...emptySnapshotPage, ...rows });
     if (pending !== undefined) {
       yield* emit({ kind: "snapshot", page: page++, last: false, snapshot: pending });
     }
@@ -702,5 +702,10 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
   yield* readWorkSnapshotPages(sql, pageSize, stage);
   yield* readChapterAnchorSnapshotPages(sql, pageSize, stage);
   yield* readForkSnapshotPages(sql, pageSize, stage);
-  return { kind: "snapshot", page, last: true, snapshot: pending ?? empty } satisfies SnapshotItem;
+  return {
+    kind: "snapshot",
+    page,
+    last: true,
+    snapshot: pending ?? emptySnapshotPage,
+  } satisfies SnapshotItem;
 });

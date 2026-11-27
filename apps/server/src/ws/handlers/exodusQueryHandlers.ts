@@ -72,30 +72,6 @@ export const resolveVerifiedHostWsSession = (deps?: {
     (contextSession) => deps?.currentSession ?? Option.getOrUndefined(contextSession),
   );
 
-function filterObservationSnapshot<
-  Snap extends {
-    readonly events?: ReadonlyArray<{ readonly eventId: string }>;
-    readonly deliveries?: ReadonlyArray<{ readonly deliveryId: string }>;
-  },
->(snap: Snap, input: { readonly cursor?: string | null; readonly limit?: number }): Snap {
-  if (input.limit === undefined && (input.cursor === undefined || input.cursor === null)) {
-    return snap;
-  }
-  const cursor = input.cursor ?? null;
-  const filterAfter = <A>(items: ReadonlyArray<A> | undefined, keyOf: (item: A) => string) => {
-    if (items === undefined) return undefined;
-    const filtered = cursor === null ? items : items.filter((item) => keyOf(item) > cursor);
-    return input.limit === undefined ? filtered : filtered.slice(0, input.limit);
-  };
-  const events = filterAfter(snap.events, (item) => item.eventId);
-  const deliveries = filterAfter(snap.deliveries, (item) => item.deliveryId);
-  return {
-    ...snap,
-    ...(events === undefined ? {} : { events }),
-    ...(deliveries === undefined ? {} : { deliveries }),
-  };
-}
-
 export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(function* (deps?: {
   readonly currentSession?: EnvironmentAuth.AuthenticatedSession;
 }) {
@@ -135,13 +111,7 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
         principal,
       });
     }),
-    [EXODUS_OBSERVATION_QUERY_METHODS.snapshot]: (input) =>
-      observationQuery
-        .snapshot({
-          ...(input.botId === undefined ? {} : { botId: input.botId }),
-          ...(input.subscriptionId === undefined ? {} : { subscriptionId: input.subscriptionId }),
-        })
-        .pipe(Effect.map((snap) => filterObservationSnapshot(snap, input))),
+    [EXODUS_OBSERVATION_QUERY_METHODS.snapshot]: (input) => observationQuery.snapshot(input),
     [EXODUS_OBSERVATION_QUERY_METHODS.subscribe]: (input) =>
       observationQuery.subscribeStream(input),
     [EXODUS_OBSERVATION_QUERY_METHODS.summary]: (input) =>

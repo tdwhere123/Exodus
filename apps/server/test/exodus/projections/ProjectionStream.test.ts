@@ -4,10 +4,14 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   EventId,
+  PI_DRIVER_KIND,
+  ProviderInstanceId,
   RpcScopeAuthorization,
   WsRpcGroup,
+  type ServerProvider,
 } from "@exodus/contracts";
 import {
+  BotId,
   EntityVersion,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
@@ -26,9 +30,13 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
+import * as Ref from "effect/Ref";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+
+import * as ProviderRegistry from "../../../src/provider/registry/ProviderRegistry.ts";
 
 import * as RpcAuthorization from "../../../src/auth/RpcAuthorization.ts";
 import * as ProjectionMaintenance from "../../../src/orchestration-v2/projection/ProjectionMaintenance.ts";
@@ -710,4 +718,178 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
       reason: "unconfigured",
     });
   }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "streams versioned bot_readiness upsert and remove deltas across SQLite bot updates, removals, and live ProviderRegistry changes",
+  () =>
+    Effect.gen(function* () {
+      const piInstance = ProviderInstanceId.make("pi");
+      const targetBotId = BotId.make("bot:readiness-live");
+      const now = "2026-11-26T00:00:00.000Z";
+      const makeProvider = (status: ServerProvider["status"]): ServerProvider => ({
+        instanceId: piInstance,
+        driver: PI_DRIVER_KIND,
+        enabled: true,
+        installed: true,
+        version: "1.6.0",
+        status,
+        auth: { status: "authenticated", type: "pi" },
+        checkedAt: now,
+        models: [{ slug: "claude-sonnet", name: "Claude Sonnet", isCustom: false, capabilities: null }],
+        slashCommands: [],
+        skills: [],
+      });
+
+      const providersRef = yield* Ref.make<ReadonlyArray<ServerProvider>>([makeProvider("down")]);
+      const changesPubSub = yield* PubSub.unbounded<ReadonlyArray<ServerProvider>>();
+      const liveTestLayer = Layer.merge(
+        testLayer,
+        Layer.mock(ProviderRegistry.ProviderRegistry)({
+          getProviders: Ref.get(providersRef),
+          streamChanges: Stream.fromPubSub(changesPubSub),
+        }),
+      );
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const events = yield* OrchestrationEventStore;
+        const subscribe = yield* makeProjectionSubscription();
+        const synced = yield* Deferred.make<void>();
+        const initialReadySeen = yield* Deferred.make<void>();
+        const providerReadySeen = yield* Deferred.make<void>();
+
+        const fiber = yield* subscribe({ after: null }).pipe(
+          Stream.tap((item) => {
+            if (item.kind === "synchronized") return Deferred.succeed(synced, undefined);
+            if (
+              item.kind === "delta" &&
+              item.delta.event.change.kind === "upsert" &&
+              item.delta.event.change.entity.entity === "bot_readiness"
+            ) {
+              return item.delta.event.change.entity.value.status === "ready"
+                ? Deferred.succeed(providerReadySeen, undefined)
+                : Deferred.succeed(initialReadySeen, undefined);
+            }
+            return Effect.void;
+          }),
+          Stream.take(7),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+
+        yield* Deferred.await(synced);
+
+        const botCreated = {
+          botId: targetBotId,
+          name: "Readiness Bot",
+          avatar: null,
+          identityColor: "green",
+          lifecycle: "active" as const,
+          deletionBarrierAt: null,
+          isMain: true,
+          defaultModel: { instanceId: piInstance, model: "claude-sonnet", effort: null },
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        };
+        yield* sql`
+          INSERT INTO exodus_bots (
+            bot_id, name, avatar, identity_color, lifecycle, deletion_barrier_at, is_main,
+            default_provider_instance_id, default_model, default_effort, version, created_at, updated_at
+          ) VALUES (
+            ${targetBotId}, 'Readiness Bot', NULL, 'green', 'active', NULL, 1,
+            ${piInstance}, 'claude-sonnet', NULL, 1, ${now}, ${now}
+          )
+        `;
+        yield* events.appendExodusEvents([
+          {
+            eventId: EventId.make("evt-readiness-bot-create"),
+            requestId: null,
+            occurredAt: now,
+            change: { kind: "upsert", entity: { entity: "bot", value: botCreated } },
+          },
+        ]);
+        yield* events.notifyExodusCommitted;
+        yield* Deferred.await(initialReadySeen);
+
+        // Same readiness emitted twice via ProviderRegistry -> only first produces a delta.
+        const readyProviders = [makeProvider("ready")];
+        yield* Ref.set(providersRef, readyProviders);
+        yield* PubSub.publish(changesPubSub, readyProviders);
+        yield* PubSub.publish(changesPubSub, readyProviders);
+        yield* Deferred.await(providerReadySeen);
+
+        yield* sql`DELETE FROM exodus_bots WHERE bot_id = ${targetBotId}`;
+        yield* events.appendExodusEvents([
+          {
+            eventId: EventId.make("evt-readiness-bot-remove"),
+            requestId: null,
+            occurredAt: now,
+            change: { kind: "remove", key: { entity: "bot", botId: targetBotId }, version: 2 },
+          },
+        ]);
+        yield* events.notifyExodusCommitted;
+
+        const items = Array.from(yield* Fiber.join(fiber));
+        expect(items[0]?.kind).toBe("snapshot");
+        expect(items[1]?.kind).toBe("synchronized");
+
+        const readinessItems = items.filter(
+          (item) =>
+            item.kind === "delta" &&
+            ((item.delta.event.change.kind === "upsert" &&
+              item.delta.event.change.entity.entity === "bot_readiness") ||
+              (item.delta.event.change.kind === "remove" &&
+                item.delta.event.change.key.entity === "bot_readiness")),
+        );
+        expect(readinessItems).toHaveLength(3);
+        const [initialUpsert, providerUpsert, botRemoved] = readinessItems;
+        expect(initialUpsert).toMatchObject({
+          kind: "delta",
+          delta: {
+            cursor: { sequence: 1 },
+            event: {
+              change: {
+                kind: "upsert",
+                entity: {
+                  entity: "bot_readiness",
+                  version: 1,
+                  value: { botId: targetBotId, status: "unready", reason: "provider_unavailable" },
+                },
+              },
+            },
+          },
+        });
+        expect(providerUpsert).toMatchObject({
+          kind: "delta",
+          delta: {
+            cursor: { sequence: 1 },
+            event: {
+              change: {
+                kind: "upsert",
+                entity: {
+                  entity: "bot_readiness",
+                  version: 2,
+                  value: { botId: targetBotId, status: "ready", reason: null },
+                },
+              },
+            },
+          },
+        });
+        expect(botRemoved).toMatchObject({
+          kind: "delta",
+          delta: {
+            cursor: { sequence: 2 },
+            event: {
+              change: {
+                kind: "remove",
+                key: { entity: "bot_readiness", botId: targetBotId },
+                version: 3,
+              },
+            },
+          },
+        });
+      }).pipe(Effect.provide(liveTestLayer));
+    }),
 );

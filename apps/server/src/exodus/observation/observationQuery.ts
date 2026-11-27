@@ -6,7 +6,7 @@ import {
   ObservationInstant,
   type ObservationProjectionSnapshot,
   type ObservationProjectionStreamItem,
-  type ObservationProjectionUpdate,
+  type ObservationSnapshotPaginatedRequest,
   type ObservationSnapshotRequest,
   type ObservationSubscribeRequest,
   type ObservationSubscriptionId,
@@ -20,7 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Stream from "effect/Stream";
+import type * as Stream from "effect/Stream";
 import {
   readSubscriptionsInTx,
   readHistoryEventsInTx,
@@ -32,8 +32,7 @@ import {
 } from "./observationProjectionRows.ts";
 import {
   OBSERVATION_PROJECTION_STREAM_ID,
-  makeProjectionStream,
-  toObservationProjectionUpdates,
+  makeObservationProjectionStream,
 } from "./observationProjectionStream.ts";
 
 export {
@@ -90,7 +89,7 @@ const HistoryKeysetSchema = Schema.fromJsonString(
 const decodeHistoryCursor = Schema.decodeUnknownOption(HistoryKeysetSchema);
 const encodeHistoryCursor = Schema.encodeSync(HistoryKeysetSchema);
 
-const asFault = (cause: unknown) =>
+const logAndFailInternalFault = (cause: unknown) =>
   Effect.logError("Exodus observation query failed", cause).pipe(
     Effect.andThen(Effect.fail({ _tag: "internal_fault" } as const satisfies InternalFault)),
   );
@@ -99,13 +98,11 @@ export class ObservationQuery extends Context.Service<
   ObservationQuery,
   {
     readonly snapshot: (
-      request?: ObservationSnapshotRequest,
+      request?: ObservationSnapshotPaginatedRequest,
     ) => Effect.Effect<ObservationProjectionSnapshot, InternalFault>;
-    readonly subscribe: (
-      request?: ObservationSubscribeRequest,
-    ) => Stream.Stream<ObservationProjectionUpdate, InternalFault>;
     readonly subscribeStream: (
       request?: ObservationSubscribeRequest,
+      options?: { readonly snapshotPageSize?: number },
     ) => Stream.Stream<ObservationProjectionStreamItem, InternalFault>;
     readonly summary: (
       request?: ObservationSnapshotRequest,
@@ -118,13 +115,14 @@ export class ObservationQuery extends Context.Service<
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const { subscribeStream, readObservationBoundsInTx } = yield* makeProjectionStream;
+  const { subscribeStream, readObservationBoundsInTx } = yield* makeObservationProjectionStream;
+
   const snapshot: ObservationQuery["Service"]["snapshot"] = Effect.fn("ObservationQuery.snapshot")(
-    (request?: ObservationSnapshotRequest) =>
+    (request?: ObservationSnapshotPaginatedRequest) =>
       sql
         .withTransaction(
           Effect.gen(function* () {
-            const { head } = yield* readObservationBoundsInTx;
+            const { head } = yield* readObservationBoundsInTx();
             const cursor = ProjectionCursor.make({
               streamId: OBSERVATION_PROJECTION_STREAM_ID,
               sequence: head,
@@ -132,7 +130,11 @@ const make = Effect.gen(function* () {
             return yield* readSnapshotInTx(sql, request, cursor);
           }),
         )
-        .pipe(Effect.provideService(SqlClient.SqlClient, sql), NodeSqliteClient.readOnly, Effect.catch(asFault)),
+        .pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          NodeSqliteClient.readOnly,
+          Effect.catch(logAndFailInternalFault),
+        ),
   );
 
   const summary: ObservationQuery["Service"]["summary"] = Effect.fn("ObservationQuery.summary")(
@@ -229,7 +231,11 @@ const make = Effect.gen(function* () {
             } satisfies ObservationLiveSummary;
           }),
         )
-        .pipe(Effect.provideService(SqlClient.SqlClient, sql), NodeSqliteClient.readOnly, Effect.catch(asFault)),
+        .pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          NodeSqliteClient.readOnly,
+          Effect.catch(logAndFailInternalFault),
+        ),
   );
 
   const queryHistory: ObservationQuery["Service"]["queryHistory"] = Effect.fn(
@@ -299,17 +305,15 @@ const make = Effect.gen(function* () {
           } satisfies ObservationHistoryQueryPage;
         }),
       )
-      .pipe(Effect.provideService(SqlClient.SqlClient, sql), NodeSqliteClient.readOnly, Effect.catch(asFault)),
+      .pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        NodeSqliteClient.readOnly,
+        Effect.catch(logAndFailInternalFault),
+      ),
   );
-  const subscribe: ObservationQuery["Service"]["subscribe"] = (request) =>
-    subscribeStream(request).pipe(
-      Stream.map(toObservationProjectionUpdates),
-      Stream.flattenIterable,
-    );
 
   return ObservationQuery.of({
     snapshot,
-    subscribe,
     subscribeStream,
     summary,
     queryHistory,

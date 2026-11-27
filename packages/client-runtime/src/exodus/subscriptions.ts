@@ -4,18 +4,26 @@ import {
   type ResourceTelemetrySnapshot,
 } from "@exodus/contracts";
 import {
+  EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_PERSONA_QUERY_METHODS,
+  EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
+  EXODUS_RICH_CONTENT_QUERY_METHODS,
+  EXODUS_USAGE_QUERY_METHODS,
   EXODUS_WS_METHODS,
   type BotId,
   type ObservationSubscriptionId,
+  type PhysicalResourceAdmissionProjectionSnapshotSchema,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { isRpcClientError, subscribeDynamicMapped, subscriptionRetryDelay } from "../rpc/client.ts";
 import {
   createEnvironmentRpcCommand,
@@ -34,6 +42,16 @@ import {
 import { subscribeDomainProjection } from "./projectionSubscription.ts";
 
 const OBSERVATION_RETRY_DELAY = "250 millis";
+const PHYSICAL_RESOURCE_RETRY_DELAY = "250 millis";
+
+function isOnlyRpcClientError(cause: {
+  readonly reasons: ReadonlyArray<{ readonly _tag: string; readonly error?: unknown }>;
+}): boolean {
+  return (
+    cause.reasons.length > 0 &&
+    cause.reasons.every((reason) => reason._tag === "Fail" && isRpcClientError(reason.error))
+  );
+}
 
 function observationFollower(filter?: {
   readonly subscriptionId?: ObservationSubscriptionId;
@@ -47,7 +65,13 @@ function observationFollower(filter?: {
       stream.pipe(
         Stream.map((update) => {
           const next = applyObservationProjectionStreamItem(current, update);
-          if (next.cursor !== current.cursor || update.kind === "snapshot") {
+          if (
+            next.pendingSnapshot === null &&
+            next.resync === null &&
+            (next.cursor !== current.cursor ||
+              update.kind === "snapshot" ||
+              (update.kind === "snapshotPage" && update.isLastPage))
+          ) {
             retries = 0;
           }
           current = next;
@@ -83,10 +107,7 @@ export function followObservationProjection<E, R>(
     const attempt = Stream.suspend(() =>
       follower.apply(open(follower.request())).pipe(
         Stream.catchCause((cause) =>
-          cause.reasons.length > 0 &&
-          cause.reasons.every((reason) => reason._tag === "Fail" && isRpcClientError(reason.error))
-            ? Stream.empty
-            : Stream.failCause(cause),
+          isOnlyRpcClientError(cause) ? Stream.empty : Stream.failCause(cause),
         ),
         Stream.concat(Stream.fromEffect(follower.waitBeforeRetry).pipe(Stream.drain)),
       ),
@@ -108,6 +129,58 @@ function subscribeObservationProjection(filter?: {
       { waitBeforeRetryOnEnd: follower.waitBeforeRetry },
     ).pipe(visibleObservationStates);
   });
+}
+
+export function followPhysicalResourceAdmission<E, R>(
+  open: () => Stream.Stream<PhysicalResourceAdmissionProjectionSnapshotSchema, E, R>,
+): Stream.Stream<PhysicalResourceAdmissionProjectionSnapshotSchema, E, R> {
+  return Stream.suspend(() => {
+    let latest: { readonly epoch: string; readonly revision: number } | null = null;
+    let retries = 0;
+    const waitBeforeRetry = Effect.suspend(() =>
+      Effect.sleep(subscriptionRetryDelay(PHYSICAL_RESOURCE_RETRY_DELAY, retries++)),
+    );
+    const attempt = Stream.suspend(() =>
+      open().pipe(
+        Stream.filter((snapshot) => {
+          if (
+            latest !== null &&
+            snapshot.epoch === latest.epoch &&
+            snapshot.revision <= latest.revision
+          ) {
+            return false;
+          }
+          latest = { epoch: snapshot.epoch, revision: snapshot.revision };
+          retries = 0;
+          return true;
+        }),
+        Stream.catchCause((cause) =>
+          isOnlyRpcClientError(cause) ? Stream.empty : Stream.failCause(cause),
+        ),
+        Stream.concat(Stream.fromEffect(waitBeforeRetry).pipe(Stream.drain)),
+      ),
+    );
+    return attempt.pipe(Stream.forever);
+  });
+}
+
+export function subscribePhysicalResourceAdmission() {
+  return Stream.unwrap(
+    Effect.gen(function* () {
+      const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+      return SubscriptionRef.changes(supervisor.session).pipe(
+        Stream.switchMap(
+          Option.match({
+            onNone: () => Stream.empty,
+            onSome: (session) =>
+              followPhysicalResourceAdmission(() =>
+                session.client[EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe]({}),
+              ),
+          }),
+        ),
+      );
+    }),
+  );
 }
 
 export interface PhysicalResourceWaitSummary {
@@ -193,6 +266,15 @@ export function createExodusEnvironmentStreams<R, E>(
         readonly botId?: BotId;
       }) => subscribeObservationProjection(input),
     }),
+    physicalResource: createEnvironmentSubscriptionAtomFamily(runtime, {
+      label: "environment-data:exodus:physical-resource-subscribe",
+      idleTtlMs,
+      subscribe: (_input: Record<string, never>) => subscribePhysicalResourceAdmission(),
+    }),
+    physicalResourceSnapshot: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exodus:physical-resource-snapshot",
+      tag: EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot,
+    }),
     hostResources: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:exodus:host-resources",
       tag: WS_METHODS.serverGetHostResources,
@@ -208,6 +290,34 @@ export function createExodusEnvironmentStreams<R, E>(
     observationSnapshot: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:exodus:observation-snapshot",
       tag: EXODUS_OBSERVATION_QUERY_METHODS.snapshot,
+    }),
+    observationSummary: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exodus:observation-summary",
+      tag: EXODUS_OBSERVATION_QUERY_METHODS.summary,
+    }),
+    observationHistory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exodus:observation-history",
+      tag: EXODUS_OBSERVATION_QUERY_METHODS.history,
+    }),
+    richContentList: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exodus:rich-content-list",
+      tag: EXODUS_RICH_CONTENT_QUERY_METHODS.list,
+    }),
+    richContentReplay: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exodus:rich-content-replay",
+      tag: EXODUS_RICH_CONTENT_QUERY_METHODS.replay,
+    }),
+    usageQuery: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exodus:usage-query",
+      tag: EXODUS_USAGE_QUERY_METHODS.query,
+    }),
+    lifecycleArchiveImpact: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exodus:lifecycle-archive-impact",
+      tag: EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact,
+    }),
+    lifecycleDeletionJob: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exodus:lifecycle-deletion-job",
+      tag: EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob,
     }),
     evidenceQuery: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:exodus:evidence-query",
