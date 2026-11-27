@@ -1,0 +1,39 @@
+{
+  "name": "@exodus/connector-issue",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./definition": {
+      "types": "./src/definition.ts",
+      "import": "./src/definition.ts"
+    },
+    "./snapshot": {
+      "types": "./src/snapshot.ts",
+      "import": "./src/snapshot.ts"
+    },
+    "./planner": {
+      "types": "./src/planner.ts",
+      "import": "./src/planner.ts"
+    },
+    "./collector": {
+      "types": "./src/collector.ts",
+      "import": "./src/collector.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run --config ../../../vite.config.ts --dir ."
+  },
+  "dependencies": {
+    "@exodus/contracts": "workspace:*",
+    "@exodus/observation-core": "workspace:*",
+    "@exodus/shared": "workspace:*",
+    "@exodus/source-control-core": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}
