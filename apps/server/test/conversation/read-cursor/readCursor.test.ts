@@ -89,8 +89,9 @@ const THREAD_ROOM_1 = ThreadId.make("thread-rc-room-1");
 const THREAD_ROOM_2 = ThreadId.make("thread-rc-room-2");
 const THREAD_WORK = ThreadId.make("thread-rc-work-1");
 
-const makeDbTestLayer = (dbLayer: Layer.Layer<SqlClient.SqlClient, unknown, never>) =>
-  Layer.mergeAll(admissionLayer, ConversationReadCursorObserver.layer).pipe(
+const makeDbTestLayer = <E>(dbLayer: Layer.Layer<SqlClient.SqlClient, E, never>) =>
+  ConversationReadCursorObserver.layer.pipe(
+    Layer.provideMerge(admissionLayer),
     Layer.provideMerge(dbLayer),
     Layer.provideMerge(NodeServices.layer),
   );
@@ -134,11 +135,13 @@ const seedTimelineItem = Effect.fn("ReadCursorTest.seedTimelineItem")(function* 
   readonly status: "completed" | "running";
   readonly streaming: boolean;
   readonly timestamp: string;
+  readonly startedAt?: string;
   readonly text?: string;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const messageId = `msg-${input.turnItemId}`;
   const itemType = input.role === "assistant" ? "assistant_message" : "user_message";
+  const startedAt = input.startedAt ?? input.timestamp;
   const payloadJson = JSON.stringify({
     id: input.turnItemId,
     threadId: input.threadId,
@@ -149,28 +152,31 @@ const seedTimelineItem = Effect.fn("ReadCursorTest.seedTimelineItem")(function* 
     status: input.status,
     ordinal: input.ordinal,
     updatedAt: input.timestamp,
-    startedAt: input.timestamp,
+    startedAt,
     messageId,
     text: input.text ?? input.turnItemId,
     attachments: [],
   });
 
   yield* sql`
-    INSERT OR IGNORE INTO orchestration_v2_projection_runs (
+    INSERT INTO orchestration_v2_projection_runs (
       run_id, thread_id, ordinal, provider, provider_thread_id, status,
       requested_at, completed_at, payload_json, provider_instance_id
     ) VALUES (
       ${input.runId}, ${input.threadId}, ${input.runOrdinal}, 'pi', 'pi-thr-rc',
-      ${input.streaming ? "running" : "completed"}, ${input.timestamp},
+      ${input.streaming ? "running" : "completed"}, ${startedAt},
       ${input.streaming ? null : input.timestamp}, '{}', 'pi'
     )
+    ON CONFLICT(run_id) DO UPDATE SET
+      status = excluded.status,
+      completed_at = excluded.completed_at
   `;
   yield* sql`
     INSERT INTO orchestration_v2_projection_messages (
       message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
     ) VALUES (
       ${messageId}, ${input.threadId}, ${input.runId}, NULL, ${input.role},
-      ${input.streaming ? 1 : 0}, ${input.timestamp}, ${input.timestamp},
+      ${input.streaming ? 1 : 0}, ${startedAt}, ${input.timestamp},
       ${JSON.stringify({ text: input.text ?? input.turnItemId })}
     )
     ON CONFLICT(message_id) DO UPDATE SET
@@ -267,9 +273,8 @@ const dispatchMarkRead = (input: {
 }) =>
   Effect.gen(function* () {
     const dispatch = yield* makeCommandDispatch(verifiedOperatorPrincipal);
-    return yield* dispatch({
+    return yield* dispatch<typeof ConversationMarkReadCommand>({
       requestId: RequestId.make(input.requestId),
-      expectedVersion: null,
       command: ConversationMarkReadCommand,
       payload: {
         conversationId: input.conversationId,
@@ -291,9 +296,8 @@ const dispatchMarkAllRead = (input: {
 }) =>
   Effect.gen(function* () {
     const dispatch = yield* makeCommandDispatch(verifiedOperatorPrincipal);
-    return yield* dispatch({
+    return yield* dispatch<typeof ConversationMarkAllReadCommand>({
       requestId: RequestId.make(input.requestId),
-      expectedVersion: null,
       command: ConversationMarkAllReadCommand,
       payload: {
         ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
@@ -308,234 +312,243 @@ const dispatchMarkAllRead = (input: {
   });
 
 describe("conversation read cursor", () => {
-  it.scoped(
+  it.effect(
     "tracks cross-segment Main cursors, excludes streaming drafts, compacts read-ahead, and persists across restart",
     () =>
-      Effect.gen(function* () {
-        const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "exodus-read-cursor-"));
-        const dbPath = NodePath.join(dir, "state.sqlite");
-        yield* Effect.ensuring(
-          Effect.gen(function* () {
-            let itemBot1Msg!: NativeMessageId;
-            let itemStreamTurn!: TurnItemId;
-            let itemBot2Msg!: NativeMessageId;
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "exodus-read-cursor-"));
+          const dbPath = NodePath.join(dir, "state.sqlite");
+          yield* Effect.ensuring(
+            Effect.gen(function* () {
+              let itemBot1Msg!: NativeMessageId;
+              let itemStreamTurn!: TurnItemId;
+              let itemBot2Msg!: NativeMessageId;
 
-            yield* Effect.gen(function* () {
-              const sql = yield* seedBaseTopology();
-              yield* seedTimelineItem({
-                threadId: THREAD_MAIN_1,
-                runId: "run-m-1",
-                runOrdinal: 1,
-                turnItemId: "item-m-user-1",
-                ordinal: 1,
-                role: "user",
-                status: "completed",
-                streaming: false,
-                timestamp: T0,
-              });
-              itemBot1Msg = (yield* seedTimelineItem({
-                threadId: THREAD_MAIN_1,
-                runId: "run-m-1",
-                runOrdinal: 1,
-                turnItemId: "item-m-bot-1",
-                ordinal: 2,
-                role: "assistant",
-                status: "completed",
-                streaming: false,
-                timestamp: T1,
-              })).messageId;
-              itemStreamTurn = (yield* seedTimelineItem({
-                threadId: THREAD_MAIN_1,
-                runId: "run-m-2",
-                runOrdinal: 2,
-                turnItemId: "item-m-stream-2",
-                ordinal: 3,
-                role: "assistant",
-                status: "running",
-                streaming: true,
-                timestamp: T2,
-              })).turnItemId;
-              itemBot2Msg = (yield* seedTimelineItem({
-                threadId: THREAD_MAIN_2,
-                runId: "run-m-3",
-                runOrdinal: 1,
-                turnItemId: "item-m-bot-3",
-                ordinal: 1,
-                role: "assistant",
-                status: "completed",
-                streaming: false,
-                timestamp: T3,
-              })).messageId;
+              yield* Effect.gen(function* () {
+                const sql = yield* seedBaseTopology();
+                yield* seedTimelineItem({
+                  threadId: THREAD_MAIN_1,
+                  runId: "run-m-1",
+                  runOrdinal: 1,
+                  turnItemId: "item-m-user-1",
+                  ordinal: 1,
+                  role: "user",
+                  status: "completed",
+                  streaming: false,
+                  timestamp: T0,
+                });
+                itemBot1Msg = (yield* seedTimelineItem({
+                  threadId: THREAD_MAIN_1,
+                  runId: "run-m-1",
+                  runOrdinal: 1,
+                  turnItemId: "item-m-bot-1",
+                  ordinal: 2,
+                  role: "assistant",
+                  status: "completed",
+                  streaming: false,
+                  timestamp: T1,
+                })).messageId;
+                itemStreamTurn = (yield* seedTimelineItem({
+                  threadId: THREAD_MAIN_1,
+                  runId: "run-m-2",
+                  runOrdinal: 2,
+                  turnItemId: "item-m-stream-2",
+                  ordinal: 3,
+                  role: "assistant",
+                  status: "running",
+                  streaming: true,
+                  timestamp: T2,
+                })).turnItemId;
+                itemBot2Msg = (yield* seedTimelineItem({
+                  threadId: THREAD_MAIN_2,
+                  runId: "run-m-3",
+                  runOrdinal: 1,
+                  turnItemId: "item-m-bot-3",
+                  ordinal: 1,
+                  role: "assistant",
+                  status: "completed",
+                  streaming: false,
+                  timestamp: T3,
+                })).messageId;
 
-              const initial = yield* readConversationReadStateInTx(sql, CONV_MAIN);
-              assert.isDefined(initial);
-              assert.isNull(initial!.cursor);
-              assert.strictEqual(initial!.unreadCount, 2);
-              assert.deepStrictEqual(initial!.firstUnreadAnchor, {
-                kind: "timeline_item",
-                bindingId: BIND_MAIN_1,
-                turnItemId: TurnItemId.make("item-m-bot-1"),
-                messageId: itemBot1Msg,
-              });
-
-              const draftError = yield* dispatchMarkRead({
-                requestId: "req-mark-draft",
-                conversationId: CONV_MAIN,
-                anchor: {
-                  kind: "timeline_item",
-                  bindingId: BIND_MAIN_1,
-                  turnItemId: itemStreamTurn,
-                },
-              }).pipe(Effect.flip);
-              assert.deepStrictEqual(draftError, {
-                _tag: "target_invalidated",
-                detail: {
-                  _tag: "conversation_read_cursor_invalid",
-                  conversationId: CONV_MAIN,
-                  reason: "anchor_not_finalized",
-                },
-              });
-
-              const missingError = yield* dispatchMarkRead({
-                requestId: "req-mark-missing",
-                conversationId: ConversationId.make("conv-does-not-exist"),
-                anchor: {
+                const initial = yield* readConversationReadStateInTx(sql, CONV_MAIN);
+                assert.isDefined(initial);
+                assert.isNull(initial!.cursor);
+                assert.strictEqual(initial!.unreadCount, 2);
+                assert.deepStrictEqual(initial!.firstUnreadAnchor, {
                   kind: "timeline_item",
                   bindingId: BIND_MAIN_1,
                   turnItemId: TurnItemId.make("item-m-bot-1"),
-                },
-              }).pipe(Effect.flip);
-              assert.deepStrictEqual(missingError, {
-                _tag: "target_invalidated",
-                detail: {
-                  _tag: "conversation_read_cursor_invalid",
-                  conversationId: ConversationId.make("conv-does-not-exist"),
-                  reason: "conversation_not_found",
-                },
-              });
+                  messageId: itemBot1Msg,
+                });
 
-              const markAhead = yield* dispatchMarkRead({
-                requestId: "req-mark-seg2",
-                conversationId: CONV_MAIN,
-                anchor: {
+                const draftReceipt = yield* dispatchMarkRead({
+                  requestId: "req-mark-draft",
+                  conversationId: CONV_MAIN,
+                  anchor: {
+                    kind: "timeline_item",
+                    bindingId: BIND_MAIN_1,
+                    turnItemId: itemStreamTurn,
+                  },
+                });
+                assert.deepStrictEqual(draftReceipt.outcome, {
+                  kind: "error",
+                  error: {
+                    _tag: "target_invalidated",
+                    detail: {
+                      _tag: "conversation_read_cursor_invalid",
+                      conversationId: CONV_MAIN,
+                      reason: "anchor_not_finalized",
+                    },
+                  },
+                });
+
+                const missingReceipt = yield* dispatchMarkRead({
+                  requestId: "req-mark-missing",
+                  conversationId: ConversationId.make("conv-does-not-exist"),
+                  anchor: {
+                    kind: "timeline_item",
+                    bindingId: BIND_MAIN_1,
+                    turnItemId: TurnItemId.make("item-m-bot-1"),
+                  },
+                });
+                assert.deepStrictEqual(missingReceipt.outcome, {
+                  kind: "error",
+                  error: {
+                    _tag: "target_invalidated",
+                    detail: {
+                      _tag: "conversation_read_cursor_invalid",
+                      conversationId: ConversationId.make("conv-does-not-exist"),
+                      reason: "conversation_not_found",
+                    },
+                  },
+                });
+
+                const markAhead = yield* dispatchMarkRead({
+                  requestId: "req-mark-seg2",
+                  conversationId: CONV_MAIN,
+                  anchor: {
+                    kind: "timeline_item",
+                    bindingId: BIND_MAIN_2,
+                    turnItemId: TurnItemId.make("item-m-bot-3"),
+                    messageId: itemBot2Msg,
+                  },
+                });
+                assert.strictEqual(markAhead.outcome.kind, "success");
+                if (markAhead.outcome.kind === "success") {
+                  assert.isTrue(markAhead.outcome.value.advanced);
+                  assert.strictEqual(markAhead.outcome.value.readState.unreadCount, 0);
+                  assert.strictEqual(
+                    markAhead.outcome.value.readState.lastDeviceSource,
+                    verifiedOperatorPrincipal.sessionId,
+                  );
+                }
+
+                const backward = yield* dispatchMarkRead({
+                  requestId: "req-mark-backward",
+                  conversationId: CONV_MAIN,
+                  anchor: {
+                    kind: "timeline_item",
+                    bindingId: BIND_MAIN_1,
+                    turnItemId: TurnItemId.make("item-m-bot-1"),
+                  },
+                  deviceSource: "web-secondary",
+                });
+                assert.strictEqual(backward.outcome.kind, "success");
+                if (backward.outcome.kind === "success") {
+                  assert.isFalse(backward.outcome.value.advanced);
+                  assert.strictEqual(
+                    backward.outcome.value.readState.lastDeviceSource,
+                    verifiedOperatorPrincipal.sessionId,
+                  );
+                }
+
+                // Once the streaming draft finalizes, it becomes unread behind the read-ahead anchor.
+                yield* seedTimelineItem({
+                  threadId: THREAD_MAIN_1,
+                  runId: "run-m-2",
+                  runOrdinal: 2,
+                  turnItemId: "item-m-stream-2",
+                  ordinal: 3,
+                  role: "assistant",
+                  status: "completed",
+                  streaming: false,
+                  startedAt: T2,
+                  timestamp: T4,
+                });
+                const afterStreamFinish = yield* readConversationReadStateInTx(sql, CONV_MAIN);
+                assert.strictEqual(afterStreamFinish!.unreadCount, 1);
+                assert.strictEqual(
+                  afterStreamFinish!.firstUnreadAnchor?.kind === "timeline_item" &&
+                    afterStreamFinish!.firstUnreadAnchor.turnItemId,
+                  TurnItemId.make("item-m-stream-2"),
+                );
+
+                // Reading the delayed draft compacts read-ahead onto segment 2 watermark.
+                const compacted = yield* dispatchMarkRead({
+                  requestId: "req-mark-compact",
+                  conversationId: CONV_MAIN,
+                  anchor: {
+                    kind: "timeline_item",
+                    bindingId: BIND_MAIN_1,
+                    turnItemId: itemStreamTurn,
+                  },
+                  deviceSource: "web-primary",
+                });
+                assert.strictEqual(compacted.outcome.kind, "success");
+                if (compacted.outcome.kind === "success") {
+                  assert.isTrue(compacted.outcome.value.advanced);
+                  assert.strictEqual(compacted.outcome.value.readState.unreadCount, 0);
+                }
+
+                const [row] = yield* sql<{
+                  readonly anchorBindingId: string;
+                  readonly anchorTurnItemId: string;
+                  readonly readAheadAnchorsJson: string;
+                }>`
+                  SELECT anchor_binding_id AS anchorBindingId,
+                         anchor_turn_item_id AS anchorTurnItemId,
+                         read_ahead_anchors_json AS readAheadAnchorsJson
+                  FROM exodus_conversation_read_cursors
+                  WHERE conversation_id = ${CONV_MAIN}
+                `;
+                assert.deepStrictEqual(row, {
+                  anchorBindingId: BIND_MAIN_2,
+                  anchorTurnItemId: "item-m-bot-3",
+                  readAheadAnchorsJson: "[]",
+                });
+
+                const [outboxRow] = yield* sql<{ readonly count: number }>`
+                  SELECT COUNT(*) AS count FROM orchestration_v2_effect_outbox
+                `;
+                assert.strictEqual(outboxRow!.count, 0);
+              }).pipe(Effect.provide(Layer.fresh(makeFileDbLayer(dbPath))));
+
+              // Reopen database from disk to verify persistence after server restart.
+              yield* Effect.gen(function* () {
+                const sql = yield* SqlClient.SqlClient;
+                const persisted = yield* readConversationReadStateInTx(sql, CONV_MAIN);
+                assert.isDefined(persisted);
+                assert.strictEqual(persisted!.unreadCount, 0);
+                assert.strictEqual(persisted!.lastDeviceSource, "web-primary");
+                assert.deepStrictEqual(persisted!.cursor, {
                   kind: "timeline_item",
                   bindingId: BIND_MAIN_2,
                   turnItemId: TurnItemId.make("item-m-bot-3"),
                   messageId: itemBot2Msg,
-                },
-              });
-              assert.strictEqual(markAhead.outcome.kind, "success");
-              if (markAhead.outcome.kind === "success") {
-                assert.isTrue(markAhead.outcome.value.advanced);
-                assert.strictEqual(markAhead.outcome.value.readState.unreadCount, 0);
-                assert.strictEqual(
-                  markAhead.outcome.value.readState.lastDeviceSource,
-                  verifiedOperatorPrincipal.sessionId,
-                );
-              }
-
-              const backward = yield* dispatchMarkRead({
-                requestId: "req-mark-backward",
-                conversationId: CONV_MAIN,
-                anchor: {
-                  kind: "timeline_item",
-                  bindingId: BIND_MAIN_1,
-                  turnItemId: TurnItemId.make("item-m-bot-1"),
-                },
-                deviceSource: "web-secondary",
-              });
-              assert.strictEqual(backward.outcome.kind, "success");
-              if (backward.outcome.kind === "success") {
-                assert.isFalse(backward.outcome.value.advanced);
-                assert.strictEqual(
-                  backward.outcome.value.readState.lastDeviceSource,
-                  verifiedOperatorPrincipal.sessionId,
-                );
-              }
-
-              // Once the streaming draft finalizes, it becomes unread behind the read-ahead anchor.
-              yield* seedTimelineItem({
-                threadId: THREAD_MAIN_1,
-                runId: "run-m-2",
-                runOrdinal: 2,
-                turnItemId: "item-m-stream-2",
-                ordinal: 3,
-                role: "assistant",
-                status: "completed",
-                streaming: false,
-                timestamp: T4,
-              });
-              const afterStreamFinish = yield* readConversationReadStateInTx(sql, CONV_MAIN);
-              assert.strictEqual(afterStreamFinish!.unreadCount, 1);
-              assert.strictEqual(
-                afterStreamFinish!.firstUnreadAnchor?.kind === "timeline_item" &&
-                  afterStreamFinish!.firstUnreadAnchor.turnItemId,
-                TurnItemId.make("item-m-stream-2"),
-              );
-
-              // Reading the delayed draft compacts read-ahead onto segment 2 watermark.
-              const compacted = yield* dispatchMarkRead({
-                requestId: "req-mark-compact",
-                conversationId: CONV_MAIN,
-                anchor: {
-                  kind: "timeline_item",
-                  bindingId: BIND_MAIN_1,
-                  turnItemId: itemStreamTurn,
-                },
-                deviceSource: "web-primary",
-              });
-              assert.strictEqual(compacted.outcome.kind, "success");
-              if (compacted.outcome.kind === "success") {
-                assert.isTrue(compacted.outcome.value.advanced);
-                assert.strictEqual(compacted.outcome.value.readState.unreadCount, 0);
-              }
-
-              const [row] = yield* sql<{
-                readonly anchorBindingId: string;
-                readonly anchorTurnItemId: string;
-                readonly readAheadAnchorsJson: string;
-              }>`
-                SELECT anchor_binding_id AS anchorBindingId,
-                       anchor_turn_item_id AS anchorTurnItemId,
-                       read_ahead_anchors_json AS readAheadAnchorsJson
-                FROM exodus_conversation_read_cursors
-                WHERE conversation_id = ${CONV_MAIN}
-              `;
-              assert.deepStrictEqual(row, {
-                anchorBindingId: BIND_MAIN_2,
-                anchorTurnItemId: "item-m-bot-3",
-                readAheadAnchorsJson: "[]",
-              });
-
-              const [outboxRow] = yield* sql<{ readonly count: number }>`
-                SELECT COUNT(*) AS count FROM orchestration_v2_effect_outbox
-              `;
-              assert.strictEqual(outboxRow!.count, 0);
-            }).pipe(Effect.provide(Layer.fresh(makeFileDbLayer(dbPath))));
-
-            // Reopen database from disk to verify persistence after server restart.
-            yield* Effect.gen(function* () {
-              const sql = yield* SqlClient.SqlClient;
-              const persisted = yield* readConversationReadStateInTx(sql, CONV_MAIN);
-              assert.isDefined(persisted);
-              assert.strictEqual(persisted!.unreadCount, 0);
-              assert.strictEqual(persisted!.lastDeviceSource, "web-primary");
-              assert.deepStrictEqual(persisted!.cursor, {
-                kind: "timeline_item",
-                bindingId: BIND_MAIN_2,
-                turnItemId: TurnItemId.make("item-m-bot-3"),
-                messageId: itemBot2Msg,
-              });
-            }).pipe(Effect.provide(Layer.fresh(makeFileDbLayer(dbPath))));
-          }),
-          Effect.sync(() => {
-            NodeFS.rmSync(dir, { recursive: true, force: true });
-          }),
-        );
-      }),
+                });
+              }).pipe(Effect.provide(Layer.fresh(makeFileDbLayer(dbPath))));
+            }),
+            Effect.sync(() => {
+              NodeFS.rmSync(dir, { recursive: true, force: true });
+            }),
+          );
+        }),
+      ),
   );
 
-  it.scoped(
+  it.effect(
     "tracks Room out-of-order commits, Room disclosure/reply deltas, and rejects unfinalized or wrong-kind anchors",
     () =>
       Effect.gen(function* () {
@@ -560,6 +573,7 @@ describe("conversation read cursor", () => {
             'committed', '[]', 'User prompt', ${T0}, ${T0}
           )
         `;
+        yield* sql`UPDATE exodus_rooms SET next_seq = 2 WHERE room_id = ${ROOM_ID}`;
 
         const replyAlpha = yield* beginRoomReply({
           roomId: ROOM_ID,
@@ -591,21 +605,24 @@ describe("conversation read cursor", () => {
         if (replyBeta.kind !== "published") return;
         assert.strictEqual(replyBeta.message.seq, 3);
 
-        const publishingErr = yield* dispatchMarkRead({
+        const publishingReceipt = yield* dispatchMarkRead({
           requestId: "req-room-publishing",
           conversationId: CONV_ROOM,
           anchor: { kind: "room_seq", roomId: ROOM_ID, seq: PositiveInt.make(2) },
-        }).pipe(Effect.flip);
-        assert.deepStrictEqual(publishingErr, {
-          _tag: "target_invalidated",
-          detail: {
-            _tag: "conversation_read_cursor_invalid",
-            conversationId: CONV_ROOM,
-            reason: "anchor_not_finalized",
+        });
+        assert.deepStrictEqual(publishingReceipt.outcome, {
+          kind: "error",
+          error: {
+            _tag: "target_invalidated",
+            detail: {
+              _tag: "conversation_read_cursor_invalid",
+              conversationId: CONV_ROOM,
+              reason: "anchor_not_finalized",
+            },
           },
         });
 
-        const mismatchErr = yield* dispatchMarkRead({
+        const mismatchReceipt = yield* dispatchMarkRead({
           requestId: "req-room-mismatch",
           conversationId: CONV_ROOM,
           anchor: {
@@ -613,13 +630,16 @@ describe("conversation read cursor", () => {
             bindingId: BIND_ROOM_1,
             turnItemId: TurnItemId.make("item-x"),
           },
-        }).pipe(Effect.flip);
-        assert.deepStrictEqual(mismatchErr, {
-          _tag: "target_invalidated",
-          detail: {
-            _tag: "conversation_read_cursor_invalid",
-            conversationId: CONV_ROOM,
-            reason: "anchor_kind_mismatch",
+        });
+        assert.deepStrictEqual(mismatchReceipt.outcome, {
+          kind: "error",
+          error: {
+            _tag: "target_invalidated",
+            detail: {
+              _tag: "conversation_read_cursor_invalid",
+              conversationId: CONV_ROOM,
+              reason: "anchor_kind_mismatch",
+            },
           },
         });
 
@@ -635,7 +655,11 @@ describe("conversation read cursor", () => {
         });
         assert.strictEqual(betaCommit.kind, "committed");
 
-        const eventsAfterBeta = yield* events.readExodusEventsPage({ afterSequence: 0, limit: 20 });
+        const eventsAfterBeta = yield* events.readExodusEventsPage({
+          afterSequence: 0,
+          throughSequence: yield* events.latestExodusSequence,
+          limit: 20,
+        });
         assert.isTrue(
           eventsAfterBeta.some(
             ({ event }) =>
@@ -755,10 +779,10 @@ describe("conversation read cursor", () => {
             afterWorker!.firstUnreadAnchor.seq,
           4,
         );
-      }).pipe(Effect.provide(Layer.fresh(memoryDbLayer))),
+      }).pipe(Effect.scoped, Effect.provide(Layer.fresh(memoryDbLayer))),
   );
 
-  it.scoped(
+  it.effect(
     "emits live Fork read states via ConversationReadCursorObserver and converges multi-client streams",
     () =>
       Effect.gen(function* () {
@@ -769,8 +793,8 @@ describe("conversation read cursor", () => {
         // Allow ConversationReadCursorObserver fiber to finish initial cursor lookup and attach stream.
         for (let i = 0; i < 10; i++) yield* Effect.yieldNow;
 
-        const snapA = yield* Deferred.make<void>();
-        const snapB = yield* Deferred.make<void>();
+        const syncA = yield* Deferred.make<void>();
+        const syncB = yield* Deferred.make<void>();
         const unreadDeltaSeen = yield* Deferred.make<void>();
         type DeltaStreamItem = Extract<DomainProjectionStreamItem, { kind: "delta" }>;
         const isReadStateDelta = (item: DomainProjectionStreamItem): item is DeltaStreamItem =>
@@ -780,24 +804,32 @@ describe("conversation read cursor", () => {
 
         const clientAFiber = yield* subscribe({ after: null }).pipe(
           Stream.tap((item) => {
-            if (item.kind === "snapshot") return Deferred.succeed(snapA, undefined);
-            if (isReadStateDelta(item)) return Deferred.succeed(unreadDeltaSeen, undefined);
+            if (item.kind === "synchronized") {
+              return Effect.asVoid(Deferred.succeed(syncA, undefined));
+            }
+            if (isReadStateDelta(item)) {
+              return Effect.asVoid(Deferred.succeed(unreadDeltaSeen, undefined));
+            }
             return Effect.void;
           }),
-          Stream.take(4),
+          Stream.filter(isReadStateDelta),
+          Stream.take(2),
           Stream.runCollect,
           Effect.forkScoped,
         );
         const clientBFiber = yield* subscribe({ after: null }).pipe(
           Stream.tap((item) =>
-            item.kind === "snapshot" ? Deferred.succeed(snapB, undefined) : Effect.void,
+            item.kind === "synchronized"
+              ? Effect.asVoid(Deferred.succeed(syncB, undefined))
+              : Effect.void,
           ),
-          Stream.take(4),
+          Stream.filter(isReadStateDelta),
+          Stream.take(2),
           Stream.runCollect,
           Effect.forkScoped,
         );
-        yield* Deferred.await(snapA);
-        yield* Deferred.await(snapB);
+        yield* Deferred.await(syncA);
+        yield* Deferred.await(syncB);
 
         // Seed finalized assistant reply in Fork and publish finalized message.updated event.
         const forkItem = yield* seedTimelineItem({
@@ -867,10 +899,10 @@ describe("conversation read cursor", () => {
           assert.strictEqual(finalChange.entity.value.conversationId, CONV_FORK);
           assert.strictEqual(finalChange.entity.value.unreadCount, 0);
         }
-      }).pipe(Effect.provide(Layer.fresh(memoryDbLayer))),
+      }).pipe(Effect.scoped, Effect.provide(Layer.fresh(memoryDbLayer))),
   );
 
-  it.scoped(
+  it.effect(
     "enforces human-only authorization, handles markAllRead scope exclusions, and leaves work deliveries untouched",
     () =>
       Effect.gen(function* () {
@@ -970,9 +1002,8 @@ describe("conversation read cursor", () => {
 
         // Non-operate principal is rejected cleanly.
         const unauthDispatch = yield* makeCommandDispatch(readOnlyPrincipal);
-        const denied = yield* unauthDispatch({
+        const denied = yield* unauthDispatch<typeof ConversationMarkAllReadCommand>({
           requestId: RequestId.make("req-denied-mark-all"),
-          expectedVersion: null,
           command: ConversationMarkAllReadCommand,
           payload: { conversationId: null },
         }).pipe(Effect.flip);
@@ -1043,6 +1074,6 @@ describe("conversation read cursor", () => {
           observedAt: T2,
           version: 1,
         });
-      }).pipe(Effect.provide(Layer.fresh(memoryDbLayer))),
+      }).pipe(Effect.scoped, Effect.provide(Layer.fresh(memoryDbLayer))),
   );
 });
