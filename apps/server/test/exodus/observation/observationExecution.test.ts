@@ -181,8 +181,9 @@ it.effect("prunes expired members before proposing a detached Worker with a thin
           ),
       },
     });
-    const first = yield* record("expired", -1);
-    const second = yield* record("live");
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const first = yield* record("expired", now - 1);
+    const second = yield* record("live", now + 60_000);
     yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE rule_id = ${rule.ruleId}`;
     yield* execution.drain();
     expect(calls).toHaveLength(1);

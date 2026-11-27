@@ -173,7 +173,7 @@ it.effect(
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
-it.effect("reports a gap when the catchup budget is exceeded and retains it on the next tick", () =>
+it.effect("records clean full coverage after a catchup gap", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const sub = yield* createSubscriptionInTx(subscription("gap"));
@@ -194,11 +194,18 @@ it.effect("reports a gap when the catchup budget is exceeded and retains it on t
     yield* TestClock.setTime(Date.parse(fifthDue));
     yield* runner.runDueWork();
     assert.include(yield* readCursorInTx(sub.subscriptionId), {
-      coverageMode: "history_gap",
-      gapReason: gap?.gapReason ?? null,
-      coveredFromAt: fourthDue,
+      coverageMode: "full_catchup",
+      gapReason: null,
+      coveredFromAt: fifthDue,
       coveredThroughAt: fifthDue,
     });
+    assert.deepEqual(yield* sql`
+      SELECT coverage_mode, gap_reason FROM exodus_observation_coverage_intervals
+      WHERE subscription_id = ${sub.subscriptionId} ORDER BY cursor_version
+    `, [
+      { coverage_mode: "history_gap", gap_reason: gap?.gapReason },
+      { coverage_mode: "full_catchup", gap_reason: null },
+    ]);
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 

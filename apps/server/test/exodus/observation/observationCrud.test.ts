@@ -28,16 +28,20 @@ import {
   layerFromDefinitions,
   ObservationSourceKind,
 } from "@exodus/observation-core/source";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import { makeCommandDispatch } from "../../../src/exodus/admission/CommandDispatch.ts";
 import { verifyHumanOperatePrincipal } from "../../../src/exodus/authorization/HumanPrincipal.ts";
 import { layerAutomationGrants } from "../../../src/exodus/observation/automationGrants.ts";
 import { layerObservationCrud } from "../../../src/exodus/observation/crud/observationCrudService.ts";
+import { ScheduleDueHint } from "../../../src/exodus/observation/core/ScheduleDueHint.ts";
 import { makeObservationExecution } from "../../../src/exodus/observation/observationExecution.ts";
+import { makeScheduledObservation } from "../../../src/exodus/observation/scheduledObservation.ts";
 import * as ObservationQuery from "../../../src/exodus/observation/observationQuery.ts";
 import {
   createRuleInTx,
@@ -46,6 +50,7 @@ import {
   recordDeliveryInTx,
 } from "../../../src/exodus/observation/observationStore.ts";
 import { canonicalJsonDigest } from "../../../src/exodus/persistence/CommandReceipts.ts";
+import * as DueHint from "../../../src/scheduling/DueHint.ts";
 import { botId, layer as authorizationLayer, seedMainBot } from "../authorization/Authorization.testkit.ts";
 import {
   batch,
@@ -135,6 +140,67 @@ function success<R extends CommandReceipt>(receipt: R): CommandResultFor<R["comm
   if (receipt.outcome.kind !== "success") throw new Error("Expected successful CRUD receipt");
   return receipt.outcome.value as CommandResultFor<R["command"]>;
 }
+
+it.effect("invalidates the scheduler's idle hint on schedule create, update and resume", () =>
+  Effect.gen(function* () {
+    const hint = DueHint.make();
+    const runner = makeScheduledObservation();
+    const dispatch = yield* makeCommandDispatch(principal);
+    const run = runner.runDueWork().pipe(Effect.provideService(ScheduleDueHint, hint));
+    const at = Date.parse(observedAt);
+    const next = (offset: number) => DateTime.formatIso(DateTime.makeUnsafe(at + offset));
+    yield* TestClock.setTime(at);
+    yield* run;
+    expect(yield* hint.isIdle(at)).toBe(true);
+
+    const created = success(yield* dispatch<"observation.subscription.create">({
+      command: "observation.subscription.create", requestId: request("schedule-create"),
+      payload: {
+        ...createSub.payload, sourceKind: "schedule", ownerKind: "user_private", ownerId: "user",
+        schedule: { type: "once", runAt: next(0) }, nextDueAt: next(0),
+      },
+    }).pipe(Effect.provideService(ScheduleDueHint, hint))).subscription;
+    expect(yield* hint.isIdle(at)).toBe(false);
+    yield* run;
+    expect(yield* hint.isIdle(at)).toBe(true);
+
+    const sql = yield* SqlClient.SqlClient;
+    const [first] = yield* sql<{ version: number }>`
+      SELECT version FROM exodus_observation_subscriptions WHERE subscription_id = ${subscriptionId}
+    `;
+    yield* TestClock.setTime(at + 1_000);
+    success(yield* dispatch<"observation.subscription.update">({
+      command: "observation.subscription.update", requestId: request("schedule-update"),
+      expectedVersion: version(first?.version ?? created.version),
+      payload: {
+        subscriptionId, schedule: { type: "once", runAt: next(1_000) }, nextDueAt: next(1_000),
+      },
+    }).pipe(Effect.provideService(ScheduleDueHint, hint)));
+    expect(yield* hint.isIdle(at + 1_000)).toBe(false);
+    yield* run;
+    expect(yield* hint.isIdle(at + 1_000)).toBe(true);
+
+    const [second] = yield* sql<{ version: number }>`
+      SELECT version FROM exodus_observation_subscriptions WHERE subscription_id = ${subscriptionId}
+    `;
+    const paused = success(yield* dispatch<"observation.subscription.pause">({
+      command: "observation.subscription.pause", requestId: request("schedule-pause"),
+      expectedVersion: version(second!.version), payload: { subscriptionId },
+    })).subscription;
+    yield* TestClock.setTime(at + 2_000);
+    success(yield* dispatch<"observation.subscription.resume">({
+      command: "observation.subscription.resume", requestId: request("schedule-resume"),
+      expectedVersion: paused.version, payload: { subscriptionId, nextDueAt: next(2_000) },
+    }).pipe(Effect.provideService(ScheduleDueHint, hint)));
+    expect(yield* hint.isIdle(at + 2_000)).toBe(false);
+    yield* run;
+    expect(yield* sql`
+      SELECT occurred_at FROM exodus_observation_events
+      WHERE subscription_id = ${subscriptionId}
+      ORDER BY occurred_at
+    `).toEqual([0, 1_000, 2_000].map((offset) => ({ occurred_at: next(offset) })));
+  }).pipe(Effect.provide(services)),
+);
 
 const seedGrant = Effect.fn("ObservationCrudTest.seedGrant")(function* (sourceKind = "webhook") {
   const dispatch = yield* makeCommandDispatch(principal);

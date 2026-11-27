@@ -84,6 +84,7 @@ const encodeSealedAction = Schema.encodeEffect(Schema.fromJsonString(SealedObser
 
 export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.queue")(function* (
   event: ObservationEvent,
+  projectionSequence: number | null,
   group: string,
   offlineBatch?: string,
   expiresAt?: number,
@@ -92,8 +93,16 @@ export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.que
   const sql = yield* SqlClient.SqlClient;
   const rules = yield* listObservationRulesInTx(event.subscriptionId);
   const now = monotonicNow();
+  let queued = false;
   for (const rule of rules) {
     if (rule.status !== "active" && rule.status !== "paused") continue;
+    if (rule.createdAt > event.receivedAt) continue;
+    if (
+      rule.resumeAfterSequence !== null &&
+      (projectionSequence === null || projectionSequence <= rule.resumeAfterSequence)
+    ) {
+      continue;
+    }
     const channel =
       rule.executorKind === "deterministic_workflow" ? "deterministic_execution" : "worker_execution";
     const bucketGroup = offlineBatch ?? (rule.coalesceWindowMs > 0 ? "rule" : group);
@@ -127,11 +136,12 @@ export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.que
         WHERE delivery_id = ${existing.deliveryId} AND status = 'pending'
       `;
       yield* appendObservationDeliveryInTx(existing.deliveryId);
+      queued = true;
       continue;
     }
     const deliveryId = ObservationDeliveryId.make(uuidV4Unsafe());
     const window = rule.coalesceWindowMs || defaultWindowMs;
-    yield* recordDeliveryInTx({
+    const inserted = yield* recordDeliveryInTx({
       deliveryId,
       subscriptionId: event.subscriptionId,
       ruleId: rule.ruleId,
@@ -159,7 +169,9 @@ export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.que
       createdAt: event.receivedAt,
       updatedAt: event.receivedAt,
     });
+    if (inserted) queued = true;
   }
+  return queued;
 });
 
 export const authorizeObservationRuleTarget = Effect.fn("ObservationExecution.authorizeTarget")(function* (

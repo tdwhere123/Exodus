@@ -5,7 +5,10 @@ import {
   type CommandReceipt,
   type ObservationCrudCommandTag,
 } from "@exodus/contracts/exodus";
-import { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
+import {
+  BUILTIN_OBSERVATION_SOURCE_KINDS,
+  EnvironmentSourceRegistry,
+} from "@exodus/observation-core/source";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -13,8 +16,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import { CommandAdmission } from "../../admission/CommandAdmission.ts";
+import { ScheduleDueHint } from "../core/ScheduleDueHint.ts";
 import { notifyObservationCommitted } from "../observationStore.ts";
 import { createRule, revokeRule, setRuleStatus, updateRule } from "./automationRuleCrud.ts";
+import { canonicalObservationSourceKind } from "./sourceKindSupport.ts";
 import {
   createSubscription,
   deleteSubscription,
@@ -53,6 +58,7 @@ const writeInTx = Effect.fn("ObservationCrud.write")(function* (
 
 const make = Effect.gen(function* () {
   const admission = yield* CommandAdmission;
+  const scheduleDueHint = yield* ScheduleDueHint;
   const configuredRegistry = Option.getOrUndefined(
     yield* Effect.serviceOption(EnvironmentSourceRegistry),
   );
@@ -75,7 +81,23 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
-    if (receipt.outcome.kind === "success") yield* notifyObservationCommitted;
+    if (receipt.outcome.kind === "success") {
+      const value = receipt.outcome.value;
+      if (
+        (envelope.command === "observation.subscription.create" ||
+          envelope.command === "observation.subscription.update" ||
+          envelope.command === "observation.subscription.resume") &&
+        typeof value === "object" && value !== null && "subscription" in value &&
+        typeof value.subscription === "object" && value.subscription !== null &&
+        "sourceKind" in value.subscription && typeof value.subscription.sourceKind === "string" &&
+        canonicalObservationSourceKind(value.subscription.sourceKind) ===
+          BUILTIN_OBSERVATION_SOURCE_KINDS.schedule
+      ) {
+        const hint = (yield* ScheduleDueHint) ?? scheduleDueHint;
+        if (hint !== undefined) yield* hint.invalidate;
+      }
+      yield* notifyObservationCommitted;
+    }
     return receipt;
   });
 

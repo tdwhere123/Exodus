@@ -37,7 +37,7 @@ export type ObservationFeedWaitResult =
   | {
       readonly kind: "history_gap";
       readonly gap: ObservationHistoryGap;
-      readonly nextCursor: ObservationFeedCursor | null;
+      readonly nextCursor: ObservationFeedCursor;
       readonly coverage: ObservationFeedCoverage;
     };
 
@@ -54,26 +54,23 @@ const evaluatePage = (
   page: ObservationFeedPage,
   match: (fact: ObservationFactRecord) => boolean,
 ): Effect.Effect<ObservationFeedPollResult, ObservationFeedError> => {
-  const matched = page.facts.find(match);
-  if (matched !== undefined) {
-    if (page.nextCursor === null) {
-      return Effect.fail({ _tag: "internal_fault" } as const);
+  for (const change of page.changes) {
+    if (change._tag === "gap") {
+      return Effect.succeed({
+        kind: "history_gap",
+        gap: change.gap,
+        nextCursor: change.cursor,
+        coverage: page.coverage,
+      });
     }
-    return Effect.succeed({
-      kind: "matched",
-      fact: matched,
-      nextCursor: page.nextCursor,
-      coverage: page.coverage,
-    });
-  }
-  const gap = page.coverage.gaps[0];
-  if (gap !== undefined) {
-    return Effect.succeed({
-      kind: "history_gap",
-      gap,
-      nextCursor: page.nextCursor,
-      coverage: page.coverage,
-    });
+    if (match(change.fact)) {
+      return Effect.succeed({
+        kind: "matched",
+        fact: change.fact,
+        nextCursor: change.cursor,
+        coverage: page.coverage,
+      });
+    }
   }
   return Effect.succeed({
     kind: "pending",

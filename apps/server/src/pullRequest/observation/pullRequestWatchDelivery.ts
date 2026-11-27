@@ -11,17 +11,17 @@ import {
   type ThreadPullRequestWatch,
 } from "@exodus/contracts";
 import { ObservationSubscriptionId } from "@exodus/contracts/exodus";
+import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { SourceAuthorization } from "../../exodus/authorization/SourceAuthorization.ts";
+import { recordObservationThroughSinkInTx } from "../../exodus/observation/core/observationCommit.ts";
 import {
   createSubscriptionInTx,
-  readCursorInTx,
   readSubscriptionInTx,
-  recordObservationFactInTx,
 } from "../../exodus/observation/observationStore.ts";
 import type { OrchestratorV2Error } from "../../orchestration-v2/commands/errors.ts";
 import { PullRequestWatchFactBatch } from "../../orchestration-v2/commands/pullRequestWatchFacts.ts";
@@ -146,28 +146,32 @@ const appendWatchObservationsInTx = Effect.fn("PullRequestWatchDelivery.appendFa
       updatedAt: now,
     }));
   for (const update of updates) {
-    const cursor = yield* readCursorInTx(subscriptionId);
-    yield* recordObservationFactInTx({
-      subscriptionId,
-      expectedSubscriptionVersion: subscription.version,
-      dedupeKey: update.eventKey,
-      occurredAt: now,
-      receivedAt: now,
-      relayReceivedAt: null,
-      summaryTitle: `Pull request #${update.key.number} changed`,
-      payload: { pullRequest: threadPullRequestKeyOf(update.key), update: update.payload },
-      createdAt: now,
-      cursor: {
-        expectedVersion: cursor?.version ?? null,
-        cursorValue: now,
+    yield* recordObservationThroughSinkInTx({
+      subscription,
+      sourceKind: BUILTIN_OBSERVATION_SOURCE_KINDS.pullRequest,
+      fact: {
+        dedupeKey: update.eventKey,
+        occurredAt: now,
+        receivedAt: now,
+        summary: `Pull request #${update.key.number} changed`,
+        payload: { pullRequest: threadPullRequestKeyOf(update.key), update: update.payload },
+      },
+      now,
+      cursorValue: now,
+      coverage: {
         coverageMode: "latest_snapshot",
         coveredFromAt: now,
         coveredThroughAt: now,
-        gapReason: null,
-        lastSyncAt: now,
+        historyGap: null,
       },
       notificationView: true,
-    });
+    }).pipe(Effect.catchTags({
+      subscription_not_found: () => Effect.fail({ _tag: "ObservationWriteConflict", message: "PR watch subscription is unavailable" } as const),
+      subscription_inactive: () => Effect.fail({ _tag: "ObservationWriteConflict", message: "PR watch subscription is inactive" } as const),
+      cursor_version_conflict: () => Effect.fail({ _tag: "ObservationWriteConflict", message: "PR watch cursor changed" } as const),
+      unsupported_source_kind: () => Effect.fail({ _tag: "ObservationWriteConflict", message: "PR watch source is unsupported" } as const),
+      internal_fault: () => Effect.fail({ _tag: "ObservationWriteConflict", message: "PR watch fact commit failed" } as const),
+    }));
   }
 });
 

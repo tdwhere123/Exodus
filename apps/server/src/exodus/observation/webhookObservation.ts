@@ -1,25 +1,29 @@
-import type { ScheduledTask } from "@exodus/contracts";
+import { PositiveInt, type ScheduledTask } from "@exodus/contracts";
 import { ObservationSubscriptionId, type ObservationSubscription } from "@exodus/contracts/exodus";
+import { BUILTIN_OBSERVATION_SOURCE_KINDS, ObservationSourceKind } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { computeWebhookDedupeKey } from "@exodus/connector-webhook/dedupe";
-import {
-  redactWebhookHeaders,
-  redactWebhookQuery,
-  type WebhookDeliveryRequest,
-} from "@exodus/connector-webhook/redaction";
+import { resolveWebhookDedupeKeys } from "@exodus/connector-webhook/dedupe";
+import { buildWebhookObservationBatch } from "@exodus/connector-webhook/ingress";
+import type { WebhookDeliveryRequest } from "@exodus/connector-webhook/redaction";
 import type { scheduledOccurrenceCoverage } from "../../host/perception/scheduleClockPrimitives.ts";
-import { queueObservationExecutionInTx } from "./observationExecution.ts";
+import { drainAutomationFeed } from "./core/automationFeedConsumer.ts";
+import { recordObservationThroughSinkInTx } from "./core/observationCommit.ts";
+import { sourceOwnerInput } from "./core/observationLedgerCodec.ts";
+import { canonicalObservationSourceKind } from "./crud/sourceKindSupport.ts";
+import { ObservationSubscriptionOwner } from "@exodus/observation-core/collector";
 import {
   createSubscriptionInTx,
-  readCursorInTx,
   readSubscriptionInTx,
-  recordObservationFactInTx,
 } from "./observationStore.ts";
 
 export const scheduledTaskSubscriptionId = (task: Pick<ScheduledTask, "id" | "createdAt">) =>
   ObservationSubscriptionId.make(JSON.stringify(["scheduled-task", task.id, task.createdAt]));
+
+const decodeOwner = Schema.decodeUnknownEffect(ObservationSubscriptionOwner);
+const decodeSourceKind = Schema.decodeUnknownEffect(ObservationSourceKind);
 
 export const recordScheduledWebhookInTx = Effect.fn("WebhookObservation.record")(function* (input: {
   readonly task: ScheduledTask & {
@@ -62,33 +66,64 @@ export const recordScheduledWebhookInTx = Effect.fn("WebhookObservation.record")
     }));
   if (
     subscription.status !== "active" ||
-    subscription.sourceKind !== "webhook" ||
+    canonicalObservationSourceKind(subscription.sourceKind) !== BUILTIN_OBSERVATION_SOURCE_KINDS.webhook ||
     (subscription.projectId !== null && subscription.projectId !== task.projectId)
   ) {
     return { kind: "disabled" } as const;
   }
-  const replay = computeWebhookDedupeKey(task.schedule.dedupe?.replayKey, request);
-  const dedupeKey = replay === null ? input.deliveryId : `replay:${replay}`;
-  const group = computeWebhookDedupeKey(task.schedule.dedupe?.coalesceKey, request) ?? "";
-  return yield* recordScheduledObservationInTx({
-    subscription,
-    dedupeKey,
-    now,
-    occurredAt: now,
-    relayReceivedAt: input.relayReceivedAt,
-    summaryTitle: "Scheduled webhook received",
-    payload: {
-      method: request.method,
-      path: request.path,
-      query: redactWebhookQuery(request.query),
-      headers: redactWebhookHeaders(request.headers),
-      body: request.bodyText,
+  const { replayKey, coalesceKey, coalesceWindowSeconds } = task.schedule.dedupe ?? {};
+  const dedupe = resolveWebhookDedupeKeys({
+    dedupe: {
+      ...(replayKey === undefined ? {} : { replayKey }),
+      ...(coalesceKey === undefined ? {} : { coalesceKey }),
+      ...(coalesceWindowSeconds === undefined ? {} : { coalesceWindowSeconds }),
     },
-    group,
-    offlineBatch,
-    expiresAt: input.expiresAt,
-    defaultWindowMs:
-      group === "" ? 0 : (task.schedule.dedupe?.coalesceWindowSeconds ?? 120) * 1_000,
+    request,
+    fallbackDeliveryId: input.deliveryId,
+  });
+  const sourceKind = BUILTIN_OBSERVATION_SOURCE_KINDS.webhook;
+  const config = { hookId: task.id };
+  const owner = yield* decodeOwner(sourceOwnerInput(subscription.ownerKind, subscription.ownerId));
+  const batch = buildWebhookObservationBatch({
+    subscription: {
+      subscriptionId, sourceKind, config, configVersion: PositiveInt.make(1),
+      trustTier: "external_untrusted", audience: owner, cursor: null,
+      hostScope: {
+        owner, credentialScopeKey: subscription.credentialScopeKey,
+        projectId: subscription.projectId, exclusiveBotId: subscription.exclusiveBotId,
+      },
+      normalizedTarget: subscription.targetKey, normalizedFilter: subscription.filterDigest,
+      version: subscription.version,
+    },
+    config,
+    deliveryId: input.deliveryId,
+    request,
+    occurredAt: now,
+    receivedAt: now,
+    relayReceivedAt: input.relayReceivedAt,
+    dedupe,
+    signatureVerified: task.schedule.signature != null,
+    historyGap: {
+      reason: "Webhook delivery does not establish continuous history",
+      gapFromAt: null, gapThroughAt: null, detectedAt: now,
+    },
+  });
+  const [fact] = batch.facts;
+  if (fact === undefined) return yield* Effect.die("Accepted webhook has no observation fact");
+  return yield* recordObservationThroughSinkInTx({
+    subscription,
+    sourceKind,
+    fact,
+    now,
+    cursorValue: batch.nextCursor.cursorToken,
+    coverage: batch.coverageInterval,
+    timing: {
+      group: dedupe.coalesceKey ?? "",
+      offlineBatch,
+      expiresAt: input.expiresAt,
+      defaultWindowMs: dedupe.coalesceWindowMs,
+    },
+    notificationView: true,
   });
 });
 
@@ -100,58 +135,54 @@ export const recordScheduledObservationInTx = Effect.fn("ScheduledObservation.re
     readonly occurredAt: string;
     readonly relayReceivedAt: string | null;
     readonly summaryTitle: string;
-    readonly payload: Parameters<typeof recordObservationFactInTx>[0]["payload"];
+    readonly payload: Schema.Json;
     readonly group: string;
     readonly offlineBatch?: string | undefined;
     readonly expiresAt?: number | undefined;
     readonly defaultWindowMs?: number | undefined;
     readonly coverage?: ReturnType<typeof scheduledOccurrenceCoverage> | undefined;
   }) {
-    const { subscription, now, offlineBatch } = input;
-    const cursor = yield* readCursorInTx(subscription.subscriptionId);
+    const { subscription, now } = input;
     const coverage = input.coverage;
     const gapReason =
       coverage?.gapReason ??
-      cursor?.gapReason ??
       (subscription.sourceKind === "webhook"
         ? "Webhook delivery does not establish continuous history"
         : null);
-    const fact = yield* recordObservationFactInTx({
-      subscriptionId: subscription.subscriptionId,
-      expectedSubscriptionVersion: subscription.version,
-      dedupeKey: input.dedupeKey,
-      occurredAt: input.occurredAt,
-      receivedAt: now,
-      relayReceivedAt: input.relayReceivedAt,
-      summaryTitle: input.summaryTitle,
-      payload: input.payload,
-      createdAt: now,
-      cursor: {
-        expectedVersion: cursor?.version ?? null,
-        cursorValue: coverage?.cursorValue ?? cursor?.cursorValue ?? null,
+    const fact = yield* recordObservationThroughSinkInTx({
+      subscription,
+      sourceKind: yield* decodeSourceKind(
+        canonicalObservationSourceKind(subscription.sourceKind),
+      ),
+      fact: {
+        dedupeKey: input.dedupeKey,
+        occurredAt: input.occurredAt,
+        receivedAt: now,
+        relayReceivedAt: input.relayReceivedAt,
+        summary: input.summaryTitle,
+        payload: input.payload,
+      },
+      now,
+      cursorValue: coverage?.cursorValue ?? null,
+      coverage: {
         coverageMode:
-          gapReason !== null
-            ? "history_gap"
-            : (coverage?.coverageMode ?? cursor?.coverageMode ?? "latest_snapshot"),
-        coveredFromAt:
-          coverage?.gapReason != null
-            ? coverage.coveredFromAt
-            : (cursor?.coveredFromAt ?? coverage?.coveredFromAt ?? null),
-        coveredThroughAt: coverage?.coveredThroughAt ?? cursor?.coveredThroughAt ?? null,
-        gapReason,
-        lastSyncAt: now,
+          coverage?.coverageMode === "full_catchup" ? "full_catchup" : "latest_snapshot",
+        coveredFromAt: coverage?.coveredFromAt ?? null,
+        coveredThroughAt: coverage?.coveredThroughAt ?? null,
+        historyGap: gapReason === null ? null : {
+          reason: gapReason, gapFromAt: null, gapThroughAt: null, detectedAt: now,
+        },
+      },
+      timing: {
+        group: input.group,
+        offlineBatch: input.offlineBatch,
+        expiresAt: input.expiresAt,
+        defaultWindowMs: input.defaultWindowMs,
       },
       notificationView: true,
     });
-    if (fact.kind === "recorded") {
-      yield* queueObservationExecutionInTx(
-        fact.event,
-        input.group,
-        offlineBatch,
-        input.expiresAt,
-        input.defaultWindowMs,
-      );
-    }
+    // Scheduled Tasks reads delivery IDs before its acceptance transaction returns.
+    if (fact.kind === "recorded") yield* drainAutomationFeed();
     return fact;
   },
 );

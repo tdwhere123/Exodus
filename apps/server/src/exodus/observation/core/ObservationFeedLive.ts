@@ -13,6 +13,7 @@ import {
   type ObservationChangeFeedEvent,
   type ObservationConsumerScope,
   type ObservationFeedCoverage,
+  type ObservationFeedChange,
   ObservationFeedError,
 } from "@exodus/observation-core/feed";
 import {
@@ -133,7 +134,7 @@ const readSubscriptionKind = Effect.fn("ObservationTruthQuery.readSubscriptionKi
   return yield* readSourceKind(row.sourceKind);
 });
 
-const readCursor = Effect.fn("ObservationTruthQuery.readCursor")(function* (
+export const readObservationLedgerCursor = Effect.fn("ObservationTruthQuery.readCursor")(function* (
   subscriptionId: ObservationSubscriptionId,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -172,13 +173,14 @@ const readIntervals = Effect.fn("ObservationTruthQuery.readIntervals")(function*
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<
     CoverageFields & {
+      sequence: number;
       subscriptionId: ObservationSubscriptionId;
       cursorVersion: number;
       intervalOrdinal: number;
       recordedAt: ObservationInstant;
     }
   >`
-    SELECT i.subscription_id AS subscriptionId, i.cursor_version AS cursorVersion,
+    SELECT c.sequence, i.subscription_id AS subscriptionId, i.cursor_version AS cursorVersion,
       i.interval_ordinal AS intervalOrdinal, i.coverage_mode AS coverageMode, i.gap_reason AS gapReason,
       i.covered_from_at AS coveredFromAt, i.covered_through_at AS coveredThroughAt,
       i.created_at AS recordedAt, i.coverage_details_json AS coverageDetails
@@ -199,20 +201,22 @@ const readIntervals = Effect.fn("ObservationTruthQuery.readIntervals")(function*
               coveredFromAt: row.coveredFromAt,
               coveredThroughAt: row.coveredThroughAt,
             };
-      return yield* decodeCoverageInterval({
+      const interval = yield* decodeCoverageInterval({
         subscriptionId,
         cursorVersion,
         intervalOrdinal,
         recordedAt,
         ...coverage,
       });
+      return { sequence: row.sequence, interval };
     }),
   );
 });
 
 function summarizeIntervals(
-  intervals: ReadonlyArray<ObservationCoverageInterval>,
+  rows: ReadonlyArray<{ readonly interval: ObservationCoverageInterval }>,
 ): ObservationFeedCoverage {
+  const intervals = rows.map(({ interval }) => interval);
   const gaps = intervals.flatMap(({ historyGap }) => (historyGap === null ? [] : [historyGap]));
   return { intervals, gaps, hasHistoryGap: gaps.length > 0 };
 }
@@ -220,7 +224,7 @@ function summarizeIntervals(
 const readCoverageSummary = Effect.fn("ObservationTruthQuery.readCoverageSummary")(function* (
   subscriptionId: ObservationSubscriptionId,
 ) {
-  const cursor = yield* readCursor(subscriptionId);
+  const cursor = yield* readObservationLedgerCursor(subscriptionId);
   const { intervals, gaps } = summarizeIntervals(yield* readIntervals({ subscriptionId }));
   const latestGap = gaps.reduce<ObservationCoverageInterval["historyGap"]>(
     (latest, gap) => (latest === null || gap.detectedAt >= latest.detectedAt ? gap : latest),
@@ -428,6 +432,8 @@ const makeFeed = Effect.gen(function* () {
     }
     const key = scopeKey(scope);
     const after = yield* parseOffset(afterCursor?.token ?? null, key);
+    const cursorAt = (sequence: number) =>
+      ObservationFeedCursor.make({ consumer: scope.consumer, token: `${key}:${sequence}` });
     return yield* sql
       .withTransaction(
         Effect.gen(function* () {
@@ -435,17 +441,29 @@ const makeFeed = Effect.gen(function* () {
           const through = offsets.slice(0, limit).at(-1)?.sequence ?? after;
           const range = { after, through };
           const facts = yield* readFacts(scope, range, limit);
+          const intervals = yield* readIntervals(scope, range);
+          const changes: ObservationFeedChange[] = facts.map(({ sequence, record }) => ({
+            _tag: "fact",
+            sequence: PositiveInt.make(sequence),
+            cursor: cursorAt(sequence),
+            fact: record,
+          }));
+          for (const { sequence, interval } of intervals) {
+            if (interval.historyGap === null) continue;
+            changes.push({
+              _tag: "gap",
+              sequence: PositiveInt.make(sequence),
+              cursor: cursorAt(sequence),
+              subscriptionId: interval.subscriptionId,
+              gap: interval.historyGap,
+            });
+          }
           return {
+            changes: changes.sort((a, b) => a.sequence - b.sequence),
             facts: facts.map(({ record }) => record),
-            nextCursor:
-              through === after
-                ? afterCursor
-                : ObservationFeedCursor.make({
-                    consumer: scope.consumer,
-                    token: `${key}:${through}`,
-                  }),
+            nextCursor: through === after ? afterCursor : cursorAt(through),
             hasMore: offsets.length > limit,
-            coverage: summarizeIntervals(yield* readIntervals(scope, range)),
+            coverage: summarizeIntervals(intervals),
           };
         }),
       )

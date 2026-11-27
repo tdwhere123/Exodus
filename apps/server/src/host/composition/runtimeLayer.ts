@@ -26,6 +26,8 @@ import { ObservationExecutionAdmission } from "../../exodus/observation/observat
 import { layerAutomationGrants } from "../../exodus/observation/automationGrants.ts";
 import * as ObservationFactSinkLive from "../../exodus/observation/core/ObservationFactSinkLive.ts";
 import * as ObservationFeedLive from "../../exodus/observation/core/ObservationFeedLive.ts";
+import { ScheduleDueHint } from "../../exodus/observation/core/ScheduleDueHint.ts";
+import * as WorkflowMilestoneFacts from "../../exodus/observation/core/workflowMilestoneFacts.ts";
 import { Workflows } from "../../workflows/Workflows.ts";
 import { layerObservationCrud } from "../../exodus/observation/crud/observationCrudService.ts";
 import * as ObservationQuery from "../../exodus/observation/observationQuery.ts";
@@ -41,6 +43,7 @@ import * as TimelineQuery from "../../exodus/timeline/timelineQuery.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as UsageLimitRecoveryWorker from "../../orchestration-v2/reactions/UsageLimitRecoveryWorker.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
+import * as DueHint from "../../scheduling/DueHint.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -108,6 +111,7 @@ import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
 import * as WorkspaceFolders from "../../workspace/WorkspaceFolders.ts";
 import * as TaskFolderStore from "../../workspace/TaskFolderStore.ts";
+import { layerObservationCollectors, layerObservationSources } from "./observationCollectors.ts";
 
 export const layerEventInfrastructure = Layer.mergeAll(
   OrchestrationEventStore.layer,
@@ -544,6 +548,7 @@ const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
   ),
   // Layers memoize by reference, so these are the links Settings and agents use.
   Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
+  Layer.provide(WorkflowMilestoneFacts.layer),
   Layer.provide(layerEventInfrastructure),
 );
 export const layerObservationExecutionAdmission = Layer.effect(
@@ -615,8 +620,6 @@ export const layerProduction = Layer.mergeAll(
   RichContentService.layer,
   MilestoneDeepLink.layer,
   ObservationQuery.layer,
-  ObservationFactSinkLive.layer,
-  ObservationFeedLive.layer,
   FormalSourceCatalog.layer,
   layerObservationExecutionAdmission,
   Layer.merge(layerAutomationGrants, layerObservationCrud).pipe(
@@ -644,6 +647,7 @@ export const layerProduction = Layer.mergeAll(
     ),
   ),
   layerProviderContinuationWorkerProvided,
+  layerObservationCollectors.pipe(Layer.provide(layerPhysicalResourceProjection)),
   EffectOutbox.layerPruneWorker.pipe(Layer.provide(EffectOutbox.layer)),
 ).pipe(
   Layer.provide(ResourceCleanupService.layer.pipe(Layer.provide(layerScheduledTaskProvided))),
@@ -665,5 +669,8 @@ export const layerProduction = Layer.mergeAll(
     ),
   ),
   Layer.provide(layerStartupScheduler),
+  Layer.provide(Layer.sync(ScheduleDueHint, DueHint.make)),
+  Layer.provideMerge(Layer.merge(ObservationFactSinkLive.layer, ObservationFeedLive.layer)),
+  Layer.provideMerge(layerObservationSources),
   Layer.provideMerge(layerEventInfrastructure),
 );

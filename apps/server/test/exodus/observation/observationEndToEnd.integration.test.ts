@@ -73,6 +73,7 @@ import { RoomCrudService } from "../../../src/exodus/rooms/crud/roomCrudService.
 import { openObservationSourceReader } from "../../../src/exodus/observation/observationSourceReader.ts";
 import { createRuleInTx, createSubscriptionInTx, readCursorInTx } from "../../../src/exodus/observation/observationStore.ts";
 import { makeScheduledObservation } from "../../../src/exodus/observation/scheduledObservation.ts";
+import { drainAutomationFeed } from "../../../src/exodus/observation/core/automationFeedConsumer.ts";
 import { grantObservationWorker } from "./observationWorker.testkit.ts";
 import {
   recordScheduledObservationInTx,
@@ -430,6 +431,7 @@ const webhook = Effect.fn("ObservationFixture.webhook")(function* (target: Main,
               expect(result).toMatchObject({ _tag: "accepted", outcome: "accepted" }),
             ),
           ),
+          Effect.tap(() => drainAutomationFeed()),
         ),
   };
 });

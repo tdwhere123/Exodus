@@ -1,0 +1,187 @@
+import { issueSourceDefinition, resolveIssuePollIntervalMs } from "@exodus/connector-issue/definition";
+import { pullRequestSourceDefinition, resolvePullRequestPollIntervalMs } from "@exodus/connector-pull-request/definition";
+import { webhookSourceDefinition } from "@exodus/connector-webhook/definition";
+import { PositiveInt } from "@exodus/contracts";
+import type { ObservationSubscription, ObservationSubscriptionId } from "@exodus/contracts/exodus";
+import {
+  ObservationSubscriptionOwner,
+  ScopedObservationSubscription,
+  type ObservationCollectorDriver,
+} from "@exodus/observation-core/collector";
+import { ObservationFactSink } from "@exodus/observation-core/sink";
+import {
+  BUILTIN_OBSERVATION_SOURCE_KINDS as kinds,
+  layerFromDefinitions,
+  type ObservationCursor,
+} from "@exodus/observation-core/source";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { drainAutomationFeed } from "../../exodus/observation/core/automationFeedConsumer.ts";
+import { readObservationLedgerCursor } from "../../exodus/observation/core/ObservationFeedLive.ts";
+import { sourceOwnerInput } from "../../exodus/observation/core/observationLedgerCodec.ts";
+import { workflowSourceDefinition } from "../../exodus/observation/core/workflowMilestoneFacts.ts";
+import { canonicalObservationSourceKind, sourceKindAliases } from "../../exodus/observation/crud/sourceKindSupport.ts";
+import { readSubscriptionInTx } from "../../exodus/observation/observationStore.ts";
+import { awaitStartupRecovery } from "../../exodus/recovery/startupBarriers.ts";
+import { OrchestrationEventStore } from "../../persistence/OrchestrationEventStore.ts";
+import { Scheduler } from "../../scheduling/Scheduler.ts";
+import { WorkflowForge } from "../../workflows/WorkflowForge.ts";
+import { hostPerceptionSourceDefinition, makeHostTransitionCollector } from "../perception/hostTransitionCollector.ts";
+import { scheduleSourceDefinition } from "../perception/scheduleClockCollector.ts";
+import { PhysicalResourceProjection } from "../process/PhysicalResourceProjection.ts";
+import { forkParked } from "../startup/serverActivation.ts";
+import {
+  issueCollectionConfig,
+  makeForgeObservationCollectors,
+  pullRequestCollectionConfig,
+} from "./forgeObservationCollectors.ts";
+import { makeWorkflowWaitCollector } from "./workflowWaitCollector.ts";
+
+export const layerObservationSources = layerFromDefinitions([
+  webhookSourceDefinition,
+  pullRequestSourceDefinition,
+  issueSourceDefinition,
+  scheduleSourceDefinition,
+  hostPerceptionSourceDefinition,
+  workflowSourceDefinition,
+]).pipe(Layer.orDie);
+
+const polledKinds = [kinds.issue, kinds.pullRequest, kinds.hostPerception].flatMap(sourceKindAliases);
+const budget = { maxFacts: PositiveInt.make(64), timeoutMs: PositiveInt.make(30_000) };
+const hostTransition = makeHostTransitionCollector();
+const decodeOwner = Schema.decodeUnknownEffect(ObservationSubscriptionOwner);
+const decodeScope = Schema.decodeUnknownEffect(ScopedObservationSubscription);
+
+const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <Config>(
+  sub: ObservationSubscription,
+  cursor: ObservationCursor | null,
+  driver: ObservationCollectorDriver<Config>,
+  config: Config,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const sink = yield* ObservationFactSink;
+  const definition = driver.definition;
+  const owner = yield* decodeOwner(sourceOwnerInput(sub.ownerKind, sub.ownerId));
+  const scope = yield* decodeScope({
+    subscriptionId: sub.subscriptionId,
+    hostScope: {
+      owner, credentialScopeKey: sub.credentialScopeKey,
+      projectId: sub.projectId, exclusiveBotId: sub.exclusiveBotId,
+    },
+    sourceKind: definition.kind, trustTier: definition.trustTier, configVersion: definition.configVersion,
+    config, normalizedTarget: definition.normalizeTarget(config), normalizedFilter: sub.filterDigest,
+    audience: owner, version: sub.version, cursor,
+  });
+  const batch = yield* driver.collect(scope, cursor, budget).pipe(Effect.timeout(budget.timeoutMs));
+  yield* sql.withTransaction(Effect.gen(function* () {
+    const live = yield* readSubscriptionInTx(sub.subscriptionId);
+    if (live?.status === "active" && live.version === sub.version)
+      yield* sink.commit(batch, cursor?.version ?? null);
+  }));
+});
+
+const collectHost = Effect.fn("ObservationCollectors.collectHost")(function* (
+  sub: ObservationSubscription,
+  cursor: ObservationCursor | null,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const host = yield* PhysicalResourceProjection;
+  const snapshot = yield* host.readSnapshot();
+  yield* sql.withTransaction(Effect.gen(function* () {
+    const live = yield* readSubscriptionInTx(sub.subscriptionId);
+    if (live?.status !== "active" || live.version !== sub.version) return;
+    const noticeIds = snapshot.notices.map(({ noticeId }) => noticeId);
+    const known = noticeIds.length === 0 ? [] : yield* sql<{ dedupeKey: string }>`
+      SELECT e.dedupe_key AS dedupeKey FROM exodus_observation_events e
+      JOIN exodus_observation_subscriptions s USING (subscription_id, collection_generation)
+      WHERE e.subscription_id = ${sub.subscriptionId} AND e.dedupe_key IN ${sql.in(noticeIds)}
+    `;
+    const seen = new Set(known.map(({ dedupeKey }) => dedupeKey));
+    yield* hostTransition.push({
+      subscriptionId: sub.subscriptionId, cursor,
+      notices: snapshot.notices.filter(({ noticeId }) => !seen.has(noticeId)),
+      observedAt: yield* DateTime.now,
+      ...(cursor === null ? { baseline: snapshot.hostResources } : {}),
+    });
+  }));
+});
+
+const registerAutomation = Effect.fn("ObservationCollectors.registerAutomation")(function* () {
+  const scheduler = yield* Scheduler;
+  const events = yield* OrchestrationEventStore;
+  const drain = drainAutomationFeed().pipe(
+    Effect.catch((error) => Effect.logWarning("Automation feed consumption failed", error)),
+  );
+  yield* scheduler.register("automation-feed", drain);
+  yield* forkParked(Effect.scoped(Effect.gen(function* () {
+    yield* awaitStartupRecovery;
+    const { commits } = yield* events.subscribeExodusCommits;
+    yield* drain;
+    return yield* PubSub.take(commits).pipe(Effect.andThen(drain), Effect.forever);
+  })));
+});
+
+export const layerObservationCollectors = Layer.effectDiscard(Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const scheduler = yield* Scheduler;
+  const forge = yield* WorkflowForge;
+  const drivers = makeForgeObservationCollectors(forge);
+  const collectWorkflowWaits = makeWorkflowWaitCollector(forge);
+  const attempted = new Map<ObservationSubscriptionId, number>();
+
+  const collect = Effect.fn("ObservationCollectors.collect")(function* (sub: ObservationSubscription) {
+    const cursor = yield* readObservationLedgerCursor(sub.subscriptionId);
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const last = Math.max(attempted.get(sub.subscriptionId) ?? -Infinity,
+      cursor === null ? -Infinity : Date.parse(cursor.syncedAt));
+    switch (canonicalObservationSourceKind(sub.sourceKind)) {
+      case kinds.hostPerception:
+        yield* collectHost(sub, cursor);
+        break;
+      case kinds.issue: {
+        const config = issueCollectionConfig(sub);
+        if (config !== undefined && now - last >= resolveIssuePollIntervalMs(config)) {
+          attempted.set(sub.subscriptionId, now);
+          yield* collectForge(sub, cursor, drivers.issue, config);
+        }
+        break;
+      }
+      case kinds.pullRequest: {
+        const config = pullRequestCollectionConfig(sub);
+        if (config !== undefined && now - last >= resolvePullRequestPollIntervalMs(config)) {
+          attempted.set(sub.subscriptionId, now);
+          yield* collectForge(sub, cursor, drivers.pullRequest, config);
+        }
+        break;
+      }
+    }
+  });
+
+  const collectSubscriptions = Effect.fn("ObservationCollectors.collectSubscriptions")(function* () {
+    const active = yield* sql<{ subscriptionId: ObservationSubscriptionId }>`
+      SELECT subscription_id AS subscriptionId FROM exodus_observation_subscriptions
+      WHERE status = 'active' AND source_kind IN ${sql.in(polledKinds)}
+      ORDER BY subscription_id
+    `;
+    const ids = new Set(active.map(({ subscriptionId }) => subscriptionId));
+    for (const id of attempted.keys()) if (!ids.has(id)) attempted.delete(id);
+    yield* Effect.forEach(active, ({ subscriptionId }) => Effect.gen(function* () {
+      const sub = yield* readSubscriptionInTx(subscriptionId);
+      if (sub?.status === "active") yield* collect(sub);
+    }).pipe(
+      Effect.catch((error) => Effect.logWarning("Observation subscription collection failed", {
+        subscriptionId, error,
+      })),
+    ), { discard: true, concurrency: 4 });
+  });
+
+  // Clock collection and webhook ingress enter through their existing scheduler and request paths.
+  yield* scheduler.register("observation-subscriptions", collectSubscriptions());
+  yield* scheduler.register("workflow-pull-request-observation", collectWorkflowWaits());
+  yield* registerAutomation();
+}));

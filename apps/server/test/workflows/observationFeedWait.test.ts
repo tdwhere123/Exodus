@@ -14,6 +14,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ObservationFactSinkLive from "../../src/exodus/observation/core/ObservationFactSinkLive.ts";
 import * as ObservationFeedLive from "../../src/exodus/observation/core/ObservationFeedLive.ts";
+import * as WorkflowMilestoneFacts from "../../src/exodus/observation/core/workflowMilestoneFacts.ts";
 import {
   WorkflowMilestoneFactError,
   WorkflowMilestoneFactParticipant,
@@ -94,6 +95,77 @@ const seedWorkflowSubscription = Effect.gen(function* () {
 });
 
 const cursorKey = "workflow-wait:cursor";
+
+it.effect("publishes a committed workflow milestone through the live fact participant", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(t0));
+    const store = yield* WorkflowStore.WorkflowStore;
+    yield* store.runStarted({
+      runId: "live-milestone-run",
+      workflow: "deploy",
+      version: 1,
+      engineTag: "deploy@1",
+      idempotencyKey: "live-milestone",
+      input: {},
+    });
+    const recorded = yield* pollObservationFeedStep({
+      scope: {
+        consumer: "workflow",
+        consumerId: "live-milestone",
+        subscriptionId: ObservationSubscriptionId.make("workflow:deploy"),
+      },
+      afterCursor: null,
+      match: () => true,
+    });
+    assert.equal(recorded.kind, "matched");
+    if (recorded.kind !== "matched") return yield* Effect.die("Expected live milestone");
+    assert.equal(recorded.fact.dedupeKey, "workflow.run_started:live-milestone-run");
+    assert.equal(recorded.fact.trustTier, "host_local");
+  }).pipe(Effect.provide(runtimeLayer.pipe(
+    Layer.provide(WorkflowMilestoneFacts.layer),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
+  ))),
+);
+
+it.effect("resumes after the matched fact when two matches share a page", () =>
+  Effect.gen(function* () {
+    yield* seedWorkflowSubscription;
+    const sink = yield* ObservationFactSink;
+    yield* sink.commit(makeBatch(["first", "second"], 1), null);
+    const first = yield* pollObservationFeedStep({
+      scope: workflowScope, afterCursor: null, match: () => true,
+    });
+    assert.equal(first.kind, "matched");
+    if (first.kind !== "matched") return yield* Effect.die("Expected first match");
+    assert.equal(first.fact.dedupeKey, "first");
+    const second = yield* pollObservationFeedStep({
+      scope: workflowScope, afterCursor: first.nextCursor, match: () => true,
+    });
+    assert.equal(second.kind, "matched");
+    if (second.kind !== "matched") return yield* Effect.die("Expected second match");
+    assert.equal(second.fact.dedupeKey, "second");
+  }).pipe(Effect.provide(runtimeLayer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)))),
+);
+
+it.effect("reports an earlier gap before a matching fact on the same page", () =>
+  Effect.gen(function* () {
+    yield* seedWorkflowSubscription;
+    const sink = yield* ObservationFactSink;
+    const historyGap = { reason: "Offline", gapFromAt: t0, gapThroughAt: t1, detectedAt: t1 };
+    const first = yield* sink.commit({ ...makeBatch([], 1, t1), historyGap }, null);
+    yield* sink.commit(makeBatch(["match"], 2, t2), first.cursor.version);
+    const gap = yield* pollObservationFeedStep({
+      scope: workflowScope, afterCursor: null, match: () => true,
+    });
+    assert.equal(gap.kind, "history_gap");
+    if (gap.kind !== "history_gap") return yield* Effect.die("Expected earlier gap");
+    assert.deepEqual(gap.gap, historyGap);
+    const match = yield* pollObservationFeedStep({
+      scope: workflowScope, afterCursor: gap.nextCursor, match: () => true,
+    });
+    assert.equal(match.kind, "matched");
+  }).pipe(Effect.provide(runtimeLayer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)))),
+);
 
 it.effect(
   "consumes ObservationChangeFeed from null cursor, persists nextCursor, and resumes after restart without duplicates",

@@ -170,6 +170,27 @@ it.effect("keeps scoped consumer cursors from skipping another subscription's fa
   }).pipe(Effect.provide(memoryLedger)),
 );
 
+it.effect("returns facts and gaps in commit order with individually resumable cursors", () =>
+  Effect.gen(function* () {
+    yield* seedSubscription();
+    const sink = yield* ObservationFactSink;
+    const feed = yield* ObservationChangeFeed;
+    const first = yield* sink.commit(batch(["before"]), null);
+    const gap = yield* sink.commit({
+      ...batch([], 2),
+      historyGap: { reason: "Disconnected", gapFromAt: observedAt, gapThroughAt: later, detectedAt: later },
+    }, first.cursor.version);
+    yield* sink.commit(batch(["after"], 3), gap.cursor.version);
+    const page = yield* feed.readAfter(automation, null, PositiveInt.make(20));
+    assert.deepEqual(page.changes.map((change) =>
+      change._tag === "fact" ? change.fact.dedupeKey : change.gap.reason,
+    ), ["before", "Disconnected", "after"]);
+    assert.deepEqual(page.changes.map(({ sequence }) => sequence), [1, 3, 4]);
+    const resumed = yield* feed.readAfter(automation, page.changes[1]!.cursor, PositiveInt.make(20));
+    assert.deepEqual(resumed.changes, page.changes.slice(2));
+  }).pipe(Effect.provide(memoryLedger)),
+);
+
 it.effect("streams new facts after a subscriber catches up to the durable head", () =>
   Effect.gen(function* () {
     yield* seedSubscription();

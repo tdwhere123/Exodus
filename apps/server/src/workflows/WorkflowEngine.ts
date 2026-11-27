@@ -27,6 +27,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { DurableDeferred, WorkflowEngine } from "effect/workflow";
 
 import { constantTimeEquals } from "@exodus/connector-webhook/verification";
+import { ObservationChangeFeed } from "@exodus/observation-core/feed";
 import { AuthorizedObservationWorkflow } from "../exodus/observation/core/workflowAdmissionPort.ts";
 import { isMissedFixedTimeRun } from "../host/perception/scheduleClockPrimitives.ts";
 import { checkOutput } from "../orchestration-v2/policy/messages/runOutput.ts";
@@ -41,7 +42,7 @@ import {
   type Woke,
   type WorkflowDefinition,
 } from "./workflow.ts";
-import { issueReference, noteFor, stepReferences } from "./runReferences.ts";
+import { issueReference, noteFor } from "./runReferences.ts";
 import {
   EngineLink,
   forStep,
@@ -55,12 +56,8 @@ import {
 import { WorkflowAgents } from "./WorkflowAgents.ts";
 import {
   type Issue,
-  isSettled,
   type PullRequest,
-  type PullRequestAddress,
-  type PullRequestWatch,
   pullRequestReferenceOf,
-  standingOf,
   unavailable,
   WorkflowForge,
 } from "./WorkflowForge.ts";
@@ -78,6 +75,7 @@ import * as WorkflowStore from "./WorkflowStore.ts";
 import { workflowTargetProblem } from "./authorization/workflowTargetValidation.ts";
 import { makeWorkflowCausality } from "./authorization/workflowCausality.ts";
 import { makeWorkflowSignals } from "./authorization/workflowSignals.ts";
+import { makePullRequestWaitSweep } from "./observation/pullRequestFeedWait.ts";
 
 const SWEEP_EVERY = Duration.seconds(15);
 const LOOK_EVERY = Duration.minutes(1);
@@ -487,44 +485,9 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     }
   }).pipe(Effect.withSpan("Workflows.fireOpened"));
 
-  const noChecksSince = new Map<string, number>();
-  /** End each wait on a pull request that has got where the wait wanted it. */
-  const fireWatches = Effect.gen(function* () {
-    const now = DateTime.toEpochMillis(yield* DateTime.now);
-    for (const wait of yield* store.watches) {
-      const id = `watch:${wait.run_id}/${wait.name}`;
-      const last = lookedAt.get(id);
-      if (last !== undefined && now - last < Duration.toMillis(LOOK_EVERY)) continue;
-      lookedAt.set(id, now);
-      const watch = WorkflowStore.jsonValue(
-        wait.watch_json ?? "null",
-      ) as unknown as PullRequestWatch;
-      yield* forge.pullRequests.read(watch.pullRequest as PullRequestAddress).pipe(
-        // Each look keeps where the pull request stands on the wait's own step.
-        Effect.provideContext(stepReferences(store, wait.run_id, wait.name)),
-        Effect.flatMap(
-          Effect.fnUntraced(function* (detail) {
-            const standing = standingOf(detail);
-            // How long the host has listed no checks, not how long the wait is open: a push can
-            // clear the list for a moment in the middle of a long wait.
-            if (standing.checks !== "none") noChecksSince.delete(id);
-            else if (!noChecksSince.has(id)) noChecksSince.set(id, now);
-            const without = now - (noChecksSince.get(id) ?? now);
-            if (!isSettled(watch.until, standing, without)) return;
-            const woke = { expired: false, value: standing };
-            if (!(yield* store.waitSignalled(wait.run_id, wait.name, woke))) return;
-            lookedAt.delete(id);
-            noChecksSince.delete(id);
-            yield* wake(wait, woke);
-          }),
-        ),
-        // The wait's own timeout is what ends a wait on something that cannot be read.
-        Effect.catch((error) =>
-          Effect.logWarning("A workflow could not look at a pull request", { wait: id, error }),
-        ),
-      );
-    }
-  }).pipe(Effect.withSpan("Workflows.fireWatches"));
+  const fireWatches = yield* makePullRequestWaitSweep({
+    store, forge, wake, feed: yield* Effect.serviceOption(ObservationChangeFeed),
+  });
 
   const hooks = yield* Effect.forEach(
     latestDefinitions.flatMap((definition) =>

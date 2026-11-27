@@ -126,7 +126,23 @@ export const ObservationFeedCoverage = strictStruct({
 );
 export type ObservationFeedCoverage = typeof ObservationFeedCoverage.Type;
 
+export const ObservationFeedChange = Schema.Union([
+  strictTaggedStruct("fact", {
+    sequence: PositiveInt,
+    cursor: ObservationFeedCursor,
+    fact: ObservationFactRecord,
+  }),
+  strictTaggedStruct("gap", {
+    sequence: PositiveInt,
+    cursor: ObservationFeedCursor,
+    subscriptionId: ObservationSubscriptionId,
+    gap: ObservationHistoryGap,
+  }),
+]);
+export type ObservationFeedChange = typeof ObservationFeedChange.Type;
+
 export const ObservationFeedPage = strictStruct({
+  changes: Schema.Array(ObservationFeedChange),
   facts: Schema.Array(ObservationFactRecord),
   nextCursor: Schema.NullOr(ObservationFeedCursor),
   hasMore: Schema.Boolean,

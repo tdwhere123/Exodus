@@ -1,23 +1,21 @@
-import type { ObservationCursor } from "@exodus/contracts/exodus";
+import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import {
-  planScheduledOccurrences,
-  scheduledOccurrenceCoverage,
-} from "../../host/perception/scheduleClockPrimitives.ts";
+import { planScheduledOccurrences } from "../../host/perception/scheduleClockPrimitives.ts";
 import * as DueHint from "../../scheduling/DueHint.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
+import { drainAutomationFeed } from "./core/automationFeedConsumer.ts";
+import { recordObservationThroughSinkInTx } from "./core/observationCommit.ts";
+import { ScheduleDueHint } from "./core/ScheduleDueHint.ts";
 import {
   advanceScheduledSubscriptionInTx,
   listDueSubscriptionsInTx,
   nextBotlessScheduleDueAt,
   readCursorInTx,
-  recordObservationFactInTx,
 } from "./observationStore.ts";
-import { queueObservationExecutionInTx } from "./observationExecution.ts";
 
 const PAGE_SIZE = 64;
 const DEFAULT_CATCHUP_LIMIT = 64;
@@ -41,47 +39,43 @@ const settleDueSubscription = Effect.fn("ScheduledObservation.settleDueSubscript
   const receivedAt = iso(now);
   yield* sql.withTransaction(
     Effect.gen(function* () {
-      let cursor = yield* readCursorInTx(sub.subscriptionId);
       for (const dueAt of plan.due) {
         const occurredAt = iso(dueAt);
-        const gapReason = plan.gapReason ?? cursor?.gapReason ?? null;
-        const coverageMode: ObservationCursor["coverageMode"] =
-          gapReason !== null
-            ? "history_gap"
-            : cursor?.coverageMode === "latest_snapshot"
-              ? "latest_snapshot"
-              : plan.coverageMode;
-        const result = yield* recordObservationFactInTx({
-          subscriptionId: sub.subscriptionId,
-          expectedSubscriptionVersion: sub.version,
-          dedupeKey: occurredAt,
-          occurredAt,
-          receivedAt,
-          relayReceivedAt: null,
-          summaryTitle: "Scheduled observation due",
-          payload: { scheduledDueAt: occurredAt },
-          createdAt: receivedAt,
-          cursor: {
-            expectedVersion: cursor?.version ?? null,
-            ...scheduledOccurrenceCoverage(plan, occurredAt),
-            coverageMode,
+        const cursor = yield* readCursorInTx(sub.subscriptionId);
+        yield* recordObservationThroughSinkInTx({
+          subscription: sub,
+          sourceKind: BUILTIN_OBSERVATION_SOURCE_KINDS.schedule,
+          fact: {
+            dedupeKey: occurredAt,
+            occurredAt,
+            receivedAt,
+            summary: "Scheduled observation due",
+            payload: { scheduledDueAt: occurredAt },
+          },
+          now: receivedAt,
+          cursorValue: occurredAt,
+          coverage: {
+            coverageMode: policy,
             coveredFromAt:
-              plan.gapReason !== null || coverageMode === "latest_snapshot"
+              plan.gapReason !== null || cursor?.gapReason != null || policy === "latest_snapshot"
                 ? occurredAt
                 : (cursor?.coveredFromAt ?? occurredAt),
-            gapReason,
-            lastSyncAt: receivedAt,
+            coveredThroughAt: occurredAt,
+            historyGap: plan.gapReason === null ? null : {
+              reason: plan.gapReason,
+              gapFromAt: iso(first),
+              gapThroughAt: null,
+              detectedAt: receivedAt,
+            },
+          },
+          timing: {
+            group: "schedule",
+            offlineBatch: startupAt !== undefined && occurredAt < startupAt
+              ? `offline:${startupAt}`
+              : undefined,
           },
           notificationView: true,
         });
-        if (result.kind === "recorded") {
-          cursor = result.cursor;
-          yield* queueObservationExecutionInTx(
-            result.event,
-            "schedule",
-            startupAt !== undefined && occurredAt < startupAt ? `offline:${startupAt}` : undefined,
-          );
-        }
       }
       yield* advanceScheduledSubscriptionInTx(
         sub,
@@ -97,13 +91,15 @@ export function makeScheduledObservation(options?: {
   readonly maxCatchupOccurrences?: number;
   readonly startupAt?: string;
 }) {
-  const dueHint = DueHint.make();
+  const localDueHint = DueHint.make();
+  const readDueHint = Effect.map(ScheduleDueHint, (shared) => shared ?? localDueHint);
   const policy = options?.catchup ?? "full_catchup";
   const limit = Math.max(
     1,
     Math.min(256, Math.trunc(options?.maxCatchupOccurrences ?? DEFAULT_CATCHUP_LIMIT) || 1),
   );
   const runDueWork = Effect.fn("ScheduledObservation.runDueWork")(function* () {
+    const dueHint = yield* readDueHint;
     const now = yield* localNow;
     const nowMs = DateTime.toEpochMillis(now);
     if (yield* dueHint.isIdle(nowMs)) return;
@@ -132,6 +128,7 @@ export function makeScheduledObservation(options?: {
       if (page.length < PAGE_SIZE) break;
       after = page.at(-1);
     }
+    yield* drainAutomationFeed();
     const next = yield* nextBotlessScheduleDueAt();
     const dueAt =
       next === null
@@ -145,5 +142,5 @@ export function makeScheduledObservation(options?: {
   const register = Effect.flatMap(Scheduler.Scheduler, (scheduler) =>
     scheduler.register("scheduled-observation", runDueWork()),
   );
-  return { runDueWork, register, invalidate: dueHint.invalidate };
+  return { runDueWork, register, invalidate: Effect.flatMap(readDueHint, (hint) => hint.invalidate) };
 }
