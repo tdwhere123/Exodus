@@ -150,7 +150,16 @@ export const prepareSystemWakeExecutionSnapshot = Effect.fn("ExodusSystemWake.pr
     return yield* sql.withTransaction(
       Effect.gen(function* () {
         const binding = yield* readWakeBinding(command.threadId);
-        if (binding?.available !== 1) {
+        if (binding === undefined) {
+          const [admittedWorker] = yield* sql`
+            SELECT 1 FROM orchestration_v2_projection_subagents task
+            JOIN exodus_work_attempts attempt ON attempt.child_thread_id = task.child_thread_id
+            WHERE task.thread_id = ${command.threadId} LIMIT 1
+          `;
+          if (admittedWorker === undefined) return undefined;
+          return yield* new SystemWakeDisposed({ reason: "Worker wake target is unavailable." });
+        }
+        if (binding.available !== 1) {
           return yield* new SystemWakeDisposed({ reason: "Worker wake target is unavailable." });
         }
         const owners = yield* readWakeOwners(command);
