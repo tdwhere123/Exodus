@@ -19,7 +19,7 @@ import * as SqlitePersistence from "../../../src/persistence/Sqlite.ts";
 import * as ServerSettings from "../../../src/settings/serverSettings.ts";
 import * as ThreadManagementService from "../../../src/orchestration-v2/threads/ThreadManagementService.ts";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
-import * as McpSessionRegistryTestkit from "../../mcp/McpSessionRegistry.testkit.ts";
+import * as ProviderMcpCredentialsTestkit from "./ProviderMcpCredentials.testkit.ts";
 import * as McpSessionRegistry from "../../../src/mcp/McpSessionRegistry.ts";
 import * as ContextAssembler from "../../../src/exodus/context/ContextAssembler.ts";
 import * as PersonaLoader from "../../../src/exodus/context/personaLoader.ts";
@@ -343,10 +343,14 @@ export function layerWithRegistry<Error>(
     options.executionMcp === undefined
       ? McpProviderSessions.layer
       : Layer.succeed(McpProviderSessions.McpProviderSessions, options.executionMcp.sessions);
-  const layerMcpRegistry =
+  const layerMcpCredentials =
     options.executionMcp === undefined
-      ? McpSessionRegistryTestkit.layer
-      : Layer.succeed(McpSessionRegistry.McpSessionRegistry, options.executionMcp.registry);
+      ? ProviderMcpCredentialsTestkit.layer
+      : McpSessionRegistry.layerProviderMcpCredentialPort.pipe(
+          Layer.provide(
+            Layer.succeed(McpSessionRegistry.McpSessionRegistry, options.executionMcp.registry),
+          ),
+        );
   // Share one continuation queue across adapters, orchestrator, and worker through layer memoization.
   const layerContinuationRequests =
     options.runContinuationWorker === true ? ProviderContinuationRequests.layer : Layer.empty;
@@ -473,7 +477,7 @@ export function layerWithRegistry<Error>(
         layerEventSinkProvided,
         IdAllocator.layer,
         layerMcpSessions,
-        layerMcpRegistry,
+        layerMcpCredentials,
         layerAuthorization,
         layerProviderEventIngestorProvided,
         layerStores,
@@ -487,7 +491,7 @@ export function layerWithRegistry<Error>(
   const layerRunExecutionServiceProvided = RunExecutionService.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
-        layerMcpRegistry,
+        layerMcpCredentials,
         PreviewAgentActivity.layer,
         layerCheckpointServiceProvided,
         layerEventSinkProvided,

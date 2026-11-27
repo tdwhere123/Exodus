@@ -51,8 +51,7 @@ import * as ProviderInstallationGate from "../../provider/installation/ProviderI
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as ServerSettings from "../../settings/serverSettings.ts";
-import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
-import type { McpCapability } from "../../mcp/McpInvocationContext.ts";
+import * as ProviderMcpCredentialPort from "@exodus/provider-core/server/ProviderMcpCredentialPort";
 import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
 import * as SourceAuthorization from "../../exodus/authorization/SourceAuthorization.ts";
 import * as EventSink from "../commit/EventSink.ts";
@@ -397,7 +396,7 @@ export const layerWithOptions = (
   | FileSystem.FileSystem
   | IdAllocator.IdAllocatorV2
   | McpProviderSessions.McpProviderSessions
-  | McpSessionRegistry.McpSessionRegistry
+  | ProviderMcpCredentialPort.ProviderMcpCredentialPort
   | ProjectionStore.ProjectionStoreV2
   | ProviderEventIngestor.ProviderEventIngestorV2
   | ProviderAdapterRegistry.ProviderAdapterRegistryV2
@@ -408,7 +407,7 @@ export const layerWithOptions = (
     Effect.gen(function* () {
       const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
       const fileSystem = yield* FileSystem.FileSystem;
-      const mcpSessionRegistry = yield* McpSessionRegistry.McpSessionRegistry;
+      const mcpCredentials = yield* ProviderMcpCredentialPort.ProviderMcpCredentialPort;
       const sourceAuthorization = yield* Effect.serviceOption(
         SourceAuthorization.SourceAuthorization,
       );
@@ -589,21 +588,22 @@ export const layerWithOptions = (
                 // Live providers build MCP clients once; reuse credentials across workspace handoffs.
                 const { browser: browserToolsAvailable, device: deviceToolsAvailable } =
                   yield* agentAccessSettings(threadId);
-                const capabilities = new Set<McpCapability>([
-                  "orchestration",
-                  "worktree",
-                  "pull-requests",
-                  "issues",
-                  ...(browserToolsAvailable ? (["preview"] as const) : []),
-                  ...(deviceToolsAvailable ? (["device"] as const) : []),
+                const expectedCapabilities = new Map<
+                  ProviderMcpCredentialPort.McpCapability,
+                  boolean
+                >([
+                  ["preview", browserToolsAvailable],
+                  ["device", deviceToolsAvailable],
                 ]);
                 const backgroundWait = yield* registry.get(providerInstanceId).pipe(
                   Effect.flatMap((adapter) => adapter.getCapabilities()),
                   Effect.map((adapter) => adapter.tools.supportsBackgroundWait === true),
                   Effect.option,
                 );
-                if (Option.getOrElse(backgroundWait, () => false))
-                  capabilities.add("background-wait");
+                // A failed capability read cannot tell that the live credential is wrong.
+                if (Option.isSome(backgroundWait)) {
+                  expectedCapabilities.set("background-wait", backgroundWait.value);
+                }
                 const subagent = yield* projectionStore.getThread(threadId).pipe(
                   Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
                   Effect.orElseSucceed(() => false),
@@ -612,10 +612,16 @@ export const layerWithOptions = (
                 if (existing !== undefined) {
                   // Reserve before async validation so release cannot revoke between validation and reservation.
                   reserveMcpCredential(threadId, existing.providerSessionId);
-                  const rawToken = existing.authorizationHeader.replace(/^Bearer\s+/, "");
-                  // Interrupted resolution must release the reservation before the caller learns of it.
-                  const resolved = yield* mcpSessionRegistry
-                    .resolve(rawToken)
+                  // Interrupted validation must release the reservation before the caller learns of it.
+                  const reusable = yield* mcpCredentials
+                    .canReuse({
+                      credential: existing,
+                      threadId,
+                      providerInstanceId,
+                      execution,
+                      expectedCapabilities,
+                      subagent,
+                    })
                     .pipe(
                       Effect.onInterrupt(() =>
                         Effect.sync(() =>
@@ -623,37 +629,26 @@ export const layerWithOptions = (
                         ),
                       ),
                     );
-                  const ex = resolved?.thread.execution;
-                  if (
-                    resolved !== undefined &&
-                    resolved.thread.threadId === threadId &&
-                    resolved.thread.providerInstanceId === providerInstanceId &&
-                    ex?.runId === execution?.runId &&
-                    ex?.bindingId === execution?.bindingId &&
-                    ex?.bindingGeneration === execution?.bindingGeneration &&
-                    resolved.capabilities.has("preview") === browserToolsAvailable &&
-                    resolved.capabilities.has("device") === deviceToolsAvailable &&
-                    // A failed capability read cannot tell that the live credential is wrong.
-                    (Option.isNone(backgroundWait) ||
-                      resolved.capabilities.has("background-wait") === backgroundWait.value) &&
-                    // A credential issued while the lineage read failed is replaced once it works.
-                    (resolved.thread.subagent === true) === subagent
-                  ) {
+                  if (reusable) {
                     return { mcpCredentialId: existing.providerSessionId, issued: false };
                   }
                   dropMcpCredentialReservation(threadId, existing.providerSessionId);
                 }
-                yield* mcpSessionRegistry.revokeThread(threadId);
-                const credential = yield* mcpSessionRegistry.issue({
+                yield* mcpCredentials.revokeThread(threadId);
+                const config = yield* mcpCredentials.issue({
                   threadId,
                   providerInstanceId,
                   browserToolsAvailable,
-                  capabilities,
+                  capabilities: new Set(
+                    Array.from(expectedCapabilities).flatMap(([capability, allowed]) =>
+                      allowed ? [capability] : [],
+                    ),
+                  ),
                   subagent,
                   ...(execution === undefined ? {} : { execution }),
                 });
                 yield* mcpSessions.set({
-                  ...credential.config,
+                  ...config,
                   hasPendingWake: projectionStore
                     .getThreadRecords(threadId, ["runs", "subagents"])
                     .pipe(
@@ -661,16 +656,16 @@ export const layerWithOptions = (
                       Effect.orElseSucceed(() => false),
                     ),
                 });
-                reserveMcpCredential(threadId, credential.config.providerSessionId);
-                return { mcpCredentialId: credential.config.providerSessionId, issued: true };
+                reserveMcpCredential(threadId, config.providerSessionId);
+                return { mcpCredentialId: config.providerSessionId, issued: true };
               }),
             );
       const clearMcpSession = (threadId: ThreadId, mcpCredentialId?: string) =>
         mcpCredentialId === undefined
-          ? mcpSessionRegistry
+          ? mcpCredentials
               .revokeThread(threadId)
               .pipe(Effect.tap(() => mcpSessions.clear(threadId)))
-          : mcpSessionRegistry.revokeProviderSession(mcpCredentialId).pipe(
+          : mcpCredentials.revokeProviderSession(mcpCredentialId).pipe(
               Effect.tap(() =>
                 Effect.gen(function* () {
                   if ((yield* mcpSessions.read(threadId))?.providerSessionId === mcpCredentialId) {
@@ -2533,7 +2528,11 @@ export const layerWithOptions = (
 
       const compactIdleBase = yield* makeIdleCompactionSession({
         registry,
-        mcpSessionRegistry,
+        mcpSessionRegistry: {
+          ...mcpCredentials,
+          issue: (request) =>
+            mcpCredentials.issue(request).pipe(Effect.map((config) => ({ config }))),
+        },
         mcpSessions,
         clearMcpSession,
         idAllocator,

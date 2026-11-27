@@ -36,7 +36,7 @@ import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
+import * as ProviderMcpCredentialPort from "@exodus/provider-core/server/ProviderMcpCredentialPort";
 import * as PreviewAgentActivity from "../../preview/PreviewAgentActivity.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as CheckpointService from "../checkpoints/CheckpointService.ts";
@@ -204,7 +204,7 @@ export class RunExecutionServiceV2 extends Context.Service<
 export const layer: Layer.Layer<
   RunExecutionServiceV2,
   never,
-  | McpSessionRegistry.McpSessionRegistry
+  | ProviderMcpCredentialPort.ProviderMcpCredentialPort
   | CheckpointService.CheckpointServiceV2
   | EventSink.EventSinkV2
   | IdAllocator.IdAllocatorV2
@@ -225,7 +225,7 @@ export const layer: Layer.Layer<
     const previewAgentActivity = yield* PreviewAgentActivity.PreviewAgentActivity;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const finalizationObserver = yield* RunFinalizationService.RunFinalizationObserver;
-    const registry = yield* McpSessionRegistry.McpSessionRegistry;
+    const mcpCredentials = yield* ProviderMcpCredentialPort.ProviderMcpCredentialPort;
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
     const scopeServices = yield* RuntimePolicy.captureProjectScopeServices();
 
@@ -1690,7 +1690,7 @@ export const layer: Layer.Layer<
         // A provider turn is a sign that the session is still alive. Keep
         // its already-issued MCP credential valid even when the agent goes
         // a long time between browser-tool calls.
-        const touchMcpCredential = registry.touch(input.run.threadId).pipe(
+        const touchMcpCredential = mcpCredentials.touch(input.run.threadId).pipe(
           Effect.ignoreCause({
             log: true,
             message: "Failed to refresh MCP credential liveness.",

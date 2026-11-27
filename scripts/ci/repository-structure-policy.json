@@ -285,11 +285,7 @@
       },
       "allowedUpwardEdges": [],
       "allowedSameRankEdges": [],
-      "allowedExternalImports": [
-        "apps/server/src/orchestration-v2/execution/RunExecutionService.ts -> apps/server/src/mcp/McpSessionRegistry.ts",
-        "apps/server/src/orchestration-v2/sessions/ProviderSessionManager.ts -> apps/server/src/mcp/McpInvocationContext.ts",
-        "apps/server/src/orchestration-v2/sessions/ProviderSessionManager.ts -> apps/server/src/mcp/McpSessionRegistry.ts"
-      ]
+      "allowedExternalImports": []
     }
   ],
   "testkitIsolation": {

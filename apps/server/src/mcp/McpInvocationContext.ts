@@ -16,18 +16,10 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import type { ExecutionCallerContext } from "@exodus/contracts/exodus";
 import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
+import type { McpCapability as ProviderMcpCapability } from "@exodus/provider-core/server/ProviderMcpCredentialPort";
 import { formatThreadLink, hostedThreadLink } from "@exodus/shared/threadLinks";
 
-const ALL_MCP_CAPABILITIES = [
-  "preview",
-  "orchestration",
-  "worktree",
-  "device",
-  "pull-requests",
-  "issues",
-  "background-wait",
-] as const;
-export type McpCapability = (typeof ALL_MCP_CAPABILITIES)[number];
+export type McpCapability = ProviderMcpCapability;
 
 export interface McpThreadCaller {
   readonly threadId: ThreadId;

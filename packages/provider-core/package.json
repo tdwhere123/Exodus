@@ -111,6 +111,10 @@
       "types": "./src/server/catalog/ProviderLatestVersions.ts",
       "import": "./src/server/catalog/ProviderLatestVersions.ts"
     },
+    "./server/ProviderMcpCredentialPort": {
+      "types": "./src/server/sessions/ProviderMcpCredentialPort.ts",
+      "import": "./src/server/sessions/ProviderMcpCredentialPort.ts"
+    },
     "./server/randomUuid": {
       "types": "./src/server/adapter/randomUuid.ts",
       "import": "./src/server/adapter/randomUuid.ts"

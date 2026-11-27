@@ -1,4 +1,4 @@
-import { ProviderInstanceId, ThreadId, type RunId } from "@exodus/contracts";
+import { ProviderInstanceId, ThreadId } from "@exodus/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -10,29 +10,26 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 import { HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as ProviderMcpCredentialPort from "@exodus/provider-core/server/ProviderMcpCredentialPort";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { settlePreparedContextEvidence } from "../exodus/context/contextEvidence.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpProviderSession from "@exodus/provider-core/server/mcpSession";
 
-export interface McpCredentialRequest {
-  readonly threadId: ThreadId;
-  readonly providerInstanceId: ProviderInstanceId;
-  readonly execution?: McpProviderSession.ExecutionRunIdentity;
-  readonly maintenanceOperationId?: string;
-  /** False omits the preview capability wherever the token is honored. Defaults to full access. */
-  readonly browserToolsAvailable?: boolean;
-  readonly capabilities?: ReadonlySet<McpInvocationContext.McpCapability>;
-  readonly subagent?: boolean;
-}
-
 export interface McpIssuedCredential {
   readonly config: McpProviderSession.McpProviderSessionConfig;
 }
 
-export interface McpSessionRegistryShape {
-  readonly issue: (request: McpCredentialRequest) => Effect.Effect<McpIssuedCredential>;
+type CredentialPort = ProviderMcpCredentialPort.ProviderMcpCredentialPort["Service"];
+
+export interface McpSessionRegistryShape extends Pick<
+  CredentialPort,
+  "touch" | "revokeProviderSession" | "revokeThread" | "armMaintenance" | "revokeMaintenance"
+> {
+  readonly issue: (
+    request: ProviderMcpCredentialPort.McpCredentialRequest,
+  ) => Effect.Effect<McpIssuedCredential>;
   readonly resolve: (
     rawToken: string,
   ) => Effect.Effect<McpInvocationContext.McpThreadInvocationScope | undefined>;
@@ -45,15 +42,6 @@ export interface McpSessionRegistryShape {
     requestedSteerAssemblyIds: readonly string[] | undefined,
     authorize: (assemblyIds: readonly string[]) => Effect.Effect<boolean, E>,
   ) => Effect.Effect<boolean, E>;
-  readonly armMaintenance?: (
-    providerSessionId: string,
-    settledRunId: RunId,
-    operationId: string,
-  ) => Effect.Effect<boolean>;
-  readonly revokeMaintenance?: (
-    providerSessionId: string,
-    operationId: string,
-  ) => Effect.Effect<void>;
   readonly authorizeMaintenance?: <E>(
     caller: McpInvocationContext.McpThreadCaller,
     operationId: string,
@@ -66,9 +54,6 @@ export interface McpSessionRegistryShape {
     caller: McpInvocationContext.McpThreadCaller,
     deliveryId: string,
   ) => Effect.Effect<boolean>;
-  readonly touch: (threadId: ThreadId) => Effect.Effect<void>;
-  readonly revokeProviderSession: (providerSessionId: string) => Effect.Effect<void>;
-  readonly revokeThread: (threadId: ThreadId) => Effect.Effect<void>;
   readonly revokeAll: Effect.Effect<void>;
 }
 
@@ -509,6 +494,46 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
 });
 
 export const layer = Layer.effect(McpSessionRegistry, makeWithOptions());
+
+export const layerProviderMcpCredentialPort = Layer.effect(
+  ProviderMcpCredentialPort.ProviderMcpCredentialPort,
+  Effect.gen(function* () {
+    const registry = yield* McpSessionRegistry;
+    const canReuse: CredentialPort["canReuse"] = Effect.fn("ProviderMcpCredentialPort.canReuse")(
+      function* (request) {
+        const rawToken = request.credential.authorizationHeader.replace(/^Bearer\s+/, "");
+        const resolved = yield* registry.resolve(rawToken);
+        if (resolved === undefined) return false;
+        const { thread, capabilities } = resolved;
+        const execution = request.execution;
+        return (
+          thread.providerSessionId === request.credential.providerSessionId &&
+          thread.threadId === request.threadId &&
+          thread.providerInstanceId === request.providerInstanceId &&
+          thread.execution?.runId === execution?.runId &&
+          thread.execution?.bindingId === execution?.bindingId &&
+          thread.execution?.bindingGeneration === execution?.bindingGeneration &&
+          (thread.subagent === true) === request.subagent &&
+          Array.from(request.expectedCapabilities).every(
+            ([capability, allowed]) => capabilities.has(capability) === allowed,
+          )
+        );
+      },
+    );
+
+    return ProviderMcpCredentialPort.ProviderMcpCredentialPort.of({
+      issue: (request) => registry.issue(request).pipe(Effect.map(({ config }) => config)),
+      canReuse,
+      touch: registry.touch,
+      revokeProviderSession: registry.revokeProviderSession,
+      revokeThread: registry.revokeThread,
+      ...(registry.armMaintenance === undefined ? {} : { armMaintenance: registry.armMaintenance }),
+      ...(registry.revokeMaintenance === undefined
+        ? {}
+        : { revokeMaintenance: registry.revokeMaintenance }),
+    });
+  }),
+);
 
 export const __testing = {
   make: makeWithOptions,

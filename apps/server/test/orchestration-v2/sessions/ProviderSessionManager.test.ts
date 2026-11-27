@@ -1,10 +1,8 @@
-import * as NetAddress from "effect/net/NetAddress";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { AgentScope } from "@exodus/shared/AgentScope";
 import {
-  EnvironmentId,
   type HostResourcesSnapshot,
   MessageId,
   type ModelSelection,
@@ -40,10 +38,9 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
-import { HttpServer } from "effect/http";
 
 import { ProviderWorkspaceMissingError } from "../../../src/provider/registry/Errors.ts";
-import * as ServerEnvironment from "../../../src/environment/ServerEnvironment.ts";
+import * as ProviderMcpCredentialsTestkit from "../testkit/ProviderMcpCredentials.testkit.ts";
 import * as SourceAuthorization from "../../../src/exodus/authorization/SourceAuthorization.ts";
 import * as ProjectService from "../../../src/project/ProjectService.ts";
 import * as McpProviderSession from "@exodus/provider-core/server/mcpSession";
@@ -779,7 +776,7 @@ function layerTest(input: {
   );
   const layerConfiguredMcpRegistry =
     input.pauseResolve === undefined
-      ? layerTestMcpRegistry
+      ? ProviderMcpCredentialsTestkit.layerRegistry
       : layerPausingMcpRegistry(input.pauseResolve);
   const layerProviderEventIngestorTest = ProviderEventIngestor.layer.pipe(
     Layer.provide(
@@ -836,7 +833,9 @@ function layerTest(input: {
           layerConfiguredEventSink,
           IdAllocator.layer,
           layerProviderEventIngestorTest,
-          layerConfiguredMcpRegistry,
+          McpSessionRegistry.layerProviderMcpCredentialPort.pipe(
+            Layer.provide(layerConfiguredMcpRegistry),
+          ),
           layerTestStores,
           input.installationGateLayer ?? ProviderInstallationGate.layer,
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
@@ -848,25 +847,6 @@ function layerTest(input: {
     ),
   ).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 }
-
-const fakeHttpServer = HttpServer.HttpServer.of({
-  address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 43123),
-  serve: (() => Effect.void) as HttpServer.HttpServer["Service"]["serve"],
-});
-
-const fakeEnvironment = ServerEnvironment.ServerEnvironment.of({
-  getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-provider-session-manager")),
-  getDescriptor: Effect.die("unused"),
-});
-
-const layerTestMcpRegistry = Layer.effect(
-  McpSessionRegistry.McpSessionRegistry,
-  McpSessionRegistry.__testing.make(),
-).pipe(
-  Layer.provide(Layer.succeed(HttpServer.HttpServer, fakeHttpServer)),
-  Layer.provide(Layer.succeed(ServerEnvironment.ServerEnvironment, fakeEnvironment)),
-  Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-);
 
 const layerPausingMcpRegistry = (pause: {
   readonly armed: Ref.Ref<boolean>;
@@ -888,7 +868,7 @@ const layerPausingMcpRegistry = (pause: {
           ),
       });
     }),
-  ).pipe(Layer.provide(layerTestMcpRegistry));
+  ).pipe(Layer.provide(ProviderMcpCredentialsTestkit.layerRegistry));
 
 function makeBrowserAccessProject(projectId: ProjectId): Project {
   return {

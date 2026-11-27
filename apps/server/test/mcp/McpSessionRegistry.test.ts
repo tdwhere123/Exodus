@@ -2,7 +2,9 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
+import { BindingId } from "@exodus/contracts/exodus";
+import { ProviderMcpCredentialPort } from "@exodus/provider-core/server/ProviderMcpCredentialPort";
 import * as Effect from "effect/Effect";
 import { HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
@@ -35,6 +37,12 @@ const makeRegistry = (now: (() => number) | undefined, httpServer = fakeHttpServ
       Effect.provideService(ServerEnvironment.ServerEnvironment, fakeEnvironment),
       Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     );
+
+const makeCredentialPort = (registry: McpSessionRegistry.McpSessionRegistry["Service"]) =>
+  ProviderMcpCredentialPort.pipe(
+    Effect.provide(McpSessionRegistry.layerProviderMcpCredentialPort),
+    Effect.provideService(McpSessionRegistry.McpSessionRegistry, registry),
+  );
 
 it.effect("stores only a token hash, resolves the bearer token, and revokes by thread", () =>
   Effect.gen(function* () {
@@ -132,23 +140,48 @@ it.effect("builds MCP endpoints from the bound server host", () =>
   }),
 );
 
-it.effect("expires credentials once their session stops showing signs of life", () =>
+it.effect("only reuses a live credential with matching run identity and capabilities", () =>
   Effect.gen(function* () {
     let timestamp = 1_000;
     const registry = yield* makeRegistry(() => timestamp);
-    const issued = yield* registry.issue({
-      threadId: ThreadId.make("thread-2"),
-      providerInstanceId: ProviderInstanceId.make("claude"),
-      capabilities: new Set(["preview"]),
-    });
-    const token = issued.config.authorizationHeader.replace(/^Bearer\s+/, "");
+    const port = yield* makeCredentialPort(registry);
+    const threadId = ThreadId.make("thread-2");
+    const providerInstanceId = ProviderInstanceId.make("claude");
+    const execution = {
+      runId: RunId.make("run-2"),
+      bindingId: BindingId.make("binding-2"),
+      bindingGeneration: 1,
+    };
+    const credential = yield* port.issue({ threadId, providerInstanceId, execution });
+    const token = credential.authorizationHeader.slice("Bearer ".length);
+    const request = {
+      credential,
+      threadId,
+      providerInstanceId,
+      execution,
+      expectedCapabilities: new Map([["preview", true]] as const),
+      subagent: false,
+    };
+    expect(yield* port.canReuse(request)).toBe(true);
+    expect(
+      yield* port.canReuse({
+        ...request,
+        execution: { ...execution, bindingGeneration: 2 },
+      }),
+    ).toBe(false);
+    expect(
+      yield* port.canReuse({ ...request, expectedCapabilities: new Map([["preview", false]]) }),
+    ).toBe(false);
+
     timestamp += 101;
+    expect(yield* port.canReuse(request)).toBe(false);
     expect(yield* registry.resolve(token)).toBeUndefined();
     // Once a request found it expired, clocks moving back don't bring it back; a provider turn does.
     timestamp = 1_000;
-    expect(yield* registry.resolve(token)).toBeUndefined();
-    yield* registry.touch(ThreadId.make("thread-2"));
-    expect((yield* registry.resolve(token))?.thread.threadId).toBe("thread-2");
+    expect(yield* port.canReuse(request)).toBe(false);
+    yield* port.touch(threadId);
+    expect(yield* port.canReuse(request)).toBe(true);
+    expect((yield* registry.resolve(token))?.thread.execution).toEqual(execution);
   }),
 );
 
@@ -178,6 +211,40 @@ it.effect("a backward wall clock step neither extends nor revives credentials", 
     yield* TestClock.setTime(0);
     expect(yield* registry.resolve(revived)).toBeUndefined();
     expect((yield* registry.resolve(active))?.thread.threadId).toBe("thread-active");
+  }),
+);
+
+it.effect("arms and revokes maintenance for a settled run through the credential port", () =>
+  Effect.gen(function* () {
+    const registry = yield* makeRegistry(() => 1_000);
+    const port = yield* makeCredentialPort(registry);
+    const execution = {
+      runId: RunId.make("run-settled"),
+      bindingId: BindingId.make("binding-maintenance"),
+      bindingGeneration: 1,
+    };
+    const credential = yield* port.issue({
+      threadId: ThreadId.make("thread-maintenance"),
+      providerInstanceId: ProviderInstanceId.make("pi"),
+      execution,
+    });
+    const { providerSessionId } = credential;
+    const scope = yield* registry.resolveBarrier!(credential.execution!.barrierToken);
+    const operationId = "maintenance-operation";
+    const authorize = registry.authorizeMaintenance!(
+      scope!.thread,
+      operationId,
+      Effect.succeed(true),
+    );
+    const arm = port.armMaintenance!(providerSessionId, execution.runId, operationId);
+    const deliveryId = yield* credential.execution!.armContext!("prefix", "assembly");
+    expect(yield* arm).toBe(false);
+    yield* credential.execution!.finishContext!(deliveryId!);
+
+    expect(yield* arm).toBe(true);
+    expect(yield* authorize).toBe(true);
+    yield* port.revokeMaintenance!(providerSessionId, operationId);
+    expect(yield* authorize).toBe(false);
   }),
 );
 
@@ -243,21 +310,31 @@ it.effect.each(["provider-session", "thread", "all"] as const)(
     Effect.gen(function* () {
       let timestamp = 1_000;
       const registry = yield* makeRegistry(() => timestamp);
+      const port = yield* makeCredentialPort(registry);
       const threadId = ThreadId.make("thread-revoked");
-      const issued = yield* registry.issue({
+      const issued = yield* port.issue({
         threadId,
         providerInstanceId: ProviderInstanceId.make("codex"),
         capabilities: new Set(["preview"]),
+        execution: {
+          runId: RunId.make("run-revoked"),
+          bindingId: BindingId.make("binding-revoked"),
+          bindingGeneration: 1,
+        },
       });
-      const token = issued.config.authorizationHeader.replace(/^Bearer\s+/, "");
+      const token = issued.authorizationHeader.slice("Bearer ".length);
+      const barrierToken = issued.execution!.barrierToken;
+      expect(yield* registry.resolve(token)).toBeDefined();
+      expect(yield* registry.resolveBarrier!(barrierToken)).toBeDefined();
 
       timestamp += 101;
       yield* {
-        "provider-session": registry.revokeProviderSession(issued.config.providerSessionId),
-        thread: registry.revokeThread(threadId),
+        "provider-session": port.revokeProviderSession(issued.providerSessionId),
+        thread: port.revokeThread(threadId),
         all: registry.revokeAll,
       }[revocation];
-      yield* registry.touch(threadId);
+      yield* port.touch(threadId);
       expect(yield* registry.resolve(token)).toBeUndefined();
+      expect(yield* registry.resolveBarrier!(barrierToken)).toBeUndefined();
     }),
 );
