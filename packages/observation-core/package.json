@@ -1,0 +1,37 @@
+{
+  "name": "@exodus/observation-core",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./source": {
+      "types": "./src/source.ts",
+      "import": "./src/source.ts"
+    },
+    "./collector": {
+      "types": "./src/collector.ts",
+      "import": "./src/collector.ts"
+    },
+    "./sink": {
+      "types": "./src/sink.ts",
+      "import": "./src/sink.ts"
+    },
+    "./feed": {
+      "types": "./src/feed.ts",
+      "import": "./src/feed.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run --config ../../vite.config.ts --dir ."
+  },
+  "dependencies": {
+    "@exodus/contracts": "workspace:*",
+    "@exodus/shared": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

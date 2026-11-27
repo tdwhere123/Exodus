@@ -4,6 +4,7 @@ packages:
   - infra/*
   - oxlint-plugin-exodus
   - packages/*
+  - packages/connectors/*
   - scripts
 
 # Successor to onlyBuiltDependencies/ignoredBuiltDependencies (pnpm 11+).
