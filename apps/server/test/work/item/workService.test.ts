@@ -513,7 +513,7 @@ it.effect(
 );
 
 it.effect(
-  "parks ungranted Bot Worker dispatch in waiting project_grant_approval until cancelled, while automation keeps immediate project_grant_required",
+  "parks ungranted Bot Worker dispatch in waiting project_grant_approval until cancelled, while automation fails with permission_denied",
   () =>
     Effect.gen(function* () {
       yield* seedMainBot();
@@ -635,12 +635,8 @@ it.effect(
         },
       );
       expect(autoDenied.outcome).toEqual({
-        kind: "success",
-        value: {
-          kind: "project_grant_required",
-          botId: mainCaller.botId,
-          projectId: projectB,
-        },
+        kind: "error",
+        error: { _tag: "permission_denied" },
       });
       expect(
         yield* sql`SELECT request_id FROM exodus_project_grant_requests WHERE status = 'pending'`,
