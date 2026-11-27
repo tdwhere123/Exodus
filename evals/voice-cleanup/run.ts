@@ -12,7 +12,7 @@ import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
 import * as ServerConfig from "../../apps/server/src/platform/config/ServerConfig.ts";
 
-import { buildTranscriptionPostProcessingPrompt } from "../../apps/server/src/execution/provider/text-generation/TranscriptionPostProcessing.ts";
+import { buildTranscriptionPostProcessingPrompt } from "../../apps/server/src/content/media/speech/lexicon/transcriptionPrompt.ts";
 import { cases } from "./cases.ts";
 import { evalPiEnvironment } from "../shared/piEnvironment.ts";
 

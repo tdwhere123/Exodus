@@ -1843,7 +1843,7 @@ describe("CLI execution and live repository verification", () => {
     expect(report.counts.errors).toBe(0);
     expect(report.counts.staleRatchets).toBe(0);
     expect(report.ok).toBe(true);
-  }, 60_000);
+  });
 
   it("enforces the live server DAGs and legacy, driver, and browser import boundaries", async () => {
     const { cli } = await loadModules();
