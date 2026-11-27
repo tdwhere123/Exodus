@@ -3,7 +3,12 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";
 import * as NodeURL from "node:url";
-import { collectRepositoryGraph, toPosix } from "./structureGraph.mjs";
+import {
+  collectRepositoryGraph,
+  countFileLines,
+  isTestOrFixturePath,
+  toPosix,
+} from "./structureGraph.mjs";
 import { matchesAnyGlob, matchesRootSet } from "./structureGlobs.mjs";
 import { evaluateForbiddenIds } from "./structureNaming.mjs";
 import {
@@ -16,6 +21,7 @@ import {
   evaluateRatchetExpansion,
   evaluateRatchetOwners,
   evaluateTestkitIsolation,
+  normalizeRenameMap,
 } from "./structureRules.mjs";
 
 export { evaluateRatchetExpansion, evaluateRatchetOwners };
@@ -141,21 +147,23 @@ const evaluateNumericRatchetBudget = ({
   };
 };
 
+const isSizeBudgetFile = (file, rule) =>
+  Boolean(
+    rule &&
+    matchesRootSet(file.path, rule.roots) &&
+    !file.isTest &&
+    !file.isTestkit &&
+    !file.isGenerated &&
+    !matchesAnyGlob(file.path, rule.excludePaths),
+  );
+
 const evaluateSizeBudgets = (graph, policy) => {
   const rule = policy.sizeBudgets;
   if (!rule)
     return { findings: [], metrics: { checkedFiles: 0, softWarnings: 0, overLimitRatchets: 0 } };
   const counts = new Map();
   for (const file of graph.files.values()) {
-    if (
-      !matchesRootSet(file.path, rule.roots) ||
-      file.isTest ||
-      file.isTestkit ||
-      file.isGenerated ||
-      matchesAnyGlob(file.path, rule.excludePaths)
-    )
-      continue;
-    counts.set(file.path, file.lines);
+    if (isSizeBudgetFile(file, rule)) counts.set(file.path, file.lines);
   }
   const result = evaluateNumericRatchetBudget({
     counts,
@@ -263,16 +271,32 @@ const evaluateRootFileAllowlists = (graph, policy) => {
   const add = createCollector(findings, "root-file-allowlist");
   for (const rule of policy.rootFileAllowlists ?? []) {
     const dir = rule.directory.replace(/\/+$/, "");
+    const root = `${dir}/`;
+    const prefixes = rule.allowedPrefixes?.map((prefix) => `${prefix.replace(/\/+$/, "")}/`);
     const allowed = new Set(rule.allowedFiles ?? []);
     const legacy = new Set(rule.legacyAllowedFiles ?? []);
     const seen = new Set();
-    for (const file of graph.files.values()) {
-      if (file.dir !== dir || (!rule.includeTests && (file.isTest || file.isTestkit))) continue;
-      const base = NodePath.posix.basename(file.path);
-      if (allowed.has(base)) continue;
-      if (legacy.has(base)) seen.add(base);
+    const paths = prefixes === undefined ? graph.files.keys() : graph.allFiles;
+    for (const filePath of paths) {
+      if (!filePath.startsWith(root) || (!rule.includeTests && isTestOrFixturePath(filePath)))
+        continue;
+      const relative = filePath.slice(root.length);
+      if (relative.includes("/")) {
+        if (prefixes && !prefixes.some((prefix) => relative.startsWith(prefix)))
+          add(
+            "error",
+            filePath,
+            `File outside allowed directory prefixes in ${dir}/ (${rule.id})`,
+            {
+              ruleId: rule.id,
+            },
+          );
+        continue;
+      }
+      if (allowed.has(relative)) continue;
+      if (legacy.has(relative)) seen.add(relative);
       else
-        add("error", file.path, `Unallowed root file in ${dir}/ (${rule.id}): ${base}`, {
+        add("error", filePath, `Unallowed root file in ${dir}/ (${rule.id}): ${relative}`, {
           ruleId: rule.id,
         });
     }
@@ -407,6 +431,11 @@ const parseGitRenamesZ = (stdout) => {
   return renames;
 };
 
+const detectGitRenames = (rootDir, baseSha) => {
+  const diff = runGit(rootDir, ["diff", "--find-renames", "--name-status", "-z", baseSha]);
+  return diff.status === 0 ? parseGitRenamesZ(diff.stdout) : null;
+};
+
 const resolveCommitSha = (rootDir, ref) => {
   const verify = runGit(rootDir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
   return verify.status === 0 ? verify.stdout.trim() || null : null;
@@ -449,13 +478,11 @@ const resolveBasePolicyExplicit = ({ rootDir, basePolicyPath, baseRef, renamedFi
   let detectedRenames = renamedFiles;
   if (!detectedRenames && baseRef) {
     const mb = resolveMergeBaseSha(rootDir, baseRef, env);
-    if (mb.error) return { basePolicy: null, error: mb.error, infoNotes: [] };
-    if (mb.sha) {
-      const diff = runGit(rootDir, ["diff", "--find-renames", "--name-status", "-z", mb.sha]);
-      if (diff.status === 0) detectedRenames = parseGitRenamesZ(diff.stdout);
-    }
+    if (mb.error) return { error: mb.error };
+    detectedRenames = detectGitRenames(rootDir, mb.sha);
+    if (!detectedRenames) return { error: "Failed to inspect file renames from base" };
   }
-  return { basePolicy, renamedFiles: detectedRenames, infoNotes: [] };
+  return { basePolicy, renamedFiles: detectedRenames };
 };
 
 const ratchetError = (file, message) => ({
@@ -463,10 +490,69 @@ const ratchetError = (file, message) => ({
   infoNotes: [],
 });
 
+const readRenamedSize = (graph, sizeBudgets, filePath) => {
+  const file = graph.files.get(filePath);
+  if (file) return { lines: file.lines, checked: isSizeBudgetFile(file, sizeBudgets) };
+
+  const absolute = NodePath.resolve(graph.rootDir, filePath);
+  const relative = toPosix(NodePath.relative(graph.rootDir, absolute));
+  if (relative !== filePath || relative.startsWith("../") || NodePath.isAbsolute(relative))
+    return null;
+  if (!NodeFS.lstatSync(absolute, { throwIfNoEntry: false })?.isFile()) return null;
+  return { lines: countFileLines(NodeFS.readFileSync(absolute, "utf8")), checked: false };
+};
+
+const compareBaseline = (graph, basePolicy, candidatePolicy, renamedFiles) => {
+  const findings = evaluateRatchetExpansion({ basePolicy, candidatePolicy, renamedFiles });
+  const add = createCollector(findings, "ratchet-expansion");
+  const baseScan = basePolicy.scan ?? {};
+  const candidateScan = candidatePolicy.scan ?? {};
+  const failScan = (field) => {
+    const label = `scan.${field}`;
+    add("error", ".", `Ratchet weakening in ${label}`, { details: { label } });
+  };
+  for (const field of ["sourceRoots", "rootFiles"]) {
+    const previous = baseScan[field];
+    const current = candidateScan[field];
+    if (
+      previous
+        ? !Array.isArray(current) || !previous.every((entry) => current.includes(entry))
+        : current !== undefined
+    )
+      failScan(field);
+  }
+  for (const field of ["ignoreDirectories", "ignoreRelativePaths"]) {
+    if (candidateScan[field]?.some((entry) => !baseScan[field]?.includes(entry))) failScan(field);
+  }
+
+  const base = basePolicy.sizeBudgets;
+  const candidate = candidatePolicy.sizeBudgets;
+  const hardLimit = Math.min(base?.hardMaxLines ?? 800, candidate?.hardMaxLines ?? 800);
+  for (const [oldPath, filePath] of normalizeRenameMap(renamedFiles).oldToNew) {
+    const baseCeiling = base?.maxLines?.[oldPath];
+    if (baseCeiling === undefined) continue;
+    const file = readRenamedSize(graph, candidate, filePath);
+    if (!file || file.lines <= hardLimit) continue;
+    if (file.checked && candidate.maxLines?.[filePath] !== undefined && file.lines <= baseCeiling)
+      continue;
+    const message = `Renamed oversized file must stay within its size budget from ${oldPath} (${baseCeiling} lines)`;
+    const details = {
+      label: "sizeBudgets.maxLines",
+      oldPath,
+      baseCeiling,
+      actual: file.lines,
+      checked: file.checked,
+    };
+    add("error", filePath, message, { details });
+  }
+  return { findings, infoNotes: [] };
+};
+
 const resolveMergeBaseComparison = ({
   rootDir,
   policyPath,
   policy,
+  graph,
   checkMergeBase,
   baseRef,
   basePolicyPath,
@@ -482,14 +568,7 @@ const resolveMergeBaseComparison = ({
       env,
     });
     if (explicit.error) return ratchetError(".", explicit.error);
-    return {
-      findings: evaluateRatchetExpansion({
-        basePolicy: explicit.basePolicy,
-        candidatePolicy: policy,
-        renamedFiles: explicit.renamedFiles,
-      }),
-      infoNotes: [],
-    };
+    return compareBaseline(graph, explicit.basePolicy, policy, explicit.renamedFiles);
   }
   if (!checkMergeBase) return { findings: [], infoNotes: [] };
 
@@ -593,19 +672,9 @@ const resolveMergeBaseComparison = ({
     );
   }
 
-  let detectedRenames = renamedFiles;
-  if (!detectedRenames) {
-    const diff = runGit(rootDir, ["diff", "--find-renames", "--name-status", "-z", resolved.sha]);
-    detectedRenames = diff.status === 0 ? parseGitRenamesZ(diff.stdout) : new Map();
-  }
-  return {
-    findings: evaluateRatchetExpansion({
-      basePolicy,
-      candidatePolicy: policy,
-      renamedFiles: detectedRenames,
-    }),
-    infoNotes: [],
-  };
+  const detectedRenames = renamedFiles ?? detectGitRenames(rootDir, resolved.sha);
+  if (!detectedRenames) return ratchetError(relPolicy, "Failed to inspect file renames from base");
+  return compareBaseline(graph, basePolicy, policy, detectedRenames);
 };
 
 export const runStructureCheck = ({
@@ -632,6 +701,7 @@ export const runStructureCheck = ({
     rootDir,
     policyPath,
     policy,
+    graph,
     checkMergeBase,
     baseRef,
     basePolicyPath,

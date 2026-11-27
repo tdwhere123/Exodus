@@ -2,6 +2,7 @@ import {
   INDEX_BASENAME_RE,
   collectManifestEntrypoints,
   findStronglyConnectedComponents,
+  isTestOrFixturePath,
   stripSpecifierSuffix,
 } from "./structureGraph.mjs";
 import {
@@ -163,20 +164,25 @@ const evaluateDirectoryRankRule = (graph, rule, add) => {
     ? normExt(extConfig.allowedExternalPrefixes)
     : null;
 
-  for (const file of graph.files.values()) {
-    if (!file.path.startsWith(prefix) || (!rule.includeTests && file.isTest)) continue;
-    const fromRel = file.path.slice(prefix.length);
-    const fromRank = matchRankBucket(fromRel, rule.ranks);
+  const excluded = (filePath) =>
+    (!rule.includeTests && isTestOrFixturePath(filePath)) ||
+    matchesAnyGlob(filePath, rule.excludePaths);
+  const paths = rule.requireAllFilesAssigned ? graph.allFiles : graph.files.keys();
+  for (const filePath of paths) {
+    if (!filePath.startsWith(prefix) || excluded(filePath)) continue;
+    const relative = filePath.slice(prefix.length);
+    const fromRank = matchRankBucket(relative, rule.ranks);
     if (!fromRank && rule.requireAllFilesAssigned)
-      add("error", file.path, `Unassigned file outside rank buckets in ${rule.id}: ${fromRel}`, {
+      add("error", filePath, `Unassigned file outside rank buckets in ${rule.id}: ${relative}`, {
         ruleId: rule.id,
       });
+    const file = graph.files.get(filePath);
+    if (!file) continue;
 
     for (const edge of file.edges) {
       if (rule.checkTypeEdges === false && edge.kind === "type") continue;
       if (edge.resolvedFile?.startsWith(prefix)) {
-        const target = fromRank ? graph.files.get(edge.resolvedFile) : null;
-        if (target && (rule.includeTests || !target.isTest))
+        if (fromRank && !excluded(edge.resolvedFile))
           checkInternalRankEdge(ctx, file, fromRank, edge);
         continue;
       }
@@ -229,7 +235,18 @@ const evaluateDirectoryRankRule = (graph, rule, add) => {
 export const evaluateDirectoryRanks = (graph, policy) => {
   const findings = [];
   const add = createCollector(findings, "directory-ranks");
-  for (const rule of policy.directoryRanks ?? []) evaluateDirectoryRankRule(graph, rule, add);
+  for (const rule of policy.directoryRanks ?? []) {
+    const buckets = rule.ranks.flatMap((entry) => entry.buckets).sort();
+    const overlap = buckets.find((bucket, index) => {
+      const next = buckets[index + 1];
+      return next === bucket || (bucket.endsWith("/") && next?.startsWith(bucket));
+    });
+    if (overlap !== undefined)
+      add("error", rule.root, `Overlapping rank bucket in ${rule.id}: ${overlap}`, {
+        ruleId: rule.id,
+      });
+    evaluateDirectoryRankRule(graph, rule, add);
+  }
   return findings;
 };
 
@@ -339,6 +356,11 @@ export const evaluateDisallowedImports = (graph, policy) => {
   const add = createCollector(findings, "disallowed-imports");
   for (const rule of policy.disallowedImports ?? []) {
     const specRegexes = (rule.forbidSpecifiers ?? []).map((p) => new RegExp(p));
+    const specGlobs = (rule.forbidPackageSubpathPatterns ?? []).map(compileGlob);
+    const excludedTargetPaths = [
+      ...(rule.allowTargetPaths ?? []),
+      ...(rule.excludeTargetPaths ?? []),
+    ];
     const allowed = new Set(rule.allowedEdges ?? []);
     const seen = new Set();
     for (const file of graph.files.values()) {
@@ -355,13 +377,10 @@ export const evaluateDisallowedImports = (graph, policy) => {
         const hit =
           (rule.forbidBuiltins && edge.isBuiltin) ||
           specRegexes.some((re) => re.test(normalizedSpec)) ||
+          specGlobs.some((match) => match(normalizedSpec)) ||
           (targetPath !== "" && matchesAnyGlob(targetPath, rule.forbidTargetPaths)) ||
           (edge.targetPackage !== null &&
             matchesAnyGlob(edge.targetPackage, rule.forbidTargetPackages));
-        const excludedTargetPaths = [
-          ...(rule.allowTargetPaths ?? []),
-          ...(rule.excludeTargetPaths ?? []),
-        ];
         if (
           !hit ||
           (excludedTargetPaths.length > 0 &&
@@ -431,7 +450,7 @@ export const evaluatePrivateBarrels = (graph, policy) => {
   return findings;
 };
 
-const normalizeRenameMap = (renamedFiles) => {
+export const normalizeRenameMap = (renamedFiles) => {
   const oldToNew = new Map();
   const newToOld = new Map();
   const raw = !renamedFiles
@@ -624,6 +643,98 @@ const checkRatchetOwnersExpansion = (add, basePolicy, candidatePolicy, newToOld)
   }
 };
 
+const containsAll = (values, required) =>
+  !required?.length || (Array.isArray(values) && required.every((entry) => values.includes(entry)));
+const preservesRoots = (before, after) =>
+  !after?.length || (!!before?.length && containsAll(after, before));
+const rankAssignments = (rule) =>
+  (rule.ranks ?? []).flatMap(({ rank, buckets }) =>
+    buckets.map((bucket) => JSON.stringify([rank, bucket])),
+  );
+const edgeDirections = (rule) =>
+  (rule.forbiddenEdges ?? []).map(({ from, to }) => `${from} -> ${to}`);
+const trimDirectory = (path = "") => path.replace(/\/+$/, "");
+
+const checkGuardCoverage = (add, basePolicy, candidatePolicy) => {
+  const report = (label, file = ".", ruleId) =>
+    add(file, `Ratchet weakening in ${label}`, { label }, ruleId);
+  const compareRule = (section, compare) => {
+    const candidateRules = new Map((candidatePolicy[section] ?? []).map((rule) => [rule.id, rule]));
+    for (const before of basePolicy[section] ?? []) {
+      const after = candidateRules.get(before.id);
+      const label = `${section}.${before.id}`;
+      const fail = (field) =>
+        report(field ? `${label}.${field}` : label, before.root ?? before.directory, before.id);
+      if (after) compare(before, after, fail);
+      else fail();
+    }
+  };
+  compareRule("rootFileAllowlists", (before, after, fail) => {
+    if (trimDirectory(before.directory) !== trimDirectory(after.directory)) fail("directory");
+    if (before.includeTests && !after.includeTests) fail("includeTests");
+    const within = (next) =>
+      before.allowedPrefixes.some((old) =>
+        matchesExternalPrefix(trimDirectory(next), trimDirectory(old)),
+      );
+    if (before.allowedPrefixes && !after.allowedPrefixes?.every(within)) fail("allowedPrefixes");
+    if (!containsAll(before.allowedFiles, after.allowedFiles)) fail("allowedFiles");
+  });
+  compareRule("directoryRanks", (before, after, fail) => {
+    if (trimDirectory(before.root) !== trimDirectory(after.root)) fail("root");
+    for (const field of ["includeTests", "requireAllFilesAssigned", "forbidSameRankCrossBucket"])
+      if (before[field] && !after[field]) fail(field);
+    if (before.checkTypeEdges !== false && after.checkTypeEdges === false) fail("checkTypeEdges");
+    if (!containsAll(rankAssignments(after), rankAssignments(before))) fail("ranks");
+    if (!containsAll(edgeDirections(after), edgeDirections(before))) fail("forbiddenEdges");
+    if (!containsAll(before.excludePaths, after.excludePaths)) fail("excludePaths");
+    if (before.externalImports) {
+      const previous = before.externalImports;
+      const current = after.externalImports ?? {};
+      if (trimDirectory(previous.scopeRoot) !== trimDirectory(current.scopeRoot))
+        fail("externalImports.scopeRoot");
+      if (!containsAll(current.forbidExternalPrefixes, previous.forbidExternalPrefixes))
+        fail("externalImports.forbidExternalPrefixes");
+      if (
+        previous.allowedExternalPrefixes &&
+        (!current.allowedExternalPrefixes ||
+          !containsAll(previous.allowedExternalPrefixes, current.allowedExternalPrefixes))
+      )
+        fail("externalImports.allowedExternalPrefixes");
+    }
+  });
+  compareRule("disallowedImports", (before, after, fail) => {
+    for (const field of ["includeTests", "forbidBuiltins"])
+      if (before[field] && !after[field]) fail(field);
+    if (before.checkTypeEdges !== false && after.checkTypeEdges === false) fail("checkTypeEdges");
+    for (const field of [
+      "from",
+      "forbidSpecifiers",
+      "forbidPackageSubpathPatterns",
+      "forbidTargetPaths",
+      "forbidTargetPackages",
+    ])
+      if (!containsAll(after[field], before[field])) fail(field);
+    for (const field of ["excludeFrom", "allowTargetPaths", "excludeTargetPaths"])
+      if (!containsAll(before[field], after[field])) fail(field);
+  });
+  for (const section of ["sizeBudgets", "privateBarrels"]) {
+    const before = basePolicy[section];
+    if (!before) continue;
+    const after = candidatePolicy[section];
+    if (!after) {
+      report(section);
+      continue;
+    }
+    if (!preservesRoots(before.roots, after.roots)) report(`${section}.roots`);
+    if (!containsAll(before.excludePaths, after.excludePaths)) report(`${section}.excludePaths`);
+    if (section === "sizeBudgets") {
+      const limit = after.hardMaxLines ?? 800;
+      if (!Number.isFinite(limit) || limit > (before.hardMaxLines ?? 800))
+        report(`${section}.hardMaxLines`);
+    }
+  }
+};
+
 export const evaluateRatchetExpansion = ({ basePolicy, candidatePolicy, renamedFiles } = {}) => {
   if (!basePolicy || !candidatePolicy) return [];
   const findings = [];
@@ -662,7 +773,7 @@ export const evaluateRatchetExpansion = ({ basePolicy, candidatePolicy, renamedF
         if (baseCeiling === undefined) {
           const msg = `Ratchet expansion in ${label}: new entry "${key}" (${ceiling})`;
           addExp(key, msg, { label, key, ceiling });
-        } else if (ceiling > baseCeiling) {
+        } else if (!Number.isFinite(ceiling) || ceiling > baseCeiling) {
           const msg = `Ratchet expansion in ${label}: raised ceiling for "${key}" (${baseCeiling} -> ${ceiling})`;
           addExp(key, msg, { label, key, baseCeiling, ceiling });
         }
@@ -681,6 +792,7 @@ export const evaluateRatchetExpansion = ({ basePolicy, candidatePolicy, renamedF
       }
     }
   }
+  checkGuardCoverage(addExp, basePolicy, candidatePolicy);
   checkRatchetOwnersExpansion(add, basePolicy, candidatePolicy, newToOld);
   return findings;
 };
