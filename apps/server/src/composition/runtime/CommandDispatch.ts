@@ -357,9 +357,6 @@ export const layerCommandHandlers = Layer.effect(
       ...(RoomCrudCommands as ReadonlyArray<RoomCrudCommandTag>).map((command) =>
         bindCommandHandler(command, (envelope) => buildRoomCrudCommandWrite(envelope)),
       ),
-      ...(ConversationReadCursorUserCommands as ReadonlyArray<ReadCursorCommandTag>).map((command) =>
-        bindCommandHandler(command, (envelope) => buildReadCursorCommandWrite(envelope)),
-      ),
     ]);
   }),
 );

@@ -61,7 +61,7 @@ export type CursorComputationOutcome<T> =
   | { readonly kind: "ok"; readonly value: T }
   | { readonly kind: "error"; readonly reason: ConversationReadCursorErrorReason };
 
-export function isInFlightTimelineEntry(
+function isInFlightTimelineEntry(
   entry: Pick<ConversationTimelineEntry, "itemStatus" | "messageStreaming">,
 ): boolean {
   return (
@@ -72,7 +72,7 @@ export function isInFlightTimelineEntry(
   );
 }
 
-export function isFinalizedAssistantReply(
+function isFinalizedAssistantReply(
   entry: Pick<ConversationTimelineEntry, "itemType" | "itemStatus" | "messageStreaming">,
 ): boolean {
   return entry.itemType === "assistant_message" && !isInFlightTimelineEntry(entry);
@@ -172,17 +172,18 @@ export function projectRoomReadState(input: {
   const readAhead = new Set(input.cursorRow?.roomReadAheadSeqs ?? []);
   const isReadSeq = (seq: number) => seq <= committedSeq || readAhead.has(seq);
 
-  let monotonicMessageCount = 0;
+  let monotonicMessageWeight = 0;
   let highestReadCommitted: RoomMessageCursorRow | undefined;
   let firstUnread: RoomMessageCursorRow | undefined;
   let unreadCount = 0;
 
   for (const row of input.rows) {
-    if (
-      row.authorKind !== "user" &&
-      (row.publicationStatus === "committed" || row.publicationStatus === "deleted")
-    ) {
-      monotonicMessageCount++;
+    if (row.authorKind !== "user") {
+      if (row.publicationStatus === "committed") {
+        monotonicMessageWeight += 1;
+      } else if (row.publicationStatus === "deleted") {
+        monotonicMessageWeight += 2;
+      }
     }
     if (row.publicationStatus !== "committed") continue;
     const read = isReadSeq(row.seq);
@@ -218,7 +219,7 @@ export function projectRoomReadState(input: {
         ? null
         : makeRoomAnchor(input.roomId, firstUnread.seq, firstUnread.messageId),
     lastDeviceSource: input.cursorRow?.lastDeviceSource ?? null,
-    version: Revision.make((input.cursorRow?.cursorVersion ?? 0) + monotonicMessageCount + 1),
+    version: Revision.make((input.cursorRow?.cursorVersion ?? 0) + monotonicMessageWeight + 1),
     markedAt: input.cursorRow?.markedAt ?? null,
     updatedAt: maxIsoTimestamp(input.cursorRow?.updatedAt ?? null, activityAt) ?? activityAt,
   };
@@ -362,6 +363,7 @@ export function projectTimelineReadState(input: {
   readonly conversation: ConversationCursorMeta;
   readonly cursorRow: StoredReadCursorRow | undefined;
   readonly entries: ReadonlyArray<ConversationTimelineEntry>;
+  readonly hiddenFinalizedAssistantCount?: number;
 }): ConversationReadState {
   const watermarkIndex = resolveWatermarkIndex(input.entries, input.cursorRow);
   const readAheadKeys = new Set(
@@ -373,7 +375,7 @@ export function projectTimelineReadState(input: {
     (watermarkIndex >= 0 && index <= watermarkIndex) ||
     readAheadKeys.has(timelineKey(entry.bindingId, entry.turnItemId));
 
-  let monotonicMessageCount = 0;
+  let visibleFinalizedAssistantWeight = 0;
   let unreadCount = 0;
   let firstUnread: ConversationTimelineEntry | undefined;
   let highestRead: ConversationTimelineEntry | undefined;
@@ -383,7 +385,7 @@ export function projectTimelineReadState(input: {
     const read = isEntryRead(index, entry);
     if (read) highestRead = entry;
     if (!isFinalizedAssistantReply(entry)) continue;
-    monotonicMessageCount++;
+    visibleFinalizedAssistantWeight++;
     if (!read) {
       unreadCount++;
       firstUnread ??= entry;
@@ -415,6 +417,7 @@ export function projectTimelineReadState(input: {
     }
   }
 
+  const hiddenFinalizedAssistantWeight = (input.hiddenFinalizedAssistantCount ?? 0) * 2;
   const activityAt = latestTimestamp(input.conversation.updatedAt, input.entries);
   return {
     conversationId: input.conversation.conversationId,
@@ -423,7 +426,12 @@ export function projectTimelineReadState(input: {
     unreadCount: NonNegativeInt.make(unreadCount),
     firstUnreadAnchor: firstUnread === undefined ? null : makeTimelineAnchor(firstUnread),
     lastDeviceSource: input.cursorRow?.lastDeviceSource ?? null,
-    version: Revision.make((input.cursorRow?.cursorVersion ?? 0) + monotonicMessageCount + 1),
+    version: Revision.make(
+      (input.cursorRow?.cursorVersion ?? 0) +
+        visibleFinalizedAssistantWeight +
+        hiddenFinalizedAssistantWeight +
+        1,
+    ),
     markedAt: input.cursorRow?.markedAt ?? null,
     updatedAt: maxIsoTimestamp(input.cursorRow?.updatedAt ?? null, activityAt) ?? activityAt,
   };
@@ -449,9 +457,22 @@ function compactTimelineCursor(input: {
     (oldWatermarkIndex >= 0 && index <= oldWatermarkIndex) ||
     oldReadAheadKeys.has(timelineKey(entry.bindingId, entry.turnItemId));
 
+  let highestAlreadyReadIndex = oldWatermarkIndex;
+  for (let index = 0; index < input.entries.length; index++) {
+    const entry = input.entries[index]!;
+    if (oldReadAheadKeys.has(timelineKey(entry.bindingId, entry.turnItemId))) {
+      highestAlreadyReadIndex = Math.max(highestAlreadyReadIndex, index);
+    }
+  }
+
+  const targetCovered =
+    wasAlreadyRead(input.targetIndex, input.targetEntry) ||
+    (!isFinalizedAssistantReply(input.targetEntry) &&
+      input.targetIndex <= highestAlreadyReadIndex);
+
   const alreadyCovered =
     input.cursorRow !== undefined &&
-    wasAlreadyRead(input.targetIndex, input.targetEntry) &&
+    targetCovered &&
     input.entries.every(
       (entry, index) =>
         index > input.targetIndex || !isFinalizedAssistantReply(entry) || wasAlreadyRead(index, entry),
@@ -479,10 +500,25 @@ function compactTimelineCursor(input: {
   }
 
   const watermarkEntry = newWatermarkIndex >= 0 ? input.entries[newWatermarkIndex]! : null;
+  let highestNonAssistantReadAheadIndex = -1;
+  for (let index = newWatermarkIndex + 1; index < input.entries.length; index++) {
+    const entry = input.entries[index]!;
+    if (isFinalizedAssistantReply(entry)) continue;
+    const isPreservedAnchor = oldReadAheadKeys.has(timelineKey(entry.bindingId, entry.turnItemId));
+    const isNewNonAssistantAnchor =
+      index === input.targetIndex && input.targetIndex > highestAlreadyReadIndex;
+    if (isPreservedAnchor || isNewNonAssistantAnchor) {
+      highestNonAssistantReadAheadIndex = index;
+    }
+  }
+
   const readAheadAnchors: Array<ReadAheadTimelineItem> = [];
   for (let index = newWatermarkIndex + 1; index < input.entries.length; index++) {
     const entry = input.entries[index]!;
-    if (isNowRead(index, entry) && (isFinalizedAssistantReply(entry) || index === input.targetIndex)) {
+    if (
+      (isNowRead(index, entry) && isFinalizedAssistantReply(entry)) ||
+      index === highestNonAssistantReadAheadIndex
+    ) {
       readAheadAnchors.push({
         bindingId: entry.bindingId,
         turnItemId: entry.turnItemId,
@@ -497,6 +533,7 @@ export function advanceTimelineReadState(input: {
   readonly conversation: ConversationCursorMeta;
   readonly cursorRow: StoredReadCursorRow | undefined;
   readonly entries: ReadonlyArray<ConversationTimelineEntry>;
+  readonly hiddenFinalizedAssistantCount?: number;
   readonly anchor: ConversationTimelineReadAnchor;
   readonly deviceSource: typeof TrimmedNonEmptyString.Type | null;
   readonly now: IsoDateTime;
@@ -570,6 +607,9 @@ export function advanceTimelineReadState(input: {
         conversation: input.conversation,
         cursorRow: nextRow,
         entries: input.entries,
+        ...(input.hiddenFinalizedAssistantCount === undefined
+          ? {}
+          : { hiddenFinalizedAssistantCount: input.hiddenFinalizedAssistantCount }),
       }),
     },
   };

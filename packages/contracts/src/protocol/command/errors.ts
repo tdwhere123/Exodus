@@ -1,9 +1,9 @@
 import * as Schema from "effect/Schema";
 
 import { PositiveInt } from "../identity/baseSchemas.ts";
-import { BotId, ConversationId, RequestId } from "../identity/ids.ts";
+import { BotId, RequestId } from "../identity/ids.ts";
 import { PersonaDocumentTooLargeError, PersonaIntegrityError } from "../../bot/persona/persona.ts";
-import { ConversationReadCursorErrorReason } from "../../conversation/read-cursor/readCursor.ts";
+import { ConversationReadCursorInvalidDetail } from "../../conversation/read-cursor/readCursor.ts";
 import {
   RichActionId,
   RichComponentId,
@@ -37,10 +37,7 @@ export const TargetInvalidated = Schema.TaggedStruct("target_invalidated", {
         viewId: RichViewId,
         reason: RichViewInvalidationReason,
       }),
-      Schema.TaggedStruct("conversation_read_cursor_invalid", {
-        conversationId: ConversationId,
-        reason: ConversationReadCursorErrorReason,
-      }),
+      ConversationReadCursorInvalidDetail,
     ]),
   ),
 });

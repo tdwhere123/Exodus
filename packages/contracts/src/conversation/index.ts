@@ -203,7 +203,6 @@ export {
   ConversationMarkReadResult,
   ConversationReadAnchor,
   ConversationReadCursorCommand,
-  ConversationReadCursorError,
   ConversationReadCursorErrorReason,
   ConversationReadCursorInvalidDetail,
   ConversationReadCursorUserCommands,

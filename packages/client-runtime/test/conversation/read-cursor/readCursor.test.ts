@@ -3,11 +3,15 @@ import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
   BindingId,
+  Bot,
+  BotId,
+  Conversation,
   ConversationId,
   DeliveryId,
   MessageId as NativeMessageId,
   PositiveInt,
   RoomId,
+  ThreadId,
   TurnItemId,
   WorkAttemptId,
   WorkItemId,
@@ -21,6 +25,7 @@ import {
   ConversationMarkReadCommand,
   ConversationReadCursorCommand,
   ConversationReadState,
+  ForkProjection,
   MessageId as RoomMessageId,
   type ConversationReadAnchor,
 } from "@exodus/contracts/conversation";
@@ -62,13 +67,22 @@ const decodeStreamItem = Schema.decodeUnknownSync(DomainProjectionStreamItem);
 const decodeCursor = Schema.decodeUnknownSync(ProjectionCursor);
 const decodeReadState = Schema.decodeUnknownSync(ConversationReadState);
 const decodeWorkDelivery = Schema.decodeUnknownSync(WorkDeliveryProjection);
+const decodeBot = Schema.decodeUnknownSync(Bot);
+const decodeConversation = Schema.decodeUnknownSync(Conversation);
+const decodeFork = Schema.decodeUnknownSync(ForkProjection);
 
 const CONV_MAIN = ConversationId.make("conv-main-1");
 const CONV_ROOM = ConversationId.make("conv-room-1");
 const CONV_FORK = ConversationId.make("conv-fork-1");
 const CONV_MISSING = ConversationId.make("conv-missing");
+const BOT_ACTIVE = BotId.make("bot-active-1");
+const BOT_ARCHIVED = BotId.make("bot-archived-1");
+const BOT_DELETING = BotId.make("bot-deleting-1");
+const BOT_DELETED = BotId.make("bot-deleted-1");
 const BIND_MAIN = BindingId.make("bind-main-1");
 const BIND_FORK = BindingId.make("bind-fork-1");
+const THREAD_MAIN = ThreadId.make("thread-main-1");
+const THREAD_FORK = ThreadId.make("thread-fork-1");
 const ROOM_1 = RoomId.make("room-1");
 const ITEM_1 = TurnItemId.make("item-1");
 const ITEM_2 = TurnItemId.make("item-2");
@@ -701,5 +715,348 @@ describe("Exodus conversation read-cursor client-runtime", () => {
     expect(afterMarkRead.workDeliveries).toEqual(afterWorkReceipts.workDeliveries);
     expect(afterMarkRead.workDeliveries[DEL_1]?.userViewedAt).toBe(T4);
     expect(afterMarkRead.workDeliveries[DEL_1]?.uiDeliveredAt).toBe(T3);
+  });
+
+  it("filters archived or deleted Bots and archived Forks from unread selectors and converges after global markAllRead", () => {
+    const convArchivedFork = ConversationId.make("conv-fork-archived");
+    const convArchivedBotMain = ConversationId.make("conv-bot-archived");
+    const convDeletingBotMain = ConversationId.make("conv-bot-deleting");
+    const convDeletedBotMain = ConversationId.make("conv-bot-deleted");
+
+    const activeBot = decodeBot({
+      botId: BOT_ACTIVE,
+      name: "Active",
+      avatar: null,
+      identityColor: "sage",
+      defaultModel: null,
+      lifecycle: "active",
+      deletionBarrierAt: null,
+      isMain: true,
+      version: 1,
+      createdAt: T1,
+      updatedAt: T1,
+    });
+    const archivedBot = decodeBot({
+      botId: BOT_ARCHIVED,
+      name: "Archived",
+      avatar: null,
+      identityColor: "gray",
+      defaultModel: null,
+      lifecycle: "archived",
+      deletionBarrierAt: null,
+      isMain: false,
+      version: 1,
+      createdAt: T1,
+      updatedAt: T1,
+    });
+    const deletingBot = decodeBot({
+      botId: BOT_DELETING,
+      name: "Deleting",
+      avatar: null,
+      identityColor: "gray",
+      defaultModel: null,
+      lifecycle: "deleting",
+      deletionBarrierAt: T2,
+      isMain: false,
+      version: 2,
+      createdAt: T1,
+      updatedAt: T2,
+    });
+    const deletedBot = decodeBot({
+      botId: BOT_DELETED,
+      name: "Deleted",
+      avatar: null,
+      identityColor: "gray",
+      defaultModel: null,
+      lifecycle: "deleted",
+      deletionBarrierAt: T2,
+      isMain: false,
+      version: 3,
+      createdAt: T1,
+      updatedAt: T2,
+    });
+
+    const conversations = [
+      decodeConversation({
+        conversationId: CONV_MAIN,
+        kind: "main",
+        botId: BOT_ACTIVE,
+        version: 1,
+        createdAt: T1,
+        updatedAt: T1,
+      }),
+      decodeConversation({
+        conversationId: CONV_FORK,
+        kind: "fork",
+        botId: BOT_ACTIVE,
+        version: 1,
+        createdAt: T1,
+        updatedAt: T1,
+      }),
+      decodeConversation({
+        conversationId: convArchivedFork,
+        kind: "fork",
+        botId: BOT_ACTIVE,
+        version: 1,
+        createdAt: T1,
+        updatedAt: T1,
+      }),
+      decodeConversation({
+        conversationId: convArchivedBotMain,
+        kind: "main",
+        botId: BOT_ARCHIVED,
+        version: 1,
+        createdAt: T1,
+        updatedAt: T1,
+      }),
+      decodeConversation({
+        conversationId: convDeletingBotMain,
+        kind: "main",
+        botId: BOT_DELETING,
+        version: 1,
+        createdAt: T1,
+        updatedAt: T1,
+      }),
+      decodeConversation({
+        conversationId: convDeletedBotMain,
+        kind: "main",
+        botId: BOT_DELETED,
+        version: 1,
+        createdAt: T1,
+        updatedAt: T1,
+      }),
+      decodeConversation({
+        conversationId: CONV_ROOM,
+        kind: "room",
+        roomId: ROOM_1,
+        version: 1,
+        createdAt: T1,
+        updatedAt: T1,
+      }),
+    ];
+
+    const forks = [
+      decodeFork({
+        forkConversationId: CONV_FORK,
+        botId: BOT_ACTIVE,
+        originConversationId: CONV_MAIN,
+        originBindingId: BIND_MAIN,
+        originThreadId: THREAD_MAIN,
+        originCutRunId: null,
+        originTurnItemId: null,
+        originDisplayOrder: null,
+        mode: "summary_continuation",
+        projectId: null,
+        bindingId: BIND_FORK,
+        threadId: THREAD_FORK,
+        modelOverride: null,
+        handoffId: null,
+        title: "Active Fork",
+        status: "active",
+        failureReason: null,
+        version: 1,
+        createdAt: T1,
+        updatedAt: T1,
+      }),
+      decodeFork({
+        forkConversationId: convArchivedFork,
+        botId: BOT_ACTIVE,
+        originConversationId: CONV_MAIN,
+        originBindingId: BIND_MAIN,
+        originThreadId: THREAD_MAIN,
+        originCutRunId: null,
+        originTurnItemId: null,
+        originDisplayOrder: null,
+        mode: "summary_continuation",
+        projectId: null,
+        bindingId: BindingId.make("bind-fork-archived"),
+        threadId: ThreadId.make("thread-fork-archived"),
+        modelOverride: null,
+        handoffId: null,
+        title: "Archived Fork",
+        status: "archived",
+        failureReason: null,
+        version: 1,
+        createdAt: T1,
+        updatedAt: T1,
+      }),
+    ];
+
+    const makeUnread = (
+      conversationId: ConversationId,
+      conversationKind: "main" | "fork" | "room",
+      unreadCount: number,
+      updatedAt: string,
+    ) =>
+      decodeReadState({
+        conversationId,
+        conversationKind,
+        cursor: null,
+        unreadCount,
+        firstUnreadAnchor:
+          conversationKind === "room"
+            ? { kind: "room_seq", roomId: ROOM_1, seq: 1, messageId: RMSG_1 }
+            : { kind: "timeline_item", bindingId: BIND_MAIN, turnItemId: ITEM_1, messageId: MSG_1 },
+        lastDeviceSource: null,
+        version: 1,
+        markedAt: null,
+        updatedAt,
+      });
+
+    const initial = foldDomainProjectionStream([
+      decodeStreamItem({
+        kind: "snapshot",
+        page: 0,
+        last: true,
+        snapshot: {
+          cursor: decodeCursor({ streamId: "stream-1", sequence: 10 }),
+          bots: [activeBot, archivedBot, deletingBot, deletedBot],
+          grants: [],
+          conversations,
+          bindings: [],
+          currentBindings: [],
+          forks,
+          conversationReadStates: [
+            makeUnread(CONV_MAIN, "main", 1, T2),
+            makeUnread(CONV_FORK, "fork", 1, T3),
+            makeUnread(convArchivedFork, "fork", 3, T4),
+            makeUnread(convArchivedBotMain, "main", 2, T4),
+            makeUnread(convDeletingBotMain, "main", 4, T4),
+            makeUnread(convDeletedBotMain, "main", 5, T4),
+            makeUnread(CONV_ROOM, "room", 1, T1),
+          ],
+        },
+      }),
+    ]);
+
+    expect(selectUnreadConversationStates(initial).map((item) => item.conversationId)).toEqual([
+      CONV_FORK,
+      CONV_MAIN,
+      CONV_ROOM,
+    ]);
+    expect(selectTotalUnreadCount(initial)).toBe(3);
+    expect(selectTotalUnreadCount(initial, "main")).toBe(1);
+    expect(selectTotalUnreadCount(initial, "fork")).toBe(1);
+    expect(selectTotalUnreadCount(initial, "room")).toBe(1);
+
+    // Clearing active targets via global markAllRead converges total unread count to 0
+    // even while archived Bots and archived Forks still retain their stored unread rows.
+    const clearState = (
+      conversationId: ConversationId,
+      conversationKind: "main" | "fork" | "room",
+    ) =>
+      decodeReadState({
+        conversationId,
+        conversationKind,
+        cursor:
+          conversationKind === "room"
+            ? { kind: "room_seq", roomId: ROOM_1, seq: 1, messageId: RMSG_1 }
+            : { kind: "timeline_item", bindingId: BIND_MAIN, turnItemId: ITEM_1, messageId: MSG_1 },
+        unreadCount: 0,
+        firstUnreadAnchor: null,
+        lastDeviceSource: "web",
+        version: 2,
+        markedAt: T5,
+        updatedAt: T5,
+      });
+
+    const afterMarkAll = foldDomainProjectionStream(
+      [
+        deltaReadState(11, "evt-clear-main", clearState(CONV_MAIN, "main")),
+        deltaReadState(12, "evt-clear-fork", clearState(CONV_FORK, "fork")),
+        deltaReadState(13, "evt-clear-room", clearState(CONV_ROOM, "room")),
+      ],
+      initial,
+    );
+
+    expect(selectUnreadConversationStates(afterMarkAll)).toEqual([]);
+    expect(selectTotalUnreadCount(afterMarkAll)).toBe(0);
+    expect(selectTotalUnreadCount(afterMarkAll, "main")).toBe(0);
+    expect(selectTotalUnreadCount(afterMarkAll, "fork")).toBe(0);
+    expect(selectTotalUnreadCount(afterMarkAll, "room")).toBe(0);
+  });
+
+  it("folds Room deletion and Main rollback plus subsequent reply monotonically through projection watermarks", () => {
+    const initialRoom = decodeReadState({
+      conversationId: CONV_ROOM,
+      conversationKind: "room",
+      cursor: { kind: "room_seq", roomId: ROOM_1, seq: 1, messageId: RMSG_1 },
+      unreadCount: 1,
+      firstUnreadAnchor: { kind: "room_seq", roomId: ROOM_1, seq: 2, messageId: RMSG_2 },
+      lastDeviceSource: "desktop",
+      version: 2,
+      markedAt: T1,
+      updatedAt: T2,
+    });
+    const initialMain = decodeReadState({
+      conversationId: CONV_MAIN,
+      conversationKind: "main",
+      cursor: null,
+      unreadCount: 1,
+      firstUnreadAnchor: { kind: "timeline_item", bindingId: BIND_MAIN, turnItemId: ITEM_1, messageId: MSG_1 },
+      lastDeviceSource: null,
+      version: 2,
+      markedAt: null,
+      updatedAt: T2,
+    });
+
+    const hydrated = applyDomainProjectionStreamItem(
+      emptyDomainProjectionState,
+      decodeStreamItem({
+        kind: "snapshot",
+        page: 0,
+        last: true,
+        snapshot: {
+          cursor: decodeCursor({ streamId: "stream-1", sequence: 20 }),
+          bots: [],
+          grants: [],
+          conversations: [],
+          bindings: [],
+          currentBindings: [],
+          conversationReadStates: [initialRoom, initialMain],
+        },
+      }),
+    );
+
+    const roomDeleted = decodeReadState({
+      ...initialRoom,
+      unreadCount: 0,
+      firstUnreadAnchor: null,
+      version: 3,
+      updatedAt: T3,
+    });
+    const mainRolledBack = decodeReadState({
+      ...initialMain,
+      unreadCount: 0,
+      firstUnreadAnchor: null,
+      version: 3,
+      updatedAt: T3,
+    });
+    const mainNextReply = decodeReadState({
+      ...mainRolledBack,
+      unreadCount: 1,
+      firstUnreadAnchor: { kind: "timeline_item", bindingId: BIND_MAIN, turnItemId: ITEM_2, messageId: MSG_2 },
+      version: 4,
+      updatedAt: T4,
+    });
+
+    const afterDeltas = foldDomainProjectionStream(
+      [
+        deltaReadState(21, "evt-room-deleted", roomDeleted),
+        deltaReadState(22, "evt-main-rollback", mainRolledBack),
+        deltaReadState(23, "evt-main-next-reply", mainNextReply),
+      ],
+      hydrated,
+    );
+
+    expect(selectConversationUnreadCount(afterDeltas, CONV_ROOM)).toBe(0);
+    expect(selectConversationFirstUnreadAnchor(afterDeltas, CONV_ROOM)).toBeNull();
+    expect(selectConversationReadState(afterDeltas, CONV_ROOM)?.version).toBe(3);
+
+    expect(selectConversationUnreadCount(afterDeltas, CONV_MAIN)).toBe(1);
+    expect(selectConversationFirstUnreadAnchor(afterDeltas, CONV_MAIN)).toEqual(
+      mainNextReply.firstUnreadAnchor,
+    );
+    expect(selectConversationReadState(afterDeltas, CONV_MAIN)?.version).toBe(4);
   });
 });

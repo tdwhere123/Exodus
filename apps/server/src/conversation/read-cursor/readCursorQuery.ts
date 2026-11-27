@@ -18,10 +18,12 @@ export const readConversationReadStatesPageInTx = Effect.fn(
     readonly roomId: string | null;
     readonly updatedAt: string;
   }>`
-    SELECT conversation_id AS conversationId, kind, room_id AS roomId, updated_at AS updatedAt
-    FROM exodus_conversations
-    ${afterConversationId === undefined ? sql`` : sql`WHERE conversation_id > ${afterConversationId}`}
-    ORDER BY conversation_id ASC
+    SELECT c.conversation_id AS conversationId, c.kind, c.room_id AS roomId, c.updated_at AS updatedAt
+    FROM exodus_conversations AS c
+    LEFT JOIN exodus_bots AS b ON b.bot_id = c.bot_id
+    WHERE (c.bot_id IS NULL OR b.lifecycle NOT IN ('deleting', 'deleted'))
+      ${afterConversationId === undefined ? sql`` : sql`AND c.conversation_id > ${afterConversationId}`}
+    ORDER BY c.conversation_id ASC
     LIMIT ${pageSize}
   `;
   const states: Array<ConversationReadState> = [];

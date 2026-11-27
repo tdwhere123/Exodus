@@ -60,6 +60,12 @@ const cleanupPrivateRecordsInTx = Effect.fn("ExodusLifecycle.cleanupPrivateRecor
   );
   yield* sql`DELETE FROM exodus_current_bindings WHERE binding_id IN (${bindings})`;
   yield* sql`
+      DELETE FROM exodus_conversation_read_cursors
+      WHERE conversation_id IN (
+        SELECT conversation_id FROM exodus_conversations WHERE bot_id = ${botId}
+      )
+    `;
+  yield* sql`
       UPDATE exodus_forks
       SET status = 'archived', failure_reason = NULL, version = version + 1, updated_at = ${now}
       WHERE bot_id = ${botId} AND status <> 'archived'

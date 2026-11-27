@@ -556,12 +556,15 @@ export const readVisibleThreadTurnItemsInTx = Effect.fn(
         item.updated_at
       ) AS raw_timestamp
     FROM orchestration_v2_projection_turn_items AS item
+    LEFT JOIN orchestration_v2_projection_threads AS thread
+      ON thread.thread_id = item.thread_id
     LEFT JOIN orchestration_v2_projection_messages AS msg
       ON item.type IN ('user_message', 'assistant_message')
       AND msg.message_id = json_extract(item.payload_json, '$.messageId')
     LEFT JOIN orchestration_v2_projection_runs AS run
       ON run.run_id = item.run_id
     WHERE item.thread_id IN (SELECT value FROM json_each(${encodedThreadIds}))
+      AND thread.deleted_at IS NULL
     ORDER BY item.thread_id ASC, item.ordinal ASC, item.turn_item_id ASC
   `;
   return filterVisibleEntriesByThread(uniqueThreadIds, runRows, attemptRows, itemRows);

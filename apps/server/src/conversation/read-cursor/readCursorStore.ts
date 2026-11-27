@@ -13,6 +13,7 @@ import {
   type ConversationReadAnchor,
   type ConversationReadCursorErrorReason,
   type ConversationReadState,
+  type ConversationTimelineReadAnchor,
   MessageId as RoomMessageId,
 } from "@exodus/contracts/conversation";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
@@ -22,7 +23,10 @@ import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { readConversationTimelineEntriesInTx } from "../chapter/chapterStore.ts";
+import {
+  readConversationTimelineEntriesInTx,
+  type ConversationTimelineEntry,
+} from "../chapter/chapterStore.ts";
 import {
   advanceRoomReadState,
   advanceTimelineReadState,
@@ -31,6 +35,7 @@ import {
   projectRoomReadState,
   projectTimelineReadState,
   type ConversationCursorMeta,
+  type CursorComputationOutcome,
   type ReadAheadTimelineItem,
   type RoomMessageCursorRow,
   type StoredReadCursorRow,
@@ -135,7 +140,7 @@ const decodeStoredCursorRow = Effect.fn("ConversationReadCursorStore.decodeCurso
   Effect.orDie,
 );
 
-export const readConversationMetaInTx = Effect.fn(
+const readConversationMetaInTx = Effect.fn(
   "ConversationReadCursorStore.readConversationMeta",
 )(function* (sql: SqlClient.SqlClient, conversationId: ConversationId) {
   const [row] = yield* sql<{
@@ -144,9 +149,11 @@ export const readConversationMetaInTx = Effect.fn(
     readonly roomId: string | null;
     readonly updatedAt: string;
   }>`
-    SELECT conversation_id AS conversationId, kind, room_id AS roomId, updated_at AS updatedAt
-    FROM exodus_conversations
-    WHERE conversation_id = ${conversationId}
+    SELECT c.conversation_id AS conversationId, c.kind, c.room_id AS roomId, c.updated_at AS updatedAt
+    FROM exodus_conversations AS c
+    LEFT JOIN exodus_bots AS b ON b.bot_id = c.bot_id
+    WHERE c.conversation_id = ${conversationId}
+      AND (c.bot_id IS NULL OR b.lifecycle NOT IN ('deleting', 'deleted'))
     LIMIT 1
   `;
   if (row === undefined) return undefined;
@@ -156,6 +163,54 @@ export const readConversationMetaInTx = Effect.fn(
     roomId: row.roomId === null ? null : RoomId.make(row.roomId),
     updatedAt: IsoDateTime.make(row.updatedAt),
   } satisfies ConversationCursorMeta;
+});
+
+const readTimelineDataForCursorInTx = Effect.fn(
+  "ConversationReadCursorStore.readTimelineData",
+)(function* (sql: SqlClient.SqlClient, conversationId: ConversationId) {
+  const timeline = yield* readConversationTimelineEntriesInTx(sql, conversationId);
+  const threadIds = [...new Set((timeline?.bindings ?? []).map((binding) => binding.threadId))];
+  if (threadIds.length === 0) {
+    return {
+      entries: [] as ReadonlyArray<ConversationTimelineEntry>,
+      hiddenFinalizedAssistantCount: 0,
+    };
+  }
+  const excludedRows = yield* sql<{ readonly threadId: string }>`
+    SELECT thread_id AS threadId
+    FROM orchestration_v2_projection_threads
+    WHERE thread_id IN ${sql.in(threadIds)}
+      AND (deleted_at IS NOT NULL OR archived_at IS NOT NULL)
+  `;
+  const excludedThreadIds = new Set(excludedRows.map((row) => row.threadId));
+  const activeThreadIds = threadIds.filter((threadId) => !excludedThreadIds.has(threadId));
+  if (activeThreadIds.length === 0) {
+    return {
+      entries: [] as ReadonlyArray<ConversationTimelineEntry>,
+      hiddenFinalizedAssistantCount: 0,
+    };
+  }
+  const entries = (timeline?.entries ?? []).filter(
+    (entry) => !excludedThreadIds.has(entry.threadId),
+  );
+  const [hiddenRow] = yield* sql<{ readonly count: number }>`
+    SELECT COUNT(*) AS count
+    FROM orchestration_v2_projection_turn_items AS item
+    JOIN orchestration_v2_projection_runs AS run
+      ON run.run_id = item.run_id
+     AND run.thread_id = item.thread_id
+    LEFT JOIN orchestration_v2_projection_messages AS msg
+      ON msg.message_id = json_extract(item.payload_json, '$.messageId')
+    WHERE item.thread_id IN ${sql.in(activeThreadIds)}
+      AND item.type = 'assistant_message'
+      AND item.status NOT IN ('pending', 'running', 'waiting')
+      AND COALESCE(msg.streaming, 0) = 0
+      AND run.status = 'rolled_back'
+  `;
+  return {
+    entries,
+    hiddenFinalizedAssistantCount: hiddenRow?.count ?? 0,
+  };
 });
 
 const readCursorRowInTx = Effect.fn("ConversationReadCursorStore.readCursorRow")(function* (
@@ -217,11 +272,15 @@ export const readConversationReadStateFromMetaInTx = Effect.fn(
       rows,
     });
   }
-  const timeline = yield* readConversationTimelineEntriesInTx(sql, conversation.conversationId);
+  const { entries, hiddenFinalizedAssistantCount } = yield* readTimelineDataForCursorInTx(
+    sql,
+    conversation.conversationId,
+  );
   return projectTimelineReadState({
     conversation,
     cursorRow,
-    entries: timeline?.entries ?? [],
+    entries,
+    hiddenFinalizedAssistantCount,
   });
 });
 
@@ -343,6 +402,91 @@ const upsertTimelineCursorInTx = Effect.fn("ConversationReadCursorStore.upsertTi
   },
 );
 
+const commitRoomReadTargetInTx = Effect.fn("ConversationReadCursorStore.commitRoomTarget")(
+  function* (
+    sql: SqlClient.SqlClient,
+    input: {
+      readonly conversation: ConversationCursorMeta;
+      readonly cursorRow: StoredReadCursorRow | undefined;
+      readonly roomId: RoomId;
+      readonly rows: ReadonlyArray<RoomMessageCursorRow>;
+      readonly targetSeq: number;
+      readonly targetMessageId: RoomMessageId | null;
+      readonly deviceSource: typeof TrimmedNonEmptyString.Type | null;
+      readonly now: IsoDateTime;
+    },
+  ): Effect.fn.Return<
+    CursorComputationOutcome<{
+      readonly readState: ConversationReadState;
+      readonly advanced: boolean;
+    }>,
+    SqlError
+  > {
+    const outcome = advanceRoomReadState(input);
+    if (outcome.kind === "error") return outcome;
+    if (outcome.value.advanced) {
+      yield* upsertRoomCursorInTx(sql, {
+        conversationId: input.conversation.conversationId,
+        roomId: input.roomId,
+        committedSeq: outcome.value.committedSeq,
+        committedMessageId: outcome.value.committedMessageId,
+        readAheadSeqs: outcome.value.readAheadSeqs,
+        deviceSource: input.deviceSource,
+        cursorVersion: outcome.value.cursorVersion,
+        markedAt: outcome.value.markedAt,
+        updatedAt: outcome.value.updatedAt,
+      });
+    }
+    return {
+      kind: "ok",
+      value: { readState: outcome.value.state, advanced: outcome.value.advanced },
+    };
+  },
+);
+
+const commitTimelineReadTargetInTx = Effect.fn("ConversationReadCursorStore.commitTimelineTarget")(
+  function* (
+    sql: SqlClient.SqlClient,
+    input: {
+      readonly conversation: ConversationCursorMeta;
+      readonly cursorRow: StoredReadCursorRow | undefined;
+      readonly entries: ReadonlyArray<ConversationTimelineEntry>;
+      readonly hiddenFinalizedAssistantCount: number;
+      readonly anchor: ConversationTimelineReadAnchor;
+      readonly deviceSource: typeof TrimmedNonEmptyString.Type | null;
+      readonly now: IsoDateTime;
+    },
+  ): Effect.fn.Return<
+    CursorComputationOutcome<{
+      readonly readState: ConversationReadState;
+      readonly advanced: boolean;
+    }>,
+    SqlError
+  > {
+    const outcome = advanceTimelineReadState(input);
+    if (outcome.kind === "error") return outcome;
+    if (outcome.value.advanced) {
+      yield* upsertTimelineCursorInTx(sql, {
+        conversationId: input.conversation.conversationId,
+        conversationKind: input.conversation.kind as "main" | "fork",
+        anchorBindingId: outcome.value.watermarkEntry?.bindingId ?? null,
+        anchorTurnItemId: outcome.value.watermarkEntry?.turnItemId ?? null,
+        anchorMessageId: outcome.value.watermarkEntry?.messageId ?? null,
+        anchorEffectiveTimeMs: outcome.value.watermarkEntry?.effectiveTimeMs ?? null,
+        readAheadAnchors: outcome.value.readAheadAnchors,
+        deviceSource: input.deviceSource,
+        cursorVersion: outcome.value.cursorVersion,
+        markedAt: outcome.value.markedAt,
+        updatedAt: outcome.value.updatedAt,
+      });
+    }
+    return {
+      kind: "ok",
+      value: { readState: outcome.value.state, advanced: outcome.value.advanced },
+    };
+  },
+);
+
 const markRoomConversationReadInTx = Effect.fn("ConversationReadCursorStore.markRoomRead")(
   function* (
     sql: SqlClient.SqlClient,
@@ -366,7 +510,7 @@ const markRoomConversationReadInTx = Effect.fn("ConversationReadCursorStore.mark
       return yield* Effect.fail(readCursorError(input.conversation.conversationId, "invalid_anchor"));
     }
     const rows = yield* readRoomMessagesForCursorInTx(sql, input.conversation.roomId);
-    const outcome = advanceRoomReadState({
+    const outcome = yield* commitRoomReadTargetInTx(sql, {
       conversation: input.conversation,
       cursorRow: input.cursorRow,
       roomId: input.conversation.roomId,
@@ -379,20 +523,7 @@ const markRoomConversationReadInTx = Effect.fn("ConversationReadCursorStore.mark
     if (outcome.kind === "error") {
       return yield* Effect.fail(readCursorError(input.conversation.conversationId, outcome.reason));
     }
-    if (outcome.value.advanced) {
-      yield* upsertRoomCursorInTx(sql, {
-        conversationId: input.conversation.conversationId,
-        roomId: input.conversation.roomId,
-        committedSeq: outcome.value.committedSeq,
-        committedMessageId: outcome.value.committedMessageId,
-        readAheadSeqs: outcome.value.readAheadSeqs,
-        deviceSource: input.deviceSource,
-        cursorVersion: outcome.value.cursorVersion,
-        markedAt: outcome.value.markedAt,
-        updatedAt: outcome.value.updatedAt,
-      });
-    }
-    return { readState: outcome.value.state, advanced: outcome.value.advanced };
+    return outcome.value;
   },
 );
 
@@ -416,11 +547,15 @@ const markTimelineConversationReadInTx = Effect.fn(
       readCursorError(input.conversation.conversationId, "anchor_kind_mismatch"),
     );
   }
-  const timeline = yield* readConversationTimelineEntriesInTx(sql, input.conversation.conversationId);
-  const outcome = advanceTimelineReadState({
+  const { entries, hiddenFinalizedAssistantCount } = yield* readTimelineDataForCursorInTx(
+    sql,
+    input.conversation.conversationId,
+  );
+  const outcome = yield* commitTimelineReadTargetInTx(sql, {
     conversation: input.conversation,
     cursorRow: input.cursorRow,
-    entries: timeline?.entries ?? [],
+    entries,
+    hiddenFinalizedAssistantCount,
     anchor: input.anchor,
     deviceSource: input.deviceSource,
     now: input.now,
@@ -428,22 +563,7 @@ const markTimelineConversationReadInTx = Effect.fn(
   if (outcome.kind === "error") {
     return yield* Effect.fail(readCursorError(input.conversation.conversationId, outcome.reason));
   }
-  if (outcome.value.advanced) {
-    yield* upsertTimelineCursorInTx(sql, {
-      conversationId: input.conversation.conversationId,
-      conversationKind: input.conversation.kind as "main" | "fork",
-      anchorBindingId: outcome.value.watermarkEntry?.bindingId ?? null,
-      anchorTurnItemId: outcome.value.watermarkEntry?.turnItemId ?? null,
-      anchorMessageId: outcome.value.watermarkEntry?.messageId ?? null,
-      anchorEffectiveTimeMs: outcome.value.watermarkEntry?.effectiveTimeMs ?? null,
-      readAheadAnchors: outcome.value.readAheadAnchors,
-      deviceSource: input.deviceSource,
-      cursorVersion: outcome.value.cursorVersion,
-      markedAt: outcome.value.markedAt,
-      updatedAt: outcome.value.updatedAt,
-    });
-  }
-  return { readState: outcome.value.state, advanced: outcome.value.advanced };
+  return outcome.value;
 });
 
 export const markConversationReadInTx = Effect.fn("ConversationReadCursorStore.markRead")(
@@ -497,7 +617,7 @@ const markSingleConversationAllReadInTx = Effect.fn(
     const rows = yield* readRoomMessagesForCursorInTx(sql, conversation.roomId);
     const latestUnread = findLatestUnreadRoomSeq(rows, cursorRow);
     if (latestUnread === undefined) return undefined;
-    const outcome = advanceRoomReadState({
+    const outcome = yield* commitRoomReadTargetInTx(sql, {
       conversation,
       cursorRow,
       roomId: conversation.roomId,
@@ -507,29 +627,20 @@ const markSingleConversationAllReadInTx = Effect.fn(
       deviceSource,
       now,
     });
-    if (outcome.kind !== "ok" || !outcome.value.advanced) return undefined;
-    yield* upsertRoomCursorInTx(sql, {
-      conversationId: conversation.conversationId,
-      roomId: conversation.roomId,
-      committedSeq: outcome.value.committedSeq,
-      committedMessageId: outcome.value.committedMessageId,
-      readAheadSeqs: outcome.value.readAheadSeqs,
-      deviceSource,
-      cursorVersion: outcome.value.cursorVersion,
-      markedAt: outcome.value.markedAt,
-      updatedAt: outcome.value.updatedAt,
-    });
-    return outcome.value.state;
+    return outcome.kind === "ok" && outcome.value.advanced ? outcome.value.readState : undefined;
   }
 
-  const timeline = yield* readConversationTimelineEntriesInTx(sql, conversation.conversationId);
-  const entries = timeline?.entries ?? [];
+  const { entries, hiddenFinalizedAssistantCount } = yield* readTimelineDataForCursorInTx(
+    sql,
+    conversation.conversationId,
+  );
   const latestUnread = findLatestUnreadTimelineEntry(entries, cursorRow);
   if (latestUnread === undefined) return undefined;
-  const outcome = advanceTimelineReadState({
+  const outcome = yield* commitTimelineReadTargetInTx(sql, {
     conversation,
     cursorRow,
     entries,
+    hiddenFinalizedAssistantCount,
     anchor: {
       kind: "timeline_item",
       bindingId: latestUnread.bindingId,
@@ -539,21 +650,7 @@ const markSingleConversationAllReadInTx = Effect.fn(
     deviceSource,
     now,
   });
-  if (outcome.kind !== "ok" || !outcome.value.advanced) return undefined;
-  yield* upsertTimelineCursorInTx(sql, {
-    conversationId: conversation.conversationId,
-    conversationKind: conversation.kind,
-    anchorBindingId: outcome.value.watermarkEntry?.bindingId ?? null,
-    anchorTurnItemId: outcome.value.watermarkEntry?.turnItemId ?? null,
-    anchorMessageId: outcome.value.watermarkEntry?.messageId ?? null,
-    anchorEffectiveTimeMs: outcome.value.watermarkEntry?.effectiveTimeMs ?? null,
-    readAheadAnchors: outcome.value.readAheadAnchors,
-    deviceSource,
-    cursorVersion: outcome.value.cursorVersion,
-    markedAt: outcome.value.markedAt,
-    updatedAt: outcome.value.updatedAt,
-  });
-  return outcome.value.state;
+  return outcome.kind === "ok" && outcome.value.advanced ? outcome.value.readState : undefined;
 });
 
 export const markConversationAllReadInTx = Effect.fn("ConversationReadCursorStore.markAllRead")(

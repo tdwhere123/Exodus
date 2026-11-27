@@ -110,24 +110,6 @@ export const ConversationReadCursorInvalidDetail = Schema.TaggedStruct(
 );
 export type ConversationReadCursorInvalidDetail = typeof ConversationReadCursorInvalidDetail.Type;
 
-export const ConversationReadCursorError = Schema.Union([
-  Schema.TaggedStruct("conversation_not_found", {
-    conversationId: ConversationId,
-  }),
-  Schema.TaggedStruct("invalid_anchor", {
-    conversationId: ConversationId,
-  }),
-  Schema.TaggedStruct("anchor_not_finalized", {
-    conversationId: ConversationId,
-  }),
-  Schema.TaggedStruct("anchor_kind_mismatch", {
-    conversationId: ConversationId,
-    expectedKind: ConversationKind,
-    actualAnchorKind: Schema.Literals(["timeline_item", "room_seq"]),
-  }),
-]);
-export type ConversationReadCursorError = typeof ConversationReadCursorError.Type;
-
 export const ConversationReadCursorCommandDescriptors = {
   [ConversationMarkReadCommand]: defineCommandDescriptor({
     command: ConversationMarkReadCommand,

@@ -5,7 +5,9 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
+import { BotPermanentDeleteCommand } from "@exodus/contracts/bot";
 import {
   ConversationMarkAllReadCommand,
   ConversationMarkReadCommand,
@@ -16,8 +18,12 @@ import {
   BotId,
   ConversationId,
   EventId,
+  IsoDateTime,
   MessageId as NativeMessageId,
   PositiveInt,
+  ProjectId,
+  ProviderInstanceId,
+  ProviderThreadId,
   RequestId,
   RoomId,
   RunId,
@@ -33,7 +39,10 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -41,16 +50,40 @@ import {
   verifyHumanReadPrincipal,
   type VerifiedHumanPrincipal,
 } from "../../../src/access/session/HumanPrincipal.ts";
+import { createBotInTx } from "../../../src/bot/identity/botStore.ts";
+import { LifecycleService, layer as lifecycleLayer } from "../../../src/bot/lifecycle/lifecycleService.ts";
+import { readDeletionJobInTx } from "../../../src/bot/lifecycle/lifecycleStore.ts";
+import * as Persona from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
+import { layerBotLifecycleParticipants } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
+import { layerRichContentSources, layerSnapshotPersonaVersions } from "../../../src/composition/runtime/runtimePorts.ts";
 import * as Migrations from "../../../src/composition/startup/migrations/Migrations.ts";
+import { RichContentService } from "../../../src/content/rich/richContentService.ts";
 import * as ConversationReadCursorObserver from "../../../src/conversation/read-cursor/readCursorObserver.ts";
-import { readConversationReadStateInTx } from "../../../src/conversation/read-cursor/readCursorStore.ts";
+import {
+  advanceTimelineReadState,
+  projectRoomReadState,
+} from "../../../src/conversation/read-cursor/readCursorProjection.ts";
+import { readConversationReadStatesPageInTx } from "../../../src/conversation/read-cursor/readCursorQuery.ts";
+import {
+  markConversationReadInTx,
+  readConversationReadStateInTx,
+} from "../../../src/conversation/read-cursor/readCursorStore.ts";
+import { createRoomInTx } from "../../../src/conversation/room/crud/roomStore.ts";
 import { beginRoomReply, commitRoomReply } from "../../../src/conversation/room/timeline/roomReplyPublisher.ts";
 import { discloseRoomWorkerResult } from "../../../src/conversation/room/worker/roomWorkerDisclosure.ts";
+import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
+import * as NativeEvents from "../../../src/execution/engine/journal/EventStore.ts";
+import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import { makeProjectionSubscription } from "../../../src/transport/ws/exodus/ProjectionStream.ts";
-import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
+import { ManagedProjectFolders } from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
+import {
+  layerSourceAuthorizationWithFolders,
+  operatorPrincipal,
+} from "../../access/session/Authorization.testkit.ts";
 import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
 import { layerReaderDatabase } from "../../testkit/sqlite/SqliteRouting.ts";
 
@@ -1034,7 +1067,7 @@ describe("conversation read cursor", () => {
           assert.strictEqual(globalAll.outcome.value.updatedStates[0]?.conversationId, CONV_MAIN);
         }
 
-        // Archived targets were untouched and still retain unread state.
+        // Archived targets were untouched and still retain unread state in both direct reads and snapshots.
         assert.strictEqual(
           (yield* readConversationReadStateInTx(sql, CONV_ARCHIVED_FORK))!.unreadCount,
           1,
@@ -1043,6 +1076,20 @@ describe("conversation read cursor", () => {
           (yield* readConversationReadStateInTx(sql, CONV_ARCHIVED_BOT))!.unreadCount,
           1,
         );
+        const snapshotPages = yield* readConversationReadStatesPageInTx(sql, undefined, 50);
+        const snapshotIds = new Set(snapshotPages.map((item) => item.conversationId));
+        assert.isTrue(snapshotIds.has(CONV_ARCHIVED_FORK));
+        assert.isTrue(snapshotIds.has(CONV_ARCHIVED_BOT));
+
+        // Transitioning the archived Bot into deletion barrier excludes its read states immediately.
+        yield* sql`
+          UPDATE exodus_bots
+          SET lifecycle = 'deleting', deletion_barrier_at = ${T2}, version = version + 1, updated_at = ${T2}
+          WHERE bot_id = ${BOT_ARCHIVED}
+        `;
+        const deletingSnapshotPages = yield* readConversationReadStatesPageInTx(sql, undefined, 50);
+        const deletingSnapshotIds = new Set(deletingSnapshotPages.map((item) => item.conversationId));
+        assert.isFalse(deletingSnapshotIds.has(CONV_ARCHIVED_BOT));
 
         // Idempotent second global markAllRead advances 0 conversations.
         const noopAll = yield* dispatchMarkAllRead({
@@ -1075,5 +1122,954 @@ describe("conversation read cursor", () => {
           version: 1,
         });
       }).pipe(Effect.scoped, Effect.provide(Layer.fresh(memoryDbLayer))),
+  );
+
+  it.effect(
+    "bumps Room read-state version monotonically on committed to deleted and publishing to deleted",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* seedBaseTopology();
+        const reply = yield* beginRoomReply({
+          roomId: ROOM_ID,
+          botId: BOT_ACTIVE,
+          bindingId: BIND_ROOM_1,
+          bindingGeneration: POS_ONE,
+          nativeThreadId: THREAD_ROOM_1,
+          nativeRunId: RunId.make("run-room-del"),
+          nativeMessageId: NativeMessageId.make("native-room-del"),
+          bodyText: "Committed reply before deletion",
+          requestId: RequestId.make("req-begin-del"),
+        });
+        assert.strictEqual(reply.kind, "published");
+        if (reply.kind !== "published") return;
+
+        yield* commitRoomReply({
+          roomId: ROOM_ID,
+          messageId: reply.message.messageId,
+          botId: BOT_ACTIVE,
+          bindingId: BIND_ROOM_1,
+          bindingGeneration: POS_ONE,
+          bodyText: "Committed reply before deletion",
+          requestId: RequestId.make("req-commit-del"),
+        });
+
+        const beforeDelete = yield* readConversationReadStateInTx(sql, CONV_ROOM);
+        assert.strictEqual(beforeDelete!.unreadCount, 1);
+        assert.strictEqual(
+          beforeDelete!.firstUnreadAnchor?.kind === "room_seq" &&
+            beforeDelete!.firstUnreadAnchor.seq,
+          1,
+        );
+
+        yield* sql`
+          UPDATE exodus_room_messages
+          SET publication_status = 'deleted', revision = revision + 1, updated_at = ${T3}
+          WHERE message_id = ${reply.message.messageId}
+        `;
+
+        const afterDelete = yield* readConversationReadStateInTx(sql, CONV_ROOM);
+        assert.strictEqual(afterDelete!.unreadCount, 0);
+        assert.isNull(afterDelete!.firstUnreadAnchor);
+        assert.isTrue(afterDelete!.version > beforeDelete!.version);
+
+        const publishingState = projectRoomReadState({
+          conversation: {
+            conversationId: CONV_ROOM,
+            kind: "room",
+            roomId: ROOM_ID,
+            updatedAt: IsoDateTime.make(T0),
+          },
+          cursorRow: undefined,
+          roomId: ROOM_ID,
+          rows: [
+            {
+              messageId: reply.message.messageId,
+              seq: 1,
+              authorKind: "bot",
+              publicationStatus: "publishing",
+              updatedAt: IsoDateTime.make(T1),
+            },
+          ],
+        });
+        const deletedFromPublishing = projectRoomReadState({
+          conversation: {
+            conversationId: CONV_ROOM,
+            kind: "room",
+            roomId: ROOM_ID,
+            updatedAt: IsoDateTime.make(T0),
+          },
+          cursorRow: undefined,
+          roomId: ROOM_ID,
+          rows: [
+            {
+              messageId: reply.message.messageId,
+              seq: 1,
+              authorKind: "bot",
+              publicationStatus: "deleted",
+              updatedAt: IsoDateTime.make(T2),
+            },
+          ],
+        });
+        assert.isTrue(deletedFromPublishing.version > publishingState.version);
+      }).pipe(Effect.scoped, Effect.provide(Layer.fresh(memoryDbLayer))),
+  );
+
+  it.effect(
+    "keeps Main/Fork read-state version strictly monotonic across run rollback and subsequent reply",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* seedBaseTopology();
+        const events = yield* EventStore.OrchestrationEventStore;
+        const subscribe = yield* makeProjectionSubscription();
+
+        for (let i = 0; i < 10; i++) yield* Effect.yieldNow;
+
+        const synced = yield* Deferred.make<void>();
+        type DeltaStreamItem = Extract<DomainProjectionStreamItem, { kind: "delta" }>;
+        const isMainReadDelta = (item: DomainProjectionStreamItem): item is DeltaStreamItem =>
+          item.kind === "delta" &&
+          item.delta.event.change.kind === "upsert" &&
+          item.delta.event.change.entity.entity === "conversation_read_state" &&
+          item.delta.event.change.entity.value.conversationId === CONV_MAIN;
+
+        const firstDeltaSeen = yield* Deferred.make<void>();
+        const secondDeltaSeen = yield* Deferred.make<void>();
+        let seenCount = 0;
+
+        const subFiber = yield* subscribe({ after: null }).pipe(
+          Stream.tap((item) => {
+            if (item.kind === "synchronized") {
+              return Effect.asVoid(Deferred.succeed(synced, undefined));
+            }
+            if (isMainReadDelta(item)) {
+              seenCount += 1;
+              if (seenCount === 1) return Effect.asVoid(Deferred.succeed(firstDeltaSeen, undefined));
+              if (seenCount === 2) return Effect.asVoid(Deferred.succeed(secondDeltaSeen, undefined));
+            }
+            return Effect.void;
+          }),
+          Stream.filter(isMainReadDelta),
+          Stream.take(3),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(synced);
+
+        const firstItem = yield* seedTimelineItem({
+          threadId: THREAD_MAIN_1,
+          runId: "run-rb-1",
+          runOrdinal: 1,
+          turnItemId: "item-rb-bot-1",
+          ordinal: 1,
+          role: "assistant",
+          status: "completed",
+          streaming: false,
+          timestamp: T1,
+        });
+        const [msgStored] = yield* events.appendAgentEvents({
+          events: [
+            {
+              id: EventId.make("evt-rb-msg-1"),
+              type: "message.updated",
+              threadId: THREAD_MAIN_1,
+              occurredAt: DateTime.makeUnsafe(T1),
+              payload: {
+                id: firstItem.messageId,
+                threadId: THREAD_MAIN_1,
+                runId: RunId.make("run-rb-1"),
+                nodeId: null,
+                role: "assistant",
+                text: "First reply before rollback",
+                attachments: [],
+                streaming: false,
+                createdAt: DateTime.makeUnsafe(T1),
+                updatedAt: DateTime.makeUnsafe(T1),
+                createdBy: "agent",
+                creationSource: "provider",
+              },
+            },
+          ],
+        });
+        yield* events.publishCommitted([msgStored!]);
+        yield* Deferred.await(firstDeltaSeen);
+
+        yield* sql`
+          UPDATE orchestration_v2_projection_runs
+          SET status = 'rolled_back', completed_at = ${T2}
+          WHERE run_id = 'run-rb-1'
+        `;
+        const [rbStored] = yield* events.appendAgentEvents({
+          events: [
+            {
+              id: EventId.make("evt-rb-run-1"),
+              type: "run.updated",
+              threadId: THREAD_MAIN_1,
+              runId: RunId.make("run-rb-1"),
+              occurredAt: DateTime.makeUnsafe(T2),
+              payload: {
+                id: RunId.make("run-rb-1"),
+                threadId: THREAD_MAIN_1,
+                ordinal: POS_ONE,
+                providerInstanceId: ProviderInstanceId.make("pi"),
+                modelSelection: {
+                  instanceId: ProviderInstanceId.make("pi"),
+                  model: TrimmedNonEmptyString.make("local/fixture"),
+                },
+                providerThreadId: ProviderThreadId.make("pi-thr-rc"),
+                userMessageId: NativeMessageId.make("msg-rb-user-1"),
+                rootNodeId: null,
+                activeAttemptId: null,
+                status: "rolled_back",
+                requestedAt: DateTime.makeUnsafe(T1),
+                startedAt: DateTime.makeUnsafe(T1),
+                completedAt: DateTime.makeUnsafe(T2),
+                checkpointId: null,
+                contextHandoffId: null,
+              },
+            },
+          ],
+        });
+        yield* events.publishCommitted([rbStored!]);
+        yield* Deferred.await(secondDeltaSeen);
+
+        const nextItem = yield* seedTimelineItem({
+          threadId: THREAD_MAIN_1,
+          runId: "run-rb-2",
+          runOrdinal: 2,
+          turnItemId: "item-rb-bot-2",
+          ordinal: 2,
+          role: "assistant",
+          status: "completed",
+          streaming: false,
+          timestamp: T3,
+        });
+        const [nextMsgStored] = yield* events.appendAgentEvents({
+          events: [
+            {
+              id: EventId.make("evt-rb-msg-2"),
+              type: "message.updated",
+              threadId: THREAD_MAIN_1,
+              occurredAt: DateTime.makeUnsafe(T3),
+              payload: {
+                id: nextItem.messageId,
+                threadId: THREAD_MAIN_1,
+                runId: RunId.make("run-rb-2"),
+                nodeId: null,
+                role: "assistant",
+                text: "Next reply after rollback",
+                attachments: [],
+                streaming: false,
+                createdAt: DateTime.makeUnsafe(T3),
+                updatedAt: DateTime.makeUnsafe(T3),
+                createdBy: "agent",
+                creationSource: "provider",
+              },
+            },
+          ],
+        });
+        yield* events.publishCommitted([nextMsgStored!]);
+
+        const collected = yield* Fiber.join(subFiber);
+        const states = [...collected].map((item) => {
+          assert.strictEqual(item.delta.event.change.kind, "upsert");
+          if (
+            item.delta.event.change.kind === "upsert" &&
+            item.delta.event.change.entity.entity === "conversation_read_state"
+          ) {
+            return item.delta.event.change.entity.value;
+          }
+          throw new Error("Expected conversation_read_state delta");
+        });
+        assert.strictEqual(states.length, 3);
+        assert.strictEqual(states[0]!.unreadCount, 1);
+        assert.strictEqual(states[1]!.unreadCount, 0);
+        assert.isNull(states[1]!.firstUnreadAnchor);
+        assert.isTrue(states[1]!.version > states[0]!.version);
+        assert.strictEqual(states[2]!.unreadCount, 1);
+        assert.strictEqual(
+          states[2]!.firstUnreadAnchor?.kind === "timeline_item" &&
+            states[2]!.firstUnreadAnchor.turnItemId,
+          nextItem.turnItemId,
+        );
+        assert.isTrue(states[2]!.version > states[1]!.version);
+
+        const marked = yield* dispatchMarkRead({
+          requestId: "req-rb-mark-next",
+          conversationId: CONV_MAIN,
+          anchor: {
+            kind: "timeline_item",
+            bindingId: BIND_MAIN_1,
+            turnItemId: nextItem.turnItemId,
+          },
+        });
+        assert.strictEqual(marked.outcome.kind, "success");
+        if (marked.outcome.kind === "success") {
+          assert.isTrue(marked.outcome.value.advanced);
+          assert.strictEqual(marked.outcome.value.readState.unreadCount, 0);
+          assert.isTrue(marked.outcome.value.readState.version > states[2]!.version);
+        }
+      }).pipe(Effect.scoped, Effect.provide(Layer.fresh(memoryDbLayer))),
+  );
+
+  it.effect(
+    "treats backward non-assistant anchors behind read-ahead as idempotent no-ops",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* seedBaseTopology();
+        const streamTurn = (yield* seedTimelineItem({
+          threadId: THREAD_MAIN_1,
+          runId: "run-na-1",
+          runOrdinal: 1,
+          turnItemId: "item-na-stream",
+          ordinal: 1,
+          role: "assistant",
+          status: "running",
+          streaming: true,
+          timestamp: T0,
+        })).turnItemId;
+        const userTurn = (yield* seedTimelineItem({
+          threadId: THREAD_MAIN_1,
+          runId: "run-na-2",
+          runOrdinal: 2,
+          turnItemId: "item-na-user",
+          ordinal: 2,
+          role: "user",
+          status: "completed",
+          streaming: false,
+          timestamp: T1,
+        })).turnItemId;
+        const botTurn = (yield* seedTimelineItem({
+          threadId: THREAD_MAIN_1,
+          runId: "run-na-2",
+          runOrdinal: 2,
+          turnItemId: "item-na-bot",
+          ordinal: 3,
+          role: "assistant",
+          status: "completed",
+          streaming: false,
+          timestamp: T2,
+        })).turnItemId;
+
+        const ahead = yield* dispatchMarkRead({
+          requestId: "req-na-ahead",
+          conversationId: CONV_MAIN,
+          anchor: { kind: "timeline_item", bindingId: BIND_MAIN_1, turnItemId: botTurn },
+          deviceSource: "device-primary",
+        });
+        assert.strictEqual(ahead.outcome.kind, "success");
+        if (ahead.outcome.kind !== "success") return;
+        assert.isTrue(ahead.outcome.value.advanced);
+        assert.strictEqual(ahead.outcome.value.readState.unreadCount, 0);
+
+        const [cursorBefore] = yield* sql<{
+          readonly cursorVersion: number;
+          readonly lastDeviceSource: string | null;
+          readonly readAheadAnchorsJson: string;
+        }>`
+          SELECT cursor_version AS cursorVersion,
+                 last_device_source AS lastDeviceSource,
+                 read_ahead_anchors_json AS readAheadAnchorsJson
+          FROM exodus_conversation_read_cursors
+          WHERE conversation_id = ${CONV_MAIN}
+        `;
+
+        const backwardUser = yield* dispatchMarkRead({
+          requestId: "req-na-backward-user",
+          conversationId: CONV_MAIN,
+          anchor: { kind: "timeline_item", bindingId: BIND_MAIN_1, turnItemId: userTurn },
+          deviceSource: "device-secondary",
+        });
+        assert.strictEqual(backwardUser.outcome.kind, "success");
+        if (backwardUser.outcome.kind === "success") {
+          assert.isFalse(backwardUser.outcome.value.advanced);
+          assert.strictEqual(
+            backwardUser.outcome.value.readState.version,
+            ahead.outcome.value.readState.version,
+          );
+          assert.strictEqual(
+            backwardUser.outcome.value.readState.lastDeviceSource,
+            "device-primary",
+          );
+        }
+
+        const [cursorAfter] = yield* sql<{
+          readonly cursorVersion: number;
+          readonly lastDeviceSource: string | null;
+          readonly readAheadAnchorsJson: string;
+        }>`
+          SELECT cursor_version AS cursorVersion,
+                 last_device_source AS lastDeviceSource,
+                 read_ahead_anchors_json AS readAheadAnchorsJson
+          FROM exodus_conversation_read_cursors
+          WHERE conversation_id = ${CONV_MAIN}
+        `;
+        assert.deepStrictEqual(cursorAfter, cursorBefore);
+
+        // Advancing from a higher non-assistant anchor to a later finalized reply preserves
+        // the non-assistant anchor so marking an earlier non-assistant entry stays idempotent.
+        const entries = [
+          {
+            displayOrder: 0,
+            effectiveTimeMs: 1,
+            conversationId: CONV_MAIN,
+            bindingId: BIND_MAIN_1,
+            bindingGeneration: POS_ONE,
+            threadId: THREAD_MAIN_1,
+            projectId: null,
+            turnItemId: streamTurn,
+            runId: RunId.make("run-na-1"),
+            messageId: null,
+            itemType: "assistant_message" as const,
+            itemStatus: "running" as const,
+            messageStreaming: true,
+            ordinal: 1,
+            updatedAt: T0,
+            createdAt: T0,
+          },
+          {
+            displayOrder: 1,
+            effectiveTimeMs: 2,
+            conversationId: CONV_MAIN,
+            bindingId: BIND_MAIN_1,
+            bindingGeneration: POS_ONE,
+            threadId: THREAD_MAIN_1,
+            projectId: null,
+            turnItemId: userTurn,
+            runId: RunId.make("run-na-2"),
+            messageId: null,
+            itemType: "user_message" as const,
+            itemStatus: "completed" as const,
+            messageStreaming: false,
+            ordinal: 2,
+            updatedAt: T1,
+            createdAt: T1,
+          },
+          {
+            displayOrder: 2,
+            effectiveTimeMs: 3,
+            conversationId: CONV_MAIN,
+            bindingId: BIND_MAIN_1,
+            bindingGeneration: POS_ONE,
+            threadId: THREAD_MAIN_1,
+            projectId: null,
+            turnItemId: TurnItemId.make("item-na-user-2"),
+            runId: RunId.make("run-na-3"),
+            messageId: null,
+            itemType: "user_message" as const,
+            itemStatus: "completed" as const,
+            messageStreaming: false,
+            ordinal: 3,
+            updatedAt: T2,
+            createdAt: T2,
+          },
+          {
+            displayOrder: 3,
+            effectiveTimeMs: 4,
+            conversationId: CONV_MAIN,
+            bindingId: BIND_MAIN_1,
+            bindingGeneration: POS_ONE,
+            threadId: THREAD_MAIN_1,
+            projectId: null,
+            turnItemId: botTurn,
+            runId: RunId.make("run-na-3"),
+            messageId: null,
+            itemType: "assistant_message" as const,
+            itemStatus: "completed" as const,
+            messageStreaming: false,
+            ordinal: 4,
+            updatedAt: T3,
+            createdAt: T3,
+          },
+        ];
+        const step1 = advanceTimelineReadState({
+          conversation: {
+            conversationId: CONV_MAIN,
+            kind: "main",
+            roomId: null,
+            updatedAt: IsoDateTime.make(T0),
+          },
+          cursorRow: undefined,
+          entries,
+          anchor: {
+            kind: "timeline_item",
+            bindingId: BIND_MAIN_1,
+            turnItemId: TurnItemId.make("item-na-user-2"),
+          },
+          deviceSource: null,
+          now: IsoDateTime.make(T2),
+        });
+        assert.strictEqual(step1.kind, "ok");
+        if (step1.kind !== "ok") return;
+        const step2 = advanceTimelineReadState({
+          conversation: {
+            conversationId: CONV_MAIN,
+            kind: "main",
+            roomId: null,
+            updatedAt: IsoDateTime.make(T0),
+          },
+          cursorRow: {
+            conversationId: CONV_MAIN,
+            conversationKind: "main",
+            anchorBindingId: null,
+            anchorTurnItemId: null,
+            anchorMessageId: null,
+            anchorEffectiveTimeMs: null,
+            readAheadAnchors: step1.value.readAheadAnchors,
+            roomId: null,
+            roomCommittedSeq: null,
+            roomMessageId: null,
+            roomReadAheadSeqs: [],
+            lastDeviceSource: null,
+            cursorVersion: step1.value.cursorVersion,
+            markedAt: step1.value.markedAt,
+            updatedAt: step1.value.updatedAt,
+          },
+          entries,
+          anchor: { kind: "timeline_item", bindingId: BIND_MAIN_1, turnItemId: botTurn },
+          deviceSource: null,
+          now: IsoDateTime.make(T3),
+        });
+        assert.strictEqual(step2.kind, "ok");
+        if (step2.kind !== "ok") return;
+        const step3 = advanceTimelineReadState({
+          conversation: {
+            conversationId: CONV_MAIN,
+            kind: "main",
+            roomId: null,
+            updatedAt: IsoDateTime.make(T0),
+          },
+          cursorRow: {
+            conversationId: CONV_MAIN,
+            conversationKind: "main",
+            anchorBindingId: null,
+            anchorTurnItemId: null,
+            anchorMessageId: null,
+            anchorEffectiveTimeMs: null,
+            readAheadAnchors: step2.value.readAheadAnchors,
+            roomId: null,
+            roomCommittedSeq: null,
+            roomMessageId: null,
+            roomReadAheadSeqs: [],
+            lastDeviceSource: null,
+            cursorVersion: step2.value.cursorVersion,
+            markedAt: step2.value.markedAt,
+            updatedAt: step2.value.updatedAt,
+          },
+          entries,
+          anchor: { kind: "timeline_item", bindingId: BIND_MAIN_1, turnItemId: userTurn },
+          deviceSource: null,
+          now: IsoDateTime.make(T4),
+        });
+        assert.strictEqual(step3.kind, "ok");
+        if (step3.kind === "ok") {
+          assert.isFalse(step3.value.advanced);
+        }
+      }).pipe(Effect.scoped, Effect.provide(Layer.fresh(memoryDbLayer))),
+  );
+
+  it.effect(
+    "reconciles pre-boot finalized assistant replies once on observer startup without duplicating across restarts",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "exodus-read-cursor-boot-"));
+          const dbPath = NodePath.join(dir, "state.sqlite");
+          const makeBareFileDbLayer = () =>
+            admissionLayer.pipe(
+              Layer.provideMerge(
+                Sqlite.layerFromPath(dbPath).pipe(
+                  Layer.provide(Migrations.layerSqliteMigrator),
+                  Layer.provide(NodeServices.layer),
+                ),
+              ),
+              Layer.provideMerge(NodeServices.layer),
+            );
+
+          yield* Effect.ensuring(
+            Effect.gen(function* () {
+              // Phase 1: commit a finalized reply while the observer is offline.
+              yield* Effect.gen(function* () {
+                const events = yield* EventStore.OrchestrationEventStore;
+                yield* seedBaseTopology();
+                yield* seedTimelineItem({
+                  threadId: THREAD_MAIN_1,
+                  runId: "run-boot-1",
+                  runOrdinal: 1,
+                  turnItemId: "item-boot-bot-1",
+                  ordinal: 1,
+                  role: "assistant",
+                  status: "completed",
+                  streaming: false,
+                  timestamp: T1,
+                });
+                const initialEvents = yield* events.readExodusEventsPage({
+                  afterSequence: 0,
+                  throughSequence: yield* events.latestExodusSequence,
+                  limit: 50,
+                });
+                assert.strictEqual(
+                  initialEvents.filter(
+                    ({ event }) =>
+                      event.change.kind === "upsert" &&
+                      event.change.entity.entity === "conversation_read_state",
+                  ).length,
+                  0,
+                );
+              }).pipe(Effect.provide(Layer.fresh(makeBareFileDbLayer())));
+
+              // Phase 2: boot with observer and verify startup emits catch-up delta.
+              yield* Effect.scoped(
+                Effect.gen(function* () {
+                  const events = yield* EventStore.OrchestrationEventStore;
+                  const sub = yield* events.subscribeExodusCommits;
+                  while (true) {
+                    const page = yield* events.readExodusEventsPage({
+                      afterSequence: 0,
+                      throughSequence: yield* events.latestExodusSequence,
+                      limit: 50,
+                    });
+                    const readStateEvents = page.filter(
+                      ({ event }) =>
+                        event.change.kind === "upsert" &&
+                        event.change.entity.entity === "conversation_read_state" &&
+                        event.change.entity.value.conversationId === CONV_MAIN,
+                    );
+                    if (readStateEvents.length > 0) {
+                      assert.strictEqual(readStateEvents.length, 1);
+                      const change = readStateEvents[0]!.event.change;
+                      if (
+                        change.kind === "upsert" &&
+                        change.entity.entity === "conversation_read_state"
+                      ) {
+                        assert.strictEqual(change.entity.value.unreadCount, 1);
+                      }
+                      break;
+                    }
+                    yield* PubSub.take(sub.commits);
+                  }
+                }).pipe(Effect.provide(Layer.fresh(makeFileDbLayer(dbPath)))),
+              );
+
+              // Phase 3: restart again with no new replies and verify zero duplicate events.
+              yield* Effect.gen(function* () {
+                const events = yield* EventStore.OrchestrationEventStore;
+                for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
+                const page = yield* events.readExodusEventsPage({
+                  afterSequence: 0,
+                  throughSequence: yield* events.latestExodusSequence,
+                  limit: 50,
+                });
+                const readStateEvents = page.filter(
+                  ({ event }) =>
+                    event.change.kind === "upsert" &&
+                    event.change.entity.entity === "conversation_read_state" &&
+                    event.change.entity.value.conversationId === CONV_MAIN,
+                );
+                assert.strictEqual(readStateEvents.length, 1);
+              }).pipe(Effect.provide(Layer.fresh(makeFileDbLayer(dbPath))));
+            }),
+            Effect.sync(() => {
+              NodeFS.rmSync(dir, { recursive: true, force: true });
+            }),
+          );
+        }),
+      ),
+  );
+
+  it.effect(
+    "excludes deleting/deleted Bots and deleted threads from read-cursor queries and cleans up cursor rows on permanent deletion",
+    () => {
+      const makeDeletionTestLayer = () =>
+        Layer.unwrap(
+          Effect.gen(function* () {
+            const { dbPath } = yield* ServerConfig.ServerConfig;
+            const folders = Layer.mock(ManagedProjectFolders)({
+              namedProjectsRoot: "/fixture",
+              isScratchProject: () => Effect.succeed(true),
+            });
+            const authorization = layerSourceAuthorizationWithFolders(folders);
+            const native = EventSink.layer.pipe(
+              Layer.provideMerge(Layer.merge(NativeEvents.layer, ProjectionStore.layer)),
+            );
+            const domains = Layer.mergeAll(
+              admissionLayer,
+              layerBotLifecycleParticipants,
+              native,
+              IdAllocator.layer,
+              RichContentService.layer.pipe(
+                Layer.provide(layerRichContentSources),
+                Layer.provideMerge(authorization),
+              ),
+            ).pipe(
+              Layer.provideMerge(
+                layerSnapshotPersonaVersions.pipe(Layer.provideMerge(Persona.layer)),
+              ),
+            );
+            return lifecycleLayer.pipe(
+              Layer.provideMerge(domains),
+              Layer.provideMerge(EventStore.layer),
+              Layer.provideMerge(
+                Sqlite.layerFromPath(dbPath).pipe(Layer.provide(Migrations.layerSqliteMigrator)),
+              ),
+            );
+          }),
+        ).pipe(
+          Layer.provideMerge(ServerConfig.layerTest("/fixture", { prefix: "exodus-rc-del-" })),
+          Layer.provideMerge(NodeServices.layer),
+        );
+
+      return Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const config = yield* ServerConfig.ServerConfig;
+        const sink = yield* EventSink.EventSinkV2;
+        const lifecycle = yield* LifecycleService;
+        yield* fs.makeDirectory(path.join(config.stateDir, "avatars"), { recursive: true });
+
+        const { result: botARes } = yield* createBotInTx(
+          { name: "BotA", identityColor: "sage" },
+          undefined,
+        );
+        const { result: botBRes } = yield* createBotInTx(
+          { name: "BotB", identityColor: "blue" },
+          undefined,
+        );
+        const botA = botARes.bot.botId;
+        const botB = botBRes.bot.botId;
+        const convMainA = botARes.mainConversation.conversationId;
+        const convMainB = botBRes.mainConversation.conversationId;
+        const convForkA = ConversationId.make("conv-del-fork-a");
+
+        const bindMainA = BindingId.make("bind-del-main-a");
+        const bindForkA = BindingId.make("bind-del-fork-a");
+        const bindMainB = BindingId.make("bind-del-main-b");
+        const bindMainBDeleted = BindingId.make("bind-del-main-b-deleted");
+        const threadMainA = ThreadId.make("thread-del-main-a");
+        const threadForkA = ThreadId.make("thread-del-fork-a");
+        const threadMainB = ThreadId.make("thread-del-main-b");
+        const threadMainBDeleted = ThreadId.make("thread-del-main-b-deleted");
+
+        const seedThreadProjection = (threadId: ThreadId, title: string) => {
+          const now = DateTime.makeUnsafe(T0);
+          return sink.write({
+            events: [
+              {
+                id: EventId.make(`evt-thr-${threadId}`),
+                type: "thread.created",
+                threadId,
+                occurredAt: now,
+                payload: {
+                  id: threadId,
+                  title,
+                  projectId: ProjectId.make("test-project"),
+                  createdBy: "user",
+                  creationSource: "web",
+                  providerInstanceId: ProviderInstanceId.make("pi"),
+                  modelSelection: {
+                    instanceId: ProviderInstanceId.make("pi"),
+                    model: TrimmedNonEmptyString.make("local/fixture"),
+                  },
+                  runtimeMode: "full-access",
+                  interactionMode: "default",
+                  branch: null,
+                  worktreePath: null,
+                  activeProviderThreadId: null,
+                  lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+                  forkedFrom: null,
+                  createdAt: now,
+                  updatedAt: now,
+                  archivedAt: null,
+                  deletedAt: null,
+                  settledOverride: null,
+                  settledAt: null,
+                  snoozedUntil: null,
+                  snoozedAt: null,
+                  lastVisitedAt: null,
+                },
+              },
+            ],
+          });
+        };
+
+        yield* sql`
+          INSERT INTO exodus_conversations (
+            conversation_id, kind, bot_id, room_id, version, created_at, updated_at
+          ) VALUES (${convForkA}, 'fork', ${botA}, NULL, 1, ${T0}, ${T0})
+        `;
+        yield* sql`
+          INSERT INTO exodus_execution_bindings (
+            binding_id, conversation_id, bot_id, kind, generation, project_id, cwd,
+            thread_id, status, invalidation_reason, version, created_at, updated_at
+          ) VALUES
+            (${bindMainA}, ${convMainA}, ${botA}, 'bot_main', 1, NULL, '/ws', ${threadMainA}, 'valid', NULL, 1, ${T0}, ${T0}),
+            (${bindForkA}, ${convForkA}, ${botA}, 'bot_fork', 1, NULL, '/ws', ${threadForkA}, 'valid', NULL, 1, ${T0}, ${T0}),
+            (${bindMainB}, ${convMainB}, ${botB}, 'bot_main', 1, NULL, '/ws', ${threadMainB}, 'valid', NULL, 1, ${T0}, ${T0}),
+            (${bindMainBDeleted}, ${convMainB}, ${botB}, 'bot_main', 2, NULL, '/ws', ${threadMainBDeleted}, 'invalidated', 'segment_restarted', 1, ${T0}, ${T0})
+        `;
+        yield* sql`
+          INSERT INTO exodus_forks (
+            fork_conversation_id, bot_id, origin_conversation_id, origin_binding_id, origin_thread_id,
+            mode, binding_id, title, status, version, created_at, updated_at
+          ) VALUES (
+            ${convForkA}, ${botA}, ${convMainA}, ${bindMainA}, ${threadMainA},
+            'summary_continuation', ${bindForkA}, 'BotA Fork', 'active', 1, ${T0}, ${T0}
+          )
+        `;
+
+        yield* seedThreadProjection(threadMainA, "BotA Main");
+        yield* seedThreadProjection(threadForkA, "BotA Fork");
+        yield* seedThreadProjection(threadMainB, "BotB Main");
+        yield* seedThreadProjection(threadMainBDeleted, "BotB Deleted Thread");
+
+        const {
+          result: { room },
+        } = yield* createRoomInTx({
+          name: "Shared Deletion Room",
+          coordinatorBotId: botB,
+          memberBotIds: [botA],
+        });
+        yield* sql`
+          INSERT INTO exodus_source_refs (
+            source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+            author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
+          ) VALUES (
+            'src-del-room-1', 'room', ${room.roomId}, 'room_message', ${room.roomId}, 'rmsg-del-1',
+            'bot', ${botB}, 1, 'd-del-room', 'committed', ${T0}, NULL
+          )
+        `;
+        yield* sql`
+          INSERT INTO exodus_room_messages (
+            message_id, room_id, seq, author_kind, author_bot_id, source_id, revision,
+            publication_status, mentions_json, body_text, created_at, updated_at
+          ) VALUES (
+            'rmsg-del-1', ${room.roomId}, 1, 'bot', ${botB}, 'src-del-room-1', 1,
+            'committed', '[]', 'Room message', ${T0}, ${T0}
+          )
+        `;
+
+        yield* seedTimelineItem({
+          threadId: threadMainA,
+          runId: "run-del-main-a",
+          runOrdinal: 1,
+          turnItemId: "item-del-main-a",
+          ordinal: 1,
+          role: "assistant",
+          status: "completed",
+          streaming: false,
+          timestamp: T1,
+        });
+        yield* seedTimelineItem({
+          threadId: threadForkA,
+          runId: "run-del-fork-a",
+          runOrdinal: 1,
+          turnItemId: "item-del-fork-a",
+          ordinal: 1,
+          role: "assistant",
+          status: "completed",
+          streaming: false,
+          timestamp: T1,
+        });
+        yield* seedTimelineItem({
+          threadId: threadMainB,
+          runId: "run-del-main-b",
+          runOrdinal: 1,
+          turnItemId: "item-del-main-b",
+          ordinal: 1,
+          role: "assistant",
+          status: "completed",
+          streaming: false,
+          timestamp: T1,
+        });
+        yield* seedTimelineItem({
+          threadId: threadMainBDeleted,
+          runId: "run-del-main-b-thr",
+          runOrdinal: 1,
+          turnItemId: "item-del-main-b-thr",
+          ordinal: 1,
+          role: "assistant",
+          status: "completed",
+          streaming: false,
+          timestamp: T1,
+        });
+
+        yield* markConversationReadInTx(sql, {
+          conversationId: convMainA,
+          anchor: {
+            kind: "timeline_item",
+            bindingId: bindMainA,
+            turnItemId: TurnItemId.make("item-del-main-a"),
+          },
+          deviceSource: null,
+        });
+        yield* markConversationReadInTx(sql, {
+          conversationId: convForkA,
+          anchor: {
+            kind: "timeline_item",
+            bindingId: bindForkA,
+            turnItemId: TurnItemId.make("item-del-fork-a"),
+          },
+          deviceSource: null,
+        });
+        yield* markConversationReadInTx(sql, {
+          conversationId: convMainB,
+          anchor: {
+            kind: "timeline_item",
+            bindingId: bindMainB,
+            turnItemId: TurnItemId.make("item-del-main-b"),
+          },
+          deviceSource: null,
+        });
+        yield* markConversationReadInTx(sql, {
+          conversationId: room.conversationId,
+          anchor: { kind: "room_seq", roomId: room.roomId, seq: POS_ONE },
+          deviceSource: null,
+        });
+
+        // Deleted native thread turn items must not surface as unread replies.
+        assert.strictEqual((yield* readConversationReadStateInTx(sql, convMainB))!.unreadCount, 1);
+        yield* sql`
+          UPDATE orchestration_v2_projection_threads
+          SET deleted_at = ${T2}
+          WHERE thread_id = ${threadMainBDeleted}
+        `;
+        const convMainBState = yield* readConversationReadStateInTx(sql, convMainB);
+        assert.strictEqual(convMainBState!.unreadCount, 0);
+
+        const beforePages = yield* readConversationReadStatesPageInTx(sql, undefined, 50);
+        const beforeIds = new Set(beforePages.map((item) => item.conversationId));
+        assert.isTrue(beforeIds.has(convMainA));
+        assert.isTrue(beforeIds.has(convForkA));
+        assert.isTrue(beforeIds.has(convMainB));
+        assert.isTrue(beforeIds.has(room.conversationId));
+
+        const deleteReceipt = yield* lifecycle.dispatch({
+          requestId: RequestId.make("req-del-bot-a"),
+          command: BotPermanentDeleteCommand,
+          payload: { botId: botA, successorMainBotId: botB },
+        });
+        assert.strictEqual(deleteReceipt.outcome.kind, "success");
+        const job = yield* readDeletionJobInTx({ botId: botA });
+        assert.strictEqual(job?.status, "completed");
+
+        const remainingCursors = yield* sql<{ readonly conversationId: string }>`
+          SELECT conversation_id AS conversationId
+          FROM exodus_conversation_read_cursors
+          ORDER BY conversation_id ASC
+        `;
+        assert.deepStrictEqual(
+          remainingCursors.map((row) => row.conversationId),
+          [convMainB, room.conversationId].sort(),
+        );
+
+        const afterPages = yield* readConversationReadStatesPageInTx(sql, undefined, 50);
+        const afterIds = new Set(afterPages.map((item) => item.conversationId));
+        assert.isFalse(afterIds.has(convMainA));
+        assert.isFalse(afterIds.has(convForkA));
+        assert.isTrue(afterIds.has(convMainB));
+        assert.isTrue(afterIds.has(room.conversationId));
+        assert.isUndefined(yield* readConversationReadStateInTx(sql, convMainA));
+      }).pipe(Effect.scoped, Effect.provide(Layer.fresh(makeDeletionTestLayer())));
+    },
   );
 });
