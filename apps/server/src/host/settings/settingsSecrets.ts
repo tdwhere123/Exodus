@@ -303,13 +303,14 @@ function mapSecretFieldGroups(
 export function withoutRemovedSecretProviderReferences(
   current: ServerSettings,
   next: ServerSettings,
+  metadata: SettingsDriverMetadata = getDefaultSettingsDriverMetadata(),
 ): ServerSettings {
   const removed = new Set(
     Object.keys(current.secretProviders).filter((id) => !Object.hasOwn(next.secretProviders, id)),
   );
   if (removed.size === 0) return next;
   const isRemoved = (value: unknown) => isSecretReference(value) && removed.has(value.provider);
-  const fields = mapSettingsSecretValues(next, (value) => (isRemoved(value) ? "" : value));
+  const fields = mapSettingsSecretValues(next, (value) => (isRemoved(value) ? "" : value), metadata);
   return {
     ...fields,
     providerInstances: Object.fromEntries(

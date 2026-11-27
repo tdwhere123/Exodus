@@ -29,7 +29,7 @@ import {
   ProviderInstanceConfig,
   ProviderInstanceId,
 } from "../../protocol/identity/providerInstance.ts";
-import { SecretProviderId } from "../../access/secrets/secretReference.ts";
+import { SecretProviderId } from "../../protocol/identity/secretReference.ts";
 import {
   EasDeviceHostConfigs,
   SimlockDeviceHostConfigs,

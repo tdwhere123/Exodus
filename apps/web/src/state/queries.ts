@@ -1,10 +1,8 @@
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useAtomValue } from "@effect/atom-react";
 import { msg } from "gt-react";
-import type {
-  CheckpointDiffTarget,
-  ComposerPathSearchTarget,
-} from "@exodus/client-runtime/execution";
+import type { ComposerPathSearchTarget } from "@exodus/client-runtime/conversation";
+import type { CheckpointDiffTarget } from "@exodus/client-runtime/execution";
 import {
   createThreadSearchResultsAtomFamily,
   makeThreadSearchKey,

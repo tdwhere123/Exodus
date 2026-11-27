@@ -15,7 +15,7 @@ import type {
   CommandReceipt,
 } from "@exodus/contracts/protocol/command";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
-import { ExecutionDisclosureRef } from "@exodus/contracts/execution";
+import { ExecutionDisclosureRef, type ExecutionSnapshotId } from "@exodus/contracts/execution";
 import {
   GrantSourceDisclosureCommand,
   GrantSourceDisclosurePayload,
@@ -598,7 +598,7 @@ const readWorkerPinnedDisclosuresInTx = Effect.fn("SourceDisclosureStore.readWor
   function* (bindingId: BindingId) {
     const sql = yield* SqlClient.SqlClient;
     const sourceAccess = yield* SourceAccessLookupPort;
-    const [row] = yield* sql<{ readonly snapshotId: string | null }>`
+    const [row] = yield* sql<{ readonly snapshotId: ExecutionSnapshotId | null }>`
       SELECT COALESCE(
         (SELECT attempt.execution_snapshot_id FROM exodus_work_attempts AS attempt
          WHERE attempt.binding_id = ${bindingId} AND attempt.execution_snapshot_id IS NOT NULL
@@ -674,7 +674,7 @@ export const verifyWorkItemDisclosuresLiveInTx = Effect.fn(
   const sourceAccess = yield* SourceAccessLookupPort;
   const work = yield* sourceAccess.readWorkItem(workItemId);
   if (work === undefined || work.currentAttemptId === null) return true;
-  const [attempt] = yield* sql<{ readonly executionSnapshotId: string | null }>`
+  const [attempt] = yield* sql<{ readonly executionSnapshotId: ExecutionSnapshotId | null }>`
     SELECT execution_snapshot_id AS executionSnapshotId
     FROM exodus_work_attempts WHERE attempt_id = ${work.currentAttemptId} LIMIT 1
   `;

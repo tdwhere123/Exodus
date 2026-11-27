@@ -62,6 +62,7 @@ import * as ServerConfig from "../../platform/config/ServerConfig.ts";
 import { findThemeBackground } from "../../host/settings/environmentTheme.ts";
 import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";
 import { isWithinRoot } from "../../platform/filesystem/rootPath.ts";
+import { optionOnNotFound } from "../../platform/filesystem/optionOnNotFound.ts";
 import { AssetFavicon, AssetTurnItems, AssetWorkspace } from "./assetWorkspace.ts";
 import { toHostDrivePath } from "../../platform/filesystem/hostDrivePath.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
@@ -317,13 +318,10 @@ const resolveCanonicalFile = Effect.fn("AssetAccess.resolveCanonicalFile")(funct
   filePath: string,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
-  const workspacePaths = yield* AssetWorkspace;
-  const canonicalFile = yield* workspacePaths.optionOnNotFound(
-    fileSystem.realPath(filePath),
-  );
+  const canonicalFile = yield* optionOnNotFound(fileSystem.realPath(filePath));
   if (Option.isNone(canonicalFile)) return null;
 
-  const info = yield* workspacePaths.optionOnNotFound(fileSystem.stat(canonicalFile.value));
+  const info = yield* optionOnNotFound(fileSystem.stat(canonicalFile.value));
   if (Option.isNone(info) || info.value.type !== "File") return null;
   const isServerInternalPath = yield* makeIsServerInternalPath;
   return (yield* isServerInternalPath(canonicalFile.value)) ? null : canonicalFile.value;
@@ -347,8 +345,8 @@ const resolveCanonicalWorkspaceFile = Effect.fn("AssetAccess.resolveCanonicalWor
     if (Option.isNone(resolved)) return null;
 
     const [canonicalRoot, canonicalFile] = yield* Effect.all([
-      workspacePaths.optionOnNotFound(fileSystem.realPath(input.workspaceRoot)),
-      workspacePaths.optionOnNotFound(fileSystem.realPath(resolved.value.absolutePath)),
+      optionOnNotFound(fileSystem.realPath(input.workspaceRoot)),
+      optionOnNotFound(fileSystem.realPath(resolved.value.absolutePath)),
     ]);
     if (Option.isNone(canonicalRoot) || Option.isNone(canonicalFile)) return null;
 
@@ -358,7 +356,7 @@ const resolveCanonicalWorkspaceFile = Effect.fn("AssetAccess.resolveCanonicalWor
 
     if (input.previewBaseRelativePath !== undefined) {
       // The opened entry's own folder may be hidden; nothing below it, or reached outside it, may.
-      const canonicalBase = yield* workspacePaths.optionOnNotFound(
+      const canonicalBase = yield* optionOnNotFound(
         fileSystem.realPath(path.join(canonicalRoot.value, input.previewBaseRelativePath)),
       );
       const belowBase = Option.isSome(canonicalBase)
@@ -369,9 +367,7 @@ const resolveCanonicalWorkspaceFile = Effect.fn("AssetAccess.resolveCanonicalWor
       if (!isPreviewDependencyPath(dependency, path)) return null;
     }
 
-    const info = yield* workspacePaths.optionOnNotFound(
-      fileSystem.stat(canonicalFile.value),
-    );
+    const info = yield* optionOnNotFound(fileSystem.stat(canonicalFile.value));
     if (Option.isNone(info) || info.value.type !== "File") return null;
     const isServerInternalPath = yield* makeIsServerInternalPath;
     return (yield* isServerInternalPath(canonicalFile.value)) ? null : canonicalFile.value;

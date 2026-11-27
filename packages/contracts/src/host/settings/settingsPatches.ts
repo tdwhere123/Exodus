@@ -8,7 +8,7 @@ import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
 } from "../../access/session/auth.ts";
-import { SecretProviderId } from "../../access/secrets/secretReference.ts";
+import { SecretProviderId } from "../../protocol/identity/secretReference.ts";
 import {
   SpeechAcceleration,
   SpeechCustomWords,

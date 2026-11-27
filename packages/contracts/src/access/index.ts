@@ -15,7 +15,7 @@ export {
   SecretProviderSlug,
   SecretReference,
   SecretReferencePath,
-} from "./secrets/secretReference.ts";
+} from "../protocol/identity/secretReference.ts";
 
 export {
   SECRET_REQUEST_UNSAVED_NOTE,

@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 
 import { TrimmedString } from "../../protocol/identity/baseSchemas.ts";
-import { SecretReference } from "../../access/secrets/secretReference.ts";
+import { SecretReference } from "../../protocol/identity/secretReference.ts";
 
 /**
  * A credential setting: the literal, which is kept in the secret store and redacted for

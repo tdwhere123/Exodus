@@ -9,9 +9,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
+import { optionOnNotFound } from "../../../platform/filesystem/optionOnNotFound.ts";
 import * as WorkspacePaths from "../../files/fs/WorkspacePaths.ts";
 import * as ExodusProjectFileLoader from "./ExodusProjectFileLoader.ts";
 
@@ -132,17 +132,6 @@ function extractIconHref(source: string): string | null {
   }
   return null;
 }
-
-export const optionOnNotFound = <A, R>(
-  effect: Effect.Effect<A, PlatformError.PlatformError, R>,
-): Effect.Effect<Option.Option<A>, PlatformError.PlatformError, R> =>
-  effect.pipe(
-    Effect.asSome,
-    Effect.catchTags({
-      PlatformError: (error) =>
-        error.reason._tag === "NotFound" ? Effect.succeed(Option.none<A>()) : Effect.fail(error),
-    }),
-  );
 
 export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;

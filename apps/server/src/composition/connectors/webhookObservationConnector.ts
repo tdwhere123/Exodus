@@ -9,9 +9,7 @@ import {
   buildWebhookObservationBatch,
   evaluateWebhookDelivery,
 } from "@exodus/connector-webhook/ingress";
-import type { ObservationSubscriptionOwner } from "@exodus/observation-core/collector";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
-import { PositiveInt } from "@exodus/contracts/protocol/identity";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -59,10 +57,10 @@ const webhookObservationConnector: WebhookObservationConnectorContract = {
         config,
         configVersion: webhookSourceDefinition.configVersion,
         trustTier: webhookSourceDefinition.trustTier,
-        audience: owner as ObservationSubscriptionOwner,
+        audience: owner,
         cursor: null,
         hostScope: {
-          owner: owner as ObservationSubscriptionOwner,
+          owner,
           credentialScopeKey,
           projectId: subscription.projectId,
           exclusiveBotId: subscription.exclusiveBotId,
@@ -121,12 +119,12 @@ const webhookObservationConnector: WebhookObservationConnectorContract = {
         subscriptionId: subscription.subscriptionId,
         sourceKind: webhookKind,
         config,
-        configVersion: PositiveInt.make(1),
-        trustTier: "external_untrusted",
-        audience: owner as ObservationSubscriptionOwner,
+        configVersion: webhookSourceDefinition.configVersion,
+        trustTier: webhookSourceDefinition.trustTier,
+        audience: owner,
         cursor: null,
         hostScope: {
-          owner: owner as ObservationSubscriptionOwner,
+          owner,
           credentialScopeKey: subscription.credentialScopeKey,
           projectId: subscription.projectId,
           exclusiveBotId: subscription.exclusiveBotId,

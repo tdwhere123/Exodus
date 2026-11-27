@@ -96,7 +96,7 @@ import {
   PullRequestUnavailableError,
 } from "../../workspace/source-control/pull-request/pullRequestQueries.ts";
 import { PullRequestReviewGuideResult } from "../../workspace/source-control/pull-request/pullRequestReviewGuide.ts";
-import { WS_METHODS } from "./rpcMethods.ts";
+import { WS_METHODS } from "../command/rpcMethods.ts";
 
 const WsPeerLinksListRpc = Rpc.make(WS_METHODS.peerLinksList, {
   payload: Schema.Struct({}),

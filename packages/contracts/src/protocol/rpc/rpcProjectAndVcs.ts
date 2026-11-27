@@ -129,7 +129,7 @@ import {
   WorktreeSetupStreamEvent,
   WorktreeSetupSubscribeInput,
 } from "../../workspace/project/worktreeSetup.ts";
-import { WS_METHODS } from "./rpcMethods.ts";
+import { WS_METHODS } from "../command/rpcMethods.ts";
 
 const WsSourceControlLookupRepositoryRpc = Rpc.make(WS_METHODS.sourceControlLookupRepository, {
   payload: SourceControlRepositoryLookupInput,

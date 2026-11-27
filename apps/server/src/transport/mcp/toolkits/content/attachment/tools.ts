@@ -1,4 +1,4 @@
-import { McpAttachmentInput } from "./input.ts";
+import { McpAttachmentInput } from "../../../../../protocol/command/remoteProjectTools.ts";
 import {
   AttachmentCreateUploadUrlInput,
   AttachmentCreateUploadUrlResult,

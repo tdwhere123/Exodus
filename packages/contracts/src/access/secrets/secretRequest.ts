@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { ThreadId, TrimmedNonEmptyString, TurnItemId } from "../../protocol/identity/baseSchemas.ts";
-import { SecretReference } from "./secretReference.ts";
+import { SecretReference } from "../../protocol/identity/secretReference.ts";
 
 /** The http(s) page a secret card may open, or null for anything else. */
 export function secretRequestPageUrl(value: string): URL | null {

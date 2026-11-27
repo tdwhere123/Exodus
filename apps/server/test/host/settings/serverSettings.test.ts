@@ -5,6 +5,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DEFAULT_SERVER_SETTINGS,
   resolveProviderInstanceEnabled,
+  SecretProviderKind,
   ServerSettings,
   ServerSettingsPatch,
 } from "@exodus/contracts/host";
@@ -39,6 +40,7 @@ import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 import { writeFileStringAtomically } from "@exodus/shared/atomicWrite";
 import * as ServerSettingsModule from "../../../src/host/settings/serverSettings.ts";
 import { SECRET_REDACTED } from "../../../src/host/settings/settingsSecrets.ts";
+import { SettingsDriverMetadataRef } from "../../../src/host/settings/settingsDriverMetadata.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { resolveProviderInstanceTerminalEnvironment } from "../../../src/workspace/terminal/providerInstanceEnvironment.ts";
 
@@ -46,9 +48,9 @@ const decodeServerSettings = Schema.decodeUnknownEffect(ServerSettings);
 const decodeServerSettingsJson = Schema.decodeUnknownEffect(Schema.fromJsonString(ServerSettings));
 const decodeServerSettingsPatch = Schema.decodeUnknownEffect(ServerSettingsPatch);
 
-const layerServerSettings = () =>
+const layerServerSettings = (metadata = layerSettingsDriverMetadata) =>
   ServerSettingsModule.layer.pipe(
-    Layer.provide(layerSettingsDriverMetadata),
+    Layer.provideMerge(metadata),
     Layer.provide(ServerSecretStore.layer),
     Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
     Layer.provideMerge(
@@ -267,6 +269,66 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.equal(settings.idleCompaction, "onReturn");
     }).pipe(Effect.provide(layerServerSettings())),
   );
+
+  it.effect("uses scoped driver metadata for credential persistence and client redaction", () => {
+    const driver = ProviderDriverKind.make("pi");
+    const instanceId = ProviderInstanceId.make("pi_vault");
+    const vault = SecretProviderId.make("local");
+    const vaultKind = SecretProviderKind.make("local");
+    const layerMetadata = Layer.succeed(SettingsDriverMetadataRef, {
+      providerSecretFields: new Map([[driver, ["vaultToken"]]]),
+      sourceControlHostSecretFields: new Map(),
+      secretProviderConfigGuards: new Map([[vaultKind, Schema.is(Schema.Struct({}))]]),
+    });
+    const instance = (vaultToken: unknown) => ({ driver, config: { vaultToken } });
+    const readConfig = (settings: ServerSettings) => settings.providerInstances[instanceId]?.config;
+
+    return Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const driverMetadata = yield* SettingsDriverMetadataRef;
+      const { settingsPath } = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const redact = (settings: ServerSettings) =>
+        ServerSettingsModule.redactServerSettingsForClient(
+          settings,
+          { secretReferences: false },
+          driverMetadata,
+        );
+      const readPersisted = fs.readFileString(settingsPath).pipe(
+        Effect.flatMap(decodeServerSettingsJson),
+        Effect.map(readConfig),
+      );
+
+      yield* fs.writeFileString(
+        settingsPath,
+        JSON.stringify({ providerInstances: { [instanceId]: instance("inline-test-token") } }),
+      );
+      assert.deepEqual(readConfig(yield* service.getSettings), { vaultToken: "inline-test-token" });
+      assert.deepEqual(yield* readPersisted, { vaultToken: SECRET_REDACTED });
+
+      const saved = yield* service.updateSettings({
+        providerInstances: { [instanceId]: instance("updated-test-token") },
+      });
+      assert.deepEqual(readConfig(saved), { vaultToken: "updated-test-token" });
+      assert.deepEqual(yield* readPersisted, { vaultToken: SECRET_REDACTED });
+      assert.deepEqual(readConfig(redact(saved)), { vaultToken: SECRET_REDACTED });
+
+      const reference = { provider: vault, reference: "local://model-token" };
+      const referenced = yield* service.updateSettings({
+        providerInstances: { [instanceId]: instance(reference) },
+        secretProviders: { [vault]: { kind: vaultKind, label: "Local vault", config: {} } },
+      });
+      const clientConfig = readConfig(redact(referenced));
+      assert.deepEqual(clientConfig, { vaultToken: SECRET_REDACTED });
+      const echoed = yield* service.updateSettings({
+        providerInstances: { [instanceId]: { driver, config: clientConfig } },
+      });
+      assert.deepEqual(readConfig(echoed), { vaultToken: reference });
+      const removed = yield* service.updateSettings({ secretProviders: { [vault]: null } });
+      assert.deepEqual(readConfig(removed), { vaultToken: "" });
+      assert.deepEqual(yield* readPersisted, { vaultToken: "" });
+    }).pipe(Effect.provide(layerServerSettings(layerMetadata)));
+  });
 
   it.effect("persists and reloads explicit idle compaction modes", () =>
     Effect.gen(function* () {

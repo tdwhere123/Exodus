@@ -68,7 +68,7 @@ import {
   type WebhookTriggerResult,
 } from "../webhook/webhookIngress.ts";
 import { makeWebhookQueueDispatcher } from "../webhook/webhookQueueDispatcher.ts";
-import { isSameSchedule } from "./Schedule.ts";
+import { isSameSchedule } from "../../../host/perception/scheduleClockPrimitives.ts";
 import {
   isExpectedTarget,
   makeScheduledTaskLifecycleStore,

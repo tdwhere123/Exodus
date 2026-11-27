@@ -327,7 +327,7 @@ const buildRpcClients = Effect.fn("ExodusQueryHandlersTest.clients")(function* (
 });
 
 it.effect(
-  "wires all pre-F1 Exodus WS RPCs and rich_view.action with scope enforcement and typed errors",
+  "wires Exodus WS RPCs and rich_view.action with scope enforcement and typed errors",
   () =>
     Effect.gen(function* () {
       yield* seedMainBot();

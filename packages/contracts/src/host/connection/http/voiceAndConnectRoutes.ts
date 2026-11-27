@@ -5,7 +5,7 @@ import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as Schema from "effect/Schema";
 
-import { SecretReference } from "../../../access/secrets/secretReference.ts";
+import { SecretReference } from "../../../protocol/identity/secretReference.ts";
 import {
   CloudSpeechApiKey,
   CloudSpeechError,

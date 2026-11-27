@@ -5,7 +5,7 @@ import {
   isSameSchedule,
   nextScheduledRunAt,
   parseTimeOfDay,
-} from "../../../../src/legacy-ade/scheduled-tasks/schedule/Schedule.ts";
+} from "../../../../src/host/perception/scheduleClockPrimitives.ts";
 
 describe("scheduled task schedule calculation", () => {
   it("parses 24-hour times", () => {

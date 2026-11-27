@@ -17,7 +17,6 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import * as Settings from "../../../host/settings/serverSettings.ts";
-import * as SecretResolver from "../../../access/secrets/SecretResolver.ts";
 import {
   getDefaultProviderDrivers,
   ProviderDriversRef,
@@ -134,7 +133,6 @@ export const layer = Layer.unwrap(
     }).pipe(
       Layer.provide(ProviderOrchestrationAdapterInfrastructure.layer),
       Layer.provide(providerHostLayer),
-      Layer.provide(SecretResolver.layer),
     );
 
     return layerSettingsWatcher(settingsChanges, initialSettings, drivers).pipe(

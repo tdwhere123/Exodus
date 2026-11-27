@@ -14,7 +14,7 @@ import type {
   RevokeSourceDisclosureCommand,
   SourceDisclosureGrant,
 } from "@exodus/contracts/automation";
-import type { ExecutionDisclosureRef, ToolId } from "@exodus/contracts/execution";
+import type { ExecutionDisclosureRef, ExecutionSnapshotId, ToolId } from "@exodus/contracts/execution";
 import type { ObservationInstant } from "@exodus/contracts/observation";
 import type { SourceOwner } from "@exodus/contracts/source";
 import type {
@@ -56,7 +56,7 @@ export interface SourceAccessLookupPortShape {
     SqlClient.SqlClient
   >;
   readonly readSnapshotDisclosures: (
-    snapshotId: string,
+    snapshotId: ExecutionSnapshotId,
   ) => Effect.Effect<
     ReadonlyArray<ExecutionDisclosureRef> | undefined,
     Schema.SchemaError | SqlError,

@@ -59,7 +59,6 @@ import {
   SettingsDriverMetadataRef,
   type SettingsDriverMetadata,
 } from "./settingsDriverMetadata.ts";
-
 import {
   mapSettingsSecrets,
   mapSettingsSecretValues,
@@ -80,7 +79,6 @@ export {
 const encodeServerSettings = Schema.encodeEffect(ServerSettings);
 const encodeServerSettingsJson = Schema.encodeUnknownEffect(fromJsonStringPretty(ServerSettings));
 const decodeServerSettings = Schema.decodeUnknownEffect(ServerSettings);
-
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
@@ -167,7 +165,7 @@ export function redactServerSettingsForClient(
 // A newer kind's config may hold credentials this build cannot recognize, so it never leaves the server.
 function withoutUnknownSecretProviderConfigs(
   settings: ServerSettings,
-  metadata: SettingsDriverMetadata = getDefaultSettingsDriverMetadata(),
+  metadata: SettingsDriverMetadata,
 ): ServerSettings["secretProviders"] {
   return Object.fromEntries(
     Object.entries(settings.secretProviders).map(([id, entry]) => {
@@ -195,7 +193,7 @@ export function applyProviderInstanceMutation(
 function ensureSecretProviderWritesAllowed(
   patch: ServerSettingsPatch,
   settingsPath: string,
-  metadata: SettingsDriverMetadata = getDefaultSettingsDriverMetadata(),
+  metadata: SettingsDriverMetadata,
 ): Effect.Effect<void, ServerSettingsError> {
   for (const [id, entry] of Object.entries(patch.secretProviders ?? {})) {
     if (entry === null) continue;
@@ -685,6 +683,9 @@ const make = Effect.gen(function* () {
   const pathService = yield* Path.Path;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const sql = yield* SqlClient.SqlClient;
+  const driverMetadata = yield* SettingsDriverMetadataRef;
+  const mapSecrets = (settings: ServerSettings, map: Parameters<typeof mapSettingsSecrets>[1]) =>
+    mapSettingsSecrets(settings, map, driverMetadata);
   const toEffective = (settings: ServerSettings) => resolveTextGenerationProvider(settings);
   const writeSemaphore = yield* Semaphore.make(1);
   const cacheKey = "settings" as const;
@@ -745,7 +746,7 @@ const make = Effect.gen(function* () {
   const moveInlineSettingsSecrets = Effect.fn("serverSettings.moveInlineSettingsSecrets")(
     function* (settings: ServerSettings) {
       const pending: SettingsSecret[] = [];
-      mapSettingsSecrets(settings, (secret) => {
+      mapSecrets(settings, (secret) => {
         if (secret.kind === "field" && !secret.redacted && secret.value.length > 0) {
           pending.push(secret);
         }
@@ -766,7 +767,7 @@ const make = Effect.gen(function* () {
         if (stored) moved.add(secret.secretName);
       }
       if (moved.size === 0) return settings;
-      return mapSettingsSecrets(settings, (secret) =>
+      return mapSecrets(settings, (secret) =>
         moved.has(secret.secretName) ? { value: "", redacted: true } : secret,
       );
     },
@@ -887,7 +888,7 @@ const make = Effect.gen(function* () {
     function* (settings: ServerSettings): Effect.fn.Return<ServerSettings, ServerSettingsError> {
       const storedSecrets = new Map<string, string>();
       const pending = new Map<string, SettingsSecret>();
-      mapSettingsSecrets(settings, (secret) => {
+      mapSecrets(settings, (secret) => {
         if (secret.sensitive && secret.redacted) pending.set(secret.secretName, secret);
         return secret;
       });
@@ -909,7 +910,7 @@ const make = Effect.gen(function* () {
           Option.isSome(value) ? textDecoder.decode(value.value) : "",
         );
       }
-      return mapSettingsSecrets(settings, (secret) => ({
+      return mapSecrets(settings, (secret) => ({
         value:
           secret.sensitive && secret.redacted
             ? (storedSecrets.get(secret.secretName) ?? "")
@@ -975,7 +976,7 @@ const make = Effect.gen(function* () {
       // Only sensitive rows own a stored secret; a plain duplicate must not hide one from cleanup.
       const previous = new Map<string, SettingsSecret>();
       const inlineValues = new Map<string, string>();
-      mapSettingsSecrets(current, (secret) => {
+      mapSecrets(current, (secret) => {
         if (!secret.sensitive) return secret;
         previous.set(secret.secretName, secret);
         if (!secret.redacted && secret.value.length > 0) {
@@ -988,7 +989,7 @@ const make = Effect.gen(function* () {
       const keptSecretNames = new Set<string>();
       const writtenSecretNames = new Set<string>();
       const inlineWrites = new Map<string, SecretChange>();
-      const settings = mapSettingsSecrets(withEchoedSecretReferences(current, next), (secret) => {
+      const settings = mapSecrets(next, (secret) => {
         const metadata = {
           secretName: secret.secretName,
           ...(secret.providerInstanceId !== undefined
@@ -1146,11 +1147,12 @@ const make = Effect.gen(function* () {
         // provider's reference is cleared below rather than restored by persistence.
         const updated = withoutRedirectedSimlockTokens(
           current,
-          withEchoedSecretReferences(current, yield* update(current)),
+          withEchoedSecretReferences(current, yield* update(current), driverMetadata),
         );
+        const normalized = yield* normalizeServerSettings(updated);
         const persisted = yield* persistSettingsSecrets(
           current,
-          withoutRemovedSecretProviderReferences(current, yield* normalizeServerSettings(updated)),
+          withoutRemovedSecretProviderReferences(current, normalized, driverMetadata),
         );
         const next = yield* normalizeServerSettings(persisted.settings);
         const materializedNext = yield* Effect.uninterruptibleMask(() =>
@@ -1324,9 +1326,8 @@ const make = Effect.gen(function* () {
     ready: Deferred.await(startedDeferred),
     getSettings: getMaterializedSettings,
     updateSettings: Effect.fn("ServerSettings.updateSettings")(function* (patch) {
-      const metadata = yield* SettingsDriverMetadataRef;
       return yield* updateAndPersistSettings(patch, (current) =>
-        ensureSecretProviderWritesAllowed(patch, settingsPath, metadata).pipe(
+        ensureSecretProviderWritesAllowed(patch, settingsPath, driverMetadata).pipe(
           Effect.andThen(ensureProviderInstanceWritesAllowed(current, patch, settingsPath)),
           Effect.as(applyServerSettingsPatch(current, patch)),
         ),
@@ -1336,10 +1337,9 @@ const make = Effect.gen(function* () {
       mutation,
       patch = {},
     ) {
-      const metadata = yield* SettingsDriverMetadataRef;
       return yield* updateAndPersistSettings(patch, (current) =>
         Effect.gen(function* () {
-          yield* ensureSecretProviderWritesAllowed(patch, settingsPath, metadata);
+          yield* ensureSecretProviderWritesAllowed(patch, settingsPath, driverMetadata);
           yield* ensureProviderInstanceWritesAllowed(current, patch, settingsPath);
           yield* ensureProviderInstanceMutationAllowed(current, mutation, settingsPath);
           const patched = applyServerSettingsPatch(current, patch);

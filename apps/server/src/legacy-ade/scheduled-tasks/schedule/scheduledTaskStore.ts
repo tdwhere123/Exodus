@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import type { Fragment } from "effect/sql/Statement";
 import { planScheduledOccurrences } from "../../../host/perception/scheduleClockPrimitives.ts";
-import { nextScheduledRunAt } from "./Schedule.ts";
+import { nextScheduledRunAt } from "../../../host/perception/scheduleClockPrimitives.ts";
 
 
 export type ScheduledTaskTarget = Pick<ScheduledTask, "projectId" | "threadId" | "createdAt">;

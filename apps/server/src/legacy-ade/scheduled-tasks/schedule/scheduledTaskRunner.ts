@@ -30,7 +30,7 @@ import {
   scheduledOccurrenceCoverage,
 } from "../../../host/perception/scheduleClockPrimitives.ts";
 import type * as DueHint from "../../../platform/clock/DueHint.ts";
-import { isMissedFixedTimeRun } from "./Schedule.ts";
+import { isMissedFixedTimeRun } from "../../../host/perception/scheduleClockPrimitives.ts";
 import {
   dispatchErrorMessage,
   errorMessage,

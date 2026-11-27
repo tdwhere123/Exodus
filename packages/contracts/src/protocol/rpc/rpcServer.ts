@@ -36,7 +36,7 @@ import {
   ResourceTelemetryRetryResult,
   ResourceTelemetrySnapshot,
 } from "../../host/perception/resourceTelemetry.ts";
-import { SecretReference } from "../../access/secrets/secretReference.ts";
+import { SecretReference } from "../identity/secretReference.ts";
 import {
   DesktopUpdateCommitInput,
   ServerConfig,
@@ -90,7 +90,7 @@ import {
   UsageSummary,
   UsageSummaryInput,
 } from "../../execution/usage/usage.ts";
-import { WS_METHODS } from "./rpcMethods.ts";
+import { WS_METHODS } from "../command/rpcMethods.ts";
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
   payload: ServerUpsertKeybindingInput,

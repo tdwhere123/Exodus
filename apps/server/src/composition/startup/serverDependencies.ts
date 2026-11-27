@@ -37,7 +37,6 @@ import * as ThreadPullRequestService from "../../execution/engine/threads/Thread
 import * as ThreadSettlementService from "../../execution/engine/reactions/ThreadSettlementService.ts";
 import * as ThreadViewers from "../../execution/engine/live/ThreadViewers.ts";
 import * as ModelManifest from "../../execution/provider/catalog/ModelManifest.ts";
-import * as ProviderUsageLimitsIngestion from "../../execution/provider/catalog/ProviderUsageLimitsIngestion.ts";
 import * as ProviderHostLive from "../../execution/provider/host/ProviderHostLive.ts";
 import * as ProjectSettingsOverrideSweep from "../../execution/provider/installation/ProjectSettingsOverrideSweep.ts";
 import * as ProviderInstallationGate from "../../execution/provider/installation/ProviderInstallationGate.ts";
@@ -185,7 +184,8 @@ export const layerPersistence = SqlitePersistence.layerConfig.pipe(
 );
 
 const layerServerSettings = ServerSettings.layer.pipe(
-  Layer.provide(Layer.merge(ServerSecretStore.layer, layerSettingsDriverMetadata)),
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provideMerge(layerSettingsDriverMetadata),
   Layer.provideMerge(layerPersistence),
 );
 
@@ -201,6 +201,7 @@ const layerSecretProviderSettings = Layer.effect(
 const layerSecretResolverProvided = SecretResolver.layer.pipe(
   Layer.provide(layerSecretProviderDrivers),
   Layer.provide(layerSecretProviderSettings),
+  Layer.provide(layerServerSettings),
 );
 
 const layerNativeTelemetry = NativeTelemetryClient.layer.pipe(
@@ -527,7 +528,6 @@ export const makeRuntimeDependencies = (input: {
         yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
       }),
     ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
-    ProviderUsageLimitsIngestion.layer,
     ReplayMarkers.layer,
     Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
   ).pipe(
@@ -559,6 +559,7 @@ export const makeRuntimeDependencies = (input: {
       ProviderInstanceRegistryHydration.layer.pipe(
         Layer.provide(layerPersistence),
         Layer.provide(layerProviderDrivers),
+        Layer.provide(layerSecretResolverProvided),
       ),
     ),
     Layer.provideMerge(layerProviderDrivers),

@@ -24,6 +24,7 @@ import type * as ProjectService from "../../../workspace/project/store/ProjectSe
 import type * as ProviderInstanceRegistry from "../../../execution/provider/registry/ProviderInstanceRegistry.ts";
 import type * as ProviderRegistry from "../../../execution/provider/registry/ProviderRegistry.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
+import { SettingsDriverMetadataRef } from "../../../host/settings/settingsDriverMetadata.ts";
 import { invalidateSettingsSecrets } from "../../../workspace/source-control/forge/sourceControlHostSecrets.ts";
 import { type EditorDiscovery, resolveOpenDiscoveryForConfig } from "./environmentDiscovery.ts";
 
@@ -178,9 +179,11 @@ export function makeServerConfigLoader(deps: ServerConfigLoaderDeps) {
     const providers = options.workspaceSnapshotsOnDemand
       ? withoutWorkspaceSnapshots(commandProviders, options.catalogsPerCwd, options.catalogDigests)
       : commandProviders;
+    const driverMetadata = yield* SettingsDriverMetadataRef;
     const settings = ServerSettings.redactServerSettingsForClient(
       yield* deps.serverSettings.getSettings,
       deps.settingsClient,
+      driverMetadata,
     );
     const environment = yield* deps.serverEnvironment.getDescriptor;
     const auth = yield* deps.serverAuth.getDescriptor();

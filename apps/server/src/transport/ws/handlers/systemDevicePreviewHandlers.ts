@@ -1,4 +1,5 @@
 import { ProviderSetupError } from "@exodus/contracts/execution";
+import type { ServerSettings as ServerSettingsValue } from "@exodus/contracts/host";
 import { RpcClientId } from "@exodus/contracts/protocol/identity";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
@@ -46,6 +47,7 @@ import * as ResourceTelemetry from "../../../host/perception/telemetry/ResourceT
 import * as SecretCheck from "../../../access/secrets/SecretCheck.ts";
 import * as ServerLifecycleEvents from "../../../platform/lifecycle/serverLifecycleEvents.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
+import { SettingsDriverMetadataRef } from "../../../host/settings/settingsDriverMetadata.ts";
 import * as SourceControlDiscovery from "../../../workspace/source-control/forge/SourceControlDiscovery.ts";
 import * as StorageCleanup from "../../../host/diagnostics/maintenancePorts.ts";
 import * as TextGenerators from "../../../execution/provider/text-generation/TextGenerators.ts";
@@ -102,6 +104,9 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
     const storageCleanup = yield* StorageCleanup.StorageCleanup;
     const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const driverMetadata = yield* SettingsDriverMetadataRef;
+    const redactSettings = (settings: ServerSettingsValue) =>
+      ServerSettings.redactServerSettingsForClient(settings, deps.settingsClient, driverMetadata);
     const secretResolver = yield* SecretResolver.SecretResolver;
     const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
     const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
@@ -228,10 +233,7 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
       [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
       [WS_METHODS.serverGetDatabaseStorage]: () => databaseStorage.status,
       [WS_METHODS.serverReclaimDatabaseSpace]: () => databaseStorage.requestReclaim,
-      [WS_METHODS.serverGetSettings]: (_input) =>
-        Effect.map(serverSettings.getSettings, (settings) =>
-          ServerSettings.redactServerSettingsForClient(settings, deps.settingsClient),
-        ),
+      [WS_METHODS.serverGetSettings]: () => Effect.map(serverSettings.getSettings, redactSettings),
       [WS_METHODS.serverUpdateSettings]:
         /* Request instrumentation already owns the span; keep this helper in that context. */
         Effect.fnUntraced(function* ({ patch, providerInstanceMutation }) {
@@ -242,7 +244,7 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
           const settings = yield* providerInstanceMutation === undefined
             ? serverSettings.updateSettings(nextPatch)
             : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
-          return ServerSettings.redactServerSettingsForClient(settings, deps.settingsClient);
+          return redactSettings(settings);
         }),
       [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
       [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),

@@ -36,7 +36,7 @@ import {
   WorkflowRunsSnapshot,
   WorkflowRunsSubscribeInput,
 } from "../../workflow/run/workflow.ts";
-import { WS_METHODS } from "./rpcMethods.ts";
+import { WS_METHODS } from "../command/rpcMethods.ts";
 
 const WsWorkflowsSubscribeRpc = Rpc.make(WS_METHODS.workflowsSubscribe, {
   payload: WorkflowRunsSubscribeInput,

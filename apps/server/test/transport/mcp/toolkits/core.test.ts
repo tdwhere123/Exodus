@@ -35,7 +35,7 @@ import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { McpAttachmentInput } from "../../../../src/transport/mcp/toolkits/content/attachment/input.ts";
+import { McpAttachmentInput } from "../../../../src/protocol/command/remoteProjectTools.ts";
 import { McpSchema, McpServer } from "effect/ai";
 import { FetchHttpClient } from "effect/http";
 

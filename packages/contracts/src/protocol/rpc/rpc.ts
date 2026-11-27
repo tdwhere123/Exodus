@@ -7,7 +7,7 @@ import { collaborationRpcs } from "./rpcCollaboration.ts";
 import { WsSecretsAnswerRequestRpc, workflowAndScheduledTaskRpcs } from "./rpcDelegation.ts";
 import { previewAndDeviceRpcs, terminalRpcs } from "./rpcEnvironmentSurfaces.ts";
 import { executionRpcs } from "./rpcExecution.ts";
-import { WS_METHODS } from "./rpcMethods.ts";
+import { WS_METHODS } from "../command/rpcMethods.ts";
 import { gitAndReviewRpcs, projectWorkspaceRpcs, sourceControlRpcs } from "./rpcProjectAndVcs.ts";
 import {
   WsServerRefreshProvidersRpc,

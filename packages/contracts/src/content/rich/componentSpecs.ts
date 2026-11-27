@@ -163,11 +163,7 @@ export const RichUiPersistedComponent = Schema.Union([
 ]);
 export type RichUiPersistedComponent = typeof RichUiPersistedComponent.Type;
 
-export const RichUiComponent = Schema.Union([
-  RichUiInputComponent,
-  RichUiDegradedComponent,
-  RichUiInvalidatedComponent,
-]);
+export const RichUiComponent = RichUiPersistedComponent;
 export type RichUiComponent = typeof RichUiComponent.Type;
 
 const RICH_UI_KIND_SET: ReadonlySet<string> = new Set<string>(RICH_UI_COMPONENT_KINDS);

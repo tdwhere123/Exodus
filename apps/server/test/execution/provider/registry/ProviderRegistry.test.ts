@@ -1,4 +1,5 @@
 import "../../../../src/composition/drivers/providerBuiltInDrivers.ts";
+import * as SecretResolver from "../../../../src/access/secrets/SecretResolver.ts";
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
 import * as ServerEnvironment from "../../../../src/host/connection/endpoints/ServerEnvironment.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -3502,6 +3503,7 @@ it.layer(
                   PortScanner.layerTest,
                   ProviderInstallationGate.layer,
                   SqlitePersistence.layerMemory,
+                  SecretResolver.layer,
                 ),
               ),
             ),
@@ -3623,6 +3625,7 @@ it.layer(
               PortScanner.layerTest,
               ProviderInstallationGate.layer,
               SqlitePersistence.layerMemory,
+              SecretResolver.layer,
             ),
           ),
         ),

@@ -2,7 +2,7 @@
 
 All server-side legacy ADE runtime modules are isolated in this directory and assembled exclusively through [`apps/server/src/composition/legacy/`](../composition/legacy/legacyLayers.ts). Core Exodus runtime (`apps/server/src/composition/runtime/runtimeLayer.ts`) and core transport layers (`apps/server/src/transport/**`) do not import from this directory.
 
-## Module Inventory (25 modules)
+## Module Inventory (24 modules)
 
 ### `pull-request-watch/` (8 modules)
 - [`PullRequestWakeAuthorization.ts`](./pull-request-watch/PullRequestWakeAuthorization.ts) — Legacy PR wake authorization and binding lookup (`readPullRequestWatchBinding`) for thread-level PR watch wake decisions.
@@ -14,8 +14,10 @@ All server-side legacy ADE runtime modules are isolated in this directory and as
 - [`pullRequestWatchDelivery.ts`](./pull-request-watch/pullRequestWatchDelivery.ts) — Transaction helper writing legacy PR watch facts into the orchestration event store.
 - [`pullRequestWatchFacts.ts`](./pull-request-watch/pullRequestWatchFacts.ts) provides the fact batch passed to the transactional PR watch writer.
 
-### `scheduled-tasks/schedule/` (7 modules)
-- [`Schedule.ts`](./scheduled-tasks/schedule/Schedule.ts) — Cron and interval next-run schedule computation.
+### `scheduled-tasks/schedule/` (6 modules)
+
+Next-run computation uses the shared [schedule clock primitives](../host/perception/scheduleClockPrimitives.ts).
+
 - [`ScheduledTaskService.ts`](./scheduled-tasks/schedule/ScheduledTaskService.ts) — Thin service facade exposing CRUD, subscriptions, manual `runNow`, webhook token rotation, and delivery queries.
 - [`scheduledTaskExecutionGuards.ts`](./scheduled-tasks/schedule/scheduledTaskExecutionGuards.ts) — Target-thread protection checks (`requireUnprotectedDestinationThread`), enable/move helpers, and schedule normalization.
 - [`scheduledTaskOccurrence.ts`](./scheduled-tasks/schedule/scheduledTaskOccurrence.ts) — Lease claims (`markRunning`), stuck-run recovery, thread binding, outcome persistence, and missed-run rescheduling.
@@ -48,7 +50,7 @@ All server-side legacy ADE runtime modules are isolated in this directory and as
 - **Pre-`F1i` `apps/web` & `packages/client-runtime`**:
   - `apps/web/src/components/settings/ScheduledTasksSettings.tsx`, `scheduledTasksSettings.logic.ts`
   - `apps/web/src/components/chat/ThreadAutomationsPanel.tsx`, `threadFindStore.ts`, `threadTitleRegenerationToast.ts`
-  - `packages/client-runtime/src/automation/{scheduledTaskWebhook.ts,webhookAddress.ts}`, `packages/client-runtime/src/state/{threadSearch.ts,threadTitleRegeneration.ts}`
+  - `packages/client-runtime/src/legacy-ade/scheduled-tasks/{scheduledTaskWebhook.ts,webhookAddress.ts}`, `packages/client-runtime/src/legacy-ade/thread-shell/threadSearch.ts`, `packages/client-runtime/src/legacy-ade/thread-controls/threadTitleRegeneration.ts`
   - Wire contracts in `@exodus/contracts/legacy-ade`
 - **`apps/mobile`**:
   - `apps/mobile/src/features/settings/SettingsScheduledTasksRouteScreen.tsx`, `scheduledTaskDraft.ts`, `apps/mobile/src/state/queries.ts`

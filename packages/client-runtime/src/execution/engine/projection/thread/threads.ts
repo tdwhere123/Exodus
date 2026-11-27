@@ -110,6 +110,5 @@ export * as ThreadHistoryController from "./threadHistoryController.ts";
 export type { ThreadHistoryLoadEarlierResult } from "./threadHistoryController.ts";
 export * from "./threadHistoryMerge.ts";
 export * from "../threadSnapshotHttp.ts";
-export * from "../../../../conversation/composer/composerPathSearch.ts";
 export * from "../../runtime/threadDetail.ts";
 export * from "../threadState.ts";

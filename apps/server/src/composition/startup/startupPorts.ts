@@ -60,7 +60,6 @@ export const layerAssetWorkspace = Layer.effect(
     return {
       normalizeWorkspaceRoot: paths.normalizeWorkspaceRoot,
       resolveRelativePathWithinRoot: paths.resolveRelativePathWithinRoot,
-      optionOnNotFound: ProjectFaviconResolver.optionOnNotFound,
     };
   }),
 );

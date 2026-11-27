@@ -4,10 +4,7 @@ import {
   validateRichChoiceSelection,
   validateRichFormSubmission,
   type RichActionContinuation,
-  type RichChoiceChecklistComponent,
   type RichComponentId,
-  type RichFormComponent,
-  type RichFormFieldValue,
   type RichUiPersistedComponent,
   type RichViewCreateError,
   type RichViewInvalidationReason,
@@ -34,25 +31,9 @@ export function extractReferencedSourcesFromComponents(
   return refs;
 }
 
-function validateRichViewActionContinuationWithValidators(
+export function validateRichViewActionContinuation(
   envelope: RichViewServerActionEnvelope,
   components: ReadonlyArray<RichUiPersistedComponent>,
-  validators: {
-    readonly validateChoiceSelection: (
-      component: RichChoiceChecklistComponent,
-      selectedOptionIds: ReadonlyArray<string>,
-    ) =>
-      | {
-          readonly ok: true;
-          readonly selectedOptionIds: ReadonlyArray<string>;
-          readonly selectedLabels: ReadonlyArray<string>;
-        }
-      | { readonly ok: false };
-    readonly validateFormSubmission: (
-      component: RichFormComponent,
-      values: Readonly<Record<string, RichFormFieldValue>>,
-    ) => boolean;
-  },
 ):
   | { readonly ok: true; readonly continuation: RichActionContinuation | null }
   | {
@@ -76,7 +57,7 @@ function validateRichViewActionContinuationWithValidators(
     if (envelope.actionKind === "continue_with_selection" && component.allowContinue === false) {
       return { ok: false, reason: "component_not_interactive" };
     }
-    const checked = validators.validateChoiceSelection(component, envelope.payload.selectedOptionIds);
+    const checked = validateRichChoiceSelection(component, envelope.payload.selectedOptionIds);
     if (!checked.ok) return { ok: false, reason: "invalid_selection" };
     if (envelope.actionKind === "choice_submit") return { ok: true, continuation: null };
     return {
@@ -96,49 +77,24 @@ function validateRichViewActionContinuationWithValidators(
   }
 
   if (component.kind !== "form") return { ok: false, reason: "component_not_interactive" };
-  return validators.validateFormSubmission(component, envelope.payload.values)
+  return validateRichFormSubmission(component, envelope.payload.values)
     ? { ok: true, continuation: null }
     : { ok: false, reason: "invalid_form_values" };
 }
 
-export function validateRichViewActionContinuation(
-  envelope: RichViewServerActionEnvelope,
-  components: ReadonlyArray<RichUiPersistedComponent>,
-) {
-  return validateRichViewActionContinuationWithValidators(envelope, components, {
-    validateChoiceSelection: validateRichChoiceSelection,
-    validateFormSubmission: validateRichFormSubmission,
-  });
-}
-
 const decodeSafeRichTitle = Schema.decodeUnknownResult(SafeRichNonEmptyText(160));
 
-function validateRichViewWriteInputWithParser(
-  input: {
-    readonly components: unknown;
-    readonly title?: string | null;
-  },
-  parseComponents: (rawComponents: unknown) =>
-    | {
-        readonly ok: true;
-        readonly components: ReadonlyArray<RichUiPersistedComponent>;
-      }
-    | {
-        readonly ok: false;
-        readonly reason:
-          | "components_not_array"
-          | "empty_components"
-          | "too_many_components"
-          | "view_size_exceeded";
-      },
-):
+export function validateRichViewWriteInput(input: {
+  readonly components: unknown;
+  readonly title?: string | null;
+}):
   | {
       readonly ok: true;
       readonly components: ReadonlyArray<RichUiPersistedComponent>;
       readonly title: string | null;
     }
   | { readonly ok: false; readonly error: RichViewCreateError } {
-  const parsed = parseComponents(input.components);
+  const parsed = parseRichViewComponents(input.components);
   if (!parsed.ok) return { ok: false, error: { _tag: "invalid_view", reason: parsed.reason } };
   if (input.title === undefined || input.title === null) {
     return { ok: true, components: parsed.components, title: null };
@@ -148,13 +104,6 @@ function validateRichViewWriteInputWithParser(
     return { ok: false, error: { _tag: "invalid_view", reason: "invalid_title" } };
   }
   return { ok: true, components: parsed.components, title: decoded.success };
-}
-
-export function validateRichViewWriteInput(input: {
-  readonly components: unknown;
-  readonly title?: string | null;
-}) {
-  return validateRichViewWriteInputWithParser(input, parseRichViewComponents);
 }
 
 /** Collect componentIds that degraded or invalidated during validation or live source checks. */

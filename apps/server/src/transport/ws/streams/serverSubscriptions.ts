@@ -31,7 +31,11 @@ import type * as ProviderRegistry from "../../../execution/provider/registry/Pro
 import type * as ResourceTelemetry from "../../../host/perception/telemetry/ResourceTelemetry.ts";
 import { rpcInitialItems } from "../session/rpcInitialItems.ts";
 import type * as ServerLifecycleEvents from "../../../platform/lifecycle/serverLifecycleEvents.ts";
-import * as ServerSettings from "../../../host/settings/serverSettings.ts";
+import {
+  redactServerSettingsForClient,
+  type ServerSettingsService,
+} from "../../../host/settings/serverSettings.ts";
+import { SettingsDriverMetadataRef } from "../../../host/settings/settingsDriverMetadata.ts";
 
 const PROVIDER_STATUS_DEBOUNCE_MS = 200;
 
@@ -140,10 +144,7 @@ export function subscribeServerConfigStream<EConfig, RConfig>(
       "listInstances"
     >;
     readonly keybindings: Pick<Keybindings.Keybindings["Service"], "subscribeChanges">;
-    readonly serverSettings: Pick<
-      ServerSettings.ServerSettingsService["Service"],
-      "subscribeChanges"
-    >;
+    readonly serverSettings: Pick<ServerSettingsService["Service"], "subscribeChanges">;
     readonly remoteOpenTargets: RemoteOpenTargets.RemoteOpenTargets["Service"];
     readonly directEndpoints: Pick<
       DirectEndpoints.DirectEndpoints["Service"],
@@ -209,6 +210,7 @@ export function subscribeServerConfigStream<EConfig, RConfig>(
       // Buffer changes through discovery and the initial snapshot's send.
       const keybindingsChanges = yield* deps.keybindings.subscribeChanges;
       const settingsChanges = yield* deps.serverSettings.subscribeChanges;
+      const driverMetadata = yield* SettingsDriverMetadataRef;
       const remoteTargets = yield* Effect.forkScoped(deps.remoteOpenTargets.resolveTargets(), {
         startImmediately: true,
       });
@@ -255,16 +257,13 @@ export function subscribeServerConfigStream<EConfig, RConfig>(
               })),
             )
           : Stream.empty;
-      const settingsUpdates = settingsChanges.pipe(
-        Stream.map((settings) =>
-          ServerSettings.redactServerSettingsForClient(settings, deps.settingsClient),
-        ),
-        Stream.map((settings) => ({
-          version: 1 as const,
-          type: "settingsUpdated" as const,
-          payload: { settings },
-        })),
-      );
+      const settingsUpdates = Stream.map(settingsChanges, (settings) => ({
+        version: 1 as const,
+        type: "settingsUpdated" as const,
+        payload: {
+          settings: redactServerSettingsForClient(settings, deps.settingsClient, driverMetadata),
+        },
+      }));
 
       const liveUpdates = Stream.merge(
         keybindingsUpdates,

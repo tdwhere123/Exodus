@@ -55,7 +55,7 @@ import {
   TerminalSessionSnapshot,
   TerminalWriteInput,
 } from "../../workspace/terminal/terminal.ts";
-import { WS_METHODS } from "./rpcMethods.ts";
+import { WS_METHODS } from "../command/rpcMethods.ts";
 
 const WsTerminalOpenRpc = Rpc.make(WS_METHODS.terminalOpen, {
   payload: TerminalOpenInput,

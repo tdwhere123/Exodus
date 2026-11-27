@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-import { SecretProviderSlug } from "../../access/secrets/secretReference.ts";
+import { SecretProviderSlug } from "../../protocol/identity/secretReference.ts";
 import { TrimmedNonEmptyString, TrimmedString } from "../../protocol/identity/baseSchemas.ts";
 import { ProviderInstanceId } from "../../protocol/identity/providerInstance.ts";
 import { SettingsSecretValue } from "./settingsSecretValue.ts";

@@ -97,7 +97,7 @@ export const layerSourceAccessLookupPort = Layer.effect(
       ),
       readSnapshotDisclosures: Effect.fn("accessHostPorts.readSnapshotDisclosures")(
         function* (snapshotId) {
-          const snapshot = yield* readExecutionSnapshot({ snapshotId: snapshotId as never });
+          const snapshot = yield* readExecutionSnapshot({ snapshotId });
           return snapshot?.disclosures;
         },
       ),
