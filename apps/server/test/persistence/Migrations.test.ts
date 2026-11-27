@@ -971,6 +971,157 @@ describe("runMigrations", () => {
       }).pipe(Effect.provide(observationLedger)),
   );
 
+  it.effect("restores a newer snapshot after a delayed observation refills the entity", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA foreign_keys = ON`;
+      yield* runMigrations({ toMigrationInclusive: 3 });
+      yield* prepareObservationLedgerPredecessor();
+      yield* seedObservationLedgerPredecessor();
+      yield* seedObservationRotation();
+      yield* runMigrations({ toMigrationInclusive: 16 });
+      assert.deepStrictEqual((yield* readHistory).at(-1), [16, "ObservationLedgerHardening"]);
+
+      const sink = yield* ObservationFactSink;
+      const latest = {
+        dedupeKey: "latest-snapshot",
+        entityKey: "issue:latest",
+        occurredAt: "2026-11-26T10:20:00.000Z",
+        stateSnapshot: { open: false },
+        summary: "Issue snapshot",
+        payload: {},
+      };
+      const keptKey = "issue:kept";
+      const original = yield* sink.commit(
+        {
+          ...batch([], 3, observationScope),
+          facts: [latest, { ...latest, dedupeKey: "kept-snapshot", entityKey: keptKey }],
+        },
+        EntityVersion.make(2),
+      );
+      // Give the matching row a timestamp distinct from its retained fact's commit time.
+      const keptUpdatedAt = "2026-11-26T10:21:00.000Z";
+      yield* sql`
+        UPDATE exodus_observation_entities SET updated_at = ${keptUpdatedAt}
+        WHERE subscription_id = ${observationScope.subscriptionId} AND entity_key = ${keptKey}
+      `;
+      const query = yield* ObservationTruthQuery;
+      const { entities: originalEntities } = yield* query.readTruthSnapshot(observationScope);
+      assert.deepStrictEqual(
+        originalEntities.find(({ entityKey }) => entityKey === latest.entityKey)?.sourceRef,
+        original.recordedFacts[0]!.sourceRef,
+      );
+      assert.equal(
+        originalEntities.find(({ entityKey }) => entityKey === keptKey)?.updatedAt,
+        keptUpdatedAt,
+      );
+
+      // Recreate the entity loss while keeping the original observation event.
+      yield* sql`
+        DELETE FROM exodus_observation_entities
+        WHERE subscription_id = ${observationScope.subscriptionId} AND entity_key = ${latest.entityKey}
+      `;
+      const delayed = {
+        ...latest,
+        dedupeKey: "delayed-snapshot",
+        occurredAt: "2026-11-26T10:15:00.000Z",
+        stateSnapshot: { open: true },
+      };
+      const delayedReceipt = yield* sink.commit(
+        { ...batch([], 4, observationScope), facts: [delayed] },
+        EntityVersion.make(3),
+      );
+      const before = yield* query.readTruthSnapshot(observationScope);
+      const refilled = before.entities.find(({ entityKey }) => entityKey === delayed.entityKey);
+      assert.equal(refilled?.observedAt, delayed.occurredAt);
+      assert.deepStrictEqual(refilled?.state, delayed.stateSnapshot);
+      assert.deepStrictEqual(refilled?.sourceRef, delayedReceipt.recordedFacts[0]!.sourceRef);
+
+      assert.deepStrictEqual(yield* runMigrations(), [[17, "ObservationLedgerGenerationRepair"]]);
+      const repaired = yield* query.readTruthSnapshot(observationScope);
+      assert.deepStrictEqual(repaired.entities, originalEntities);
+      assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+    }).pipe(Effect.provide(observationLedger)),
+  );
+
+  it.effect("removes a delayed snapshot admitted while the replacement baseline was hidden", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA foreign_keys = ON`;
+      yield* runMigrations({ toMigrationInclusive: 3 });
+      yield* prepareObservationLedgerPredecessor();
+      yield* seedObservationLedgerPredecessor();
+      yield* seedObservationRotation();
+      yield* runMigrations({ toMigrationInclusive: 16 });
+      assert.deepStrictEqual((yield* readHistory).at(-1), [16, "ObservationLedgerHardening"]);
+
+      const sink = yield* ObservationFactSink;
+      const capturedAt = "2026-11-26T10:20:00.000Z";
+      const replacement = {
+        baselineId: "replacement",
+        capturedAt,
+        replacesPriorBaseline: true,
+        entities: [{ entityKey: "issue:baseline", observedAt: capturedAt, state: null }],
+      };
+      const replacementBatch = batch([], 3, observationScope);
+      yield* sink.commit(
+        {
+          ...replacementBatch,
+          baselineSnapshot: replacement,
+          coverageInterval: {
+            ...replacementBatch.coverageInterval,
+            historyGap: { reason: resetReason, gapFromAt: now, gapThroughAt: now, detectedAt: now },
+          },
+        },
+        EntityVersion.make(2),
+      );
+      const query = yield* ObservationTruthQuery;
+      const original = yield* query.readTruthSnapshot(observationScope);
+      assert.deepStrictEqual(original.baseline, replacement);
+      assert.deepStrictEqual(
+        original.entities.map(({ entityKey }) => entityKey),
+        ["issue:baseline"],
+      );
+
+      // Counting the carried gap as a reset stranded the replacement in the preceding generation.
+      yield* sql`UPDATE exodus_observation_subscriptions SET collection_generation = 3`;
+      yield* sql`DELETE FROM exodus_observation_entities WHERE entity_key = 'issue:baseline'`;
+      const delayed = {
+        dedupeKey: "removed-snapshot",
+        entityKey: "issue:removed",
+        occurredAt: "2026-11-26T10:15:00.000Z",
+        stateSnapshot: { open: true },
+        summary: "Issue snapshot",
+        payload: {},
+      };
+      const valid = {
+        ...delayed,
+        dedupeKey: "kept-snapshot",
+        entityKey: "issue:kept",
+        occurredAt: "2026-11-26T10:25:00.000Z",
+      };
+      const receipt = yield* sink.commit(
+        { ...batch([], 4, observationScope), facts: [delayed, valid] },
+        EntityVersion.make(3),
+      );
+      const before = yield* query.readTruthSnapshot(observationScope);
+      assert.isNull(before.baseline);
+      assert.deepStrictEqual(
+        before.entities.map(({ entityKey }) => entityKey),
+        ["issue:kept", "issue:removed"],
+      );
+      const [kept, removed] = before.entities;
+      assert.deepStrictEqual(removed!.sourceRef, receipt.recordedFacts[0]!.sourceRef);
+      assert.deepStrictEqual(kept!.sourceRef, receipt.recordedFacts[1]!.sourceRef);
+
+      assert.deepStrictEqual(yield* runMigrations(), [[17, "ObservationLedgerGenerationRepair"]]);
+      const repaired = yield* query.readTruthSnapshot(observationScope);
+      assert.deepStrictEqual(repaired.baseline, replacement);
+      assert.deepStrictEqual(repaired.entities, [...original.entities, kept!]);
+      assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+    }).pipe(Effect.provide(observationLedger)),
+  );
+
   it.effect("preserves both events when repaired generations share a dedupe key", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

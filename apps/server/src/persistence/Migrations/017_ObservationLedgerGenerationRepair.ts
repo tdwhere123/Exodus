@@ -8,6 +8,29 @@ export default Effect.gen(function* () {
   yield* reconstructCollectionGenerations();
 
   // The last replacement clears earlier state and sets the cutoff for subsequent snapshots.
+  const replacementBaselines = sql`
+    SELECT subscription_id, sequence, occurred_at FROM (
+      SELECT b.subscription_id, c.sequence, e.occurred_at,
+        row_number() OVER (PARTITION BY b.subscription_id ORDER BY c.sequence DESC) AS precedence
+      FROM exodus_observation_subscriptions s
+      JOIN exodus_observation_baselines b USING (subscription_id, collection_generation)
+      JOIN exodus_observation_events e USING (event_id, subscription_id, collection_generation)
+      JOIN exodus_observation_changes c USING (event_id, subscription_id)
+      WHERE e.payload_json ->> '$.replacesPriorBaseline' = 1
+    ) WHERE precedence = 1
+  `;
+  yield* sql`
+    WITH replacements AS (${replacementBaselines})
+    DELETE FROM exodus_observation_entities AS entity WHERE EXISTS (
+      SELECT 1 FROM exodus_observation_events e
+      JOIN exodus_observation_changes c USING (event_id, subscription_id)
+      JOIN replacements r USING (subscription_id)
+      WHERE e.subscription_id = entity.subscription_id
+        AND e.source_id = entity.source_id AND e.source_revision = entity.source_revision
+        AND (c.sequence < r.sequence OR (e.is_baseline = 0 AND e.occurred_at <= r.occurred_at))
+    )
+  `;
+
   // The sink prefers newer observations, breaking ties by commit order and baseline array order.
   yield* sql`
     WITH current_events AS (
@@ -20,17 +43,11 @@ export default Effect.gen(function* () {
       WHERE b.event_id IS NOT NULL
         OR (e.is_baseline = 0 AND json_type(e.fact_details_json, '$.stateSnapshot') IS NOT NULL)
     ),
-    replacements AS (
-      SELECT subscription_id, max(sequence) AS sequence
-      FROM current_events
-      WHERE is_registered_baseline AND payload_json ->> '$.replacesPriorBaseline' = 1
-      GROUP BY subscription_id
-    ),
+    replacements AS (${replacementBaselines}),
     replay_events AS (
-      SELECT e.*, replacement.occurred_at AS replacement_captured_at
+      SELECT e.*, r.occurred_at AS replacement_captured_at
       FROM current_events e
       LEFT JOIN replacements r USING (subscription_id)
-      LEFT JOIN current_events replacement ON replacement.sequence = r.sequence
       WHERE r.sequence IS NULL OR e.sequence >= r.sequence
     ),
     candidates AS (
@@ -61,6 +78,18 @@ export default Effect.gen(function* () {
     )
     SELECT subscription_id, entity_key, state_json, source_id, source_revision, observed_at, updated_at
     FROM ranked WHERE precedence = 1
-    ON CONFLICT (subscription_id, entity_key) DO NOTHING
+    ON CONFLICT (subscription_id, entity_key) DO UPDATE SET
+      state_json = excluded.state_json, source_id = excluded.source_id,
+      source_revision = excluded.source_revision, observed_at = excluded.observed_at,
+      updated_at = excluded.updated_at
+    WHERE excluded.observed_at > exodus_observation_entities.observed_at
+      OR (
+        excluded.observed_at = exodus_observation_entities.observed_at
+        AND (
+          excluded.source_id <> exodus_observation_entities.source_id
+          OR excluded.source_revision <> exodus_observation_entities.source_revision
+          OR excluded.state_json <> exodus_observation_entities.state_json
+        )
+      )
   `;
 });
