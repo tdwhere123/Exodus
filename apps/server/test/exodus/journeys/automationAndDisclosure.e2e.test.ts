@@ -1,22 +1,26 @@
 import { assert, expect, it } from "@effect/vitest";
-import { CommandId, MessageId, RunId, ThreadId } from "@exodus/contracts";
 import {
+  CommandId,
+  MessageId,
+  RunId,
+  ThreadId,
   AutomationGrantId,
   BindingId,
   ConversationId,
   EntityVersion,
-  GrantSourceDisclosureCommand,
   ObservationDeliveryId,
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
   Revision,
-  RevokeSourceDisclosureCommand,
   RoomId,
   SourceDisclosureId,
-  type ObservationRule,
-  ThinObservationWakeHeader,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import {
+  GrantSourceDisclosureCommand,
+  RevokeSourceDisclosureCommand,
+} from "@exodus/contracts/automation";
+import { ThinObservationWakeHeader, type ObservationRule } from "@exodus/contracts/observation";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";

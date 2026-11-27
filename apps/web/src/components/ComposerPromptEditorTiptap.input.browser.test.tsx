@@ -7,12 +7,9 @@ import {
   useRetainedContextPayloads,
 } from "./chat/composerContextUndo";
 
-import {
-  ComposerContextId,
-  type ComposerContextRecord,
-  EnvironmentId,
-  type ServerProviderSkill,
-} from "@exodus/contracts";
+import { ComposerContextId, type ComposerContextRecord } from "@exodus/contracts/content";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ServerProviderSkill } from "@exodus/contracts/host";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextFragment,

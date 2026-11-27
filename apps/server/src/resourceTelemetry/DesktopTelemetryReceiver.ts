@@ -6,14 +6,14 @@ import * as NodeTls from "node:tls";
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import {
   DesktopHostTelemetryMessage,
+  DesktopTelemetryControlMessage,
   type DesktopHostTelemetryMessage as DesktopHostTelemetryMessageValue,
   type DesktopHostTelemetrySnapshot,
   type DesktopShellEnvironmentSnapshot,
-  DesktopTelemetryControlMessage,
   type DesktopUpdateChannel,
   type DesktopUpdateStatusReport,
   type ResourceTelemetrySourceStatus,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { resolveServerBackgroundActivitySettings } from "@exodus/shared/backgroundActivitySettings";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { applyShellEnvironment } from "@exodus/shared/shell";

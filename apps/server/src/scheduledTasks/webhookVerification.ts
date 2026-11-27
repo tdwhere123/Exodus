@@ -1,4 +1,4 @@
-import type { ScheduledTaskWebhookSignature } from "@exodus/contracts";
+import type { ScheduledTaskWebhookSignature } from "@exodus/contracts/legacy-ade";
 import * as Digest from "effect/crypto/Digest";
 import * as Mac from "effect/crypto/Mac";
 import * as Effect from "effect/Effect";

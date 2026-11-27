@@ -1,4 +1,4 @@
-import type { ServerSelfUpdateOutcome } from "@exodus/contracts";
+import type { ServerSelfUpdateOutcome } from "@exodus/contracts/host";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";

@@ -10,14 +10,16 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-  type ModelSelection,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2Run,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  ModelSelection,
+  OrchestrationV2AppThread,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2Run,
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
 import {

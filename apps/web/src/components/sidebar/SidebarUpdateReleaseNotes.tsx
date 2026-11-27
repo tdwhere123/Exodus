@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopUpdateState } from "@exodus/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@exodus/contracts/host";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { ExternalLinkIcon } from "lucide-react";
 

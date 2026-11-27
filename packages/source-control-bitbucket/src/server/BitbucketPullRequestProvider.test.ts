@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@exodus/contracts";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";

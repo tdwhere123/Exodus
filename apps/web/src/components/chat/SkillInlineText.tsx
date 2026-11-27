@@ -1,5 +1,6 @@
 import { collectComposerModelMentions } from "@exodus/client-runtime/composer-model-mentions";
-import type { EnvironmentId, ScopedThreadRef, ServerProviderSkill } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef, ServerProviderSkill } from "@exodus/contracts/host";
 import { formatProviderSkillDisplayName } from "@exodus/shared/inlineSkills";
 import { T, useGT } from "gt-react";
 import { Children, cloneElement, isValidElement, type ReactNode } from "react";

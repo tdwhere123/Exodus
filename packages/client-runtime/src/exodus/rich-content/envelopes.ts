@@ -1,18 +1,18 @@
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type { EntityVersion } from "@exodus/contracts/protocol/identity";
 import {
-  type CommandEnvelope,
-  type EntityVersion,
+  RichViewActionCommand,
+  RichViewActionCommandPayload,
+  RichViewLocalActionEnvelope,
+  RichViewServerActionEnvelope,
   type RichActionId,
   type RichArtifactPreviewMode,
   type RichComponentId,
   type RichFormFieldValue,
-  RichViewActionCommand,
-  RichViewActionCommandPayload,
   type RichViewActionEnvelope,
   type RichViewId,
-  RichViewLocalActionEnvelope,
-  RichViewServerActionEnvelope,
-  type SourceRevisionRef,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/content";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
 import * as Schema from "effect/Schema";
 
 import { makeCommandEnvelope } from "../command.ts";

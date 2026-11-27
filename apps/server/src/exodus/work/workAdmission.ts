@@ -3,27 +3,28 @@ import {
   PositiveInt,
   ProjectId,
   ThreadId,
+  BindingId,
+  ExecutionBindingProjection,
+  Revision,
+  WorkAttemptId,
   type NodeId,
   type RunId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { GrantBotProjectCommand, type ExecutionCallerContext } from "@exodus/contracts/access";
+import { MessageId as OriginMessageId } from "@exodus/contracts/conversation";
 import {
-  BindingId,
-  GrantBotProjectCommand,
-  MessageId as OriginMessageId,
-  ExecutionBindingProjection,
-  type ExecutionDisclosureRef,
-  Revision,
   ToolId,
-  WorkAttemptId,
   ExplicitPiModelSelection,
-  type CommandEnvelope,
-  type DomainProjectionChange,
-  type ExecutionCallerContext,
-  type StartWorkerPayload,
-  type WorkOrigin,
-  type WorkLaunchMode,
-  type WorkItem,
-} from "@exodus/contracts/exodus";
+  type ExecutionDisclosureRef,
+} from "@exodus/contracts/execution";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import type {
+  StartWorkerPayload,
+  WorkOrigin,
+  WorkLaunchMode,
+  WorkItem,
+} from "@exodus/contracts/work";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import { canonicalizeToolId } from "@exodus/provider-core/server/toolCeiling";
 import * as DateTime from "effect/DateTime";
@@ -111,7 +112,7 @@ export const readWorkerOrigin = Effect.fn("WorkerAdmission.readOrigin")(function
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [binding] = yield* sql<
-    ExecutionCallerContext & { readonly roomId: import("@exodus/contracts/exodus").RoomId | null }
+    ExecutionCallerContext & { readonly roomId: import("@exodus/contracts/protocol/identity").RoomId | null }
   >`
     SELECT b.binding_id AS bindingId, b.conversation_id AS conversationId, b.bot_id AS botId,
            b.kind, b.generation, b.project_id AS projectId, b.thread_id AS threadId,

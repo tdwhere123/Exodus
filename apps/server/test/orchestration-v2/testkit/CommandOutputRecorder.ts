@@ -1,4 +1,4 @@
-import type { TurnItemId } from "@exodus/contracts";
+import type { TurnItemId } from "@exodus/contracts/protocol/identity";
 import {
   appendTerminalOutput,
   EMPTY_TERMINAL_OUTPUT,

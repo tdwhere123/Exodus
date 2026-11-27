@@ -10,7 +10,8 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
-import type { EnvironmentId, PullRequestDiffStat, PullRequestListInput } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { PullRequestDiffStat, PullRequestListInput } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";

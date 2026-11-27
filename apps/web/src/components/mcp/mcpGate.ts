@@ -1,9 +1,9 @@
 import type {
   EnvironmentCloudLinkStateResult,
   EnvironmentConnectReachability,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import type { Discovery } from "@exodus/client-runtime/relay";
-import type { RelayManagedEndpoint } from "@exodus/contracts/relay";
+import type { RelayManagedEndpoint } from "@exodus/contracts/host/relay";
 
 import { msg } from "gt-react";
 

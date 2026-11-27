@@ -1,13 +1,13 @@
 import {
+  TextGeneratorError,
+  textGeneratorForSelection,
   type ListTextGeneratorModelsInput,
   type ListTextGeneratorModelsResult,
-  type ProviderInstanceId,
-  TextGenerationError,
   type TextGeneratorConfig,
-  TextGeneratorError,
   type TextGeneratorModel,
-  textGeneratorForSelection,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import { TextGenerationError } from "@exodus/contracts/workspace";
 import * as TextGenerationOperations from "@exodus/provider-core/server/textGenerationOperations";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as Context from "effect/Context";

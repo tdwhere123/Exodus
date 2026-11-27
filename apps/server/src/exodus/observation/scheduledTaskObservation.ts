@@ -1,15 +1,17 @@
-import { ScheduledTaskError, ScheduledTaskSchedule, type ScheduledTask } from "@exodus/contracts";
+import {
+  ScheduledTaskError,
+  ScheduledTaskSchedule,
+  type ScheduledTask,
+} from "@exodus/contracts/legacy-ade";
 import {
   EntityVersion,
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
-  AutomationRuleAction,
-  AutomationRuleProposal,
-  type ExecutionCallerContext,
-  type ObservationRule,
-  type ObservationSubscription,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { AutomationRuleAction, AutomationRuleProposal } from "@exodus/contracts/automation";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import type { ObservationRule, ObservationSubscription } from "@exodus/contracts/observation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

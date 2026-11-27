@@ -37,29 +37,33 @@ import {
   type WorkLogToolLifecycleStatus,
   workEntryHiddenByToolCallVisibility,
 } from "@exodus/client-runtime/work-log/presentation";
-import type { ToolCallVisibility } from "@exodus/contracts/settings";
+import type { ToolCallVisibility } from "@exodus/contracts/host/settings";
 import {
   resolveExodusMcpToolDefinition,
   type ExodusMcpToolLogo,
   type ExodusMcpToolPresentation,
 } from "@exodus/shared/exodusMcpToolPresentation";
 import { resolveExodusMcpToolPresentation } from "@exodus/shared/exodusMcpToolPresentationCopy";
-import type {
-  ChatAttachment,
-  MessageId,
-  OrchestrationV2Actor,
-  OrchestrationV2CreationSource,
-  OrchestrationV2ExecutionNode,
-  OrchestrationMessageContext,
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2RunAttempt,
-  OrchestrationV2RunStatus,
-  OrchestrationV2TurnItem,
-  OrchestrationV2UserMessageInputIntent,
-  RunAttemptId,
-  ScheduledTaskId,
-} from "@exodus/contracts";
-import { idleCompactionOf, isCompactionCommandMessage, RunId, ThreadId } from "@exodus/contracts";
+import type { ChatAttachment, OrchestrationMessageContext } from "@exodus/contracts/content";
+import {
+  RunId,
+  ThreadId,
+  type MessageId,
+  type RunAttemptId,
+  type ScheduledTaskId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  idleCompactionOf,
+  isCompactionCommandMessage,
+  type OrchestrationV2Actor,
+  type OrchestrationV2CreationSource,
+  type OrchestrationV2ExecutionNode,
+  type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2RunAttempt,
+  type OrchestrationV2RunStatus,
+  type OrchestrationV2TurnItem,
+  type OrchestrationV2UserMessageInputIntent,
+} from "@exodus/contracts/execution";
 import {
   classifyToolActivity,
   collectToolFilePaths,
@@ -133,7 +137,7 @@ export interface ThreadFeedActivity {
 }
 
 export interface ThreadFeedMessage {
-  readonly context?: import("@exodus/contracts").OrchestrationMessageContext | undefined;
+  readonly context?: import("@exodus/contracts/content").OrchestrationMessageContext | undefined;
   readonly id: MessageId;
   readonly role: "user" | "assistant";
   readonly text: string;
@@ -145,8 +149,8 @@ export interface ThreadFeedMessage {
   readonly creationSource?: OrchestrationV2CreationSource;
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly senderThreadId?: ThreadId;
-  readonly linkedSender?: import("@exodus/contracts").OrchestrationV2LinkedSender;
-  readonly idleCompaction?: import("@exodus/contracts").OrchestrationV2IdleCompaction;
+  readonly linkedSender?: import("@exodus/contracts/execution").OrchestrationV2LinkedSender;
+  readonly idleCompaction?: import("@exodus/contracts/execution").OrchestrationV2IdleCompaction;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
   readonly sourceThreadId: ThreadId;
   readonly createdAt: string;

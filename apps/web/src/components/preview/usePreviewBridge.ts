@@ -1,10 +1,6 @@
-import type {
-  DesktopPreviewTabState,
-  PreviewReportStatusInput,
-  PreviewSessionSnapshot,
-  ScopedThreadRef,
-  ThreadId,
-} from "@exodus/contracts";
+import type { DesktopPreviewTabState, ScopedThreadRef } from "@exodus/contracts/host";
+import type { PreviewReportStatusInput, PreviewSessionSnapshot } from "@exodus/contracts/workspace";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { recordFaviconForThread } from "~/browserFaviconStore";

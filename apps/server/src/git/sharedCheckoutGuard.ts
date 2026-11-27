@@ -1,8 +1,6 @@
-import {
-  GitCommandError,
-  type OrchestrationV2ThreadShell,
-  type ProjectId,
-} from "@exodus/contracts";
+import { GitCommandError } from "@exodus/contracts/workspace";
+import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 
 import * as GitWorkflowService from "./GitWorkflowService.ts";

@@ -1,4 +1,5 @@
-import { EnvironmentId, WS_METHODS } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 

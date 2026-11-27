@@ -5,7 +5,7 @@ import {
   type MaintainerEditsChoice,
 } from "@exodus/client-runtime/pull-request-editing";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import type { PullRequestDetail } from "@exodus/contracts";
+import type { PullRequestDetail } from "@exodus/contracts/workspace";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";
 import { useRef, useState } from "react";

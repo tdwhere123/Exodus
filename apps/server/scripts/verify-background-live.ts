@@ -17,13 +17,15 @@ import { RpcClient, RpcSerialization } from "effect/rpc";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_PROTOCOL_HEADER,
+} from "@exodus/contracts/host";
+import {
   CommandId,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
-  WsRpcGroup,
-  type OrchestrationV2ThreadProjection,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { WsRpcGroup } from "@exodus/contracts/protocol/rpc";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 
 const { values } = NodeUtil.parseArgs({
   options: {

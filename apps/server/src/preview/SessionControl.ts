@@ -1,4 +1,4 @@
-import { PreviewAutomationControlReason } from "@exodus/contracts";
+import { PreviewAutomationControlReason } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

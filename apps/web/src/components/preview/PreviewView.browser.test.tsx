@@ -3,10 +3,9 @@ import {
   DEFAULT_BROWSER_PROFILE_ID,
   DEFAULT_PREVIEW_APPEARANCE,
   DEFAULT_PREVIEW_ZOOM_FACTOR,
-  EnvironmentId,
   FILL_PREVIEW_VIEWPORT,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

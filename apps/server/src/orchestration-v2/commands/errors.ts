@@ -1,11 +1,9 @@
+import { CommandId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  CommandId,
-  type OrchestrationV2ServerCommand,
-  ProviderInstanceId,
   ProviderInteractionMode,
   RuntimeMode,
-  ThreadId,
-} from "@exodus/contracts";
+  type OrchestrationV2ServerCommand,
+} from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

@@ -1,7 +1,14 @@
 // @effect-diagnostics globalFetchInEffect:off -- exercise real loopback status mapping.
 import { expect, it } from "@effect/vitest";
-import { MessageId, ProviderInstanceId, RunId } from "@exodus/contracts";
-import { ExecutionSnapshotId, RequestId, Revision, SourceId } from "@exodus/contracts/exodus";
+import {
+  MessageId,
+  ProviderInstanceId,
+  RunId,
+  RequestId,
+  Revision,
+  SourceId,
+} from "@exodus/contracts/protocol/identity";
+import { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import { EXECUTION_BOOTSTRAP_PATH } from "@exodus/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

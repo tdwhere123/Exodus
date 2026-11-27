@@ -6,12 +6,10 @@ import { createWorkspaceFocusController, workspaceAreaProps } from "../lib/works
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
 import {
   DEFAULT_CLIENT_SETTINGS,
-  EnvironmentId,
   type LocalApi,
-  ProjectId,
-  ThreadId,
   type ScopedThreadRef,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { isMacPlatform } from "@exodus/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";

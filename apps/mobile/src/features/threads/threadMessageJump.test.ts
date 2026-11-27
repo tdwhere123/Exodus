@@ -1,4 +1,4 @@
-import { MessageId } from "@exodus/contracts";
+import { MessageId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { pendingThreadMessageJump, requestThreadMessageJump } from "./threadMessageJump";

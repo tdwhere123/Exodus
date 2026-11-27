@@ -1,17 +1,21 @@
-import { EventId, NonNegativeInt, PositiveInt } from "@exodus/contracts";
 import {
-  type InternalFault,
+  EventId,
+  NonNegativeInt,
+  PositiveInt,
+  RequestId,
+} from "@exodus/contracts/protocol/identity";
+import type { InternalFault } from "@exodus/contracts/protocol/command";
+import {
   ObservationInstant,
   ObservationProjectionChange,
+  ObservationSubscription,
   type ObservationProjectionSnapshot,
   type ObservationProjectionSnapshotPage,
   type ObservationProjectionStreamItem,
   type ObservationSnapshotRequest,
   type ObservationSubscribeRequest,
-  ObservationSubscription,
-  ProjectionCursor,
-  RequestId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/observation";
+import { ProjectionCursor } from "@exodus/contracts/protocol/projection";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

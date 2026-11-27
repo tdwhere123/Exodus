@@ -1,4 +1,4 @@
-import type { ProviderInstanceEnvironment } from "@exodus/contracts";
+import type { ProviderInstanceEnvironment } from "@exodus/contracts/protocol/identity";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 

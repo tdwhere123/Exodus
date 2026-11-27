@@ -1,4 +1,5 @@
-import { DEFAULT_SERVER_SETTINGS, ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
+import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "@effect/vitest";
 
 import { filterSharedServerPatch } from "../../src/state/sharedSettings.ts";

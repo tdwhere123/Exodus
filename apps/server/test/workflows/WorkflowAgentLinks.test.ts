@@ -1,5 +1,6 @@
-import { EnvironmentId, OrchestratorMcpFailure, type PeerLink } from "@exodus/contracts";
-import { BotId } from "@exodus/contracts/exodus";
+import { EnvironmentId, BotId } from "@exodus/contracts/protocol/identity";
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import type { PeerLink } from "@exodus/contracts/host";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

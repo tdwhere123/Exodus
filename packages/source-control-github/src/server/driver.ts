@@ -1,4 +1,7 @@
-import { SourceControlSignInError, type SourceControlProviderKind } from "@exodus/contracts";
+import {
+  SourceControlSignInError,
+  type SourceControlProviderKind,
+} from "@exodus/contracts/workspace";
 import {
   defineSourceControlDriver,
   withOwnServices,

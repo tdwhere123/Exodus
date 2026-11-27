@@ -3,9 +3,9 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import {
   ATTACHMENT_UPLOAD_URL_TTL_MS,
-  type AttachmentCreateUploadUrlInput,
   AttachmentUploadSigningKeyError,
-} from "@exodus/contracts";
+  type AttachmentCreateUploadUrlInput,
+} from "@exodus/contracts/content";
 import { isSvgAttachment } from "@exodus/shared/image";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";

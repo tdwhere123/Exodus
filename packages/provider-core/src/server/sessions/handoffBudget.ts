@@ -1,14 +1,14 @@
-import type {
-  ChatAttachment,
-  ModelSelection,
-  OrchestrationV2ThreadProjection,
-  ThreadTokenUsageSnapshot,
-  OrchestrationV2ContextHandoff,
-  OrchestrationV2HistoricalMessage,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2TurnItem,
-} from "@exodus/contracts";
-import { withMessageSenderNote } from "@exodus/contracts";
+import type { ChatAttachment } from "@exodus/contracts/content";
+import {
+  withMessageSenderNote,
+  type ModelSelection,
+  type OrchestrationV2ThreadProjection,
+  type ThreadTokenUsageSnapshot,
+  type OrchestrationV2ContextHandoff,
+  type OrchestrationV2HistoricalMessage,
+  type OrchestrationV2ProviderThread,
+  type OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
 
 import * as Config from "effect/Config";
 

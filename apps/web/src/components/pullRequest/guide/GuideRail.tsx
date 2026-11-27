@@ -1,4 +1,4 @@
-import type { PullRequestReviewGuideStop } from "@exodus/contracts";
+import type { PullRequestReviewGuideStop } from "@exodus/contracts/workspace";
 import { T, useGT, useMessages } from "gt-react";
 import { CheckIcon } from "lucide-react";
 

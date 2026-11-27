@@ -4,7 +4,7 @@ import {
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";

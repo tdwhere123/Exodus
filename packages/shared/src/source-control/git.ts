@@ -1,11 +1,11 @@
+import type { BranchNamingOptions } from "@exodus/contracts/host";
 import type {
-  BranchNamingOptions,
   VcsRef,
   VcsStatusLocalResult,
   VcsStatusRemoteResult,
   VcsStatusResult,
   VcsStatusStreamEvent,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as Arr from "effect/Array";
 import * as Result from "effect/Result";
 

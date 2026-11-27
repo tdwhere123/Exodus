@@ -33,8 +33,9 @@ import {
   sortPinnedThreadsByOrderKey,
   sortSettledThreads,
 } from "@exodus/client-runtime/state/thread-sort";
-import { isListedThreadLineage, type EnvironmentId, type ProjectId } from "@exodus/contracts";
-import type { SnoozePresetSetting } from "@exodus/contracts/settings";
+import { isListedThreadLineage } from "@exodus/contracts/execution";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { SnoozePresetSetting } from "@exodus/contracts/host/settings";
 import type { MenuAction } from "@react-native-menu/menu";
 
 import type { ThreadListProvider } from "../../state/thread-list-environments";

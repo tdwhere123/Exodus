@@ -1,6 +1,7 @@
+import type { AutomationGrant, SourceDisclosureGrant } from "@exodus/contracts/automation";
+import type { BotId, ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import {
-  type AutomationGrant,
-  type BotId,
+  ObservationProjectionStreamItem,
   type ObservationCorrelation,
   type ObservationCoverageInterval,
   type ObservationCursor,
@@ -10,14 +11,11 @@ import {
   type ObservationProjectionEntity,
   type ObservationProjectionKey,
   type ObservationProjectionSnapshot,
-  ObservationProjectionStreamItem,
   type ObservationRule,
   type ObservationSubscribeRequest,
   type ObservationSubscription,
-  type ObservationSubscriptionId,
-  type ProjectionCursor,
-  type SourceDisclosureGrant,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/observation";
+import type { ProjectionCursor } from "@exodus/contracts/protocol/projection";
 import * as Schema from "effect/Schema";
 
 export type { ObservationProjectionSnapshot, ObservationProjectionStreamItem };

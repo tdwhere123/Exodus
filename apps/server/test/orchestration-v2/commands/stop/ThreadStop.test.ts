@@ -5,7 +5,6 @@ import {
   EventId,
   MessageId,
   NodeId,
-  type OrchestrationV2DomainEvent,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -15,8 +14,11 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
-import { BindingId, ConversationId, RoomId } from "@exodus/contracts/exodus";
+  BindingId,
+  ConversationId,
+  RoomId,
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

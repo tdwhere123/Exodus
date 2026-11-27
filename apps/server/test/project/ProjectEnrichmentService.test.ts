@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import type { RepositoryIdentity } from "@exodus/contracts";
+import type { RepositoryIdentity } from "@exodus/contracts/host";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

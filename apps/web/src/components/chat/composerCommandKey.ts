@@ -19,11 +19,8 @@ import {
 } from "../../composer-logic";
 import { type PendingUserInput } from "../../session-logic";
 import { promptSuggestionToAccept } from "./usePromptSuggestion";
-import {
-  type EnvironmentContextRecord,
-  type PreviewAnnotationPayload,
-  type ThreadContextRecord,
-} from "@exodus/contracts";
+import type { EnvironmentContextRecord, ThreadContextRecord } from "@exodus/contracts/content";
+import type { PreviewAnnotationPayload } from "@exodus/contracts/host";
 import { type ReviewCommentContext } from "../../reviewCommentContext";
 import { composerTargetKey } from "../../composerDraftStore";
 import {

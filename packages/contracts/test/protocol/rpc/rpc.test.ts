@@ -1,0 +1,191 @@
+import { describe, expect, it } from "vite-plus/test";
+import * as Exit from "effect/Exit";
+import * as Schema from "effect/Schema";
+
+import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "../../../src/content/artifact/assets.ts";
+import {
+  EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
+  EXODUS_LIFECYCLE_QUERY_METHODS,
+  EXODUS_MILESTONE_DEEP_LINK_METHODS,
+  EXODUS_OBSERVATION_QUERY_METHODS,
+  EXODUS_PERSONA_QUERY_METHODS,
+  EXODUS_RICH_CONTENT_QUERY_METHODS,
+  EXODUS_TIMELINE_QUERY_METHODS,
+  EXODUS_USAGE_QUERY_METHODS,
+  EXODUS_WS_METHODS,
+} from "../../../src/protocol/rpc/exodusRpc.ts";
+import {
+  GrantSourceDisclosurePayload,
+  PutAutomationGrantPayload,
+  RejectAutomationProposalPayload,
+  RevokeAutomationGrantPayload,
+  RevokeSourceDisclosurePayload,
+  ConfirmAutomationProposalPayload,
+} from "../../../src/observation/subscription/commands.ts";
+import { ORCHESTRATION_V2_WS_METHODS } from "../../../src/execution/engine/orchestrationV2.ts";
+import { WS_METHODS, WsRpcGroup } from "../../../src/protocol/rpc/rpc.ts";
+
+describe("WebSocket RPC contracts", () => {
+  it("only accepts asset and upload URLs on their own server routes", () => {
+    const decodeAsset = Schema.decodeUnknownExit(AssetCreateUrlResult);
+    const decodeUpload = Schema.decodeUnknownExit(AttachmentCreateUploadUrlResult);
+    const expiresAt = 10_000;
+
+    expect(
+      Exit.isSuccess(
+        decodeAsset({ relativeUrl: "/api/assets/token.sig/my%20file.png", expiresAt }),
+      ),
+    ).toBe(true);
+    expect(
+      Exit.isSuccess(
+        decodeUpload({
+          relativeUrl: "/api/attachments/upload/token.sig",
+          expiresAt,
+          attachmentId: "attachment",
+        }),
+      ),
+    ).toBe(true);
+
+    for (const relativeUrl of [
+      "data:text/plain,hello",
+      "file:///tmp/document",
+      "https://other.example/document",
+      "//other.example/document",
+      "/api/assets/token/../../../other",
+    ]) {
+      expect(Exit.isFailure(decodeAsset({ relativeUrl, expiresAt }))).toBe(true);
+      expect(
+        Exit.isFailure(decodeUpload({ relativeUrl, expiresAt, attachmentId: "attachment" })),
+      ).toBe(true);
+    }
+  });
+
+  it("rejects server-internal commands sent to dispatchCommand", () => {
+    const dispatchCommand = WsRpcGroup.requests.get(ORCHESTRATION_V2_WS_METHODS.dispatchCommand);
+    if (dispatchCommand === undefined) throw new Error("dispatchCommand is not registered");
+    const decode = Schema.decodeUnknownExit(dispatchCommand.payloadSchema);
+
+    expect(
+      Exit.isFailure(
+        decode({
+          type: "checkpoint.rollback.fail",
+          commandId: "forged-rollback-failure",
+          threadId: "thread-1",
+          requestId: "rollback-1",
+          message: "Forged failure.",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      Exit.isSuccess(
+        decode({
+          type: "checkpoint.rollback",
+          commandId: "rollback-1",
+          threadId: "thread-1",
+          scopeId: "scope-1",
+          checkpointId: "checkpoint-1",
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it("lets the server pick a new worktree's folder", () => {
+    const createWorktree = WsRpcGroup.requests.get(WS_METHODS.vcsCreateWorktree);
+    if (createWorktree === undefined) throw new Error("vcs.createWorktree is not registered");
+    const decode = Schema.decodeUnknownExit(createWorktree.payloadSchema);
+    const request = { cwd: "/repo", refName: "main", newRefName: "feature/x" };
+
+    expect(Exit.isSuccess(decode({ ...request, path: null }))).toBe(true);
+    expect(Exit.isFailure(decode({ ...request, path: "/repo/.git/hooks" }))).toBe(true);
+  });
+
+  it("registers every declared WebSocket RPC method in WsRpcGroup", () => {
+    const expectedMethods = [
+      ...Object.values(EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS),
+      ...Object.values(WS_METHODS),
+      ...Object.values(ORCHESTRATION_V2_WS_METHODS),
+      ...Object.values(EXODUS_WS_METHODS),
+      ...Object.values(EXODUS_PERSONA_QUERY_METHODS),
+      ...Object.values(EXODUS_TIMELINE_QUERY_METHODS),
+      ...Object.values(EXODUS_RICH_CONTENT_QUERY_METHODS),
+      ...Object.values(EXODUS_OBSERVATION_QUERY_METHODS),
+      ...Object.values(EXODUS_USAGE_QUERY_METHODS),
+      ...Object.values(EXODUS_LIFECYCLE_QUERY_METHODS),
+      ...Object.values(EXODUS_MILESTONE_DEEP_LINK_METHODS),
+    ];
+
+    expect(new Set(WsRpcGroup.requests.keys())).toEqual(new Set(expectedMethods));
+    expect(WsRpcGroup.requests.size).toBe(expectedMethods.length);
+    for (const removedMethod of [
+      "exodus.automation.putGrant",
+      "exodus.automation.revokeGrant",
+      "exodus.automation.confirmProposal",
+      "exodus.automation.rejectProposal",
+      "exodus.disclosure.grant",
+      "exodus.disclosure.revoke",
+    ]) {
+      expect(WsRpcGroup.requests.has(removedMethod)).toBe(false);
+    }
+  });
+
+  it("rejects client-supplied actor or caller properties on observation command payloads", () => {
+    const rejectExcess = <T, E extends Record<string, unknown>>(
+      schema: Schema.Codec<T, E>,
+      valid: E,
+    ) => {
+      const decode = Schema.decodeUnknownExit(schema, { onExcessProperty: "error" });
+      const withActor: unknown = { ...valid, actor: { kind: "user" } };
+      const withCaller: unknown = { ...valid, caller: { kind: "bot_main" } };
+      expect(Exit.isFailure(decode(withActor))).toBe(true);
+      expect(Exit.isFailure(decode(withCaller))).toBe(true);
+    };
+    const ceiling = {
+      schemaVersion: 1 as const,
+      sourceSelectors: [{ ownerKind: "user_private" as const }],
+      triggers: ["webhook" as const],
+      allowedActions: [
+        {
+          schemaVersion: 1 as const,
+          executorKind: "bot_worker" as const,
+          toolIds: [],
+          audience: { kind: "bot_private" as const, botId: "bot-1" },
+        },
+      ],
+      allowedToolIds: [],
+      runtimeCeiling: { maxRuntimeMode: "approval-required" as const },
+      allowedAudiences: [{ kind: "bot_private" as const, botId: "bot-1" }],
+      minIntervalMs: 0,
+      quotaWindowMs: 60_000,
+      maxRunsPerWindow: 1,
+      maxCostUnitsPerWindow: null,
+      maxConcurrency: 1,
+      maxDepth: 0,
+      maxFanOut: 1,
+      allowWebhook: true,
+      allowOfflineCatchup: false,
+    };
+    rejectExcess(PutAutomationGrantPayload, {
+      grantId: "g-1",
+      botId: "bot-1",
+      projectId: null,
+      ceiling,
+    });
+    rejectExcess(RevokeAutomationGrantPayload, { grantId: "g-1", botId: "bot-1", projectId: null });
+    rejectExcess(ConfirmAutomationProposalPayload, {
+      subscriptionId: "sub-1",
+      ruleId: "rule-1",
+      proposalDigest: "digest-1",
+      proposalRequestId: "req-1",
+      grantId: "g-1",
+      expectedGrantRevision: 1,
+    });
+    rejectExcess(RejectAutomationProposalPayload, {
+      subscriptionId: "sub-1",
+      ruleId: "rule-1",
+      proposalDigest: "digest-1",
+      proposalRequestId: "req-1",
+    });
+    rejectExcess(GrantSourceDisclosurePayload, { targetBotId: "bot-1", subscriptionId: "sub-1" });
+    rejectExcess(RevokeSourceDisclosurePayload, { disclosureId: "disc-1" });
+  });
+});

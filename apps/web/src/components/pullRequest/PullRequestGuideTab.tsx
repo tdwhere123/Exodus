@@ -1,4 +1,5 @@
-import type { EnvironmentId, PullRequestRef, PullRequestReviewGuideStop } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { PullRequestRef, PullRequestReviewGuideStop } from "@exodus/contracts/workspace";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { ScrollTextIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useEffectEvent } from "react";

@@ -1,18 +1,21 @@
-import { PositiveInt, ProviderInstanceId } from "@exodus/contracts";
 import {
+  PositiveInt,
+  ProviderInstanceId,
   BotId,
+  PiModelSelection,
+} from "@exodus/contracts/protocol/identity";
+import {
   ChapterAnchorKind,
   ChapterAnchorMetadata,
-  DomainProjectionSnapshot,
-  ExecutionSnapshotId,
-  PiModelSelection,
   RoomMention,
-  SkillId,
-  SourceOwner,
-  SourceRevisionRef,
+} from "@exodus/contracts/conversation";
+import {
+  DomainProjectionSnapshot,
   type DomainProjectionStreamItem,
   type ProjectionCursor,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/projection";
+import { ExecutionSnapshotId, SkillId } from "@exodus/contracts/execution";
+import { SourceOwner, SourceRevisionRef } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -162,7 +165,7 @@ const readPages = Effect.fn("ExodusProjection.readSnapshotTable")(function* <Row
 const readBotSnapshotPages = Effect.fn("ExodusProjection.readBotPages")(function* (
   sql: SqlClient.SqlClient,
   pageSize: number,
-  providers: ReadonlyArray<import("@exodus/contracts").ServerProvider>,
+  providers: ReadonlyArray<import("@exodus/contracts/host").ServerProvider>,
   stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
 ) {
   yield* readPages<BotRow>(

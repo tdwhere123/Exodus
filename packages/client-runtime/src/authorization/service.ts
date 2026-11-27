@@ -1,13 +1,9 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
-import {
-  AuthAccessTokenType,
-  connectDeviceVerificationCode,
-  type ClientConnectionMethod,
-  EnvironmentId,
-  type ExecutionEnvironmentDescriptor,
-} from "@exodus/contracts";
-import { RelayEnvironmentConnectScope } from "@exodus/contracts/relay";
+import { AuthAccessTokenType, connectDeviceVerificationCode } from "@exodus/contracts/access";
+import { EnvironmentId, type ClientConnectionMethod } from "@exodus/contracts/protocol/identity";
+import type { ExecutionEnvironmentDescriptor } from "@exodus/contracts/host";
+import { RelayEnvironmentConnectScope } from "@exodus/contracts/host/relay";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import { withRelayClientTracing } from "@exodus/shared/relayTracing";
 import {

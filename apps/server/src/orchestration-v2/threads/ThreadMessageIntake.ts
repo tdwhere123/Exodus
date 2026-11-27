@@ -1,6 +1,7 @@
 import { remapComposerContextAttachments } from "@exodus/shared/composerContextReferences";
 import { appendUserInputAttachmentPaths } from "../../provider/host/userInputAttachments.ts";
-import { type ChatAttachment, type OrchestrationV2Command } from "@exodus/contracts";
+import type { ChatAttachment } from "@exodus/contracts/content";
+import type { OrchestrationV2Command } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { resolveAttachmentPath } from "../../attachments/attachmentStore.ts";
@@ -65,7 +66,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
     yield* AttachmentClaims.validateAttachmentLimits(Object.values(incomingByQuestionId).flat());
     const claimedPaths: string[] = [];
     const prepared = yield* Effect.gen(function* () {
-      const attachmentsByQuestionId: import("@exodus/contracts").UserInputAttachments = {};
+      const attachmentsByQuestionId: import("@exodus/contracts/execution").UserInputAttachments = {};
       for (const [questionId, attachments] of Object.entries(incomingByQuestionId)) {
         const claimed = yield* AttachmentClaims.claimPendingAttachments({
           threadId: command.threadId,

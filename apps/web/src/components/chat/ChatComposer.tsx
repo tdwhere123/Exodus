@@ -15,34 +15,36 @@ import {
   trackOpenQuestionAttachmentDraft,
   useQuestionAttachmentPreparation,
 } from "../../questionAttachments";
-import type {
-  KeybindingCommand,
-  AssistantCitation,
-  ComposerContextId,
-  ResponseContextRecord,
-  ChatAttachment as ContractChatAttachment,
-  ChatFileAttachment,
-  EnvironmentId,
-  ModelSelection,
-  ProjectId,
-  PreviewAnnotationPayload,
-  ThreadContextRecord,
-  EnvironmentContextRecord,
-  ResolvedKeybindingsConfig,
-  RuntimeMode,
-  RuntimeRequestId,
-  ScopedThreadRef,
-  ServerProvider,
-  ThreadId,
-} from "@exodus/contracts";
 import {
-  EnvironmentRequestInvalidError,
-  AuthOrchestrationOperateScope,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  type KeybindingCommand,
+  type AssistantCitation,
+  type ComposerContextId,
+  type ResponseContextRecord,
+  type ChatAttachment as ContractChatAttachment,
+  type ChatFileAttachment,
+  type ThreadContextRecord,
+  type EnvironmentContextRecord,
+  type ResolvedKeybindingsConfig,
+  type ComposerContextRecord,
+} from "@exodus/contracts/content";
+import {
   ProviderDriverKind,
   ProviderInstanceId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  type EnvironmentId,
+  type ProjectId,
+  type RuntimeRequestId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import type { ModelSelection, RuntimeMode, OrchestrationV2Run } from "@exodus/contracts/execution";
+import {
+  EnvironmentRequestInvalidError,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
-} from "@exodus/contracts";
+  type PreviewAnnotationPayload,
+  type ScopedThreadRef,
+  type ServerProvider,
+} from "@exodus/contracts/host";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type { EnvironmentConnectionPresentation } from "@exodus/client-runtime/connection";
 import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
@@ -197,11 +199,7 @@ import { droppedThreadContextRecord } from "./threadContextDrop.logic";
 import { readThreadShell } from "~/state/entities";
 import { useLinkedEnvironments } from "~/state/peerLinks";
 import { encodeComposerContextFragment } from "@exodus/shared/composerContextClipboard";
-import type {
-  ComposerContextRecord,
-  OrchestrationV2Run,
-  ThreadPullRequestLink,
-} from "@exodus/contracts";
+import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import { threadContextAttachment } from "~/lib/threadContextAttachment";
 import {
   type ComposerCommandItem,
@@ -252,7 +250,7 @@ import { assistantCitationNavigation } from "../../lib/assistantCitationNavigati
 import { Spinner } from "../ui/spinner";
 import { hasProviderSetup } from "./ProviderStatusBanner";
 import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
-import type { UnifiedSettings } from "@exodus/contracts/settings";
+import type { UnifiedSettings } from "@exodus/contracts/host/settings";
 import { isVideoAttachment, type SessionPhase, type Thread } from "../../types";
 import { type ComposerPromptHistoryPosition } from "./composerPromptHistory";
 import { usePendingUserInputDraft } from "./usePendingThreadRequests";

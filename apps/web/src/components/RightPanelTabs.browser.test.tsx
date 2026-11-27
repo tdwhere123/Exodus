@@ -1,6 +1,6 @@
 import "~/index.css";
 
-import { EnvironmentId } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

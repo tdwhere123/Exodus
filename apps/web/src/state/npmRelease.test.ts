@@ -1,6 +1,7 @@
 import * as NodeAssert from "node:assert/strict";
 
-import { EnvironmentId, ServerConfig, ServerNpmReleaseError } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { ServerConfig, ServerNpmReleaseError } from "@exodus/contracts/host";
 import { expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";

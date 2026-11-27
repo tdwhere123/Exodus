@@ -1,10 +1,10 @@
+import { AuthStandardClientScopes } from "@exodus/contracts/access";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  AuthStandardClientScopes,
-  EnvironmentId,
   ORCHESTRATION_PROTOCOL_VERSION,
   type ExecutionEnvironmentDescriptor,
-} from "@exodus/contracts";
-import { type RelayEnvironmentConnectResponse } from "@exodus/contracts/relay";
+} from "@exodus/contracts/host";
+import type { RelayEnvironmentConnectResponse } from "@exodus/contracts/host/relay";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

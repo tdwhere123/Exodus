@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  EnvironmentId,
-  retainedTerminalHistory,
-  TerminalSessionSnapshot,
-  ThreadId,
-} from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { retainedTerminalHistory, TerminalSessionSnapshot } from "@exodus/contracts/workspace";
 
 import {
   applyTerminalAttachStreamEvent,

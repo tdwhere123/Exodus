@@ -1,6 +1,6 @@
 import type { DraftId } from "~/composerDraftStore";
 import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDraftStore";
-import { resolveEnvironmentMachineKind, type ScopedProjectRef } from "@exodus/contracts";
+import { resolveEnvironmentMachineKind, type ScopedProjectRef } from "@exodus/contracts/host";
 import { scopedProjectKey, scopeProjectRef } from "@exodus/client-runtime/environment";
 import { isScratchProject } from "@exodus/client-runtime/state/projects";
 import { T, useGT, Var } from "gt-react";

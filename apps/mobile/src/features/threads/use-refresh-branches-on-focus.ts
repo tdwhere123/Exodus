@@ -1,7 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import { useFocusEffect } from "@react-navigation/native";
 import { runAtomCommand } from "@exodus/client-runtime/state/runtime";
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useCallback, useContext } from "react";
 
 import { vcsEnvironment } from "../../state/vcs";

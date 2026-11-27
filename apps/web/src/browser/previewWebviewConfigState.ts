@@ -1,9 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  DesktopPreviewBridge,
-  DesktopPreviewWebviewConfig,
-  EnvironmentId,
-} from "@exodus/contracts";
+import type { DesktopPreviewBridge, DesktopPreviewWebviewConfig } from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";

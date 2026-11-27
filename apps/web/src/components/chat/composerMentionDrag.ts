@@ -1,4 +1,4 @@
-import { PullRequestContextMetadata } from "@exodus/contracts";
+import { PullRequestContextMetadata } from "@exodus/contracts/content";
 import { serializeComposerFileLink } from "@exodus/shared/composerTrigger";
 import { Option, Schema } from "effect";
 

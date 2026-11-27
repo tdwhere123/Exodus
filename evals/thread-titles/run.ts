@@ -5,7 +5,7 @@ import * as NodeCrypto from "node:crypto";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ProviderInstanceId } from "@exodus/contracts";
+import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { PiSettings } from "@exodus/provider-pi/settings";
 import { makePiTextGeneration } from "@exodus/provider-pi/server";
 import * as FeatureFlags from "@exodus/shared/FeatureFlags";

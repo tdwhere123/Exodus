@@ -1,9 +1,9 @@
 import { resolveUserMessagePresentation } from "@exodus/client-runtime/user-message";
 import {
   EnvironmentContextRecord,
-  type OrchestrationMessageContext,
   ThreadContextRecord,
-} from "@exodus/contracts";
+  type OrchestrationMessageContext,
+} from "@exodus/contracts/content";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,

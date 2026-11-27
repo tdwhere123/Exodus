@@ -1,14 +1,15 @@
 import {
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
-  defaultInstanceIdForDriver,
   type ModelSelection,
-  type ProjectId,
+} from "@exodus/contracts/execution";
+import {
+  defaultInstanceIdForDriver,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ServerProvider,
-  type ServerSettings,
-} from "@exodus/contracts";
+  type ProjectId,
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider, ServerSettings } from "@exodus/contracts/host";
 import {
   type CustomModelDefinition,
   createModelSelection,
@@ -17,7 +18,7 @@ import {
   resolveSelectableModel,
 } from "@exodus/shared/model";
 import { getComposerProviderState } from "./components/chat/composerProviderState";
-import { type ClientSettings, UnifiedSettings } from "@exodus/contracts/settings";
+import { UnifiedSettings, type ClientSettings } from "@exodus/contracts/host/settings";
 import { resolveModelPreferences } from "@exodus/shared/serverSettings";
 import * as Arr from "effect/Array";
 import * as Equal from "effect/Equal";

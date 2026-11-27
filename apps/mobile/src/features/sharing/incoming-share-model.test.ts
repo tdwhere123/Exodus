@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
 import type { ResolvedSharePayload, SharePayload } from "expo-sharing";
 
 import {

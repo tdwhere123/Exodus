@@ -1,25 +1,26 @@
 import {
   AutomationGrant,
   AutomationGrantCeiling,
-  type BotId,
+  AutomationRuleAction,
+  AutomationRuleProposal,
+  SourceDisclosureGrant,
+} from "@exodus/contracts/automation";
+import type { BotId, ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
+import {
   ObservationCorrelation,
   ObservationCoverageInterval,
   ObservationCursor,
   ObservationDelivery,
   ObservationEvent,
   ObservationInstant,
-  type ObservationProjectionSnapshot,
   ObservationRule,
-  AutomationRuleAction,
-  AutomationRuleProposal,
-  type ObservationSnapshotPaginatedRequest,
-  type ObservationSnapshotRequest,
   ObservationSubscription,
-  type ObservationSubscriptionId,
-  ProjectionCursor,
   SealedObservationAction,
-  SourceDisclosureGrant,
-} from "@exodus/contracts/exodus";
+  type ObservationProjectionSnapshot,
+  type ObservationSnapshotRequest,
+} from "@exodus/contracts/observation";
+import type { ObservationSnapshotPaginatedRequest } from "@exodus/contracts/protocol/rpc";
+import { ProjectionCursor } from "@exodus/contracts/protocol/projection";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

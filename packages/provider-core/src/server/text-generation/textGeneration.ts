@@ -1,11 +1,8 @@
-import type {
-  BranchNamingOptions,
-  ChatAttachment,
-  ModelSelection,
-  ProjectId,
-  PullRequestReviewGuide,
-  TextGenerationError,
-} from "@exodus/contracts";
+import type { BranchNamingOptions } from "@exodus/contracts/host";
+import type { ChatAttachment } from "@exodus/contracts/content";
+import type { ModelSelection } from "@exodus/contracts/execution";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
+import type { PullRequestReviewGuide, TextGenerationError } from "@exodus/contracts/workspace";
 import type * as Effect from "effect/Effect";
 
 import type { TextGenerationPolicy } from "./textGenerationPolicy.ts";

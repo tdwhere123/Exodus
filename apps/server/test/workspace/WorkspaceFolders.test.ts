@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ProjectId, type ProjectTrackedFolder } from "@exodus/contracts";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ProjectTrackedFolder } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

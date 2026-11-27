@@ -1,10 +1,8 @@
 import {
   isQueuedProviderThreadPlaceholder,
-  type NodeId,
   type OrchestrationV2DomainEvent,
-  type ProviderThreadId,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { NodeId, ProviderThreadId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";

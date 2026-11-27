@@ -2,18 +2,20 @@ import { runAtomCommand } from "@exodus/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import { providerClients } from "@exodus/client-runtime/provider-clients";
 import {
-  type EnvironmentId,
-  type ModelSelection,
-  type ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderModel,
-  type ServerSettings,
-  type TextGeneratorConfig,
-  type TextGeneratorKind,
-  type TextGeneratorModel,
-} from "@exodus/contracts";
+  type EnvironmentId,
+  type ProjectId,
+} from "@exodus/contracts/protocol/identity";
+import type { ModelSelection } from "@exodus/contracts/execution";
+import type {
+  ServerProvider,
+  ServerProviderModel,
+  ServerSettings,
+  TextGeneratorConfig,
+  TextGeneratorKind,
+  TextGeneratorModel,
+} from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import { msg, useMessages } from "gt-react";
 import * as Option from "effect/Option";

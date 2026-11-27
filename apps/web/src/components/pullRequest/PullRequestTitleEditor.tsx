@@ -1,5 +1,6 @@
 import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import type { EnvironmentId, PullRequestDetail, PullRequestRef } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { PullRequestDetail, PullRequestRef } from "@exodus/contracts/workspace";
 import { msg, T, useGT } from "gt-react";
 import { useState } from "react";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";

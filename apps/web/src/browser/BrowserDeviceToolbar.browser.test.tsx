@@ -1,4 +1,4 @@
-import type { PreviewViewportSetting } from "@exodus/contracts";
+import type { PreviewViewportSetting } from "@exodus/contracts/workspace";
 import { useState } from "react";
 import { expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";

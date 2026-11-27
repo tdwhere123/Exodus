@@ -6,19 +6,18 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { SavedViewIdentity } from "@exodus/client-runtime/saved-views";
+import { EnvironmentId, type ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import {
-  EnvironmentId,
   IssueInvolvement,
   IssueListSort,
   IssueListState,
   PullRequestInvolvement,
   PullRequestListFilters,
   PullRequestListState,
-  type ProviderInstanceId,
   PullRequestMergeMethod,
-  type SidebarProjectGroupingMode,
-} from "@exodus/contracts";
-import { ToolCallVisibility } from "@exodus/contracts/settings";
+} from "@exodus/contracts/workspace";
+import type { SidebarProjectGroupingMode } from "@exodus/contracts/host";
+import { ToolCallVisibility } from "@exodus/contracts/host/settings";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
 import type { FollowUpBehavior } from "../lib/followUpBehavior";

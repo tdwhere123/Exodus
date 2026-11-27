@@ -1,4 +1,4 @@
-import type { ContextMenuItem } from "@exodus/contracts";
+import type { ContextMenuItem } from "@exodus/contracts/host";
 import { msg } from "gt-react";
 
 import { m } from "../../i18n/messages";

@@ -12,7 +12,7 @@ import type {
   PullRequestLabel,
   PullRequestListState,
   PullRequestMergeMethod,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 
 import { sortChecks } from "@exodus/source-control-core/server/pullRequestChecks";
 

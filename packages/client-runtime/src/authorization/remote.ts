@@ -1,13 +1,13 @@
 import {
   AuthAccessTokenType,
-  type AuthClientPresentationMetadata,
   AuthEnvironmentBootstrapTokenType,
   AuthTokenExchangeGrantType,
-  type ClientConnectionMethod,
+  type AuthClientPresentationMetadata,
   type AuthEnvironmentScope,
   type AuthWebSocketTicketResult,
   type AuthWebSocketTicketUse,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { ClientConnectionMethod } from "@exodus/contracts/protocol/identity";
 import { encodeOAuthScope } from "@exodus/shared/oauthScope";
 import { hashTelemetryId } from "@exodus/shared/telemetryId";
 import * as Effect from "effect/Effect";

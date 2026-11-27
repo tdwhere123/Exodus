@@ -1,9 +1,9 @@
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  EnvironmentId,
   ORCHESTRATION_PROTOCOL_VERSION,
   ExecutionEnvironmentDescriptor,
-  WS_METHODS,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -3,9 +3,8 @@ import {
   type ProviderAuthRespondInput,
   type ProviderAuthStartInput,
   type ProviderAuthState,
-  type ProviderInstanceId,
-  type ProviderSessionId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ProviderInstanceId, ProviderSessionId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Function from "effect/Function";

@@ -1,13 +1,9 @@
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import { expect, it } from "@effect/vitest";
-import {
-  AuthOrchestrationReadScope,
-  AuthSessionId,
-  AuthTerminalOperateScope,
-  DEFAULT_SERVER_SETTINGS,
-  type ServerSettings,
-} from "@exodus/contracts";
+import { AuthOrchestrationReadScope, AuthTerminalOperateScope } from "@exodus/contracts/access";
+import { AuthSessionId } from "@exodus/contracts/protocol/identity";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@exodus/contracts/host";
 import * as NodeNet from "node:net";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";

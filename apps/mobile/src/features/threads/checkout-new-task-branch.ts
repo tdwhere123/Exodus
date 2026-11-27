@@ -6,7 +6,7 @@ import type {
   VcsListRefsResult,
   VcsSwitchRefInput,
   VcsSwitchRefResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { deriveLocalBranchNameFromRemoteRef } from "@exodus/shared/git";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";

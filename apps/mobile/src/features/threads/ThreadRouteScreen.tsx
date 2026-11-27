@@ -28,13 +28,11 @@ import {
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  isProviderNativeSubagentThread,
-  MessageId,
-  ThreadId,
-  type ProjectScript,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
+import { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { isProviderNativeSubagentThread } from "@exodus/contracts/execution";
+import type { ProjectScript } from "@exodus/contracts/workspace";
 import {
   projectScriptCwd,
   projectScriptRuntimeEnv,

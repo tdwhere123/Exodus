@@ -4,24 +4,23 @@ import {
   CommandId,
   EventId,
   MessageId,
-  PI_DRIVER_KIND,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderTurnId,
   RunAttemptId,
   RunId,
-  type ServerProvider,
   ThreadId,
-} from "@exodus/contracts";
+  RequestId,
+} from "@exodus/contracts/protocol/identity";
+import { PI_DRIVER_KIND, SkillId } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
 import {
   MainCancelQueuedItemCommand,
   MainEditQueuedItemCommand,
   MainPromoteQueuedItemToSteerCommand,
   MainSendCommand,
-  RequestId,
-  SkillId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
 import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

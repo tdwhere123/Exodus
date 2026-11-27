@@ -1,25 +1,26 @@
 import { expect, it } from "@effect/vitest";
-import { AuthOrchestrationReadScope, IssueTrackerKind, ProjectId, ThreadId } from "@exodus/contracts";
+import { AuthOrchestrationReadScope, type ExecutionCallerContext } from "@exodus/contracts/access";
+import { IssueTrackerKind } from "@exodus/contracts/workspace";
 import {
+  ProjectId,
+  ThreadId,
   BindingId,
   BotId,
   ConversationId,
-  ExecutionSnapshotId,
   ObservationDeliveryId,
   ObservationEventId,
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
   Revision,
-  RichComponentId,
-  RichViewId,
   SourceDisclosureId,
   SourceId,
   WorkAttemptId,
   WorkItemId,
-  type ExecutionCallerContext,
-  type ResourceRef,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { ExecutionSnapshotId } from "@exodus/contracts/execution";
+import { RichComponentId, RichViewId } from "@exodus/contracts/content";
+import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

@@ -8,12 +8,21 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION,
-  AuthSessionId,
-  AuthOrchestrationReadScope,
   EnvironmentHttpApi,
-  EnvironmentId,
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
+  type EnvironmentOrchestrationShellSnapshotQuery,
+  type EnvironmentOrchestrationThreadBoundedSnapshotQuery,
+  type EnvironmentOrchestrationThreadHistoryQuery,
+} from "@exodus/contracts/host";
+import {
+  AuthSessionId,
+  EnvironmentId,
+  ProviderDriverKind,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
+import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2RpcSchemas,
   OrchestrationV2ThreadBoundedSnapshot,
@@ -23,16 +32,11 @@ import {
   OrchestrationV2ShellResumable,
   OrchestrationV2GetThreadProjectionError,
   OrchestrationV2GetShellSnapshotError,
-  ProviderDriverKind,
-  type EnvironmentOrchestrationShellSnapshotQuery,
-  type EnvironmentOrchestrationThreadBoundedSnapshotQuery,
-  type EnvironmentOrchestrationThreadHistoryQuery,
   type OrchestrationV2SubscribeShellInput,
   type OrchestrationV2SubscribeThreadInput,
   type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2ShellStreamItem,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";

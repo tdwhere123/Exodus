@@ -1,12 +1,6 @@
-import {
-  ModelSelection,
-  OrchestrationV2AppThread,
-  ProjectId,
-  ProviderInstanceId,
-  RuntimeMode,
-  type ThreadId,
-  type VcsStatusLocalResult,
-} from "@exodus/contracts";
+import { ModelSelection, OrchestrationV2AppThread, RuntimeMode } from "@exodus/contracts/execution";
+import { ProjectId, ProviderInstanceId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import type { VcsStatusLocalResult } from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

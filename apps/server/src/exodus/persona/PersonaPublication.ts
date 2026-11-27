@@ -1,4 +1,4 @@
-import { ownerFromSelector, type PersonaDocumentSelector } from "@exodus/contracts/exodus";
+import { ownerFromSelector, type PersonaDocumentSelector } from "@exodus/contracts/bot";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

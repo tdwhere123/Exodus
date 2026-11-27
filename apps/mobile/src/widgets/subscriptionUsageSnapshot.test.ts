@@ -2,8 +2,8 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   buildSubscriptionUsageSnapshot,

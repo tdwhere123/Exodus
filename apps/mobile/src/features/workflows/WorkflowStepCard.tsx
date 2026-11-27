@@ -6,7 +6,8 @@ import {
   type WorkflowBeat,
   type WorkflowRunNode,
 } from "@exodus/client-runtime/workflows";
-import type { EnvironmentId, WorkflowStep } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { WorkflowStep } from "@exodus/contracts/workflow";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

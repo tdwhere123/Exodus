@@ -13,7 +13,7 @@ import {
   type EnvironmentCatalogState,
   enabledEnvironmentIds,
 } from "@exodus/client-runtime/state/connections";
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";

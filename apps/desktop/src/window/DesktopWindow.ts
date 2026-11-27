@@ -11,7 +11,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 
-import { type DesktopSnapShotEvent, DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts";
+import { DEFAULT_CLIENT_SETTINGS, type DesktopSnapShotEvent } from "@exodus/contracts/host";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopClerk from "../app/DesktopClerk.ts";

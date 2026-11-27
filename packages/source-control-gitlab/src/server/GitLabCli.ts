@@ -9,12 +9,12 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as DateTime from "effect/DateTime";
 
-import {
-  TrimmedNonEmptyString,
-  type SourceControlRepositoryVisibility,
-  type VcsError,
-  type VcsProcessExitFailureKind,
-} from "@exodus/contracts";
+import { TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
+import type {
+  SourceControlRepositoryVisibility,
+  VcsError,
+  VcsProcessExitFailureKind,
+} from "@exodus/contracts/workspace";
 
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as SourceControlHost from "@exodus/source-control-core/server/SourceControlHost";

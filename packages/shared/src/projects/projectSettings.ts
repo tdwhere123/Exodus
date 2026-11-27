@@ -1,19 +1,21 @@
+import type { ModelSelection } from "@exodus/contracts/execution";
 import {
-  type ModelSelection,
   PROJECT_FILE_BACKED_SETTINGS,
-  PROJECT_SCOPED_SERVER_SETTING_KEYS,
   type ProjectFileBackedSettingKey,
-  type ProjectId,
-  type ProjectScopedServerSettingKey,
-  type ProjectSettingsOverrides,
+  type ResolvedServerSettings,
+  type ExodusProjectFile,
+} from "@exodus/contracts/workspace";
+import {
+  PROJECT_SCOPED_SERVER_SETTING_KEYS,
   resolveProjectProviderInstanceEnabled,
   resolveTextGenerationSelectionEnabled,
-  type ResolvedServerSettings,
+  type ProjectScopedServerSettingKey,
+  type ProjectSettingsOverrides,
   type ServerSettings,
-  type ExodusProjectFile,
   type ThreadEnvMode,
   type WorktreeCleanupRules,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import { readCustomModelEntries } from "../usage/model.ts";
 import { normalizeProjectPathForComparison } from "../host/path.ts";
 import { fallbackTextGenerationModelSelection } from "../host/settings/serverSettings.ts";

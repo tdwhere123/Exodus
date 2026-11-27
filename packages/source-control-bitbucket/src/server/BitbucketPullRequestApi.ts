@@ -22,7 +22,7 @@ import type {
   PullRequestReviewThread,
   PullRequestReviewVerdict,
   PullRequestReviewerCandidateList,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 
 import * as BitbucketApi from "./BitbucketApi.ts";
 import { parseDiffFileRevisions } from "@exodus/source-control-core/server/diffFileRevisions";

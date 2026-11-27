@@ -13,13 +13,13 @@ import {
 } from "@exodus/client-runtime/provider-instance-ids";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
 import type { ProviderClientDefinition } from "@exodus/provider-core/client";
+import { AuthProvidersManageScope } from "@exodus/contracts/access";
 import {
-  AuthProvidersManageScope,
   ProviderInstanceId,
   ProviderDriverKind,
   type EnvironmentId,
   type ProviderInstanceConfig,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 
 import {
   useEnvironmentSettings,

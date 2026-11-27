@@ -1,18 +1,22 @@
+import type { CommandId } from "@exodus/contracts/protocol/identity";
 import {
-  type CommandId,
   isProviderAvailable,
-  type OrchestrationV2ThreadProjection,
-  type OrchestratorMcpCapabilitiesInput,
-  type OrchestratorMcpCapabilitiesResult,
-  type OrchestratorMcpFailure,
-  type OrchestratorMcpModelOption,
-  type OrchestratorMcpTarget,
-  type ProviderOptionDescriptor,
-  type ProviderOptionSelection,
+  resolveProjectProviderInstanceEnabled,
   type ServerProvider,
   type ServerProviderModel,
-  resolveProjectProviderInstanceEnabled,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type {
+  OrchestrationV2ThreadProjection,
+  ProviderOptionDescriptor,
+  ProviderOptionSelection,
+} from "@exodus/contracts/execution";
+import type {
+  OrchestratorMcpCapabilitiesInput,
+  OrchestratorMcpCapabilitiesResult,
+  OrchestratorMcpFailure,
+  OrchestratorMcpModelOption,
+  OrchestratorMcpTarget,
+} from "@exodus/contracts/legacy-ade";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@exodus/shared/model";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

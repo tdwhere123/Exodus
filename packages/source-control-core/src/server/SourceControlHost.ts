@@ -1,14 +1,16 @@
 import type {
   GitCommandError,
-  ServerSettings,
-  ServerSettingsError,
-  ServerSettingsPatch,
   VcsError,
   VcsListRemotesResult,
   VcsProcessExitFailureKind,
   VcsSwitchRefInput,
   VcsSwitchRefResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type {
+  ServerSettings,
+  ServerSettingsError,
+  ServerSettingsPatch,
+} from "@exodus/contracts/host";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";

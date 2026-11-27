@@ -1,8 +1,5 @@
-import {
-  type InternalFault,
-  type PersonaCurrentQueryRequest,
-  type PersonaHistoryQueryRequest,
-} from "@exodus/contracts/exodus";
+import type { InternalFault } from "@exodus/contracts/protocol/command";
+import type { PersonaCurrentQueryRequest, PersonaHistoryQueryRequest } from "@exodus/contracts/bot";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

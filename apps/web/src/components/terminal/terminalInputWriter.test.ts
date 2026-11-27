@@ -1,4 +1,4 @@
-import { TerminalWriteInput } from "@exodus/contracts";
+import { TerminalWriteInput } from "@exodus/contracts/workspace";
 import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 

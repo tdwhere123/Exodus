@@ -1,4 +1,4 @@
-import type { DiscoveredLocalServer } from "@exodus/contracts";
+import type { DiscoveredLocalServer } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
 import { mergeServers } from "./useDiscoveredLocalServers";

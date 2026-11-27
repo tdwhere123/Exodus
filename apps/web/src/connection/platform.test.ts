@@ -1,11 +1,11 @@
+import { AuthStandardClientScopes } from "@exodus/contracts/access";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  AuthStandardClientScopes,
-  EnvironmentId,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   type DesktopBridge,
   type DesktopSshEnvironmentBootstrap,
   type DesktopSshEnvironmentTarget,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

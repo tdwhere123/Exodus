@@ -1,11 +1,7 @@
 import { expect, it } from "@effect/vitest";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-  type OrchestrationV2ThreadShell,
-} from "@exodus/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
+import { EnvironmentId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

@@ -11,13 +11,13 @@ import {
   replaceComposerContextReferences,
 } from "@exodus/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@exodus/shared/composerInlineTokens";
-import {
-  type ChatAttachment as ContractChatAttachment,
-  type EnvironmentId,
-  type MessageId,
-  type RunId,
-  type ThreadId,
-} from "@exodus/contracts";
+import type { ChatAttachment as ContractChatAttachment } from "@exodus/contracts/content";
+import type {
+  EnvironmentId,
+  MessageId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import { resolveUserMessagePresentation } from "@exodus/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
 import {
@@ -45,7 +45,7 @@ import { Button, InlineButton } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { m } from "../../i18n/messages";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import type { TimestampFormat } from "@exodus/contracts/settings";
+import type { TimestampFormat } from "@exodus/contracts/host/settings";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
 import { FoldedMessageHeader, useScheduledTaskTitle } from "./TimelineUserMessageRow";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";

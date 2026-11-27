@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { FilePreviewItem, FilePreviewSource } from "../components/ui/FilePreviewModal.types";
 
 export function remoteAttachmentImageSource(

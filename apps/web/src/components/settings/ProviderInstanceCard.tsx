@@ -19,16 +19,18 @@ import { Fragment, useState, type ReactElement, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
   isProviderDriverKind,
-  resolveProviderInstanceEnabled,
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceId,
   type EnvironmentId,
   type ProviderDriverKind,
-  type SecretReference,
+} from "@exodus/contracts/protocol/identity";
+import {
+  resolveProviderInstanceEnabled,
   type ServerProvider,
   type ServerProviderModel,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { SecretReference } from "@exodus/contracts/access";
 
 import {
   type CustomModelDefinition,

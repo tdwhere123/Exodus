@@ -13,8 +13,8 @@ import type {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
-  ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { ChevronRightIcon, WorkflowIcon } from "lucide-react";
 import { useState } from "react";
 

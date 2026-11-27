@@ -1,4 +1,5 @@
-import type { CompactionRecord, HandoffExcludedSource, SourceRef } from "@exodus/contracts/exodus";
+import type { CompactionRecord, HandoffExcludedSource } from "@exodus/contracts/conversation";
+import type { SourceRef } from "@exodus/contracts/source";
 
 import type { PinnedSourceRevision } from "../context/contextMaterial.ts";
 

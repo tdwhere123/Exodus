@@ -1,9 +1,9 @@
-import {
-  type AuthClientPresentationMetadata,
-  type DesktopSshEnvironmentBootstrap,
-  type DesktopSshEnvironmentTarget,
-  EnvironmentId,
-} from "@exodus/contracts";
+import type { AuthClientPresentationMetadata } from "@exodus/contracts/access";
+import type {
+  DesktopSshEnvironmentBootstrap,
+  DesktopSshEnvironmentTarget,
+} from "@exodus/contracts/host";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";

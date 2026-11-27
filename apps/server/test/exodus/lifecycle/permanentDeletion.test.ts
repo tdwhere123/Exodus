@@ -6,26 +6,26 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
-import {
-  BotDeletionStepKinds,
-  BotPermanentDeleteCommand,
-  BotRestoreCommand,
-  BotResumeDeletionCleanupCommand,
-  type BotId,
-  type CommandEnvelope,
   ConversationId,
-  ExecutionSnapshotId,
-  type ExecutionCallerContext,
-  type LifecycleCommand,
   BindingId,
-  MessageId,
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
   Revision,
   SourceId,
-} from "@exodus/contracts/exodus";
+  type BotId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  BotDeletionStepKinds,
+  BotPermanentDeleteCommand,
+  BotRestoreCommand,
+  BotResumeDeletionCleanupCommand,
+  type LifecycleCommand,
+} from "@exodus/contracts/bot";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import { ExecutionSnapshotId } from "@exodus/contracts/execution";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import { MessageId } from "@exodus/contracts/conversation";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";

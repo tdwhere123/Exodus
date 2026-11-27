@@ -8,7 +8,7 @@ import {
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { AtomRegistry } from "effect/reactivity";
 import { msg } from "gt-react";
 import { useContext } from "react";

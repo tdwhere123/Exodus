@@ -3,12 +3,14 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
-  type ProviderThreadId,
-  type ProviderTurnId,
-  type RunAttemptId,
-  type ThreadId,
-  type TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type {
+  ProviderThreadId,
+  ProviderTurnId,
+  RunAttemptId,
+  ThreadId,
+  TurnItemId,
+} from "@exodus/contracts/protocol/identity";
 import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 
 export interface ProviderEventRoutingState {

@@ -5,13 +5,15 @@ import {
   PlanId,
   RunId,
   TurnItemId,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2TurnItem,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
-  type OrchestrationV2ThreadProjection,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2TurnItem,
+  OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
 import type { ChatMessage, Thread } from "./types";

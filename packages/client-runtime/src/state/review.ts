@@ -1,9 +1,9 @@
 import {
+  VcsUnsupportedOperationError,
   type ReviewDiffPreviewInput,
   type ReviewDiffPreviewResult,
-  VcsUnsupportedOperationError,
-  WS_METHODS,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

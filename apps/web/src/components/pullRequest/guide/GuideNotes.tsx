@@ -1,5 +1,5 @@
 import { T, useGT } from "gt-react";
-import type { PullRequestReviewGuideNote } from "@exodus/contracts";
+import type { PullRequestReviewGuideNote } from "@exodus/contracts/workspace";
 
 import { cn } from "~/lib/utils";
 

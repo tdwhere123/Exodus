@@ -1,12 +1,12 @@
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
-import { EnvironmentId, ProjectId } from "@exodus/contracts";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 const state = vi.hoisted(() => ({ detail: "" }));
 
 vi.mock(import("~/state/use-atom-command"), async () => {
-  const { PullRequestOperationError } = await import("@exodus/contracts");
+  const { PullRequestOperationError } = await import("@exodus/contracts/workspace");
   const { Cause } = await import("effect");
   const { AsyncResult } = await import("effect/reactivity");
   return {

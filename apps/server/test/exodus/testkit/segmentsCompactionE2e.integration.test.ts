@@ -4,30 +4,34 @@ import { assert, expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  GrantBotProjectCommand,
+  RevokeBotProjectCommand,
+} from "@exodus/contracts/access";
+import {
   AuthSessionId,
-  AuthorizedExodusCommandRpcGroup,
-  AuthorizedExodusQueryRpcGroup,
   CommandId,
-  type MessageId,
-  PI_DRIVER_KIND,
   ProjectId,
   ProviderThreadId,
   RunId,
   ThreadId,
-  type ServerProvider,
-} from "@exodus/contracts";
+  RequestId,
+  Revision,
+  type MessageId,
+} from "@exodus/contracts/protocol/identity";
 import {
-  ChapterCreateMarkCommand,
-  type CommandEnvelope,
+  AuthorizedExodusCommandRpcGroup,
+  AuthorizedExodusQueryRpcGroup,
   EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_WS_METHODS,
-  GrantBotProjectCommand,
-  RequestId,
+} from "@exodus/contracts/protocol/rpc";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
+import {
+  ChapterCreateMarkCommand,
   RestartSummaryConfirmationCardL1,
-  Revision,
-  RevokeBotProjectCommand,
   SegmentSwitchResult,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

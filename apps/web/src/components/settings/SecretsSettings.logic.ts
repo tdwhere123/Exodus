@@ -1,13 +1,11 @@
+import { CLOUD_SPEECH_LABELS, CloudSpeechProvider } from "@exodus/contracts/content";
+import { EasDeviceHostConfig, SimlockDeviceHostConfig } from "@exodus/contracts/workspace";
 import {
-  CLOUD_SPEECH_LABELS,
-  CloudSpeechProvider,
-  EasDeviceHostConfig,
   isSecretReference,
   secretReferencesInSettings,
-  type ServerSettings,
-  SimlockDeviceHostConfig,
   TextGeneratorConfig,
-} from "@exodus/contracts";
+  type ServerSettings,
+} from "@exodus/contracts/host";
 import { getProviderClient } from "@exodus/client-runtime/provider-clients";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import { msg } from "gt-react";

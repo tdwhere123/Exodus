@@ -2,7 +2,7 @@ import type {
   ServerProvider,
   ServerProviderVersionAdvisory,
   ServerProviderCompatibilityAdvisory,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";

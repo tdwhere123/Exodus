@@ -1,14 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useRoute, type RouteProp } from "@react-navigation/native";
 import { useState } from "react";
-import {
-  EnvironmentId,
-  ThreadId,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
+} from "@exodus/contracts/execution";
+import type { ScopedProjectRef, ScopedThreadRef } from "@exodus/contracts/host";
 import {
   presentThreadShell,
   type EnvironmentThreadShell,

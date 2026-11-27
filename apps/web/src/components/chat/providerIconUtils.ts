@@ -1,4 +1,4 @@
-import type { ProviderDriverKind } from "@exodus/contracts";
+import type { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 import { resolveModelShortName } from "@exodus/client-runtime/provider-clients";
 
 export type ModelEsque = {

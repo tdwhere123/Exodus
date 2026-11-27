@@ -1,14 +1,12 @@
-import {
-  TurnItemId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
-  type RunId,
-  type ThreadId,
-} from "@exodus/contracts";
+import { TurnItemId, type RunId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2Run,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
 import { createOrchestrationV2TurnItemVisibility } from "@exodus/shared/orchestrationV2Timeline";
 import * as DateTime from "effect/DateTime";
 

@@ -1,12 +1,10 @@
-import {
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2ThreadShellSnapshot,
-  type OrchestrationV2TurnItem,
-} from "@exodus/contracts";
+import { ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
+  OrchestrationV2ThreadShellSnapshot,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
 import {
   deriveBlockedOnThreadWait,
   derivePendingBackgroundWork,

@@ -1,8 +1,5 @@
-import {
-  type EnvironmentId,
-  EXODUS_PROJECT_FILE_NAME,
-  type ExodusProjectFile,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { EXODUS_PROJECT_FILE_NAME, type ExodusProjectFile } from "@exodus/contracts/workspace";
 import { parseExodusProjectFile } from "@exodus/shared/exodusProjectFile";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";

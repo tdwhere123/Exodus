@@ -1,5 +1,5 @@
 import type { EnvironmentServerConfig } from "@exodus/client-runtime/connection";
-import { EnvironmentId } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

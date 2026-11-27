@@ -30,13 +30,13 @@ import {
   type TerminalOpenInput,
   type TerminalObserveInput,
   type TerminalResizeInput,
-  type ResourceMonitorProcessTableEntry,
   type TerminalSessionSnapshot,
   type TerminalSessionStatus,
   type TerminalSummary,
   type TerminalWriteInput,
-  ProviderInstanceId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ResourceMonitorProcessTableEntry } from "@exodus/contracts/host";
+import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { makeKeyedCoalescingWorker } from "@exodus/shared/KeyedCoalescingWorker";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import { AgentScope } from "@exodus/shared/AgentScope";

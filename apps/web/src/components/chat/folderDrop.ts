@@ -1,5 +1,6 @@
 import type { PreparedConnection } from "@exodus/client-runtime/connection";
-import { PRIMARY_LOCAL_ENVIRONMENT_ID, type EnvironmentId } from "@exodus/contracts";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
 import { desktopLocalBackendId, isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isLoopbackHostname } from "~/environments/primary/target";

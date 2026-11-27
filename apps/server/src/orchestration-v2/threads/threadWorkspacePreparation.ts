@@ -3,9 +3,9 @@ import {
   CommandId,
   type ProjectId,
   type RunId,
-  TextGenerationError,
   type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { TextGenerationError } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

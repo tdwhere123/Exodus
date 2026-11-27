@@ -1,13 +1,15 @@
-import { type ProjectId, type RunId, ThreadId } from "@exodus/contracts";
 import {
+  ThreadId,
   BindingId,
   BotId,
   ConversationId,
-  type DomainProjectionChange,
   EntityVersion,
   ExecutionBindingProjection,
-} from "@exodus/contracts/exodus";
-import { PositiveInt } from "@exodus/contracts";
+  PositiveInt,
+  type ProjectId,
+  type RunId,
+} from "@exodus/contracts/protocol/identity";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

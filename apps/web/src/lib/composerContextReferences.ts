@@ -1,4 +1,4 @@
-import type { ComposerContextId, ComposerContextKind } from "@exodus/contracts";
+import type { ComposerContextId, ComposerContextKind } from "@exodus/contracts/content";
 import {
   collectComposerContextReferences,
   formatComposerContextReference,

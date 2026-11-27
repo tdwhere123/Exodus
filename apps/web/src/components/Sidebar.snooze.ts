@@ -1,5 +1,5 @@
-import type { EnvironmentId } from "@exodus/contracts";
-import type { TimestampFormat } from "@exodus/contracts/settings";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { TimestampFormat } from "@exodus/contracts/host/settings";
 import { msg } from "gt-react";
 import {
   pickSnoozePreset as pickSharedSnoozePreset,

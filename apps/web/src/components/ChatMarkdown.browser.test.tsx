@@ -1,5 +1,5 @@
 import { MISSING_FILE_ACCESS_MESSAGE } from "@exodus/client-runtime/state/assets";
-import { EnvironmentId, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -68,7 +68,7 @@ vi.mock(import("../state/server"), async (original) => {
   };
 });
 vi.mock(import("../state/session"), async (original) => {
-  const { AuthStandardClientScopes } = await import("@exodus/contracts");
+  const { AuthStandardClientScopes } = await import("@exodus/contracts/access");
   const granted = new Set<string>(AuthStandardClientScopes);
   const hasScope = (environmentId: unknown, scope: string) =>
     environmentId !== null && granted.has(scope);

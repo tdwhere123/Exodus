@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type { ExecutionEnvironmentDescriptor } from "@exodus/contracts";
+import type { ExecutionEnvironmentDescriptor } from "@exodus/contracts/host";
 import * as NetService from "@exodus/shared/Net";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

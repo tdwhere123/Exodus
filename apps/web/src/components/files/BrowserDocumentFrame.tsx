@@ -1,11 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
+  THREAD_JUMP_KEYBINDING_COMMANDS,
   type KeybindingCommand,
   type KeybindingShortcut,
-  MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
-  type ScopedThreadRef,
-  THREAD_JUMP_KEYBINDING_COMMANDS,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import {
   type FilePreviewScroll,
   filePreviewRestoreScrollMessage,

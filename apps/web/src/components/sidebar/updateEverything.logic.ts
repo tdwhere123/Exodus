@@ -1,10 +1,10 @@
 import type { ServerUpdateState } from "@exodus/client-runtime/state/server";
-import {
-  type DesktopUpdateChannel,
-  type EnvironmentId,
-  type ServerConfig,
-  type ServerSelfUpdateCapability,
-} from "@exodus/contracts";
+import type {
+  DesktopUpdateChannel,
+  ServerConfig,
+  ServerSelfUpdateCapability,
+} from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@exodus/shared/cliRelease";
 import { compareSemverVersions } from "@exodus/shared/semver";
 import { msg } from "gt-react";

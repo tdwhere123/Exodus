@@ -4,11 +4,13 @@ import {
   MessageId,
   NodeId,
   ThreadId,
-  type OrchestrationV2ThreadProjection,
   TurnItemId,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2Subagent,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

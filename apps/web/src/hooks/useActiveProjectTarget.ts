@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import type { EnvironmentId, ScopedThreadRef } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 
 import { useProjects } from "~/state/entities";
 

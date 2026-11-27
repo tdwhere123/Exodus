@@ -4,15 +4,14 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EnvironmentId,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadShell,
-  type SourceControlCloneRepositoryInput,
   ProjectId,
-  OrchestratorMcpFailure,
   ProviderInstanceId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2Run, OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { SourceControlCloneRepositoryInput } from "@exodus/contracts/workspace";
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";

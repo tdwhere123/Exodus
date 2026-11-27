@@ -1,5 +1,6 @@
 import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import type { EnvironmentId, IssueRef } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { IssueRef } from "@exodus/contracts/workspace";
 import { msg, useGT } from "gt-react";
 import { ArrowUpIcon } from "lucide-react";
 import { useRef, useState } from "react";

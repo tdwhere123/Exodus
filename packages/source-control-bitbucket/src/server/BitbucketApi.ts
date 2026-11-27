@@ -7,18 +7,19 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import { NonNegativeInt, TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import {
-  NonNegativeInt,
   requireSettingsSecretLiteral,
   SettingsSecretUnresolvedError,
-  SourceControlProviderKind,
-  TrimmedNonEmptyString,
   type ServerSettings,
+} from "@exodus/contracts/host";
+import {
+  SourceControlProviderKind,
   type SourceControlProviderAuth,
   type SourceControlProviderInfo,
   type SourceControlRepositoryCloneUrls,
   type SourceControlRepositoryVisibility,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { sanitizeBranchFragment } from "@exodus/shared/git";
 import { isSshRemoteUrl } from "@exodus/shared/sourceControl";

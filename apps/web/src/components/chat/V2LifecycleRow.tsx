@@ -27,20 +27,21 @@ import {
 } from "@exodus/client-runtime/state/subagent-display";
 import {
   ProviderDriverKind,
-  type ModelSelection,
-  type OrchestrationV2ModelSwitch,
-  type OrchestrationV2Notification,
-  type OrchestrationV2TurnItem,
-  type OrchestrationV2RemoteTaskChild,
-  type OrchestrationV2Subagent,
   type ProviderInstanceId,
-  type ServerProvider,
   type ThreadId,
   type EnvironmentId,
   type NodeId,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
-import type { TimestampFormat } from "@exodus/contracts/settings";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  ModelSelection,
+  OrchestrationV2ModelSwitch,
+  OrchestrationV2Notification,
+  OrchestrationV2TurnItem,
+  OrchestrationV2RemoteTaskChild,
+  OrchestrationV2Subagent,
+} from "@exodus/contracts/execution";
+import type { ServerProvider, ScopedThreadRef } from "@exodus/contracts/host";
+import type { TimestampFormat } from "@exodus/contracts/host/settings";
 import {
   BotIcon,
   ChevronRightIcon,

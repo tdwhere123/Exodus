@@ -1,9 +1,9 @@
 import { assert, it } from "@effect/vitest";
-import {
-  ThreadId,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2ServerCommand,
-} from "@exodus/contracts";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2ThreadShell,
+  OrchestrationV2ServerCommand,
+} from "@exodus/contracts/execution";
 import * as Deferred from "effect/Deferred";
 import * as Stream from "effect/Stream";
 import * as Effect from "effect/Effect";

@@ -3,11 +3,16 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   MessageId,
-  PI_DRIVER_KIND,
   ThreadId,
+  BindingId,
+  Revision,
+  SourceId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  PI_DRIVER_KIND,
+  SkillId,
   type OrchestrationV2ProviderThread,
-} from "@exodus/contracts";
-import { BindingId, Revision, SkillId, SourceId } from "@exodus/contracts/exodus";
+} from "@exodus/contracts/execution";
 import { PiDriver } from "@exodus/provider-pi/server";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

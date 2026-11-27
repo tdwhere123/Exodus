@@ -9,11 +9,6 @@ import * as NodeUtil from "node:util";
 import {
   MessageId,
   NodeId,
-  OrchestrationV2AppThreadJson,
-  OrchestrationV2ConversationMessageJson,
-  OrchestrationV2RunJson,
-  OrchestrationV2RuntimeRequestJson,
-  OrchestrationV2TurnItemJson,
   PlanId,
   ProjectId,
   ProviderInstanceId,
@@ -22,11 +17,18 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  OrchestrationV2AppThreadJson,
+  OrchestrationV2ConversationMessageJson,
+  OrchestrationV2RunJson,
+  OrchestrationV2RuntimeRequestJson,
+  OrchestrationV2TurnItemJson,
   type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
   type OrchestrationV2RuntimeRequest,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 

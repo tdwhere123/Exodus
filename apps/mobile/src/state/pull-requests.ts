@@ -5,7 +5,8 @@ import {
   patchPullRequestListEntries,
   pullRequestPendingEditsAtom,
 } from "@exodus/client-runtime/state/pull-requests";
-import type { EnvironmentId, PullRequestListInput, PullRequestRef } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { PullRequestListInput, PullRequestRef } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";

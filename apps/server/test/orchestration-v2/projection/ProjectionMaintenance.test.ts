@@ -3,15 +3,17 @@ import {
   EventId,
   NodeId,
   PlanId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2TurnItem,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

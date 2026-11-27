@@ -1,10 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  ThreadId,
-  TurnItemId,
-  type OrchestrationV2ThreadProjection,
-} from "@exodus/contracts";
+import { EnvironmentId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

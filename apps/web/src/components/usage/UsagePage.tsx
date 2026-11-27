@@ -3,10 +3,10 @@ import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import {
   USAGE_CONTRACT_VERSION,
-  type EnvironmentId,
   type UsageProviderKind,
   type UsageSummaryInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
 import { T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";

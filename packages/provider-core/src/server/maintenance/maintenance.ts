@@ -1,4 +1,4 @@
-import type { ProviderDriverKind } from "@exodus/contracts";
+import type { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 import type * as Effect from "effect/Effect";
 
 export interface ProviderMaintenanceCapabilities {

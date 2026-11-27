@@ -1,31 +1,32 @@
 import {
-  type OrchestrationV2AppThread,
-  PositiveInt,
-  type ProjectId,
-  type RunId,
-  type RuntimeMode,
-  type ServerProvider,
-  ThreadId,
-} from "@exodus/contracts";
-import {
-  BindingId,
-  type Bot,
-  type CommandEnvelope,
-  type ConversationId,
-  CreateBotsToolName,
   DEFAULT_NO_PROJECT_TOOL_IDS,
-  type ExecutionSnapshot,
   ExecutionSnapshotId,
   ExplicitPiModelSelection,
-  type MainSendCommand,
-  type MainSendPayload,
-  personaSelfWriteCeilingId,
-  type SkillId,
   ToolId,
+  type OrchestrationV2AppThread,
+  type RuntimeMode,
+  type ExecutionSnapshot,
+  type SkillId,
+  type WorkspaceIdentity,
+} from "@exodus/contracts/execution";
+import {
+  PositiveInt,
+  ThreadId,
+  BindingId,
+  type ProjectId,
+  type RunId,
+  type Bot,
+  type ConversationId,
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import {
+  CreateBotsToolName,
+  personaSelfWriteCeilingId,
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
-  type WorkspaceIdentity,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import type { MainSendCommand, MainSendPayload } from "@exodus/contracts/conversation";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

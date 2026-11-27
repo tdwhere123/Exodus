@@ -1,11 +1,13 @@
 import {
   ProjectId,
-  resolveProviderInstanceEnabled,
   ProviderDriverKind,
   ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  resolveProviderInstanceEnabled,
   type ServerProvider,
   type ServerSettings,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 
 import { groupWelcomeAgents, turnedOnInstance, welcomeOffersPhone } from "./welcomePage.logic";

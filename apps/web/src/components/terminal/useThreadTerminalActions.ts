@@ -1,8 +1,5 @@
-import {
-  AuthTerminalOperateScope,
-  AuthTerminalReadScope,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+import { AuthTerminalOperateScope, AuthTerminalReadScope } from "@exodus/contracts/access";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { scopeProjectRef } from "@exodus/client-runtime/environment";
 import { isAtomCommandInterrupted } from "@exodus/client-runtime/state/runtime";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@exodus/shared/projectScripts";

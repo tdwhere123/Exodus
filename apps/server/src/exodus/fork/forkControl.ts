@@ -1,6 +1,6 @@
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type { ConversationId } from "@exodus/contracts/protocol/identity";
 import {
-  type CommandEnvelope,
-  type ConversationId,
   ForkClearQueueCommand,
   ForkClearQueueResult,
   ForkResumeQueueCommand,
@@ -9,7 +9,7 @@ import {
   ForkStopRunCommand,
   ForkStopRunPayload,
   ForkStopRunResult,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

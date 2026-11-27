@@ -4,8 +4,8 @@ import type {
   PullRequestMergeability,
   PullRequestReviewDecision,
   PullRequestState,
-} from "@exodus/contracts";
-import { ObservationInstant } from "@exodus/contracts/exodus";
+} from "@exodus/contracts/workspace";
+import { ObservationInstant } from "@exodus/contracts/observation";
 import type {
   NormalizedObservationFactInput,
   ObservationCorrelationHint,

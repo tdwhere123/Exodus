@@ -1,4 +1,4 @@
-import type { DeviceServiceState } from "@exodus/contracts";
+import type { DeviceServiceState } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
 import { deviceHubReadiness, platformSetupStatus } from "./DeviceSetup";

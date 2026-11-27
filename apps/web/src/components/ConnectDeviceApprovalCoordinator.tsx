@@ -5,7 +5,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
-import { AuthAccessWriteScope, type EnvironmentId } from "@exodus/contracts";
+import { AuthAccessWriteScope } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import { useEffect, useRef, useState } from "react";
 import { msg } from "gt-react";

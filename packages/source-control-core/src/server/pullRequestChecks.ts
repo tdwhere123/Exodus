@@ -2,7 +2,7 @@ import type {
   PullRequestCheck,
   PullRequestCheckStatus,
   PullRequestChecksState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 

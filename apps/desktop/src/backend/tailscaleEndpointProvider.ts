@@ -3,7 +3,7 @@ import {
   ExecutionEnvironmentDescriptor,
   type AdvertisedEndpoint,
   type AdvertisedEndpointProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import {
   buildTailscaleHttpsBaseUrl,
   isTailscaleIpv4Address,

@@ -2,16 +2,21 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  ExecutionSnapshot,
+  ExecutionSnapshotId,
   type ModelSelection,
   type OrchestrationV2AppThread,
+  type RuntimeMode,
+} from "@exodus/contracts/execution";
+import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  type RuntimeMode,
-  type ServerProvider,
   ThreadId,
-  WorkspaceFoldersError,
-} from "@exodus/contracts";
+  BindingId,
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
+import { WorkspaceFoldersError } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -22,7 +27,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../../src/config.ts";
-import { BindingId, ExecutionSnapshot, ExecutionSnapshotId } from "@exodus/contracts/exodus";
 import { seedMainBot } from "../../exodus/authorization/Authorization.testkit.ts";
 import {
   resolveExecutionWorkspace,

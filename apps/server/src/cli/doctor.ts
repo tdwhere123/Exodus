@@ -1,4 +1,4 @@
-import { DATABASE_COMPACTION_RECOMMENDED_BYTES } from "@exodus/contracts";
+import { DATABASE_COMPACTION_RECOMMENDED_BYTES } from "@exodus/contracts/host";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";

@@ -1,11 +1,9 @@
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";

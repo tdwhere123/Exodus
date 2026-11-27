@@ -1,16 +1,15 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
-  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
-  type OrchestrationV2ThreadProjection,
-  type Project,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ServerProvider,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { DEFAULT_SERVER_SETTINGS, type ServerProvider } from "@exodus/contracts/host";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { Project } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 
 import { makeCallerContext } from "../../../src/mcp/access/callerContext.ts";

@@ -12,7 +12,7 @@ import {
   pickedQuery,
   rankMessageMatches,
 } from "@exodus/shared/paletteSearch";
-import type { EnvironmentId, ThreadId } from "@exodus/contracts";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { MessageSquareIcon } from "lucide-react";

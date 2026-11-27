@@ -1,5 +1,5 @@
 import type { ThreadCheckpointSummary } from "@exodus/client-runtime/state/thread-checkpoints";
-import { CheckpointRef, CheckpointScopeId, RunId } from "@exodus/contracts";
+import { CheckpointRef, CheckpointScopeId, RunId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

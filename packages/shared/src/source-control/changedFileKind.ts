@@ -1,4 +1,4 @@
-import type { PullRequestChangeBreakdown } from "@exodus/contracts";
+import type { PullRequestChangeBreakdown } from "@exodus/contracts/workspace";
 
 export type ChangedFileKind = keyof NonNullable<PullRequestChangeBreakdown>;
 

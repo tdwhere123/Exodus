@@ -1,8 +1,11 @@
 import type {
   CustomModelSetting,
-  ProviderDriverKind,
   ModelCapabilities,
   RuntimeMode,
+  ServerProviderUsageLimits,
+} from "@exodus/contracts/execution";
+import type { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
+import type {
   ServerProvider,
   ServerProviderAuth,
   ServerProviderSkill,
@@ -10,8 +13,7 @@ import type {
   ServerProviderModel,
   ServerProviderUpdateRequiredModel,
   ServerProviderState,
-  ServerProviderUsageLimits,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { readCustomModelEntries } from "@exodus/shared/model";
 import { scrubSubprocessEnvironment } from "@exodus/shared/host/env";
 import type { CommandResult } from "@exodus/shared/spawnAndCollect";

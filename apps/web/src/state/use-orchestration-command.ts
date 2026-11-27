@@ -6,8 +6,8 @@ import type {
 import {
   AuthOrchestrationOperateScope,
   EnvironmentAuthorizationError,
-  type EnvironmentId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";

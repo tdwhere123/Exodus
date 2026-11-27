@@ -1,4 +1,5 @@
-import { ObservationSubscriptionId, type ObservationSubscription } from "@exodus/contracts/exodus";
+import { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
+import type { ObservationSubscription } from "@exodus/contracts/observation";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS, defineEnvironmentSource } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

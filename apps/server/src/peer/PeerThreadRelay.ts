@@ -2,15 +2,17 @@ import {
   OrchestrationV2GetTurnItemResult,
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadStreamItem,
+} from "@exodus/contracts/execution";
+import {
   PEER_LINK_THREAD_HISTORY_ROUTE,
   PEER_LINK_THREAD_ITEM_ROUTE,
   PEER_LINK_THREAD_STREAM_ROUTE,
+  PeerLinkThreadReadError,
   type PeerLinkError,
   type PeerLinkThreadHistoryInput,
   type PeerLinkThreadInput,
   type PeerLinkThreadItemInput,
-  PeerLinkThreadReadError,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

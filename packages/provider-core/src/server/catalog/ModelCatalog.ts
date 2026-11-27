@@ -1,4 +1,6 @@
-import type { ModelCapabilities, ProviderDriverKind, ServerProviderModel } from "@exodus/contracts";
+import type { ModelCapabilities } from "@exodus/contracts/execution";
+import type { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
+import type { ServerProviderModel } from "@exodus/contracts/host";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 

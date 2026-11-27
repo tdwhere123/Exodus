@@ -1,11 +1,9 @@
 import {
   DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
   DESKTOP_UPDATE_IN_PROGRESS_TTL_MS,
-} from "@exodus/contracts";
-import type {
-  DesktopSshEnvironmentBootstrap,
-  DesktopSshEnvironmentTarget,
-} from "@exodus/contracts";
+  type DesktopSshEnvironmentBootstrap,
+  type DesktopSshEnvironmentTarget,
+} from "@exodus/contracts/host";
 import { waitForHttpReady as waitForHttpReadyShared } from "@exodus/shared/httpReadiness";
 import { cliReleaseDownloadBaseUrl } from "@exodus/shared/cliRelease";
 import * as KeyedLock from "@exodus/shared/KeyedLock";

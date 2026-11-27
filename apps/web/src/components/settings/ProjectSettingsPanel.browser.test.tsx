@@ -3,14 +3,12 @@ import type { DeleteProjectInput, UpdateProjectInput } from "@exodus/client-runt
 import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
   type AuthEnvironmentScope,
   type AuthSessionState,
-} from "@exodus/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/settings";
+} from "@exodus/contracts/access";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
+import { EnvironmentId, ProjectId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/host/settings";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@exodus/shared/keybindings";
 import {
   createMemoryHistory,

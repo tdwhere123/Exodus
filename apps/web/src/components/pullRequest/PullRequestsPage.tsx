@@ -9,10 +9,9 @@ import { usePullRequestCloseBatch } from "~/components/pullRequest/usePullReques
 import { SidebarPointerSensor } from "~/components/Sidebar.pointer";
 import { resolveSidebarSweepKeys } from "~/components/Sidebar.logic";
 import { sortProjectsByGroupOrder } from "@exodus/client-runtime/state/project-grouping";
-import { resolveEnvironmentMachineKind } from "@exodus/contracts";
+import { resolveEnvironmentMachineKind } from "@exodus/contracts/host";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
-  ProjectId,
   PullRequestAction,
   PullRequestInvolvement,
   PullRequestListCursors,
@@ -20,7 +19,7 @@ import type {
   PullRequestListResult,
   PullRequestListState,
   PullRequestSummary,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowDownUpIcon, LayersIcon, Plug2Icon } from "lucide-react";

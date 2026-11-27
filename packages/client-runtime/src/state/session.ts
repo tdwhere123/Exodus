@@ -1,14 +1,16 @@
 import { pipe } from "effect/Function";
 import {
-  type AuthEnvironmentScope,
   AuthSessionState,
+  sessionGrantsScope,
+  type AuthEnvironmentScope,
+} from "@exodus/contracts/access";
+import {
   EnvironmentAuthInvalidError,
-  type EnvironmentId,
   EnvironmentOperationForbiddenError,
   EnvironmentScopeRequiredError,
   type ServerConfig,
-  sessionGrantsScope,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

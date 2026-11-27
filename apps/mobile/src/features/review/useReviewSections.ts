@@ -5,7 +5,8 @@ import { useMemo } from "react";
 import { msg, useMessages } from "gt-react-native";
 
 import { deriveThreadCheckpointSummaries } from "@exodus/client-runtime/state/thread-checkpoints";
-import type { EnvironmentId, ReviewDiffPreviewSource, ThreadId } from "@exodus/contracts";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ReviewDiffPreviewSource } from "@exodus/contracts/workspace";
 
 import { useCheckpointDiff } from "../../state/queries";
 import { useEnvironmentQuery } from "../../state/query";

@@ -1,4 +1,4 @@
-import { DEFAULT_CLIENT_SETTINGS, type DesktopSnapShotState } from "@exodus/contracts";
+import { DEFAULT_CLIENT_SETTINGS, type DesktopSnapShotState } from "@exodus/contracts/host";
 import { expect, it } from "vite-plus/test";
 import {
   captureSetupAccessReady,

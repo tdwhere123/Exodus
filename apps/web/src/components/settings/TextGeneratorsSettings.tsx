@@ -1,12 +1,11 @@
+import type { EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import {
-  type EnvironmentId,
   isSecretReference,
-  type ProviderInstanceId,
-  type SecretReference,
-  type ServerProvider,
   TextGeneratorConfig,
+  type ServerProvider,
   type TextGeneratorModel,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { SecretReference } from "@exodus/contracts/access";
 import { pickModelSelection } from "@exodus/shared/model";
 import { AsyncResult } from "effect/reactivity";
 import * as Option from "effect/Option";

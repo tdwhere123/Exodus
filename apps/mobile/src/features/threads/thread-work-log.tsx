@@ -45,11 +45,9 @@ import {
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
-  type EnvironmentId,
-  type RunId,
-  type ThreadId,
   type ToolActivityIcon,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { EnvironmentId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
@@ -1344,7 +1342,7 @@ export function ThreadWorkGroupToggle(props: {
   readonly summaryKind: ToolGroupSummaryKind;
   readonly summaryToolIcon?: "browser" | "device" | "t3-code" | "pull-request" | "brain";
   readonly themeAppearance: "light" | "dark";
-  readonly toolSurface?: import("@exodus/contracts").ToolActivitySurface;
+  readonly toolSurface?: import("@exodus/contracts/execution").ToolActivitySurface;
   readonly toolIcon?: ToolActivityIcon;
   readonly hasFailure: boolean;
   readonly shimmer: boolean;

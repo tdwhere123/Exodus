@@ -1,5 +1,5 @@
 import { isScratchProject } from "@exodus/client-runtime/state/projects";
-import { ProjectIconColor, type ProjectIconOverride } from "@exodus/contracts";
+import { ProjectIconColor, type ProjectIconOverride } from "@exodus/contracts/workspace";
 import { isProjectFaviconFallbackUrl } from "@exodus/shared/projectFavicon";
 import type { AppSymbolName } from "../components/ui/AppSymbol";
 

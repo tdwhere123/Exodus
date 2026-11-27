@@ -1,30 +1,32 @@
 import { describe, expect, it } from "@effect/vitest";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  AuthOrchestrationOperateScope,
   PositiveInt,
   ProjectId,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
-import {
   AnchorId,
   BindingId,
+  ConversationId,
+  EntityVersion,
+} from "@exodus/contracts/protocol/identity";
+import {
   ChapterAnchor,
   ChapterCreateMarkCommand,
   ChapterDeleteMarkCommand,
   ChapterRenameMarkCommand,
   CompactionId,
-  ConversationId,
-  DomainProjectionStreamItem,
   encodeTimelineWindowCursor,
-  EntityVersion,
-  EXODUS_TIMELINE_QUERY_METHODS,
   ForkAnchorL1,
-  ProjectionCursor,
+  WorkerDispatchAnchorL1,
   type TimelineRulerResponse,
   type TimelineWindowAroundResponse,
-  WorkerDispatchAnchorL1,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
+import {
+  DomainProjectionStreamItem,
+  ProjectionCursor,
+} from "@exodus/contracts/protocol/projection";
+import { EXODUS_TIMELINE_QUERY_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

@@ -1,10 +1,8 @@
-import {
-  EnvironmentId,
-  EventId,
-  MessageId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ThreadProjection,
-} from "@exodus/contracts";
+import { EnvironmentId, EventId, MessageId } from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { HttpClient, HttpClientResponse } from "effect/http";

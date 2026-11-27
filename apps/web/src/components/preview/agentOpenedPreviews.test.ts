@@ -1,10 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@exodus/client-runtime/environment";
-import {
-  type DeviceServiceState,
-  type EnvironmentId,
-  type PreviewSessionSnapshot,
-  ThreadId,
-} from "@exodus/contracts";
+import type { DeviceServiceState, PreviewSessionSnapshot } from "@exodus/contracts/workspace";
+import { ThreadId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { browserMiniPlayerSource, usePreviewMiniPlayerStore } from "../../previewMiniPlayerStore";

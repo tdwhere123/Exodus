@@ -2,7 +2,7 @@ import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
 import type { ChangeTypes, FileDiffMetadata } from "@pierre/diffs/types";
 import type { ThreadCheckpointSummary } from "@exodus/client-runtime/state/thread-checkpoints";
 import { turnChanges, turnHasChanges } from "@exodus/client-runtime/state/thread-repositories";
-import type { ReviewDiffPreviewSource } from "@exodus/contracts";
+import type { ReviewDiffPreviewSource } from "@exodus/contracts/workspace";
 import { quoteGitPatchPath } from "@exodus/shared/gitPatchPath";
 import * as Arr from "effect/Array";
 import { pipe } from "effect/Function";

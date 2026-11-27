@@ -1,8 +1,6 @@
-import {
-  CreateBotsToolName,
-  type ExecutionCallerContext,
-  type SourceId,
-} from "@exodus/contracts/exodus";
+import { CreateBotsToolName } from "@exodus/contracts/bot";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import type { SourceId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

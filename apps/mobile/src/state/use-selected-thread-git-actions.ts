@@ -13,8 +13,8 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   EnvironmentAuthorizationError,
-  type GitRunStackedActionResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { GitRunStackedActionResult } from "@exodus/contracts/workspace";
 import {
   dedupeRemoteBranchesWithLocalMatches,
   sanitizeFeatureBranchName,

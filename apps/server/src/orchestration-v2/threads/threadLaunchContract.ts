@@ -1,24 +1,26 @@
 import {
   CommandId,
-  type ChatAttachment,
-  type MessageId,
-  type ModelSelection,
-  type OrchestrationV2Actor,
-  type OrchestrationV2CreationSource,
-  type OrchestrationV2DelegatedFrom,
-  type OrchestrationV2WorkflowOrigin,
-  type OrchestrationV2LinkOrigin,
-  type OrchestrationV2ProviderThreadNativeMetadata,
-  type OrchestrationV2ThreadProjection,
-  type ProviderDriverKind,
-  type ProviderInteractionMode,
   ProjectId,
-  type RunId,
-  type RuntimeMode,
-  type ScheduledTaskId,
-  type TaskFolderError,
   ThreadId,
-} from "@exodus/contracts";
+  type MessageId,
+  type ProviderDriverKind,
+  type RunId,
+  type ScheduledTaskId,
+} from "@exodus/contracts/protocol/identity";
+import type { ChatAttachment } from "@exodus/contracts/content";
+import type {
+  ModelSelection,
+  OrchestrationV2Actor,
+  OrchestrationV2CreationSource,
+  OrchestrationV2DelegatedFrom,
+  OrchestrationV2WorkflowOrigin,
+  OrchestrationV2LinkOrigin,
+  OrchestrationV2ProviderThreadNativeMetadata,
+  OrchestrationV2ThreadProjection,
+  ProviderInteractionMode,
+  RuntimeMode,
+} from "@exodus/contracts/execution";
+import type { TaskFolderError } from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -46,7 +48,7 @@ export interface ThreadLaunchInitialMessage {
   readonly senderThreadId?: ThreadId;
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
-  readonly context?: import("@exodus/contracts").OrchestrationMessageContext | undefined;
+  readonly context?: import("@exodus/contracts/content").OrchestrationMessageContext | undefined;
   /** Ask the first run for a result as data matching this JSON Schema. */
   readonly outputSchema?: Readonly<Record<string, Schema.Json>> | undefined;
 }

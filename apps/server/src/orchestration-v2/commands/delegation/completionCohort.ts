@@ -1,18 +1,20 @@
-import {
-  type MessageId,
-  type OrchestrationV2Command,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2DelegatedCompletionCohort,
-  type OrchestrationV2DelegatedCompletionDelivery,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
-  type ProviderInstanceId,
-  type RunId,
-  type ThreadId,
-} from "@exodus/contracts";
+import type {
+  MessageId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2DelegatedCompletionCohort,
+  OrchestrationV2DelegatedCompletionDelivery,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
+  OrchestrationV2ServerCommand,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
 import type { IdAllocatorV2, IdAllocatorV2Error } from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

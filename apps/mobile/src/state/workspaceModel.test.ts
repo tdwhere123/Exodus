@@ -3,7 +3,7 @@ import {
   type EnvironmentShellSummary,
 } from "@exodus/client-runtime/state/shell";
 import { BearerConnectionProfile, BearerConnectionTarget } from "@exodus/client-runtime/connection";
-import { EnvironmentId } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 

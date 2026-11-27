@@ -1,4 +1,4 @@
-import type { ProjectIconOverride } from "@exodus/contracts";
+import type { ProjectIconOverride } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
 import { projectAutoMonogram, resolveProjectChipIcon } from "./projectIcon";

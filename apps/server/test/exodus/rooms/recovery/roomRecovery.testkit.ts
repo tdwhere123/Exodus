@@ -1,12 +1,14 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { PI_DRIVER_KIND, type OrchestrationV2Command } from "@exodus/contracts/execution";
 import {
-  type OrchestrationV2Command,
-  PI_DRIVER_KIND,
   ProjectId,
   ProviderInstanceId,
-  type ServerProvider,
-} from "@exodus/contracts";
-import { BotId, RequestId, type RoomId, RoomSendMessageCommand } from "@exodus/contracts/exodus";
+  BotId,
+  RequestId,
+  type RoomId,
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
+import { RoomSendMessageCommand } from "@exodus/contracts/conversation";
 import type { ProviderAdapterV2 } from "@exodus/provider-core/server/ProviderAdapter";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";

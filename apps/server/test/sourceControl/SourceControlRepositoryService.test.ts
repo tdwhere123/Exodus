@@ -1,4 +1,9 @@
-import { SourceControlProviderKind } from "@exodus/contracts";
+import {
+  SourceControlProviderKind,
+  GitCommandError,
+  SourceControlProviderError,
+  type SourceControlCloneRepositoryInput,
+} from "@exodus/contracts/workspace";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -13,12 +18,6 @@ import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import { ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
-
-import {
-  GitCommandError,
-  SourceControlProviderError,
-  type SourceControlCloneRepositoryInput,
-} from "@exodus/contracts";
 
 import * as ServerConfig from "../../src/config.ts";
 import type { GitCloneProgressLine } from "../../src/project/gitCloneProgress.ts";

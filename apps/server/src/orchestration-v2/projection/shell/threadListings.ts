@@ -1,9 +1,5 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type OrchestrationV2ThreadLinkMetadata,
-} from "@exodus/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadLinkMetadata } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";

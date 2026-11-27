@@ -4,15 +4,15 @@ import { holdLinkedNodeInView } from "./holdLinkedNodeInView";
 import { useAtomValue } from "@effect/atom-react";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import { useAtomCommand } from "~/state/use-atom-command";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  type EnvironmentId,
+  pullRequestConversationThreads,
   type PullRequestComment,
   type PullRequestDetailView,
   type PullRequestRef,
   type PullRequestConversationThread,
-  type ScopedThreadRef,
-  pullRequestConversationThreads,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import {
   ArrowDownUpIcon,
   ChevronDownIcon,

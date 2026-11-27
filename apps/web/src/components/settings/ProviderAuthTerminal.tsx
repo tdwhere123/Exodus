@@ -1,4 +1,4 @@
-import type { ProviderAuthResponse } from "@exodus/contracts";
+import type { ProviderAuthResponse } from "@exodus/contracts/execution";
 import { useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import { GhosttyTerminalSurface } from "../../terminal/ghostty/surface";

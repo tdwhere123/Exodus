@@ -1,6 +1,7 @@
 import { createMemoryHistory } from "@tanstack/react-router";
-import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@exodus/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/settings";
+import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
+import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/host/settings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

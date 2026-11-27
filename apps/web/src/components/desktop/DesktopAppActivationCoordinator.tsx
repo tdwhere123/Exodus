@@ -1,4 +1,4 @@
-import type { DesktopAppActivationRequest } from "@exodus/contracts";
+import type { DesktopAppActivationRequest } from "@exodus/contracts/host";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { useOpenLocalWorkspace } from "../../hooks/useOpenLocalWorkspace";

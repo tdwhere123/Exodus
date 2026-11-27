@@ -1,13 +1,12 @@
 import type { IdAllocatorV2Error } from "@exodus/provider-core/server/IdAllocator";
+import type { CommandId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  CommandId,
   OrchestrationV2ConversationMessage,
   OrchestrationV2DomainEvent,
   OrchestrationV2Run,
   OrchestrationV2ServerCommand,
   OrchestrationV2StoredEvent,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 

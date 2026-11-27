@@ -2,10 +2,9 @@ import { assert, expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  RpcScopeAuthorization,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
 import {
-  EditAboutMeCommand,
+  RpcScopeAuthorization,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
@@ -16,12 +15,14 @@ import {
   EXODUS_USAGE_QUERY_METHODS,
   EXODUS_WS_METHODS,
   ExodusRpcGroup,
-  RequestId,
+} from "@exodus/contracts/protocol/rpc";
+import {
+  EditAboutMeCommand,
   ResetPersonaDocumentCommand,
   RevertPersonaDocumentCommand,
-  Revision,
-  type CommandEnvelope,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import { RequestId, Revision } from "@exodus/contracts/protocol/identity";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";

@@ -1,11 +1,10 @@
-import {
-  type EnvironmentId,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ThreadDetailSnapshot,
-  type ServerConfig,
-  type ThreadId,
-  type VcsListRefsResult,
-} from "@exodus/contracts";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2ShellSnapshot,
+  OrchestrationV2ThreadDetailSnapshot,
+} from "@exodus/contracts/execution";
+import type { ServerConfig } from "@exodus/contracts/host";
+import type { VcsListRefsResult } from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

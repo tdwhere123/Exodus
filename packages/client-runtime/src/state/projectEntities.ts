@@ -1,11 +1,7 @@
-import type {
-  EnvironmentId,
-  OrchestrationProjectShell,
-  OrchestrationV2ShellSnapshot,
-  ProjectId,
-  ScopedProjectRef,
-  ServerConfig,
-} from "@exodus/contracts";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationProjectShell } from "@exodus/contracts/workspace";
+import type { OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
+import type { ScopedProjectRef, ServerConfig } from "@exodus/contracts/host";
 import { Atom } from "effect/reactivity";
 
 import type { EnvironmentProject } from "./models.ts";

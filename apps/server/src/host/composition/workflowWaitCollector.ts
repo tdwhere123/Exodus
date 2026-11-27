@@ -1,5 +1,5 @@
-import { ProjectId } from "@exodus/contracts";
-import type { ObservationSubscription } from "@exodus/contracts/exodus";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ObservationSubscription } from "@exodus/contracts/observation";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

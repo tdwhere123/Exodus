@@ -11,17 +11,21 @@ import * as NodeWS from "@effect/platform-node/NodeWS";
 import {
   CommandId,
   EnvironmentId,
-  ExecutionEnvironmentDescriptor,
   MessageId,
-  ORCHESTRATION_PROTOCOL_HEADER,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  OrchestrationV2ShellSnapshot,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
-  WsRpcGroup,
+} from "@exodus/contracts/protocol/identity";
+import {
+  ExecutionEnvironmentDescriptor,
+  ORCHESTRATION_PROTOCOL_HEADER,
+  ORCHESTRATION_PROTOCOL_VERSION,
+} from "@exodus/contracts/host";
+import {
+  OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadProjection,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import { WsRpcGroup } from "@exodus/contracts/protocol/rpc";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

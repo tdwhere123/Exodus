@@ -2,17 +2,16 @@ import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   AuthAccessWriteScope,
-  type AuthEnvironmentScope,
-  type AuthMcpClientAccess,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthRelayConfigureScope,
   AuthStandardClientScopes,
   AuthTerminalOperateScope,
-  type ExecutionEnvironmentDescriptor,
-  ProviderInstanceId,
-  ThreadId,
-} from "@exodus/contracts";
+  type AuthEnvironmentScope,
+  type AuthMcpClientAccess,
+} from "@exodus/contracts/access";
+import type { ExecutionEnvironmentDescriptor } from "@exodus/contracts/host";
+import { ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

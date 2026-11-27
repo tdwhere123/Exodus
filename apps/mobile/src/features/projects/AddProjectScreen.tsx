@@ -55,13 +55,10 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
-  CommandId,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  ProjectId,
-  resolveEnvironmentMachineKind,
-  SourceControlProviderKind,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { CommandId, ProjectId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { resolveEnvironmentMachineKind, type EnvironmentMachineKind } from "@exodus/contracts/host";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import {
   StackActions,
   useNavigation,

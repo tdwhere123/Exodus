@@ -1,10 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import {
-  type OrchestrationV2ThreadProjection,
-  RunAttemptId,
-  RunId,
-} from "@exodus/contracts";
-import { MainStopRunCommand, RequestId } from "@exodus/contracts/exodus";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import { RunAttemptId, RunId, RequestId } from "@exodus/contracts/protocol/identity";
+import { MainStopRunCommand } from "@exodus/contracts/conversation";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

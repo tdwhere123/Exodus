@@ -1,12 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentThreadState } from "@exodus/client-runtime/state/threads";
-import {
-  CommandId,
-  EnvironmentId,
-  MessageId,
-  OrchestrationV2DispatchCommandError,
-  ThreadId,
-} from "@exodus/contracts";
+import { CommandId, EnvironmentId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { OrchestrationV2DispatchCommandError } from "@exodus/contracts/execution";
 import { serializeAssistantCitation } from "@exodus/shared/assistantCitations";
 import {
   formatComposerContextReference,

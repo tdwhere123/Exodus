@@ -6,7 +6,7 @@ import {
   serializeTableElementToHtml,
   serializeTableElementToMarkdown,
 } from "./markdown-clipboard";
-import { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   collectAssistantCitations,
   serializeAssistantCitation,

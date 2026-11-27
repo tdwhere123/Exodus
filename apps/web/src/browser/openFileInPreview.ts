@@ -1,11 +1,7 @@
-import type {
-  AssetCreateUrlResult,
-  AssetResource,
-  EnvironmentId,
-  PreviewOpenInput,
-  PreviewSessionSnapshot,
-  ScopedThreadRef,
-} from "@exodus/contracts";
+import type { AssetCreateUrlResult, AssetResource } from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { PreviewOpenInput, PreviewSessionSnapshot } from "@exodus/contracts/workspace";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { mediaFileReference } from "@exodus/client-runtime/media-reference";
 import { type AtomCommandResult, mapAtomCommandResult } from "@exodus/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";

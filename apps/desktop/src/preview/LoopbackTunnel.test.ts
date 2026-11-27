@@ -1,6 +1,6 @@
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodeWS from "@effect/platform-node/NodeWS";
-import { EnvironmentId } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as NetService from "@exodus/shared/Net";
 import { expect, it } from "@effect/vitest";

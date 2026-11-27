@@ -1,4 +1,4 @@
-import { EnvironmentHttpApi } from "@exodus/contracts";
+import { EnvironmentHttpApi } from "@exodus/contracts/host";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

@@ -1,4 +1,4 @@
-import { type UserInputAttachmentAnswerPayload } from "@exodus/contracts";
+import type { UserInputAttachmentAnswerPayload } from "@exodus/contracts/execution";
 import { composerContextProviderTextForDisplay } from "@exodus/shared/composerContextReferences";
 
 function record(value: unknown): Record<string, unknown> | undefined {

@@ -1,4 +1,4 @@
-import type { DevicePlatformAvailability } from "@exodus/contracts";
+import type { DevicePlatformAvailability } from "@exodus/contracts/workspace";
 import { useGT } from "gt-react";
 import { Check, Minus } from "lucide-react";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";

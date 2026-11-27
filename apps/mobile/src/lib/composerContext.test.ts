@@ -1,12 +1,10 @@
 import {
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ComposerContextId,
-  EnvironmentId,
-  MessageId,
-  ThreadId,
   type OrchestrationMessageContext,
-  type ServerProviderSkill,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ServerProviderSkill } from "@exodus/contracts/host";
 import { collectComposerInlineTokens } from "@exodus/shared/composerInlineTokens";
 import { markdownMathRanges } from "@exodus/shared/markdownMath";
 import { serializeAssistantCitation } from "@exodus/shared/assistantCitations";

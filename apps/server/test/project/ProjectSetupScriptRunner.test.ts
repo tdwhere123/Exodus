@@ -1,13 +1,13 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
 import {
-  ProjectId,
   TerminalNotRunningError,
   type TerminalEvent,
   type TerminalOpenInput,
   type TerminalSessionSnapshot,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

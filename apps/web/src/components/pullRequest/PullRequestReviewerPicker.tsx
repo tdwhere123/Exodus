@@ -1,9 +1,6 @@
 import { useAtomCommand } from "~/state/use-atom-command";
-import type {
-  EnvironmentId,
-  PullRequestRef,
-  PullRequestReviewerCandidate,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { PullRequestRef, PullRequestReviewerCandidate } from "@exodus/contracts/workspace";
 import {
   hostReviewerQuery,
   reviewerCandidateView,

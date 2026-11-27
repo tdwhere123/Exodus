@@ -1,4 +1,4 @@
-import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@exodus/contracts";
+import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@exodus/contracts/host";
 
 export type ConfirmDialogState =
   | { readonly status: "idle" }

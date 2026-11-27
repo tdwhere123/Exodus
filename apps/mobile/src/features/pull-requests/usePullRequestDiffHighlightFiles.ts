@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { EnvironmentId } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 
 import { environmentCatalog } from "../../connection/catalog";

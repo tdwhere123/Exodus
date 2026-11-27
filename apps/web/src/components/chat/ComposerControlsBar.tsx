@@ -11,15 +11,14 @@ import {
   ComposerModelPicker,
   type RuntimeModeOption,
 } from "./ComposerFooterControls";
-import {
-  type EnvironmentId,
-  type ModelSelection,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type RuntimeMode,
-  type ServerProvider,
-} from "@exodus/contracts";
-import type { EffortDisplay } from "@exodus/contracts/settings";
+import type {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
+import type { ModelSelection, RuntimeMode } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
+import type { EffortDisplay } from "@exodus/contracts/host/settings";
 import { cn } from "~/lib/utils";
 import { resolveComposerTraitsInput } from "./composerProviderState";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";

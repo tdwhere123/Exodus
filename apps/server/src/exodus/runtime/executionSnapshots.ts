@@ -1,17 +1,13 @@
-import type { RunId, ThreadId } from "@exodus/contracts";
+import type { RunId, ThreadId, BotId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import {
-  ExecutionSnapshot,
-  SourceRevisionRef,
-  type BotId,
-  type ExecutionCallerContext,
-  type ExecutionSnapshotId,
-} from "@exodus/contracts/exodus";
+import { ExecutionSnapshot, type ExecutionSnapshotId } from "@exodus/contracts/execution";
+import { SourceRevisionRef } from "@exodus/contracts/source";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
 
 import { noPersonaVersions } from "../context/stableContext.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";

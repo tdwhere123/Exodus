@@ -1,10 +1,10 @@
-import type { ProjectId } from "@exodus/contracts";
 import {
   AutomationGrantId,
-  type AutomationGrant,
-  type BotId,
   RequestId,
-} from "@exodus/contracts/exodus";
+  type ProjectId,
+  type BotId,
+} from "@exodus/contracts/protocol/identity";
+import type { AutomationGrant } from "@exodus/contracts/automation";
 import * as Effect from "effect/Effect";
 
 import { AutomationGrants } from "../../../src/exodus/observation/automationGrants.ts";

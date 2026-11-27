@@ -1,13 +1,13 @@
 import {
   DEFAULT_SERVER_SETTINGS,
-  type EnvironmentId,
   type EnvironmentTheme,
   type ServerConfig,
   type ServerConfigStreamEvent,
   type ServerLifecycleWelcomePayload,
   type ServerProvider,
   type ServerSettings,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   AVAILABLE_CONNECTION_STATE,
   presentConnectionState,

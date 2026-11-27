@@ -1,4 +1,4 @@
-import type { DesktopDiscoveredSshHost } from "@exodus/contracts";
+import type { DesktopDiscoveredSshHost } from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 
 import { filterDiscoveredSshHosts } from "./desktopSshHosts";

@@ -5,7 +5,8 @@ import {
   type ConnectMcpApprovalCall,
   ConnectMcpApprovalUnavailableError,
 } from "@exodus/client-runtime/state/connectMcpApproval";
-import { type AuthMcpApprovalDetails, EnvironmentId } from "@exodus/contracts";
+import type { AuthMcpApprovalDetails } from "@exodus/contracts/access";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { msg, T, useGT } from "gt-react";

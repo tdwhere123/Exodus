@@ -1,4 +1,5 @@
-import { ProjectId, TaskFolder, TaskFolderError, TaskFolderRepository } from "@exodus/contracts";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
+import { TaskFolder, TaskFolderError, TaskFolderRepository } from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

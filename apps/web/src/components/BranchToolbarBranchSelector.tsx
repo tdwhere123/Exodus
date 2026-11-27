@@ -9,11 +9,10 @@ import {
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
-  type ContextMenuItem,
-  type EnvironmentId,
-  type VcsRef,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { ContextMenuItem } from "@exodus/contracts/host";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { VcsRef } from "@exodus/contracts/workspace";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { GitBranchIcon } from "lucide-react";
 import {

@@ -1,5 +1,6 @@
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import {
-  type OrchestrationV2ThreadProjection,
+  scheduledTaskThreadMode,
   type OrchestratorMcpDeleteScheduledTaskInput,
   type OrchestratorMcpFailure,
   type OrchestratorMcpListScheduledTasksInput,
@@ -7,16 +8,17 @@ import {
   type OrchestratorMcpScheduledTask,
   type OrchestratorMcpScheduleTaskInput,
   type OrchestratorMcpUpdateScheduledTaskInput,
-  type Project,
-  type ProjectId,
-  type RunId,
   type ScheduledTask,
   type ScheduledTaskUpsertInput,
-  scheduledTaskThreadMode,
-  SECRET_REQUEST_UNSAVED_NOTE,
-  type ThreadId,
+} from "@exodus/contracts/legacy-ade";
+import type { Project } from "@exodus/contracts/workspace";
+import {
   TurnItemId,
-} from "@exodus/contracts";
+  type ProjectId,
+  type RunId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import { SECRET_REQUEST_UNSAVED_NOTE } from "@exodus/contracts/access";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

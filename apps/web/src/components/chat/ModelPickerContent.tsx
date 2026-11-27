@@ -1,12 +1,14 @@
 import { T, useGT, useLocale, useMessages } from "gt-react";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
+import type {
+  ProviderInstanceId,
+  EnvironmentId,
+  ProviderDriverKind,
+} from "@exodus/contracts/protocol/identity";
 import {
-  type ProviderInstanceId,
-  type EnvironmentId,
-  type ProviderDriverKind,
-  type ResolvedKeybindingsConfig,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
-} from "@exodus/contracts";
+  type ResolvedKeybindingsConfig,
+} from "@exodus/contracts/content";
 import { resolveSelectableModel } from "@exodus/shared/model";
 import { useAtomValue } from "@effect/atom-react";
 import {

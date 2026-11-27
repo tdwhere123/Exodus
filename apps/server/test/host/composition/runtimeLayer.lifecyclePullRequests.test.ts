@@ -5,19 +5,21 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   EventId,
-  IssueTrackerKind,
   MessageId,
   TurnItemId,
-  type OrchestrationV2DomainEvent,
   ProjectId,
-  type PullRequestDetail,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  IssueTrackerKind,
   PullRequestOperationError,
   PullRequestUnavailableError,
-  type PullRequestWatchUntil,
-  RunId,
   SourceControlProviderKind,
-  ThreadId,
-} from "@exodus/contracts";
+  type PullRequestDetail,
+  type PullRequestWatchUntil,
+} from "@exodus/contracts/workspace";
+import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

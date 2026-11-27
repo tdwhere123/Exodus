@@ -2,12 +2,9 @@ import { useAtomValue } from "@effect/atom-react";
 import type { PendingThreadRequests } from "@exodus/client-runtime/state/thread-requests";
 import type { EnvironmentThreadStructure } from "@exodus/client-runtime/state/models";
 import type { EnvironmentThread } from "@exodus/client-runtime/state/shell";
-import type {
-  EnvironmentId,
-  OrchestrationV2ThreadProjection,
-  ScopedThreadRef,
-  ThreadId,
-} from "@exodus/contracts";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { Atom } from "effect/reactivity";
 
 import { environmentThreadDetails, useEnvironmentThread } from "./threads";

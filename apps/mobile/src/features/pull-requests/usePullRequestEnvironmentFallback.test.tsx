@@ -1,6 +1,6 @@
 import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
 import type { EnvironmentProject } from "@exodus/client-runtime/state/models";
-import { EnvironmentId } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";

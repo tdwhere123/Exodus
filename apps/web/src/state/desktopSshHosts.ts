@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopDiscoveredSshHost } from "@exodus/contracts";
+import type { DesktopBridge, DesktopDiscoveredSshHost } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";

@@ -2,13 +2,13 @@ import { assert, it } from "@effect/vitest";
 import {
   MessageId,
   NodeId,
-  type OrchestrationV2Run,
   ProviderInstanceId,
   ProviderThreadId,
   RunAttemptId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2Run } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
 import { queuedRunCandidates } from "../../../src/orchestration-v2/policy/QueuedRunExecutability.ts";

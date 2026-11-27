@@ -1,13 +1,12 @@
+import type { BotId, RoomId } from "@exodus/contracts/protocol/identity";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
-  type BotId,
-  type CommandEnvelope,
   RoomClearMemberQueueCommand,
   RoomClearMemberQueueResult,
-  type RoomId,
   RoomResumeMemberQueueCommand,
   RoomResumeMemberQueuePayload,
   RoomResumeMemberQueueResult,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

@@ -1,5 +1,10 @@
 import { assert, it } from "@effect/vitest";
-import { MessageId, ProviderDriverKind, ProviderTurnId, ThreadId } from "@exodus/contracts";
+import {
+  MessageId,
+  ProviderDriverKind,
+  ProviderTurnId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as Cause from "effect/Cause";

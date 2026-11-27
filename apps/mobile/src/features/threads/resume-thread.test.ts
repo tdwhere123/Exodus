@@ -1,4 +1,4 @@
-import { EnvironmentId, MessageId, RunId, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, MessageId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";

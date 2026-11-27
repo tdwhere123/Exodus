@@ -1,5 +1,5 @@
 import type { ElementType } from "react";
-import type { SourceControlProviderInfo } from "@exodus/contracts";
+import type { SourceControlProviderInfo } from "@exodus/contracts/workspace";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import type {
   ChangeRequestTerminology,

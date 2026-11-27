@@ -1,17 +1,16 @@
+import { PI_DRIVER_KIND, type SkillId } from "@exodus/contracts/execution";
 import {
-  PI_DRIVER_KIND,
   isProviderWorkspaceSnapshotCurrent,
-  type ProjectId,
   type ServerProvider,
   type ServerProviderSkill,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   deriveBotSkillId,
   type AvailableSkillEntry,
   type BotSkillConfig,
   type BotSkillScope,
-  type SkillId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
 
 export interface DiscoveredBotSkill {
   readonly skillId?: SkillId;

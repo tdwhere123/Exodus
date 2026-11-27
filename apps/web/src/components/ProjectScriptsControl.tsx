@@ -1,12 +1,9 @@
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type ProjectScript,
-  type ExodusProjectFileScript,
-} from "@exodus/contracts";
+import { AuthSettingsWriteScope } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ProjectScript, ExodusProjectFileScript } from "@exodus/contracts/workspace";
 import { useAtomValue } from "@effect/atom-react";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@exodus/shared/keybindings";
 import {

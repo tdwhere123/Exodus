@@ -26,7 +26,7 @@ import {
   parseComposerContextHref,
 } from "../composer/composerContextReferences.ts";
 import { parseAssistantCitationHref } from "../composer/assistantCitations.ts";
-import type { OrchestrationV2ConversationMessage } from "@exodus/contracts";
+import type { OrchestrationV2ConversationMessage } from "@exodus/contracts/execution";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "../composer/proposedPlanText.ts";
 import { unified } from "unified";
 import remarkParse from "remark-parse";

@@ -1,9 +1,9 @@
 import {
   defaultInstanceIdForDriver,
-  PROVIDER_DISPLAY_NAMES,
   type ProviderDriverKind,
-  type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { PROVIDER_DISPLAY_NAMES } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
 
 function humanizeSlug(slug: string): string {
   return slug

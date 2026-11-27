@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProjectId } from "@exodus/contracts";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { T, useGT, useMessages } from "gt-react";
 import { reviewCommentRangeText } from "~/lib/composerContextRecords";
 import { MessageCircle, Trash2 } from "lucide-react";

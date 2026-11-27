@@ -1,11 +1,9 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
 
-import {
-  ProviderSetupError,
-  type ServerProvider,
-  type WsServerRefreshProvidersRpc,
-} from "@exodus/contracts";
+import { ProviderSetupError } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
+import type { WsServerRefreshProvidersRpc } from "@exodus/contracts/protocol/rpc";
 import type * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import type * as FeatureFlags from "@exodus/shared/FeatureFlags";
 import * as HostProcess from "@exodus/shared/HostProcess";

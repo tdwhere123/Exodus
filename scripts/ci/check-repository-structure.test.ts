@@ -3062,13 +3062,12 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
     expect(rootRules).toHaveLength(3);
 
     using fixture = createFixture({
-      "packages/contracts/src/index.ts": 'export * from "./identity/auth.ts";\n',
-      "packages/contracts/src/identity/baseSchemas.ts": "export const id = 1;\n",
-      "packages/contracts/src/identity/auth.ts":
+      "packages/contracts/src/protocol/identity/baseSchemas.ts": "export const id = 1;\n",
+      "packages/contracts/src/protocol/identity/auth.ts":
         'import { id } from "./baseSchemas.ts"; import { future } from "../future.ts"; export const auth = { id, future };\n',
-      "packages/contracts/src/environment/server.ts":
-        'import { ipc } from "../transport/ipc.ts"; export const srv = ipc;\n',
-      "packages/contracts/src/transport/ipc.ts": "export const ipc = 1;\n",
+      "packages/contracts/src/host/connection/server.ts":
+        'import { ipc } from "../../protocol/rpc/rpc.ts"; export const srv = ipc;\n',
+      "packages/contracts/src/protocol/rpc/rpc.ts": "export const ipc = 1;\n",
       "packages/contracts/src/stray.ts": "export const stray = 1;\n",
       "packages/shared/src/stray.ts": "export const stray = 1;\n",
       "scripts/package.json": JSON.stringify({ name: "@exodus/scripts" }),
@@ -3085,8 +3084,8 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
     expect(report.ok).toBe(false);
     expect(report.findings.map((f) => [f.ruleId, f.file])).toEqual(
       expect.arrayContaining([
-        ["contracts-identity-bottom-layer", "packages/contracts/src/identity/auth.ts"],
-        ["contracts-domains-no-rpc-or-root-index", "packages/contracts/src/environment/server.ts"],
+        ["contracts-identity-bottom-layer", "packages/contracts/src/protocol/identity/auth.ts"],
+        ["contracts-domains-no-rpc-or-root-index", "packages/contracts/src/host/connection/server.ts"],
         ["contracts-src-root", "packages/contracts/src/stray.ts"],
         ["shared-src-root", "packages/shared/src/stray.ts"],
         ["scripts-root", "scripts/stray.ts"],

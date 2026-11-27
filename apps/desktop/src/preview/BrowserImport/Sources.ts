@@ -1,4 +1,7 @@
-import type { BrowserImportSourceId, BrowserImportSourceProfile } from "@exodus/contracts";
+import type {
+  BrowserImportSourceId,
+  BrowserImportSourceProfile,
+} from "@exodus/contracts/workspace";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";

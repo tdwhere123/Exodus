@@ -7,8 +7,8 @@ import {
   ProviderInstanceId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2DomainEvent,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

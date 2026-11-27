@@ -1,4 +1,5 @@
-import type { EnvironmentId, ThreadContextRecord } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ThreadContextRecord } from "@exodus/contracts/content";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { collectInlineContextIds } from "../../lib/composerContextReferences";

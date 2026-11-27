@@ -1,6 +1,7 @@
 /// <reference types="vite-plus/client" />
 
-import type { DesktopBridge, ThreadId } from "@exodus/contracts";
+import type { DesktopBridge } from "@exodus/contracts/host";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 
 interface ImportMetaEnv {
   readonly VITE_HTTP_URL: string;

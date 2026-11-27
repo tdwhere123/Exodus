@@ -1,8 +1,6 @@
-import type {
-  OrchestrationThreadSearchMatch,
-  OrchestrationV2SearchThreadResult,
-  ScopedThreadRef,
-} from "@exodus/contracts";
+import type { OrchestrationThreadSearchMatch } from "@exodus/contracts/legacy-ade";
+import type { OrchestrationV2SearchThreadResult } from "@exodus/contracts/execution";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { scopedThreadKey } from "@exodus/client-runtime/environment";
 import {
   findSearchTokenRanges,

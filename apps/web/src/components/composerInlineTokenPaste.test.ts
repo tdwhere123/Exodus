@@ -1,5 +1,6 @@
 import { threadChipCopyTarget } from "@exodus/client-runtime/thread-reference";
-import { type ComposerContextClipboardFragment, EnvironmentId, ThreadId } from "@exodus/contracts";
+import type { ComposerContextClipboardFragment } from "@exodus/contracts/content";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextFragment,

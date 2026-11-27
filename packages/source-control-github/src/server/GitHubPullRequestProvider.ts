@@ -1,4 +1,11 @@
-import { SourceControlProviderKind } from "@exodus/contracts";
+import {
+  SourceControlProviderKind,
+  type PullRequestActor,
+  type PullRequestCapabilities,
+  type PullRequestCheck,
+  type PullRequestReaction,
+  type PullRequestViewerPermissions,
+} from "@exodus/contracts/workspace";
 import { removeAgentCredits } from "@exodus/source-control-core/server/mergeMessage";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
@@ -6,13 +13,6 @@ import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as Hash from "effect/Hash";
 import * as Effect from "effect/Effect";
-import type {
-  PullRequestActor,
-  PullRequestCapabilities,
-  PullRequestCheck,
-  PullRequestReaction,
-  PullRequestViewerPermissions,
-} from "@exodus/contracts";
 
 import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";
 import * as GitHubPullRequestApi from "./GitHubPullRequestApi.ts";

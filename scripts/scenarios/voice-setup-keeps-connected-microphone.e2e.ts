@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import type { EnvironmentSpeechModel, EnvironmentSpeechStatus } from "@exodus/contracts";
+import type { EnvironmentSpeechModel, EnvironmentSpeechStatus } from "@exodus/contracts/content";
 import { expect } from "e2e";
 
 import { test, WEB } from "./exodus.ts";

@@ -3,17 +3,16 @@ import { readExecutionSnapshot } from "../../exodus/runtime/executionSnapshots.t
 import * as SqlClient from "effect/sql/SqlClient";
 import { projectComposerContextForProvider } from "@exodus/shared/composerContextReferences";
 import {
-  type CommandId,
   MessageId,
-  type ModelSelection,
-  type NodeId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
   ThreadId,
-  withMessageSenderNote,
-} from "@exodus/contracts";
+  type CommandId,
+  type NodeId,
+} from "@exodus/contracts/protocol/identity";
+import { withMessageSenderNote, type ModelSelection } from "@exodus/contracts/execution";
 import type * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

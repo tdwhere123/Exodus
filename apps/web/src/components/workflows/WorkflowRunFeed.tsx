@@ -5,13 +5,12 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@exodus/client-runtime/state/runtime";
-import {
-  EnvironmentId,
-  ThreadId,
-  type WorkflowQuestion,
-  type WorkflowRun,
-  type WorkflowRunReference,
-} from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  WorkflowQuestion,
+  WorkflowRun,
+  WorkflowRunReference,
+} from "@exodus/contracts/workflow";
 import { formatModelSlugName } from "@exodus/shared/model";
 import { formatDuration } from "@exodus/shared/orchestrationTiming";
 import { msg, T, useGT, useMessages, Var } from "gt-react";

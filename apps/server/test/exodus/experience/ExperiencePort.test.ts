@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BotId, ConversationId } from "@exodus/contracts/exodus";
+import { BotId, ConversationId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 

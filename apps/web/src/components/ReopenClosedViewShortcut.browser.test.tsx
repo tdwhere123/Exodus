@@ -1,4 +1,5 @@
-import type { ResolvedKeybindingsConfig, ScopedThreadRef } from "@exodus/contracts";
+import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@exodus/shared/keybindings";
 import {
   createMemoryHistory,

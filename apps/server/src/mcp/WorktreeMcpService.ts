@@ -1,10 +1,8 @@
+import { CommandId, MessageId, type ProjectId } from "@exodus/contracts/protocol/identity";
 import {
-  CommandId,
+  WorktreeMcpFailure,
   type GitCommandError,
   type TaskFolderError,
-  MessageId,
-  type ProjectId,
-  WorktreeMcpFailure,
   type WorktreeMcpContinuationStatus,
   type WorktreeMcpHandoffInput,
   type WorktreeMcpHandoffResult,
@@ -12,7 +10,7 @@ import {
   type WorktreeMcpStatusResult,
   type VcsListRefsInput,
   type VcsListRefsResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

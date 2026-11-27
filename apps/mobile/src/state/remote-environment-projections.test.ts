@@ -3,8 +3,8 @@ import type {
   PreparedConnection,
 } from "@exodus/client-runtime/connection";
 import { PrimaryConnectionTarget } from "@exodus/client-runtime/connection";
-import type { ServerConfig } from "@exodus/contracts";
-import { EnvironmentId } from "@exodus/contracts";
+import type { ServerConfig } from "@exodus/contracts/host";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 import { Atom, AtomRegistry } from "effect/reactivity";

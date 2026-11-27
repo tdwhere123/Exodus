@@ -2,16 +2,18 @@ import {
   ContextHandoffId,
   ContextTransferId,
   EventId,
-  OrchestrationV2ThreadStreamItem,
   ProviderThreadId,
   RunId,
   ThreadId,
   TurnItemId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  OrchestrationV2ThreadStreamItem,
   type OrchestrationV2ContextHandoff,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import { describe, expect, it } from "vite-plus/test";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";

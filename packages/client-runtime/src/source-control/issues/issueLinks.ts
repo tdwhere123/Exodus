@@ -3,8 +3,8 @@ import {
   issueTrackerBindingScopes,
   type IssueRef,
   type IssueTrackerConnectionList,
-  type RepositoryIdentity,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { RepositoryIdentity } from "@exodus/contracts/host";
 import { builtInStandaloneIssueTrackerDefinitions } from "@exodus/source-control-definitions/issue-trackers";
 
 import { sourceControlClients } from "../sourceControlClients.ts";

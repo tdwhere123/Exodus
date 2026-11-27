@@ -1,22 +1,21 @@
 import { assert, describe, it } from "@effect/vitest";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import {
-  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   MessageId,
   NodeId,
-  type OrchestrationV2ThreadProjection,
-  type Project,
   ProjectId,
   ProviderInstanceId,
   RunId,
-  type ScheduledTask,
   ScheduledTaskId,
-  type ScheduledTaskUpsertInput,
   SecretRef,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
-import { BindingId } from "@exodus/contracts/exodus";
+  BindingId,
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { Project } from "@exodus/contracts/workspace";
+import type { ScheduledTask, ScheduledTaskUpsertInput } from "@exodus/contracts/legacy-ade";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";

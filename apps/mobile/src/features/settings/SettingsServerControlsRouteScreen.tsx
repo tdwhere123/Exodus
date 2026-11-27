@@ -1,19 +1,19 @@
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
-import { AuthSettingsWriteScope } from "@exodus/contracts";
+import { AuthSettingsWriteScope } from "@exodus/contracts/access";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { AppText as Text } from "../../components/ui/AppText";
 import {
+  PROJECT_SCOPED_SERVER_SETTING_KEYS,
   type ResponseStreamingMode,
   type ServerSettings,
   type ServerSettingsPatch,
   type ThreadEnvMode,
   type WorktreeSubmodules,
-  PROJECT_SCOPED_SERVER_SETTING_KEYS,
   type ProjectScopedServerSettingKey,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

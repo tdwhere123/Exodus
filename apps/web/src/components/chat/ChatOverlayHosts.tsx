@@ -1,11 +1,7 @@
-import type {
-  DeviceServiceState,
-  EnvironmentId,
-  MessageId,
-  OrchestrationV2ThreadProjection,
-  ScopedThreadRef,
-  ThreadId,
-} from "@exodus/contracts";
+import type { DeviceServiceState } from "@exodus/contracts/workspace";
+import type { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { rewindFileRestore } from "@exodus/client-runtime/state/thread-repositories";
 import { useAtomValue } from "@effect/atom-react";
 import { T, Var } from "gt-react";

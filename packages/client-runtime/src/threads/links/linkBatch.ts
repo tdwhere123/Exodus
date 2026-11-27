@@ -1,11 +1,11 @@
+import type { AuthMcpClientAccess } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  type AuthMcpClientAccess,
-  type EnvironmentId,
+  peerLinkFailureKind,
   type PeerLinkCreateInput,
   type PeerLinkFailureKind,
   type PeerLinkSummary,
-  peerLinkFailureKind,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as Result from "effect/Result";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";

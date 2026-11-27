@@ -19,16 +19,18 @@ import {
   parseThreadKey,
   threadKey,
 } from "@exodus/client-runtime/state/entities";
-import type { ScopedProjectRef, ScopedThreadRef } from "@exodus/contracts";
+import type { ScopedProjectRef, ScopedThreadRef } from "@exodus/contracts/host";
 import type {
   EnvironmentId,
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2RemoteTaskChild,
-  OrchestrationV2ThreadShell,
   NodeId,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2RemoteTaskChild,
+  OrchestrationV2ThreadShell,
+} from "@exodus/contracts/execution";
 import type { ThreadCheckpointSummary } from "@exodus/client-runtime/state/thread-checkpoints";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "../rpc/atomRegistry";

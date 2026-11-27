@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
-import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, SecretProviderId } from "@exodus/contracts";
+import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS } from "@exodus/contracts/content";
+import { SecretProviderId } from "@exodus/contracts/access";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

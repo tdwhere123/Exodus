@@ -1,11 +1,9 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type OrchestrationSearchThreadsResult,
-  type OrchestrationV2SearchThreadsInput,
-  type OrchestrationV2ThreadShell,
-} from "@exodus/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationSearchThreadsResult } from "@exodus/contracts/legacy-ade";
+import type {
+  OrchestrationV2SearchThreadsInput,
+  OrchestrationV2ThreadShell,
+} from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it } from "vite-plus/test";

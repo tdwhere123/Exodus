@@ -1,4 +1,8 @@
-import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@exodus/contracts";
+import type {
+  EnvironmentId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";

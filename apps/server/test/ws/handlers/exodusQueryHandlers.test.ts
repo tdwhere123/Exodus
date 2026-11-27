@@ -2,28 +2,30 @@ import { assert, expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+} from "@exodus/contracts/access";
+import {
   AuthSessionId,
   EventId,
-  type HostResourcesSnapshot,
   MessageId,
   ProjectId,
   ProviderInstanceId,
-  RpcScopeAuthorization,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
-import {
-  AutomationConfirmProposalCommand,
   AutomationGrantId,
-  AutomationPutGrantCommand,
-  AutomationRejectProposalCommand,
-  AutomationRevokeGrantCommand,
   BindingId,
-  BotDeletionJobId,
-  BotDeletionStepKinds,
   BotId,
   ConversationId,
-  type CommandEnvelope,
+  EntityVersion,
+  ObservationEventId,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+  RequestId,
+  Revision,
+  SourceDisclosureId,
+} from "@exodus/contracts/protocol/identity";
+import type { HostResourcesSnapshot } from "@exodus/contracts/host";
+import {
+  RpcScopeAuthorization,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -31,22 +33,25 @@ import {
   EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
   EXODUS_WS_METHODS,
-  EntityVersion,
   ExodusRpcGroup,
+} from "@exodus/contracts/protocol/rpc";
+import {
+  AutomationConfirmProposalCommand,
+  AutomationPutGrantCommand,
+  AutomationRejectProposalCommand,
+  AutomationRevokeGrantCommand,
   GrantSourceDisclosureCommand,
-  ObservationCursor,
-  ObservationEventId,
-  ObservationRuleId,
-  ObservationSubscriptionId,
-  RequestId,
-  Revision,
   RevokeSourceDisclosureCommand,
+} from "@exodus/contracts/automation";
+import { BotDeletionJobId, BotDeletionStepKinds } from "@exodus/contracts/bot";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import { ObservationCursor } from "@exodus/contracts/observation";
+import {
   RichActionId,
   RichComponentId,
   RichViewActionCommand,
   RichViewId,
-  SourceDisclosureId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/content";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

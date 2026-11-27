@@ -1,6 +1,5 @@
 import {
   isDeliveredProviderTurn,
-  type NodeId,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2ProviderThread,
@@ -10,7 +9,8 @@ import {
   type OrchestrationV2RunAttempt,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { NodeId } from "@exodus/contracts/protocol/identity";
 import { subagentHoldsCompletion } from "@exodus/provider-core/server/subagentProjection";
 import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";

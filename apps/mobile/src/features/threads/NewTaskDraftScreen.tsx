@@ -13,7 +13,7 @@ import { scopedProjectKey } from "../../lib/scopedEntities";
 import { connectionTone } from "../connection/connectionTone";
 import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
 import { AppBar } from "../../components/ui/AppBar";
-import { ThreadId } from "@exodus/contracts";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
@@ -34,12 +34,10 @@ import { Platform, Pressable, View } from "react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { KeyboardController } from "react-native-keyboard-controller";
 
-import {
-  AuthOrchestrationOperateScope,
-  DEFAULT_PROVIDER_INTERACTION_MODE,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  resolveEnvironmentMachineKind,
-} from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import { DEFAULT_PROVIDER_INTERACTION_MODE } from "@exodus/contracts/execution";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@exodus/contracts/content";
+import { resolveEnvironmentMachineKind } from "@exodus/contracts/host";
 
 import { ComposerEditor, type ComposerEditorHandle } from "../../components/ComposerEditor";
 import { composerContextImportsAtom } from "../../state/use-composer-drafts";
@@ -581,7 +579,7 @@ export function NewTaskDraftScreen(props: {
     locked: isComposerInteractionLocked,
   });
 
-  async function handleStart(): Promise<import("@exodus/contracts").MessageId | null> {
+  async function handleStart(): Promise<import("@exodus/contracts/protocol/identity").MessageId | null> {
     const selectedProject = flow.selectedProject;
     const draftKey = flow.draftKey;
     if (

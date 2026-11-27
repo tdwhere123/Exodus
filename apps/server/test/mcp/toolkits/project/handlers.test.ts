@@ -2,17 +2,21 @@ import * as ProviderRegistry from "../../../../src/provider/registry/ProviderReg
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
-  GitCommandError,
   ProjectId,
   ProviderInstanceId,
   ProviderDriverKind,
-  type ServerProvider,
+} from "@exodus/contracts/protocol/identity";
+import {
+  GitCommandError,
   type Project as ProjectRecord,
-  type ModelSelection,
   type ProjectScript,
-  type RuntimeMode,
-  type OrchestrationV2ThreadShell,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ServerProvider } from "@exodus/contracts/host";
+import type {
+  ModelSelection,
+  RuntimeMode,
+  OrchestrationV2ThreadShell,
+} from "@exodus/contracts/execution";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Cause from "effect/Cause";

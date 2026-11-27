@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { OrchestrationV2ThreadProjection, ScopedThreadRef } from "@exodus/contracts";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { isRepositoryCheckpointScope } from "@exodus/client-runtime/state/thread-repositories";
 import { resolveWorkspaceFilePath } from "@exodus/shared/path";
 import { Atom } from "effect/reactivity";

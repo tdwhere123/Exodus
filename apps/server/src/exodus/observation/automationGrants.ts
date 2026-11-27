@@ -1,4 +1,4 @@
-import { PositiveInt } from "@exodus/contracts";
+import { PositiveInt, EntityVersion, Revision } from "@exodus/contracts/protocol/identity";
 import {
   AutomationConfirmProposalCommand,
   AutomationGrant,
@@ -8,17 +8,17 @@ import {
   AutomationRevokeGrantCommand,
   AutomationSetPausedCommand,
   ConfirmAutomationProposalPayload,
-  EntityVersion,
   PutAutomationGrantPayload,
   RejectAutomationProposalPayload,
   RevokeAutomationGrantPayload,
-  Revision,
   SetAutomationRulePausedPayload,
-  type CommandEnvelope,
-  type CommandError,
-  type CommandReceipt,
-  type ObservationRule,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/automation";
+import type {
+  CommandEnvelope,
+  CommandError,
+  CommandReceipt,
+} from "@exodus/contracts/protocol/command";
+import type { ObservationRule } from "@exodus/contracts/observation";
 import { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

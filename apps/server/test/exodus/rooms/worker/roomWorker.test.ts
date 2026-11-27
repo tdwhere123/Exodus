@@ -5,31 +5,28 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import {
-  PI_DRIVER_KIND,
   MessageId as NativeMessageId,
   PositiveInt,
   ProjectId,
   ProviderInstanceId,
   RunId,
-  type ServerProvider,
   ThreadId,
-} from "@exodus/contracts";
-import type { ProviderInstance } from "@exodus/provider-core/server/driver";
-import {
   BindingId,
   BotId,
   ConversationId,
-  GrantBotProjectCommand,
   RequestId,
-  RevokeBotProjectCommand,
   Revision,
   RoomId,
   SourceId,
   WorkItemId,
-  WorkStartWorkerCommand,
-  type CommandEnvelope,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
+import type { ProviderInstance } from "@exodus/provider-core/server/driver";
+import { GrantBotProjectCommand, RevokeBotProjectCommand } from "@exodus/contracts/access";
+import { WorkStartWorkerCommand } from "@exodus/contracts/work";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";

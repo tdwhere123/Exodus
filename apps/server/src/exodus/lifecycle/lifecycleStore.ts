@@ -1,18 +1,20 @@
 import {
   Bot,
-  BotDeletionJob,
-  BotDeletionStepKinds,
   BotProjectGrant,
-  type BotDeletionJobId,
-  BotDeletionStep,
   BotId,
   DeliveryId,
   ExecutionBindingProjection,
   RoomId,
-  type WorkAttemptId,
   WorkItemId,
-  type DomainProjectionChange,
-} from "@exodus/contracts/exodus";
+  type WorkAttemptId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  BotDeletionJob,
+  BotDeletionStepKinds,
+  BotDeletionStep,
+  type BotDeletionJobId,
+} from "@exodus/contracts/bot";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

@@ -1,10 +1,10 @@
 import {
   isProviderAvailable,
-  type ProviderInstanceConfig,
   resolveProjectProviderInstanceEnabled,
   type ServerProvider,
   type ServerSettings,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { ProviderInstanceConfig } from "@exodus/contracts/protocol/identity";
 
 import { getOnboardingProviderState } from "./providerReadiness.logic";
 

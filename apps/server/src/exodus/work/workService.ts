@@ -1,4 +1,4 @@
-import { CommandId } from "@exodus/contracts";
+import { CommandId } from "@exodus/contracts/protocol/identity";
 import {
   AnswerWorkRuntimeRequestPayload,
   CancelWorkPayload,
@@ -12,11 +12,13 @@ import {
   WorkMarkUserViewedCommand,
   WorkRetryCommand,
   WorkStartWorkerCommand,
-  type CommandEnvelope,
-  type CommandError,
-  type CommandReceipt,
   type WorkAttempt,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/work";
+import type {
+  CommandEnvelope,
+  CommandError,
+  CommandReceipt,
+} from "@exodus/contracts/protocol/command";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

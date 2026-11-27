@@ -1,4 +1,4 @@
-import { UsageProviderKind } from "@exodus/contracts";
+import { UsageProviderKind } from "@exodus/contracts/execution";
 import * as Schema from "effect/Schema";
 
 import { getLocalStorageItem, setLocalStorageItem } from "../../hooks/useLocalStorage";

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { EnvironmentId, ProviderInstanceId } from "@exodus/contracts";
+import { EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { useGT } from "gt-react";
 
 import { ProviderSettingsPanel } from "../components/settings/ProviderSettingsPanel";

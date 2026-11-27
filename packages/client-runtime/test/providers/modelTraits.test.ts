@@ -1,4 +1,4 @@
-import type { ProviderOptionDescriptor } from "@exodus/contracts";
+import type { ProviderOptionDescriptor } from "@exodus/contracts/execution";
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildTraitsTriggerDisplay, getDescriptorStringValue } from "../../src/providers/modelTraits.ts";

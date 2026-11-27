@@ -4,11 +4,11 @@
  * that approves one app's sign-in at a set level. Each carries exactly what an agent
  * sign-in with the chosen access needs.
  */
-import {
-  type AuthCreatePairingCredentialInput,
-  type AuthMcpClientAccess,
-  type AuthPairingCredentialResult,
-} from "@exodus/contracts";
+import type {
+  AuthCreatePairingCredentialInput,
+  AuthMcpClientAccess,
+  AuthPairingCredentialResult,
+} from "@exodus/contracts/access";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";

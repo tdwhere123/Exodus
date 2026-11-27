@@ -6,7 +6,7 @@ import {
   QUIT_HOLD_DURATION_MS,
 } from "./QuitHold.ts";
 import type { QuitHoldKeyInput } from "./QuitHold.ts";
-import type { QuitConfirmationMode, QuitShortcutHintEvent } from "@exodus/contracts";
+import type { QuitConfirmationMode, QuitShortcutHintEvent } from "@exodus/contracts/host";
 
 const DOUBLE_CLICK_DOWN = { state: "down", mode: "double-click" } as const;
 const UP = { state: "up" } as const;

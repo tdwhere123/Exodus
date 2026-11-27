@@ -5,10 +5,10 @@ import type {
   ChatAttachment,
   ComposerContextId,
   EnvironmentContextRecord,
-  EnvironmentId,
-  PreviewAnnotationPayload,
   ThreadContextRecord,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { PreviewAnnotationPayload } from "@exodus/contracts/host";
 import { formatAttachmentSize } from "@exodus/client-runtime/state/attachments";
 import { videoMimeType } from "@exodus/shared/video";
 import { MessageCircleIcon, MousePointerClickIcon } from "lucide-react";

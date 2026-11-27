@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ServerProviderCompatibilityAdvisory } from "@exodus/contracts";
+import type { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
+import type { ServerProviderCompatibilityAdvisory } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 
 /** Rates a detected provider version against the host's compatibility policy. */

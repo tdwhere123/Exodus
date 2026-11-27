@@ -1,4 +1,4 @@
-import type { EnvironmentSpeechModel } from "@exodus/contracts";
+import type { EnvironmentSpeechModel } from "@exodus/contracts/content";
 import { expect, it } from "vite-plus/test";
 import { recommendSpeechModels } from "@exodus/shared/speech";
 

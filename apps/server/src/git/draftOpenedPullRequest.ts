@@ -1,4 +1,5 @@
-import { GitManagerError, type ProjectId } from "@exodus/contracts";
+import { GitManagerError } from "@exodus/contracts/workspace";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type { ProjectStoreV2 } from "../orchestration-v2/projects/ProjectStore.ts";

@@ -2,8 +2,8 @@ import * as Mime from "effect/http/Mime";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  EnvironmentHttpApi,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { EnvironmentHttpApi } from "@exodus/contracts/host";
 import { isDevProxiedPath } from "@exodus/shared/devProxy";
 import { FILE_PREVIEW_SCROLL_SCRIPT } from "@exodus/shared/htmlRender";
 import { decodeOtlpTraceRecords } from "@exodus/shared/observability";

@@ -1,4 +1,4 @@
-import type { ProviderInstanceId } from "@exodus/contracts";
+import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 
 const MODEL_KEY_PREFIX = "model:";
 const LEGACY_SECTION_KEY_PREFIX = "legacy-models:";

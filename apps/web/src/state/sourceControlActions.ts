@@ -14,13 +14,14 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   EnvironmentAuthorizationError,
-  type EnvironmentId,
-  type GitResolvePullRequestResult,
-  type SourceControlCloneProtocol,
-  type SourceControlProviderKind,
-  type SourceControlRepositoryVisibility,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  GitResolvePullRequestResult,
+  SourceControlCloneProtocol,
+  SourceControlProviderKind,
+  SourceControlRepositoryVisibility,
+} from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 

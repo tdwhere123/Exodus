@@ -9,9 +9,9 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2DomainEvent,
-  type ThreadLinkedPullRequest,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type { ThreadLinkedPullRequest } from "@exodus/contracts/workspace";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

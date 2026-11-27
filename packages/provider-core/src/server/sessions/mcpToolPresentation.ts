@@ -1,4 +1,4 @@
-import type { ToolActivityIcon, ToolActivitySource } from "@exodus/contracts";
+import type { ToolActivityIcon, ToolActivitySource } from "@exodus/contracts/execution";
 import { resolveExodusMcpToolDefinition } from "@exodus/shared/exodusMcpToolPresentation";
 
 function normalizeMcpText(value: unknown, maxLength = 160): string | undefined {

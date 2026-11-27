@@ -2,12 +2,9 @@ import "~/index.css";
 
 import { RegistryContext } from "@effect/atom-react";
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import {
-  type DeviceServiceState,
-  type EnvironmentId,
-  type ScopedThreadRef,
-  ThreadId,
-} from "@exodus/contracts";
+import type { DeviceServiceState } from "@exodus/contracts/workspace";
+import { ThreadId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";

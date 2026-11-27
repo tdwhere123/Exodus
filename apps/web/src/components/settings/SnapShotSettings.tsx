@@ -7,7 +7,7 @@ import {
   type DesktopSnapShotShortcutAvailability,
   type DesktopSnapShotSetupAction,
   type SnapShotShortcut,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { PlayIcon } from "lucide-react";
 import { settlePromise } from "@exodus/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";

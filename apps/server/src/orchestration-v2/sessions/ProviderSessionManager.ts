@@ -4,20 +4,22 @@ import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import {
   isOrchestrationV2WorkActive,
   ModelSelection,
-  type OrchestrationV2AppThread,
   OrchestrationV2ProviderSession,
+  type OrchestrationV2AppThread,
   type OrchestrationV2PromptSuggestion,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
+  type OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
+import {
   ProviderInstanceId,
   ProviderSessionId,
-  type RunId,
   ThreadId,
-  type OrchestrationV2TurnItem,
+  type RunId,
   type ProviderThreadId,
   type ProviderTurnId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

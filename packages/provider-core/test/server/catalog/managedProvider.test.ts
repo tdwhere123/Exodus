@@ -1,11 +1,10 @@
 import { describe, it, assert } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ServerSettingsError,
   type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { createModelCapabilities } from "@exodus/shared/model";
 import * as Cache from "effect/Cache";
 import * as Deferred from "effect/Deferred";

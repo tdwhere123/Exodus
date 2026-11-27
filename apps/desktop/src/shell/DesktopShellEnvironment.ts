@@ -1,4 +1,4 @@
-import { DesktopShellEnvironmentSnapshot, ShellEnvironmentPatch } from "@exodus/contracts";
+import { DesktopShellEnvironmentSnapshot, ShellEnvironmentPatch } from "@exodus/contracts/host";
 import {
   applyShellEnvironment,
   buildEnvironmentCaptureCommand,

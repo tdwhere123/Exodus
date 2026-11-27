@@ -6,16 +6,14 @@ import {
   ProjectId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
-import {
   BindingId,
   BotId,
   DeliveryId,
-  MessageId,
   Revision,
   SourceId,
-  ToolId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { MessageId } from "@exodus/contracts/conversation";
+import { ToolId } from "@exodus/contracts/execution";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

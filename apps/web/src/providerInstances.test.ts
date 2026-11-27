@@ -1,10 +1,10 @@
+import { DEFAULT_MODEL_BY_PROVIDER } from "@exodus/contracts/execution";
 import {
-  DEFAULT_MODEL_BY_PROVIDER,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 import {
   applyProviderInstanceSettings,

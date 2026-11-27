@@ -1,4 +1,4 @@
-import { WsRpcGroup } from "@exodus/contracts";
+import { WsRpcGroup } from "@exodus/contracts/protocol/rpc";
 import * as Effect from "effect/Effect";
 import { RpcClient } from "effect/rpc";
 

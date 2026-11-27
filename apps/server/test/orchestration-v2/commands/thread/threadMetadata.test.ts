@@ -8,13 +8,15 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2Run,
+  OrchestrationV2Subagent,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

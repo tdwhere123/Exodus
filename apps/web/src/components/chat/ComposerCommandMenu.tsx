@@ -4,17 +4,19 @@ import {
   resolveProviderSkillSourceKind,
   type ProviderSkillSourceKind,
 } from "@exodus/client-runtime/providerSkills";
-import {
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type ProjectEntry,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type PullRequestContextMetadata,
-  type ScopedThreadRef,
-  type ServerProviderSkill,
-  type ServerProviderSlashCommand,
-} from "@exodus/contracts";
+import type {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
+import type {
+  EnvironmentMachineKind,
+  ScopedThreadRef,
+  ServerProviderSkill,
+  ServerProviderSlashCommand,
+} from "@exodus/contracts/host";
+import type { ProjectEntry } from "@exodus/contracts/workspace";
+import type { PullRequestContextMetadata } from "@exodus/contracts/content";
 import {
   BlocksIcon,
   FolderIcon,

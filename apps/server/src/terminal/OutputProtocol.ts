@@ -1,9 +1,6 @@
-import {
-  ORCHESTRATION_V2_WS_METHODS,
-  type TerminalAttachStreamEvent,
-  type TerminalEvent,
-  WS_METHODS,
-} from "@exodus/contracts";
+import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
+import type { TerminalAttachStreamEvent, TerminalEvent } from "@exodus/contracts/workspace";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import type * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

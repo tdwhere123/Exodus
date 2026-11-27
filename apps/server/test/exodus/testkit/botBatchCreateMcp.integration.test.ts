@@ -1,17 +1,23 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Require the pinned executable at suite registration.
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
-import { CommandId, EnvironmentId, ProjectId, RunId, ThreadId } from "@exodus/contracts";
 import {
+  CommandId,
+  EnvironmentId,
+  ProjectId,
+  RunId,
+  ThreadId,
   BindingId,
-  BotBatchCreateResultCard,
-  BotUserCommands,
   ConversationId,
-  CreateBotsToolName,
-  type ExplicitPiModelSelection,
   RequestId,
   SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import {
+  BotBatchCreateResultCard,
+  BotUserCommands,
+  CreateBotsToolName,
+} from "@exodus/contracts/bot";
+import type { ExplicitPiModelSelection } from "@exodus/contracts/execution";
 import { type McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

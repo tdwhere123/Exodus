@@ -1,4 +1,4 @@
-import { type ServerLifecycleWelcomePayload } from "@exodus/contracts";
+import type { ServerLifecycleWelcomePayload } from "@exodus/contracts/host";
 import { scopedProjectKey, scopeProjectRef } from "@exodus/client-runtime/environment";
 import {
   Outlet,

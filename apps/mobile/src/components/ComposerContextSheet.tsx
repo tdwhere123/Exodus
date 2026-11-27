@@ -5,13 +5,9 @@ import * as Dialog from "./ui/Dialog";
 import { useOpenPullRequest } from "../native/useOpenPullRequest";
 import { SourceFileSurface } from "../features/files/SourceFileSurface";
 import { filePreviewKind } from "@exodus/shared/filePreview";
-import type {
-  ComposerContextRecord,
-  ElementContextSource,
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-} from "@exodus/contracts";
+import type { ComposerContextRecord, ElementContextSource } from "@exodus/contracts/content";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { formatAttachmentSize } from "@exodus/client-runtime/state/attachments";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../lib/changeRequestTerm";

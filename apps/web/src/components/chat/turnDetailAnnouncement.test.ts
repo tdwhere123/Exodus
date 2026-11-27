@@ -1,4 +1,5 @@
-import { MessageId, RunAttemptId, RunId, type ScreenReaderAnnouncements } from "@exodus/contracts";
+import { MessageId, RunAttemptId, RunId } from "@exodus/contracts/protocol/identity";
+import type { ScreenReaderAnnouncements } from "@exodus/contracts/host";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

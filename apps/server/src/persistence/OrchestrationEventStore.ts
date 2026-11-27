@@ -2,19 +2,23 @@ import {
   ApplicationEventMetadata,
   ApplicationProjectEvent,
   type ApplicationStoredEvent,
+  type DomainEvent,
+} from "@exodus/contracts/protocol/projection";
+import {
   CommandId,
   EventId,
   IsoDateTime,
-  isKnownOrchestrationV2EventType,
   NonNegativeInt,
+  ProjectId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  isKnownOrchestrationV2EventType,
   OrchestrationV2DomainEventJson,
   OrchestrationV2StoredEvent,
-  ProjectId,
-  StoredProjectIcon,
-  ThreadId,
   type OrchestrationV2DomainEvent,
-} from "@exodus/contracts";
-import type { DomainEvent } from "@exodus/contracts/exodus";
+} from "@exodus/contracts/execution";
+import { StoredProjectIcon } from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as SqlClient from "effect/sql/SqlClient";

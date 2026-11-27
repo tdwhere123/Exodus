@@ -1,4 +1,4 @@
-import { AuthMcpClientAccess } from "@exodus/contracts";
+import { AuthMcpClientAccess } from "@exodus/contracts/access";
 import { T, useMessages } from "gt-react";
 import { useId } from "react";
 

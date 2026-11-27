@@ -1,4 +1,4 @@
-import type { ModelSelection } from "@exodus/contracts";
+import type { ModelSelection } from "@exodus/contracts/execution";
 import type { ProviderAdapterProtocolError } from "@exodus/provider-core/server/ProviderAdapter";
 import { getModelSelectionStringOptionValue } from "@exodus/shared/model";
 import * as DateTime from "effect/DateTime";

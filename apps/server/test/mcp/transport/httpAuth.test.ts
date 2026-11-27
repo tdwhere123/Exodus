@@ -1,4 +1,4 @@
-import { ThreadId } from "@exodus/contracts";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
 import { expect, it } from "@effect/vitest";
 import * as Cache from "effect/Cache";
 import * as Effect from "effect/Effect";

@@ -4,13 +4,12 @@ import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import {
-  NonNegativeInt,
-  TrimmedNonEmptyString,
-  type SourceControlRepositoryVisibility,
-  type VcsError,
-  type VcsProcessExitFailureKind,
-} from "@exodus/contracts";
+import { NonNegativeInt, TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
+import type {
+  SourceControlRepositoryVisibility,
+  VcsError,
+  VcsProcessExitFailureKind,
+} from "@exodus/contracts/workspace";
 
 import * as SourceControlHost from "@exodus/source-control-core/server/SourceControlHost";
 import * as HostProcess from "@exodus/shared/HostProcess";

@@ -1,7 +1,7 @@
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
-import type { UnifiedSettings } from "@exodus/contracts";
+import type { UnifiedSettings } from "@exodus/contracts/host";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { scopeProjectRef } from "@exodus/client-runtime/environment";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";

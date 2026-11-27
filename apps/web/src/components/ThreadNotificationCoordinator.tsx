@@ -8,9 +8,10 @@ import {
 import { isShownUnderParent } from "@exodus/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@exodus/client-runtime/state/entities";
-import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@exodus/contracts";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
 import { monitorHoldsWakeCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
-import type { ClientSettings } from "@exodus/contracts/settings";
+import type { ClientSettings } from "@exodus/contracts/host/settings";
 import * as Option from "effect/Option";
 import type { AtomRegistry } from "effect/reactivity";
 import {

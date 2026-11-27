@@ -1,4 +1,5 @@
-import { SecretProviderId, SecretProviderKind } from "@exodus/contracts";
+import { SecretProviderId } from "@exodus/contracts/access";
+import { SecretProviderKind } from "@exodus/contracts/host";
 import * as Result from "effect/Result";
 import { describe, expect, it } from "vite-plus/test";
 

@@ -1,6 +1,8 @@
 import { scopeProjectRef } from "@exodus/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
-import type { EnvironmentId, ModelSelection, ProjectId, ScopedProjectRef } from "@exodus/contracts";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ModelSelection } from "@exodus/contracts/execution";
+import type { ScopedProjectRef } from "@exodus/contracts/host";
 import type { ComposerThreadDraftState, DraftThreadEnvMode } from "../composerDraftStore";
 
 type ComposerModelSelectionState = Pick<

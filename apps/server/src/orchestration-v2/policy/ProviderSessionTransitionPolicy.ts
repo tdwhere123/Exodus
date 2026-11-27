@@ -1,9 +1,9 @@
 import type {
   ModelSelection,
-  ProviderDriverKind,
   ProviderInteractionMode,
   RuntimeMode,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 import { modelSelectionsEqual } from "@exodus/shared/model";
 
 import type { ProviderContinuationIdentity } from "@exodus/provider-core/server/driver";

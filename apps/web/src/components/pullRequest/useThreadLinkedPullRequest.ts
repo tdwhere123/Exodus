@@ -1,11 +1,7 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import {
-  type EnvironmentId,
-  type ProjectId,
-  type ScopedThreadRef,
-  type ThreadLinkedPullRequest,
-  type VcsStatusResult,
-} from "@exodus/contracts";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import type { ThreadLinkedPullRequest, VcsStatusResult } from "@exodus/contracts/workspace";
 import { scopedThreadKey } from "@exodus/client-runtime/environment";
 import {
   isAtomCommandInterrupted,

@@ -1,4 +1,4 @@
-import type { ProjectScript } from "@exodus/contracts";
+import type { ProjectScript } from "@exodus/contracts/workspace";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 

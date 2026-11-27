@@ -1,8 +1,5 @@
-import {
-  AuthOrchestrationReadScope,
-  EnvironmentHttpApi,
-  requiredScopesForProjectMutation,
-} from "@exodus/contracts";
+import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
+import { EnvironmentHttpApi, requiredScopesForProjectMutation } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 

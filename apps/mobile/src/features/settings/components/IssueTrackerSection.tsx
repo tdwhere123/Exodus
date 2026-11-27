@@ -7,12 +7,11 @@ import {
   issueTrackerSummary,
 } from "@exodus/client-runtime/state/issue-trackers";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   IssueTrackerConnection,
   IssueTrackerConnectionList,
-  ProjectId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { AsyncResult } from "effect/reactivity";
 import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";

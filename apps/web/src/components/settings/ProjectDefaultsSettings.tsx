@@ -1,8 +1,5 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type ModelSelection,
-  type WorktreeSubmodules,
-} from "@exodus/contracts";
+import { DEFAULT_SERVER_SETTINGS, type WorktreeSubmodules } from "@exodus/contracts/host";
+import type { ModelSelection } from "@exodus/contracts/execution";
 import { createModelSelection, pickModelSelection } from "@exodus/shared/model";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import { useNavigate } from "@tanstack/react-router";

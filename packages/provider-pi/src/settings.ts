@@ -1,10 +1,7 @@
 // Shared with the client settings form; keep schema code browser-safe.
-import {
-  CustomModelSetting,
-  makeBinaryPathSetting,
-  makeProviderSettingsSchema,
-  TrimmedString,
-} from "@exodus/contracts";
+import { CustomModelSetting } from "@exodus/contracts/execution";
+import { makeBinaryPathSetting, makeProviderSettingsSchema } from "@exodus/contracts/host";
+import { TrimmedString } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

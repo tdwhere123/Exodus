@@ -1,4 +1,4 @@
-import { AuthDiagnosticsReadScope, AuthOrchestrationReadScope } from "@exodus/contracts";
+import { AuthDiagnosticsReadScope, AuthOrchestrationReadScope } from "@exodus/contracts/access";
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolveUsageAccess } from "../../src/state/usageAccess.ts";

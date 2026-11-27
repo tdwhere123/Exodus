@@ -1,9 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  type EnvironmentId,
-  type PreviewRuntime,
-  type PreviewSessionSnapshot,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { PreviewRuntime, PreviewSessionSnapshot } from "@exodus/contracts/workspace";
 import { Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "~/connection/catalog";

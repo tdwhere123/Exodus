@@ -6,7 +6,8 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@exodus/client-runtime/state/runtime";
-import type { ContextMenuSource, EnvironmentId, ScopedThreadRef } from "@exodus/contracts";
+import type { ContextMenuSource, ScopedThreadRef } from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { memo, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useGT } from "gt-react";
 import { FolderIcon } from "lucide-react";

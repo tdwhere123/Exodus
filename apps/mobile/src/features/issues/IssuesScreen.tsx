@@ -11,13 +11,13 @@ import {
 } from "@exodus/client-runtime/issue-list";
 import { issueTrackerDetailText } from "@exodus/client-runtime/state/issue-trackers";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   IssueInvolvement,
   IssueListInput,
   IssueListSort,
   IssueListState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { AsyncResult } from "effect/reactivity";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { use, useRef, useState, type ReactNode } from "react";

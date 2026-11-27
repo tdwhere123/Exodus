@@ -12,7 +12,7 @@ import {
   type IssueInvolvement,
   type IssueLinkedPullRequest,
   type IssueViewerPermissions,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { decodeJsonResult } from "@exodus/shared/schemaJson";
 import {
   IssueTrackerError,

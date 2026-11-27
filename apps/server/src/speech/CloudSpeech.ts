@@ -3,15 +3,17 @@ import {
   CloudSpeechError,
   CloudSpeechModel,
   CloudSpeechModelId,
-  SettingsSecretValue,
-  isSecretReference,
-  type SecretReference,
-  type ServerSettingsError,
+  EnvironmentSpeechTranscriptionResult,
   type CloudSpeechKeys,
   type CloudSpeechProvider,
-  EnvironmentSpeechTranscriptionResult,
   type SpeechTranscriptionOptions,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import {
+  SettingsSecretValue,
+  isSecretReference,
+  type ServerSettingsError,
+} from "@exodus/contracts/host";
+import type { SecretReference } from "@exodus/contracts/access";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import { cloudSpeechLanguages, effectiveSpeechLanguage } from "@exodus/shared/speech";
 import * as Context from "effect/Context";

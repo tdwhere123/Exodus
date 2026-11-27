@@ -1,13 +1,13 @@
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   PreviewAppearancePreference,
   PreviewOpenInput,
   PreviewRuntime,
   PreviewSessionSnapshot,
   PreviewViewportSetting,
   PreviewZoomFactor,
-  ScopedThreadRef,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { AtomCommandResult } from "@exodus/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";

@@ -2,7 +2,7 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import type { PullRequestChangeBreakdown } from "@exodus/contracts";
+import type { PullRequestChangeBreakdown } from "@exodus/contracts/workspace";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

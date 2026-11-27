@@ -1,6 +1,13 @@
 import { expect, it } from "@effect/vitest";
-import { ProviderInstanceId, RunId, ThreadId, type TurnTokenUsage } from "@exodus/contracts";
-import { BindingId, ConversationId, WorkAttemptId } from "@exodus/contracts/exodus";
+import {
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  BindingId,
+  ConversationId,
+  WorkAttemptId,
+} from "@exodus/contracts/protocol/identity";
+import type { TurnTokenUsage } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";

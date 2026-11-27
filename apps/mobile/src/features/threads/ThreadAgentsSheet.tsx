@@ -6,10 +6,9 @@ import {
 import type { ThreadTurnSubagents } from "@exodus/client-runtime/state/thread-subagents";
 import {
   isOrchestrationV2WorkActive,
-  type EnvironmentId,
   type OrchestrationV2Subagent,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { deriveSubagentElapsedMs } from "@exodus/shared/orchestrationTiming";
 import { formatDuration } from "@exodus/shared/orchestrationTimingCopy";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";

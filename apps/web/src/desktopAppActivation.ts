@@ -2,12 +2,10 @@ import type {
   DesktopAppActivationFailure,
   DesktopAppActivationRequest,
   DesktopAppActivationResponse,
-  EnvironmentId,
   ExecutionEnvironmentPlatformOs,
-  ProjectId,
   ScopedProjectRef,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 
 export interface DesktopAppActivationProject {
   readonly id: ProjectId;

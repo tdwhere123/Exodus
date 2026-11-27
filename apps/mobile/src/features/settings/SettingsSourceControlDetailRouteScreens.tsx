@@ -6,11 +6,9 @@ import {
   issueTrackerSummary,
 } from "@exodus/client-runtime/state/issue-trackers";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type SourceControlProviderKind,
-} from "@exodus/contracts";
+import { AuthSettingsWriteScope } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import * as Option from "effect/Option";
 import { T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";

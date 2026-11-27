@@ -5,7 +5,7 @@ import type {
   AdvertisedEndpointReachability,
   AdvertisedEndpointSource,
   AdvertisedEndpointStatus,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 
 export interface CreateAdvertisedEndpointInput {
   readonly id: string;

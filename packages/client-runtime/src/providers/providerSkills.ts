@@ -1,13 +1,12 @@
+import type { EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import {
-  type EnvironmentId,
   isProviderWorkspaceSnapshotCurrent,
   isProviderWorkspaceSnapshotPending,
   PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS,
-  type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderSkill,
   type ServerProviderSlashCommand,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { Atom } from "effect/reactivity";
 
 import { deadlineStore } from "../formatting/clock.ts";

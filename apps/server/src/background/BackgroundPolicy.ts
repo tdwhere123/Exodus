@@ -1,12 +1,11 @@
-import {
-  type AuthSessionId,
-  type BackgroundPolicySnapshot,
-  type BackgroundScope,
-  type ClientActivityLease,
-  type ClientActivityReportInput,
-  type HostPowerSnapshot,
-  type RpcClientId,
-} from "@exodus/contracts";
+import type { AuthSessionId, RpcClientId } from "@exodus/contracts/protocol/identity";
+import type {
+  BackgroundPolicySnapshot,
+  BackgroundScope,
+  ClientActivityLease,
+  ClientActivityReportInput,
+  HostPowerSnapshot,
+} from "@exodus/contracts/execution";
 import {
   getBackgroundActivityPresetSettings,
   resolveServerBackgroundActivitySettings,

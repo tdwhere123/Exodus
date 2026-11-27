@@ -2,27 +2,29 @@
 import * as NodeCrypto from "node:crypto";
 import {
   BotId,
-  AutomationRuleAction,
-  AutomationRuleProposal,
   EntityVersion,
+  ObservationDeliveryId,
+  ObservationEventId,
+  Revision,
+  RoomId,
+  SourceId,
+  NonNegativeInt,
+  ProjectId,
+  type ObservationSubscriptionId,
+  type RequestId,
+} from "@exodus/contracts/protocol/identity";
+import { AutomationRuleAction, AutomationRuleProposal } from "@exodus/contracts/automation";
+import {
   ObservationCorrelation,
   ObservationCursor,
   ObservationDelivery,
-  ObservationDeliveryId,
   ObservationEvent,
-  ObservationEventId,
   ObservationProjectionChange,
   ObservationRule,
   ObservationSubscription,
-  Revision,
-  RoomId,
   SealedObservationAction,
-  SourceId,
-  type ObservationSubscriptionId,
-  type SourceOwner,
-  type RequestId,
-} from "@exodus/contracts/exodus";
-import { NonNegativeInt, ProjectId } from "@exodus/contracts";
+} from "@exodus/contracts/observation";
+import type { SourceOwner } from "@exodus/contracts/source";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS as builtins } from "@exodus/observation-core/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";

@@ -2,7 +2,7 @@ import {
   linkOriginIsFenced,
   type OrchestrationV2LinkOrigin,
   type OrchestrationV2ThreadShell,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 
 import type { McpInvocationScope } from "../McpInvocationContext.ts";
 

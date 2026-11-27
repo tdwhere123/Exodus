@@ -1,4 +1,4 @@
-import { CommandId, type RunId } from "@exodus/contracts";
+import { CommandId, type RunId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

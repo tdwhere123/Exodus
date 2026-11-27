@@ -6,14 +6,12 @@ import {
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
 
-import type {
-  ModelCapabilities,
-  ModelSelection,
-  ProjectId,
-  RuntimeMode,
-  ServerConfig as T3ServerConfig,
-} from "@exodus/contracts";
-import { isProviderDriverKind, resolveProjectProviderInstanceEnabled } from "@exodus/contracts";
+import type { ModelCapabilities, ModelSelection, RuntimeMode } from "@exodus/contracts/execution";
+import { isProviderDriverKind, type ProjectId } from "@exodus/contracts/protocol/identity";
+import {
+  resolveProjectProviderInstanceEnabled,
+  type ServerConfig as T3ServerConfig,
+} from "@exodus/contracts/host";
 import {
   buildExplicitProviderOptionSelectionsFromDescriptors,
   getProviderOptionDescriptors,

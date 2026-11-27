@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { runAtomCommand, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import type { PreviewViewportSetting, ScopedThreadRef } from "@exodus/contracts";
+import type { PreviewViewportSetting } from "@exodus/contracts/workspace";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 

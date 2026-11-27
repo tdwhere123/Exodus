@@ -1,5 +1,5 @@
 import { scopedThreadKey } from "@exodus/client-runtime/environment";
-import type { ScopedThreadRef } from "@exodus/contracts";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";

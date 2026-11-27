@@ -1,5 +1,5 @@
-import type { ProjectReadFileResult } from "@exodus/contracts";
-import { EnvironmentId } from "@exodus/contracts";
+import type { ProjectReadFileResult } from "@exodus/contracts/workspace";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { AsyncResult } from "effect/reactivity";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 

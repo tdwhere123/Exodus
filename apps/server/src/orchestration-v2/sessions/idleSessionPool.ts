@@ -1,11 +1,11 @@
+import type { HostResourcesSnapshot } from "@exodus/contracts/host";
+import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
 import type {
-  HostResourcesSnapshot,
-  OrchestrationV2AppThread,
   ProviderSessionId,
   ProviderThreadId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 
 export type SessionIdleClass = "interactive" | "background_worker" | "observation_rule";
 

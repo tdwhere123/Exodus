@@ -1,12 +1,14 @@
 import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
 import {
   CommandId,
-  DEFAULT_PROVIDER_INTERACTION_MODE,
-  DEFAULT_RUNTIME_MODE,
   MessageId,
   ProviderInstanceId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import {
+  DEFAULT_PROVIDER_INTERACTION_MODE,
+  DEFAULT_RUNTIME_MODE,
+} from "@exodus/contracts/execution";
 
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 

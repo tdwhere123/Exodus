@@ -1,4 +1,4 @@
-import type { ExperiencePort as ExperiencePortContract } from "@exodus/contracts/exodus";
+import type { ExperiencePort as ExperiencePortContract } from "@exodus/contracts/source";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 

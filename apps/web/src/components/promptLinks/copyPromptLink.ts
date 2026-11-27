@@ -1,11 +1,8 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
 import { isAttachmentOnlyBootstrapPrompt } from "@exodus/shared/composerContextReferences";
-import {
-  type ModelSelection,
-  repositoryGroupingKeyOf,
-  type ServerProvider,
-} from "@exodus/contracts";
+import type { ModelSelection } from "@exodus/contracts/execution";
+import { repositoryGroupingKeyOf, type ServerProvider } from "@exodus/contracts/host";
 import {
   buildNewThreadLink,
   parsePromptLinkRepository,

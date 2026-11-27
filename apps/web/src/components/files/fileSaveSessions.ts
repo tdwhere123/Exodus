@@ -1,4 +1,5 @@
-import { AuthFilesystemWriteScope, type EnvironmentId } from "@exodus/contracts";
+import { AuthFilesystemWriteScope } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { type AtomCommandResult, runAtomCommand } from "@exodus/client-runtime/state/runtime";
 import { useEffect } from "react";
 

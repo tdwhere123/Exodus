@@ -1,9 +1,9 @@
-import type {
-  PreviewAutomationResizeInput,
-  PreviewViewportPresetId,
-  PreviewViewportSetting,
-} from "@exodus/contracts";
-import { PREVIEW_VIEWPORT_PRESET_IDS } from "@exodus/contracts";
+import {
+  PREVIEW_VIEWPORT_PRESET_IDS,
+  type PreviewAutomationResizeInput,
+  type PreviewViewportPresetId,
+  type PreviewViewportSetting,
+} from "@exodus/contracts/workspace";
 
 export interface PreviewViewportPreset {
   readonly id: PreviewViewportPresetId;

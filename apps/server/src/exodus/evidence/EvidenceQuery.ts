@@ -1,10 +1,5 @@
-import {
-  ReceiptId,
-  RequestId,
-  EvidenceQueryResponse,
-  WorkAttemptId,
-  type EvidenceQueryRequest,
-} from "@exodus/contracts/exodus";
+import { ReceiptId, RequestId, WorkAttemptId } from "@exodus/contracts/protocol/identity";
+import { EvidenceQueryResponse, type EvidenceQueryRequest } from "@exodus/contracts/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

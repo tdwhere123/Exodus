@@ -1,8 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off - fail at suite registration if pinned Pi is absent.
 import * as NodeFS from "node:fs";
 import { expect, it, vi } from "@effect/vitest";
-import { PI_DRIVER_KIND, type ServerProvider } from "@exodus/contracts";
-import { RequestId } from "@exodus/contracts/exodus";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
+import { RequestId } from "@exodus/contracts/protocol/identity";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

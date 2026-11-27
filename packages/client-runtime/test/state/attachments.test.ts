@@ -1,10 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  type AttachmentCreateUploadUrlInput,
-  type AttachmentCreateUploadUrlResult,
-  type AttachmentDeleteInput,
-} from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type {
+  AttachmentCreateUploadUrlInput,
+  AttachmentCreateUploadUrlResult,
+  AttachmentDeleteInput,
+} from "@exodus/contracts/content";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { Atom, AtomRegistry } from "effect/reactivity";

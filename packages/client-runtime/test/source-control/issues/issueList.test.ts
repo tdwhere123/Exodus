@@ -1,11 +1,10 @@
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   IssueListEntry,
   IssueListResult,
   IssueTrackerKind,
   IssueTrackerSummary,
-  ProjectId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

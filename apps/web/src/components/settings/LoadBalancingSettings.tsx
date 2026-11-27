@@ -1,4 +1,4 @@
-import { resolveEnvironmentMachineKind } from "@exodus/contracts";
+import { resolveEnvironmentMachineKind } from "@exodus/contracts/host";
 import { msg, T, useGT, useMessages } from "gt-react";
 
 import {

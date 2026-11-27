@@ -3,7 +3,8 @@ import {
   connectLinkedEnvironment,
   type LinkedThreadTarget,
 } from "@exodus/client-runtime/linked-thread";
-import type { EnvironmentId, OrchestrationV2Subagent } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
 import { useState } from "react";
 
 import { connectPairingUrl, reachesEnvironment } from "../connection/onboarding";

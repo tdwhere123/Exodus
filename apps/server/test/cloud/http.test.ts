@@ -5,13 +5,13 @@ import {
   AuthAccessTokenType,
   AuthEnvironmentBootstrapTokenType,
   AuthTokenExchangeGrantType,
-  EnvironmentHttpApi,
-  EnvironmentId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { EnvironmentHttpApi } from "@exodus/contracts/host";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   RelayEnvironmentLinkProofPayload,
   type RelayLinkProofRequest,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 import * as Layer from "effect/Layer";

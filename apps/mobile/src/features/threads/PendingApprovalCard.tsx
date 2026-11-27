@@ -1,9 +1,6 @@
 import { Button } from "../../components/ui/Button";
-import type {
-  ProviderApprovalDecision,
-  ProviderApprovalOption,
-  RuntimeRequestId,
-} from "@exodus/contracts";
+import type { ProviderApprovalDecision, ProviderApprovalOption } from "@exodus/contracts/execution";
+import type { RuntimeRequestId } from "@exodus/contracts/protocol/identity";
 import {
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,

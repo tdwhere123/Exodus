@@ -1,12 +1,10 @@
 import type {
   ModelSelection,
   OrchestrationV2ThreadShell,
-  ProjectId,
   RuntimeMode,
-  ThreadId,
-  ThreadLinkedPullRequest,
-  ThreadPullRequestLink,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ThreadLinkedPullRequest, ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
 
 export interface PullRequestTestThread {

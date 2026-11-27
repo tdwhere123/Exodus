@@ -4,28 +4,28 @@
  */
 import * as Schema from "effect/Schema";
 import type * as Effect from "effect/Effect";
-import type {
-  IssueState,
-  IssueCandidates,
-  IssueCapabilities,
-  IssueComment,
-  IssueCommentsPage,
-  IssueCreateResult,
-  IssueEvent,
-  IssueInvolvement,
-  IssueListSort,
-  IssueLinkedPullRequest,
-  IssueListState,
-  IssueReaction,
-  IssueReactionContent,
-  IssueSummary,
-  IssueTemplateList,
-  IssueTrackerKind,
-  IssueTrackerScope,
-  IssueViewerPermissions,
-  StandaloneIssueTrackerDescriptor,
-} from "@exodus/contracts";
-import { IssueTrackerKind as IssueTrackerKindSchema } from "@exodus/contracts";
+import {
+  IssueTrackerKind as IssueTrackerKindSchema,
+  type IssueState,
+  type IssueCandidates,
+  type IssueCapabilities,
+  type IssueComment,
+  type IssueCommentsPage,
+  type IssueCreateResult,
+  type IssueEvent,
+  type IssueInvolvement,
+  type IssueListSort,
+  type IssueLinkedPullRequest,
+  type IssueListState,
+  type IssueReaction,
+  type IssueReactionContent,
+  type IssueSummary,
+  type IssueTemplateList,
+  type IssueTrackerKind,
+  type IssueTrackerScope,
+  type IssueViewerPermissions,
+  type StandaloneIssueTrackerDescriptor,
+} from "@exodus/contracts/workspace";
 import type { IssueLink } from "../shared/definition.ts";
 
 /**

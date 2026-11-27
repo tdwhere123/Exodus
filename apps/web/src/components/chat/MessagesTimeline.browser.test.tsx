@@ -3,8 +3,8 @@ import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 import { flushSync } from "react-dom";
 import { AudioPreview } from "../files/AudioPreview";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
+import { ComposerContextId } from "@exodus/contracts/content";
 import {
-  ComposerContextId,
   EnvironmentId,
   MessageId,
   NodeId,
@@ -16,8 +16,8 @@ import {
   TurnItemId,
   ScheduledTaskId,
   ThreadId,
-  type OrchestrationV2Subagent,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import {
   createRef,

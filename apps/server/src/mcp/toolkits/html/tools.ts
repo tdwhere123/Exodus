@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@exodus/contracts";
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
 import {
   HTML_RENDER_COLUMN_WIDTH,
   HTML_RENDER_LAYOUT_GUIDE,

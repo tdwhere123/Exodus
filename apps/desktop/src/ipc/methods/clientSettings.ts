@@ -1,4 +1,4 @@
-import { ClientSettingsSchema } from "@exodus/contracts";
+import { ClientSettingsSchema } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

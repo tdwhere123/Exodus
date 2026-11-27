@@ -13,9 +13,11 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2StoredEvent,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2StoredEvent,
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

@@ -5,12 +5,12 @@ import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { findRevealRef } from "./markdownFindContext";
 import {
+  ThreadId,
   type EnvironmentId,
   type MessageId,
   type ScheduledTaskId,
-  type ServerProviderSkill,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProviderSkill } from "@exodus/contracts/host";
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
 import { resolveUserMessagePresentation } from "@exodus/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";

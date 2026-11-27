@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { m } from "~/i18n/messages";
-import type { EnvironmentId, SourceControlSignInPrompt } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { SourceControlSignInPrompt } from "@exodus/contracts/workspace";
 import {
   readHostCredentialSettings,
   type SourceControlAppSignIn,

@@ -9,7 +9,7 @@ import {
   type ShownOrder,
 } from "@exodus/client-runtime/state/thread-search";
 import { isShownUnderParent } from "@exodus/client-runtime/state/threads";
-import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@exodus/contracts";
+import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@exodus/contracts/content";
 import {
   foldSearchQuery,
   PALETTE_MESSAGE_LIMIT,

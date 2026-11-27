@@ -4,7 +4,7 @@ import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell"
 import * as ThreadUndo from "@exodus/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./thread-undo-notice";
 import { canSnooze } from "@exodus/client-runtime/state/thread-settled";
-import { AuthOrchestrationOperateScope } from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import * as Cause from "effect/Cause";
 import * as Haptics from "expo-haptics";
 import { msg } from "gt-react-native";

@@ -1,4 +1,5 @@
-import { EnvironmentId, type AssetResource } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { AssetResource } from "@exodus/contracts/content";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 

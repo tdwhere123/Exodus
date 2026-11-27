@@ -7,7 +7,8 @@ import {
   type DeviceStreamStatus,
 } from "@exodus/client-runtime/device/stream";
 import type { DeviceHubAccess } from "@exodus/client-runtime/state/deviceHubAccess";
-import type { DevicePlatform, EnvironmentId } from "@exodus/contracts";
+import type { DevicePlatform } from "@exodus/contracts/workspace";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 
 import { m } from "~/i18n/messages";

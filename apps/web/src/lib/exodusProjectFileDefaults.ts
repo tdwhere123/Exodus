@@ -1,9 +1,9 @@
 import {
   EXODUS_PROJECT_FILE_NAME,
-  type EnvironmentId,
   type ProjectReadFileResult,
   type ExodusProjectFile,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { parseExodusProjectFile } from "@exodus/shared/exodusProjectFile";
 import { executeAtomQuery } from "@exodus/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";

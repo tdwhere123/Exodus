@@ -1,4 +1,4 @@
-import { type ProjectMutation } from "@exodus/contracts";
+import type { ProjectMutation } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 
 import { type ProjectCloneTracker } from "./ProjectCloneTracker.ts";

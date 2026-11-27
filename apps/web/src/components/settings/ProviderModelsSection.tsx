@@ -1,11 +1,8 @@
 import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon, StarIcon, XIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { memo, useEffect, useRef, useState } from "react";
-import {
-  ProviderDriverKind,
-  type ProviderInstanceId,
-  type ServerProviderModel,
-} from "@exodus/contracts";
+import { ProviderDriverKind, type ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ServerProviderModel } from "@exodus/contracts/host";
 import { isReasoningControl } from "@exodus/client-runtime/model-traits";
 import { type CustomModelDefinition, normalizeCustomModelSlug } from "@exodus/shared/model";
 

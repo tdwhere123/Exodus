@@ -1,4 +1,5 @@
-import type { EnvironmentId, ServerSelfUpdateInput } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ServerSelfUpdateInput } from "@exodus/contracts/host";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

@@ -1,9 +1,5 @@
-import {
-  Revision,
-  type BotId,
-  type PersonaDeleteRetention,
-  type PersonaGcReport,
-} from "@exodus/contracts/exodus";
+import { Revision, type BotId } from "@exodus/contracts/protocol/identity";
+import type { PersonaDeleteRetention, PersonaGcReport } from "@exodus/contracts/bot";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

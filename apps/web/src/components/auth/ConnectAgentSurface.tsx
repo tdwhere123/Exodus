@@ -1,11 +1,11 @@
 import {
-  type AuthMcpApprovalDecision,
-  type AuthMcpApprovalDetails,
   AuthMcpApprovalError,
   AuthMcpClientAccess,
   AuthMcpAuthorizationRequest,
   parseMcpApprovalCode,
-} from "@exodus/contracts";
+  type AuthMcpApprovalDecision,
+  type AuthMcpApprovalDetails,
+} from "@exodus/contracts/access";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { isLoopbackHost } from "@exodus/shared/preview";
 import { EyeIcon, type LucideIcon } from "lucide-react";

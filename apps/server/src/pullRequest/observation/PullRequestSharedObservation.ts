@@ -1,6 +1,5 @@
 import {
   PullRequestOperationError,
-  type ProjectId,
   type PullRequestActivity,
   type PullRequestChecksState,
   type PullRequestComment,
@@ -13,7 +12,8 @@ import {
   type ThreadPullRequestKey,
   type ThreadPullRequestSnapshot,
   type ThreadPullRequestWatch,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import { PullRequestProviderError } from "@exodus/source-control-core/server/PullRequestProvider";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

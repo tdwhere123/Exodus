@@ -8,10 +8,13 @@ import {
   EventId,
   MessageId,
   ThreadId,
-  type OrchestrationV2Run,
   type RunId,
-} from "@exodus/contracts";
-import { ExecutionSnapshot, ExecutionSnapshotId } from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import {
+  ExecutionSnapshot,
+  ExecutionSnapshotId,
+  type OrchestrationV2Run,
+} from "@exodus/contracts/execution";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

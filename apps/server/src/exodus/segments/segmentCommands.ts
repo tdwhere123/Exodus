@@ -1,17 +1,20 @@
-import { ThreadId, type ProjectId, type PositiveInt } from "@exodus/contracts";
 import {
+  ThreadId,
   BindingId,
-  type CommandEnvelope,
-  type CommandResultFor,
-  type DomainProjectionChange,
-  type HandoffId,
-  type HandoffReason,
+  type ProjectId,
+  type PositiveInt,
+} from "@exodus/contracts/protocol/identity";
+import type { CommandEnvelope, CommandResultFor } from "@exodus/contracts/protocol/command";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import {
   RestartSummaryConfirmationCardL1,
   SegmentCommand,
+  toMainBindingView,
+  type HandoffId,
+  type HandoffReason,
   type SegmentSwitchAction,
   type SegmentSwitchSuccess,
-  toMainBindingView,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

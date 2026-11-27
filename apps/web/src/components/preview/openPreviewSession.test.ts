@@ -1,8 +1,5 @@
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  type PreviewSessionSnapshot,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+import { DEFAULT_CLIENT_SETTINGS, type ScopedThreadRef } from "@exodus/contracts/host";
+import type { PreviewSessionSnapshot } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";

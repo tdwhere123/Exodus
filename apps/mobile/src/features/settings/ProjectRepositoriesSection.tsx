@@ -7,13 +7,12 @@ import {
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import { AuthFilesystemReadScope, AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  AuthFilesystemReadScope,
-  AuthOrchestrationOperateScope,
   PROJECT_TRACKED_FOLDERS_MAX,
   type ProjectTrackedFolder,
   type WorkspaceFolderState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable } from "react-native";

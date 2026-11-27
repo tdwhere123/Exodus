@@ -1,4 +1,4 @@
-import type { ModelSelection, ProviderOptionDescriptor } from "@exodus/contracts";
+import type { ModelSelection, ProviderOptionDescriptor } from "@exodus/contracts/execution";
 import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentLabel,

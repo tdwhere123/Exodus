@@ -14,9 +14,8 @@ import {
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
-  type ProviderInstanceId,
-  type RunId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ProviderInstanceId, RunId } from "@exodus/contracts/protocol/identity";
 import { monitorUpdateRunIds } from "@exodus/provider-core/server/subagentProjection";
 import { runRanAfter } from "@exodus/shared/orchestrationV2ThreadError";
 import * as Context from "effect/Context";

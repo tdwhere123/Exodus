@@ -5,12 +5,9 @@ import {
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
 import { scopedProjectKey } from "@exodus/client-runtime/environment";
-import type {
-  EnvironmentId,
-  ProjectCloneSnapshot,
-  ProjectId,
-  ScopedProjectRef,
-} from "@exodus/contracts";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ProjectCloneSnapshot } from "@exodus/contracts/workspace";
+import type { ScopedProjectRef } from "@exodus/contracts/host";
 import { msg } from "gt-react";
 import { create } from "zustand";
 

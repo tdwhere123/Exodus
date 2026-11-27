@@ -1,12 +1,12 @@
-import type { ProjectId } from "@exodus/contracts";
+import type { ProjectId, BotId } from "@exodus/contracts/protocol/identity";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import {
-  type BotId,
-  type ExecutionCallerContext,
+  RichReplayedView as RichReplayedViewSchema,
+  toRichViewInvalidationReason,
   type RichReplayedView,
   type RichUiComponent,
   type RichUiInvalidatedComponent,
   type RichUiPersistedComponent,
-  RichReplayedView as RichReplayedViewSchema,
   type RichViewActionError,
   type RichViewAuthor,
   type RichViewInvalidationReason,
@@ -14,8 +14,7 @@ import {
   type RichViewId,
   type RichViewRecord,
   type RichViewReplayResult,
-  toRichViewInvalidationReason,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/content";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

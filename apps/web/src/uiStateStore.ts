@@ -1,5 +1,5 @@
 import { Debouncer } from "@tanstack/react-pacer";
-import { PullRequestMergeMethod } from "@exodus/contracts";
+import { PullRequestMergeMethod } from "@exodus/contracts/workspace";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import { normalizeProjectPathForComparison } from "@exodus/client-runtime/state/projects";

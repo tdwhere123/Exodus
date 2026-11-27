@@ -1,4 +1,4 @@
-import type { DesktopDiscoveredSshHost } from "@exodus/contracts";
+import type { DesktopDiscoveredSshHost } from "@exodus/contracts/host";
 
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";

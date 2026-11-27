@@ -1,4 +1,4 @@
-import type { ProjectIconColor } from "@exodus/contracts";
+import type { ProjectIconColor } from "@exodus/contracts/workspace";
 import { projectIconColorClassName } from "../projectIconColors";
 import { cn } from "~/lib/utils";
 

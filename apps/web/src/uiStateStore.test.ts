@@ -1,4 +1,4 @@
-import { ThreadId } from "@exodus/contracts";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {

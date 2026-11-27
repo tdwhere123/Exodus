@@ -1,17 +1,19 @@
 import {
   providerInstanceConfigEnabledFlag,
+  secretReferencesInSettings,
+  withSettingsSecrets,
+  type ServerProvider,
+  type SettingsSecretSlot,
+} from "@exodus/contracts/host";
+import {
   ProviderInstanceId,
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
   type ProviderInstanceEnvironment,
   type ProviderDriverKind,
   type ResolvedProviderInstanceEnvironment,
-  type SecretReference,
-  secretReferencesInSettings,
-  type ServerProvider,
-  type SettingsSecretSlot,
-  withSettingsSecrets,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { SecretReference } from "@exodus/contracts/access";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";

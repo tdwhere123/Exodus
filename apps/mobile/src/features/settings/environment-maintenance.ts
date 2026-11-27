@@ -2,9 +2,8 @@ import {
   AuthEnvironmentMaintainScope,
   sessionGrantsScope,
   type AuthSessionState,
-  type ExecutionEnvironmentCapabilities,
-  type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { ExecutionEnvironmentCapabilities, ServerProvider } from "@exodus/contracts/host";
 import {
   cliReleaseChannelOf,
   cliReleaseIndexPageUrl,

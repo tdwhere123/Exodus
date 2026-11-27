@@ -1,4 +1,6 @@
-import type { EnvironmentId, ScopedThreadRef, ThreadPullRequestLink } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

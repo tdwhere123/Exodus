@@ -1,9 +1,9 @@
 import type {
   AuthClientMetadataDeviceType,
   AuthClientPresentationMetadata,
-  ClientOs,
-  DesktopBridge,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { ClientOs } from "@exodus/contracts/protocol/identity";
+import type { DesktopBridge } from "@exodus/contracts/host";
 
 export interface BrowserIdentity {
   readonly userAgent: string;

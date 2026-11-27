@@ -1,4 +1,4 @@
-import type { ContextMenuItem } from "@exodus/contracts";
+import type { ContextMenuItem } from "@exodus/contracts/host";
 import type { SnoozePreset } from "@exodus/client-runtime/state/thread-settled";
 import { msg } from "gt-react";
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ProviderInstanceId, ProviderThreadId } from "@exodus/contracts";
+import { ProviderInstanceId, ProviderThreadId } from "@exodus/contracts/protocol/identity";
 import {
   backgroundWorkHoldsCompletion,
   derivePendingBackgroundWork,

@@ -1,4 +1,4 @@
-import type { ServerLifecycleStreamEvent } from "@exodus/contracts";
+import type { ServerLifecycleStreamEvent } from "@exodus/contracts/host";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

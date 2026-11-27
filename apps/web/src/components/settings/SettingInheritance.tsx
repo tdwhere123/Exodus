@@ -1,11 +1,13 @@
 import {
   DEFAULT_SERVER_SETTINGS,
-  PROJECT_FILE_BACKED_SETTINGS,
-  type ProjectFileBackedSettingKey,
   resolveEnvironmentMachineKind,
   type ServerSettings,
   type WorktreeSubmodules,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import {
+  PROJECT_FILE_BACKED_SETTINGS,
+  type ProjectFileBackedSettingKey,
+} from "@exodus/contracts/workspace";
 import { CheckIcon, ChevronRightIcon, LayersIcon } from "lucide-react";
 import * as Equal from "effect/Equal";
 import { msg, T, useGT, useMessages } from "gt-react";

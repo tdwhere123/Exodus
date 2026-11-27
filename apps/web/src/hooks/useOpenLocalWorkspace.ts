@@ -4,7 +4,7 @@ import {
   inferProjectTitleFromPath,
 } from "@exodus/client-runtime/state/projects";
 import { useAtomValue } from "@effect/atom-react";
-import type { DesktopAppActivationRequest } from "@exodus/contracts";
+import type { DesktopAppActivationRequest } from "@exodus/contracts/host";
 import { msg } from "gt-react";
 
 import { handleDesktopAppActivationRequest } from "../desktopAppActivation";

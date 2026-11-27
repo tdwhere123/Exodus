@@ -1,5 +1,4 @@
-import { ProjectId } from "@exodus/contracts";
-import { BotId } from "@exodus/contracts/exodus";
+import { ProjectId, BotId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 

@@ -1,4 +1,6 @@
 import {
+  DeviceToolUnavailableError,
+  LOCAL_DEVICE_HOST_ID,
   type DeviceError,
   type DeviceHostId,
   type DeviceHostSummary,
@@ -6,9 +8,7 @@ import {
   type DevicePlatform,
   type DeviceServiceState,
   type DeviceSummary,
-  DeviceToolUnavailableError,
-  LOCAL_DEVICE_HOST_ID,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as DeviceService from "../../../device/DeviceService.ts";

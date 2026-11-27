@@ -16,18 +16,19 @@ import {
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
-  type EnvironmentId,
-  type PullRequestAction,
-  type PullRequestDetail,
-  type PullRequestMergeMethod,
-  type PullRequestListEntry,
-  type PullRequestUpdateMethod,
-  type PullRequestRef,
-  type PullRequestReviewGuideStop,
-  type PullRequestSummary,
-  resolveEnvironmentMachineKind,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type {
+  PullRequestAction,
+  PullRequestDetail,
+  PullRequestMergeMethod,
+  PullRequestListEntry,
+  PullRequestUpdateMethod,
+  PullRequestRef,
+  PullRequestReviewGuideStop,
+  PullRequestSummary,
+} from "@exodus/contracts/workspace";
+import { resolveEnvironmentMachineKind, type ScopedThreadRef } from "@exodus/contracts/host";
 import {
   ArrowDownUpIcon,
   ArrowLeftIcon,

@@ -4,26 +4,26 @@ import { expect, it } from "@effect/vitest";
 import {
   CommandId,
   ProjectId,
+  RequestId,
+  Revision,
   type RunAttemptId,
   type RunId,
   type ThreadId,
-} from "@exodus/contracts";
+  type WorkItemId,
+} from "@exodus/contracts/protocol/identity";
+import { deriveBotSkillId, UpdateSelfHabitsToolName } from "@exodus/contracts/bot";
+import { GrantBotProjectCommand } from "@exodus/contracts/access";
 import {
-  deriveBotSkillId,
-  GrantBotProjectCommand,
-  RequestId,
-  type RecipientDelivery,
   RoomAddMemberCommand,
   RoomRemoveMemberCommand,
   RoomRetryDeliveryCommand,
   RoomSendMessageCommand,
-  type RoomMessage,
   RoomSetProjectCommand,
   RoomStopMemberRunCommand,
-  Revision,
-  type WorkItemId,
-  type CommandEnvelope,
-} from "@exodus/contracts/exodus";
+  type RecipientDelivery,
+  type RoomMessage,
+} from "@exodus/contracts/conversation";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -42,7 +42,6 @@ import { operatorPrincipal } from "../authorization/Authorization.testkit.ts";
 import { BotService } from "../../../src/exodus/bots/BotService.ts";
 import { MainService } from "../../../src/exodus/main/MainService.ts";
 import { StartWorkerToolName } from "../../../src/exodus/mcp/tools.ts";
-import { UpdateSelfHabitsToolName } from "@exodus/contracts/exodus";
 import { RoomCrudService } from "../../../src/exodus/rooms/crud/roomCrudService.ts";
 import { listRoomTimelineMessages } from "../../../src/exodus/rooms/timeline/roomHistoryQuery.ts";
 import { readRoomDelivery } from "../../../src/exodus/rooms/delivery/roomDeliveryControl.ts";

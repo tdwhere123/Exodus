@@ -1,5 +1,6 @@
-import { EventId, type EffectOutboxOutcomeCode, type RunId } from "@exodus/contracts";
-import { type DomainProjectionChange, type WorkAttemptId } from "@exodus/contracts/exodus";
+import { EventId, type RunId, type WorkAttemptId } from "@exodus/contracts/protocol/identity";
+import type { EffectOutboxOutcomeCode } from "@exodus/contracts/execution";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

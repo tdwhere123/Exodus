@@ -2,8 +2,8 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2ProviderTurn,
   OrchestrationV2ThreadProjection,
-  ProviderThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ProviderThreadId } from "@exodus/contracts/protocol/identity";
 import { pendingBackgroundTurnItems } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@exodus/contracts";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { isAtomCommandInterrupted } from "@exodus/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
 

@@ -6,7 +6,7 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@exodus/client-runtime/environment";
-import type { ScopedThreadRef } from "@exodus/contracts";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { linkOptions, useNavigate, useParams, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef } from "react";

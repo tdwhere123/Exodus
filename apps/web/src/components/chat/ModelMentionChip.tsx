@@ -1,6 +1,6 @@
 import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, ProviderDriverKind } from "@exodus/contracts";
+import type { EnvironmentId, ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 

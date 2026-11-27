@@ -2,7 +2,7 @@ import * as ServerSecretStore from "../../../src/auth/ServerSecretStore.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

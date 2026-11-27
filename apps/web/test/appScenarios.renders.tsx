@@ -4,8 +4,13 @@
 // atoms the app reads. See renderScenarios.renders.tsx for the counting rules.
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/environment";
-import { NodeId, RuntimeRequestId, TurnItemId, type ThreadId } from "@exodus/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/settings";
+import {
+  NodeId,
+  RuntimeRequestId,
+  TurnItemId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/host/settings";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";

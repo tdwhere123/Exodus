@@ -1,22 +1,19 @@
 import { describe, expect, it } from "@effect/vitest";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import {
-  AuthOrchestrationOperateScope,
-  PI_DRIVER_KIND,
   ProjectId,
   ProviderInstanceId,
-  type ServerProvider,
-} from "@exodus/contracts";
-import {
   Bot,
-  BotBatchCreateResultCard,
   BotId,
-  BotSkillConfig,
-  CommandEnvelope,
-  CreateBotCommand,
-  DomainProjectionStreamItem,
-  ProjectionCursor,
-  RenameBotCommand,
   RequestId,
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
+import {
+  BotBatchCreateResultCard,
+  BotSkillConfig,
+  CreateBotCommand,
+  RenameBotCommand,
   RetryFailedBotBatchCommand,
   SetBotSkillEnabledCommand,
   SetBotSkillsConfigCommand,
@@ -24,7 +21,12 @@ import {
   UpdateBotAvatarCommand,
   UpdateBotDefaultModelCommand,
   deriveBotSkillId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import {
+  DomainProjectionStreamItem,
+  ProjectionCursor,
+} from "@exodus/contracts/protocol/projection";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

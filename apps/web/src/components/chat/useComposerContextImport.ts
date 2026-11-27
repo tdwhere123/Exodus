@@ -10,12 +10,12 @@ import * as Schema from "effect/Schema";
 import type { RefObject } from "react";
 import type { ChatComposerProps } from "./ChatComposer";
 import {
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ChatAttachment,
   type ComposerContextClipboardFragment,
   type ComposerContextRecord,
-  type EnvironmentId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,

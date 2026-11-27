@@ -21,8 +21,8 @@ import type {
   PullRequestConversationThread,
   PullRequestReviewerCandidate,
   PullRequestState,
-} from "@exodus/contracts";
-import { TrimmedNonEmptyString } from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import { quoteGitPatchPath } from "@exodus/shared/gitPatchPath";
 import { decodeJsonResult } from "@exodus/shared/schemaJson";
 import type { ProviderChangeRequestWatchFingerprint } from "@exodus/source-control-core/server/PullRequestProvider";

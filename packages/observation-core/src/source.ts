@@ -1,10 +1,12 @@
-import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "@exodus/contracts";
 import {
+  NonNegativeInt,
+  PositiveInt,
+  TrimmedNonEmptyString,
   EntityVersion,
-  ObservationInstant,
   ObservationSubscriptionId,
   Revision,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { ObservationInstant } from "@exodus/contracts/observation";
 import { copySorted } from "@exodus/shared/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

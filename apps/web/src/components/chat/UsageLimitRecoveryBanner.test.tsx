@@ -1,5 +1,5 @@
-import { RunId } from "@exodus/contracts";
-import type { TimestampFormat } from "@exodus/contracts/settings";
+import { RunId } from "@exodus/contracts/protocol/identity";
+import type { TimestampFormat } from "@exodus/contracts/host/settings";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { usageLimitRecoveryBannerItem } from "./UsageLimitRecoveryBanner";

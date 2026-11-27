@@ -25,12 +25,12 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
 
-import {
-  type EnvironmentId,
-  type ProviderApprovalDecision,
-  type RuntimeRequestId,
-  type ThreadId,
-} from "@exodus/contracts";
+import type {
+  EnvironmentId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
 import {
   type PendingThreadRequests,
   type ThreadUserInputQuestion,
@@ -40,7 +40,7 @@ import {
   seedUserInputDraftAnswers,
   userInputDraftKey,
 } from "@exodus/client-runtime/state/thread-requests";
-import { AuthOrchestrationOperateScope } from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import { Atom } from "effect/reactivity";
 
 import { environmentThreadDetails, threadEnvironment } from "./threads";
@@ -374,7 +374,7 @@ export function useSelectedThreadRequests() {
     if (userInputResponsesInFlight.current.has(responseKey)) return;
     const attachmentsByQuestionId = new Map<
       string,
-      import("@exodus/contracts").UserInputAttachments[string]
+      import("@exodus/contracts/execution").UserInputAttachments[string]
     >();
     for (const question of activePendingUserInput.questions) {
       const key = questionAttachmentDraftKey(

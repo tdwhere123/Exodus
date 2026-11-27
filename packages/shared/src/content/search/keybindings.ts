@@ -1,14 +1,14 @@
 import {
-  type KeybindingRule,
-  type KeybindingShortcut,
-  type KeybindingWhenNode,
   MAX_KEYBINDINGS_COUNT,
   MAX_WHEN_EXPRESSION_DEPTH,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
+  THREAD_JUMP_KEYBINDING_COMMANDS,
+  type KeybindingRule,
+  type KeybindingShortcut,
+  type KeybindingWhenNode,
   type ResolvedKeybindingRule,
   type ResolvedKeybindingsConfig,
-  THREAD_JUMP_KEYBINDING_COMMANDS,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
 
 export {
   EVENT_CODE_SHORTCUT_KEYS,

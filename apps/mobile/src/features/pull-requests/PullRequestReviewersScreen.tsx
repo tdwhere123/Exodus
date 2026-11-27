@@ -21,7 +21,7 @@ import {
   selectionChanges,
   toggleSelection,
 } from "@exodus/client-runtime/pull-request-selection";
-import type { PullRequestReviewerCandidate } from "@exodus/contracts";
+import type { PullRequestReviewerCandidate } from "@exodus/contracts/workspace";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";

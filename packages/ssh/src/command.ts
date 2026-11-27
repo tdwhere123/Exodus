@@ -1,4 +1,4 @@
-import type { DesktopSshEnvironmentTarget } from "@exodus/contracts";
+import type { DesktopSshEnvironmentTarget } from "@exodus/contracts/host";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Digest from "effect/crypto/Digest";
 import * as Duration from "effect/Duration";

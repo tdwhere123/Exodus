@@ -1,12 +1,14 @@
+import type {
+  ModelSelection,
+  ProviderInteractionMode,
+  RuntimeMode,
+} from "@exodus/contracts/execution";
 import {
-  type ModelSelection,
   OrchestratorMcpFailure,
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpInteractionMode,
   type OrchestratorMcpRuntimeMode,
-  type ProviderInteractionMode,
-  type RuntimeMode,
-} from "@exodus/contracts";
+} from "@exodus/contracts/legacy-ade";
 import * as Effect from "effect/Effect";
 
 /** How much a runtime mode allows, narrowest first. */

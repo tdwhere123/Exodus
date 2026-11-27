@@ -1,4 +1,4 @@
-import type { PullRequestListFilters } from "@exodus/contracts";
+import type { PullRequestListFilters } from "@exodus/contracts/workspace";
 
 const REVIEW_VALUES: Record<string, PullRequestListFilters["review"]> = {
   approved: "approved",

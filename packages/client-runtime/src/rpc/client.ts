@@ -11,16 +11,16 @@ import {
   clientRpcRequiredScopes,
   authScopeRequiredResponse,
   type AuthEnvironmentScope,
-  type EnvironmentId,
   type ClientGuardedRpcTag,
-  ORCHESTRATION_V2_WS_METHODS,
-  WS_METHODS,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
 import {
+  WS_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_WS_METHODS,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/rpc";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";

@@ -1,4 +1,8 @@
-import { SourceControlProviderKind } from "@exodus/contracts";
+import {
+  SourceControlProviderKind,
+  VcsProcessSpawnError,
+  VcsProcessTimeoutError,
+} from "@exodus/contracts/workspace";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
@@ -12,11 +16,7 @@ import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  VcsProcessSpawnError,
-  VcsProcessTimeoutError,
-} from "@exodus/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import type {
   SourceControlCliDiscoverySpec,
   SourceControlManagedCliDiscoverySpec,

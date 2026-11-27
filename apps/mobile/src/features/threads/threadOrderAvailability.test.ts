@@ -3,7 +3,7 @@ import {
   generateSpreadPinOrderKeys,
   pinOrderKeyBetween,
 } from "@exodus/client-runtime/state/thread-sort";
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
 import {
   computeThreadMoveAvailability,

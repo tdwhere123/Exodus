@@ -1,11 +1,11 @@
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  AuthOrchestrationOperateScope,
   SPEECH_STREAM_PATH,
   SPEECH_STREAM_MAX_CHUNK_BYTES,
   SpeechStreamCommand,
   SPEECH_MAX_OPTIONS_BYTES,
   type SpeechStreamEvent,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

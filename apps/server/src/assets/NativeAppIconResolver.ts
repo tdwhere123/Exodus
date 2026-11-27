@@ -1,5 +1,5 @@
 import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";
-import type { NativeAppIconReference } from "@exodus/contracts";
+import type { NativeAppIconReference } from "@exodus/contracts/content";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
 import * as Digest from "effect/crypto/Digest";

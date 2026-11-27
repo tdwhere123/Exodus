@@ -1,27 +1,29 @@
-import type { ProjectId } from "@exodus/contracts";
-import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import {
+  EntityVersion,
+  type ProjectId,
   type BotId,
   type ConversationId,
-  EntityVersion,
-  type ExecutionCallerContext,
-  type RichComponentId,
-  type RichReplayedView,
-  RichViewActionError,
-  type RichViewActionReceipt,
-  type RichViewAuthor,
-  RichViewCreateError,
-  RichViewId,
-  type RichViewRecord,
-  type RichViewReplayResult,
-  RichViewServerActionEnvelope,
   type RoomId,
   type WorkItemId,
+} from "@exodus/contracts/protocol/identity";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import {
+  RichViewActionError,
+  RichViewCreateError,
+  RichViewId,
+  RichViewServerActionEnvelope,
   extractDegradedRichComponentIds,
   extractReferencedSourcesFromComponents,
   validateRichViewActionContinuation,
   validateRichViewWriteInput,
-} from "@exodus/contracts/exodus";
+  type RichComponentId,
+  type RichReplayedView,
+  type RichViewActionReceipt,
+  type RichViewAuthor,
+  type RichViewRecord,
+  type RichViewReplayResult,
+} from "@exodus/contracts/content";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

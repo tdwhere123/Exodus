@@ -1,12 +1,8 @@
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { m } from "~/i18n/messages";
-import {
-  type EnvironmentId,
-  type ProviderInteractionMode,
-  type RunId,
-  type RuntimeMode,
-} from "@exodus/contracts";
+import type { EnvironmentId, RunId } from "@exodus/contracts/protocol/identity";
+import type { ProviderInteractionMode, RuntimeMode } from "@exodus/contracts/execution";
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
 import {
   isAtomCommandInterrupted,

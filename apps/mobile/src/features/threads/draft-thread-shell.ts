@@ -1,12 +1,10 @@
 import { presentThreadShell } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentId, ThreadId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
-  ThreadId,
-  ProjectId,
   ModelSelection,
   RuntimeMode,
   ProviderInteractionMode,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react-native";
 

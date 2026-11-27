@@ -4,8 +4,8 @@ import {
   DesktopBrowserCommand,
   DesktopBrowserEvent,
   type DesktopBrowserEvent as DesktopBrowserEventType,
-  type PreviewAutomationLoadError,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { PreviewAutomationLoadError } from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
 import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";

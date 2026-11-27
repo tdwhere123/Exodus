@@ -1,9 +1,9 @@
+import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
 import type {
-  ProviderInstanceId,
-  ServerProvider,
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import {
   type LimitPace,
   paceOf,

@@ -1,5 +1,6 @@
-import { ProviderInstanceId, ThreadId } from "@exodus/contracts";
 import {
+  ProviderInstanceId,
+  ThreadId,
   BindingId,
   Bot,
   BotId,
@@ -7,13 +8,12 @@ import {
   ConversationId,
   CurrentExecutionBinding,
   DeliveryId,
-  DomainProjectionStreamItem,
   ExecutionBindingProjection,
   WorkAttemptId,
-  WorkDeliveryProjection,
   WorkItemId,
-  WorkItemProjection,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { DomainProjectionStreamItem } from "@exodus/contracts/protocol/projection";
+import { WorkDeliveryProjection, WorkItemProjection } from "@exodus/contracts/work";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 

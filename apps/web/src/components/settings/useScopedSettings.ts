@@ -1,20 +1,17 @@
-import { AuthSettingsWriteScope } from "@exodus/contracts";
+import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@exodus/contracts/access";
 import { useEnvironmentsWithScope } from "../../state/session";
 import {
   requiredScopesForServerSettingsPatch,
-  EnvironmentAuthorizationError,
-} from "@exodus/contracts";
+  DEFAULT_SERVER_SETTINGS,
+  type ProjectScopedServerSettingKey,
+  type ServerSettings,
+  type UnifiedSettings,
+} from "@exodus/contracts/host";
 import { readEnvironmentScope } from "../../state/session";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type EnvironmentId,
-  type ProjectScopedServerSettingKey,
-  type ServerSettings,
-  type UnifiedSettings,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
 import { persistClientSettingsPatch, useMergedSettings } from "../../hooks/useSettings";
 import { m } from "../../i18n/messages";

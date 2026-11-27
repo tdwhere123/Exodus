@@ -2,8 +2,13 @@ import * as HttpServer from "effect/http/HttpServer";
 import {
   RelayClientAuth,
   RelayClientPrincipal,
+  RelayEnvironmentAuth,
+  RelayEnvironmentPrincipal,
+  RelayApi,
+  RelayEnvironmentLinkUnavailableError,
+  RelayEnvironmentLinkRequest,
   type RelayClientDeviceRecord,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import * as EnvironmentLinker from "../environments/EnvironmentLinker.ts";
 import * as RelayTokens from "../auth/RelayTokens.ts";
 import * as Devices from "../agentActivity/Devices.ts";
@@ -32,14 +37,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import { EnvironmentId } from "@exodus/contracts";
-import {
-  RelayEnvironmentAuth,
-  RelayEnvironmentPrincipal,
-  RelayApi,
-  RelayEnvironmentLinkUnavailableError,
-  RelayEnvironmentLinkRequest,
-} from "@exodus/contracts/relay";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { relayProtectedErrorMessage } from "@exodus/client-runtime/relay";
 import { RELAY_MANAGED_TUNNEL_RECOVERY_TYP, signRelayJwt } from "@exodus/shared/relayJwt";
 

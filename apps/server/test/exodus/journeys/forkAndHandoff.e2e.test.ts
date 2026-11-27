@@ -1,22 +1,28 @@
 import { assert, expect, it } from "@effect/vitest";
-import { CommandId, MessageId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
 import {
+  CommandId,
+  MessageId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
   BindingId,
-  CompactionId,
   ConversationId,
-  ForkCreateResult,
-  type MainSendResult,
-  ExecutionSnapshotId,
-  ForkBringBackConclusionCommand,
-  ForkCreateSummaryContinuationCommand,
-  ForkUpdateModelOverrideCommand,
-  GrantBotProjectCommand,
   RequestId,
   Revision,
   RoomId,
   SourceId,
-  type CommandEnvelope,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import {
+  CompactionId,
+  ForkCreateResult,
+  ForkBringBackConclusionCommand,
+  ForkCreateSummaryContinuationCommand,
+  ForkUpdateModelOverrideCommand,
+  type MainSendResult,
+} from "@exodus/contracts/conversation";
+import { ExecutionSnapshotId } from "@exodus/contracts/execution";
+import { GrantBotProjectCommand } from "@exodus/contracts/access";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";

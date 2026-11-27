@@ -1,10 +1,7 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { FileDiffMetadata } from "@pierre/diffs";
-import type {
-  EnvironmentId,
-  ReviewDiffPreviewInput,
-  ReviewDiffPreviewSource,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ReviewDiffPreviewInput, ReviewDiffPreviewSource } from "@exodus/contracts/workspace";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";

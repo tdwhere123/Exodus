@@ -1,15 +1,12 @@
+import { CommandId, MessageId, ThreadId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import type { OrchestrationV2ThreadLaunchWorkspaceStrategy } from "@exodus/contracts/execution";
 import {
-  CommandId,
-  MessageId,
-  ThreadId,
-  OrchestratorMcpFailure,
-  type OrchestrationV2ThreadLaunchWorkspaceStrategy,
-  ProjectId,
+  EXODUS_PROJECT_FILE_NAME,
   type TaskFolderError,
   type Project as ProjectRecord,
-  type ServerProvider,
-  EXODUS_PROJECT_FILE_NAME,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ServerProvider } from "@exodus/contracts/host";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";

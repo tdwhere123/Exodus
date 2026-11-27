@@ -4,8 +4,8 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
-  type ServerConfig,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ServerConfig } from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 import { Atom, AtomRegistry } from "effect/reactivity";
 

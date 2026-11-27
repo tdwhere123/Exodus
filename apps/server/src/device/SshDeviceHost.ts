@@ -1,10 +1,10 @@
 import {
-  type DeviceHostSummary,
   DevicePlatformAvailability,
   DeviceToolVersions,
   deviceToolInstallMessage,
+  type DeviceHostSummary,
   type SshDeviceHostConfig,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { runSshCommand, baseSshArgs, resolveSshCommand } from "@exodus/ssh/command";
 import { SshCommandError } from "@exodus/ssh/errors";
 import * as NetService from "@exodus/shared/Net";

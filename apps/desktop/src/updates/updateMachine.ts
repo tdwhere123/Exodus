@@ -3,7 +3,7 @@ import type {
   DesktopUpdateChannel,
   DesktopUpdateReleaseNote,
   DesktopUpdateState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 
 function nextStatusAfterDownloadFailure(
   currentState: DesktopUpdateState,

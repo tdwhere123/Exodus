@@ -4,18 +4,20 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { ChatAttachmentId } from "@exodus/contracts/content";
 import {
-  ChatAttachmentId,
   CommandId,
   EventId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2Command,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2StoredEvent,
-  type UserInputAttachments,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2ServerCommand,
+  OrchestrationV2StoredEvent,
+  UserInputAttachments,
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

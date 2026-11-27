@@ -1,12 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
+  AssetWorkspaceAssetNotFoundError,
   type AssetCreateUrlResult,
   type AssetResource,
-  AssetWorkspaceAssetNotFoundError,
-  EnvironmentId,
-  ThreadId,
-  WS_METHODS,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

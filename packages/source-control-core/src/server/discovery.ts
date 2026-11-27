@@ -7,7 +7,7 @@ import {
   type SourceControlProviderDiscoveryItem,
   type SourceControlProviderInfo,
   type SourceControlProviderKind,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { SpawnExecutableResolution } from "@exodus/shared/shell";
 import type * as Cause from "effect/Cause";

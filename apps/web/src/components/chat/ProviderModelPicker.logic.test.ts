@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@exodus/contracts";
+import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";

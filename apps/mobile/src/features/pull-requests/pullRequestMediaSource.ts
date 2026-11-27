@@ -1,5 +1,6 @@
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
-import { SOURCE_CONTROL_MEDIA_ASSET, type EnvironmentId } from "@exodus/contracts";
+import { SOURCE_CONTROL_MEDIA_ASSET } from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { FilePreviewItem } from "../../components/ui/FilePreviewModal.types";
 
 export interface PullRequestMediaLocation {

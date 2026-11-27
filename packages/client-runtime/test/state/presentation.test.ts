@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, type ServerConfig } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ServerConfig } from "@exodus/contracts/host";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 

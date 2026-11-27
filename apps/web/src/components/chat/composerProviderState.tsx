@@ -1,12 +1,10 @@
-import {
-  type ModelCapabilities,
-  type ModelSelection,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type ProviderOptionSelection,
-  type ScopedThreadRef,
-  type ServerProviderModel,
-} from "@exodus/contracts";
+import type {
+  ModelCapabilities,
+  ModelSelection,
+  ProviderOptionSelection,
+} from "@exodus/contracts/execution";
+import type { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef, ServerProviderModel } from "@exodus/contracts/host";
 import {
   buildExplicitProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentValue,

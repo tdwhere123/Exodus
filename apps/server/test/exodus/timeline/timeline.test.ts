@@ -1,23 +1,22 @@
 import { describe, expect, it } from "@effect/vitest";
+import { AuthOrchestrationReadScope, type AuthEnvironmentScope } from "@exodus/contracts/access";
 import {
-  AuthOrchestrationReadScope,
   ProjectId,
-  RpcScopeAuthorization,
   ThreadId,
   TurnItemId,
-  type AuthEnvironmentScope,
-} from "@exodus/contracts";
-import {
   AnchorId,
   BindingId,
   BotId,
-  CompactionId,
   ConversationId,
-  EXODUS_TIMELINE_QUERY_METHODS,
-  ExodusTimelineRpcGroup,
   Revision,
   SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import {
+  RpcScopeAuthorization,
+  EXODUS_TIMELINE_QUERY_METHODS,
+  ExodusTimelineRpcGroup,
+} from "@exodus/contracts/protocol/rpc";
+import { CompactionId } from "@exodus/contracts/conversation";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

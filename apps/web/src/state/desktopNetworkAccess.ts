@@ -2,7 +2,7 @@ import type {
   AdvertisedEndpoint,
   DesktopBridge,
   DesktopServerExposureState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";

@@ -1,9 +1,9 @@
+import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
 import type {
-  OrchestrationV2AppThread,
   ThreadLinkedPullRequest,
   ThreadPullRequestKey,
   ThreadPullRequestLink,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { canonicalRepositoryPath } from "@exodus/shared/git";
 import { visibleThreadPullRequests } from "@exodus/shared/threadPullRequests";
 

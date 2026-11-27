@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { SecretProviderId, type EnvironmentId } from "@exodus/contracts";
+import { SecretProviderId } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
 import {
   newSimlockDeviceHost,

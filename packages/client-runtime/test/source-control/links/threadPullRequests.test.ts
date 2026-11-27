@@ -1,8 +1,5 @@
-import {
-  ProjectId,
-  type ThreadPullRequestLink,
-  type ThreadPullRequestSnapshot,
-} from "@exodus/contracts";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ThreadPullRequestLink, ThreadPullRequestSnapshot } from "@exodus/contracts/workspace";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {

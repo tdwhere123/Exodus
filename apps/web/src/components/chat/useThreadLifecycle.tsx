@@ -20,12 +20,10 @@ import type { usePendingThreadRequests } from "./usePendingThreadRequests";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
-  type EnvironmentId,
-  type ScopedThreadRef,
-  type ThreadId,
-  ProviderInteractionMode,
-  RuntimeMode,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import { ProviderInteractionMode, RuntimeMode } from "@exodus/contracts/execution";
 import {
   effectiveSnoozed,
   snoozeWakeLabel,

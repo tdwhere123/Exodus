@@ -1,4 +1,5 @@
-import { AuthRelayReadScope, AuthRelayWriteScope, type EnvironmentId } from "@exodus/contracts";
+import { AuthRelayReadScope, AuthRelayWriteScope } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
 import { useEnvironmentCanConfigureRelay, useEnvironmentScope } from "../state/session";
 import { useCloudLinkState } from "./cloudLinkState";

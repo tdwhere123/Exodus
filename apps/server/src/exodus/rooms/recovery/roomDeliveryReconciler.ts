@@ -1,5 +1,4 @@
-import { type CommandId, EventId } from "@exodus/contracts";
-import type { RoomId } from "@exodus/contracts/exodus";
+import { EventId, type CommandId, type RoomId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";

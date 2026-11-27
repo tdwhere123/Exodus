@@ -1,4 +1,4 @@
-import { type AssistantCitation } from "@exodus/contracts";
+import type { AssistantCitation } from "@exodus/contracts/content";
 
 import { mathWrapperOf } from "../markdown-clipboard";
 

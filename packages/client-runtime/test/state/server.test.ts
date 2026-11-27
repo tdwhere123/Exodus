@@ -1,8 +1,10 @@
 import {
   EnvironmentId,
   ProviderDriverKind,
-  ServerSelfUpdateError,
   ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  ServerSelfUpdateError,
   ServerObservability,
   EnvironmentThemeId,
   type ServerConfig,
@@ -10,8 +12,8 @@ import {
   type ServerLifecycleStreamEvent,
   type ServerLifecycleWelcomePayload,
   type ServerSelfUpdateOutcome,
-  WS_METHODS,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import * as Cause from "effect/Cause";

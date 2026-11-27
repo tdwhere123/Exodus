@@ -1,11 +1,8 @@
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
-import {
-  AuthOrchestrationOperateScope,
-  buildRemoteOpenUrl,
-  EditorId,
-  type EnvironmentId,
-  type ResolvedKeybindingsConfig,
-} from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import { buildRemoteOpenUrl, EditorId } from "@exodus/contracts/workspace";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { memo, use, useRef } from "react";
 import { BackgroundThreadContext } from "./backgroundThread";

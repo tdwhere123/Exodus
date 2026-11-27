@@ -1,22 +1,26 @@
-import type { IsoDateTime, ProjectId, ThreadId } from "@exodus/contracts";
 import {
+  RoomId,
+  type IsoDateTime,
+  type ProjectId,
+  type ThreadId,
   type BindingId,
   type BotId,
   type ConversationId,
   type EntityVersion,
-  ExecutionCallerContext,
-  type RichActionId,
-  type RichServerActionKind,
+  type WorkItemId,
+} from "@exodus/contracts/protocol/identity";
+import { ExecutionCallerContext } from "@exodus/contracts/access";
+import {
   RichUiPersistedComponent,
   RichViewActionReceipt,
+  RichViewRecord,
+  type RichActionId,
+  type RichServerActionKind,
   type RichViewAuthor,
   type RichViewId,
-  RichViewRecord,
   type RichViewStatus,
-  RoomId,
-  SourceRevisionRef,
-  type WorkItemId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/content";
+import { SourceRevisionRef } from "@exodus/contracts/source";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

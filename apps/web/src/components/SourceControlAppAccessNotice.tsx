@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   readHostCredentialSettings,
   sourceControlClients,

@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@exodus/contracts";
+import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@exodus/contracts/access";
 import { readEnvironmentScope } from "../../state/session";
 import {
   isAtomCommandInterrupted,
@@ -7,13 +7,10 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@exodus/client-runtime/state/runtime";
-import {
-  type EnvironmentId,
-  type ProjectId,
-  type ProjectScript,
-  type ResolvedKeybindingsConfig,
-  type ServerSettings,
-} from "@exodus/contracts";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ProjectScript } from "@exodus/contracts/workspace";
+import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
+import type { ServerSettings } from "@exodus/contracts/host";
 import { resolveProjectScripts } from "@exodus/shared/projectScripts";
 import { clearProjectSettingsOverrides } from "@exodus/shared/projectSettings";
 import * as Cause from "effect/Cause";

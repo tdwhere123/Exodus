@@ -1,5 +1,7 @@
-import type { ModelSelection, ProjectId, ServerProvider } from "@exodus/contracts";
-import type { UnifiedSettings } from "@exodus/contracts/settings";
+import type { ModelSelection } from "@exodus/contracts/execution";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
+import type { UnifiedSettings } from "@exodus/contracts/host/settings";
 import { msg } from "gt-react";
 
 import { resolveEffectiveDefaultModelSelection } from "../../modelSelection";

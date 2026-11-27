@@ -1,4 +1,4 @@
-import type { PreviewAnnotationPoint } from "@exodus/contracts";
+import type { PreviewAnnotationPoint } from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

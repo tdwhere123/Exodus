@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { AssetResource, EnvironmentId } from "@exodus/contracts";
+import type { AssetResource } from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";

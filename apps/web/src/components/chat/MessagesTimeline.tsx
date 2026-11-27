@@ -10,18 +10,18 @@ import { MarkdownFindContext } from "./markdownFindContext";
 import { useChatCanvas } from "./ChatCanvasContext";
 import { WorkLogBlock } from "./WorkLog";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
-import type { WorktreeSetupSnapshot } from "@exodus/contracts";
+import type { WorktreeSetupSnapshot } from "@exodus/contracts/workspace";
 import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
+import type { AssistantCitation } from "@exodus/contracts/content";
 import {
-  type AssistantCitation,
+  ThreadId,
   type EnvironmentId,
   type MessageId,
-  type OrchestrationV2TurnItem,
   type RunAttemptId,
-  type ServerProviderSkill,
   type RunId,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ServerProviderSkill } from "@exodus/contracts/host";
 import { parseScopedThreadKey } from "@exodus/client-runtime/environment";
 import { resolveWorkGroupScrollAnchor } from "@exodus/client-runtime/work-log/scroll-anchor";
 import type { WorkflowOpening } from "@exodus/client-runtime/state/subagentRuntime";
@@ -100,7 +100,7 @@ import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
-import { type TimestampFormat } from "@exodus/contracts/settings";
+import type { TimestampFormat } from "@exodus/contracts/host/settings";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 

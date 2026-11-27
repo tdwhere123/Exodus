@@ -1,4 +1,4 @@
-import { GitCommandError } from "@exodus/contracts";
+import { GitCommandError } from "@exodus/contracts/workspace";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

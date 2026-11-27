@@ -1,6 +1,9 @@
-import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS } from "@exodus/contracts";
+import {
+  DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+  SPEECH_STREAM_MAX_QUEUED_BYTES,
+  type SpeechStreamEvent,
+} from "@exodus/contracts/content";
 import { expect, it, vi } from "vite-plus/test";
-import { SPEECH_STREAM_MAX_QUEUED_BYTES, type SpeechStreamEvent } from "@exodus/contracts";
 import { openSpeechStream } from "../../src/voice-input/stream.ts";
 
 class TestSocket extends EventTarget {

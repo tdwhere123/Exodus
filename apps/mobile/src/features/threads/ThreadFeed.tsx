@@ -10,7 +10,14 @@ import { ListSection } from "../../components/ui/ListSection";
 import { collectMobileAssistantTextSelectors } from "../../lib/assistantCitationSelection";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
-import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, type AssistantCitation } from "@exodus/contracts";
+import {
+  ASSISTANT_CITATION_MAX_TEXT_LENGTH,
+  type AssistantCitation,
+  type OrchestrationMessageContext,
+  type ChatAttachment,
+  type ChatFileAttachment,
+  type ChatImageAttachment,
+} from "@exodus/contracts/content";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
@@ -67,23 +74,21 @@ import { turnChanges } from "@exodus/client-runtime/state/thread-repositories";
 import { formatDiffCount } from "@exodus/client-runtime/diff-count";
 import type { WorkflowOpening } from "@exodus/client-runtime/state/subagentRuntime";
 import { threadChipCopyTarget } from "@exodus/client-runtime/thread-reference";
+import { AuthFilesystemReadScope } from "@exodus/contracts/access";
 import {
-  AuthFilesystemReadScope,
   idleCompactionOf,
   isOrchestrationV2WorkActive,
-  type OrchestrationMessageContext,
+  type OrchestrationV2ProjectedTurnItem,
+} from "@exodus/contracts/execution";
+import {
   ThreadId,
-  type ChatAttachment,
-  type ChatFileAttachment,
-  type ChatImageAttachment,
   type EnvironmentId,
   type MessageId,
-  type OrchestrationV2ProjectedTurnItem,
   type RunId,
   type ScheduledTaskId,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
-import type { ToolCallVisibility } from "@exodus/contracts/settings";
+} from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import type { ToolCallVisibility } from "@exodus/contracts/host/settings";
 import { encodeComposerContextFragment } from "@exodus/shared/composerContextClipboard";
 import { hasThreadLinks, parseThreadLinkHref } from "@exodus/shared/threadLinks";
 import { PROMPT_LINK_MAX_PROMPT_LENGTH } from "@exodus/shared/promptLinks";

@@ -1,11 +1,10 @@
 import { RegistryContext } from "@effect/atom-react";
 import {
   DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  ProviderInstanceId,
   type ServerSettings,
   type ServerSettingsPatch,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import { EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import {
   AVAILABLE_CONNECTION_STATE,
   type SupervisorConnectionState,

@@ -1,4 +1,4 @@
-import { ProjectId } from "@exodus/contracts";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -8,7 +8,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import type { ExecutionSnapshot, SkillId } from "@exodus/contracts/exodus";
+import type { ExecutionSnapshot, SkillId } from "@exodus/contracts/execution";
 
 import type { DiscoveredBotSkill } from "../bots/botSkills.ts";
 import {

@@ -1,9 +1,9 @@
-import {
-  type ProviderInstanceId,
-  type EnvironmentId,
-  type ProviderDriverKind,
-  type ResolvedKeybindingsConfig,
-} from "@exodus/contracts";
+import type {
+  ProviderInstanceId,
+  EnvironmentId,
+  ProviderDriverKind,
+} from "@exodus/contracts/protocol/identity";
+import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import { RegistryContext } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
 import {

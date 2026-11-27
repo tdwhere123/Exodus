@@ -11,17 +11,17 @@ import {
   GitCommandError,
   SourceControlProviderError,
   SourceControlRepositoryError,
+  SourceControlProviderKind,
   type GitCommandFailureReason,
   type SourceControlCloneRepositoryInput,
   type SourceControlCloneRepositoryResult,
   type SourceControlCloneProtocol,
-  SourceControlProviderKind,
   type SourceControlPublishRepositoryInput,
   type SourceControlPublishRepositoryResult,
   type SourceControlRepositoryCloneUrls,
   type SourceControlRepositoryInfo,
   type SourceControlRepositoryLookupInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 
 import * as ServerConfig from "../config.ts";
 import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";

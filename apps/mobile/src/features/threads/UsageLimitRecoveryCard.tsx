@@ -3,7 +3,7 @@ import { errorDisplayMessage } from "@exodus/client-runtime/errors";
 import { AsyncResult } from "effect/reactivity";
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
 import { limitRecoveryOwnsSnooze } from "@exodus/client-runtime/state/thread-execution";
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_USAGE_URL,

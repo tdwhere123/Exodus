@@ -1,8 +1,14 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
-import { BindingId } from "@exodus/contracts/exodus";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  BindingId,
+} from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 

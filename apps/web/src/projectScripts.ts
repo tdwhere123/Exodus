@@ -2,8 +2,8 @@ import {
   MAX_SCRIPT_ID_LENGTH,
   SCRIPT_RUN_COMMAND_PATTERN,
   type KeybindingCommand,
-  type ProjectScript,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import type { ProjectScript } from "@exodus/contracts/workspace";
 import * as Schema from "effect/Schema";
 const isScriptRunCommand = Schema.is(SCRIPT_RUN_COMMAND_PATTERN);
 

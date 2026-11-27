@@ -1,4 +1,4 @@
-import { ThreadId } from "@exodus/contracts";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 
 export class ProjectionStoreApplyEventError extends Schema.TaggedError<ProjectionStoreApplyEventError>()(

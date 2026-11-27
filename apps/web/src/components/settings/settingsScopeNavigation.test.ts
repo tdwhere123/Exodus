@@ -1,4 +1,8 @@
-import { EnvironmentId, ProviderInstanceId, ScheduledTaskId } from "@exodus/contracts";
+import {
+  EnvironmentId,
+  ProviderInstanceId,
+  ScheduledTaskId,
+} from "@exodus/contracts/protocol/identity";
 import {
   createMemoryHistory,
   createRootRoute,

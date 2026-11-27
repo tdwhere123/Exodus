@@ -5,7 +5,7 @@ import type {
   ToolActivityNativeAppReference,
   ToolActivitySource,
   ToolActivitySurface,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 
 export interface ExtractedToolActivityPresentation {
   readonly viewedImagePath?: string;

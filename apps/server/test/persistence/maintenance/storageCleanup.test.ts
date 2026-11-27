@@ -23,9 +23,8 @@ import {
   DEFAULT_SERVER_SETTINGS,
   type WorktreeKeepWhen,
   type StorageCleanupSettings,
-  type TerminalMetadataStreamEvent,
-  type TerminalSummary,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { TerminalMetadataStreamEvent, TerminalSummary } from "@exodus/contracts/workspace";
 import { CodexProviderCapabilitiesV2 } from "../../orchestration-v2/testkit/testProviderCapabilities.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as ServerConfig from "../../../src/config.ts";
@@ -56,10 +55,12 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2ThreadShell,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ServerCommand,
+  OrchestrationV2ThreadShell,
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import {
   storageCleanupActivityAt,
@@ -361,7 +362,7 @@ const cleanupFixture = (
     yield* fs.makeDirectory(config.worktreesDir, { recursive: true });
     const worktree = `${config.worktreesDir}/feature`;
     yield* command(repo, ["worktree", "add", "-b", "feature", worktree]);
-    let settings: import("@exodus/contracts").ServerSettings = {
+    let settings: import("@exodus/contracts/host").ServerSettings = {
       ...DEFAULT_SERVER_SETTINGS,
       storageCleanup,
     };

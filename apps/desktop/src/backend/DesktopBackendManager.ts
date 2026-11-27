@@ -20,11 +20,11 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
   SERVER_EXIT_CODE_STATE_DIR_OWNED,
   DesktopBackendBootstrap,
-  type DesktopBackendBootstrap as DesktopBackendBootstrapValue,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   DesktopTelemetryControlMessage,
+  type DesktopBackendBootstrap as DesktopBackendBootstrapValue,
   type DesktopTelemetryControlMessage as DesktopTelemetryControlMessageValue,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { isRunningDatabaseMigrations } from "@exodus/shared/databaseMigrationLog";
 import { waitForHttpReady as waitForHttpReadyShared } from "@exodus/shared/httpReadiness";
 

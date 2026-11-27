@@ -1,13 +1,11 @@
 import {
   OrchestrationV2CheckpointFileSummary,
-  type CheckpointId,
-  type MessageId,
-  type NodeId,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { CheckpointId, MessageId, NodeId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 
 /**

@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@exodus/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Deferred from "effect/Deferred";

@@ -2,9 +2,8 @@ import {
   CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS,
   PREVIEW_URL_MAX_LENGTH,
   type DiscoveredLocalServer,
-  type EnvironmentId,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { isLoopbackHost } from "@exodus/shared/preview";
 
 import { previewEnvironment } from "./state/preview";

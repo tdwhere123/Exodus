@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { type PanelAnimationDurationMs } from "@exodus/contracts/settings";
+import type { PanelAnimationDurationMs } from "@exodus/contracts/host/settings";
 
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { useClientSettings } from "./hooks/useSettings";

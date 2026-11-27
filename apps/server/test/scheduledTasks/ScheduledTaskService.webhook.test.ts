@@ -6,8 +6,8 @@ import { assert, it } from "@effect/vitest";
 import {
   ScheduledTaskUpsertInput,
   ScheduledTaskWebhookDeliveryId,
-  SecretRequestError,
-} from "@exodus/contracts";
+} from "@exodus/contracts/legacy-ade";
+import { SecretRequestError } from "@exodus/contracts/access";
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";

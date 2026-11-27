@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId } from "@exodus/contracts";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { savedViewNameError } from "@exodus/client-runtime/saved-views";
 import { describe, expect, it } from "vite-plus/test";
 

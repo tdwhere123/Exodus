@@ -5,8 +5,8 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
-  type OrchestrationV2Subagent,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
 import { deriveThreadTurnSubagents, resolveSubagentPillSegment } from "../../src/state/threadSubagents.ts";

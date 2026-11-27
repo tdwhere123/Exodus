@@ -1,13 +1,13 @@
-import {
-  type NodeId,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
-  type OrchestratorMcpDelegateTaskResult,
-  type OrchestratorMcpFailure,
-  type OrchestratorMcpThreadTimelineItem,
-  type RunId,
-  type ThreadId,
-} from "@exodus/contracts";
+import type { NodeId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
+import type {
+  OrchestratorMcpDelegateTaskResult,
+  OrchestratorMcpFailure,
+  OrchestratorMcpThreadTimelineItem,
+} from "@exodus/contracts/legacy-ade";
 import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
   delegatedTaskProgress,

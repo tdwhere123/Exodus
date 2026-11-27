@@ -1,4 +1,4 @@
-import type { ScreenReaderAnnouncements } from "@exodus/contracts";
+import type { ScreenReaderAnnouncements } from "@exodus/contracts/host";
 import { memo, useEffect, useRef } from "react";
 
 import { useLiveRegion } from "../../hooks/useLiveRegion";

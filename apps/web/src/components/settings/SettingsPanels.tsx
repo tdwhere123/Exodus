@@ -8,24 +8,23 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import {
-  type DesktopUpdateChannel,
   IDLE_COMPACTION_MODES,
+  type DesktopUpdateChannel,
   type IdleCompactionMode,
-  ProviderDriverKind,
-  type ProviderInstanceId,
   type SidebarProjectGroupingMode,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import { ProviderDriverKind, type ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import {
   DEFAULT_UNIFIED_SETTINGS,
-  type DiffLayout,
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
-  type ResponseStreamingMode,
-  type QuitConfirmationMode,
   SidebarProjectSortOrder,
   ScreenReaderAnnouncements,
   ToolCallVisibility,
-} from "@exodus/contracts/settings";
+  type DiffLayout,
+  type ResponseStreamingMode,
+  type QuitConfirmationMode,
+} from "@exodus/contracts/host/settings";
 import { desktopUpdateChannelOf } from "@exodus/shared/cliRelease";
 import { createModelSelection, pickModelSelection } from "@exodus/shared/model";
 import { resolvePastedPath } from "@exodus/shared/path";

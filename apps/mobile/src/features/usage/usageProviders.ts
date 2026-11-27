@@ -1,4 +1,4 @@
-import type { UsageProviderKind } from "@exodus/contracts";
+import type { UsageProviderKind } from "@exodus/contracts/execution";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { providerColors } from "./providerColors";
 

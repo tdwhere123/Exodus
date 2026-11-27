@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { SourceControlProviderKind } from "@exodus/contracts";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import type * as SourceControlHost from "@exodus/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@exodus/source-control-testing/TestSourceControlHost";
 import { processOutput } from "@exodus/source-control-testing/TestSourceControlHost";

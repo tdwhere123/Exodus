@@ -10,11 +10,8 @@ import {
 } from "@exodus/client-runtime/link-batch";
 import { offersLinkedEnvironments } from "@exodus/client-runtime/link-request";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import {
-  AuthAccessWriteScope,
-  type AuthMcpClientAccess,
-  type EnvironmentId,
-} from "@exodus/contracts";
+import { AuthAccessWriteScope, type AuthMcpClientAccess } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Result from "effect/Result";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useMemo, useRef, useState } from "react";

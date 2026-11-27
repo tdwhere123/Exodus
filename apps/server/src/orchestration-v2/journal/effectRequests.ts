@@ -2,17 +2,19 @@ import {
   CheckpointId,
   CheckpointScopeId,
   MessageId,
-  ModelSelection,
   NodeId,
-  ProviderApprovalDecision,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
-  ProviderUserInputAnswers,
   RunAttemptId,
   RunId,
   RuntimeRequestId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import {
+  ModelSelection,
+  ProviderApprovalDecision,
+  ProviderUserInputAnswers,
+} from "@exodus/contracts/execution";
 import * as Schema from "effect/Schema";
 
 import {

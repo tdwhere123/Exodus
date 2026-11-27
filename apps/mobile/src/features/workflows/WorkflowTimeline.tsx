@@ -9,7 +9,7 @@ import {
   type WorkflowFeedRow,
   type WorkflowRunNode,
 } from "@exodus/client-runtime/workflows";
-import type { WorkflowQuestion } from "@exodus/contracts";
+import type { WorkflowQuestion } from "@exodus/contracts/workflow";
 import { useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";

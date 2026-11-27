@@ -1,8 +1,8 @@
+import { ModelCapabilities } from "@exodus/contracts/execution";
 import {
-  ModelCapabilities,
   TrimmedNonEmptyString,
   type ProviderDriverKind,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";

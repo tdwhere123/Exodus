@@ -1,4 +1,5 @@
-import { EntityVersion, ObservationInstant, Revision } from "@exodus/contracts/exodus";
+import { EntityVersion, Revision } from "@exodus/contracts/protocol/identity";
+import { ObservationInstant } from "@exodus/contracts/observation";
 import {
   NormalizedObservationFactInput,
   ObservationCorrelationHint,

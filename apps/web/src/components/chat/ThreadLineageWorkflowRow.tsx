@@ -5,7 +5,8 @@ import {
 } from "@exodus/client-runtime/state/subagentRuntime";
 import type { SideThreadOpenIntent } from "@exodus/client-runtime/side-thread";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
-import type { ProviderDriverKind, ProviderInstanceId, ServerProvider } from "@exodus/contracts";
+import type { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";

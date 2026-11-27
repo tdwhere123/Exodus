@@ -14,12 +14,9 @@ import {
   type ReviewSectionItem,
 } from "./reviewModel";
 
-import type {
-  EnvironmentId,
-  OrchestrationMessageContext,
-  ReviewDiffFileStat,
-  ReviewDiffPreviewSource,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationMessageContext } from "@exodus/contracts/content";
+import type { ReviewDiffFileStat, ReviewDiffPreviewSource } from "@exodus/contracts/workspace";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";

@@ -1,6 +1,6 @@
 import { safeErrorLogAttributes } from "@exodus/client-runtime/errors";
 import { Persistence } from "@exodus/client-runtime/platform";
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

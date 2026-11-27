@@ -39,7 +39,7 @@ vi.mock("expo-file-system", () => ({
   },
 }));
 
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 
 import type { DraftComposerImageAttachment } from "./composerImages";

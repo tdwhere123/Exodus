@@ -1,4 +1,5 @@
-import { ProviderDriverKind, type ServerProvider } from "@exodus/contracts";
+import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { PiSettings } from "../settings.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

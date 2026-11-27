@@ -1,11 +1,11 @@
+import type { OrchestrationV2Notification } from "@exodus/contracts/execution";
 import {
-  type OrchestrationV2Notification,
   MessageId,
   ProviderDriverKind,
   ProviderThreadId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

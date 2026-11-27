@@ -1,19 +1,17 @@
+import { IsoDateTime, MessageId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  IsoDateTime,
-  MessageId,
   OrchestrationThreadSearchSource,
-  OrchestrationV2AppThreadJson,
-  OrchestrationV2ThreadOpens,
-  ThreadLinkedPullRequest,
-  ThreadPullRequestLink,
   type OrchestrationSearchThreadsInput,
   type OrchestrationSearchThreadsResult,
+} from "@exodus/contracts/legacy-ade";
+import {
+  OrchestrationV2AppThreadJson,
+  OrchestrationV2ThreadOpens,
   type OrchestrationV2SearchThreadsInput,
   type OrchestrationV2SearchThreadsResult,
   type OrchestrationV2ThreadShellSnapshot,
-  ProjectId,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import { ThreadLinkedPullRequest, ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

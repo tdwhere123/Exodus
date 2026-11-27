@@ -1,15 +1,13 @@
-import type {
-  RelayAgentActivityAggregateState,
-  RelayAgentActivityState,
-  RelayAgentAwarenessPreferences,
-  RelayDeliveryKind,
-  RelayDeliveryResult,
-} from "@exodus/contracts/relay";
 import {
   RelayAgentActivityAggregateState as RelayAgentActivityAggregateStateSchema,
   RelayAgentAwarenessPreferences as RelayAgentAwarenessPreferencesSchema,
   RelayDeliveryKind as RelayDeliveryKindSchema,
-} from "@exodus/contracts/relay";
+  type RelayAgentActivityAggregateState,
+  type RelayAgentActivityState,
+  type RelayAgentAwarenessPreferences,
+  type RelayDeliveryKind,
+  type RelayDeliveryResult,
+} from "@exodus/contracts/host/relay";
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

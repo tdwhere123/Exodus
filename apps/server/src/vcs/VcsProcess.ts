@@ -8,17 +8,17 @@ import * as Semaphore from "effect/Semaphore";
 import { ChildProcessSpawner } from "effect/process";
 
 import {
-  type VcsError,
-  type VcsProcessErrorContext,
   VcsProcessExitError,
-  type VcsProcessExitFailureKind,
   VcsProcessMissingExitCodeError,
   VcsProcessOutputLimitError,
   VcsProcessOutputReadError,
   VcsProcessSpawnError,
   VcsProcessStdinWriteError,
   VcsProcessTimeoutError,
-} from "@exodus/contracts";
+  type VcsError,
+  type VcsProcessErrorContext,
+  type VcsProcessExitFailureKind,
+} from "@exodus/contracts/workspace";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { scrubNonModelSubprocessEnvironment } from "@exodus/shared/host/env";
 import type { SourceControlProcessInput } from "@exodus/source-control-core/server/SourceControlHost";

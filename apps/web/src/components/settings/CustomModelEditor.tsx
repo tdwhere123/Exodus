@@ -1,7 +1,8 @@
 import { PlusIcon, XIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
 import { useState, type SetStateAction } from "react";
-import type { ProviderDriverKind, ServerProviderModel } from "@exodus/contracts";
+import type { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
+import type { ServerProviderModel } from "@exodus/contracts/host";
 import type { CustomModelDefinition } from "@exodus/shared/model";
 
 import { cn } from "../../lib/utils";

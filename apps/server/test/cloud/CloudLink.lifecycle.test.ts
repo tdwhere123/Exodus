@@ -15,7 +15,7 @@ import { HttpClient, HttpClientResponse, HttpServer, type HttpClientRequest } fr
 import { RELAY_LINK_PROOF_TYP, signRelayJwt, verifyRelayJwt } from "@exodus/shared/relayJwt";
 import * as NetAddress from "effect/net/NetAddress";
 
-import { EnvironmentId } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as EnvironmentKeys from "../../src/cloud/environmentKeys.ts";
 import * as EnvironmentAuth from "../../src/auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../../src/auth/ServerSecretStore.ts";
@@ -34,7 +34,7 @@ import * as CliTokenManager from "../../src/cloud/CliTokenManager.ts";
 import {
   RelayEnvironmentLinkProofPayload,
   RelayManagedEndpointRecoveryRegistrationRequest,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import {
   CLOUD_ENDPOINT_CONFIRMED_ORIGIN,
   CLOUD_ENDPOINT_RUNTIME_CONFIG,

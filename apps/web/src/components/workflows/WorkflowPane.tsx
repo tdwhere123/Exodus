@@ -1,6 +1,7 @@
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
 import { workflowReferenceLabel } from "@exodus/client-runtime/workflows";
-import { EnvironmentId, ThreadId, type WorkflowRunReference } from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { WorkflowRunReference } from "@exodus/contracts/workflow";
 import { useGT } from "gt-react";
 import { BotIcon, Maximize2Icon, XIcon } from "lucide-react";
 

@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@exodus/contracts";
+import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 import { defineProviderClient } from "@exodus/provider-core/client";
 
 import { PiSettings } from "./settings.ts";

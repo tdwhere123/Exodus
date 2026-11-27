@@ -1,11 +1,6 @@
-import {
-  GitCommandError,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type VcsRef,
-  type ProjectId,
-  type WorktreeSubmodules,
-} from "@exodus/contracts";
+import { GitCommandError, type VcsRef } from "@exodus/contracts/workspace";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { EnvironmentMachineKind, WorktreeSubmodules } from "@exodus/contracts/host";
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import type { ThreadStructureRuntime } from "@exodus/client-runtime/state/shell";
 import * as Schema from "effect/Schema";

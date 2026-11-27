@@ -1,12 +1,13 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import type {
-  EnvironmentId,
-  OrchestrationV2ThreadShell,
-  Project,
-  ThreadId,
-} from "@exodus/contracts";
-import { ProviderInstanceId, RuntimeRequestId } from "@exodus/contracts";
+import {
+  ProviderInstanceId,
+  RuntimeRequestId,
+  type EnvironmentId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { Project } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
 
 import { projectThreadAwarenessV2 } from "../../../src/orchestration/v2/agentAwareness.ts";

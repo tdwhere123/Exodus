@@ -1,4 +1,5 @@
-import { ProjectId, ThreadId, type ThreadPullRequestLink } from "@exodus/contracts";
+import { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
 import { v2Project, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";

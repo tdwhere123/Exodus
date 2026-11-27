@@ -1,21 +1,24 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
-import { ProjectId, ThreadId } from "@exodus/contracts";
 import {
+  ProjectId,
+  ThreadId,
   BindingId,
   BotId,
-  type CommandEnvelope,
   RequestId,
   Revision,
+  RoomId,
+} from "@exodus/contracts/protocol/identity";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import {
   RoomAddMemberCommand,
   RoomChangeCoordinatorCommand,
   RoomCreateCommand,
-  RoomId,
   RoomRemoveMemberCommand,
   RoomRenameCommand,
   RoomSendMessageCommand,
   RoomSetProjectCommand,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

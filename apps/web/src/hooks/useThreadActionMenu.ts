@@ -8,11 +8,9 @@ import {
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
 import { canSnooze, effectiveSnoozed } from "@exodus/client-runtime/state/thread-settled";
-import {
-  AuthOrchestrationOperateScope,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { useRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 

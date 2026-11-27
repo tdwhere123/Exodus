@@ -1,15 +1,13 @@
-import {
-  CommandId,
-  isOrchestrationV2WorkActive,
-  MessageId,
-  type PullRequestActivity,
-  type PullRequestComment,
-  type PullRequestDetail,
-  type PullRequestRef,
-  type ThreadPullRequestLink,
-  type ThreadId,
-  type ThreadPullRequestWatch,
-} from "@exodus/contracts";
+import { CommandId, MessageId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import { isOrchestrationV2WorkActive } from "@exodus/contracts/execution";
+import type {
+  PullRequestActivity,
+  PullRequestComment,
+  PullRequestDetail,
+  PullRequestRef,
+  ThreadPullRequestLink,
+  ThreadPullRequestWatch,
+} from "@exodus/contracts/workspace";
 import { commandIndicatesFailure } from "@exodus/shared/toolOutput";
 import {
   changeRequestsClosedBy,

@@ -11,8 +11,8 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   ThreadId,
-  type OrchestrationV2DomainEvent,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
 import { PiProviderCapabilitiesV2 } from "../orchestration-v2/testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

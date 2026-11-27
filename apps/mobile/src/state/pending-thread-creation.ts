@@ -3,7 +3,10 @@ import {
   type EnvironmentThreadShell,
 } from "@exodus/client-runtime/state/shell";
 import type { LocalThreadMessage } from "../lib/threadActivity";
-import { DEFAULT_PROVIDER_INTERACTION_MODE, DEFAULT_RUNTIME_MODE } from "@exodus/contracts";
+import {
+  DEFAULT_PROVIDER_INTERACTION_MODE,
+  DEFAULT_RUNTIME_MODE,
+} from "@exodus/contracts/execution";
 import { threadKey } from "@exodus/client-runtime/state/entities";
 import { asLaunchingThread } from "@exodus/client-runtime/state/thread-inbox";
 import { Atom } from "effect/reactivity";

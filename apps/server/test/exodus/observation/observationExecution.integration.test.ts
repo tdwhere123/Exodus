@@ -1,15 +1,16 @@
 import { expect, it } from "@effect/vitest";
-import { CommandId, ProjectId, ThreadId } from "@exodus/contracts";
 import {
+  CommandId,
+  ProjectId,
+  ThreadId,
   BindingId,
-  type CommandEnvelope,
-  GrantBotProjectCommand,
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
   Revision,
-  RevokeBotProjectCommand,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import { GrantBotProjectCommand, RevokeBotProjectCommand } from "@exodus/contracts/access";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

@@ -1,10 +1,8 @@
-import {
-  NodeId,
-  RunId,
-  ThreadId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ThreadShell,
-} from "@exodus/contracts";
+import { NodeId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ThreadShell,
+} from "@exodus/contracts/execution";
 import { derivePendingBackgroundWork } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import { threadErrorSummary } from "@exodus/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";

@@ -6,7 +6,8 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
-import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { threadContextRecord } from "@exodus/shared/composerContextReferences";
 import { T, useGT } from "gt-react";
 import { Trash2Icon, XIcon } from "lucide-react";

@@ -4,16 +4,15 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
-  ProjectId,
   PullRequestAction,
   PullRequestDetail,
   PullRequestMergeMethod,
   PullRequestRef,
   PullRequestSummary,
-  ScopedThreadRef,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { msg } from "gt-react";
 import { useRef, useState } from "react";
 import {

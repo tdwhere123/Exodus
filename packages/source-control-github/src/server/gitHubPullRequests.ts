@@ -5,7 +5,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { PositiveInt, TrimmedNonEmptyString } from "@exodus/contracts";
+import { PositiveInt, TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import { decodeJsonResult } from "@exodus/shared/schemaJson";
 
 export interface NormalizedGitHubPullRequestRecord {

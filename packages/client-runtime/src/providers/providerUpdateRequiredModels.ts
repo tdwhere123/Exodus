@@ -1,4 +1,5 @@
-import { PROVIDER_DISPLAY_NAMES, type ServerProvider } from "@exodus/contracts";
+import { PROVIDER_DISPLAY_NAMES } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { compareSemverVersions, parseSemver } from "@exodus/shared/semver";
 import { mFallback, msg } from "gt-i18n";
 import { formatConjunctionList } from "../formatting/listFormat.ts";

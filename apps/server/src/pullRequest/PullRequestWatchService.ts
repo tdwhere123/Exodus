@@ -1,11 +1,10 @@
-import {
-  CommandId,
-  ThreadId,
-  type OrchestrationV2ThreadShell,
-  type PullRequestChecksState,
-  type PullRequestUnavailableError,
-  type PullRequestWatchUntil,
-} from "@exodus/contracts";
+import { CommandId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type {
+  PullRequestChecksState,
+  PullRequestUnavailableError,
+  PullRequestWatchUntil,
+} from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";

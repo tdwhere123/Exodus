@@ -1,7 +1,8 @@
 import type { EnvironmentServerConfig } from "@exodus/client-runtime/connection";
 import { runAtomCommand } from "@exodus/client-runtime/state/runtime";
-import { AuthPreviewOperateScope, type EnvironmentId } from "@exodus/contracts";
-import type { ClientSettings } from "@exodus/contracts/settings";
+import { AuthPreviewOperateScope } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ClientSettings } from "@exodus/contracts/host/settings";
 import { Atom } from "effect/reactivity";
 
 import {

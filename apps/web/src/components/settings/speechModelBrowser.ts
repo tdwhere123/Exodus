@@ -1,4 +1,4 @@
-import type { EnvironmentSpeechModel, SpeechBenchmarkTier } from "@exodus/contracts";
+import type { EnvironmentSpeechModel, SpeechBenchmarkTier } from "@exodus/contracts/content";
 import { recommendSpeechModels } from "@exodus/shared/speech";
 
 export type SpeechModelSort = "recommended" | "size" | "accuracy" | "speed";

@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { scopeThreadRef, scopedThreadKey } from "@exodus/client-runtime/environment";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
@@ -28,7 +28,7 @@ vi.mock("../state/server", async (original) => {
   };
 });
 
-import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/settings";
+import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/host/settings";
 import { __setClientSettingsForTests } from "../hooks/useSettings";
 import { ToastProvider } from "../components/ui/toast";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";

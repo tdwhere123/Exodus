@@ -1,6 +1,8 @@
-import { EventId, RunId, ThreadId, type OrchestrationV2Run } from "@exodus/contracts";
+import { EventId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2Run } from "@exodus/contracts/execution";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
-import { type DomainProjectionChange, type WorkAttempt, type WorkItem } from "@exodus/contracts/exodus";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import type { WorkAttempt, WorkItem } from "@exodus/contracts/work";
 import type { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

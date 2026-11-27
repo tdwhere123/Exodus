@@ -4,7 +4,7 @@ import {
   ObservationSubscriptionId,
   Revision,
   SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
 import { ObservationTruthQuery } from "@exodus/observation-core/feed";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";

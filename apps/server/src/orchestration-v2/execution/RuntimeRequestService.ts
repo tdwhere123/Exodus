@@ -1,10 +1,5 @@
-import {
-  ProviderApprovalDecision,
-  ProviderSessionId,
-  ProviderUserInputAnswers,
-  RuntimeRequestId,
-  ThreadId,
-} from "@exodus/contracts";
+import { ProviderApprovalDecision, ProviderUserInputAnswers } from "@exodus/contracts/execution";
+import { ProviderSessionId, RuntimeRequestId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -1,17 +1,12 @@
 import { expect, it } from "@effect/vitest";
-import { RunId, ThreadId } from "@exodus/contracts";
+import { RunId, ThreadId, Revision } from "@exodus/contracts/protocol/identity";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import {
-  ExecutionSnapshot,
-  ExecutionSnapshotId,
-  Revision,
-  SkillId,
-} from "@exodus/contracts/exodus";
+import { ExecutionSnapshot, ExecutionSnapshotId, SkillId } from "@exodus/contracts/execution";
 import {
   associateExecutionRun,
   freezeExecutionSnapshot,

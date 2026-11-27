@@ -1,4 +1,4 @@
-import type { OrchestrationV2ProviderFailureClass } from "@exodus/contracts";
+import type { OrchestrationV2ProviderFailureClass } from "@exodus/contracts/execution";
 import { useGT } from "gt-react";
 import { memo } from "react";
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";

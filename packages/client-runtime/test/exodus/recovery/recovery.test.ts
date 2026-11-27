@@ -1,15 +1,10 @@
+import { EventId, NodeId, RuntimeRequestId, BotId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
 import {
-  EventId,
-  NodeId,
-  RuntimeRequestId,
-  type OrchestrationV2RuntimeRequest,
-} from "@exodus/contracts";
-import {
-  BotId,
   ProjectionCursor,
   type DomainProjectionSnapshot,
   type DomainProjectionStreamItem,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/projection";
 import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
 

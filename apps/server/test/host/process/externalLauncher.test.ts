@@ -16,7 +16,7 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { EDITORS } from "@exodus/contracts";
+import { EDITORS } from "@exodus/contracts/workspace";
 import { resolveEditorCommand } from "@exodus/shared/editor";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { SpawnExecutableResolution } from "@exodus/shared/shell";

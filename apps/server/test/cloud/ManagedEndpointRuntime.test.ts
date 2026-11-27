@@ -23,7 +23,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import type { RelayManagedEndpointRuntimeConfig } from "@exodus/contracts/relay";
+import type { RelayManagedEndpointRuntimeConfig } from "@exodus/contracts/host/relay";
 import * as RelayClient from "@exodus/shared/relayClient";
 
 import * as ServerSecretStore from "../../src/auth/ServerSecretStore.ts";

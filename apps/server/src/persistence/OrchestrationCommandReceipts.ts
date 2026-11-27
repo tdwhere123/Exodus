@@ -1,12 +1,14 @@
 import {
   CommandId,
-  CommandReceiptResultProofJson,
   IsoDateTime,
   NonNegativeInt,
   ProjectId,
   ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  CommandReceiptResultProofJson,
   type CommandReceiptResultProof,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";

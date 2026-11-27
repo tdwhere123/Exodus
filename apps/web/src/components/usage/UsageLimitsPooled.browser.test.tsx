@@ -2,8 +2,8 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { CHATGPT_USAGE_URL } from "@exodus/shared/usageLimits";
 import { describe, expect, it } from "vite-plus/test";
 

@@ -9,8 +9,8 @@ import {
   createAtomCommandScheduler,
   createRuntimeCommand,
 } from "@exodus/client-runtime/state/runtime";
-import type { EnvironmentId } from "@exodus/contracts";
-import type { RelayClientEnvironmentRecord } from "@exodus/contracts/relay";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { RelayClientEnvironmentRecord } from "@exodus/contracts/host/relay";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import * as Runtime from "../../lib/runtime";

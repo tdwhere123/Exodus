@@ -4,7 +4,7 @@ import {
   isModifierPairShortcut,
   type SnapShotModifier,
   type SnapShotShortcut,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { parseKeybindingShortcut } from "@exodus/shared/keybindings";
 import { useGT } from "gt-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";

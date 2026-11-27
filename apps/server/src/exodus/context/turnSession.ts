@@ -1,5 +1,9 @@
-import { hasLeadingProviderCommand, withMessageSenderNote, type ThreadId } from "@exodus/contracts";
-import type { BotId, ExecutionSnapshot } from "@exodus/contracts/exodus";
+import {
+  hasLeadingProviderCommand,
+  withMessageSenderNote,
+  type ExecutionSnapshot,
+} from "@exodus/contracts/execution";
+import type { ThreadId, BotId } from "@exodus/contracts/protocol/identity";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

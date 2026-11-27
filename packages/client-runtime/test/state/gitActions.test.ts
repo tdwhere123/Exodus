@@ -1,4 +1,4 @@
-import { SourceControlProviderKind, type VcsStatusResult } from "@exodus/contracts";
+import { SourceControlProviderKind, type VcsStatusResult } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
 import { sourceControlClients } from "../../src/source-control/sourceControlClients.ts";

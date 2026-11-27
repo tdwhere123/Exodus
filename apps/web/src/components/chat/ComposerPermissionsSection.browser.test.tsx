@@ -1,4 +1,4 @@
-import type { RuntimeMode } from "@exodus/contracts";
+import type { RuntimeMode } from "@exodus/contracts/execution";
 import { type ReactNode, useRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

@@ -1,15 +1,15 @@
 import {
   isOrchestrationV2WorkActive,
   isToolLifecycleItemType,
-  type AssetResource,
   type RuntimeItemStatus,
   type ToolActivitySource,
   type ToolActivitySurface,
   type ToolActivityIcon,
   type OrchestrationV2TurnItem,
-  type ThreadId,
-} from "@exodus/contracts";
-import type { ToolCallVisibility } from "@exodus/contracts/settings";
+} from "@exodus/contracts/execution";
+import type { AssetResource } from "@exodus/contracts/content";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ToolCallVisibility } from "@exodus/contracts/host/settings";
 import {
   resolveExodusMcpSummaryAction,
   resolveExodusMcpToolDefinition,
@@ -87,7 +87,7 @@ export function contextCompactionLabel(
 }
 
 export interface WorkLogPresentationEntry {
-  readonly questionAnswer?: import("@exodus/contracts").UserInputAttachmentAnswerPayload;
+  readonly questionAnswer?: import("@exodus/contracts/execution").UserInputAttachmentAnswerPayload;
   readonly id: string;
   readonly createdAt: string;
   readonly label: string;

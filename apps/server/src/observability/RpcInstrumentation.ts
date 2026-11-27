@@ -1,5 +1,6 @@
-import { ORCHESTRATION_V2_WS_METHODS, WS_METHODS, type WsRpcGroup } from "@exodus/contracts";
+import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
 import {
+  WS_METHODS,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
@@ -9,7 +10,8 @@ import {
   EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
   EXODUS_WS_METHODS,
-} from "@exodus/contracts/exodus";
+  type WsRpcGroup,
+} from "@exodus/contracts/protocol/rpc";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

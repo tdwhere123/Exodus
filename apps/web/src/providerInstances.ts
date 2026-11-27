@@ -1,17 +1,18 @@
 import { pipe } from "effect/Function";
+import { DEFAULT_MODEL_BY_PROVIDER, type ModelSelection } from "@exodus/contracts/execution";
 import {
-  DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
-  resolveProjectProviderInstanceEnabled,
-  type ModelSelection,
+  ProviderInstanceId,
   type ProjectId,
   type ProviderDriverKind,
-  ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  resolveProjectProviderInstanceEnabled,
   type ServerProvider,
   type ServerProviderModel,
   type ServerSettings,
   type ServerProviderState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import {
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,

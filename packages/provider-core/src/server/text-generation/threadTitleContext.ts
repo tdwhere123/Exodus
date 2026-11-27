@@ -1,4 +1,4 @@
-import type { ChatAttachment } from "@exodus/contracts";
+import type { ChatAttachment } from "@exodus/contracts/content";
 import { assistantCitationsToPlainText } from "@exodus/shared/assistantCitations";
 import { isAttachmentOnlyBootstrapPrompt } from "@exodus/shared/composerContextReferences";
 

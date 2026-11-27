@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProjectId } from "@exodus/contracts";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { createContext, type MouseEvent } from "react";
 
 export interface ComposerContextActions {

@@ -1,4 +1,4 @@
-import { OrchestrationDispatchCommandError } from "@exodus/contracts";
+import { OrchestrationDispatchCommandError } from "@exodus/contracts/execution";
 import * as Schema from "effect/Schema";
 
 const isOrchestrationDispatchCommandError = Schema.is(OrchestrationDispatchCommandError);

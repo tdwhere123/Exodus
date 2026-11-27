@@ -1,13 +1,11 @@
+import type { BindingId, ConversationId, WorkItemId } from "@exodus/contracts/protocol/identity";
 import {
-  type BindingId,
-  type ConversationId,
+  deriveWorkDelegationRowL1,
   type WorkAttemptProjection,
   type WorkDelegationRowL1,
   type WorkDeliveryProjection,
-  type WorkItemId,
   type WorkItemProjection,
-  deriveWorkDelegationRowL1,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/work";
 
 import type { DomainProjectionState } from "../projectionReducer.ts";
 

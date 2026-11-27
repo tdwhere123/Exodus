@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProjectId } from "@exodus/contracts";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 

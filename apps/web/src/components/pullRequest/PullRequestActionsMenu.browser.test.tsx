@@ -1,5 +1,5 @@
 import "~/index.css";
-import { EnvironmentId, ProjectId } from "@exodus/contracts";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import { Cause } from "effect";
 import { expect, it, vi } from "vite-plus/test";

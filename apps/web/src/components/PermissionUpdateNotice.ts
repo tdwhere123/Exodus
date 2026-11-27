@@ -1,4 +1,5 @@
-import { sessionHasLegacyPermissions, type EnvironmentId } from "@exodus/contracts";
+import { sessionHasLegacyPermissions } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import * as Schema from "effect/Schema";

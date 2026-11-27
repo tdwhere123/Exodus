@@ -5,7 +5,7 @@ import { vcsActionLabelText } from "@exodus/client-runtime/state/vcs";
 import { useGT, useMessages } from "gt-react-native";
 import { AsyncResult } from "effect/reactivity";
 import * as Cause from "effect/Cause";
-import { AuthFilesystemReadScope, AuthSourceControlWriteScope } from "@exodus/contracts";
+import { AuthFilesystemReadScope, AuthSourceControlWriteScope } from "@exodus/contracts/access";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,

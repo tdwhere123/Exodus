@@ -16,16 +16,14 @@ import {
   threadPullRequestKeysEqual,
   visibleThreadPullRequests,
 } from "@exodus/client-runtime/thread-pull-requests";
+import type { ContextMenuItem } from "@exodus/contracts/host";
+import type { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  ContextMenuItem,
-  EnvironmentId,
   IssueTrackerKind,
   PreviewSessionSnapshot,
-  ProjectId,
   PullRequestState,
-  ResolvedKeybindingsConfig,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import { getTerminalLabel } from "@exodus/shared/terminalLabelsCopy";
 import { formatSubagentDisplayTitle } from "@exodus/client-runtime/state/subagent-display";
 import {

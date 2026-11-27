@@ -1,4 +1,4 @@
-import type { RelayAgentActivityAggregateState } from "@exodus/contracts/relay";
+import type { RelayAgentActivityAggregateState } from "@exodus/contracts/host/relay";
 import {
   activityPhasePriority,
   TERMINAL_AGENT_ACTIVITY_DISPLAY_TTL_MS,

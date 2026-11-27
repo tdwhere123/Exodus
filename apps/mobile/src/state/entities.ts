@@ -7,14 +7,9 @@ import type {
   EnvironmentThread,
   EnvironmentThreadShell,
 } from "@exodus/client-runtime/state/shell";
-import {
-  EnvironmentId,
-  ThreadId,
-  type ComposerContextRecord,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
-  type ServerConfig,
-} from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ComposerContextRecord } from "@exodus/contracts/content";
+import type { ScopedProjectRef, ScopedThreadRef, ServerConfig } from "@exodus/contracts/host";
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
 import {
   guessThreadLinkRef,

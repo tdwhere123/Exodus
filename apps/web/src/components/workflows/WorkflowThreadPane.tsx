@@ -1,4 +1,4 @@
-import { type ScopedThreadRef } from "@exodus/contracts";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 

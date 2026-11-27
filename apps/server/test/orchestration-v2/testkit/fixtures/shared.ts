@@ -1,11 +1,15 @@
 import { assert } from "@effect/vitest";
+import type { ChatAttachment } from "@exodus/contracts/content";
 import {
-  type ChatAttachment,
   CommandId,
-  isOrchestrationV2WorkActive,
   MessageId,
   ProjectId,
   ThreadId,
+  ProviderInstanceId,
+  type ProviderDriverKind,
+} from "@exodus/contracts/protocol/identity";
+import {
+  isOrchestrationV2WorkActive,
   type ModelSelection,
   type OrchestrationV2Command,
   type OrchestrationV2ExecutionNode,
@@ -14,13 +18,11 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   type OrchestrationV2UserMessageInputIntent,
-  ProviderInstanceId,
   type ProviderInteractionMode,
-  type ProviderDriverKind,
   type ProviderReplayTranscript,
   type ProviderUserInputAnswers,
   type RuntimeMode,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 

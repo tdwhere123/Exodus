@@ -1,12 +1,11 @@
-import type {
-  EnvironmentId,
-  TerminalAttachStreamEvent,
-  TerminalMetadataStreamEvent,
-  TerminalSessionSnapshot,
-  TerminalSummary,
-  ThreadId,
-} from "@exodus/contracts";
-import { DEFAULT_MAX_TERMINAL_BUFFER_BYTES } from "@exodus/contracts";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import {
+  DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
+  type TerminalAttachStreamEvent,
+  type TerminalMetadataStreamEvent,
+  type TerminalSessionSnapshot,
+  type TerminalSummary,
+} from "@exodus/contracts/workspace";
 import {
   appendOutput,
   clearOutput,
@@ -24,7 +23,7 @@ export {
   type TerminalOutputState,
   type TerminalOutputUpdate,
 } from "./terminalOutput.ts";
-export { DEFAULT_MAX_TERMINAL_BUFFER_BYTES } from "@exodus/contracts";
+export { DEFAULT_MAX_TERMINAL_BUFFER_BYTES } from "@exodus/contracts/workspace";
 
 /** The PTY grid every renderer of a shared terminal draws. */
 export interface TerminalGrid {

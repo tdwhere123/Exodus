@@ -1,12 +1,12 @@
 import { errorDisplayMessage } from "@exodus/client-runtime/errors";
 import * as Dialog from "./ui/Dialog";
-import { ComposerContextId } from "@exodus/contracts";
+import { ComposerContextId } from "@exodus/contracts/content";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
 import { T, useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { encodeComposerContextFragment } from "@exodus/shared/composerContextClipboard";
 import { collectComposerContextReferences } from "@exodus/shared/composerContextReferences";
 import {

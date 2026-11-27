@@ -2,7 +2,7 @@ import type {
   StorageCleanupReport,
   StorageCleanupSettings,
   WorktreeCleanupRules,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { resolvePastedPath } from "@exodus/shared/path";
 import { resolveWorktreeCleanup } from "@exodus/shared/projectSettings";
 import { useRef, useState } from "react";

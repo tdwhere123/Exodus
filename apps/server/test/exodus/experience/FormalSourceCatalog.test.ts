@@ -1,11 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { ProjectId } from "@exodus/contracts";
-import {
-  FormalSourceCatalogCursor,
-  Revision,
-  SourceId,
-  type FormalSourceCatalogScope,
-} from "@exodus/contracts/exodus";
+import { ProjectId, Revision, SourceId } from "@exodus/contracts/protocol/identity";
+import { FormalSourceCatalogCursor, type FormalSourceCatalogScope } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

@@ -1,10 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
+import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
 import {
-  ORCHESTRATION_V2_WS_METHODS,
-  type TerminalAttachStreamEvent,
   TerminalAttachStreamEvent as TerminalAttachStreamEventSchema,
-  WS_METHODS,
-} from "@exodus/contracts";
+  type TerminalAttachStreamEvent,
+} from "@exodus/contracts/workspace";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

@@ -1,10 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
-import {
-  EnvironmentAuthorizationError,
-  EnvironmentId,
-  ThreadId,
-  type DeviceServiceState,
-} from "@exodus/contracts";
+import { EnvironmentAuthorizationError } from "@exodus/contracts/access";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { DeviceServiceState } from "@exodus/contracts/workspace";
 import { scopedThreadKey } from "@exodus/client-runtime/environment";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";

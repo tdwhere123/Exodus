@@ -3,13 +3,12 @@ import {
   scopedThreadKey,
   scopeProjectRef,
 } from "@exodus/client-runtime/environment";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  type EnvironmentId,
   INCOGNITO_BROWSER_PROFILE_ID,
   type PreviewSessionSnapshot,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ScopedProjectRef, ScopedThreadRef } from "@exodus/contracts/host";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 

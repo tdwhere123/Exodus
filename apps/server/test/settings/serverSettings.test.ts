@@ -3,18 +3,19 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DEFAULT_SERVER_SETTINGS,
-  ModelSelection,
-  ProjectId,
-  ProjectScript,
-  ProviderDriverKind,
-  type ProviderInstanceEnvironment,
-  ProviderInstanceId,
   resolveProviderInstanceEnabled,
-  SecretProviderId,
   ServerSettings,
   ServerSettingsPatch,
-  type SimlockDeviceHostConfig,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import { ModelSelection } from "@exodus/contracts/execution";
+import {
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ProviderInstanceEnvironment,
+} from "@exodus/contracts/protocol/identity";
+import { ProjectScript, type SimlockDeviceHostConfig } from "@exodus/contracts/workspace";
+import { SecretProviderId } from "@exodus/contracts/access";
 import { createModelSelection } from "@exodus/shared/model";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";

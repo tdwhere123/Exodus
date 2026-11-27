@@ -1,13 +1,13 @@
+import { AuthProvidersManageScope } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  AuthProvidersManageScope,
-  type EnvironmentId,
-  type ProviderConsumeResetCreditOutcome,
   ProviderConsumeResetCreditInput,
-  ServerProvider,
   ServerProviderResetCredits,
   ServerProviderUsageWindow,
   UsageProviderKind,
-} from "@exodus/contracts";
+  type ProviderConsumeResetCreditOutcome,
+} from "@exodus/contracts/execution";
+import { ServerProvider } from "@exodus/contracts/host";
 import { useAtomValue } from "@effect/atom-react";
 import { normalizeProviderAccentColor } from "@exodus/client-runtime/state/provider-instance-display";
 import {

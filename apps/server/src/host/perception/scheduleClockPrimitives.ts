@@ -1,4 +1,7 @@
-import { MIN_SCHEDULED_TASK_INTERVAL_MS, type ScheduledTaskSchedule } from "@exodus/contracts";
+import {
+  MIN_SCHEDULED_TASK_INTERVAL_MS,
+  type ScheduledTaskSchedule,
+} from "@exodus/contracts/legacy-ade";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 

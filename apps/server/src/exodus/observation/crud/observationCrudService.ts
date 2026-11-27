@@ -1,10 +1,12 @@
 import {
   ObservationCrudCommands,
-  type CommandEnvelope,
-  type CommandError,
-  type CommandReceipt,
   type ObservationCrudCommandTag,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/observation";
+import type {
+  CommandEnvelope,
+  CommandError,
+  CommandReceipt,
+} from "@exodus/contracts/protocol/command";
 import {
   BUILTIN_OBSERVATION_SOURCE_KINDS,
   EnvironmentSourceRegistry,

@@ -5,31 +5,31 @@ import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProjectId,
-  IssueTrackerKind,
   SecretProviderId,
-  ThreadId,
-  TurnItemId,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSourceControlWriteScope,
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
   clientRpcRequiredScopes,
+} from "@exodus/contracts/access";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ProjectId,
+  ThreadId,
+  TurnItemId,
   CommandId,
   MessageId,
-  ORCHESTRATION_V2_WS_METHODS,
   RunId,
+} from "@exodus/contracts/protocol/identity";
+import { IssueTrackerKind } from "@exodus/contracts/workspace";
+import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
+import {
   WS_METHODS,
   WsRpcGroup,
-} from "@exodus/contracts";
-import {
-  AutomationHumanCommands,
-  DisclosureHumanCommands,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
@@ -38,7 +38,8 @@ import {
   EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
   EXODUS_WS_METHODS,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/rpc";
+import { AutomationHumanCommands, DisclosureHumanCommands } from "@exodus/contracts/automation";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

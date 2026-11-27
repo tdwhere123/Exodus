@@ -1,5 +1,5 @@
 import type { ChildThreadApproval } from "@exodus/client-runtime/state/thread-requests";
-import { EnvironmentId, RuntimeRequestId, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";

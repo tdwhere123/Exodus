@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { ThreadId } from "@exodus/contracts";
 import {
+  ThreadId,
   BindingId,
   ConversationId,
   ObservationCorrelationId,
@@ -9,12 +9,10 @@ import {
   RoomId,
   SourceId,
   WorkItemId,
-  type ExecutionCallerContext,
-  type ObservationSubscription,
-  type SourcePageCursor,
-  type SourceReader,
-  type SourceReadResult,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import type { ObservationSubscription } from "@exodus/contracts/observation";
+import type { SourcePageCursor, SourceReader, SourceReadResult } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

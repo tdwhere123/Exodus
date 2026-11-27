@@ -2,13 +2,6 @@ import * as NodeUtil from "node:util";
 import {
   ProviderDriverKind,
   type NodeId,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2ProviderRef,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2TurnItem,
-  type OrchestrationV2UserInputQuestion,
-  type ProviderApprovalDecision,
   type ProviderSessionId,
   type ProviderThreadId,
   type ProviderTurnId,
@@ -16,7 +9,16 @@ import {
   type RuntimeRequestId,
   type ThreadId,
   type TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2ProviderRef,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2TurnItem,
+  OrchestrationV2UserInputQuestion,
+  ProviderApprovalDecision,
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Predicate from "effect/Predicate";
 

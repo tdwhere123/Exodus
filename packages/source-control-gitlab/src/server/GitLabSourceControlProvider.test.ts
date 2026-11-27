@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@exodus/contracts";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import { normalizeGitRemoteUrl } from "@exodus/shared/git";
 import { refineUnknownRemoteProvider } from "@exodus/source-control-core/server/discovery";
 import { processOutput } from "@exodus/source-control-testing/TestSourceControlHost";

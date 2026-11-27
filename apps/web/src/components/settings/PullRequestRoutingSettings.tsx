@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { resolveEnvironmentMachineKind } from "@exodus/contracts";
+import { resolveEnvironmentMachineKind } from "@exodus/contracts/host";
 import {
   pullRequestRoutingConnectionKey,
   pullRequestRoutingPermissionFor,

@@ -14,8 +14,8 @@ import * as Layer from "effect/Layer";
 import { Cookies, FetchHttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { ManagedRelay } from "@exodus/client-runtime/relay";
 
-import type { EnvironmentId, ThreadId } from "@exodus/contracts";
-import type { RelayAgentActivityAggregateState } from "@exodus/contracts/relay";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { RelayAgentActivityAggregateState } from "@exodus/contracts/host/relay";
 import { verifyDpopProof } from "@exodus/shared/dpop";
 import * as Dpop from "../cloud/dpop";
 import * as ManagedRelayLayer from "../cloud/managedRelayLayer";

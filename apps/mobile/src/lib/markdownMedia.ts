@@ -13,7 +13,7 @@ import {
   mediaUrlReference,
   mediaReferenceFileName,
 } from "@exodus/client-runtime/media-reference";
-import type { EnvironmentId, ThreadId } from "@exodus/contracts";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { normalizeNativeMarkdownUrl, resolveMarkdownLinkPresentation } from "./markdownLinks";
 import { resolveMobileMarkdownMediaSource } from "./markdownMediaSource";
 

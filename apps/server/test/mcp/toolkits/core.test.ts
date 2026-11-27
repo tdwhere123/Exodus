@@ -3,26 +3,30 @@ import * as DocumentText from "../../../src/attachments/DocumentText.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
+import { ChatImageAttachment } from "@exodus/contracts/content";
 import {
-  DEFAULT_SERVER_SETTINGS,
-  ChatImageAttachment,
   CommandId,
   EnvironmentId,
   NodeId,
-  OrchestratorMcpThreadReadResult,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
-  ScheduledTaskError,
-  ScheduledTask,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2ThreadShell,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import {
+  OrchestratorMcpThreadReadResult,
+  ScheduledTaskError,
+  ScheduledTask,
+} from "@exodus/contracts/legacy-ade";
+import type {
+  OrchestrationV2ServerCommand,
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2ThreadShell,
+} from "@exodus/contracts/execution";
 import { pinOrderKeyBetween } from "@exodus/shared/pinOrderKey";
 import * as DateTime from "effect/DateTime";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";

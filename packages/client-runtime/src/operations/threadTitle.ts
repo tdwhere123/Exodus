@@ -1,6 +1,6 @@
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
-import type { ChatAttachment } from "@exodus/contracts";
+import type { ChatAttachment } from "@exodus/contracts/content";
 import { assistantCitationsToPlainText } from "@exodus/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@exodus/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@exodus/shared/composerInlineTokens";

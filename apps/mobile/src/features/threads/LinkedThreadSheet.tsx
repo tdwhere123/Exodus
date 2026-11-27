@@ -15,7 +15,7 @@ import {
   turnItemDetailRevision,
   turnItemOutputText,
 } from "@exodus/client-runtime/work-log/item-detail";
-import { EnvironmentId, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type * as React from "react";

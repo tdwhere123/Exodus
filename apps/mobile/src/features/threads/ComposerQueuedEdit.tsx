@@ -1,5 +1,6 @@
 import { Button } from "../../components/ui/Button";
-import type { ChatAttachment, EnvironmentId } from "@exodus/contracts";
+import type { ChatAttachment } from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Image } from "expo-image";
 import { T, useGT } from "gt-react-native";
 import { Pressable, ScrollView, View } from "react-native";

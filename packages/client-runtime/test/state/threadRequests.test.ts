@@ -5,13 +5,13 @@ import {
   EventId,
   MessageId,
   ThreadId,
-  type ScopedThreadRef,
   NodeId,
   ProviderSessionId,
   RuntimeRequestId,
   TurnItemId,
-  type OrchestrationV2ThreadProjection,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
 import * as Cause from "effect/Cause";

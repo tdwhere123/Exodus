@@ -5,7 +5,7 @@ import {
 } from "@exodus/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@exodus/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
-import { AuthOrchestrationOperateScope } from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import * as Haptics from "expo-haptics";
 import { msg } from "gt-react-native";
 

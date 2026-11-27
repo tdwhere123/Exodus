@@ -1,15 +1,17 @@
-import { ProjectId } from "@exodus/contracts";
 import {
+  ProjectId,
   BotId,
-  ExecutionCallerContext,
   ObservationSubscriptionId,
   RoomId,
-  type InternalFault,
-  type ResourceRefDenyReason,
-  type ResourceRefResolution,
-  type ResourceRefRoute,
-  type SourceRef,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { ExecutionCallerContext } from "@exodus/contracts/access";
+import type { InternalFault } from "@exodus/contracts/protocol/command";
+import type {
+  ResourceRefDenyReason,
+  ResourceRefResolution,
+  ResourceRefRoute,
+} from "@exodus/contracts/protocol/resource-ref";
+import type { SourceRef } from "@exodus/contracts/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

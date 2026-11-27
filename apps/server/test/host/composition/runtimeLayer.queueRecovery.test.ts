@@ -5,12 +5,11 @@ import {
   EventId,
   MessageId,
   TurnItemId,
-  type ModelSelection,
-  type OrchestrationV2Run,
   ProjectId,
   ProviderTurnId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ModelSelection, OrchestrationV2Run } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as TestClock from "effect/testing/TestClock";

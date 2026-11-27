@@ -14,8 +14,8 @@ import type {
   PullRequestMergeMethod,
   PullRequestMergeability,
   PullRequestState,
-} from "@exodus/contracts";
-import { TrimmedNonEmptyString } from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import { decodeJsonResult } from "@exodus/shared/schemaJson";
 
 import { azureDevOpsPullRequestWebUrl } from "./azureDevOpsPullRequests.ts";

@@ -1,13 +1,11 @@
+import { CommandId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  CommandId,
   OrchestratorMcpFailure,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Command,
   type ThreadMetadataMcpAction,
   type ThreadMetadataMcpUpdateInput,
   type ThreadMetadataMcpUpdateResult,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/legacy-ade";
+import type { OrchestrationV2AppThread, OrchestrationV2Command } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";

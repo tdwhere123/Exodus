@@ -1,10 +1,14 @@
-import { resolvePullRequestAuthorFilter, SourceControlProviderKind } from "@exodus/contracts";
+import {
+  resolvePullRequestAuthorFilter,
+  SourceControlProviderKind,
+  type PullRequestCapabilities,
+  type PullRequestViewerPermissions,
+} from "@exodus/contracts/workspace";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Semaphore from "effect/Semaphore";
 import { rollupCheckStatuses } from "@exodus/source-control-core/server/pullRequestChecks";
-import type { PullRequestCapabilities, PullRequestViewerPermissions } from "@exodus/contracts";
 
 import * as AzureDevOpsPullRequestCli from "./AzureDevOpsPullRequestCli.ts";
 import {

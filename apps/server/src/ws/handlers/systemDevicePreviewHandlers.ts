@@ -1,4 +1,6 @@
-import { ProviderSetupError, RpcClientId, WS_METHODS } from "@exodus/contracts";
+import { ProviderSetupError } from "@exodus/contracts/execution";
+import { RpcClientId } from "@exodus/contracts/protocol/identity";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as FeatureFlags from "@exodus/shared/FeatureFlags";
 import * as RelayClient from "@exodus/shared/relayClient";

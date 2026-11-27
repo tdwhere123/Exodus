@@ -3,8 +3,8 @@ import {
   OrchestrationV2ConversationMessage,
   OrchestrationV2TurnItem,
   type OrchestrationV2ThreadProjection,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";

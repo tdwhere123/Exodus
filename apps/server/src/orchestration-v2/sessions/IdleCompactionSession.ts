@@ -3,7 +3,7 @@ import {
   type ProviderInstanceId,
   type RunId,
   type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import type { McpProviderSessions } from "@exodus/provider-core/server/McpProviderSessions";
 import type {

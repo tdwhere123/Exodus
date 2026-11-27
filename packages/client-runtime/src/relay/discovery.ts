@@ -1,11 +1,12 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
-import type {
-  RelayClientEnvironmentRecord,
-  RelayEnvironmentStatusResponse,
-} from "@exodus/contracts/relay";
+import {
+  RelayEnvironmentConnectScope,
+  RelayEnvironmentStatusScope,
+  type RelayClientEnvironmentRecord,
+  type RelayEnvironmentStatusResponse,
+} from "@exodus/contracts/host/relay";
 import { decodeRelayJwt } from "@exodus/shared/relayJwt";
-import { RelayEnvironmentConnectScope, RelayEnvironmentStatusScope } from "@exodus/contracts/relay";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

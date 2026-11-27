@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { PI_DRIVER_KIND } from "@exodus/contracts";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { foreignSubprocessEnvironment } from "@exodus/shared/testing/subprocessEnvironment";
 import * as Effect from "effect/Effect";

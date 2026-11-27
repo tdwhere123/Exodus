@@ -1,4 +1,5 @@
-import type { BotId, CommandError } from "@exodus/contracts/exodus";
+import type { BotId } from "@exodus/contracts/protocol/identity";
+import type { CommandError } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

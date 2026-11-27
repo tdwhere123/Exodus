@@ -6,7 +6,7 @@ import type {
   RelayAgentActivityPublishProofPayload,
   RelayAgentActivityPublishRequest,
   RelayAgentActivityState,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import { RELAY_ACTIVITY_PUBLISH_TYP } from "@exodus/shared/relayJwt";
 import { stableStringify } from "@exodus/shared/relaySigning";
 import { describe, expect, it } from "@effect/vitest";

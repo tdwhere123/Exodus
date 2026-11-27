@@ -9,8 +9,9 @@ import {
   IssueOperationError,
   IssueTrackerKind,
   IssueUnavailableError,
-  type IssueTrackerAccountId,
   SourceControlProviderKind,
+  issueTrackerBindingScopes,
+  type IssueTrackerAccountId,
   type IssueCandidates,
   type IssueCommentInput,
   type IssueCommentsPage,
@@ -30,11 +31,10 @@ import {
   type IssueTemplateList,
   type IssueTrackerSummary,
   type IssueTrackerProjectBinding,
-  issueTrackerBindingScopes,
   type IssueUpdateInput,
   type OrchestrationProjectShell,
-  type ProjectId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";
 import {
   IssueTrackerError,

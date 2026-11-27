@@ -31,7 +31,9 @@ import {
   pullRequestRoutingPermissionFor,
 } from "@exodus/client-runtime/connection";
 import { EnvironmentQueryStore } from "@exodus/client-runtime/state/query-persistence";
-import { EnvironmentId, ServerConfig, ThreadId, VcsListRefsResult } from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { ServerConfig } from "@exodus/contracts/host";
+import { VcsListRefsResult } from "@exodus/contracts/workspace";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

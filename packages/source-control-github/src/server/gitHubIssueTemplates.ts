@@ -2,7 +2,8 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { parse as parseYaml } from "yaml";
-import { IssueTrackerKind, TrimmedNonEmptyString, type IssueTemplate } from "@exodus/contracts";
+import { IssueTrackerKind, type IssueTemplate } from "@exodus/contracts/workspace";
+import { TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import { IssueTrackerError } from "@exodus/source-control-core/server/IssueTracker";
 
 import type * as Issues from "./issues.graphql.ts";

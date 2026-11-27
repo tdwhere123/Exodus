@@ -1,24 +1,32 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ProjectId, ProviderInstanceId, RunAttemptId, RunId, ThreadId } from "@exodus/contracts";
 import {
+  ProjectId,
+  ProviderInstanceId,
+  RunAttemptId,
+  RunId,
+  ThreadId,
   BindingId,
   Bot,
   BotId,
-  BotModelReadiness,
   BotProjectGrant,
   Conversation,
   ConversationId,
   CurrentExecutionBinding,
-  DomainProjectionStreamItem,
   ExecutionBindingProjection,
+} from "@exodus/contracts/protocol/identity";
+import { BotModelReadiness } from "@exodus/contracts/bot";
+import {
+  DomainProjectionStreamItem,
+  ProjectionCursor,
+} from "@exodus/contracts/protocol/projection";
+import {
   MainCancelQueuedItemCommand,
   MainEditQueuedItemCommand,
   MainPromoteQueuedItemToSteerCommand,
   MainSendCommand,
   MainStopRunCommand,
   MainUpdateModelCommand,
-  ProjectionCursor,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

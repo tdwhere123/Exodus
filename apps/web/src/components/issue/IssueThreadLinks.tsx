@@ -1,14 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
 import { visibleLinkedThreads } from "@exodus/client-runtime/state/threads";
-import { AuthOrchestrationOperateScope, threadIssueKeysEqual } from "@exodus/contracts";
-import type {
-  EnvironmentId,
-  IssueDetail,
-  IssueRef,
-  ScopedThreadRef,
-  ThreadId,
-} from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import { threadIssueKeysEqual, type IssueDetail, type IssueRef } from "@exodus/contracts/workspace";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { Link2Icon, Link2OffIcon, MessageSquareIcon } from "lucide-react";
 import { msg, T, useGT } from "gt-react";
 import { useState } from "react";

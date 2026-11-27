@@ -1,5 +1,5 @@
-import { PositiveInt } from "@exodus/contracts";
-import { ObservationInstant, type ObservationSubscriptionId } from "@exodus/contracts/exodus";
+import { PositiveInt, type ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
+import { ObservationInstant } from "@exodus/contracts/observation";
 import {
   ObservationAudience,
   ObservationBaselineSnapshot,

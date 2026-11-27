@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import type { ThreadTitleRegenerationOutcome } from "@exodus/contracts";
+import type { ThreadTitleRegenerationOutcome } from "@exodus/contracts/legacy-ade";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,

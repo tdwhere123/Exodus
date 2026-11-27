@@ -5,13 +5,15 @@
 import {
   CommandId,
   SecretRef,
-  SecretRequestError,
-  type OrchestrationV2TurnItem,
   type ProjectId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  SecretRequestError,
   type SecretReference,
   type SecretRequestAnswerInput,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 
 import * as Clock from "effect/Clock";

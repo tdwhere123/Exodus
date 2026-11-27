@@ -1,6 +1,7 @@
 import { PrimaryConnectionTarget } from "@exodus/client-runtime/connection";
-import { EnvironmentId, ProjectId, ServerConfig } from "@exodus/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/settings";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { ServerConfig } from "@exodus/contracts/host";
+import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/host/settings";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { expect, it, vi } from "vite-plus/test";

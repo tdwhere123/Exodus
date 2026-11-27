@@ -1,5 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { DesktopHostTelemetrySnapshot, ResourceMonitorSnapshotEvent } from "@exodus/contracts";
+import type {
+  DesktopHostTelemetrySnapshot,
+  ResourceMonitorSnapshotEvent,
+} from "@exodus/contracts/host";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

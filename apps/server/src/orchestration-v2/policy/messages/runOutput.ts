@@ -1,4 +1,4 @@
-import { parseGoalCommand } from "@exodus/contracts";
+import { parseGoalCommand } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as JsonSchema from "effect/JsonSchema";
 import * as Result from "effect/Result";

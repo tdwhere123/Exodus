@@ -1,9 +1,6 @@
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
-import {
-  SOURCE_CONTROL_MEDIA_ASSET,
-  type AssetResource,
-  type EnvironmentId,
-} from "@exodus/contracts";
+import { SOURCE_CONTROL_MEDIA_ASSET, type AssetResource } from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ImageSource } from "expo-image";
 
 /**

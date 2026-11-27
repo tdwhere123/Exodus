@@ -1,4 +1,4 @@
-import type { ServerProvider } from "@exodus/contracts";
+import type { ServerProvider } from "@exodus/contracts/host";
 
 const CHECKED_AT_ONLY_KEYS = new Set(["usageLimits", "versionAdvisory"]);
 

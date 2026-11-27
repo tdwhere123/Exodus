@@ -2,7 +2,7 @@ import type {
   OtlpEndpointCheckInput,
   OtlpEndpointCheckResult,
   OtlpSignal,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { layerOtlpSerialization } from "@exodus/shared/observability";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

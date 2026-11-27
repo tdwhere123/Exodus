@@ -1,5 +1,9 @@
-import { PositiveInt } from "@exodus/contracts";
-import { EntityVersion, ObservationSubscriptionId, Revision } from "@exodus/contracts/exodus";
+import {
+  PositiveInt,
+  EntityVersion,
+  ObservationSubscriptionId,
+  Revision,
+} from "@exodus/contracts/protocol/identity";
 import type { ObservationFactBatch } from "@exodus/observation-core/collector";
 import {
   defineEnvironmentSource,

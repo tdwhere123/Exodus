@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { buildProjectGroups } from "@exodus/client-runtime/state/project-grouping";
 import { useLocale, useMessages } from "gt-react-native";
 import {

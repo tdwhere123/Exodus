@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
-import { ProviderInstanceId, type TextGeneratorConfig } from "@exodus/contracts";
+import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { TextGeneratorConfig } from "@exodus/contracts/host";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

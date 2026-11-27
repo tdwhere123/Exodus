@@ -1,11 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
+import type { ApplicationStoredEvent } from "@exodus/contracts/protocol/projection";
 import type {
-  ApplicationStoredEvent,
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ShellStreamItem,
   OrchestrationV2ThreadShell,
-} from "@exodus/contracts";
-import { ProjectId, ProviderInstanceId, ThreadId } from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import { ProjectId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

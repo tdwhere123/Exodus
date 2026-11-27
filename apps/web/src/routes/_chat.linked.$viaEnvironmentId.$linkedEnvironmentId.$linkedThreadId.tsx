@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { LinkedThreadPage } from "../components/chat/LinkedThreadPage";

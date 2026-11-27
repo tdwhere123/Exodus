@@ -17,14 +17,12 @@ import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
-  ThreadId,
-  EnvironmentId,
-  ORCHESTRATION_V2_WS_METHODS,
-  ScheduledTaskId,
-  WS_METHODS,
   type AuthSessionState,
-  type PeerLinkSummary,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { ThreadId, EnvironmentId, ScheduledTaskId } from "@exodus/contracts/protocol/identity";
+import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import type { PeerLinkSummary } from "@exodus/contracts/host";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

@@ -1,6 +1,6 @@
 import { scopeThreadRef, scopedThreadKey } from "@exodus/client-runtime/environment";
 import { effectiveSnoozed } from "@exodus/client-runtime/state/thread-settled";
-import { isListedThreadLineage } from "@exodus/contracts";
+import { isListedThreadLineage } from "@exodus/contracts/execution";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { AtomRegistry } from "effect/reactivity";
 

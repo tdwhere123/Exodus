@@ -14,11 +14,8 @@ import {
   type PreviewStreamViewport,
   previewStreamHostSetupMessage,
 } from "@exodus/client-runtime/preview/server-browser-stream";
-import type {
-  EnvironmentId,
-  PreviewStreamHostSetup,
-  PreviewViewportSetting,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { PreviewStreamHostSetup, PreviewViewportSetting } from "@exodus/contracts/workspace";
 import {
   type ClipboardEvent,
   type FormEvent,

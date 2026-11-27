@@ -1,5 +1,5 @@
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { type MessageId, type RunId } from "@exodus/contracts";
+import type { MessageId, RunId } from "@exodus/contracts/protocol/identity";
 import { CHAT_LIST_ANCHOR_OFFSET } from "@exodus/shared/chatList";
 import { Debouncer } from "@tanstack/react-pacer";
 import {

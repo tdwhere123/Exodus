@@ -1,4 +1,4 @@
-import type { PullRequestUpdateMethod } from "@exodus/contracts";
+import type { PullRequestUpdateMethod } from "@exodus/contracts/workspace";
 import { T, useGT } from "gt-react";
 import { TriangleAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";

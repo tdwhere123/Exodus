@@ -8,11 +8,13 @@ import {
   PullRequestLinkedThreadsResult,
   PullRequestOperationError,
   threadIssueKeyOf,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type ThreadId,
   type ThreadPullRequestKey,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+} from "@exodus/contracts/execution";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";

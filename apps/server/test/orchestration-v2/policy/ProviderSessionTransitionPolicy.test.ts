@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 
 import { decideProviderSessionTransition } from "../../../src/orchestration-v2/policy/ProviderSessionTransitionPolicy.ts";
 

@@ -1,11 +1,11 @@
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  EnvironmentId,
   UsageDay,
   USAGE_CONTRACT_VERSION,
   type UsageModelFilter,
   type UsageSummary,
   type UsageSummaryInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

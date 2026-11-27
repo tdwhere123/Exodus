@@ -1,6 +1,10 @@
 import { assert, it } from "@effect/vitest";
-import { PositiveInt } from "@exodus/contracts";
-import { EntityVersion, ObservationSubscriptionId, RequestId } from "@exodus/contracts/exodus";
+import {
+  PositiveInt,
+  EntityVersion,
+  ObservationSubscriptionId,
+  RequestId,
+} from "@exodus/contracts/protocol/identity";
 import { ObservationChangeFeed, ObservationTruthQuery } from "@exodus/observation-core/feed";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import {

@@ -1,5 +1,5 @@
 import { PROJECT_ICON_COLORS } from "./projectIconColors";
-import type { ProjectIconColor } from "@exodus/contracts";
+import type { ProjectIconColor } from "@exodus/contracts/workspace";
 
 export interface ProjectIdentity {
   readonly monogram: string;

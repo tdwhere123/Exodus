@@ -5,7 +5,8 @@ import {
   isRepositoryRootProject,
 } from "@exodus/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
-import { repositoryGroupingKeyOf, type EnvironmentId, type ServerConfig } from "@exodus/contracts";
+import { repositoryGroupingKeyOf, type ServerConfig } from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
 import { scopedProjectKey } from "../../lib/scopedEntities";
 import type { HomeProjectScope } from "../home/homeThreadList";

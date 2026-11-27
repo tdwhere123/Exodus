@@ -1,7 +1,12 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Match the accepted message bytes synchronously at commit.
 import * as NodeCrypto from "node:crypto";
-import type { MessageId, OrchestrationV2DomainEvent, ThreadId } from "@exodus/contracts";
-import { type BotId, SourceId } from "@exodus/contracts/exodus";
+import {
+  SourceId,
+  type MessageId,
+  type ThreadId,
+  type BotId,
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

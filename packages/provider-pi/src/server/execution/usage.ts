@@ -2,7 +2,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { PI_DRIVER_KIND, type ProviderInstanceEnvironment } from "@exodus/contracts";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import type { ProviderInstanceEnvironment } from "@exodus/contracts/protocol/identity";
 
 import { mergeProviderInstanceEnvironment } from "@exodus/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";

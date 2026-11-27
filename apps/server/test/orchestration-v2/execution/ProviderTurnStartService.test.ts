@@ -13,16 +13,13 @@ import {
   CommandId,
   ContextHandoffId,
   ContextTransferId,
-  GitCommandError,
   MessageId,
   NodeId,
-  PI_DRIVER_KIND,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
   ProviderDriverKind,
   ProviderInstanceId,
-  ProviderSetupError,
   RunAttemptId,
   RunId,
   ScheduledTaskId,
@@ -30,11 +27,18 @@ import {
   TurnItemId,
   ProjectId,
   EnvironmentId,
-  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-  type OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/protocol/identity";
+import { GitCommandError } from "@exodus/contracts/workspace";
+import {
+  PI_DRIVER_KIND,
+  ProviderSetupError,
   OrchestrationV2DomainEvent,
-} from "@exodus/contracts";
-import { ExecutionSnapshot, ExecutionSnapshotId, SkillId } from "@exodus/contracts/exodus";
+  ExecutionSnapshot,
+  ExecutionSnapshotId,
+  SkillId,
+  type OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@exodus/contracts/content";
 import { ProviderDriverError } from "@exodus/provider-core/server/errors";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as SqlClient from "effect/sql/SqlClient";

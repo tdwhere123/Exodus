@@ -1,12 +1,14 @@
 import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
-  ServerProviderUpdateError,
   type ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  ServerProviderUpdateError,
   type ServerProvider,
   type ServerProviderUpdatedPayload,
   type ServerProviderUpdateState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { scrubNonModelSubprocessEnvironment } from "@exodus/shared/host/env";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { resolveSpawnCommand } from "@exodus/shared/shell";

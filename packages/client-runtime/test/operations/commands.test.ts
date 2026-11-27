@@ -6,19 +6,21 @@ import {
   EnvironmentId,
   MessageId,
   NodeId,
-  ORCHESTRATION_V2_WS_METHODS,
   ProjectId,
   ProviderInstanceId,
   ProviderDriverKind,
   RunId,
   ThreadId,
   TurnItemId,
-  WS_METHODS,
+} from "@exodus/contracts/protocol/identity";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
   type OrchestrationV2ThreadLaunchInput,
   type OrchestrationV2ThreadProjection,
-  type ProjectMutation,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import type { ProjectMutation } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";

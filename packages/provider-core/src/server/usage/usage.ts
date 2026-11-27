@@ -1,12 +1,14 @@
 import type {
   ProviderInstanceId,
   ProviderInstanceEnvironment,
-  ServerSettings,
+} from "@exodus/contracts/protocol/identity";
+import type { ServerSettings } from "@exodus/contracts/host";
+import type {
   UsageProviderKind,
   UsageReadError,
   UsageSource,
   UsageTokenTotals,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import type * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
 

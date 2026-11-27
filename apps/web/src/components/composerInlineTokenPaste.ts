@@ -1,9 +1,9 @@
-import { ComposerContextId } from "@exodus/contracts";
-import type {
-  ComposerContextClipboardFragment,
-  ComposerContextRecord,
-  ScopedThreadRef,
-} from "@exodus/contracts";
+import {
+  ComposerContextId,
+  type ComposerContextClipboardFragment,
+  type ComposerContextRecord,
+} from "@exodus/contracts/content";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,

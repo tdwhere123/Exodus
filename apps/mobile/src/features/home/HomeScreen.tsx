@@ -16,7 +16,8 @@ import {
 } from "@exodus/client-runtime/state/shell";
 import { pickableProjectGroups } from "@exodus/client-runtime/state/project-grouping";
 import { threadSearchMatchKey } from "@exodus/client-runtime/state/thread-search";
-import { type EnvironmentId, type SidebarProjectGroupingMode } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { SidebarProjectGroupingMode } from "@exodus/contracts/host";
 import { useAtomValue } from "@effect/atom-react";
 import {
   use,

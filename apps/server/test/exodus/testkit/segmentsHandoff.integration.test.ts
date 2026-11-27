@@ -3,29 +3,28 @@ import * as NodeFS from "node:fs";
 import { assert, expect, it } from "@effect/vitest";
 import {
   CommandId,
-  type MessageId,
-  PI_DRIVER_KIND,
   ProjectId,
   ProviderThreadId,
-  type ThreadId,
-  type ServerProvider,
-} from "@exodus/contracts";
-import {
-  type CommandEnvelope,
-  CompactionId,
   EntityVersion,
-  GrantBotProjectCommand,
   RequestId,
-  RestartSummaryConfirmationCardL1,
   Revision,
-  RevokeBotProjectCommand,
+  type MessageId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import {
+  CompactionId,
+  RestartSummaryConfirmationCardL1,
   SegmentConfirmRestartSummaryCommand,
   SegmentRestartCommand,
   SegmentSwitchProjectCommand,
   SegmentSwitchResult,
   type SegmentSwitchSuccess,
-  type SourceRevisionRef,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
+import { GrantBotProjectCommand, RevokeBotProjectCommand } from "@exodus/contracts/access";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

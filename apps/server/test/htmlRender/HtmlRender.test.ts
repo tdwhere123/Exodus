@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - plain local servers stand in for LAN services.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";

@@ -1,4 +1,4 @@
-import { ORCHESTRATION_PROTOCOL_VERSION } from "@exodus/contracts";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@exodus/contracts/host";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
   SOCKET_FRAME_PARTS_QUERY_PARAM,

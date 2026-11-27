@@ -1,14 +1,16 @@
 import { assert, it } from "@effect/vitest";
+import type {
+  ModelSelection,
+  OrchestrationV2AppThread,
+  OrchestrationV2CommandOutputFrame,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
 import {
-  type ModelSelection,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2CommandOutputFrame,
-  type OrchestrationV2TurnItem,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import {
   appendTerminalOutput,
   EMPTY_TERMINAL_OUTPUT,

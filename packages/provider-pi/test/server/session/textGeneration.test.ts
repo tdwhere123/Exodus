@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@exodus/contracts";
+import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { createModelSelection } from "@exodus/shared/model";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";

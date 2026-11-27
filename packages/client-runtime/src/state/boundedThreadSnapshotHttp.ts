@@ -1,4 +1,4 @@
-import type { ThreadId } from "@exodus/contracts";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { boundedSnapshotProjection } from "@exodus/shared/orchestrationV2BoundedSnapshot";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";

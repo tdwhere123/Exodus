@@ -1,4 +1,5 @@
-import { type AuthEnvironmentScope, EnvironmentHttpApi } from "@exodus/contracts";
+import type { AuthEnvironmentScope } from "@exodus/contracts/access";
+import { EnvironmentHttpApi } from "@exodus/contracts/host";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { parsePullRequestAnchor } from "@exodus/shared/pullRequestAnchor";
-import type { EnvironmentId, ScopedThreadRef } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { type MouseEvent } from "react";

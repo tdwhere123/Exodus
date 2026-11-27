@@ -1,9 +1,5 @@
-import type {
-  OrchestrationV2Run,
-  OrchestrationV2TurnItem,
-  RunId,
-  ThreadId,
-} from "@exodus/contracts";
+import type { OrchestrationV2Run, OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { runRanAfter } from "@exodus/shared/orchestrationV2ThreadError";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";

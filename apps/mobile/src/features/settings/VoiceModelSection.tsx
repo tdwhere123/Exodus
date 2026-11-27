@@ -7,11 +7,9 @@ import {
   installEnvironmentSpeechModel,
   selectEnvironmentSpeechModel,
 } from "@exodus/client-runtime/voice-input";
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type EnvironmentSpeechModel,
-} from "@exodus/contracts";
+import { AuthSettingsWriteScope } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { EnvironmentSpeechModel } from "@exodus/contracts/content";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, useEffect, useState } from "react";
 import { Platform, Text as NativeText, View } from "react-native";

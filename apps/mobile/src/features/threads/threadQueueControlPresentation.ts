@@ -1,4 +1,4 @@
-import type { EnvironmentId, RunId, ThreadId } from "@exodus/contracts";
+import type { EnvironmentId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { msg } from "gt-react-native";
 import { assistantCitationsToPlainText } from "@exodus/shared/assistantCitations";
 import {

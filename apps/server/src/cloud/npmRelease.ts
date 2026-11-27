@@ -2,7 +2,7 @@ import {
   ServerNpmReleaseError,
   ServerNpmReleaseInput,
   type ServerNpmRelease,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { npmReleaseDatabaseMigration } from "@exodus/shared/cliRelease";
 import { resolveCommandPath } from "@exodus/shared/shell";
 import * as Cache from "effect/Cache";

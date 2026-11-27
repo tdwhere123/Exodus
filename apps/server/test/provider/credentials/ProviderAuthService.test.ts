@@ -3,13 +3,15 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
-  ProviderSetupError,
   ProviderThreadId,
   ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  ProviderSetupError,
   type OrchestrationV2ProviderSession,
   type OrchestrationV2ThreadShell,
   type ProviderAuthState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import { AcpProviderCapabilitiesV2 } from "../../orchestration-v2/testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

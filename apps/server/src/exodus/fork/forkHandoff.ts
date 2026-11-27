@@ -1,13 +1,15 @@
-import { type MessageId, type ProjectId, type RunId, type ThreadId } from "@exodus/contracts";
 import {
-  type BindingId,
-  type CompactionRecord,
-  type ConversationId,
-  type ExecutionCallerContext,
   SourceId,
-  type SourceRef,
-  type SourceRevisionRef,
-} from "@exodus/contracts/exodus";
+  type MessageId,
+  type ProjectId,
+  type RunId,
+  type ThreadId,
+  type BindingId,
+  type ConversationId,
+} from "@exodus/contracts/protocol/identity";
+import type { CompactionRecord } from "@exodus/contracts/conversation";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import type { SourceRef, SourceRevisionRef } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 

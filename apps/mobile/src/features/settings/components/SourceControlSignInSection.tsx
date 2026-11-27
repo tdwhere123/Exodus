@@ -1,6 +1,6 @@
 import { errorDisplayMessage } from "@exodus/client-runtime/errors";
 import { useGT } from "gt-react-native";
-import type { SourceControlSignInPrompt } from "@exodus/contracts";
+import type { SourceControlSignInPrompt } from "@exodus/contracts/workspace";
 import {
   readHostCredentialSettings,
   type SourceControlAppSignIn,

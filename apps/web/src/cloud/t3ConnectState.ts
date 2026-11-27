@@ -1,8 +1,8 @@
-import type { EnvironmentCloudLinkStateResult } from "@exodus/contracts";
+import type { EnvironmentCloudLinkStateResult } from "@exodus/contracts/host";
 import type {
   RelayManagedEndpoint,
   RelayManagedEndpointProviderKind,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import { parseUrl } from "@exodus/shared/url";
 
 // Require managed discovery: stale tunnel config after a publish-only switch causes endpoint_provider_not_managed.

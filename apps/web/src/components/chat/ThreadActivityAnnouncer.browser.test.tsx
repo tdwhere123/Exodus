@@ -1,4 +1,4 @@
-import { MessageId, RunId } from "@exodus/contracts";
+import { MessageId, RunId } from "@exodus/contracts/protocol/identity";
 import { type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 

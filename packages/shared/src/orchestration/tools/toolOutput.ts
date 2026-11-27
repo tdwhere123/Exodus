@@ -1,7 +1,7 @@
 import {
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
 import * as Predicate from "effect/Predicate";
 
 import {

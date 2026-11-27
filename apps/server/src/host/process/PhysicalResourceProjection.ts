@@ -8,8 +8,8 @@ import {
   type PhysicalResourceOperationWaitReason,
   type PhysicalResourceOperationalNotice,
   type PhysicalResourceOperationalNoticeKind,
-} from "@exodus/contracts";
-import type { InternalFault } from "@exodus/contracts/exodus";
+} from "@exodus/contracts/host";
+import type { InternalFault } from "@exodus/contracts/protocol/command";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

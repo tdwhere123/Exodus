@@ -1,11 +1,11 @@
 import {
-  type BackgroundActivityProfile,
-  type BackgroundActivitySettings,
   DEFAULT_BACKGROUND_ACTIVITY_PROFILE,
   DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL,
   DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
+  type BackgroundActivityProfile,
+  type BackgroundActivitySettings,
   type ServerSettings,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as Duration from "effect/Duration";
 
 export interface ResolvedBackgroundActivitySettings {

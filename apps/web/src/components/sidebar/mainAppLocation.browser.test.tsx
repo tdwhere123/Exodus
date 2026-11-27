@@ -1,4 +1,5 @@
-import { EnvironmentId, MessageId, ThreadId, type AssistantCitation } from "@exodus/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { AssistantCitation } from "@exodus/contracts/content";
 import type { AnyRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";

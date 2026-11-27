@@ -2,9 +2,12 @@ import type {
   CommandEnvelope,
   CommandError,
   CommandReceipt,
-  SegmentCommand,
-} from "@exodus/contracts/exodus";
-import { MainUpdateModelCommand, SegmentUserCommands } from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/command";
+import {
+  MainUpdateModelCommand,
+  SegmentUserCommands,
+  type SegmentCommand,
+} from "@exodus/contracts/conversation";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";

@@ -1,5 +1,5 @@
 import * as SecretResolverCore from "@exodus/secret-provider-core/server/SecretResolver";
-import type { ServerSettings } from "@exodus/contracts";
+import type { ServerSettings } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 

@@ -2,12 +2,9 @@ import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import { useId, useState, type ReactNode } from "react";
-import {
-  isSecretReference,
-  type EnvironmentId,
-  type SettingsSecretValue,
-  type SimlockDeviceHostConfig,
-} from "@exodus/contracts";
+import { isSecretReference, type SettingsSecretValue } from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { SimlockDeviceHostConfig } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";

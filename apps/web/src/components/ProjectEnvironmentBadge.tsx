@@ -1,4 +1,5 @@
-import type { EnvironmentId, EnvironmentMachineKind } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { EnvironmentMachineKind } from "@exodus/contracts/host";
 import { useGT } from "gt-react";
 
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";

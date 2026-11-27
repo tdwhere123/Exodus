@@ -1,15 +1,17 @@
 import {
   SourceRef,
-  SourceId,
   SourcePageCursor,
-  Revision,
-  type InternalFault,
-  type ObservationRuleId,
-  type SourceDisclosureId,
   type SourceReader,
   type SourceReadRequest,
-} from "@exodus/contracts/exodus";
-import { NonNegativeInt } from "@exodus/contracts";
+} from "@exodus/contracts/source";
+import {
+  SourceId,
+  Revision,
+  NonNegativeInt,
+  type ObservationRuleId,
+  type SourceDisclosureId,
+} from "@exodus/contracts/protocol/identity";
+import type { InternalFault } from "@exodus/contracts/protocol/command";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

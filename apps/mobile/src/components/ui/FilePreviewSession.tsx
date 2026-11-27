@@ -1,4 +1,4 @@
-import { AssetWorkspaceAssetNotFoundError } from "@exodus/contracts";
+import { AssetWorkspaceAssetNotFoundError } from "@exodus/contracts/content";
 import * as Schema from "effect/Schema";
 import { msg, useGT } from "gt-react-native";
 import * as Dialog from "./Dialog";

@@ -1,7 +1,6 @@
 import { pendingBackgroundTurnItems } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import {
   isOrchestrationV2WorkActive,
-  type CommandId,
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ExecutionNode,
@@ -10,8 +9,8 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-  type RunId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { CommandId, RunId } from "@exodus/contracts/protocol/identity";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

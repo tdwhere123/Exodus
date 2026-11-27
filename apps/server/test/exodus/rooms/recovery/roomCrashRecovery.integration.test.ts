@@ -1,14 +1,16 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- The fixture uses Node IPC to synchronize SIGKILL.
 import * as NodeChildProcess from "node:child_process";
 import { assert, it } from "@effect/vitest";
-import type { CommandId, RunId, ThreadId } from "@exodus/contracts";
 import {
+  RequestId,
+  type CommandId,
+  type RunId,
+  type ThreadId,
   type BotId,
   type DeliveryId,
-  RequestId,
   type RoomId,
-  RoomRetryDeliveryCommand,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { RoomRetryDeliveryCommand } from "@exodus/contracts/conversation";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";

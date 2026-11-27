@@ -4,7 +4,7 @@ import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
 import type {
   RelayEnvironmentLinkProofPayload,
   RelayEnvironmentLinkRequest,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import { RELAY_LINK_PROOF_TYP } from "@exodus/shared/relayJwt";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";

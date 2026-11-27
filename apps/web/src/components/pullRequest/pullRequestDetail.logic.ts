@@ -15,9 +15,13 @@ import {
 import * as Schema from "effect/Schema";
 import {
   COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
+  type PullRequestContextMetadata,
+} from "@exodus/contracts/content";
+import {
   GitCommandError,
   PullRequestDetail,
   PullRequestOperationError,
+  SourceControlProviderKind,
   type PullRequestAction,
   type PullRequestActor,
   type PullRequestBaseComparison,
@@ -26,22 +30,20 @@ import {
   type PullRequestComment,
   type PullRequestActivity,
   type PullRequestCommit,
-  type PullRequestContextMetadata,
   type PullRequestDetailView,
   type PullRequestMergeability,
   type PullRequestReaction,
   type PullRequestMergeMethod,
   type PullRequestRef,
-  type RepositoryIdentity,
   type PullRequestConversationThread,
   type PullRequestReviewThread,
   type PullRequestState,
   type PullRequestUpdateMethod,
-  SourceControlProviderKind,
   type ThreadLinkedPullRequest,
   type ThreadPullRequestLink,
   type VcsRef,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { RepositoryIdentity } from "@exodus/contracts/host";
 import {
   legacyThreadPullRequestKey,
   resolveThreadCurrentPullRequestLink,

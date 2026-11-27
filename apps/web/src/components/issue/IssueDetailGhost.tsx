@@ -1,4 +1,4 @@
-import type { IssueListEntry } from "@exodus/contracts";
+import type { IssueListEntry } from "@exodus/contracts/workspace";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { ExternalLinkIcon } from "lucide-react";
 

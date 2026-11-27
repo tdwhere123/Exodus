@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { CheckpointScopeId, CommandId, GitCommandError, RunId, ThreadId } from "@exodus/contracts";
+import { CheckpointScopeId, CommandId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { GitCommandError } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

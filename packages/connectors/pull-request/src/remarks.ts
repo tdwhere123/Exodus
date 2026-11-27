@@ -3,10 +3,9 @@ import * as NodeCrypto from "node:crypto";
 import {
   IsoDateTime,
   NonNegativeInt,
-  type PullRequestActivity,
-  type PullRequestComment,
   TrimmedNonEmptyString,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { PullRequestActivity, PullRequestComment } from "@exodus/contracts/workspace";
 import { copySorted } from "@exodus/shared/Array";
 import { toIsoUtc } from "@exodus/source-control-core/server/pullRequestUtils";
 import * as DateTime from "effect/DateTime";

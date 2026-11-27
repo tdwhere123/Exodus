@@ -1,18 +1,21 @@
-import { NonNegativeInt, ScheduledTaskSchedule } from "@exodus/contracts";
 import {
+  NonNegativeInt,
   EntityVersion,
-  ObservationSubscription,
   ObservationSubscriptionId,
   Revision,
-  type CommandEnvelope,
-  type ObservationInstant,
   type ObservationRuleId,
+} from "@exodus/contracts/protocol/identity";
+import { ScheduledTaskSchedule } from "@exodus/contracts/legacy-ade";
+import {
+  ObservationSubscription,
+  type ObservationInstant,
   type ObservationSubscriptionCreateCommand,
   type ObservationSubscriptionDeleteCommand,
   type ObservationSubscriptionPauseCommand,
   type ObservationSubscriptionResumeCommand,
   type ObservationSubscriptionUpdateCommand,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/observation";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS, type EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

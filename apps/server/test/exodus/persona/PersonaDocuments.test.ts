@@ -1,14 +1,16 @@
-import { ThreadId } from "@exodus/contracts";
 import {
-  PERSONA_DOCUMENT_MAX_BYTES,
-  PUBLIC_BASELINE_CONTENT,
+  ThreadId,
   BindingId,
   BotId,
   ConversationId,
-  ExecutionSnapshot,
   Revision,
+} from "@exodus/contracts/protocol/identity";
+import {
+  PERSONA_DOCUMENT_MAX_BYTES,
+  PUBLIC_BASELINE_CONTENT,
   type PersonaDocumentWriteResult,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import { ExecutionSnapshot } from "@exodus/contracts/execution";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

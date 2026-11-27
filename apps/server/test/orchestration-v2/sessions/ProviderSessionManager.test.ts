@@ -2,19 +2,9 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { AgentScope } from "@exodus/shared/AgentScope";
+import type { HostResourcesSnapshot } from "@exodus/contracts/host";
 import {
-  type HostResourcesSnapshot,
   MessageId,
-  type ModelSelection,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2PromptSuggestion,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2RestartCancelledBackgroundWork,
-  type OrchestrationV2TurnItem,
-  type Project,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -22,8 +12,20 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
-import { BindingId } from "@exodus/contracts/exodus";
+  BindingId,
+} from "@exodus/contracts/protocol/identity";
+import type {
+  ModelSelection,
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2PromptSuggestion,
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2RestartCancelledBackgroundWork,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
+import type { Project } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

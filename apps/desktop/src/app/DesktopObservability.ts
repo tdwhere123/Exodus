@@ -1,4 +1,4 @@
-import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@exodus/contracts";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@exodus/contracts/host";
 import {
   makeLocalFileTracer,
   makeTraceSink,

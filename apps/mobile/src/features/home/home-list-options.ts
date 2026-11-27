@@ -1,5 +1,8 @@
-import type { EnvironmentId, SidebarProjectGroupingMode } from "@exodus/contracts";
-import { DEFAULT_SIDEBAR_PROJECT_SORT_ORDER } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import {
+  DEFAULT_SIDEBAR_PROJECT_SORT_ORDER,
+  type SidebarProjectGroupingMode,
+} from "@exodus/contracts/host";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { createContext, createElement, useContext, useState, type PropsWithChildren } from "react";

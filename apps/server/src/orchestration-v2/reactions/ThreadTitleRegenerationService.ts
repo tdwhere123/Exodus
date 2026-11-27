@@ -2,15 +2,17 @@ import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import { isAttachmentOnlyBootstrapPrompt } from "@exodus/shared/composerContextReferences";
 import {
   CommandId,
-  type ChatAttachment,
   type MessageId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ConversationMessage,
   type RunId,
-  type ServerSettingsError,
-  TextGenerationError,
   type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ChatAttachment } from "@exodus/contracts/content";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ConversationMessage,
+} from "@exodus/contracts/execution";
+import type { ServerSettingsError } from "@exodus/contracts/host";
+import { TextGenerationError } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

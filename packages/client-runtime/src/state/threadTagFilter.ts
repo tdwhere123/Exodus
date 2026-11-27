@@ -1,10 +1,9 @@
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  type EnvironmentId,
   isListedThreadLineage,
   type OrchestrationV2ThreadShell,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 
 import { threadKey } from "./entities.ts";
 

@@ -1,4 +1,4 @@
-import { DpopFailureReason } from "@exodus/contracts";
+import { DpopFailureReason } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 
 const serverAuthInternalErrorContext = {

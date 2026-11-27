@@ -16,8 +16,9 @@ import type {
   SpeechTranscriptionOptions,
   SpeechStreamText,
   EnvironmentSpeechStatus,
-} from "@exodus/contracts";
-import type { CloudSpeechModelId, CloudSpeechProvider } from "@exodus/contracts";
+  CloudSpeechModelId,
+  CloudSpeechProvider,
+} from "@exodus/contracts/content";
 import * as Schema from "effect/Schema";
 
 import { readAppleSpeechLocales, resolveAppleSpeechLocale } from "./appleSpeech";

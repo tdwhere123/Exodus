@@ -1,6 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Keys need a deterministic digest, not random bytes.
 import * as NodeCrypto from "node:crypto";
-import { ScheduledTask, ScheduledTaskError, type ScheduledTaskId } from "@exodus/contracts";
+import { ScheduledTask, ScheduledTaskError } from "@exodus/contracts/legacy-ade";
+import type { ScheduledTaskId } from "@exodus/contracts/protocol/identity";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

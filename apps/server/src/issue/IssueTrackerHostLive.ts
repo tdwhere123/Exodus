@@ -8,7 +8,7 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import type { IssueTrackerAccountId, IssueTrackerKind } from "@exodus/contracts";
+import type { IssueTrackerAccountId, IssueTrackerKind } from "@exodus/contracts/workspace";
 import { IssueTrackerError } from "@exodus/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@exodus/source-control-core/server/IssueTrackerHost";
 

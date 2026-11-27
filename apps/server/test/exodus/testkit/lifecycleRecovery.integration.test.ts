@@ -11,27 +11,28 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
-import {
   BindingId,
-  BotArchiveCommand,
-  BotPermanentDeleteCommand,
-  BotRestoreCommand,
-  GrantBotProjectCommand,
-  MessageId,
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
   Revision,
   SourceId,
+  type AutomationGrantId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  BotArchiveCommand,
+  BotPermanentDeleteCommand,
+  BotRestoreCommand,
+} from "@exodus/contracts/bot";
+import { GrantBotProjectCommand, type ExecutionCallerContext } from "@exodus/contracts/access";
+import { MessageId } from "@exodus/contracts/conversation";
+import {
   StartWorkerResult,
   WorkCancelCommand,
   WorkStartWorkerCommand,
-  type CommandEnvelope,
-  type AutomationGrantId,
-  type ExecutionCallerContext,
-  type ObservationSubscription,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/work";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type { ObservationSubscription } from "@exodus/contracts/observation";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

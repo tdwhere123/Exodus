@@ -1,7 +1,7 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { useRouter } from "@tanstack/react-router";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import type { ScopedProjectRef } from "@exodus/contracts";
+import type { ScopedProjectRef } from "@exodus/contracts/host";
 import { msg } from "gt-react";
 
 import { useComposerDraftStore } from "../composerDraftStore";

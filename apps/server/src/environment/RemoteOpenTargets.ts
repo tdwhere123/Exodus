@@ -1,4 +1,4 @@
-import { type RemoteOpenTarget } from "@exodus/contracts";
+import type { RemoteOpenTarget } from "@exodus/contracts/workspace";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as NetService from "@exodus/shared/Net";
 import { readTailscaleSshEnabled, readTailscaleStatus } from "@exodus/tailscale";

@@ -1,4 +1,5 @@
-import type { EnvironmentId, PullRequestContextMetadata } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { PullRequestContextMetadata } from "@exodus/contracts/content";
 import { useGT } from "gt-react";
 import { CircleDashedIcon, FilmIcon, ImageIcon } from "lucide-react";
 import {

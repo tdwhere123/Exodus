@@ -1,8 +1,6 @@
-import type {
-  ComposerContextClipboardFragment,
-  ScopedThreadRef,
-  ThreadPullRequestLink,
-} from "@exodus/contracts";
+import type { ComposerContextClipboardFragment } from "@exodus/contracts/content";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import { threadContextRecord } from "@exodus/shared/composerContextReferences";
 import { formatThreadLink, hostedThreadLink } from "@exodus/shared/threadLinks";
 

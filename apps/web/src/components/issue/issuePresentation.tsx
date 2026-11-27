@@ -1,4 +1,4 @@
-import type { IssueState, IssueTrackerKind } from "@exodus/contracts";
+import type { IssueState, IssueTrackerKind } from "@exodus/contracts/workspace";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import { CircleCheckIcon, CircleDotIcon, CircleSlashIcon, TicketIcon } from "lucide-react";
 

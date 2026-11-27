@@ -7,35 +7,43 @@ import type {
   RoomCoordinatorView,
   SuppressedDeliveryBreakdown,
 } from "@exodus/client-runtime/exodus";
-import type { EnvironmentId, OrchestrationV2RunStatus, ProjectId, RunId } from "@exodus/contracts";
 import type {
+  EnvironmentId,
+  ProjectId,
+  RunId,
   Bot,
   BotId,
-  CommandReceipt,
   ConversationId,
-  EvidenceQueryRequest,
-  EvidenceQueryResponse,
   ExecutionBindingProjection,
+  ReceiptId,
+  RequestId,
+  RoomId,
+  WorkAttemptId,
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2RunStatus } from "@exodus/contracts/execution";
+import type { CommandReceipt } from "@exodus/contracts/protocol/command";
+import type { EvidenceQueryRequest, EvidenceQueryResponse } from "@exodus/contracts/source";
+import type {
   ForkMode,
   ForkProjection,
   HandoffId,
   MainBindingView,
-  ObservationSubscription,
+  Room,
+  RoomMember,
+  SegmentRestartMode,
+} from "@exodus/contracts/conversation";
+import type { ObservationSubscription } from "@exodus/contracts/observation";
+import type {
   PersonaBotDocuments,
   PersonaDocumentKind,
   PersonaDocumentSelector,
   PersonaHistoryEntry,
-  ReceiptId,
-  RequestId,
-  Room,
-  RoomId,
-  RoomMember,
-  SegmentRestartMode,
-  WorkAttemptId,
+} from "@exodus/contracts/bot";
+import type {
   WorkAttemptProjection,
   WorkDeliveryProjection,
   WorkItemProjection,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/work";
 
 export type DebugInspectorStatus = "loading" | "empty" | "error" | "ready";
 export type DebugDetailsTab = "telemetry" | "observation" | "evidence" | "persona";

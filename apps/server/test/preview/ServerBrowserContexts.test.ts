@@ -6,7 +6,7 @@ import type * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { INCOGNITO_BROWSER_PROFILE_ID } from "@exodus/contracts";
+import { INCOGNITO_BROWSER_PROFILE_ID } from "@exodus/contracts/workspace";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { it as effectIt } from "@effect/vitest";
 import * as Effect from "effect/Effect";

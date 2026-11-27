@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 

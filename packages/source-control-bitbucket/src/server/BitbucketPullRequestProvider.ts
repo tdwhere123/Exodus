@@ -1,6 +1,10 @@
-import { resolvePullRequestAuthorFilter, SourceControlProviderKind } from "@exodus/contracts";
+import {
+  resolvePullRequestAuthorFilter,
+  SourceControlProviderKind,
+  type PullRequestCapabilities,
+  type PullRequestViewerPermissions,
+} from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
-import type { PullRequestCapabilities, PullRequestViewerPermissions } from "@exodus/contracts";
 
 import * as BitbucketApi from "./BitbucketApi.ts";
 import * as BitbucketPullRequestApi from "./BitbucketPullRequestApi.ts";

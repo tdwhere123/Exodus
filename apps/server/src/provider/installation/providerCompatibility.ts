@@ -1,12 +1,14 @@
+import { ProviderSetupError } from "@exodus/contracts/execution";
 import {
-  ProviderSetupError,
   TrimmedNonEmptyString,
-  ServerProviderCompatibilityStatus,
   type ProviderDriverKind,
   type ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  ServerProviderCompatibilityStatus,
   type ServerProvider,
   type ServerProviderCompatibilityAdvisory,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { brokenVersionDetail } from "@exodus/provider-core/server/compatibility";
 import { satisfiesSemverRange } from "@exodus/shared/semver";
 import * as Schema from "effect/Schema";

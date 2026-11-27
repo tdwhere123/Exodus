@@ -1,8 +1,5 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ResolvedKeybindingsConfig,
-} from "@exodus/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import { compileResolvedKeybindingsConfig } from "@exodus/shared/keybindings";
 import { useState } from "react";
 import { expect, it } from "vite-plus/test";

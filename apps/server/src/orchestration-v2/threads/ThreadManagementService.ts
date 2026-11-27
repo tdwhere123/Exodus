@@ -1,21 +1,9 @@
-import type {
-  OrchestrationV2SearchThreadInput,
-  OrchestrationV2SearchThreadResult,
-} from "@exodus/contracts";
-import type {
-  ActiveThreadListEntry,
-  ProjectionRecordField,
-  ProjectionRecordFilter,
-  ProjectionRecords,
-  ShellSnapshotOptions,
-} from "../projection/ProjectionStore.ts";
 import {
-  type ChatAttachment,
-  CommandId,
   isDelegatedAppThread,
   isListedThreadLineage,
-  MessageId,
   OrchestrationV2ForceStopThreadError,
+  type OrchestrationV2SearchThreadInput,
+  type OrchestrationV2SearchThreadResult,
   type OrchestrationV2ForceStopThreadInput,
   type OrchestrationV2ForceStopThreadResult,
   type ModelSelection,
@@ -31,16 +19,27 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadTranscript,
   type OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
+import type {
+  ActiveThreadListEntry,
+  ProjectionRecordField,
+  ProjectionRecordFilter,
+  ProjectionRecords,
+  ShellSnapshotOptions,
+} from "../projection/ProjectionStore.ts";
+import { PROVIDER_SEND_TURN_MAX_FILE_BYTES, type ChatAttachment } from "@exodus/contracts/content";
+import {
+  CommandId,
+  MessageId,
   ProjectId,
-  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   ProviderInstanceId,
-  type ProviderSessionId,
-  resolveProjectProviderInstanceEnabled,
   RunId,
-  type ScheduledTaskId,
   ThreadId,
+  type ProviderSessionId,
+  type ScheduledTaskId,
   type TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { resolveProjectProviderInstanceEnabled } from "@exodus/contracts/host";
 import { delegatedTaskProgress } from "@exodus/provider-core/server/subagentProjection";
 import { threadTranscriptHeader } from "@exodus/shared/threadTranscript";
 import { AgentScope } from "@exodus/shared/AgentScope";

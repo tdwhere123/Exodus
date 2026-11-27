@@ -1,5 +1,5 @@
 import { desktopTrackMismatchText } from "@exodus/client-runtime/state/server";
-import type { DesktopUpdateActionResult, DesktopUpdateState } from "@exodus/contracts";
+import type { DesktopUpdateActionResult, DesktopUpdateState } from "@exodus/contracts/host";
 import { desktopUpdateChannelOf } from "@exodus/shared/cliRelease";
 import { msg } from "gt-react";
 

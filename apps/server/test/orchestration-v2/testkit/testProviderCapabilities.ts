@@ -1,4 +1,7 @@
-import { type ModelSelection, type OrchestrationV2ProviderCapabilities } from "@exodus/contracts";
+import type {
+  ModelSelection,
+  OrchestrationV2ProviderCapabilities,
+} from "@exodus/contracts/execution";
 import { modelSelectionsEqual } from "@exodus/shared/model";
 
 // Baseline for Pi adapter doubles. Tests can override the capability under exercise.

@@ -2,7 +2,7 @@ import {
   applyServerProviderDeltas,
   type ServerConfig,
   type ServerConfigStreamEvent,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 

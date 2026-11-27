@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   collectAssistantCitations,
   serializeAssistantCitation,

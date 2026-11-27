@@ -4,12 +4,9 @@ import {
   type RuntimeSubagent,
   type SubagentWorkflowGroup,
 } from "@exodus/client-runtime/state/subagentRuntime";
-import {
-  ThreadId,
-  type EnvironmentId,
-  type OrchestrationV2Subagent,
-  type ServerProvider,
-} from "@exodus/contracts";
+import { ThreadId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { deriveSubagentElapsedMs } from "@exodus/shared/orchestrationTiming";
 import { formatDuration } from "@exodus/shared/orchestrationTimingCopy";
 import { T, useGT, useMessages } from "gt-react-native";

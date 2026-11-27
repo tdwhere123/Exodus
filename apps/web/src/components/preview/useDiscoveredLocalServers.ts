@@ -1,7 +1,7 @@
-import type { DiscoveredLocalServer } from "@exodus/contracts";
+import type { DiscoveredLocalServer } from "@exodus/contracts/workspace";
 import { isLoopbackHost } from "@exodus/shared/preview";
 
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { resolveDiscoveredServerUrl } from "~/browser/browserTargetResolver";
 import { useDiscoveredPortsState } from "~/portDiscoveryState";
 

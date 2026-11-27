@@ -1,4 +1,4 @@
-import type { EnvironmentTheme } from "@exodus/contracts";
+import type { EnvironmentTheme } from "@exodus/contracts/host";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 const publishedThemes = vi.hoisted(() => ({

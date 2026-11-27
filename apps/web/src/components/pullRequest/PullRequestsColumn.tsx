@@ -1,4 +1,4 @@
-import type { PullRequestInvolvement, PullRequestListState } from "@exodus/contracts";
+import type { PullRequestInvolvement, PullRequestListState } from "@exodus/contracts/workspace";
 import { T, useGT, useMessages } from "gt-react";
 import { Plug2Icon, SearchIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";

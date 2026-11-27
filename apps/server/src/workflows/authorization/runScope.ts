@@ -1,4 +1,4 @@
-import type { ProjectId } from "@exodus/contracts";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 
 import type { OpenedTrigger, ScheduleTrigger, WebhookTrigger } from "../triggers.ts";

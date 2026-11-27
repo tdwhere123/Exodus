@@ -5,12 +5,12 @@ import { useLogicalProjectEnvironments } from "../../hooks/useLogicalProjectEnvi
 import { useScratchProject } from "../../hooks/useScratchProject";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
+  ProviderInstanceId,
   type EnvironmentId,
   type ProviderDriverKind,
-  ProviderInstanceId,
-  resolveProjectProviderInstanceEnabled,
-  type ThreadContextRecord,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { resolveProjectProviderInstanceEnabled } from "@exodus/contracts/host";
+import type { ThreadContextRecord } from "@exodus/contracts/content";
 import {
   scopedThreadKey,
   scopeProjectRef,

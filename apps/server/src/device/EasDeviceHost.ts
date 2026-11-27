@@ -6,13 +6,13 @@
  */
 import {
   DeviceBootError,
-  type DeviceHostSummary,
   DeviceHostUnavailableError,
   DeviceOperationError,
+  type DeviceHostSummary,
   type DevicePlatform,
   type EasDeviceHostConfig,
-  type SettingsSecretValue,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { SettingsSecretValue } from "@exodus/contracts/host";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";

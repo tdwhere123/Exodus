@@ -6,7 +6,7 @@ import {
   v2ItemSupportEqual,
   type V2ItemSupport,
 } from "@exodus/client-runtime/state/item-support";
-import type { EnvironmentId, ThreadId, TurnItemId } from "@exodus/contracts";
+import type { EnvironmentId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 
 import { environmentThreadDetails } from "./threads";

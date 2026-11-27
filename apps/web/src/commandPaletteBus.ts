@@ -1,4 +1,5 @@
-import type { EnvironmentId, PullRequestLinkedThreadsResult } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { PullRequestLinkedThreadsResult } from "@exodus/contracts/workspace";
 
 import { dispatchCommandPalette, isCommandPaletteMounted } from "./commandPaletteStore";
 

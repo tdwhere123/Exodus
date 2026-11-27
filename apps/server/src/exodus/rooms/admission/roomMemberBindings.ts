@@ -1,21 +1,21 @@
 import {
-  type OrchestrationV2AppThread,
-  PositiveInt,
-  type ProjectId,
-  ThreadId,
-} from "@exodus/contracts";
-import {
-  BindingId,
-  type Bot,
-  type BotId,
-  type DomainProjectionChange,
-  EntityVersion,
   ExecutionSnapshotId,
   ExplicitPiModelSelection,
+  type OrchestrationV2AppThread,
+} from "@exodus/contracts/execution";
+import {
+  PositiveInt,
+  ThreadId,
+  BindingId,
+  EntityVersion,
+  type ProjectId,
+  type Bot,
+  type BotId,
   type ExecutionBindingProjection,
   type Revision,
-  type Room,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import type { Room } from "@exodus/contracts/conversation";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

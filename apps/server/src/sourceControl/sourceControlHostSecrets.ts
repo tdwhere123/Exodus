@@ -2,9 +2,9 @@ import {
   isSecretReference,
   secretReferencesInSettings,
   secretSettingsFields,
-  type SecretReference,
   type ServerSettings,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { SecretReference } from "@exodus/contracts/access";
 import type * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 

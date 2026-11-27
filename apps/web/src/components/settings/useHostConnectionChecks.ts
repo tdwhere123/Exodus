@@ -1,8 +1,8 @@
-import { AuthSettingsWriteScope } from "@exodus/contracts";
+import { AuthSettingsWriteScope } from "@exodus/contracts/access";
 import { readEnvironmentScope } from "../../state/session";
 import { useRef, useState } from "react";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import type { SshDeviceHostConfig } from "@exodus/contracts";
+import type { SshDeviceHostConfig } from "@exodus/contracts/workspace";
 import { deviceEnvironment } from "../../state/device";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {

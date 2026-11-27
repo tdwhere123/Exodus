@@ -1,4 +1,4 @@
-import type { ThreadId } from "@exodus/contracts";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 

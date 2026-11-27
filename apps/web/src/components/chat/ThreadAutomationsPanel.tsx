@@ -6,13 +6,10 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
 import { CalendarClockIcon, PencilIcon, PlayIcon, Settings2Icon } from "lucide-react";
 import { useState } from "react";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ScheduledTask,
-  type ThreadId,
-} from "@exodus/contracts";
-import type { TimestampFormat } from "@exodus/contracts/settings";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ScheduledTask } from "@exodus/contracts/legacy-ade";
+import type { TimestampFormat } from "@exodus/contracts/host/settings";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

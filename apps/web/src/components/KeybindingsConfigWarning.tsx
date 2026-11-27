@@ -1,10 +1,8 @@
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import {
-  AuthOrchestrationOperateScope,
-  type EditorId,
-  type EnvironmentId,
-} from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import type { EditorId } from "@exodus/contracts/workspace";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
 

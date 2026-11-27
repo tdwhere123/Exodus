@@ -1,28 +1,26 @@
 import {
   CommandId,
   NonNegativeInt,
-  OrchestrationV2Command,
   PositiveInt,
   type RunAttemptId,
   type ThreadId,
-} from "@exodus/contracts";
-import {
-  CancelRoomDeliveryPayload,
-  type CommandEnvelope,
-  type CommandReceipt,
   type DeliveryId,
   type EntityVersion,
-  ExplicitPiModelSelection,
+  type RoomId,
+} from "@exodus/contracts/protocol/identity";
+import { OrchestrationV2Command, ExplicitPiModelSelection } from "@exodus/contracts/execution";
+import {
+  CancelRoomDeliveryPayload,
   RetryRoomDeliveryPayload,
   RoomCancelDeliveryCommand,
   RoomClearMemberQueueCommand,
-  type RoomId,
   RoomResumeMemberQueueCommand,
   RoomRetryDeliveryCommand,
   RoomSendMessageCommand,
   RoomStopMemberRunCommand,
   StopRoomMemberRunPayload,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
+import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

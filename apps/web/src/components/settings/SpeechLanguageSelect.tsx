@@ -1,4 +1,4 @@
-import type { EnvironmentSpeechStatus } from "@exodus/contracts";
+import type { EnvironmentSpeechStatus } from "@exodus/contracts/content";
 import { effectiveSpeechLanguage } from "@exodus/shared/speech";
 import { useGT, useLocale } from "gt-react";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";

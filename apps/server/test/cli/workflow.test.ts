@@ -1,7 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { AuthSessionId, type WorkflowRun } from "@exodus/contracts";
+import { AuthSessionId } from "@exodus/contracts/protocol/identity";
+import type { WorkflowRun } from "@exodus/contracts/workflow";
 import * as NetService from "@exodus/shared/Net";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";

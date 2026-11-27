@@ -2,13 +2,15 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   DEFAULT_SERVER_SETTINGS,
+  type ServerConfig,
+  type ServerSettings,
+} from "@exodus/contracts/host";
+import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ModelSelection,
-  type ServerConfig,
-  type ServerSettings,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ModelSelection } from "@exodus/contracts/execution";
 
 import {
   buildModelOptions,

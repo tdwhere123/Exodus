@@ -26,8 +26,8 @@ import { ChildProcessSpawner } from "effect/process";
 
 import {
   GitCommandError,
-  type GitCommandFailureReason,
   EXODUS_PROJECT_FILE_NAME,
+  type GitCommandFailureReason,
   type ReviewBranchCommitsInput,
   type ReviewDiffChangeType,
   type ReviewDiffFileContentsInput,
@@ -35,7 +35,7 @@ import {
   type ReviewDiffFileStat,
   type ReviewDiffPreviewSource,
   type VcsRef,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { dedupeRemoteBranchesWithLocalMatches } from "@exodus/shared/git";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { scrubNonModelSubprocessEnvironment } from "@exodus/shared/host/env";

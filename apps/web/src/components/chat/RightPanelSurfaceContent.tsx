@@ -1,15 +1,13 @@
 import { useGT } from "gt-react";
 import type {
   EditorId,
-  EnvironmentId,
   IssueTrackerKind,
-  PreviewAnnotationPayload,
-  ProjectId,
-  ResolvedKeybindingsConfig,
-  ScopedThreadRef,
   ThreadLinkedPullRequest,
   ThreadPullRequestLink,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { PreviewAnnotationPayload, ScopedThreadRef } from "@exodus/contracts/host";
+import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import { scopedThreadKey } from "@exodus/client-runtime/environment";
 import { lazy, Suspense } from "react";
 import { LinkedThreadPane } from "./LinkedThreadPane";

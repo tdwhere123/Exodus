@@ -1,11 +1,8 @@
 import { pipe } from "effect/Function";
 import { ThreadDetailsMoreButton } from "./ThreadDetailsControl";
-import type {
-  EnvironmentId,
-  ScopedThreadRef,
-  ThreadPullRequestLink,
-  VcsStatusResult,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import type { ThreadPullRequestLink, VcsStatusResult } from "@exodus/contracts/workspace";
 import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
 import {
   pullRequestListLines,

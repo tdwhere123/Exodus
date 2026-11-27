@@ -1,9 +1,9 @@
+import { ProjectId } from "@exodus/contracts/protocol/identity";
 import {
-  ProjectId,
-  type PullRequestSummary,
   SourceControlProviderKind,
+  type PullRequestSummary,
   type ThreadPullRequestLink,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

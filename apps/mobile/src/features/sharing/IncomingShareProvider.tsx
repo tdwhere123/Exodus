@@ -3,7 +3,8 @@ import * as Dialog from "../../components/ui/Dialog";
 import { m } from "../../i18n/messages";
 import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
-import { EnvironmentId, PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@exodus/contracts/content";
 import {
   clearSharedPayloads,
   getResolvedSharedPayloadsAsync,

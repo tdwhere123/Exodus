@@ -1,13 +1,13 @@
-import type { MessageId as NativeMessageId, ThreadId } from "@exodus/contracts";
 import {
-  type ExecutionSnapshot,
-  type InternalFault,
-  type MessageId,
-  RoomMention,
-  type RoomId,
   SourceId,
-  type SourceRevisionRef,
-} from "@exodus/contracts/exodus";
+  type MessageId as NativeMessageId,
+  type ThreadId,
+  type RoomId,
+} from "@exodus/contracts/protocol/identity";
+import type { ExecutionSnapshot } from "@exodus/contracts/execution";
+import type { InternalFault } from "@exodus/contracts/protocol/command";
+import { RoomMention, type MessageId } from "@exodus/contracts/conversation";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

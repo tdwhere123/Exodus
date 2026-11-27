@@ -7,8 +7,8 @@ import type {
   AuthCreatePairingCredentialInput,
   AuthRevokeClientSessionInput,
   AuthRevokePairingLinkInput,
-} from "@exodus/contracts";
-import { WS_METHODS } from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Effect from "effect/Effect";
 import type { HttpClient } from "effect/http";
 import * as Stream from "effect/Stream";

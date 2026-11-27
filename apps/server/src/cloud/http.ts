@@ -2,6 +2,8 @@ import {
   AuthRelayReadScope,
   AuthRelayConfigureScope,
   AuthRelayWriteScope,
+} from "@exodus/contracts/access";
+import {
   EnvironmentCloudEndpointUnavailableError,
   EnvironmentHttpApi,
   EnvironmentHttpBadRequestError,
@@ -9,7 +11,7 @@ import {
   EnvironmentHttpForbiddenError,
   EnvironmentHttpInternalServerError,
   EnvironmentHttpUnauthorizedError,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as HttpEffect from "effect/http/HttpEffect";
 import { HttpServerResponse } from "effect/http";

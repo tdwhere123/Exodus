@@ -7,14 +7,9 @@ import {
   type KnownTerminalSession,
   type TerminalSessionState,
 } from "@exodus/client-runtime/state/terminal";
-import {
-  EnvironmentId,
-  ThreadId,
-  AuthTerminalReadScope,
-  AuthTerminalOperateScope,
-  TerminalAttachInput,
-  type TerminalSummary,
-} from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { AuthTerminalReadScope, AuthTerminalOperateScope } from "@exodus/contracts/access";
+import { TerminalAttachInput, type TerminalSummary } from "@exodus/contracts/workspace";
 
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

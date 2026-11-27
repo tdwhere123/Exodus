@@ -3,7 +3,7 @@ import {
   EnvironmentThemeFile,
   ServerSettingsError,
   THEME_CSS_MAX_LENGTH,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { assert, describe, it } from "@effect/vitest";

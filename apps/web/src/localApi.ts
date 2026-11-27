@@ -3,7 +3,7 @@ import type {
   ContextMenuItem,
   ContextMenuSource,
   LocalApi,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { msg } from "gt-react";
 
 import { isWebUrl } from "./browser/webUrl";

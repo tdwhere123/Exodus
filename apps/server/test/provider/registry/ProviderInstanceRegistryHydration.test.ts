@@ -1,12 +1,14 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  SecretProviderKind,
+  type ServerSettings,
+} from "@exodus/contracts/host";
+import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  SecretProviderId,
-  SecretProviderKind,
-  type ServerSettings,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { SecretProviderId } from "@exodus/contracts/access";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";

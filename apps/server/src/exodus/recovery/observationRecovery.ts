@@ -1,11 +1,11 @@
 import {
   ObservationDeliveryId,
   RequestId,
-  StartWorkerResult,
-  type CommandReceipt,
   type EntityVersion,
   type ObservationSubscriptionId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { StartWorkerResult } from "@exodus/contracts/work";
+import type { CommandReceipt } from "@exodus/contracts/protocol/command";
 import {
   BUILTIN_OBSERVATION_SOURCE_KINDS as builtins,
   EnvironmentSourceRegistry,

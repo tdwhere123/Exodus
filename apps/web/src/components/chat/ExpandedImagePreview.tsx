@@ -1,13 +1,13 @@
-import type { SnapShotSource } from "@exodus/contracts";
+import type {
+  SnapShotSource,
+  AssetCreateUrlResult,
+  AssetResource,
+} from "@exodus/contracts/content";
 
 import type { ComposerFileAttachment } from "../../composerDraftStore";
 import { type ChatFileAttachment, type ChatImageAttachment, isVideoAttachment } from "../../types";
-import type {
-  AssetCreateUrlResult,
-  AssetResource,
-  EnvironmentId,
-  ScopedThreadRef,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { videoMimeType } from "@exodus/shared/video";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";

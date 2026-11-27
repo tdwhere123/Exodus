@@ -1,18 +1,14 @@
 import {
   CommandId,
-  CommandReceiptResultProofJson,
-  OrchestrationV2Command,
   PositiveInt,
-  type RunAttemptId,
-  type RunId,
   ThreadId,
-} from "@exodus/contracts";
-import {
   BindingId,
   BotId,
-  type CommandEnvelope,
-  type CommandResultFor,
-} from "@exodus/contracts/exodus";
+  type RunAttemptId,
+  type RunId,
+} from "@exodus/contracts/protocol/identity";
+import { CommandReceiptResultProofJson, OrchestrationV2Command } from "@exodus/contracts/execution";
+import type { CommandEnvelope, CommandResultFor } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";

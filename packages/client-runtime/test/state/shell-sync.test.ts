@@ -1,12 +1,11 @@
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ExecutionEnvironmentDescriptor } from "@exodus/contracts/host";
 import {
-  EnvironmentId,
-  type ExecutionEnvironmentDescriptor,
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ShellStreamItem,
-  ThreadId,
-  type ThreadPullRequestLink,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";

@@ -1,4 +1,10 @@
-import { SourceControlProviderKind } from "@exodus/contracts";
+import {
+  SourceControlProviderKind,
+  PullRequestOperationError,
+  type OrchestrationProjectShell,
+  type PullRequestReviewCapabilities,
+  type PullRequestReviewerCapabilities,
+} from "@exodus/contracts/workspace";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
@@ -12,16 +18,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import type {
-  OrchestrationProjectShell,
-  ProjectId,
-  PullRequestReviewCapabilities,
-  PullRequestReviewerCapabilities,
-} from "@exodus/contracts";
-import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/settings";
-import type { ServerSettings } from "@exodus/contracts";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host/settings";
+import type { ServerSettings } from "@exodus/contracts/host";
 import * as ServerSettingsService from "../../src/settings/serverSettings.ts";
-import { PullRequestOperationError } from "@exodus/contracts";
 
 import * as ProjectService from "../../src/project/ProjectService.ts";
 import * as SqlitePersistence from "../../src/persistence/Sqlite.ts";

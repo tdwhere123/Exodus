@@ -1,4 +1,5 @@
-import { EnvironmentHttpCommonError, OrchestrationV2ShellResumable } from "@exodus/contracts";
+import { EnvironmentHttpCommonError } from "@exodus/contracts/host";
+import { OrchestrationV2ShellResumable } from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

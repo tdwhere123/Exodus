@@ -21,9 +21,8 @@ import {
   EnvironmentOperationForbiddenError,
   EnvironmentRequestInvalidError,
   EnvironmentScopeRequiredError,
-  AuthAccessTokenResult,
-  AuthSessionState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import { AuthAccessTokenResult, AuthSessionState } from "@exodus/contracts/access";
 import { SshHttpBridgeError } from "@exodus/ssh/errors";
 import { resolveLoopbackSshHttpBaseUrl } from "@exodus/ssh/tunnel";
 import * as Effect from "effect/Effect";

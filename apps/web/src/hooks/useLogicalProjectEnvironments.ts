@@ -1,11 +1,8 @@
 import { availableScratchWorkspaceRoot } from "@exodus/client-runtime/operations/projects";
 import { isScratchProject } from "@exodus/client-runtime/state/projects";
 import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
-import {
-  type EnvironmentId,
-  type ProjectId,
-  resolveEnvironmentMachineKind,
-} from "@exodus/contracts";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { resolveEnvironmentMachineKind } from "@exodus/contracts/host";
 
 import type { EnvironmentOption } from "../components/BranchToolbar.logic";
 import {

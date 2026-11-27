@@ -9,8 +9,8 @@ import {
   RunId,
   RuntimeRequestId,
   TurnItemId,
-  type OrchestrationV2TurnItem,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

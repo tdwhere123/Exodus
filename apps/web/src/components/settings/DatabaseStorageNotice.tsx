@@ -5,11 +5,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
-import {
-  databaseReclaimMinutes,
-  type DatabaseStorageStatus,
-  type EnvironmentId,
-} from "@exodus/contracts";
+import { databaseReclaimMinutes, type DatabaseStorageStatus } from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import { msg, T, useGT, Var } from "gt-react";
 import { type ReactNode, useState } from "react";

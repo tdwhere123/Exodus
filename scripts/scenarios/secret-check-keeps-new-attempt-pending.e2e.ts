@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
-import { SecretProviderId, SecretProviderKind } from "@exodus/contracts";
+import { SecretProviderId } from "@exodus/contracts/access";
+import { SecretProviderKind } from "@exodus/contracts/host";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

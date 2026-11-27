@@ -1,4 +1,6 @@
-import type { ProjectId, ProjectScript, ServerSettings } from "@exodus/contracts";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ProjectScript } from "@exodus/contracts/workspace";
+import type { ServerSettings } from "@exodus/contracts/host";
 
 type ProjectScriptSettings = Pick<
   ServerSettings,

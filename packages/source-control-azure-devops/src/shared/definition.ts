@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@exodus/contracts";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import { canonicalRepositoryPath } from "@exodus/shared/git";
 import {
   buildCommitUrl,

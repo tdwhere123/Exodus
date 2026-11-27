@@ -2,10 +2,10 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
   AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
-  AuthSessionId,
-  LOCAL_DEVICE_HOST_ID,
   type AuthEnvironmentScope,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { AuthSessionId } from "@exodus/contracts/protocol/identity";
+import { LOCAL_DEVICE_HOST_ID } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { HttpClient, HttpClientResponse, HttpRouter } from "effect/http";

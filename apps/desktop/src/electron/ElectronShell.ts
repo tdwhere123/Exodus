@@ -3,8 +3,8 @@ import {
   isLocalEditorFileUrl,
   REMOTE_CAPABLE_EDITOR_IDS,
   remoteSchemeForEditor,
-  type SystemSettingsPane,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { SystemSettingsPane } from "@exodus/contracts/host";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

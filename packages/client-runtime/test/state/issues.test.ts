@@ -2,16 +2,15 @@
 import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeV8 from "node:v8";
 import * as NodeVM from "node:vm";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
-  EnvironmentId,
   IssueTrackerKind,
-  ProjectId,
   type IssueComment,
   type IssueCommentsPage,
   type IssueDetail,
   type IssueListEntry,
   type IssueListResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

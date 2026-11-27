@@ -1,26 +1,26 @@
 import { expect, it } from "@effect/vitest";
+import { OrchestrationV2ConversationMessageJson } from "@exodus/contracts/execution";
 import {
-  OrchestrationV2ConversationMessageJson,
   PositiveInt,
   ProviderThreadId,
   RunAttemptId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
+  EntityVersion,
+  RequestId,
+  Revision,
+} from "@exodus/contracts/protocol/identity";
 import {
   CreateBotsToolName,
   EditAboutMeCommand,
-  EntityVersion,
   PERSONA_DOCUMENT_MAX_BYTES,
-  RequestId,
   ResetPersonaDocumentCommand,
   RevertPersonaDocumentCommand,
-  Revision,
-  SegmentSwitchProjectCommand,
   deriveBotSkillId,
   type BotBatchCreateResultCard,
-  type ExecutionCallerContext,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import { SegmentSwitchProjectCommand } from "@exodus/contracts/conversation";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

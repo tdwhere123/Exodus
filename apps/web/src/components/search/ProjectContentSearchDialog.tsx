@@ -1,5 +1,6 @@
 import { Spinner } from "~/components/ui/spinner";
-import { AuthFilesystemReadScope, type ProjectContentMatch } from "@exodus/contracts";
+import { AuthFilesystemReadScope } from "@exodus/contracts/access";
+import type { ProjectContentMatch } from "@exodus/contracts/workspace";
 
 import { T, useGT, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";

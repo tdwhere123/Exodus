@@ -1,4 +1,5 @@
-import type { OrchestrationV2Run, WorktreeSetupSnapshot } from "@exodus/contracts";
+import type { OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { WorktreeSetupSnapshot } from "@exodus/contracts/workspace";
 
 export function resolveVisibleWorktreeSetup(input: {
   live: WorktreeSetupSnapshot | null;

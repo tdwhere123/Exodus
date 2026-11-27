@@ -6,7 +6,7 @@ import {
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
 } from "@exodus/client-runtime/state/provider-instance-display";
-import type { EnvironmentId, ProviderDriverKind } from "@exodus/contracts";
+import type { EnvironmentId, ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 
 import type { ThreadListProvider } from "../../state/thread-list-environments";
 export interface ThreadRowProviderInstance {

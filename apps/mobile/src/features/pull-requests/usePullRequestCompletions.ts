@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId } from "@exodus/contracts";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   debouncedPullRequestCompletionSearch,
   detectPullRequestComposerTrigger,

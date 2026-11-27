@@ -19,23 +19,29 @@ import {
   ChatAttachmentId,
   ComposerContextId,
   type ChatAttachment,
+} from "@exodus/contracts/content";
+import {
   CommandId,
-  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
-  GitCommandError,
   MessageId,
   RunId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  OrchestrationV2ThreadProjectionJson,
   ScheduledTaskId,
-  type ServerProvider,
   ThreadId,
-  TextGenerationError,
+} from "@exodus/contracts/protocol/identity";
+import {
+  DEFAULT_SERVER_SETTINGS,
   ServerSettingsError,
+  type ServerProvider,
+} from "@exodus/contracts/host";
+import {
+  GitCommandError,
+  TextGenerationError,
   VcsProcessExitError,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { OrchestrationV2ThreadProjectionJson } from "@exodus/contracts/execution";
 import { PiProviderCapabilitiesV2 } from "../testkit/testProviderCapabilities.ts";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";

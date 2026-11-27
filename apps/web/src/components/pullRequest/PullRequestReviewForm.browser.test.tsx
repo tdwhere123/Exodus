@@ -1,5 +1,5 @@
 import { createRef } from "react";
-import { EnvironmentId, ProjectId } from "@exodus/contracts";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
 import { PullRequestReviewForm } from "./PullRequestReviewForm";

@@ -3,14 +3,13 @@ import { msg, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import type { AppBarMenu } from "../../components/ui/AppBar.types";
-import {
-  AuthSourceControlWriteScope,
-  EnvironmentId,
-  type GitRunStackedActionResult,
-  type ProjectScript,
-  ThreadId,
-  type VcsStatusResult,
-} from "@exodus/contracts";
+import { AuthSourceControlWriteScope } from "@exodus/contracts/access";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  GitRunStackedActionResult,
+  ProjectScript,
+  VcsStatusResult,
+} from "@exodus/contracts/workspace";
 import {
   type GitActionRequestInput,
   requiresDefaultBranchConfirmation,

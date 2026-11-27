@@ -12,12 +12,11 @@ import {
   ProviderSessionId,
   RunAttemptId,
   RunId,
-  SourceControlProviderKind,
   ThreadId,
-  type OrchestrationV2AppThread,
-  type PullRequestListEntry,
-} from "@exodus/contracts";
-import type { ExecutionCallerContext } from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { SourceControlProviderKind, type PullRequestListEntry } from "@exodus/contracts/workspace";
+import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

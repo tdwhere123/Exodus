@@ -15,12 +15,14 @@ import {
   type AuthClientSession,
   type AuthPairingLink,
   type AuthPairingCredentialResult,
+} from "@exodus/contracts/access";
+import {
+  resolveEnvironmentMachineKind,
   type AdvertisedEndpoint,
   type DesktopServerExposureState,
   type DesktopWslState,
-  EnvironmentId,
-  resolveEnvironmentMachineKind,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   isAtomCommandInterrupted,
   settlePromise,

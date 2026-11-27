@@ -1,4 +1,4 @@
-import { EnvironmentId, ScheduledTaskId, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, ScheduledTaskId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   formatComposerContextReference,
   threadContextRecord,

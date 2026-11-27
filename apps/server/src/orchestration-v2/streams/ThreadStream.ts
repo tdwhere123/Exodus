@@ -1,7 +1,7 @@
 import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 
 import { omitLocalVisibleTurnItems } from "@exodus/shared/orchestrationV2BoundedSnapshot";
 import { dedupeSnapshotBodies } from "@exodus/shared/orchestrationV2DedupedBodies";

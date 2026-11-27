@@ -1,4 +1,4 @@
-import type { PersonaVersionRefs } from "@exodus/contracts/exodus";
+import type { PersonaVersionRefs } from "@exodus/contracts/execution";
 
 import type { DynamicSection, StableSection, StableSectionStatus } from "./contextEvidence.ts";
 import type { ContextAssemblyInput, PersonaContextMaterial } from "./contextMaterial.ts";

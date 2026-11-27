@@ -3,11 +3,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import {
+  VcsUnsupportedOperationError,
   type VcsDriverKind,
   type VcsError,
   type VcsInitInput,
-  VcsUnsupportedOperationError,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as VcsDriverRegistry from "./VcsDriverRegistry.ts";
 
 export class VcsProvisioningService extends Context.Service<

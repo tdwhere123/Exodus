@@ -6,18 +6,8 @@ import {
   ContextTransferId,
   EnvironmentId,
   EventId,
-  GitCommandError,
-  isLiveSubagentShell,
   MessageId,
   NodeId,
-  ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
-  type OrchestratorMcpCapabilitiesResult,
-  type OrchestratorMcpListScheduledTasksInput,
-  type Project,
-  OrchestratorMcpTarget,
-  type OrchestrationV2ThreadShell,
-  type ScheduledTask,
-  type ScheduledTaskUpsertInput,
   ScheduledTaskId,
   ProjectId,
   ProviderDriverKind,
@@ -29,11 +19,24 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
+} from "@exodus/contracts/protocol/identity";
+import { GitCommandError, type Project } from "@exodus/contracts/workspace";
+import {
+  isLiveSubagentShell,
+  type OrchestrationV2ThreadShell,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
-  type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import {
+  ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+  OrchestratorMcpTarget,
+  type OrchestratorMcpCapabilitiesResult,
+  type OrchestratorMcpListScheduledTasksInput,
+  type ScheduledTask,
+  type ScheduledTaskUpsertInput,
+} from "@exodus/contracts/legacy-ade";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { PiProviderCapabilitiesV2 } from "../orchestration-v2/testkit/testProviderCapabilities.ts";
 import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
 import { formatThreadLink, hostedThreadLink } from "@exodus/shared/threadLinks";

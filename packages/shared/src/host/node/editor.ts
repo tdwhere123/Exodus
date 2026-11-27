@@ -1,4 +1,4 @@
-import type { EDITORS } from "@exodus/contracts";
+import type { EDITORS } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";

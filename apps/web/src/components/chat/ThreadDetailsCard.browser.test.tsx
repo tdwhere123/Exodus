@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
-import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";

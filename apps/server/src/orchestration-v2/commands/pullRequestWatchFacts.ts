@@ -1,9 +1,6 @@
-import type {
-  CommandId,
-  OrchestrationV2DomainEvent,
-  ProjectId,
-  ThreadPullRequestKey,
-} from "@exodus/contracts";
+import type { CommandId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type { ThreadPullRequestKey } from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

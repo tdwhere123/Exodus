@@ -1,5 +1,5 @@
 import { type KnownTerminalSession } from "@exodus/client-runtime/state/terminal";
-import { DEFAULT_TERMINAL_ID, type ProjectScript } from "@exodus/contracts";
+import { DEFAULT_TERMINAL_ID, type ProjectScript } from "@exodus/contracts/workspace";
 import { nextTerminalId } from "@exodus/shared/terminalLabels";
 import { resolveTerminalSessionLabel } from "@exodus/shared/terminalLabelsCopy";
 import * as Arr from "effect/Array";

@@ -1,8 +1,5 @@
-import type {
-  EnvironmentId,
-  OrchestrationV2PendingBackgroundTask,
-  ThreadId,
-} from "@exodus/contracts";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2PendingBackgroundTask } from "@exodus/contracts/execution";
 import type { ThreadStructure } from "@exodus/client-runtime/state/shell";
 import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import { T, useGT } from "gt-react";

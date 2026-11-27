@@ -5,13 +5,9 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { useId, useRef, useState } from "react";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-import {
-  isSecretReference,
-  type DeviceEasAccount,
-  type EasDeviceHostConfig,
-  type EnvironmentId,
-  type SettingsSecretValue,
-} from "@exodus/contracts";
+import { isSecretReference, type SettingsSecretValue } from "@exodus/contracts/host";
+import type { DeviceEasAccount, EasDeviceHostConfig } from "@exodus/contracts/workspace";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { XIcon } from "lucide-react";
 
 import { deviceEasAccountCheck, deviceEnvironment } from "../../state/device";

@@ -10,9 +10,9 @@ import {
   EXODUS_WS_METHODS,
   ObservationHistoryResponse,
   ObservationSummaryResponse,
-  type InternalFault,
-  type LifecycleArchiveImpactError,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/rpc";
+import type { InternalFault } from "@exodus/contracts/protocol/command";
+import type { LifecycleArchiveImpactError } from "@exodus/contracts/bot";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

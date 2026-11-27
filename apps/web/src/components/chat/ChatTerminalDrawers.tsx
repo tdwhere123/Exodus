@@ -1,4 +1,4 @@
-import type { ResolvedKeybindingsConfig } from "@exodus/contracts";
+import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import {
   parseScopedThreadKey,
   scopedThreadKey,

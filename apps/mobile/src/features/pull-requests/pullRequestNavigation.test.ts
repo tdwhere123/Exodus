@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, SourceControlProviderKind } from "@exodus/contracts";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 import { nativePullRequestDestination as destination } from "../../lib/pullRequestNavigation";
 

@@ -3,7 +3,7 @@ import {
   type ModelCapabilities,
   type ProviderOptionChoice,
   type ProviderOptionDescriptor,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import { createModelCapabilities } from "@exodus/shared/model";
 import * as Effect from "effect/Effect";

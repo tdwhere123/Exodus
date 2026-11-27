@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { ProcessSignalActions } from "./ProcessSignalActions";
-import { AuthEnvironmentMaintainScope } from "@exodus/contracts";
+import { AuthEnvironmentMaintainScope } from "@exodus/contracts/access";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import {
   ActivityIcon,
@@ -14,9 +14,9 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
 } from "lucide-react";
+import type { BackgroundBooleanState } from "@exodus/contracts/execution";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  BackgroundBooleanState,
-  EnvironmentId,
   ResourceAttributionEntry,
   ResourceTelemetryAggregate,
   ResourceTelemetryHistoryBucket,
@@ -27,7 +27,7 @@ import type {
   ResourceTelemetrySourceHealth,
   ResourceTelemetrySourceStatus,
   ServerProcessSignal,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { RegistryContext } from "@effect/atom-react";

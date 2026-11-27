@@ -4,7 +4,7 @@ import {
   type FormalSourceCatalogPage,
   type FormalSourceCatalogPort,
   type FormalSourceCatalogScope,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/source";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

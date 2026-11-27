@@ -1,4 +1,4 @@
-import type { PullRequestAction } from "@exodus/contracts";
+import type { PullRequestAction } from "@exodus/contracts/workspace";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import { T } from "gt-react";
 import { SearchIcon } from "lucide-react";

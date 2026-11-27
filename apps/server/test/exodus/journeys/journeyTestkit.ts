@@ -1,25 +1,27 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Deterministic digests and test identifiers require no network calls.
 import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
 import {
-  AuthOrchestrationReadScope,
   CommandId,
-  type CommandReceiptResultProof,
-  type OrchestrationV2ServerCommand,
-  PI_DRIVER_KIND,
   ProjectId,
   ProviderInstanceId,
-  type ServerProvider,
   ThreadId,
-} from "@exodus/contracts";
-import {
   BotId,
-  type CommandEnvelope,
-  commandRequiresHumanPrincipal,
-  type ExodusCommandTag,
-  type PiModelSelection,
   RequestId,
-} from "@exodus/contracts/exodus";
+  type PiModelSelection,
+} from "@exodus/contracts/protocol/identity";
+import {
+  PI_DRIVER_KIND,
+  type CommandReceiptResultProof,
+  type OrchestrationV2ServerCommand,
+} from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
+import {
+  commandRequiresHumanPrincipal,
+  type CommandEnvelope,
+  type ExodusCommandTag,
+} from "@exodus/contracts/protocol/command";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

@@ -1,7 +1,7 @@
 import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import { describe, expect, it } from "vite-plus/test";
 
 import { selectThreadRelationshipShells } from "./entities";

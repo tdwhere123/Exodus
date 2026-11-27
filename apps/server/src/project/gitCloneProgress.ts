@@ -1,4 +1,4 @@
-import type { ProjectCloneStage } from "@exodus/contracts";
+import type { ProjectCloneStage } from "@exodus/contracts/workspace";
 
 export interface GitCloneProgressLine {
   readonly stage: ProjectCloneStage;

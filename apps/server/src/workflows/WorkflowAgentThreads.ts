@@ -1,12 +1,15 @@
 // Agent steps as threads: a step's turn is an ordinary thread turn that was asked for a result.
-import { CommandId, ProjectId, ProviderInstanceId, type RunId, ThreadId } from "@exodus/contracts";
 import {
-  type BotId,
-  type ExecutionSnapshotId,
+  CommandId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
   RequestId,
-  StartWorkerResult,
-  WorkStartWorkerCommand,
-} from "@exodus/contracts/exodus";
+  type RunId,
+  type BotId,
+} from "@exodus/contracts/protocol/identity";
+import type { ExecutionSnapshotId } from "@exodus/contracts/execution";
+import { StartWorkerResult, WorkStartWorkerCommand } from "@exodus/contracts/work";
 import { subagentResultForRun } from "@exodus/provider-core/server/subagentProjection";
 import * as Digest from "effect/crypto/Digest";
 import * as Clock from "effect/Clock";

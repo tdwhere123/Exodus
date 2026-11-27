@@ -1,4 +1,4 @@
-import type { ToolLifecycleItemType } from "@exodus/contracts";
+import type { ToolLifecycleItemType } from "@exodus/contracts/execution";
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)

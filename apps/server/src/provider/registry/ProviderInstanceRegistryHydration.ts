@@ -1,13 +1,15 @@
 import {
   defaultInstanceIdForDriver,
-  PI_DRIVER_KIND,
   ProviderInstanceId,
-  providerInstanceConfigEnabledFlag,
-  resolveProviderInstanceEnabled,
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
+} from "@exodus/contracts/protocol/identity";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import {
+  providerInstanceConfigEnabledFlag,
+  resolveProviderInstanceEnabled,
   ServerSettings,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as NodeUtil from "node:util";
 
 import * as Effect from "effect/Effect";

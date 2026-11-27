@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 
 export const environmentIdsKey = (environmentIds: ReadonlyArray<EnvironmentId>) =>

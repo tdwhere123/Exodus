@@ -1,4 +1,5 @@
-import type { EnvironmentId, SshDeviceHostConfig } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { SshDeviceHostConfig } from "@exodus/contracts/workspace";
 import { msg } from "gt-react";
 
 import { m } from "../../i18n/messages";

@@ -1,13 +1,12 @@
 import { Spinner } from "~/components/ui/spinner";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
-  ProjectId,
   PullRequestFilterOptionsInput,
   PullRequestInvolvement,
   PullRequestListFilters,
   PullRequestListState,
   SourceControlProviderKind,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import {
   CircleCheckIcon,
   CircleDashedIcon,

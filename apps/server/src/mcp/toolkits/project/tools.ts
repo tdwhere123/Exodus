@@ -1,27 +1,33 @@
 import { McpAttachmentInput } from "../attachment/input.ts";
 import {
   clampedPositiveInt,
+  OrchestratorMcpClientRequestId,
+  OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpFailure,
+} from "@exodus/contracts/legacy-ade";
+import {
   NonNegativeInt,
-  ModelSelection,
   TrimmedNonEmptyString,
   ThreadId,
   RunId,
+  ProjectId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  ModelSelection,
   OrchestrationV2DelegatedFrom,
   OrchestrationV2WorkflowOrigin,
   OrchestrationV2RunStatus,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   RuntimeMode,
   ProviderInteractionMode,
+} from "@exodus/contracts/execution";
+import {
   Project,
   ProjectCreatePayload,
   ProjectUpdatePayload,
-  ProjectId,
-  OrchestratorMcpClientRequestId,
-  OrchestratorMcpEnvironmentTarget,
-  OrchestratorMcpFailure,
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as FileSystem from "effect/FileSystem";
 import * as DocumentText from "../../../attachments/DocumentText.ts";
 import * as ServerConfig from "../../../config.ts";

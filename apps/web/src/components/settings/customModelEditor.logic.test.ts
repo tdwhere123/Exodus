@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ProviderDriverKind, type ModelCapabilities } from "@exodus/contracts";
+import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
+import type { ModelCapabilities } from "@exodus/contracts/execution";
 
 import {
   DESCRIPTOR_PRESETS_BY_KIND,

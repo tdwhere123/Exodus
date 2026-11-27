@@ -4,18 +4,20 @@ import {
   IsoDateTime,
   NonNegativeInt,
   PositiveInt,
-  type PullRequestActivity,
-  type PullRequestCheck,
+  TrimmedNonEmptyString,
+} from "@exodus/contracts/protocol/identity";
+import {
   PullRequestChecksState,
-  type PullRequestComment,
-  type PullRequestDetail,
   PullRequestMergeQueueRemoval,
   PullRequestMergeability,
   PullRequestReviewDecision,
   PullRequestState,
   SourceControlProviderKind,
-  TrimmedNonEmptyString,
-} from "@exodus/contracts";
+  type PullRequestActivity,
+  type PullRequestCheck,
+  type PullRequestComment,
+  type PullRequestDetail,
+} from "@exodus/contracts/workspace";
 import { copySorted } from "@exodus/shared/Array";
 import {
   rollupCheckStatuses,

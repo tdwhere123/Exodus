@@ -2,7 +2,7 @@ import { msg } from "gt-react";
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, RunId, ThreadId } from "@exodus/contracts";
+import type { EnvironmentId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { useState } from "react";
 
 import { useServerConfigs } from "../../state/entities";

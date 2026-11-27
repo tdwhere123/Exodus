@@ -5,9 +5,8 @@ import type {
   OrchestrationV2ServerCommand,
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
-  RunId,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import { subagentThreadTitle } from "@exodus/provider-core/server/subagentProjection";
 import * as DateTime from "effect/DateTime";

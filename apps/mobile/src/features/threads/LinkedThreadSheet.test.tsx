@@ -3,7 +3,8 @@ import {
   followLinkedThread,
   type LinkedThreadView as LinkedThreadState,
 } from "@exodus/client-runtime/linked-thread";
-import { EnvironmentId, type OrchestrationV2ThreadHistoryPage } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadHistoryPage } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";

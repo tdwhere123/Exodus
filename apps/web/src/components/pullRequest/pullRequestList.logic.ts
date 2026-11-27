@@ -1,25 +1,24 @@
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import { msg } from "gt-react";
 
-import { resolvePullRequestAuthorFilter } from "@exodus/contracts";
-import type {
-  EnvironmentId,
-  PullRequestListEntry,
-  PullRequestListProjectError,
-  PullRequestListResult,
-  ProjectId,
-  RepositoryIdentity,
-  PullRequestAction,
-  PullRequestActor,
-  PullRequestDiffStat,
-  PullRequestInvolvement,
-  PullRequestLabel,
-  PullRequestListCursors,
-  PullRequestListFilters,
-  PullRequestListState,
-  PullRequestState,
-  PullRequestSummary,
-} from "@exodus/contracts";
+import {
+  resolvePullRequestAuthorFilter,
+  type PullRequestListEntry,
+  type PullRequestListProjectError,
+  type PullRequestListResult,
+  type PullRequestAction,
+  type PullRequestActor,
+  type PullRequestDiffStat,
+  type PullRequestInvolvement,
+  type PullRequestLabel,
+  type PullRequestListCursors,
+  type PullRequestListFilters,
+  type PullRequestListState,
+  type PullRequestState,
+  type PullRequestSummary,
+} from "@exodus/contracts/workspace";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { RepositoryIdentity } from "@exodus/contracts/host";
 
 import { isStalePullRequestReply } from "@exodus/client-runtime/pull-request-reply";
 import { toSortableTimestamp } from "@exodus/client-runtime/state/thread-sort";

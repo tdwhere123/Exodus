@@ -18,17 +18,19 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { afterEach, describe, expect, it } from "@effect/vitest";
 import {
   CommandId,
-  ComposerContextId,
   EnvironmentId,
   MessageId,
   ProjectId,
   ProviderInstanceId,
   RuntimeRequestId,
   ThreadId,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2ShellSnapshot,
-  type ModelSelection,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { ComposerContextId } from "@exodus/contracts/content";
+import type {
+  OrchestrationV2ThreadShell,
+  OrchestrationV2ShellSnapshot,
+  ModelSelection,
+} from "@exodus/contracts/execution";
 import { onTestFinished, vi } from "vite-plus/test";
 
 import { buildIncomingShareDraft } from "../features/sharing/incoming-share-model";

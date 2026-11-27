@@ -1,6 +1,6 @@
 import type { EnvironmentPresentation, NetworkStatus } from "@exodus/client-runtime/connection";
 import type { EnvironmentCatalogState } from "@exodus/client-runtime/state/connections";
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { createEnvironmentSummaryAtoms } from "@exodus/client-runtime/state/presentation";
 import { Atom } from "effect/reactivity";
 

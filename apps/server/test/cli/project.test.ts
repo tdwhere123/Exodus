@@ -13,9 +13,9 @@ import {
   EventId,
   ProviderInstanceId,
   ThreadId,
-  type OrchestrationV2AppThread,
   type ProjectId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
 import * as NetService from "@exodus/shared/Net";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

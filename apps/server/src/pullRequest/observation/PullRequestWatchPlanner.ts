@@ -1,13 +1,13 @@
 import {
   PullRequestOperationError,
-  type ProjectId,
   type PullRequestActivity,
   type PullRequestComment,
   type PullRequestDetail,
   type PullRequestRef,
   type ThreadPullRequestLink,
   type ThreadPullRequestWatch,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ProviderChangeRequestWatchFingerprint } from "@exodus/source-control-core/server/PullRequestProvider";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

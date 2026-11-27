@@ -4,7 +4,7 @@ import {
   type DesktopAppActivationFailure,
   type DesktopAppActivationRequest,
   type DesktopAppActivationResponse,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 
 interface PendingActivation {
   readonly request: DesktopAppActivationRequest;

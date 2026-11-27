@@ -1,9 +1,9 @@
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
-  MessageId,
   type AssistantCitation,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import { MessageId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { useGT } from "gt-react";
 import { QuoteIcon } from "lucide-react";
 import { use, useEffect, useLayoutEffect, useRef, useState } from "react";

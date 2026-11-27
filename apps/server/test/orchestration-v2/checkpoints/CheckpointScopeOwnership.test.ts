@@ -14,7 +14,7 @@ import {
   ProviderThreadId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import * as CheckpointDiffQuery from "../../../src/checkpointing/CheckpointDiffQuery.ts";
 import * as CheckpointStore from "../../../src/checkpointing/CheckpointStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";

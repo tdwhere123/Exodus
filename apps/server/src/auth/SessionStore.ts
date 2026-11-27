@@ -1,15 +1,15 @@
+import { AuthSessionId } from "@exodus/contracts/protocol/identity";
 import {
-  AuthSessionId,
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
   AuthEnvironmentScopes,
+  AuthWebSocketTicketUse,
   type AuthClientMetadata,
   type AuthClientSession,
   type AuthEnvironmentScope,
-  AuthWebSocketTicketUse,
-  RuntimeMode,
   type ServerAuthSessionMethod,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { RuntimeMode } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";

@@ -1,4 +1,4 @@
-import type { ServerProcessSignal } from "@exodus/contracts";
+import type { ServerProcessSignal } from "@exodus/contracts/host";
 import { T, useGT, Var } from "gt-react";
 
 import { InlineButton } from "../ui/button";

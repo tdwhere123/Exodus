@@ -1,4 +1,4 @@
-import { ProjectId } from "@exodus/contracts";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
 import { resolveToolCeiling } from "@exodus/provider-core/server/toolCeiling";
 import { describe, expect, it } from "@effect/vitest";
 import { Schema } from "effect";

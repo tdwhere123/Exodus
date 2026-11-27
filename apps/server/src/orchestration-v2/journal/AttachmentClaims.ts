@@ -5,7 +5,7 @@ import {
   ChatAttachmentId,
   getProviderAttachmentLimitError,
   type ChatAttachment,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { isSvgAttachment } from "@exodus/shared/image";

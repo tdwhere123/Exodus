@@ -1,6 +1,7 @@
 import { type EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
 import type { MarkedText } from "@exodus/client-runtime/errors";
-import { EnvironmentId, ThreadId, type ServerConfig } from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ServerConfig } from "@exodus/contracts/host";
 
 export interface EnvironmentRuntimeState {
   readonly connectionState: EnvironmentConnectionPhase;

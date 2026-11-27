@@ -10,7 +10,7 @@ import {
   type EnvironmentRequestInvalidError,
   type EnvironmentResourceNotFoundError,
   type EnvironmentScopeRequiredError,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as HttpObservability from "@exodus/shared/httpObservability";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

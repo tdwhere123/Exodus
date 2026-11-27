@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
-import { EnvironmentId, PastedTextAttachmentSource } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { PastedTextAttachmentSource } from "@exodus/contracts/content";
 
 export const DraftComposerImageAttachmentSchema = Schema.Struct({
   id: Schema.String,

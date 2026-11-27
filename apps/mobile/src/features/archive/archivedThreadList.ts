@@ -6,7 +6,7 @@ import {
   type EnvironmentThreadShell,
 } from "@exodus/client-runtime/state/shell";
 import { threadSearchSubject } from "@exodus/client-runtime/state/thread-search";
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@exodus/shared/paletteSearch";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";

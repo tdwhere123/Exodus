@@ -1,10 +1,8 @@
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
-  EnvironmentId,
-  MessageId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   expandAssistantCitationsForProvider,
   serializeAssistantCitation,

@@ -1,4 +1,4 @@
-import type { PullRequestState } from "@exodus/contracts";
+import type { PullRequestState } from "@exodus/contracts/workspace";
 
 interface ObservedPullRequest {
   readonly state: PullRequestState;

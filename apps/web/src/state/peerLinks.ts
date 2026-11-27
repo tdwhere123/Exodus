@@ -9,7 +9,8 @@ import {
   createPeerLinkEnvironmentAtoms,
   linkThroughRoutes,
 } from "@exodus/client-runtime/state/peerLinks";
-import { AuthAccessReadScope, AuthAccessWriteScope, type EnvironmentId } from "@exodus/contracts";
+import { AuthAccessReadScope, AuthAccessWriteScope } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 import { useEffect, useEffectEvent } from "react";

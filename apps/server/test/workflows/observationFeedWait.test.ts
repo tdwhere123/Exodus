@@ -1,5 +1,9 @@
 import { assert, it } from "@effect/vitest";
-import { EntityVersion, ObservationSubscriptionId, Revision } from "@exodus/contracts/exodus";
+import {
+  EntityVersion,
+  ObservationSubscriptionId,
+  Revision,
+} from "@exodus/contracts/protocol/identity";
 import type { ObservationFactBatch } from "@exodus/observation-core/collector";
 import { ObservationChangeFeed, type ObservationConsumerScope, type ObservationFeedCursor } from "@exodus/observation-core/feed";
 import { ObservationFactSink } from "@exodus/observation-core/sink";

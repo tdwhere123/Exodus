@@ -1,9 +1,9 @@
 import {
   SPEECH_MAX_OPTIONS_BYTES,
+  SpeechTranscriptionOptions,
   type SpeechCustomWords,
   type SpeechBenchmarkTier,
-  SpeechTranscriptionOptions,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
 import * as Schema from "effect/Schema";
 import recommendationPolicy from "./speechRecommendationPolicy.json" with { type: "json" };
 

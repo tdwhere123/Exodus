@@ -11,12 +11,12 @@ import {
   EnvironmentId,
   MessageId,
   ProjectId,
-  type PullRequestRef,
-  type ProviderInstanceId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
-import { ExecutionSnapshot, ExecutionSnapshotId } from "@exodus/contracts/exodus";
+  type ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
+import type { PullRequestRef } from "@exodus/contracts/workspace";
+import { ExecutionSnapshot, ExecutionSnapshotId } from "@exodus/contracts/execution";
 import * as FeatureFlags from "@exodus/shared/FeatureFlags";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";

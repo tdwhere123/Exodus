@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@exodus/contracts";
+import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 
 import { messageSteeringInput } from "./message_steering/input.ts";
 import { assertPiMessageSteeringOutput } from "./message_steering/pi_output.ts";

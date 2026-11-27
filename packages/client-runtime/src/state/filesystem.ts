@@ -1,10 +1,10 @@
 import {
   AuthFilesystemReadScope,
-  type FilesystemBrowseEntry,
-  WS_METHODS,
   sessionGrantsScope,
   type SessionGrantInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { FilesystemBrowseEntry } from "@exodus/contracts/workspace";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { scoreQueryMatch } from "@exodus/shared/searchRanking";
 import { Atom } from "effect/reactivity";
 

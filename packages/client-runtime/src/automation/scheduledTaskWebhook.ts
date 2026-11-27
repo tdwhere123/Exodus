@@ -3,7 +3,7 @@ import {
   MAX_WEBHOOK_FILTERS,
   ScheduledTaskWebhookFilter,
   type ScheduledTaskWebhookFilterOp,
-} from "@exodus/contracts";
+} from "@exodus/contracts/legacy-ade";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { mFallback, msg } from "gt-i18n";

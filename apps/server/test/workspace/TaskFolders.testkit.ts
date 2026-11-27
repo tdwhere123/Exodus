@@ -1,8 +1,6 @@
-import {
-  type OrchestrationV2ThreadShell,
-  ProjectId,
-  type ProjectTrackedFolder,
-} from "@exodus/contracts";
+import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ProjectTrackedFolder } from "@exodus/contracts/workspace";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

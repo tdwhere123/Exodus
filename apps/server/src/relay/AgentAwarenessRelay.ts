@@ -1,18 +1,20 @@
 import type { AgentAwarenessThread } from "../orchestration-v2/projection/ProjectionStore.ts";
 import {
   isListedThreadLineage,
-  type EnvironmentId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2TurnItem,
-  type Project,
-  type RuntimeRequestId,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type {
+  EnvironmentId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import type { Project } from "@exodus/contracts/workspace";
 import {
   RelayApi,
   type RelayAgentActivityPublishProofPayload,
   type RelayAgentActivityState,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import {
   type SubagentRequestAwareness,
   projectThreadAwarenessV2,

@@ -15,18 +15,27 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
+import {
+  ProviderInstanceId,
+  type EnvironmentId,
+  type ProjectId,
+  type ScheduledTaskId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   ModelSelection,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
-  ProjectId,
-  ScheduledTask,
-  ScheduledTaskId,
-  ScheduledTaskThreadMode,
-  ScheduledTaskUpsertInput,
-  ScheduledTaskWebhookDeliverySummary,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import {
+  MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
+  MAX_WEBHOOK_FILTERS,
+  MIN_SCHEDULED_TASK_INTERVAL_MS,
+  scheduledTaskThreadMode,
+  type ScheduledTask,
+  type ScheduledTaskThreadMode,
+  type ScheduledTaskUpsertInput,
+  type ScheduledTaskWebhookDeliverySummary,
+} from "@exodus/contracts/legacy-ade";
 import {
   DEFAULT_WEBHOOK_PROMPT,
   emptyWebhookFilterDraft,
@@ -37,14 +46,7 @@ import {
 } from "@exodus/client-runtime/scheduled-task-webhook";
 import { scheduleTimeZoneLabel } from "@exodus/client-runtime/scheduled-task-time-zone";
 import { scheduledTaskWorktreeBaseRef } from "@exodus/client-runtime/scheduled-task-worktree";
-import {
-  MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
-  MAX_WEBHOOK_FILTERS,
-  MIN_SCHEDULED_TASK_INTERVAL_MS,
-  ProviderInstanceId,
-  resolveEnvironmentMachineKind,
-  scheduledTaskThreadMode,
-} from "@exodus/contracts";
+import { resolveEnvironmentMachineKind } from "@exodus/contracts/host";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -85,7 +87,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { WorktreeBaseBranchPicker } from "../WorktreeBaseBranchPicker";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ConnectionStatusDot, connectionPhaseDotClassName } from "../ConnectionStatusDot";
-import { AuthOrchestrationOperateScope } from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import { resolvePastedPath } from "@exodus/shared/path";
 import { readEnvironmentScope } from "~/state/session";
 import { useSettingsScope } from "./SettingsScopeContext";

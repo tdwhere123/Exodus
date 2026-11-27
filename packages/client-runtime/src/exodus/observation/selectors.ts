@@ -1,19 +1,20 @@
-import type { ProjectId } from "@exodus/contracts";
 import type {
-  AutomationGrant,
+  ProjectId,
   BotId,
+  ObservationEventId,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+} from "@exodus/contracts/protocol/identity";
+import type { AutomationGrant, SourceDisclosureGrant } from "@exodus/contracts/automation";
+import type {
   ObservationCoverageInterval,
   ObservationCoverageMode,
   ObservationCursor,
   ObservationDelivery,
-  ObservationEventId,
   ObservationRule,
-  ObservationRuleId,
   ObservationSubscription,
-  ObservationSubscriptionId,
-  SourceDisclosureGrant,
-  SourceRevisionRef,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/observation";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
 
 import type { ObservationProjectionState } from "./state.ts";
 

@@ -1,11 +1,6 @@
-import type { ProjectId } from "@exodus/contracts";
-import type {
-  BindingId,
-  HandoffId,
-  SourceId,
-  SourceRef,
-  SourceRevisionRef,
-} from "@exodus/contracts/exodus";
+import type { ProjectId, BindingId, SourceId } from "@exodus/contracts/protocol/identity";
+import type { HandoffId } from "@exodus/contracts/conversation";
+import type { SourceRef, SourceRevisionRef } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";

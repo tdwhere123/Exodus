@@ -1,12 +1,13 @@
-import {
-  CommandId,
-  type OrchestrationProjectShell,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ThreadShell,
-  type PullRequestSummary,
-  type ThreadId,
-  type ThreadLinkedPullRequest,
-} from "@exodus/contracts";
+import { CommandId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationProjectShell,
+  PullRequestSummary,
+  ThreadLinkedPullRequest,
+} from "@exodus/contracts/workspace";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ThreadShell,
+} from "@exodus/contracts/execution";
 import { makeDrainableWorker } from "@exodus/shared/DrainableWorker";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

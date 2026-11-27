@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { isPrivateNetworkHost, isPublicFaviconHost } from "@exodus/shared/hostClassification";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 

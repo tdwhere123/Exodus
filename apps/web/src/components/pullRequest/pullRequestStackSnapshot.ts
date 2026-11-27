@@ -1,4 +1,8 @@
-import type { PullRequestRef, PullRequestStack, ThreadPullRequestLink } from "@exodus/contracts";
+import type {
+  PullRequestRef,
+  PullRequestStack,
+  ThreadPullRequestLink,
+} from "@exodus/contracts/workspace";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";

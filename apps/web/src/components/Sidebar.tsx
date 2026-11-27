@@ -2,7 +2,8 @@ import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
-import { type EnvironmentId, type ScopedProjectRef } from "@exodus/contracts";
+import { ProjectId, type EnvironmentId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ScopedProjectRef, ContextMenuSource, ScopedThreadRef } from "@exodus/contracts/host";
 import type { EnvironmentServerConfig } from "@exodus/client-runtime/connection";
 import {
   dropThreadContext,
@@ -56,13 +57,7 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@exodus/client-runtime/environment";
-import {
-  AuthOrchestrationOperateScope,
-  type ContextMenuSource,
-  ProjectId,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
   resolveListedAncestorThreadRef,
   type OlderSettledScope,

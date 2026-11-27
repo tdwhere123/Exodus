@@ -2,13 +2,8 @@ import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
   type EnvironmentThreadState,
 } from "@exodus/client-runtime/state/threads";
-import {
-  EnvironmentId,
-  MessageId,
-  RunId,
-  ThreadId,
-  type OrchestrationV2ThreadShell,
-} from "@exodus/contracts";
+import { EnvironmentId, MessageId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
 import { makeThreadProjectionFixture } from "../test-fixtures";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";

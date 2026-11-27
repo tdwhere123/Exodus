@@ -6,15 +6,13 @@ import {
   selectableProviderOptionChoices,
   isReasoningSelect,
 } from "@exodus/client-runtime/model-traits";
-import {
-  type ModelSelection,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type ProviderOptionDescriptor,
-  type ProviderOptionSelection,
-  type ScopedThreadRef,
-  type ServerProviderModel,
-} from "@exodus/contracts";
+import type {
+  ModelSelection,
+  ProviderOptionDescriptor,
+  ProviderOptionSelection,
+} from "@exodus/contracts/execution";
+import type { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef, ServerProviderModel } from "@exodus/contracts/host";
 import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentLabel,

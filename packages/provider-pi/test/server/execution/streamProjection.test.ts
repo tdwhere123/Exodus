@@ -7,8 +7,8 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
-  type OrchestrationV2ProviderTurn,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ProviderTurn } from "@exodus/contracts/execution";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import type { ProviderAdapterV2Event } from "@exodus/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";

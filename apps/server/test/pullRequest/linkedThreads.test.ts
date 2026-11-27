@@ -1,10 +1,9 @@
-import {
-  ProjectId,
-  ThreadId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type ThreadPullRequestLink,
-} from "@exodus/contracts";
+import { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+} from "@exodus/contracts/execution";
+import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import { assert, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

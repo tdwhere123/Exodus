@@ -1,12 +1,14 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DEFAULT_SERVER_SETTINGS,
-  GitCommandError,
   type ServerSettings,
   type ServerSettingsPatch,
+} from "@exodus/contracts/host";
+import {
+  GitCommandError,
   VcsProcessExitError,
   VcsProcessSpawnError,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { applyServerSettingsPatch } from "@exodus/shared/serverSettings";
 import * as SourceControlHost from "@exodus/source-control-core/server/SourceControlHost";
 import * as Context from "effect/Context";

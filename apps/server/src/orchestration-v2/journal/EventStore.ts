@@ -1,11 +1,12 @@
+import type {
+  ApplicationProjectEvent,
+  ApplicationStoredEvent,
+} from "@exodus/contracts/protocol/projection";
+import { CommandId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  type ApplicationProjectEvent,
-  type ApplicationStoredEvent,
-  CommandId,
   OrchestrationV2DomainEvent,
   OrchestrationV2StoredEvent,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -18,7 +18,8 @@ import {
 } from "@exodus/client-runtime/thread-pull-request-compatibility";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
-import { AuthOrchestrationOperateScope, type ThreadPullRequestLink } from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import * as Clipboard from "expo-clipboard";
 import { useGT } from "gt-react-native";
 

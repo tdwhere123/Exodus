@@ -1,10 +1,10 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import {
+  SshDeviceHostConfig,
   type DeviceHostSummary,
   type DevicePlatformAvailability,
-  type EnvironmentId,
-  SshDeviceHostConfig,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 

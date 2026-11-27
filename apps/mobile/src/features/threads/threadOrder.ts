@@ -5,7 +5,7 @@ import {
   planPinnedReorder,
 } from "@exodus/client-runtime/state/thread-sort";
 import { effectiveSnoozed } from "@exodus/client-runtime/state/thread-settled";
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";

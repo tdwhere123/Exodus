@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { EnvironmentId, ProjectId, RuntimeMode } from "@exodus/contracts";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { RuntimeMode } from "@exodus/contracts/execution";
 
 const testState = vi.hoisted(() => {
   type ProjectFile = { readonly defaultThreadEnvMode?: "local" | "worktree" } | null;
@@ -160,10 +161,8 @@ vi.mock("@exodus/client-runtime/environment", () => ({
   scopeProjectRef: (environmentId: string, projectId: string) => ({ environmentId, projectId }),
   scopeThreadRef: (environmentId: string, threadId: string) => ({ environmentId, threadId }),
 }));
-vi.mock("@exodus/contracts", () => ({
-  DEFAULT_RUNTIME_MODE: "default",
+vi.mock("@exodus/contracts/host", () => ({
   DEFAULT_SERVER_SETTINGS: {},
-  ProviderDriverKind: { make: (value: string) => value },
 }));
 vi.mock("@exodus/shared/projectSettings", () => ({
   resolveProjectSettings: (

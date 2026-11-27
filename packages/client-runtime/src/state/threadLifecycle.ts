@@ -1,9 +1,8 @@
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadShell,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

@@ -6,7 +6,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { ChildProcessSpawner } from "effect/process";
 
-import { VcsProcessExitError } from "@exodus/contracts";
+import { VcsProcessExitError } from "@exodus/contracts/workspace";
 
 import type * as SourceControlHost from "@exodus/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@exodus/source-control-testing/TestSourceControlHost";

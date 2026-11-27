@@ -16,9 +16,9 @@ import {
   type AuthEnvironmentScope,
   type AuthGrantScope,
   type AuthPairingCredentialResult,
-  type AdvertisedEndpoint,
-  type EnvironmentId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { AdvertisedEndpoint } from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

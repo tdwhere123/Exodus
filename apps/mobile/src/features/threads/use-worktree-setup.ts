@@ -1,4 +1,5 @@
-import type { EnvironmentId, ThreadId, WorktreeSetupSnapshot } from "@exodus/contracts";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { WorktreeSetupSnapshot } from "@exodus/contracts/workspace";
 import { resolveVisibleWorktreeSetup } from "@exodus/client-runtime/worktree-setup";
 import { useState } from "react";
 import { useEnvironmentQuery } from "../../state/query";

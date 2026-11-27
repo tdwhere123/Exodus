@@ -1,32 +1,34 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EventId, ProjectId } from "@exodus/contracts";
 import {
-  AutomationGrant,
+  EventId,
+  ProjectId,
   AutomationGrantId,
   BotId,
   ConversationId,
   EntityVersion,
-  ObservationCorrelation,
   ObservationCorrelationId,
-  ObservationCoverageInterval,
-  ObservationCursor,
-  ObservationDelivery,
   ObservationDeliveryId,
-  ObservationEvent,
   ObservationEventId,
-  ObservationProjectionStreamItem,
-  ObservationRule,
   ObservationRuleId,
-  ObservationSubscription,
   ObservationSubscriptionId,
-  ProjectionCursor,
   RequestId,
   Revision,
   RoomId,
-  SourceDisclosureGrant,
   SourceDisclosureId,
   SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { AutomationGrant, SourceDisclosureGrant } from "@exodus/contracts/automation";
+import {
+  ObservationCorrelation,
+  ObservationCoverageInterval,
+  ObservationCursor,
+  ObservationDelivery,
+  ObservationEvent,
+  ObservationProjectionStreamItem,
+  ObservationRule,
+  ObservationSubscription,
+} from "@exodus/contracts/observation";
+import { ProjectionCursor } from "@exodus/contracts/protocol/projection";
 import * as Schema from "effect/Schema";
 
 import { makeCommandEnvelope } from "../../../src/exodus/command.ts";

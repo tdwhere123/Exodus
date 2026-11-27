@@ -11,7 +11,7 @@ import {
   type IssueCapabilities,
   type IssueEvent,
   type IssueViewerPermissions,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import {
   IssueTrackerError,
   type IssueInvolvementFilter,

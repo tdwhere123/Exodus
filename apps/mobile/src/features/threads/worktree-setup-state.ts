@@ -1,4 +1,5 @@
-import type { ThreadId, WorktreeSetupSnapshot } from "@exodus/contracts";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
+import type { WorktreeSetupSnapshot } from "@exodus/contracts/workspace";
 
 /** A subscription can close or replay an older value during the setup handoff. */
 export function resolveWorktreeSetupSnapshot(

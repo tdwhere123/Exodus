@@ -9,13 +9,7 @@ import {
   ContextTransferId,
   EventId,
   MessageId,
-  type ModelSelection,
   NodeId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -25,7 +19,15 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  ModelSelection,
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
 import { CodexProviderCapabilitiesV2 } from "./testkit/testProviderCapabilities.ts";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";

@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS, EnvironmentId, ProjectId } from "@exodus/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { DEFAULT_SIGNAL_EXPORT } from "@exodus/shared/observability";
 import * as OtelEnvironment from "@exodus/shared/otelEnvironment";
 import * as Deferred from "effect/Deferred";

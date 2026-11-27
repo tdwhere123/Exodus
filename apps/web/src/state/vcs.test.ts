@@ -1,4 +1,4 @@
-import type { VcsStatusResult } from "@exodus/contracts";
+import type { VcsStatusResult } from "@exodus/contracts/workspace";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 

@@ -1,7 +1,7 @@
 import { createEnvironmentProjectAtoms } from "@exodus/client-runtime/state/projects";
 import { createProjectEnvironmentAtoms } from "@exodus/client-runtime/state/projects";
 import { createEnvironmentRpcQueryAtomFamily } from "@exodus/client-runtime/state/runtime";
-import { WS_METHODS } from "@exodus/contracts";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";

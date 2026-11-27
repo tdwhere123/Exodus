@@ -5,8 +5,8 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ServerCommand,
   OrchestrationV2ThreadProjection,
-  RunId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { RunId } from "@exodus/contracts/protocol/identity";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { orchestrationV2WorktreePending } from "@exodus/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";

@@ -1,10 +1,10 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { NonNegativeInt } from "@exodus/contracts";
 import {
+  NonNegativeInt,
   ObservationRuleId,
   ObservationSubscriptionId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";

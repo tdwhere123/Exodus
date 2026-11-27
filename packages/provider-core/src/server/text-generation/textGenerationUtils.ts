@@ -1,4 +1,4 @@
-import { TextGenerationError } from "@exodus/contracts";
+import { TextGenerationError } from "@exodus/contracts/workspace";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

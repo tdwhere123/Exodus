@@ -1,10 +1,22 @@
-import type { CommandId, OrchestrationV2HistoricalMessage } from "@exodus/contracts";
 import {
-  ChatAttachment,
   CheckpointId,
   MessageId,
-  ModelSelection,
   NodeId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  PositiveInt,
+  ProviderSessionId,
+  ProviderThreadId,
+  ProviderTurnId,
+  RuntimeRequestId,
+  RunAttemptId,
+  RunId,
+  ThreadId,
+  TurnItemId,
+  type CommandId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  ModelSelection,
   OrchestrationV2AppThread,
   OrchestrationV2ConversationMessage,
   OrchestrationV2ExecutionNode,
@@ -21,20 +33,11 @@ import {
   OrchestrationV2TurnItem,
   ProviderApprovalDecision,
   ProviderInteractionMode,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  PositiveInt,
   ProviderUserInputAnswers,
-  ProviderSessionId,
-  ProviderThreadId,
-  ProviderTurnId,
   RuntimeMode,
-  RuntimeRequestId,
-  RunAttemptId,
-  RunId,
-  ThreadId,
-  TurnItemId,
-} from "@exodus/contracts";
+  type OrchestrationV2HistoricalMessage,
+} from "@exodus/contracts/execution";
+import { ChatAttachment } from "@exodus/contracts/content";
 import * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import type * as Effect from "effect/Effect";
@@ -575,7 +578,7 @@ export interface ProviderAdapterV2OpenSessionInput {
 
 export interface ProtectedProviderExecution {
   readonly identity: import("../sessions/mcpSession.ts").ExecutionRunIdentity;
-  readonly projectId: import("@exodus/contracts").ProjectId | null;
+  readonly projectId: import("@exodus/contracts/protocol/identity").ProjectId | null;
   readonly allowedToolIds: readonly string[];
   readonly skills: ReadonlyArray<{ readonly name: string; readonly path: string }>;
 }
@@ -773,7 +776,7 @@ export interface ProviderAdapterV2SessionRuntime {
       readonly model: string;
       readonly effort: string;
       readonly skills: ReadonlyArray<{ readonly name: string; readonly path: string }>;
-      readonly toolPolicyRevision?: import("@exodus/contracts/exodus").Revision;
+      readonly toolPolicyRevision?: import("@exodus/contracts/protocol/identity").Revision;
     },
     ProviderAdapterV2Error
   >;

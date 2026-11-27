@@ -12,24 +12,22 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
-import {
   BindingId,
-  deriveBotSkillId,
-  ExecutionSnapshotId,
   RequestId,
   Revision,
-  SetBotSkillsConfigCommand,
+} from "@exodus/contracts/protocol/identity";
+import { deriveBotSkillId, SetBotSkillsConfigCommand } from "@exodus/contracts/bot";
+import { ExecutionSnapshotId, ToolId } from "@exodus/contracts/execution";
+import {
   StartWorkerResult,
-  ToolId,
   WorkAnswerRuntimeRequestCommand,
   WorkRetryCommand,
   WorkCancelCommand,
   WorkStartWorkerCommand,
   WorkMarkUiDeliveredCommand,
   WorkMarkUserViewedCommand,
-  type CommandEnvelope,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/work";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Fiber from "effect/Fiber";

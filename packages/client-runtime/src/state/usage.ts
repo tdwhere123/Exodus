@@ -1,4 +1,5 @@
-import type { EnvironmentId, UsageModelFilter, UsageSummaryInput } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { UsageModelFilter, UsageSummaryInput } from "@exodus/contracts/execution";
 import * as Schema from "effect/Schema";
 import type { AtomRegistry } from "effect/reactivity";
 

@@ -1,4 +1,5 @@
-import { ComposerContextId, EnvironmentId } from "@exodus/contracts";
+import { ComposerContextId } from "@exodus/contracts/content";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextClipboardHtml,

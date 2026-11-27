@@ -1,4 +1,5 @@
-import type { ComposerContextRecord, EnvironmentId } from "@exodus/contracts";
+import type { ComposerContextRecord } from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { imageMimeType } from "@exodus/shared/image";
 import type { FilePreviewItem } from "../components/ui/FilePreviewModal.types";
 import { composerImageGallery } from "./composerImageGallery";

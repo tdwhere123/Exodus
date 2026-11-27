@@ -1,18 +1,19 @@
 import { createCommandPermissions } from "../../src/state/commandPermissions.ts";
 import { RpcPermissionGuard } from "../../src/rpc/client.ts";
 import { vi } from "vite-plus/test";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
-  EnvironmentId,
   AuthSourceControlWriteScope,
   AuthOrchestrationOperateScope,
-  ProjectId,
+  type AuthSessionState,
+} from "@exodus/contracts/access";
+import {
   PullRequestOperationError,
   SourceControlProviderKind,
-  WS_METHODS,
-  type AuthSessionState,
   type PullRequestListInput,
   type PullRequestListEntry,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 import * as Deferred from "effect/Deferred";

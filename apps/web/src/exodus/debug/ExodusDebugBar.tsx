@@ -1,6 +1,5 @@
 /* oxlint-disable exodus/no-untranslated-copy -- dev-only debug bar intentionally uses untranslated English labels */
-import type { ProjectId } from "@exodus/contracts";
-import type { BotId, RoomId } from "@exodus/contracts/exodus";
+import type { ProjectId, BotId, RoomId } from "@exodus/contracts/protocol/identity";
 import { BugIcon, ChevronDownIcon, ChevronUpIcon, RefreshCwIcon } from "lucide-react";
 import { useState } from "react";
 

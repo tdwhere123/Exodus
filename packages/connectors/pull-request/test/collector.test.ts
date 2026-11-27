@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import { SourceControlProviderKind } from "@exodus/contracts";
-import { ObservationInstant, ObservationSubscriptionId } from "@exodus/contracts/exodus";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
+import { ObservationInstant } from "@exodus/contracts/observation";
+import { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import {
   ObservationCollectBudget,
   ObservationFactBatch,

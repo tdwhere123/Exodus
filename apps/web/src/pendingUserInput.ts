@@ -1,10 +1,10 @@
 import type {
   PreviewAnnotationContextRecord,
-  PreviewAnnotationPayload,
   ReviewCommentContextRecord,
   ThreadContextRecord,
-  UserInputQuestion,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import type { PreviewAnnotationPayload } from "@exodus/contracts/host";
+import type { UserInputQuestion } from "@exodus/contracts/execution";
 import {
   projectComposerContextForProvider,
   replaceComposerContextReferences,

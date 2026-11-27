@@ -19,7 +19,8 @@ import { ChildProcessSpawner } from "effect/process";
 import * as Metric from "effect/Metric";
 import { assert, it } from "@effect/vitest";
 
-import { CheckpointRef, GitCommandError, VcsProcessExitError } from "@exodus/contracts";
+import { CheckpointRef } from "@exodus/contracts/protocol/identity";
+import { GitCommandError, VcsProcessExitError } from "@exodus/contracts/workspace";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import * as ServerConfig from "../../src/config.ts";

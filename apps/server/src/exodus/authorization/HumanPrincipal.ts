@@ -2,7 +2,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   type AuthEnvironmentScope,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
 
 const VERIFIED_HUMAN_PRINCIPAL_BRAND: unique symbol = Symbol.for(
   "@exodus/server/exodus/authorization/VerifiedHumanPrincipal",

@@ -7,13 +7,12 @@ import {
   CommandId,
   ProjectId,
   ProviderInstanceId,
-  ScheduledTaskError,
   ScheduledTaskId,
-  type ScheduledTaskUpsertInput,
   SecretRef,
   ThreadId,
-} from "@exodus/contracts";
-import { ObservationRuleId } from "@exodus/contracts/exodus";
+  ObservationRuleId,
+} from "@exodus/contracts/protocol/identity";
+import { ScheduledTaskError, type ScheduledTaskUpsertInput } from "@exodus/contracts/legacy-ade";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

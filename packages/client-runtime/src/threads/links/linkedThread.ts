@@ -1,12 +1,11 @@
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
-  PeerLinkClientPairingResult,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { PeerLinkClientPairingResult } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";

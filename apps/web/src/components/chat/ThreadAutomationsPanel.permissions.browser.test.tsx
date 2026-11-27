@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId, ScheduledTaskId, type ScheduledTask } from "@exodus/contracts";
+import { EnvironmentId, ThreadId, ScheduledTaskId } from "@exodus/contracts/protocol/identity";
+import type { ScheduledTask } from "@exodus/contracts/legacy-ade";
 import { expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({ allowed: true, toggle: vi.fn(), run: vi.fn() }));

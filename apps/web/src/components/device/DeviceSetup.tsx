@@ -1,7 +1,8 @@
 import { DeviceHostUpdates } from "./DeviceHostUpdates";
-import type { DevicePlatform, DeviceServiceState, EnvironmentId } from "@exodus/contracts";
+import type { DevicePlatform, DeviceServiceState } from "@exodus/contracts/workspace";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Check, CircleAlert } from "lucide-react";
-import { AuthSettingsWriteScope } from "@exodus/contracts";
+import { AuthSettingsWriteScope } from "@exodus/contracts/access";
 import { useAtomMount } from "@effect/atom-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";

@@ -4,22 +4,23 @@ import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-s
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   DEFAULT_SERVER_SETTINGS,
-  AuthSettingsWriteScope,
   requiredScopesForServerSettingsPatch,
-  type EnvironmentId,
-  type ProviderInstanceMutation,
-  type ProviderInstanceId,
   ServerSettings,
   type ServerSettingsPatch,
-  sessionGrantsScope,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import { AuthSettingsWriteScope, sessionGrantsScope } from "@exodus/contracts/access";
+import type {
+  EnvironmentId,
+  ProviderInstanceMutation,
+  ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
 import {
+  DEFAULT_CLIENT_SETTINGS,
   type ClientSettingsPatch,
   type ClientSettings,
-  DEFAULT_CLIENT_SETTINGS,
   type EnvironmentIdentificationMode,
   type UnifiedSettings,
-} from "@exodus/contracts/settings";
+} from "@exodus/contracts/host/settings";
 import { safeErrorLogAttributes } from "@exodus/client-runtime/errors";
 import {
   isAtomCommandInterrupted,

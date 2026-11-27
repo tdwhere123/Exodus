@@ -1,13 +1,16 @@
-import { NonNegativeInt, PositiveInt, ProjectId, TrimmedNonEmptyString } from "@exodus/contracts";
 import {
+  NonNegativeInt,
+  PositiveInt,
+  ProjectId,
+  TrimmedNonEmptyString,
   BotId,
   EntityVersion,
-  ObservationInstant,
   ObservationSubscriptionId,
   Revision,
   RoomId,
   SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { ObservationInstant } from "@exodus/contracts/observation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

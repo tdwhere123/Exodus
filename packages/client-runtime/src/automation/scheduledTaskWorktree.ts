@@ -1,4 +1,4 @@
-import type { VcsRef } from "@exodus/contracts";
+import type { VcsRef } from "@exodus/contracts/workspace";
 
 /** An empty base is automatic: the project's default branch, else `main` or `master`. */
 export function scheduledTaskWorktreeBaseRef(

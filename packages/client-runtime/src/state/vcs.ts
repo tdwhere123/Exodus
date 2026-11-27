@@ -1,11 +1,11 @@
-import {
-  type EnvironmentId,
-  type VcsListRefsInput,
-  type VcsListRefsResult,
-  type VcsRefreshStatusResult,
-  type VcsStatusResult,
-  WS_METHODS,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type {
+  VcsListRefsInput,
+  VcsListRefsResult,
+  VcsRefreshStatusResult,
+  VcsStatusResult,
+} from "@exodus/contracts/workspace";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { applyGitStatusStreamEvent } from "@exodus/shared/git";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

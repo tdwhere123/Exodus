@@ -1,4 +1,4 @@
-import type { ProjectIconOverride } from "@exodus/contracts";
+import type { ProjectIconOverride } from "@exodus/contracts/workspace";
 
 import type {
   SidebarProjectGroupMember,

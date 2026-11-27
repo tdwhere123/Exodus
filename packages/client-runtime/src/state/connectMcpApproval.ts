@@ -8,8 +8,8 @@ import type {
   AuthMcpApprovalDecisionRequest,
   AuthMcpApprovalDetails,
   AuthMcpAuthorizationRequest,
-  EnvironmentId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type * as HttpClient from "effect/http/HttpClient";

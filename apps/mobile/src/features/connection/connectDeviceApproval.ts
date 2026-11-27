@@ -1,4 +1,4 @@
-import type { AuthClientMetadata, AuthPairingLink } from "@exodus/contracts";
+import type { AuthClientMetadata, AuthPairingLink } from "@exodus/contracts/access";
 import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";

@@ -1,4 +1,4 @@
-import type { PullRequestDetail } from "@exodus/contracts";
+import type { PullRequestDetail } from "@exodus/contracts/workspace";
 import { Menu } from "../../components/ui/Menu";
 import { PullRequestCardRow } from "./PullRequestControls";
 import type { PullRequestAgentTask } from "./pullRequestAgentTasks";

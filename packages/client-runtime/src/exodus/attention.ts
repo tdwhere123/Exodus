@@ -1,15 +1,16 @@
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
-import type { ProjectId, ThreadId } from "@exodus/contracts";
 import type {
+  ProjectId,
+  ThreadId,
   BotId,
-  ObservationDelivery,
   ObservationRuleId,
   ObservationSubscriptionId,
-  ResourceRef,
   WorkItemId,
-  WorkWaitingReason,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { ObservationDelivery } from "@exodus/contracts/observation";
+import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
+import type { WorkWaitingReason } from "@exodus/contracts/work";
 
 import { selectActiveBots } from "./bots/selectors.ts";
 import { selectMainActiveProjectGrant, selectMainBindingForBot } from "./main/selectors.ts";

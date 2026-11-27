@@ -1,4 +1,4 @@
-import type { ServerEventLoopStall } from "@exodus/contracts";
+import type { ServerEventLoopStall } from "@exodus/contracts/host";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 

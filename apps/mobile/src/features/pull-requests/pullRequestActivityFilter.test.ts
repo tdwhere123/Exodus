@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { IsoDateTime, type PullRequestActivity, type PullRequestActor } from "@exodus/contracts";
+import { IsoDateTime } from "@exodus/contracts/protocol/identity";
+import type { PullRequestActivity, PullRequestActor } from "@exodus/contracts/workspace";
 import { DEFAULT_ACTIVITY_FILTER, filterPullRequestActivity } from "./pullRequestActivityFilter";
 
 const date = IsoDateTime.make("2026-10-11T00:00:00.000Z");

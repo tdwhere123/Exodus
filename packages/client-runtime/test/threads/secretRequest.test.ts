@@ -1,10 +1,6 @@
-import {
-  SecretProviderId,
-  SecretProviderKind,
-  SecretRequestError,
-  ThreadId,
-  TurnItemId,
-} from "@exodus/contracts";
+import { SecretProviderId, SecretRequestError } from "@exodus/contracts/access";
+import { SecretProviderKind } from "@exodus/contracts/host";
+import { ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

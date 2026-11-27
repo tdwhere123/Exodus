@@ -1,12 +1,10 @@
+import { EventId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import {
-  EventId,
   OrchestrationV2RpcSchemas,
-  ThreadId,
-  TurnItemId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2TurnItem,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import type * as RpcMessage from "effect/rpc/RpcMessage";

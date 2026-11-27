@@ -1,10 +1,10 @@
 import { useAtomCommand } from "~/state/use-atom-command";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   PullRequestReaction,
   PullRequestReactionContent,
   PullRequestRef,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { msg, useGT, useLocale, useMessages } from "gt-react";
 import { SmilePlusIcon } from "lucide-react";
 import { useState } from "react";

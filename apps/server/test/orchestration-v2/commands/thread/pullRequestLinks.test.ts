@@ -6,12 +6,13 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
-  type ThreadPullRequestLink,
-  type ThreadPullRequestWatch,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
+} from "@exodus/contracts/execution";
+import type { ThreadPullRequestLink, ThreadPullRequestWatch } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";

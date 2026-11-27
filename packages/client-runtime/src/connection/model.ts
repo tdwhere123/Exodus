@@ -1,5 +1,6 @@
-import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@exodus/contracts";
-import { RelayEnvironmentEndpointFailure } from "@exodus/contracts/relay";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ExecutionEnvironmentDescriptor } from "@exodus/contracts/host";
+import { RelayEnvironmentEndpointFailure } from "@exodus/contracts/host/relay";
 import * as Schema from "effect/Schema";
 
 import { MarkedText } from "../errors/translatable.ts";

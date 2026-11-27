@@ -1,11 +1,10 @@
+import { clampedPositiveInt, OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { NonNegativeInt } from "@exodus/contracts/protocol/identity";
 import {
-  clampedPositiveInt,
-  NonNegativeInt,
-  OrchestratorMcpFailure,
   PreviewAutomationError,
   PreviewListResult,
   PreviewTabId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import { ExodusToolCategoryTag } from "../../../exodus/tool-policy/toolExposurePolicy.ts";

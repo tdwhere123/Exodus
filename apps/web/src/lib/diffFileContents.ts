@@ -4,15 +4,15 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@exodus/client-runtime/state/runtime";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   PullRequestDiffFileContentsInput,
   PullRequestDiffFileContentsResult,
   PullRequestRef,
   ReviewDiffFileContentsInput,
   ReviewDiffFileContentsResult,
   ReviewDiffPreviewSourceKind,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 
 import { m } from "../i18n/messages";
 import { resolveFileDiffPath } from "./diffRendering";

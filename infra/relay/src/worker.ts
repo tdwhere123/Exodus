@@ -21,7 +21,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpApiScalar from "effect/http-api/HttpApiScalar";
 
-import { RelayApi } from "@exodus/contracts/relay";
+import { RelayApi } from "@exodus/contracts/host/relay";
 
 import {
   RELAY_HTTP_ROUTER_CONFIG,

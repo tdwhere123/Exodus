@@ -2,19 +2,21 @@ import {
   EnvironmentId,
   MessageId,
   NodeId,
-  type OrchestratorMcpThreadReadResult,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   RunAttemptId,
   RunId,
   ScheduledTaskId,
-  SECRET_REQUEST_UNSAVED_NOTE,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestratorMcpThreadReadResult } from "@exodus/contracts/legacy-ade";
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
+} from "@exodus/contracts/execution";
+import { SECRET_REQUEST_UNSAVED_NOTE } from "@exodus/contracts/access";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

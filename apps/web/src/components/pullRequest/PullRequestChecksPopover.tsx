@@ -1,11 +1,11 @@
 import type * as React from "react";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   PullRequestCheck,
   PullRequestChecksState,
   PullRequestRef,
-  ScopedThreadRef,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 

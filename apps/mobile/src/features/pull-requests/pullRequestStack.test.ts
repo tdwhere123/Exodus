@@ -1,5 +1,6 @@
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
-import { ProjectId, type PullRequestStack, type ThreadPullRequestLink } from "@exodus/contracts";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
+import type { PullRequestStack, ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 import {
   pullRequestLayerParams,

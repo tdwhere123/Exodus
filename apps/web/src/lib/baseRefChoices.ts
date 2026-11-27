@@ -1,4 +1,4 @@
-import type { VcsRef } from "@exodus/contracts";
+import type { VcsRef } from "@exodus/contracts/workspace";
 
 export interface BaseRefChoice {
   readonly id: string;

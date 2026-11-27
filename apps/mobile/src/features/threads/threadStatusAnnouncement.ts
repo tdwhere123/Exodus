@@ -1,5 +1,6 @@
 import type { ThreadActivitySnapshot } from "@exodus/client-runtime/state/thread-activity-announcement";
-import type { RunId, OrchestrationV2RunStatus } from "@exodus/contracts";
+import type { RunId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2RunStatus } from "@exodus/contracts/execution";
 
 export interface ThreadActivityInput {
   readonly approvalRequestId: string | null;

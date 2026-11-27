@@ -1,16 +1,17 @@
-import { OrchestratorMcpFailure } from "@exodus/contracts";
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
 import {
   CreateBotsToolName,
-  type BotBatchCreateItem,
-  type RequestId,
   PersonaDocumentTooLargeError,
-  type Revision,
-  RichViewCreateError,
-  type SourceId,
-  StartWorkerResult,
-  WorkStartWorkerCommand,
+  type BotBatchCreateItem,
+} from "@exodus/contracts/bot";
+import {
   RequestId as WorkRequestId,
-} from "@exodus/contracts/exodus";
+  type RequestId,
+  type Revision,
+  type SourceId,
+} from "@exodus/contracts/protocol/identity";
+import { RichViewCreateError } from "@exodus/contracts/content";
+import { StartWorkerResult, WorkStartWorkerCommand } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { ProjectId } from "@exodus/contracts";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
 
 import {
   type PendingReviewComment,

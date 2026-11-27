@@ -1,4 +1,4 @@
-import type { ThreadId } from "@exodus/contracts";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

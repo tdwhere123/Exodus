@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, ThreadId, type PullRequestRef } from "@exodus/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { PullRequestRef } from "@exodus/contracts/workspace";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";

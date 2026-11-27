@@ -1,12 +1,11 @@
+import { OrchestrationMessageContext, type ComposerContextId } from "@exodus/contracts/content";
 import {
-  type ComposerContextId,
   EnvironmentId,
   MessageId,
-  OrchestrationMessageContext,
   ThreadId,
   TurnItemId,
-  type PreviewAnnotationPayload,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { PreviewAnnotationPayload } from "@exodus/contracts/host";
 import * as Schema from "effect/Schema";
 
 import {

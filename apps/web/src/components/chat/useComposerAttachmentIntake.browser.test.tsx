@@ -2,10 +2,10 @@ import { useEffect } from "react";
 import {
   EnvironmentId,
   ProjectId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   RuntimeRequestId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@exodus/contracts/content";
 import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/environment";
 import { makeThreadRequestsResolvedAnnouncer } from "@exodus/client-runtime/state/thread-requests";
 import { expect, it, vi } from "vite-plus/test";

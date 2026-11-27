@@ -1,7 +1,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type { IssueTrackerKind } from "@exodus/contracts";
+import type { IssueTrackerKind } from "@exodus/contracts/workspace";
 import * as LinearDriver from "@exodus/issue-tracker-linear/server/driver";
 import {
   isStandaloneIssueTracker,

@@ -3,8 +3,8 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@exodus/client-runtime/environment";
-import type { ScopedThreadRef } from "@exodus/contracts";
-import type { ClientSettings } from "@exodus/contracts/settings";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import type { ClientSettings } from "@exodus/contracts/host/settings";
 import { createBrowserHistory, createHashHistory } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 

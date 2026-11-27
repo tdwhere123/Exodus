@@ -1,5 +1,6 @@
 import { scopeProjectRef } from "@exodus/client-runtime/environment";
-import { EnvironmentId, ProjectId, type ScopedThreadRef } from "@exodus/contracts";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 
 import {
   readPullRequestDetailSnapshot,

@@ -1,11 +1,13 @@
 import {
   CommandId,
-  CommandReceiptResultProof,
-  CommandReceiptResultProofJson,
   NonNegativeInt,
   ProjectId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import {
+  CommandReceiptResultProof,
+  CommandReceiptResultProofJson,
+} from "@exodus/contracts/execution";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

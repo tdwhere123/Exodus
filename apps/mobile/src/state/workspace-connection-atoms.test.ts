@@ -6,7 +6,8 @@ import {
 } from "@exodus/client-runtime/connection";
 import type { EnvironmentCatalogState } from "@exodus/client-runtime/state/connections";
 import type { EnvironmentShellSummary } from "@exodus/client-runtime/state/shell";
-import { EnvironmentId, type ServerConfig } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ServerConfig } from "@exodus/contracts/host";
 import * as Option from "effect/Option";
 import { Atom, AtomRegistry } from "effect/reactivity";
 

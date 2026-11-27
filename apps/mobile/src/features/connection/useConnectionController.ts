@@ -3,11 +3,11 @@ import {
   RelayConnectionRegistration,
   RelayConnectionTarget,
 } from "@exodus/client-runtime/connection";
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
   RelayClientEnvironmentRecord,
   RelayEnvironmentStatusResponse,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import { errorDisplayMessage } from "@exodus/client-runtime/errors";
 import { useMessages } from "gt-react-native";
 import * as Option from "effect/Option";

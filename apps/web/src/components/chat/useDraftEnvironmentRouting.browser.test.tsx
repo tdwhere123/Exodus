@@ -3,20 +3,20 @@ import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
 import { PrimaryConnectionTarget } from "@exodus/client-runtime/connection";
 import * as Option from "effect/Option";
 import type { EnvironmentPresentation } from "../../state/environments";
-import type { ServerProvider } from "@exodus/contracts";
+import type { ServerProvider } from "@exodus/contracts/host";
 import {
   scopedThreadKey,
   scopeProjectRef,
   scopeThreadRef,
 } from "@exodus/client-runtime/environment";
 import { createModelSelection } from "@exodus/shared/model";
-import { DEFAULT_UNIFIED_SETTINGS } from "@exodus/contracts/settings";
+import { DEFAULT_UNIFIED_SETTINGS } from "@exodus/contracts/host/settings";
 import {
   EnvironmentId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";

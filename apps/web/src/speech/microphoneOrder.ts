@@ -1,4 +1,4 @@
-import type { ClientSettings, VoiceMicrophoneEntry } from "@exodus/contracts";
+import type { ClientSettings, VoiceMicrophoneEntry } from "@exodus/contracts/host";
 
 import type { BrowserMicrophone } from "./browserMicrophones";
 

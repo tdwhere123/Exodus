@@ -10,7 +10,7 @@ import {
   DesktopAppActivationResponse,
   type DesktopAppActivationPlatform,
   type DesktopAppActivationRequest,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import {
   resolveDesktopAppControlAddress,
   type DesktopAppControlAddress,

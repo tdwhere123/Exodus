@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, ThreadId } from "@exodus/contracts";
-import type { RelayAgentActivityState } from "@exodus/contracts/relay";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { RelayAgentActivityState } from "@exodus/contracts/host/relay";
 import { makeAggregateState } from "./agentActivityAggregate.ts";
 import {
   attentionTransitionRows,

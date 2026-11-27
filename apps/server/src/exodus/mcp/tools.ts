@@ -1,25 +1,25 @@
-import { OrchestratorMcpFailure, ProjectId } from "@exodus/contracts";
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import {
+  ProjectId,
+  ConversationId,
+  EntityVersion,
+  Revision,
+  SourceId,
+  BotId,
+  RequestId,
+} from "@exodus/contracts/protocol/identity";
 import {
   BatchCreateBotsPayload,
   BotBatchCreateResultCard,
-  ConversationId,
   CreateBotsToolName,
-  EntityVersion,
   PERSONA_SELF_WRITE_TOOL_DESCRIPTION,
   PersonaDocumentWriteResult,
-  Revision,
-  RichUiPersistedComponent,
-  RichViewId,
-  RichViewStatus,
-  SourceId,
-  SourceRevisionRef,
-  StartWorkerPayload,
-  StartWorkerResult,
-  BotId,
-  RequestId,
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import { RichUiPersistedComponent, RichViewId, RichViewStatus } from "@exodus/contracts/content";
+import { SourceRevisionRef } from "@exodus/contracts/source";
+import { StartWorkerPayload, StartWorkerResult } from "@exodus/contracts/work";
 import { isExodusMcpToolAllowed } from "@exodus/provider-core/server/toolCeiling";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Context from "effect/Context";

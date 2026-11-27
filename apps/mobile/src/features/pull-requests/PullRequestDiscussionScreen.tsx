@@ -12,7 +12,10 @@ import {
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
-import { pullRequestConversationThreads, type PullRequestThreadComment } from "@exodus/contracts";
+import {
+  pullRequestConversationThreads,
+  type PullRequestThreadComment,
+} from "@exodus/contracts/workspace";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { ScrollView, View, type ScrollViewInstance } from "react-native";

@@ -1,5 +1,12 @@
-import type { HostResourcesSnapshot, PhysicalResourceOperationalNotice } from "@exodus/contracts";
-import { EntityVersion, Revision, type ObservationSubscriptionId } from "@exodus/contracts/exodus";
+import type {
+  HostResourcesSnapshot,
+  PhysicalResourceOperationalNotice,
+} from "@exodus/contracts/host";
+import {
+  EntityVersion,
+  Revision,
+  type ObservationSubscriptionId,
+} from "@exodus/contracts/protocol/identity";
 import type {
   NormalizedObservationFactInput,
   ObservationFactBatch,

@@ -1,17 +1,16 @@
 import { errorDisplayMessage } from "@exodus/client-runtime/errors";
 import {
   ClientSettingsSchema,
-  type ClientSettingsPatch,
-  type EnvironmentId,
   isNullableProjectSettingsOverride,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
-  type ProjectId,
+  ServerSettings,
+  type ClientSettingsPatch,
   type ProjectScopedServerSettingKey,
   type ProjectSettingsOverrides,
-  ServerSettings,
-  type ExodusProjectFile,
   type ServerSettingsPatch,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ExodusProjectFile } from "@exodus/contracts/workspace";
 import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
 import {
   clearProjectSettingsOverrides,

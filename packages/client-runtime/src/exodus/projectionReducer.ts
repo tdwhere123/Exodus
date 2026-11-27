@@ -1,29 +1,34 @@
 import {
   DomainProjectionStreamItem,
-  type Bot,
-  type BotModelReadiness,
-  type BotProjectGrant,
-  type BotSkillConfig,
-  type ChapterAnchorProjection,
-  type Conversation,
-  type CurrentBindingScope,
-  type CurrentExecutionBinding,
   type DomainProjectionChange,
   type DomainProjectionKey,
   type DomainProjectionSnapshot,
   type DomainProjectionSubscribeRequest,
-  type ExecutionBindingProjection,
-  type ForkProjection,
   type ProjectionCursor,
-  type RecipientDelivery,
-  type Room,
-  type RoomMember,
-  type RoomMessage,
-  type RoomMessagePublicationStatus,
-  type WorkAttemptProjection,
-  type WorkDeliveryProjection,
-  type WorkItemProjection,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/projection";
+import type {
+  Bot,
+  BotProjectGrant,
+  Conversation,
+  CurrentBindingScope,
+  CurrentExecutionBinding,
+  ExecutionBindingProjection,
+} from "@exodus/contracts/protocol/identity";
+import type { BotModelReadiness, BotSkillConfig } from "@exodus/contracts/bot";
+import type {
+  ChapterAnchorProjection,
+  ForkProjection,
+  RecipientDelivery,
+  Room,
+  RoomMember,
+  RoomMessage,
+  RoomMessagePublicationStatus,
+} from "@exodus/contracts/conversation";
+import type {
+  WorkAttemptProjection,
+  WorkDeliveryProjection,
+  WorkItemProjection,
+} from "@exodus/contracts/work";
 import * as Schema from "effect/Schema";
 
 const isDomainProjectionStreamItem = Schema.is(DomainProjectionStreamItem);

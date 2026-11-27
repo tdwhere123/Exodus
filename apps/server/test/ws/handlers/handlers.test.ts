@@ -2,29 +2,33 @@ import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+} from "@exodus/contracts/access";
+import {
   AuthSessionId,
-  DeviceHostId,
-  type DeviceServiceState,
-  ORCHESTRATION_V2_WS_METHODS,
   ProjectId,
   ProviderInstanceId,
-  RpcScopeAuthorization,
   ScheduledTaskId,
-  type ScheduledTaskListResult,
-  TaskFolderError,
   ThreadId,
   TurnItemId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  DeviceHostId,
+  TaskFolderError,
+  type DeviceServiceState,
+} from "@exodus/contracts/workspace";
+import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
+import {
+  RpcScopeAuthorization,
   WS_DOMAIN_RPC_GROUPS,
   WS_METHODS,
   WsRpcGroup,
-} from "@exodus/contracts";
-import {
   EXODUS_PERSONA_QUERY_METHODS,
   EXODUS_WS_METHODS,
   ExodusCommandRpcGroup,
   ExodusQueryRpcGroup,
   ExodusRpcGroup,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/rpc";
+import type { ScheduledTaskListResult } from "@exodus/contracts/legacy-ade";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as FeatureFlags from "@exodus/shared/FeatureFlags";
 import * as HostProcess from "@exodus/shared/HostProcess";

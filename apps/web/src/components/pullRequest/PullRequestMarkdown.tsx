@@ -2,12 +2,9 @@ import { T, useGT, Var } from "gt-react";
 import { ExternalLinkIcon, PaperclipIcon } from "lucide-react";
 import { markdownImageSourceFragment } from "@exodus/client-runtime/markdown-images";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
-import {
-  SOURCE_CONTROL_MEDIA_ASSET,
-  type AssetResource,
-  type EnvironmentId,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+import { SOURCE_CONTROL_MEDIA_ASSET, type AssetResource } from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { createContext, useContext } from "react";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 

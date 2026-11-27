@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {

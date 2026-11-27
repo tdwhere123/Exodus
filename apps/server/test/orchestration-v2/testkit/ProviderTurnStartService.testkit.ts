@@ -1,4 +1,4 @@
-import { SourceControlProviderError, SourceControlProviderKind } from "@exodus/contracts";
+import { SourceControlProviderError, SourceControlProviderKind } from "@exodus/contracts/workspace";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ServerConfig from "../../../src/config.ts";

@@ -2,24 +2,25 @@
 import * as NodeFSP from "node:fs/promises";
 import {
   CheckpointScopeId,
-  GitCommandError,
+  type ProjectId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import { GitCommandError, type TerminalSummary } from "@exodus/contracts/workspace";
+import {
   OrchestrationV2AppThreadJson,
   OrchestrationV2ProviderSessionJson,
-} from "@exodus/contracts";
+  type OrchestrationV2ThreadShell,
+} from "@exodus/contracts/execution";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type {
-  OrchestrationV2ThreadShell,
-  ProjectId,
   ServerSettings,
   ServerSettingsError,
-  TerminalSummary,
   WorktreeCleanupRules,
   StorageCleanupReport,
   StorageCleanupReportEntry,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { resolveWorktreeCleanup } from "@exodus/shared/projectSettings";
 import { resolveWorktreeT3Home } from "@exodus/shared/devHome";
 import { makeDrainableWorker } from "@exodus/shared/DrainableWorker";

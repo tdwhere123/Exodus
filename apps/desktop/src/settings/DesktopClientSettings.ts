@@ -1,4 +1,4 @@
-import { ClientSettingsSchema, type ClientSettings } from "@exodus/contracts";
+import { ClientSettingsSchema, type ClientSettings } from "@exodus/contracts/host";
 import { fromLenientJson } from "@exodus/shared/schemaJson";
 import { resolveSymlinkTarget } from "@exodus/shared/symlink";
 import * as Context from "effect/Context";

@@ -1,6 +1,6 @@
 import type { AtomCommandResult } from "@exodus/client-runtime/state/runtime";
 import type { VcsRef } from "@exodus/client-runtime/state/vcs";
-import { EnvironmentId } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";

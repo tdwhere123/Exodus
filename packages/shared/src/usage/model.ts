@@ -1,14 +1,13 @@
 import {
-  type CustomModelSetting,
   MODEL_SLUG_ALIASES_BY_PROVIDER,
   ModelCapabilities,
-  type ModelSelection,
   PI_DRIVER_KIND,
-  ProviderDriverKind,
-  ProviderInstanceId,
+  type CustomModelSetting,
+  type ModelSelection,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { copySorted } from "../host/Array.ts";

@@ -1,4 +1,4 @@
-import type { EnvironmentSpeechModel, SpeechBenchmarkTier } from "@exodus/contracts";
+import type { EnvironmentSpeechModel, SpeechBenchmarkTier } from "@exodus/contracts/content";
 import { T, useLocale, Var } from "gt-react";
 
 import { languageLabel } from "./SpeechLanguageSelect";

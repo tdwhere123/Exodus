@@ -2,7 +2,7 @@ import {
   formatProviderSubagentStatus,
   type ProviderSubagentStatus,
 } from "@exodus/client-runtime/state/thread-execution";
-import { isOrchestrationV2WorkActive } from "@exodus/contracts";
+import { isOrchestrationV2WorkActive } from "@exodus/contracts/execution";
 import { T, useGT, useMessages } from "gt-react";
 import { ArrowUpLeftIcon } from "lucide-react";
 import type { ReactNode } from "react";

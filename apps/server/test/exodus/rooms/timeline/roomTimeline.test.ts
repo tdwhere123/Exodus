@@ -8,17 +8,15 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
-import {
   BindingId,
   BotId,
   ConversationId,
   DeliveryId,
-  MessageId,
   Revision,
   RoomId,
   SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { MessageId } from "@exodus/contracts/conversation";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

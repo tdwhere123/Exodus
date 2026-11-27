@@ -1,9 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  AuthRelayReadScope,
-  type EnvironmentCloudLinkStateResult,
-  type EnvironmentId,
-} from "@exodus/contracts";
+import { AuthRelayReadScope } from "@exodus/contracts/access";
+import type { EnvironmentCloudLinkStateResult } from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import * as Cause from "effect/Cause";
 import { useGT, useMessages } from "gt-react";

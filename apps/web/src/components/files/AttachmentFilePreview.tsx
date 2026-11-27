@@ -1,6 +1,8 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { filePreviewDelimiter } from "@exodus/shared/delimitedPreview";
-import type { AssetResource, EnvironmentId, ScopedThreadRef } from "@exodus/contracts";
+import type { AssetResource } from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { formatAttachmentSize } from "@exodus/client-runtime/state/attachments";
 import { readFilePreviewResponse } from "@exodus/client-runtime/file-preview";
 import { settlePromise } from "@exodus/client-runtime/state/runtime";

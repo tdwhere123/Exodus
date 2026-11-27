@@ -1,18 +1,16 @@
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
-import type { UnifiedSettings } from "@exodus/contracts";
+import type { UnifiedSettings, ServerProvider } from "@exodus/contracts/host";
 import { useMessages } from "gt-react";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import {
-  type EnvironmentId,
-  type ModelSelection,
   ProviderInstanceId,
-  type ServerProvider,
+  type EnvironmentId,
   type ThreadId,
-  RuntimeMode,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { RuntimeMode, type ModelSelection } from "@exodus/contracts/execution";
 import type { deriveThreadStructureRuntime } from "@exodus/client-runtime/state/thread-execution";
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
 import { type SetStateAction } from "react";

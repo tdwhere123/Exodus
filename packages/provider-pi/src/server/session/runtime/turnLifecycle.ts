@@ -1,5 +1,5 @@
 import { modelSelectionsEqual } from "@exodus/shared/model";
-import { type OrchestrationV2ProviderTurn } from "@exodus/contracts";
+import type { OrchestrationV2ProviderTurn } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

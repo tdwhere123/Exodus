@@ -1,5 +1,5 @@
-import type { ExecutionEnvironmentCapabilities } from "@exodus/contracts";
-import { ThreadId } from "@exodus/contracts";
+import type { ExecutionEnvironmentCapabilities } from "@exodus/contracts/host";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "@effect/vitest";
 import {
   canStartThreadPullRequestWatch,

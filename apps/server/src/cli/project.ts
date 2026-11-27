@@ -1,12 +1,11 @@
+import { AuthStandardClientScopes } from "@exodus/contracts/access";
+import { CommandId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { EnvironmentHttpCommonError } from "@exodus/contracts/host";
 import {
-  AuthStandardClientScopes,
-  CommandId,
-  EnvironmentHttpCommonError,
   PROJECT_TRACKED_FOLDERS_MAX,
   type ProjectMutation,
   type ProjectSnapshot,
-  ProjectId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

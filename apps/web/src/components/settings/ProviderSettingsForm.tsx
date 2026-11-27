@@ -5,13 +5,13 @@ import {
   acceptsSecretReference,
   isSecretReference,
   isSecretSetting,
-  type EnvironmentId,
   type ProviderSettingsFormAnnotation,
   type ProviderSettingsFormControl,
   type ProviderSettingsFormOption,
   type ProviderSettingsFormSchemaAnnotation,
-  type SecretReference,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { SecretReference } from "@exodus/contracts/access";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { XIcon } from "lucide-react";
 

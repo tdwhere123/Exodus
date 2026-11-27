@@ -6,53 +6,65 @@ import {
   getExodusEnvironmentStreams,
 } from "@exodus/client-runtime/exodus";
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
-import { EventId, PositiveInt, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
 import {
+  EventId,
+  PositiveInt,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
   AnchorId,
-  AutomationGrant,
   AutomationGrantId,
   BindingId,
   Bot,
   BotId,
-  ChapterAnchorProjection,
-  CommandReceipt,
   Conversation,
   ConversationId,
   CurrentExecutionBinding,
   DeliveryId,
-  DomainProjectionStreamItem,
   EntityVersion,
   ExecutionBindingProjection,
-  ForkProjection,
-  HandoffId,
-  MessageId,
-  ObservationCoverageInterval,
-  ObservationCursor,
-  ObservationDelivery,
   ObservationDeliveryId,
   ObservationEventId,
-  ObservationProjectionStreamItem,
-  ObservationRule,
   ObservationRuleId,
-  ObservationSubscription,
   ObservationSubscriptionId,
-  ProjectionCursor,
   ReceiptId,
   RequestId,
   Revision,
-  Room,
   RoomId,
-  RoomMember,
-  SourceDisclosureGrant,
   SourceDisclosureId,
   SourceId,
-  ToolId,
   WorkAttemptId,
+  WorkItemId,
+} from "@exodus/contracts/protocol/identity";
+import { AutomationGrant, SourceDisclosureGrant } from "@exodus/contracts/automation";
+import {
+  ChapterAnchorProjection,
+  ForkProjection,
+  HandoffId,
+  MessageId,
+  Room,
+  RoomMember,
+} from "@exodus/contracts/conversation";
+import { CommandReceipt } from "@exodus/contracts/protocol/command";
+import {
+  DomainProjectionStreamItem,
+  ProjectionCursor,
+} from "@exodus/contracts/protocol/projection";
+import {
+  ObservationCoverageInterval,
+  ObservationCursor,
+  ObservationDelivery,
+  ObservationProjectionStreamItem,
+  ObservationRule,
+  ObservationSubscription,
+} from "@exodus/contracts/observation";
+import { ToolId } from "@exodus/contracts/execution";
+import {
   WorkAttemptProjection,
   WorkDeliveryProjection,
-  WorkItemId,
   WorkItemProjection,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/work";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 

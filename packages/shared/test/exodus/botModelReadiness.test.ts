@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderModel,
-} from "@exodus/contracts";
-import { BotId } from "@exodus/contracts/exodus";
+import { ProviderDriverKind, ProviderInstanceId, BotId } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
 
 import { evaluateBotModelReadiness, resolveEffectiveEffort } from "../../src/exodus/botModelReadiness.ts";
 

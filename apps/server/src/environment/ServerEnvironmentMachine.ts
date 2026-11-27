@@ -1,4 +1,4 @@
-import { EnvironmentMachineKind } from "@exodus/contracts";
+import { EnvironmentMachineKind } from "@exodus/contracts/host";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";

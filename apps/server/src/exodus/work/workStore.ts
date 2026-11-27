@@ -1,22 +1,27 @@
-import type { IsoDateTime, NodeId, ProjectId, RunId, ThreadId } from "@exodus/contracts";
 import {
+  DeliveryId,
+  EntityVersion,
+  WorkAttemptId,
+  WorkItemId,
+  type IsoDateTime,
+  type NodeId,
+  type ProjectId,
+  type RunId,
+  type ThreadId,
   type BindingId,
   type BotId,
-  DeliveryId,
-  type DomainProjectionChange,
-  EntityVersion,
-  type ExecutionSnapshotId,
-  SourceOwner,
-  SourceRevisionRef,
+} from "@exodus/contracts/protocol/identity";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import type { ExecutionSnapshotId } from "@exodus/contracts/execution";
+import { SourceOwner, SourceRevisionRef } from "@exodus/contracts/source";
+import {
   WorkAttempt,
-  WorkAttemptId,
-  type WorkAttemptTerminalOutcome,
   WorkDeliveryProjection,
   WorkItem,
-  WorkItemId,
+  type WorkAttemptTerminalOutcome,
   type WorkLaunchMode,
   type WorkOrigin,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/work";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

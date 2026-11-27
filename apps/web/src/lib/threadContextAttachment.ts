@@ -1,4 +1,5 @@
-import type { EnvironmentId, OrchestrationV2ThreadTranscript } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadTranscript } from "@exodus/contracts/execution";
 import { toKindScopedComposerContextId } from "@exodus/shared/composerContextReferences";
 import { threadTranscriptHeader } from "@exodus/shared/threadTranscript";
 import * as DateTime from "effect/DateTime";

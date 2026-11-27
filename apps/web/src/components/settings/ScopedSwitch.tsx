@@ -1,4 +1,4 @@
-import type { ServerSettings } from "@exodus/contracts";
+import type { ServerSettings } from "@exodus/contracts/host";
 import type { ComponentProps } from "react";
 
 import { Switch } from "../ui/switch";

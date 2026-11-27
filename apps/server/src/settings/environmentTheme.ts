@@ -4,14 +4,14 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import {
-  type DefaultAppearancePreference,
   EnvironmentTheme,
-  type ServerSettingsError,
   EnvironmentThemeFile,
   EnvironmentThemeId,
   environmentThemeFileHasColors,
   THEME_CSS_MAX_LENGTH,
-} from "@exodus/contracts";
+  type DefaultAppearancePreference,
+  type ServerSettingsError,
+} from "@exodus/contracts/host";
 import { fromJsonStringPretty } from "@exodus/shared/schemaJson";
 import { themeCssLoadsRemoteFiles } from "@exodus/shared/themeCss";
 import {

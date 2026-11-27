@@ -7,20 +7,20 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { HttpClient } from "effect/http";
 import {
   EnvironmentCloudEndpointUnavailableError,
-  type EnvironmentCloudLinkStateResult,
-  type EnvironmentConnectReachability,
   EnvironmentHttpBadRequestError,
   EnvironmentHttpConflictError,
   EnvironmentHttpForbiddenError,
   EnvironmentHttpInternalServerError,
   EnvironmentHttpUnauthorizedError,
-  EnvironmentId,
-  WS_METHODS,
-} from "@exodus/contracts";
-import {
-  type RelayEnvironmentLinkResponse,
-  type RelayManagedEndpointProviderKind,
-} from "@exodus/contracts/relay";
+  type EnvironmentCloudLinkStateResult,
+  type EnvironmentConnectReachability,
+} from "@exodus/contracts/host";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import type {
+  RelayEnvironmentLinkResponse,
+  RelayManagedEndpointProviderKind,
+} from "@exodus/contracts/host/relay";
 import { EnvironmentRegistry, EnvironmentSupervisor } from "@exodus/client-runtime/connection";
 import { request, runStream } from "@exodus/client-runtime/rpc";
 import { ManagedRelay, relayRequestFailureDetail } from "@exodus/client-runtime/relay";

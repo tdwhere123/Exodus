@@ -1,15 +1,15 @@
 import { RegistryContext } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
+import { DEFAULT_UNIFIED_SETTINGS } from "@exodus/contracts/host";
 import {
-  DEFAULT_UNIFIED_SETTINGS,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
   ScheduledTaskId,
   ThreadId,
-  type ScheduledTask,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ScheduledTask } from "@exodus/contracts/legacy-ade";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

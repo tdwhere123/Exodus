@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { PullRequestAction, PullRequestSummary } from "@exodus/contracts";
+import type { PullRequestAction, PullRequestSummary } from "@exodus/contracts/workspace";
 import { msg, useGT, useMessages } from "gt-react";
 import { createContext, use, type ReactNode } from "react";
 import type { ChangeRequestTerminology } from "@exodus/client-runtime/source-control-clients";

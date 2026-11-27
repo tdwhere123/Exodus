@@ -35,7 +35,7 @@ import type {
   PullRequestLabelCandidateList,
   PullRequestState,
   PullRequestThreadComment,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { quoteGitPatchPath } from "@exodus/shared/gitPatchPath";
 import { decodeJsonResult } from "@exodus/shared/schemaJson";
 import {

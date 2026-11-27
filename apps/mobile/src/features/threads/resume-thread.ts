@@ -8,12 +8,14 @@ import type { AtomCommandResult } from "@exodus/client-runtime/state/runtime";
 import type {
   EnvironmentId,
   MessageId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import type {
   ModelSelection,
   ProviderInteractionMode,
-  RunId,
   RuntimeMode,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 
 type Command<Input, E> = (request: {
   readonly environmentId: EnvironmentId;

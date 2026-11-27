@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { PullRequestReviewGuideStop } from "@exodus/contracts";
+import type { PullRequestReviewGuideStop } from "@exodus/contracts/workspace";
 import type { ReviewGuideGenerationResult } from "@exodus/provider-core/server/textGeneration";
 
 import { normalizeReviewGuide, parseReviewGuideChange } from "../../src/pullRequest/pullRequestReviewGuideNormalize.ts";

@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema";
 import {
   RelayDeliveryKind as RelayDeliveryKindSchema,
   type RelayDeliveryResult,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 
 import {
   sanitizeAgentActivityAggregateState,

@@ -1,10 +1,5 @@
-import {
-  ComposerContextId,
-  type ComposerContextRecord,
-  EnvironmentId,
-  MessageId,
-  ThreadId,
-} from "@exodus/contracts";
+import { ComposerContextId, type ComposerContextRecord } from "@exodus/contracts/content";
+import { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { serializeAssistantCitation } from "../../../src/orchestration/composer/assistantCitations.ts";

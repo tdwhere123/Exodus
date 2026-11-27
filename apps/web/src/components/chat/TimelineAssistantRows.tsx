@@ -1,5 +1,5 @@
 import { shouldPreserveAssistantLineBreaks } from "@exodus/shared/assistantInsights";
-import { MessageId, type RunId, type TurnItemId } from "@exodus/contracts";
+import { MessageId, type RunId, type TurnItemId } from "@exodus/contracts/protocol/identity";
 import { canForkProjectedAssistantItem } from "@exodus/client-runtime/state/thread-workflows";
 import { agentWorkingDirectories } from "@exodus/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";

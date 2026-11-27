@@ -11,7 +11,7 @@ import {
   selectionChanges,
   toggleSelection,
 } from "@exodus/client-runtime/pull-request-selection";
-import type { PullRequestLabelCandidate } from "@exodus/contracts";
+import type { PullRequestLabelCandidate } from "@exodus/contracts/workspace";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT } from "gt-react-native";
 import { useEffect, useState } from "react";

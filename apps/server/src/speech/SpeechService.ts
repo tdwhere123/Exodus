@@ -6,7 +6,7 @@ import {
   type SpeechAcceleration,
   type SpeechModelUnloadTimeout,
   type SpeechTranscriptionOptions,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

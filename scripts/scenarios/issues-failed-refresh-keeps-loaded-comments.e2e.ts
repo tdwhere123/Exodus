@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import type { IssueComment, IssueDetail, IssueRef } from "@exodus/contracts";
+import type { IssueComment, IssueDetail, IssueRef } from "@exodus/contracts/workspace";
 import { expect } from "e2e";
 
 import { test, WEB } from "./exodus.ts";

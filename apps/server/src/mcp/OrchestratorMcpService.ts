@@ -1,5 +1,5 @@
+import type { NodeId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  type NodeId,
   OrchestratorMcpFailure,
   type OrchestratorMcpCapabilitiesInput,
   type OrchestratorMcpCapabilitiesResult,
@@ -28,9 +28,7 @@ import {
   type OrchestratorMcpThreadWaitInput,
   type OrchestratorMcpThreadWaitResult,
   type OrchestratorMcpUpdateScheduledTaskInput,
-  type ProjectId,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/legacy-ade";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

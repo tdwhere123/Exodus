@@ -1,4 +1,4 @@
-import { PreviewCaptureFailure } from "@exodus/contracts";
+import { PreviewCaptureFailure } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import type { PreviewManagerError } from "./Manager.ts";
 

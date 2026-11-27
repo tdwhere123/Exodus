@@ -1,4 +1,4 @@
-import type { OrchestrationV2ThreadStreamItem } from "@exodus/contracts";
+import type { OrchestrationV2ThreadStreamItem } from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";

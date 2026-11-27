@@ -4,15 +4,17 @@ import type {
 } from "../orchestration-v2/projection/ProjectionStore.ts";
 import {
   CommandId,
+  ThreadId,
   type EnvironmentId,
-  OrchestratorMcpFailure,
   type ProjectId,
   type ProviderInstanceId,
-  type ProviderInteractionMode,
-  type RuntimeMode,
-  ThreadId,
-  type OrchestrationV2ThreadShell,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import type {
+  ProviderInteractionMode,
+  RuntimeMode,
+  OrchestrationV2ThreadShell,
+} from "@exodus/contracts/execution";
 import {
   hasThreadLinks,
   parseThreadLinkHref,

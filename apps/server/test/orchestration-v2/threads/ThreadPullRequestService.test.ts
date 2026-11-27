@@ -1,13 +1,18 @@
 import {
   ProjectId,
   ProviderInstanceId,
-  SourceControlProviderKind,
   ThreadId,
+  EventId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  SourceControlProviderKind,
   type OrchestrationProjectShell,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2ServerCommand,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ThreadShell,
+  OrchestrationV2ServerCommand,
+} from "@exodus/contracts/execution";
 import { describe, expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -31,7 +36,6 @@ import * as ServerActivation from "../../../src/host/startup/serverActivation.ts
 import * as ProjectionStore from "../../../src/orchestration-v2/projection/ProjectionStore.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlitePersistence from "../../../src/persistence/Sqlite.ts";
-import { EventId } from "@exodus/contracts";
 import * as Orchestrator from "../../../src/orchestration-v2/commands/Orchestrator.ts";
 import * as ThreadPullRequestService from "../../../src/orchestration-v2/threads/ThreadPullRequestService.ts";
 

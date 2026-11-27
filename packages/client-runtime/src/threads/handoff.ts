@@ -3,10 +3,9 @@ import type {
   OrchestrationV2ModelSwitch,
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
-  ProviderInstanceId,
-  ServerProvider,
-  ServerProviderModel,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
 import {
   getModelSelectionStringOptionValue,
   getProviderOptionCurrentValue,

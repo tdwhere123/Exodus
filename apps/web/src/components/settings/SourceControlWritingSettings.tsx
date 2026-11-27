@@ -1,12 +1,12 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
+import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import {
-  type ProviderInstanceId,
+  textGeneratorForSelection,
   type ServerSettings,
   type SourceControlWritingStyleMode,
-  textGeneratorForSelection,
-} from "@exodus/contracts";
-import { DEFAULT_UNIFIED_SETTINGS } from "@exodus/contracts/settings";
+} from "@exodus/contracts/host";
+import { DEFAULT_UNIFIED_SETTINGS } from "@exodus/contracts/host/settings";
 import { createModelSelection, pickModelSelection } from "@exodus/shared/model";
 import {
   resolveReviewGuideModelSelection,

@@ -1,5 +1,5 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { normalizePreviewUrl } from "@exodus/shared/preview";
 import { msg, useGT } from "gt-react-native";
 import { useRef, useState } from "react";

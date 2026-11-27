@@ -1,6 +1,6 @@
 import { useLayoutEffect } from "react";
-import type { RunId } from "@exodus/contracts";
-import type { ToolCallVisibility } from "@exodus/contracts/settings";
+import type { RunId } from "@exodus/contracts/protocol/identity";
+import type { ToolCallVisibility } from "@exodus/contracts/host/settings";
 import type { TimelineEntry } from "../../session-logic";
 import {
   timelineTurnFoldRunIdsByEntryId,

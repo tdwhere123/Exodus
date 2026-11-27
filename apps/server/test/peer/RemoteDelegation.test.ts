@@ -6,24 +6,22 @@ import {
   CommandId,
   EventId,
   MessageId,
-  type ModelSelection,
   NodeId,
-  type OrchestrationV2Run,
-  type OrchestratorMcpThreadReadInput,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
-  type Project,
-  type RepositoryIdentity,
   RunId,
-  type ServerProvider,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
+  BindingId,
+} from "@exodus/contracts/protocol/identity";
+import type { ModelSelection, OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { OrchestratorMcpThreadReadInput } from "@exodus/contracts/legacy-ade";
+import type { Project } from "@exodus/contracts/workspace";
+import type { RepositoryIdentity, ServerProvider } from "@exodus/contracts/host";
 import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/testkit/testProviderCapabilities.ts";
 import { expect, it } from "@effect/vitest";
-import { BindingId } from "@exodus/contracts/exodus";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

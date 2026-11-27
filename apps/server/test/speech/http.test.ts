@@ -4,21 +4,25 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
 import { expect, vi } from "vite-plus/test";
+import { AuthSessionId } from "@exodus/contracts/protocol/identity";
 import {
-  AuthSessionId,
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
   type AuthEnvironmentScope,
+} from "@exodus/contracts/access";
+import {
   CloudSpeechError,
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
   SPEECH_MAX_OPTIONS_BYTES,
-  TextGenerationError,
+  type EnvironmentSpeechModel,
+} from "@exodus/contracts/content";
+import { TextGenerationError } from "@exodus/contracts/workspace";
+import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
-  type EnvironmentSpeechModel,
   EnvironmentVoiceHttpApi,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";

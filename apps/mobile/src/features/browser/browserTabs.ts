@@ -1,4 +1,4 @@
-import type { PreviewSessionSnapshot } from "@exodus/contracts";
+import type { PreviewSessionSnapshot } from "@exodus/contracts/workspace";
 import { isLoopbackHost } from "@exodus/shared/preview";
 import { msg } from "gt-react-native";
 

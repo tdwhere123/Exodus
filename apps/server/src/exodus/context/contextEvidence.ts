@@ -1,18 +1,13 @@
-import type { RunId } from "@exodus/contracts";
+import { Revision, SourceId, type RunId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import {
-  HandoffId,
-  Revision,
-  SourceId,
-  type ExecutionSnapshotId,
-  type AuthorizationDenyReason,
-  type PersonaVersionRefs,
-  type SourceRevisionRef,
-} from "@exodus/contracts/exodus";
+import { HandoffId } from "@exodus/contracts/conversation";
+import type { ExecutionSnapshotId, PersonaVersionRefs } from "@exodus/contracts/execution";
+import type { AuthorizationDenyReason } from "@exodus/contracts/access";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
 
 import type { ContextReferenceMaterial } from "./contextMaterial.ts";
 

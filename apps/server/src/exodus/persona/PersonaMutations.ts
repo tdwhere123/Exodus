@@ -3,14 +3,12 @@ import {
   PUBLIC_BASELINE_REVISION,
   PersonaIntegrityError,
   PersonaKindNotWritableError,
-  Revision,
   documentKindFromSelector,
   ownerFromSelector,
-  type BotId,
   type PersonaDocumentSelector,
   type PersonaTriggerSource,
-  type SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import { Revision, type BotId, type SourceId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

@@ -6,9 +6,8 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
-  type OrchestrationV2AppThread,
-} from "@exodus/contracts";
-import { ExecutionSnapshotId } from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { ExecutionSnapshotId, type OrchestrationV2AppThread } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

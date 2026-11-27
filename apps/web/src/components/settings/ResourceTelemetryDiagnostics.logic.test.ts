@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ResourceTelemetryProcess } from "@exodus/contracts";
+import type { ResourceTelemetryProcess } from "@exodus/contracts/host";
 import * as DateTime from "effect/DateTime";
 
 import {

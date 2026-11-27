@@ -1,4 +1,4 @@
-import type { ServerSettings, ServerSettingsPatch } from "@exodus/contracts";
+import type { ServerSettings, ServerSettingsPatch } from "@exodus/contracts/host";
 import { isModelSelectionProviderEnabled } from "@exodus/shared/serverSettings";
 import * as Struct from "effect/Struct";
 

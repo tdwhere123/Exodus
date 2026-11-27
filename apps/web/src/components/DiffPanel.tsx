@@ -10,9 +10,9 @@ import { safeErrorLogAttributes } from "@exodus/client-runtime/errors";
 import {
   CHECKPOINT_DIFF_TRUNCATED_MARKER,
   type ReviewBranchCommitsResult,
-  type ScopedThreadRef,
-  type RunId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import type { RunId } from "@exodus/contracts/protocol/identity";
 import {
   ArrowRightIcon,
   CheckIcon,

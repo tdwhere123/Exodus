@@ -4,12 +4,11 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import {
   ORCHESTRATION_V2_WS_METHODS,
-  WS_METHODS,
-  WsRpcGroup,
-  type OrchestrationProjectShell,
   type OrchestrationV2ThreadShell,
-} from "@exodus/contracts";
-import type { RelayAgentActivityState } from "@exodus/contracts/relay";
+} from "@exodus/contracts/execution";
+import { WS_METHODS, WsRpcGroup } from "@exodus/contracts/protocol/rpc";
+import type { OrchestrationProjectShell } from "@exodus/contracts/workspace";
+import type { RelayAgentActivityState } from "@exodus/contracts/host/relay";
 import { projectThreadAwarenessV2 } from "@exodus/shared/agentAwareness";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";

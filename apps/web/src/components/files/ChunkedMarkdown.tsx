@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@exodus/contracts";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { LegendList } from "@legendapp/list/react";
 import type { KeyboardEventHandler } from "react";
 

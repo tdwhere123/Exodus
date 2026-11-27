@@ -1,5 +1,6 @@
 import { EnvironmentRegistry } from "@exodus/client-runtime/connection";
-import { EnvironmentId, WS_METHODS } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";

@@ -11,12 +11,9 @@ import {
   type SubagentWorkflowGroup,
 } from "@exodus/client-runtime/state/subagentRuntime";
 import { REASONING_EFFORT_OPTION_IDS } from "@exodus/client-runtime/state/thread-execution";
-import type {
-  EnvironmentId,
-  OrchestrationV2Subagent,
-  ServerProvider,
-  ThreadId,
-} from "@exodus/contracts";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { resolveSelectableModel } from "@exodus/shared/model";
 import { msg } from "gt-react-native";
 

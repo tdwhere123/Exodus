@@ -1,6 +1,7 @@
 import { msg, useMessages } from "gt-react";
 import { m } from "~/i18n/messages";
-import type { EnvironmentId, ProviderInstanceId, ServerProvider } from "@exodus/contracts";
+import type { EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { collectProviderUsageLimits, hasProviderUsageLimits } from "@exodus/shared/usageLimits";
 import { useState } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";

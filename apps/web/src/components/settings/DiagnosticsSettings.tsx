@@ -3,9 +3,11 @@ import { m as resolveMessage } from "~/i18n/messages";
 import { ProcessSignalActions } from "./ProcessSignalActions";
 import { resolveUsageAccess } from "@exodus/client-runtime/state/usage-access";
 import { environmentSession } from "../../state/session";
-import { AuthOrchestrationOperateScope } from "@exodus/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  AuthEnvironmentMaintainScope,
+} from "@exodus/contracts/access";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
-import { AuthEnvironmentMaintainScope } from "@exodus/contracts";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import {
   AlertTriangleIcon,
@@ -26,7 +28,7 @@ import type {
   ServerProcessDiagnosticsEntry,
   ServerProcessResourceHistorySummary,
   ServerProcessSignal,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 

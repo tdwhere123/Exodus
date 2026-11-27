@@ -1,4 +1,4 @@
-import type { ResolvedKeybindingsConfig } from "@exodus/contracts";
+import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import { useGT } from "gt-react";
 import { PinIcon, PinOffIcon } from "lucide-react";
 import type { KeyboardEvent } from "react";

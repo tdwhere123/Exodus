@@ -1,16 +1,12 @@
-import type { RunId } from "@exodus/contracts";
+import type { RunId, BindingId, ConversationId } from "@exodus/contracts/protocol/identity";
+import { ExecutionSnapshotId, type ExecutionSnapshot } from "@exodus/contracts/execution";
 import {
-  type BindingId,
-  type ConversationId,
-  type ExecutionSnapshot,
-  ExecutionSnapshotId,
-  type HandoffEvidence,
   HandoffExcludedSource,
   HandoffId,
+  type HandoffEvidence,
   type HandoffReason,
-  SourceRef,
-  SourceRevisionRef,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
+import { SourceRef, SourceRevisionRef } from "@exodus/contracts/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

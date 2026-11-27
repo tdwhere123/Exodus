@@ -1,10 +1,10 @@
-import { PositiveInt } from "@exodus/contracts";
-import type {
-  BotId,
-  ObservationDeliveryId,
-  ObservationRuleId,
-  ObservationSubscriptionId,
-} from "@exodus/contracts/exodus";
+import {
+  PositiveInt,
+  type BotId,
+  type ObservationDeliveryId,
+  type ObservationRuleId,
+  type ObservationSubscriptionId,
+} from "@exodus/contracts/protocol/identity";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

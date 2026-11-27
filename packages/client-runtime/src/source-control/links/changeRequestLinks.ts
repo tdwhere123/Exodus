@@ -1,9 +1,6 @@
-import type {
-  EnvironmentId,
-  ProjectId,
-  PullRequestRef,
-  RepositoryIdentity,
-} from "@exodus/contracts";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { PullRequestRef } from "@exodus/contracts/workspace";
+import type { RepositoryIdentity } from "@exodus/contracts/host";
 import type { ChangeRequestLink } from "@exodus/source-control-core/shared/definition";
 
 import { sourceControlClients } from "../sourceControlClients.ts";

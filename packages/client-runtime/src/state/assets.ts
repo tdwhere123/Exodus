@@ -1,12 +1,12 @@
 import {
+  AssetResource,
   type AssetCreateUrlInput,
   type AssetCreateUrlResult,
   type AssetImageDimensions,
-  AssetResource,
-  EnvironmentId,
-  type ProjectCloneSnapshot,
-  WS_METHODS,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ProjectCloneSnapshot } from "@exodus/contracts/workspace";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { mediaMimeTypeFromExtension } from "@exodus/shared/mediaPreview";
 import { isWindowsAbsolutePath } from "@exodus/shared/path";
 import {

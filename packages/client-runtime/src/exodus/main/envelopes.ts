@@ -1,13 +1,17 @@
+import type {
+  BotId,
+  PiModelSelection,
+  RunAttemptId,
+  RunId,
+} from "@exodus/contracts/protocol/identity";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
-  type BotId,
-  type CommandEnvelope,
   MainCancelQueuedItemCommand,
   MainCancelQueuedItemPayload,
   MainClearQueueCommand,
   MainClearQueuePayload,
   MainEditQueuedItemCommand,
   MainEditQueuedItemPayload,
-  type MainHeldQueueDisposition,
   MainPromoteQueuedItemToSteerCommand,
   MainPromoteQueuedItemToSteerPayload,
   MainResumeQueueCommand,
@@ -18,14 +22,9 @@ import {
   MainStopRunPayload,
   MainUpdateModelCommand,
   MainUpdateModelPayload,
-  type PiModelSelection,
-} from "@exodus/contracts/exodus";
-import type {
-  ChatAttachment,
-  OrchestrationMessageContext,
-  RunAttemptId,
-  RunId,
-} from "@exodus/contracts";
+  type MainHeldQueueDisposition,
+} from "@exodus/contracts/conversation";
+import type { ChatAttachment, OrchestrationMessageContext } from "@exodus/contracts/content";
 import * as Schema from "effect/Schema";
 
 import { makeCommandEnvelope } from "../command.ts";

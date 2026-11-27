@@ -1,8 +1,8 @@
-import {
-  type SourceControlDiscoveryResult,
-  type VcsDiscoveryItem,
-  type VcsDriverKind,
-} from "@exodus/contracts";
+import type {
+  SourceControlDiscoveryResult,
+  VcsDiscoveryItem,
+  VcsDriverKind,
+} from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

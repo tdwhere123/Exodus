@@ -1,8 +1,6 @@
-import {
-  ProviderDriverKind,
-  type ModelCapabilities,
-  type ServerProviderModel,
-} from "@exodus/contracts";
+import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
+import type { ModelCapabilities } from "@exodus/contracts/execution";
+import type { ServerProviderModel } from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 
 import { getProviderModelCapabilities } from "./providerModels";

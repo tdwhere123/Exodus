@@ -12,8 +12,8 @@ import * as HttpClient from "effect/http/HttpClient";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import { EnvironmentId } from "@exodus/contracts";
-import { RelayApi, type RelayHookDeliveryProofPayload } from "@exodus/contracts/relay";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { RelayApi, type RelayHookDeliveryProofPayload } from "@exodus/contracts/host/relay";
 import {
   normalizeRelayIssuer,
   RELAY_HOOK_DELIVERY_HEADER,

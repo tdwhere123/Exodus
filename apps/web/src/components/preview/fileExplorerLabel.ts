@@ -1,4 +1,5 @@
-import type { ExecutionEnvironmentPlatformOs, FileManagerRevealKind } from "@exodus/contracts";
+import type { ExecutionEnvironmentPlatformOs } from "@exodus/contracts/host";
+import type { FileManagerRevealKind } from "@exodus/contracts/workspace";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";

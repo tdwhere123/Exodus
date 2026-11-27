@@ -1,4 +1,4 @@
-import type { AuthPairingLink } from "@exodus/contracts";
+import type { AuthPairingLink } from "@exodus/contracts/access";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

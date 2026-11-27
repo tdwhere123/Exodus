@@ -1,10 +1,6 @@
-import {
-  AuthMcpClientAccess,
-  EnvironmentId,
-  PeerLinkError,
-  peerLinkFailureKind,
-  type PeerLinkSummary,
-} from "@exodus/contracts";
+import { AuthMcpClientAccess } from "@exodus/contracts/access";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { PeerLinkError, peerLinkFailureKind, type PeerLinkSummary } from "@exodus/contracts/host";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

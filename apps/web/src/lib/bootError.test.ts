@@ -1,4 +1,4 @@
-import type { DesktopUpdateState } from "@exodus/contracts";
+import type { DesktopUpdateState } from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 
 import { type BootErrorEnvironment, buildErrorReport, updateActionFor } from "./bootError";

@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { splitFilePathPosition } from "@exodus/shared/fileLinks";
 import { msg } from "gt-react";
 

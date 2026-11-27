@@ -27,7 +27,7 @@ import {
   type VcsStatusLocalResult,
   type VcsStatusRemoteResult,
   type VcsStatusResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 
 import * as GitManager from "./GitManager.ts";
 import * as RuntimePolicy from "../orchestration-v2/projects/RuntimePolicy.ts";

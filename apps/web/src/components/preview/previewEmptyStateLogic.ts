@@ -1,4 +1,4 @@
-import type { ProjectScript } from "@exodus/contracts";
+import type { ProjectScript } from "@exodus/contracts/workspace";
 
 export function getConfiguredPreviewUrls(
   scripts: ReadonlyArray<ProjectScript> | undefined,

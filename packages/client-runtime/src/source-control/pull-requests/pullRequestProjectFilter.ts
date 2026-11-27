@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProjectId } from "@exodus/contracts";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 
 interface FilterProject {
   readonly id: ProjectId;

@@ -1,4 +1,5 @@
-import type { EnvironmentId, ProjectId, ServerSettings } from "@exodus/contracts";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ServerSettings } from "@exodus/contracts/host";
 
 export type AutoSettleSettings = Pick<
   ServerSettings,

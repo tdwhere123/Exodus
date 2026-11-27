@@ -1,6 +1,10 @@
 // Host services for workflow runs, trigger observations, and their steps.
-import { ProjectId } from "@exodus/contracts";
-import { EntityVersion, ObservationSubscriptionId, Revision } from "@exodus/contracts/exodus";
+import {
+  ProjectId,
+  EntityVersion,
+  ObservationSubscriptionId,
+  Revision,
+} from "@exodus/contracts/protocol/identity";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS as observationKinds, type ObservationSourceKind } from "@exodus/observation-core/source";
 import * as Context from "effect/Context";

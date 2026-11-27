@@ -2,12 +2,9 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
 import { EnvironmentRegistry } from "@exodus/client-runtime/connection";
 import { createEnvironmentSubscriptionAtomFamily } from "@exodus/client-runtime/state/runtime";
-import {
-  AuthFilesystemReadScope,
-  EnvironmentId,
-  ProjectId,
-  type VcsListRefsResult,
-} from "@exodus/contracts";
+import { AuthFilesystemReadScope } from "@exodus/contracts/access";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { VcsListRefsResult } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";

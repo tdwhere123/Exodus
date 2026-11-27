@@ -1,25 +1,27 @@
+import type { ChatAttachment } from "@exodus/contracts/content";
 import {
-  type ChatAttachment,
   MessageId,
-  type OrchestrationV2HeldQueueDisposition,
+  Revision,
   type ProjectId,
   type ThreadId,
-} from "@exodus/contracts";
-import {
   type Bot,
-  CreateBotsToolName,
+} from "@exodus/contracts/protocol/identity";
+import {
   DEFAULT_NO_PROJECT_TOOL_IDS,
   ExecutionSnapshotId,
   ExplicitPiModelSelection,
-  type ForkProjection,
-  Revision,
-  type SkillId,
-  type SourceRevisionRef,
   ToolId,
+  type OrchestrationV2HeldQueueDisposition,
+  type SkillId,
+} from "@exodus/contracts/execution";
+import {
+  CreateBotsToolName,
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
   personaSelfWriteCeilingId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import type { ForkProjection } from "@exodus/contracts/conversation";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

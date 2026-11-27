@@ -14,12 +14,9 @@ import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import { RELAY_HOOK_DELIVERY_TYP, signRelayJwt } from "@exodus/shared/relayJwt";
-import {
-  EnvironmentHttpApi,
-  EnvironmentId,
-  ScheduledTaskWebhookDeliveryId,
-  ScheduledTaskError,
-} from "@exodus/contracts";
+import { EnvironmentHttpApi } from "@exodus/contracts/host";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { ScheduledTaskWebhookDeliveryId, ScheduledTaskError } from "@exodus/contracts/legacy-ade";
 import {
   ScheduledTaskService,
   type WebhookTriggerRequest,

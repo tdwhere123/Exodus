@@ -1,6 +1,7 @@
 import { useAuth } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, ScopedProjectRef, ServerProvider } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ScopedProjectRef, ServerProvider } from "@exodus/contracts/host";
 import { resolveProviderInstanceDisplayName as agentName } from "@exodus/client-runtime/state/provider-instance-display";
 import {
   isAtomCommandInterrupted,
@@ -10,7 +11,7 @@ import {
   AuthProvidersManageScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
 import { Link, useBlocker } from "@tanstack/react-router";
 import { CheckIcon, ChevronDownIcon, PlusIcon, SmartphoneIcon, TerminalIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";

@@ -1,6 +1,10 @@
 import { Button } from "../../components/ui/Button";
 import { QuestionAttachments } from "./QuestionAttachments";
-import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@exodus/contracts";
+import type {
+  EnvironmentId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import type { ThreadUserInputQuestion } from "@exodus/client-runtime/state/thread-requests";
 import {
   markdownProseDirection,

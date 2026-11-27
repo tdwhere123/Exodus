@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
-import type { EnvironmentId, ProjectSearchEntriesInput } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ProjectSearchEntriesInput } from "@exodus/contracts/workspace";
 import { expect } from "e2e";
 import type { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 

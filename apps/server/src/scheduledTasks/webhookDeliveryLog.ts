@@ -1,13 +1,13 @@
 import {
   ScheduledTaskError,
-  ScheduledTaskId,
   ScheduledTaskWebhookDeliveryId,
   type ScheduledTaskGetWebhookDeliveryInput,
   type ScheduledTaskGetWebhookDeliveryResult,
   type ScheduledTaskListWebhookDeliveriesInput,
   type ScheduledTaskListWebhookDeliveriesResult,
   type ScheduledTaskWebhookDeliveryOutcome,
-} from "@exodus/contracts";
+} from "@exodus/contracts/legacy-ade";
+import { ScheduledTaskId } from "@exodus/contracts/protocol/identity";
 import { splitsSurrogatePair } from "@exodus/shared/assistantCitations";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";

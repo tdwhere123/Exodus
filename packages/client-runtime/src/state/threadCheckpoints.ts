@@ -3,10 +3,12 @@ import type {
   CheckpointRef,
   CheckpointScopeId,
   MessageId,
+  RunId,
+} from "@exodus/contracts/protocol/identity";
+import type {
   OrchestrationV2CheckpointFileTotals,
   OrchestrationV2ThreadProjection,
-  RunId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
 import {

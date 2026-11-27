@@ -11,12 +11,12 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { AppState, Platform } from "react-native";
 import { msg } from "gt-react-native";
-import type { EnvironmentId } from "@exodus/contracts";
-import {
-  type RelayDeviceRegistrationRequest,
-  type RelayAgentActivitySnapshotResponse,
-  type RelayLiveActivityRegistrationRequest,
-} from "@exodus/contracts/relay";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type {
+  RelayDeviceRegistrationRequest,
+  RelayAgentActivitySnapshotResponse,
+  RelayLiveActivityRegistrationRequest,
+} from "@exodus/contracts/host/relay";
 import { findErrorTraceId } from "@exodus/client-runtime/errors";
 import { ManagedRelay } from "@exodus/client-runtime/relay";
 import {

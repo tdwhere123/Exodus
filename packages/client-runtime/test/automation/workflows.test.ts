@@ -3,7 +3,7 @@ import type {
   WorkflowRun,
   WorkflowRunReference,
   WorkflowStep,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workflow";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

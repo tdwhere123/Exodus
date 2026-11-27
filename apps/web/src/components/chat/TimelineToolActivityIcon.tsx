@@ -1,5 +1,5 @@
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
-import { type ToolActivityIcon } from "@exodus/contracts";
+import type { ToolActivityIcon } from "@exodus/contracts/execution";
 import { toolActivityFaviconUrl } from "@exodus/shared/favicon";
 import { getProjectFaviconCacheKey } from "@exodus/shared/projectFavicon";
 import { use, useState } from "react";

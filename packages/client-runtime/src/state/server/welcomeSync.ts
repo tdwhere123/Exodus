@@ -1,9 +1,9 @@
-import {
-  type EnvironmentId,
-  type ServerLifecycleStreamEvent,
-  type ServerLifecycleWelcomePayload,
-  WS_METHODS,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type {
+  ServerLifecycleStreamEvent,
+  ServerLifecycleWelcomePayload,
+} from "@exodus/contracts/host";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";

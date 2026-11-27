@@ -1,4 +1,5 @@
-import { OrchestrationV2ThreadBoundedSnapshot, ThreadId } from "@exodus/contracts";
+import { OrchestrationV2ThreadBoundedSnapshot } from "@exodus/contracts/execution";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

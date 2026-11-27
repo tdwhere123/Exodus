@@ -3,8 +3,8 @@ import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { createModelCapabilities } from "@exodus/shared/model";
 import { assert, it } from "@effect/vitest";
 

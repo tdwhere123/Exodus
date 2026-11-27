@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
 import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
 import { AsyncResult, type Atom } from "effect/reactivity";

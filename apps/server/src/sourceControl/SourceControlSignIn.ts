@@ -1,12 +1,12 @@
 import {
+  SourceControlSignInError,
   type SourceControlAppAccess,
   type SourceControlAppAccessInput,
-  SourceControlSignInError,
   type SourceControlSignInInput,
   type SourceControlSignInPrompt,
   type SourceControlSignInResult,
   type SourceControlStarredInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

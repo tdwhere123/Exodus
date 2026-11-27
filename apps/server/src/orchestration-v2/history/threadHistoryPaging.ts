@@ -2,9 +2,8 @@ import type {
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
-  ThreadId,
-  TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 
 /**

@@ -1,5 +1,10 @@
-import type { ProjectId, ThreadId } from "@exodus/contracts";
-import type { BindingId, BotId, ConversationId } from "@exodus/contracts/exodus";
+import type {
+  ProjectId,
+  ThreadId,
+  BindingId,
+  BotId,
+  ConversationId,
+} from "@exodus/contracts/protocol/identity";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";

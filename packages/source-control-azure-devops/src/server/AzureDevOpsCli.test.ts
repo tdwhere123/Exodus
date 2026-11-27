@@ -5,7 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import { ChildProcessSpawner } from "effect/process";
-import { VcsProcessExitError, VcsProcessSpawnError } from "@exodus/contracts";
+import { VcsProcessExitError, VcsProcessSpawnError } from "@exodus/contracts/workspace";
 
 import type * as SourceControlHost from "@exodus/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@exodus/source-control-testing/TestSourceControlHost";

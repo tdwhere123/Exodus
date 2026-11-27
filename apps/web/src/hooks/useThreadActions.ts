@@ -12,11 +12,10 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   EnvironmentAuthorizationError,
-  EnvironmentId,
-  type ScopedThreadRef,
-  ThreadId,
   sessionGrantsScope,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { resolveWorktreeCleanup } from "@exodus/shared/projectSettings";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";

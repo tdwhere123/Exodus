@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ServerProvider } from "@exodus/contracts";
+import type { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { msg } from "gt-react";
 import { BotIcon, type LucideIcon } from "lucide-react";
 import { m, type MessageResolver } from "../../i18n/messages";

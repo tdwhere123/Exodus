@@ -1,12 +1,11 @@
-import {
-  type EnvironmentId,
-  type ProviderInstanceId,
-  type ServerConfig,
-  type ServerConfigStreamEvent,
-  type ServerFeatureFlags,
-  type ServerProviderWorkspaceSnapshot,
-  WS_METHODS,
-} from "@exodus/contracts";
+import type { EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type {
+  ServerConfig,
+  ServerConfigStreamEvent,
+  ServerFeatureFlags,
+  ServerProviderWorkspaceSnapshot,
+} from "@exodus/contracts/host";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Equal from "effect/Equal";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

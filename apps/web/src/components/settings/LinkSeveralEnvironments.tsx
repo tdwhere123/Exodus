@@ -8,11 +8,8 @@ import {
   runLinkBatch,
 } from "@exodus/client-runtime/link-batch";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import {
-  AuthAccessWriteScope,
-  type AuthMcpClientAccess,
-  type EnvironmentId,
-} from "@exodus/contracts";
+import { AuthAccessWriteScope, type AuthMcpClientAccess } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Result from "effect/Result";
 import { T, useGT, useMessages } from "gt-react";
 import { useId, useRef, useState } from "react";

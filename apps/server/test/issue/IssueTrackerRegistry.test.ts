@@ -1,4 +1,4 @@
-import { IssueTrackerKind } from "@exodus/contracts";
+import { IssueTrackerKind } from "@exodus/contracts/workspace";
 import type {
   IssueTrackerApi,
   StandaloneIssueTrackerApi,

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, ThreadId, type TerminalSummary } from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { TerminalSummary } from "@exodus/contracts/workspace";
 import { selectRunningSubprocessTerminalIds } from "@exodus/client-runtime/state/terminal";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";

@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useAuth } from "@clerk/react";
 import { findErrorTraceId, thrownErrorMessage } from "@exodus/client-runtime/errors";
-import { AuthRelayReadScope, AuthRelayWriteScope, type EnvironmentId } from "@exodus/contracts";
+import { AuthRelayReadScope, AuthRelayWriteScope } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { ManagedRelay } from "@exodus/client-runtime/relay";
 import {
   isAtomCommandInterrupted,

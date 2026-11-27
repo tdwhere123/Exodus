@@ -1,13 +1,16 @@
 import { assert, it } from "@effect/vitest";
-import { type ProjectId, ProviderInstanceId } from "@exodus/contracts";
 import {
-  type CommandEnvelope,
+  ProviderInstanceId,
   EntityVersion,
-  MainUpdateModelCommand,
   RequestId,
-  type SegmentCommand,
+  type ProjectId,
+} from "@exodus/contracts/protocol/identity";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import {
+  MainUpdateModelCommand,
   SegmentSwitchResult,
-} from "@exodus/contracts/exodus";
+  type SegmentCommand,
+} from "@exodus/contracts/conversation";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

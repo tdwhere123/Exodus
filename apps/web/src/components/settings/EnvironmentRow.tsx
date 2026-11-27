@@ -4,7 +4,7 @@ import {
   connectionRouteLabelText,
   connectionRoutes,
 } from "@exodus/client-runtime/connection";
-import type { DesktopSshEnvironmentTarget, EnvironmentMachineKind } from "@exodus/contracts";
+import type { DesktopSshEnvironmentTarget, EnvironmentMachineKind } from "@exodus/contracts/host";
 import * as Option from "effect/Option";
 import { msg, useMessages } from "gt-react";
 import type { ReactNode } from "react";

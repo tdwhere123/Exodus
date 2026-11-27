@@ -1,5 +1,6 @@
 import { resolveLinkedThreadOpen } from "@exodus/client-runtime/linked-thread";
-import type { EnvironmentId, ScopedThreadRef } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 
 import { useEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";

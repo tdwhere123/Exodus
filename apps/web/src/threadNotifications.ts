@@ -1,5 +1,5 @@
-import type { EnvironmentId, ThreadId } from "@exodus/contracts";
-import type { ClientSettings } from "@exodus/contracts/settings";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ClientSettings } from "@exodus/contracts/host/settings";
 import { msg } from "gt-react";
 
 import completionUrl from "./assets/notification-completion.mp3";

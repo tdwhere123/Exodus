@@ -1,13 +1,13 @@
 import { pruneLocalDeviceTools } from "./deviceToolMaintenance.ts";
-import { deviceToolInstallMessage } from "@exodus/contracts";
-// The hub runs at origin root; T3 strips its prefix and the Device panel derives stream URLs from it.
 import {
+  deviceToolInstallMessage,
+  LOCAL_DEVICE_HOST_ID,
+  LOCAL_DEVICE_HOST_LABEL,
   type DeviceHostSummary,
   type DevicePlatform,
   type DevicePlatformAvailability,
-  LOCAL_DEVICE_HOST_ID,
-  LOCAL_DEVICE_HOST_LABEL,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+// The hub runs at origin root; T3 strips its prefix and the Device panel derives stream URLs from it.
 import { waitForHttpReady } from "@exodus/shared/httpReadiness";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import {

@@ -1,5 +1,3 @@
-import type { AssetResource } from "@exodus/contracts";
-import { BindingId, BotId } from "@exodus/contracts/exodus";
 import {
   AssetAttachmentNotFoundError,
   AssetSourceControlMediaUrlValidationError,
@@ -15,11 +13,11 @@ import {
   AssetWorkspaceResolutionError,
   AssetWorkspaceRootNormalizationError,
   SOURCE_CONTROL_MEDIA_ASSET,
-  ThreadId,
   NativeAppIconReference,
-  TurnItemId,
-  EnvironmentThemeId,
-} from "@exodus/contracts";
+  type AssetResource,
+} from "@exodus/contracts/content";
+import { BindingId, BotId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
+import { EnvironmentThemeId } from "@exodus/contracts/host";
 import {
   hostPreviewMimeTypeFromExtension,
   isWorkspaceAudioPreviewPath,

@@ -1,4 +1,5 @@
-import { EnvironmentId, type DeviceDetail, type DeviceSummary } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { DeviceDetail, DeviceSummary } from "@exodus/contracts/workspace";
 import type { DeviceHubAccess } from "@exodus/client-runtime/device/hub-access";
 import type { AtomCommandConcurrency } from "@exodus/client-runtime/state/runtime";
 import { RegistryContext } from "@effect/atom-react";

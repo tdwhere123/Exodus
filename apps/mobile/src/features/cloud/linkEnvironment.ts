@@ -10,12 +10,12 @@ import {
   EnvironmentHttpForbiddenError,
   EnvironmentHttpInternalServerError,
   EnvironmentHttpUnauthorizedError,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import {
   RelayOkResponse,
   type RelayEnvironmentLinkResponse as RelayEnvironmentLinkResponseType,
   type RelayManagedEndpointProviderKind,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import { EnvironmentSupervisor } from "@exodus/client-runtime/connection";
 import { findErrorTraceId } from "@exodus/client-runtime/errors";
 import { ManagedRelay, relayRequestFailureDetail } from "@exodus/client-runtime/relay";

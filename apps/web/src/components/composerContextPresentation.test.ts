@@ -1,4 +1,5 @@
-import { ChatAttachmentId, ComposerContextId, EnvironmentId, ThreadId } from "@exodus/contracts";
+import { ChatAttachmentId, ComposerContextId } from "@exodus/contracts/content";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { composerFileNeedsReattach } from "~/composerDraftStore";

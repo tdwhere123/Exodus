@@ -1,16 +1,14 @@
-import type {
-  ThreadId,
-  WorktreeSetupSnapshot,
-  WorktreeSetupStage,
-  WorktreeSetupStageId,
-  WorktreeSetupStageStatus,
-} from "@exodus/contracts";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   WORKTREE_SETUP_DETAIL_MAX_LENGTH,
   WORKTREE_SETUP_ERROR_MAX_LENGTH,
   WORKTREE_SETUP_STAGE_ORDER,
   WORKTREE_SETUP_TAIL_LINE_MAX_LENGTH,
-} from "@exodus/contracts";
+  type WorktreeSetupSnapshot,
+  type WorktreeSetupStage,
+  type WorktreeSetupStageId,
+  type WorktreeSetupStageStatus,
+} from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

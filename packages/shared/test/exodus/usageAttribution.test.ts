@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
-import { BotId, ConversationId, WorkAttemptId } from "@exodus/contracts/exodus";
+import {
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  BotId,
+  ConversationId,
+  WorkAttemptId,
+} from "@exodus/contracts/protocol/identity";
 
 import {
   aggregateAttributedUsage,

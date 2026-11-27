@@ -1,4 +1,5 @@
-import type { OrchestrationV2AppThread, SideThreadOpenTarget } from "@exodus/contracts";
+import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import type { SideThreadOpenTarget } from "@exodus/contracts/host";
 
 /**
  * A thread that opens beside the one you are in. `linked` lives on a linked environment this client

@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId, type ThreadPullRequestLink } from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import {
   decodeComposerContextFragment,
   encodeComposerContextFragment,

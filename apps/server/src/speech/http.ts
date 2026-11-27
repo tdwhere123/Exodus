@@ -4,13 +4,14 @@ import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
   type AuthEnvironmentScope,
+} from "@exodus/contracts/access";
+import {
   EnvironmentAuthenticatedPrincipal,
   EnvironmentHttpApi,
-  type EnvironmentSpeechModels,
   EnvironmentVoiceBodyLimit,
-  SPEECH_MAX_OPTIONS_BYTES,
-  TextGenerationError,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import { SPEECH_MAX_OPTIONS_BYTES, type EnvironmentSpeechModels } from "@exodus/contracts/content";
+import { TextGenerationError } from "@exodus/contracts/workspace";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

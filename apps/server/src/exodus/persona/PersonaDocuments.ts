@@ -1,5 +1,5 @@
+import type { BotId, Revision, SourceId } from "@exodus/contracts/protocol/identity";
 import type {
-  BotId,
   PersonaBotDocuments,
   PersonaDeleteRetention,
   PersonaDocumentSelector,
@@ -11,10 +11,8 @@ import type {
   PersonaHistoryQueryResponse,
   PersonaIntegrityError,
   PersonaKindNotWritableError,
-  PersonaVersionRefs,
-  Revision,
-  SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import type { PersonaVersionRefs } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

@@ -1,18 +1,19 @@
 import {
+  PreviewInvalidUrlError,
+  FILL_PREVIEW_VIEWPORT,
+  PreviewSessionLookupError,
+  PreviewControlRequiredError,
   type PreviewCloseInput,
   type PreviewEvent,
   type PreviewError,
-  PreviewInvalidUrlError,
   type PreviewListInput,
   type PreviewListResult,
   type PreviewOpenInput,
   type PreviewReportStatusInput,
   type PreviewResizeInput,
   type PreviewAdjustInput,
-  FILL_PREVIEW_VIEWPORT,
-  PreviewSessionLookupError,
   type PreviewSessionSnapshot,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import {
   isPreviewUrlNormalizationError,
   newPreviewTabId,
@@ -27,7 +28,6 @@ import * as PubSub from "effect/PubSub";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
-import { PreviewControlRequiredError } from "@exodus/contracts";
 
 export class PreviewManager extends Context.Service<
   PreviewManager,

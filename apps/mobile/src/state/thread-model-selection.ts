@@ -1,11 +1,8 @@
 import { runAtomCommand, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@exodus/client-runtime/errors";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ModelSelection,
-  type ThreadId,
-} from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ModelSelection } from "@exodus/contracts/execution";
 
 import { scopedThreadKey } from "../lib/scopedEntities";
 import * as Dialog from "../components/ui/Dialog";

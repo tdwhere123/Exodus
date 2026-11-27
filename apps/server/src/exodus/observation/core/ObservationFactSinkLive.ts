@@ -1,12 +1,11 @@
 import {
   EntityVersion,
   ObservationEventId,
-  ObservationInstant,
   Revision,
   SourceId,
-  type ObservationEvent,
-  type SourceOwner,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { ObservationInstant, type ObservationEvent } from "@exodus/contracts/observation";
+import type { SourceOwner } from "@exodus/contracts/source";
 import {
   ObservationFactBatch,
   type ObservationBaselineEntitySnapshot,

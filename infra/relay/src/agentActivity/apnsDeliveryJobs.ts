@@ -1,7 +1,7 @@
 import {
   RelayAgentActivityAggregateState,
   RelayAgentAwarenessPhase,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import { stableStringify } from "@exodus/shared/relaySigning";
 import * as Mac from "effect/crypto/Mac";
 import * as DateTime from "effect/DateTime";

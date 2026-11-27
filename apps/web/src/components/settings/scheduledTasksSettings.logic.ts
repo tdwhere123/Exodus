@@ -1,20 +1,25 @@
-import { isListedThreadLineage, isWebhookDedupeTemplate } from "@exodus/contracts";
 import {
-  EnvironmentId,
+  isListedThreadLineage,
+  type ModelSelection,
+  type RuntimeMode,
+  type ProviderInteractionMode,
+} from "@exodus/contracts/execution";
+import {
+  isWebhookDedupeTemplate,
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
-  type ProjectId,
-  ScheduledTaskId,
+  scheduledTaskThreadMode,
   type ScheduledTask,
   type ScheduledTaskSchedule,
   type ScheduledTaskThreadMode,
   type ScheduledTaskUpsertSchedule,
-  scheduledTaskThreadMode,
-  type ModelSelection,
-  type RuntimeMode,
-  type ProviderInteractionMode,
-  type ServerSettings,
+} from "@exodus/contracts/legacy-ade";
+import {
+  EnvironmentId,
+  ScheduledTaskId,
+  type ProjectId,
   type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ServerSettings } from "@exodus/contracts/host";
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/models";
 import {
   parseMaxDeliveryAge,
@@ -24,7 +29,7 @@ import {
   type WebhookFilterDraft,
 } from "@exodus/client-runtime/scheduled-task-webhook";
 import { scheduleTimeZoneLabel } from "@exodus/client-runtime/scheduled-task-time-zone";
-import type { TimestampFormat } from "@exodus/contracts/settings";
+import type { TimestampFormat } from "@exodus/contracts/host/settings";
 import { msg } from "gt-react";
 
 import {

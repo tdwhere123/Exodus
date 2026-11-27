@@ -6,14 +6,14 @@ import {
 import { holdLinkedNodeInView } from "./holdLinkedNodeInView";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import { useAtomCommand } from "~/state/use-atom-command";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   PullRequestActor,
   PullRequestComment,
   PullRequestDetailView,
   PullRequestRef,
-  ScopedThreadRef,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import {
   ChevronDownIcon,
   CircleCheckIcon,

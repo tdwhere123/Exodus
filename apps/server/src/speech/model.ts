@@ -1,4 +1,4 @@
-import type { EnvironmentSpeechModel } from "@exodus/contracts";
+import type { EnvironmentSpeechModel } from "@exodus/contracts/content";
 import catalog from "./catalog.json" with { type: "json" };
 
 export type SpeechModel = {

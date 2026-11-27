@@ -1,7 +1,7 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { isWindowsAbsolutePath } from "@exodus/shared/path";
 import { msg, useGT, useMessages } from "gt-react";
 import { useState } from "react";

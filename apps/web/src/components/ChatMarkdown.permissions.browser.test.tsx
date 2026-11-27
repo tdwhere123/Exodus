@@ -1,12 +1,6 @@
-import {
-  AuthOrchestrationOperateScope,
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type AuthEnvironmentScope,
-  type EditorId,
-  type ThreadPullRequestLink,
-} from "@exodus/contracts";
+import { AuthOrchestrationOperateScope, type AuthEnvironmentScope } from "@exodus/contracts/access";
+import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { EditorId, ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";

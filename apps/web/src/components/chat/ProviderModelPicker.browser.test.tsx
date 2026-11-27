@@ -1,9 +1,6 @@
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ModelSelection,
-} from "@exodus/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/host";
+import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ModelSelection } from "@exodus/contracts/execution";
 import { compileResolvedKeybindingsConfig } from "@exodus/shared/keybindings";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";

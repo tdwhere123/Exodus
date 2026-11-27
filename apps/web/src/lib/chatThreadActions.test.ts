@@ -1,4 +1,5 @@
-import { ProviderInstanceId, type ModelSelection } from "@exodus/contracts";
+import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ModelSelection } from "@exodus/contracts/execution";
 import { describe, expect, it } from "vite-plus/test";
 import { resolveNewThreadModelSelectionOverride } from "./chatThreadActions";
 

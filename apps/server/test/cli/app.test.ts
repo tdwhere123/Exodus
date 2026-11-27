@@ -9,7 +9,7 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import type { DesktopAppActivationRequest } from "@exodus/contracts";
+import type { DesktopAppActivationRequest } from "@exodus/contracts/host";
 import { resolveDesktopAppControlAddress } from "@exodus/shared/desktopAppControl";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as NetService from "@exodus/shared/Net";

@@ -18,14 +18,14 @@ import {
   COMPOSER_CONTEXT_MAX_RECORDS,
   COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
   ComposerContextId,
-  type ComposerContextRecord,
   OrchestrationMessageContext,
+  type ComposerContextRecord,
   type PullRequestContextMetadata,
   type ReviewCommentContextRecord,
-  type ServerProviderSkill,
   type EnvironmentContextRecord,
-  type EnvironmentId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import type { ServerProviderSkill } from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,

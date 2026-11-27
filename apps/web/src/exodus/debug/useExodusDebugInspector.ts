@@ -12,24 +12,21 @@ import {
 } from "@exodus/client-runtime/exodus";
 import type {
   EnvironmentId,
-  HostResourcesSnapshot,
   ProjectId,
-  ResourceTelemetrySnapshot,
-} from "@exodus/contracts";
-import type {
   Bot,
   BotId,
-  CommandEnvelope,
-  EvidenceQueryRequest,
-  EvidenceQueryResponse,
+  RoomId,
+} from "@exodus/contracts/protocol/identity";
+import type { HostResourcesSnapshot, ResourceTelemetrySnapshot } from "@exodus/contracts/host";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type { EvidenceQueryRequest, EvidenceQueryResponse } from "@exodus/contracts/source";
+import type {
   PersonaBotDocuments,
   PersonaDocumentKind,
   PersonaDocumentSelector,
   PersonaHistoryEntry,
-  Room,
-  RoomId,
-  SegmentRestartMode,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import type { Room, SegmentRestartMode } from "@exodus/contracts/conversation";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";

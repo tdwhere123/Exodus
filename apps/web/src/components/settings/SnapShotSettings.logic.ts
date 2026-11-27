@@ -1,4 +1,8 @@
-import type { ClientSettingsPatch, DesktopSnapShotState, SnapShotSound } from "@exodus/contracts";
+import type {
+  ClientSettingsPatch,
+  DesktopSnapShotState,
+  SnapShotSound,
+} from "@exodus/contracts/host";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";

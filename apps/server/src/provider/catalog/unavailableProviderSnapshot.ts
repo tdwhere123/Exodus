@@ -1,8 +1,5 @@
-import {
-  ProviderDriverKind,
-  type ProviderInstanceId,
-  type ServerProvider,
-} from "@exodus/contracts";
+import { ProviderDriverKind, type ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 

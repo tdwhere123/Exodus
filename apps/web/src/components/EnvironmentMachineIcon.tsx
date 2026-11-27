@@ -1,4 +1,4 @@
-import type { EnvironmentMachineKind } from "@exodus/contracts";
+import type { EnvironmentMachineKind } from "@exodus/contracts/host";
 import { msg } from "gt-react";
 import { CloudIcon, LaptopIcon, MonitorIcon, ServerIcon, type LucideProps } from "lucide-react";
 import type { FunctionComponent, SVGProps } from "react";

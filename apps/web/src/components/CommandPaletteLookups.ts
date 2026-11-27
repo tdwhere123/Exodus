@@ -1,8 +1,5 @@
-import {
-  type ClientSettings,
-  type EnvironmentId,
-  resolveEnvironmentMachineKind,
-} from "@exodus/contracts";
+import { resolveEnvironmentMachineKind, type ClientSettings } from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useGT } from "gt-react";
 
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";

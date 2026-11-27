@@ -1,8 +1,8 @@
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  EnvironmentId,
   ORCHESTRATION_PROTOCOL_VERSION,
   type ExecutionEnvironmentDescriptor,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

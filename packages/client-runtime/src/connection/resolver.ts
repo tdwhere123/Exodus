@@ -1,9 +1,7 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
-import type {
-  AuthClientPresentationMetadata,
-  ExecutionEnvironmentDescriptor,
-} from "@exodus/contracts";
+import type { AuthClientPresentationMetadata } from "@exodus/contracts/access";
+import type { ExecutionEnvironmentDescriptor } from "@exodus/contracts/host";
 import { withRelayClientTracing } from "@exodus/shared/relayTracing";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

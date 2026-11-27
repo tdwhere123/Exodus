@@ -1,14 +1,14 @@
 import { makeThreadShellFixture } from "../../test-fixtures";
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  AuthOrchestrationOperateScope,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
   RunId,
   ThreadId,
-  type ThreadTitleRegenerationOutcome,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ThreadTitleRegenerationOutcome } from "@exodus/contracts/legacy-ade";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";

@@ -1,4 +1,7 @@
-import type { RelayManagedEndpoint, RelayManagedEndpointOrigin } from "@exodus/contracts/relay";
+import type {
+  RelayManagedEndpoint,
+  RelayManagedEndpointOrigin,
+} from "@exodus/contracts/host/relay";
 import { and, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import * as Context from "effect/Context";

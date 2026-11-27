@@ -1,5 +1,6 @@
 import { scopedThreadKey } from "@exodus/client-runtime/environment";
-import type { DevicePlatform, ScopedThreadRef } from "@exodus/contracts";
+import type { DevicePlatform } from "@exodus/contracts/workspace";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { create } from "zustand";
 
 export interface PreviewMiniPlayerPosition {

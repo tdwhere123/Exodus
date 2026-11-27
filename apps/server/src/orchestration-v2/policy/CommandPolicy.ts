@@ -1,15 +1,13 @@
+import type { ChatAttachment } from "@exodus/contracts/content";
+import { CommandId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  type ChatAttachment,
-  CommandId,
-  type OrchestrationV2Command,
   OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ThreadProjection,
+  type OrchestrationV2Command,
   type OrchestrationV2GoalCommand,
   type OrchestrationV2ProviderGoalStatus,
   type OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
-  ProviderInstanceId,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import { isSlashCommand } from "@exodus/shared/composerTrigger";
 import { latestExecutedRun } from "@exodus/shared/orchestrationV2ThreadError";
 import * as Context from "effect/Context";
@@ -140,7 +138,7 @@ export function isProviderSignOutPrompt(message: {
 export function isNativeMaintenanceCommand(message: {
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
-  readonly context?: import("@exodus/contracts").OrchestrationMessageContext | undefined;
+  readonly context?: import("@exodus/contracts/content").OrchestrationMessageContext | undefined;
 }): boolean {
   return (
     message.attachments.length === 0 &&

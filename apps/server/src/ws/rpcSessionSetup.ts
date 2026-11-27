@@ -1,20 +1,24 @@
 import {
   AuthOrchestrationOperateScope,
-  AuthorizedExodusCommandRpcGroup,
-  AuthorizedExodusQueryRpcGroup,
-  CLIENT_CAPABILITIES_QUERY_PARAM,
-  CollaborationRpcGroup,
-  GitTerminalRpcGroup,
-  ORCHESTRATION_PROTOCOL_QUERY_PARAM,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  OrchestrationRpcGroup,
-  ProjectWorkspaceRpcGroup,
-  SETTINGS_SECRET_REFERENCES_CAPABILITY,
-  SystemDevicePreviewRpcGroup,
   type AuthEnvironmentScope,
   type EnvironmentAuthorizationError,
-  type ScheduledTaskListResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import {
+  AuthorizedExodusCommandRpcGroup,
+  AuthorizedExodusQueryRpcGroup,
+  CollaborationRpcGroup,
+  GitTerminalRpcGroup,
+  OrchestrationRpcGroup,
+  ProjectWorkspaceRpcGroup,
+  SystemDevicePreviewRpcGroup,
+} from "@exodus/contracts/protocol/rpc";
+import {
+  CLIENT_CAPABILITIES_QUERY_PARAM,
+  ORCHESTRATION_PROTOCOL_QUERY_PARAM,
+  ORCHESTRATION_PROTOCOL_VERSION,
+  SETTINGS_SECRET_REFERENCES_CAPABILITY,
+} from "@exodus/contracts/host";
+import type { ScheduledTaskListResult } from "@exodus/contracts/legacy-ade";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { type Rpc, RpcGroup } from "effect/rpc";

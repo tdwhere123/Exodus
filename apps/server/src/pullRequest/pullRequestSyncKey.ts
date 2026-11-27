@@ -1,10 +1,10 @@
-import {
-  ProjectId,
-  type PullRequestRef,
-  type PullRequestState,
-  type RepositoryIdentity,
-  type ThreadPullRequestKey,
-} from "@exodus/contracts";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
+import type {
+  PullRequestRef,
+  PullRequestState,
+  ThreadPullRequestKey,
+} from "@exodus/contracts/workspace";
+import type { RepositoryIdentity } from "@exodus/contracts/host";
 import { canonicalRepositoryPath } from "@exodus/shared/git";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import {

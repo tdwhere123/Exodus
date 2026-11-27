@@ -30,7 +30,7 @@ import type {
   ProjectSearchContentsInput,
   ProjectSearchContentsResult,
   ProjectSearchEntriesResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { PROJECT_FAVICON_EXTENSIONS, isProjectFaviconPath } from "@exodus/shared/projectFavicon";
 import { scoreSubsequenceMatch } from "@exodus/shared/searchRanking";

@@ -1,4 +1,5 @@
 import {
+  RichViewLocalActionEnvelope,
   type RichArtifactPreviewMode,
   type RichComponentId,
   type RichReplayedView,
@@ -7,10 +8,9 @@ import {
   type RichTableRow,
   type RichUiComponent,
   type RichViewId,
-  RichViewLocalActionEnvelope,
   type RichViewRecord,
-  type SourceRevisionRef,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/content";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 

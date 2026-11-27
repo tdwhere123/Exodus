@@ -1,9 +1,6 @@
-import {
-  buildRemoteOpenUrl,
-  type EditorId,
-  type EnvironmentId,
-  type ResolvedKeybindingsConfig,
-} from "@exodus/contracts";
+import { buildRemoteOpenUrl, type EditorId } from "@exodus/contracts/workspace";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import { msg } from "gt-react";
 import { useEffect } from "react";
 

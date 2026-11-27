@@ -1,15 +1,16 @@
-import type { ProjectId } from "@exodus/contracts";
+import type {
+  ProjectId,
+  AutomationGrantId,
+  BotId,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+} from "@exodus/contracts/protocol/identity";
 import {
   AutomationGrant,
   AutomationGrantCeiling,
-  type AutomationGrantId,
   type AutomationRuleProposal,
-  type BotId,
-  type ObservationRule,
-  type ObservationRuleId,
-  type ObservationSubscription,
-  type ObservationSubscriptionId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/automation";
+import type { ObservationRule, ObservationSubscription } from "@exodus/contracts/observation";
 import type { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@exodus/contracts";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 
 export type LinkedThreadRouteParams = {
   readonly viaEnvironmentId: string;

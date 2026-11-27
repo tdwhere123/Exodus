@@ -1,4 +1,4 @@
-import type { RunId, ThreadId, TurnItemId } from "@exodus/contracts";
+import type { RunId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";

@@ -1,5 +1,5 @@
 import { noIssuePicks } from "@exodus/client-runtime/issue-selection";
-import type { IssueAssigneeCandidate, IssueLabelCandidate } from "@exodus/contracts";
+import type { IssueAssigneeCandidate, IssueLabelCandidate } from "@exodus/contracts/workspace";
 import { Atom } from "effect/reactivity";
 
 // Outside the sheets: a sheet is gone before its write lands, and one reopened in between must

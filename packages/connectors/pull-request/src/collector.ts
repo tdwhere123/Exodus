@@ -1,9 +1,11 @@
-import { NonNegativeInt, ProjectId, TrimmedNonEmptyString } from "@exodus/contracts";
 import {
+  NonNegativeInt,
+  ProjectId,
+  TrimmedNonEmptyString,
   EntityVersion,
-  ObservationInstant,
   ObservationSubscriptionId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { ObservationInstant } from "@exodus/contracts/observation";
 import {
   type NormalizedObservationFactInput,
   type ObservationCollectBudget,

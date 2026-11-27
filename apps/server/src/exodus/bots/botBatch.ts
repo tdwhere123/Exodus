@@ -7,12 +7,10 @@ import {
   PERSONA_DOCUMENT_MAX_BYTES,
   type BotBatchCreateItemErrorCode,
   type BotBatchCreateResultItem,
-  type BotId,
-  type DomainProjectionChange,
-  type ExecutionCallerContext,
-  type RequestId,
-  type SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import type { BotId, RequestId, SourceId } from "@exodus/contracts/protocol/identity";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";

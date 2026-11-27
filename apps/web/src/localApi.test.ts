@@ -1,4 +1,4 @@
-import { type ConfirmDialogOptions, type ContextMenuItem } from "@exodus/contracts";
+import type { ConfirmDialogOptions, ContextMenuItem } from "@exodus/contracts/host";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const showContextMenuFallbackMock =

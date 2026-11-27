@@ -1,22 +1,23 @@
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  AuthOrchestrationOperateScope,
   ORCHESTRATION_V2_WS_METHODS,
-  OrchestrationGetFullThreadDiffError,
-  OrchestrationGetTurnDiffError,
-  OrchestrationSearchThreadsError,
   OrchestrationV2DispatchCommandError,
   OrchestrationV2GetShellSnapshotError,
   OrchestrationV2GetThreadProjectionError,
   OrchestrationV2SearchThreadError,
   OrchestrationV2ThreadLaunchError,
-  type ThreadId,
-  WS_METHODS,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import {
-  type CommandEnvelope,
+  OrchestrationGetFullThreadDiffError,
+  OrchestrationGetTurnDiffError,
+} from "@exodus/contracts/workspace";
+import { OrchestrationSearchThreadsError } from "@exodus/contracts/legacy-ade";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
+import { WS_METHODS, EXODUS_WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import {
   commandRequiresHumanPrincipal,
-  EXODUS_WS_METHODS,
-} from "@exodus/contracts/exodus";
+  type CommandEnvelope,
+} from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import type { RpcGroup } from "effect/rpc";

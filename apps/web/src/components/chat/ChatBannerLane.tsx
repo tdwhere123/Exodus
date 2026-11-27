@@ -1,10 +1,10 @@
 import type {
   EnvironmentId,
-  OrchestrationV2ProviderFailureClass,
   ProviderInstanceId,
-  ServerProvider,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ProviderFailureClass } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
 import type { Dispatch, SetStateAction } from "react";
 import {
   dismissProviderStatusBannerForSession,

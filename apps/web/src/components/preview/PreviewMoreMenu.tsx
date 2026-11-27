@@ -1,4 +1,4 @@
-import type { DesktopPreviewColorScheme } from "@exodus/contracts";
+import type { DesktopPreviewColorScheme } from "@exodus/contracts/host";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { Minus, MoreVertical, Plus as PlusIcon, RotateCcw } from "lucide-react";
 

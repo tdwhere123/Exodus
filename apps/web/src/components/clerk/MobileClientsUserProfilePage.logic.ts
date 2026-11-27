@@ -1,4 +1,4 @@
-import type { RelayClientDeviceRecord } from "@exodus/contracts/relay";
+import type { RelayClientDeviceRecord } from "@exodus/contracts/host/relay";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";

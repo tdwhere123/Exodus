@@ -2,26 +2,28 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   MessageId as NativeMessageId,
-  PI_DRIVER_KIND,
   ProjectId,
   RunId,
-  type ThreadId,
-} from "@exodus/contracts";
-import type { ProviderAdapterV2 } from "@exodus/provider-core/server/ProviderAdapter";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
   BindingId,
   BotId,
-  type CommandEnvelope,
   DeliveryId,
-  MessageId,
   RequestId,
+  SourceId,
+  ProviderInstanceId,
+  ThreadId as NativeThreadId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import type { ProviderAdapterV2 } from "@exodus/provider-core/server/ProviderAdapter";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import {
+  MessageId,
   RoomCancelDeliveryCommand,
   RoomRetryDeliveryCommand,
   RoomStopMemberRunCommand,
-  SetBotSkillsConfigCommand,
-  SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
+import { SetBotSkillsConfigCommand } from "@exodus/contracts/bot";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -47,7 +49,6 @@ import {
   isRoomDeliveryMessage,
   nativeCommandReferences,
 } from "../../../../src/exodus/effects/DispatchEffect.ts";
-import { ProviderInstanceId, ThreadId as NativeThreadId } from "@exodus/contracts";
 import * as Schema from "effect/Schema";
 
 const a = BotId.make("delivery-a");

@@ -3,7 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import type { ChatAttachment } from "@exodus/contracts";
+import type { ChatAttachment } from "@exodus/contracts/content";
 import { htmlRenderFromToolItem, previewRecordingIdFromToolItem } from "@exodus/shared/toolOutput";
 
 import {

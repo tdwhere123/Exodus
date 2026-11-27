@@ -1,4 +1,9 @@
-import { EnvironmentId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
+import {
+  EnvironmentId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {

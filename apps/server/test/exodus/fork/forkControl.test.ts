@@ -3,19 +3,19 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
   MessageId,
-  PI_DRIVER_KIND,
   ProviderInstanceId,
   RunAttemptId,
   ThreadId,
-} from "@exodus/contracts";
-import {
   BindingId,
   ConversationId,
+  RequestId,
+} from "@exodus/contracts/protocol/identity";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import {
   ForkClearQueueCommand,
   ForkResumeQueueCommand,
   ForkStopRunCommand,
-  RequestId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
 import type { ProviderAdapterV2 } from "@exodus/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

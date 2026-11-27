@@ -1,14 +1,16 @@
 import {
   WorktreeMcpFailure,
-  OrchestratorMcpEnvironmentTarget,
-  OrchestratorMcpFailure,
   VcsListRefsInput,
   VcsListRefsResult,
   WorktreeMcpHandoffInput,
   WorktreeMcpHandoffResult,
   WorktreeMcpStatusResult,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import {
+  OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpFailure,
+} from "@exodus/contracts/legacy-ade";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/threads/ThreadManagementService.ts";

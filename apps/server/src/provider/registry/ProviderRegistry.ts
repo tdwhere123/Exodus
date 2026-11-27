@@ -1,13 +1,15 @@
 import {
   defaultInstanceIdForDriver,
-  isProviderWorkspaceSnapshotCurrent,
-  isProviderWorkspaceSnapshotPending,
   ProviderDriverKind,
   type ProviderInstanceId,
-  type SecretReference,
+} from "@exodus/contracts/protocol/identity";
+import {
+  isProviderWorkspaceSnapshotCurrent,
+  isProviderWorkspaceSnapshotPending,
   type ServerProvider,
   type ServerProviderUpdateState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { SecretReference } from "@exodus/contracts/access";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

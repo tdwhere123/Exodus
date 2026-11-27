@@ -5,7 +5,7 @@ import {
   MAX_SNOOZE_PRESETS,
   SnoozePresetDay,
   type SnoozePresetSetting,
-} from "@exodus/contracts/settings";
+} from "@exodus/contracts/host/settings";
 import {
   resolveSnoozePreset,
   resolveSnoozePresets,

@@ -7,14 +7,16 @@ import * as NodePath from "node:path";
 import {
   SNAP_SHOT_ACCESSIBILITY_MAX_NODES,
   SNAP_SHOT_ACCESSIBILITY_MAX_SERIALIZED_CHARS,
+  type SnapShotAccessibilityNode,
+} from "@exodus/contracts/content";
+import {
   isModifierPairShortcut,
   snapShotModifierPairLabel,
   snapShotShortcutModifierPair,
-  type SnapShotAccessibilityNode,
   type SnapShotKeyChord,
   type SnapShotModifier,
   type SnapShotShortcut,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 
 interface AccessibilityTreeNode {
   readonly name?: string;

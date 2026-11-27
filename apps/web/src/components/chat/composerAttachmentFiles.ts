@@ -1,8 +1,8 @@
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  type EnvironmentId,
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
 import {
   clampFileAttachmentUploadBytes,
   fileAttachmentTooLargeMessage,

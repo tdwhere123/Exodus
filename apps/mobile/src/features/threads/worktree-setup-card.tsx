@@ -7,7 +7,7 @@ import {
   WORKTREE_SETUP_STAGE_ORDER,
   type WorktreeSetupSnapshot,
   type WorktreeSetupStage,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { worktreeSetupAgentStarted } from "@exodus/client-runtime/worktree-setup";
 import { formatDuration } from "@exodus/shared/orchestrationTimingCopy";
 import { Platform, Pressable, ScrollView, View } from "react-native";

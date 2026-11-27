@@ -3,11 +3,8 @@ import {
   isAtomCommandInterrupted,
   runAtomCommand,
 } from "@exodus/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  PullRequestFilesViewedResult,
-  PullRequestRef,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { PullRequestFilesViewedResult, PullRequestRef } from "@exodus/contracts/workspace";
 
 import { msg } from "gt-react";
 

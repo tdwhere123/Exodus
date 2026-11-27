@@ -1,4 +1,5 @@
-import { EnvironmentId, type PeerLinkSummary } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { PeerLinkSummary } from "@exodus/contracts/host";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

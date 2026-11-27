@@ -11,23 +11,25 @@ import {
   type ServerClientSessionRecord,
   type ServerPairingLinkRecord,
 } from "~/environments/primary";
+import type {
+  AdvertisedEndpoint,
+  DesktopBridge,
+  DesktopServerExposureState,
+  DesktopSshEnvironmentTarget,
+  DesktopUpdateState,
+  DesktopWslState,
+  ServerDirectEndpoint,
+} from "@exodus/contracts/host";
 import {
-  type AdvertisedEndpoint,
+  AuthTerminalOperateScope,
+  AuthTerminalReadScope,
   type AuthClientMetadata,
   type AuthClientSession,
   type AuthGrantScope,
   type AuthPairingLink,
-  AuthTerminalOperateScope,
-  AuthTerminalReadScope,
-  type DesktopBridge,
-  type DesktopServerExposureState,
-  type DesktopSshEnvironmentTarget,
-  type DesktopUpdateState,
-  type DesktopWslState,
-  type EnvironmentId,
   type ServerAuthPolicy,
-  type ServerDirectEndpoint,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   getDesktopUpdateDownloadedVersion,
   resolveDesktopUpdateButtonAction,

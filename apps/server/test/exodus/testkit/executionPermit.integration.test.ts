@@ -1,7 +1,7 @@
 // @effect-diagnostics globalFetchInEffect:off - exercise the loopback HTTP routes.
 import { expect, it } from "@effect/vitest";
-import { ProviderInstanceId, RunId } from "@exodus/contracts";
-import { RevokeBotProjectCommand } from "@exodus/contracts/exodus";
+import { ProviderInstanceId, RunId } from "@exodus/contracts/protocol/identity";
+import { RevokeBotProjectCommand } from "@exodus/contracts/access";
 import {
   EXECUTION_BOOTSTRAP_PATH,
   EXECUTION_CONTEXT_ACK_PATH,

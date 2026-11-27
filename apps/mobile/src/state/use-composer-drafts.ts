@@ -3,26 +3,30 @@ import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
 import {
   EnvironmentId as EnvironmentIdSchema,
-  ModelSelection as ModelSelectionSchema,
-  ComposerContextId,
-  ComposerContextRecord,
-  COMPOSER_CONTEXT_MAX_RECORDS,
   ForwardCompatibleArray,
-  OrchestrationMessageContext,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   ProjectId as ProjectIdSchema,
+  type EnvironmentId,
+  type ProjectId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  ModelSelection as ModelSelectionSchema,
   ProviderInteractionMode as ProviderInteractionModeSchema,
   ProviderOptionSelection as ProviderOptionSelectionSchema,
   RuntimeMode as RuntimeModeSchema,
-  type EnvironmentId,
   type ModelSelection,
-  type ProjectId,
   type ProviderInteractionMode,
   type ProviderOptionSelection,
   type RuntimeMode,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import {
+  ComposerContextId,
+  ComposerContextRecord,
+  COMPOSER_CONTEXT_MAX_RECORDS,
+  OrchestrationMessageContext,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+} from "@exodus/contracts/content";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import * as Schema from "effect/Schema";
 import { useEffect, useState } from "react";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";

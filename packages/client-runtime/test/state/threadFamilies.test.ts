@@ -1,12 +1,11 @@
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  EnvironmentId,
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2GetShellSnapshotError,
-  ThreadId,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadFamily,
   type OrchestrationV2ThreadShell,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

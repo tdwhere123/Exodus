@@ -1,17 +1,19 @@
-import type { ProjectId } from "@exodus/contracts";
+import type {
+  ProjectId,
+  ObservationCorrelationId,
+  ObservationDeliveryId,
+  ObservationEventId,
+  ObservationSubscriptionId,
+} from "@exodus/contracts/protocol/identity";
 import type {
   ObservationCorrelation,
-  ObservationCorrelationId,
   ObservationCoverageMode,
   ObservationDelivery,
-  ObservationDeliveryId,
   ObservationEvent,
-  ObservationEventId,
-  ObservationResourceRef,
   ObservationSubscription,
-  ObservationSubscriptionId,
-  SourceRevisionRef,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/observation";
+import type { ObservationResourceRef } from "@exodus/contracts/protocol/resource-ref";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
 
 import {
   isBotlessSubscription,

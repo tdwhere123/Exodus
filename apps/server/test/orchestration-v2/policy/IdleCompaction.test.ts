@@ -1,9 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import {
-  DEFAULT_SERVER_SETTINGS,
   EventId,
   MessageId,
-  type OrchestrationV2ThreadProjection,
   NodeId,
   ProjectId,
   ProviderDriverKind,
@@ -13,7 +12,8 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

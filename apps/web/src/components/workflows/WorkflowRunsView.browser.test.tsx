@@ -1,12 +1,12 @@
 import { Atom } from "effect/reactivity";
-import {
-  EnvironmentId,
-  type WorkflowQuestion,
-  type WorkflowRun,
-  type WorkflowRunReference,
-  type WorkflowRunsSnapshot,
-  type WorkflowStep,
-} from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type {
+  WorkflowQuestion,
+  WorkflowRun,
+  WorkflowRunReference,
+  WorkflowRunsSnapshot,
+  WorkflowStep,
+} from "@exodus/contracts/workflow";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page as browserPage, userEvent } from "vite-plus/test/browser";
 

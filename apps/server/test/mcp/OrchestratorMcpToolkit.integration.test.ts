@@ -5,20 +5,24 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   CommandId,
   EnvironmentId,
-  isProviderNativeSubagentThread,
   MessageId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  isProviderNativeSubagentThread,
   type ModelSelection,
+  type ProviderOptionDescriptor,
+} from "@exodus/contracts/execution";
+import {
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadReadResult,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ProviderOptionDescriptor,
-  type ServerProvider,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/legacy-ade";
+import type { ServerProvider } from "@exodus/contracts/host";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

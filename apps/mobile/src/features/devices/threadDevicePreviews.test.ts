@@ -1,4 +1,5 @@
-import { ThreadId, type DeviceServiceState } from "@exodus/contracts";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
+import type { DeviceServiceState } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
 import { selectedThreadDevicePreview, threadDevicePreviews } from "./threadDevicePreviews";

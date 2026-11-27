@@ -5,10 +5,10 @@ import type {
   ChatImageAttachment,
   ComposerContextId,
   ComposerContextRecord,
-  EnvironmentId,
   OrchestrationMessageContext,
   ResponseContextRecord,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Equal from "effect/Equal";
 import {
   composerDraftHasUserContent,

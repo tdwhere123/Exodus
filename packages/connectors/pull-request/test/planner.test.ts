@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { SourceControlProviderKind } from "@exodus/contracts";
-import { ObservationInstant } from "@exodus/contracts/exodus";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
+import { ObservationInstant } from "@exodus/contracts/observation";
 import { NormalizedObservationFactInput } from "@exodus/observation-core/collector";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
 import * as Schema from "effect/Schema";

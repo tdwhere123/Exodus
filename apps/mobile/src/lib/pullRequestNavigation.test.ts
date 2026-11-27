@@ -1,4 +1,4 @@
-import { ProjectId } from "@exodus/contracts";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { pullRequestCandidateForIssueLink } from "./pullRequestNavigation";

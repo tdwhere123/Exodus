@@ -1,4 +1,4 @@
-import type { DesktopBridge } from "@exodus/contracts";
+import type { DesktopBridge } from "@exodus/contracts/host";
 
 const SNAP_SHOT_FOCUS_EVENT = "t3code:focus-composer";
 

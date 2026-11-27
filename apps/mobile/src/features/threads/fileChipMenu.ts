@@ -1,6 +1,6 @@
 import { formatFilePathForClipboard } from "@exodus/client-runtime/media-actions";
 import { fileBasename } from "@exodus/shared/path";
-import type { ThreadId } from "@exodus/contracts";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
 import type { MarkdownFileContextMenu } from "../../native/SelectableMarkdownText.types";
 import { hostPreviewMimeTypeFromExtension } from "@exodus/shared/filePreview";

@@ -19,10 +19,12 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import {
   EnvironmentId,
-  DEFAULT_SERVER_SETTINGS,
-  PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS,
   ProviderDriverKind,
   ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS,
   ServerSettings,
   ServerSettingsError,
   ServerProvider,
@@ -30,7 +32,7 @@ import {
   type ServerProviderUpdateState,
   type ServerProviderVersionAdvisoryStatus,
   type ServerSettings as ContractServerSettings,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { WindowsShellEnvironment } from "@exodus/shared/shell";

@@ -1,4 +1,5 @@
-import { CommandId, EffectOutboxOutcomeCode, RunId, ThreadId } from "@exodus/contracts";
+import { CommandId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { EffectOutboxOutcomeCode } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";

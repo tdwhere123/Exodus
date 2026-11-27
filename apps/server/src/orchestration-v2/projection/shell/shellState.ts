@@ -2,8 +2,6 @@ import type { ProjectThreadAwarenessV2Input } from "@exodus/shared/agentAwarenes
 import {
   idleCompactionOf,
   orchestrationV2RunWorkStartedAt,
-  RuntimeRequestId,
-  ThreadId,
   type OrchestrationV2OlderSettledCount,
   type OrchestrationV2OlderSettledCursor,
   type OrchestrationV2PendingRuntimeRequestSummary,
@@ -11,10 +9,14 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
+import {
+  RuntimeRequestId,
+  ThreadId,
   type ProjectId,
   type ProviderInstanceId,
   type RunId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import {
   deriveBlockedOnThreadWait,
   derivePendingBackgroundWork,

@@ -1,4 +1,4 @@
-import type { ThreadId } from "@exodus/contracts";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { tokenizeCliArgs } from "@exodus/shared/cliArgs";
 import { AGENT_THREAD_ENV, scrubSubprocessEnvironment } from "@exodus/shared/host/env";
 import * as Effect from "effect/Effect";

@@ -4,7 +4,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
-import type { IssueDetail, IssueLabel, IssueState } from "@exodus/contracts";
+import type { IssueDetail, IssueLabel, IssueState } from "@exodus/contracts/workspace";
 import { AsyncResult } from "effect/reactivity";
 import { msg, useMessages } from "gt-react-native";
 import { View } from "react-native";

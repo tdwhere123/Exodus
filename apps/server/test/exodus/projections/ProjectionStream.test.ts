@@ -3,16 +3,18 @@ import {
   AuthDiagnosticsReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  EventId,
-  PI_DRIVER_KIND,
-  ProviderInstanceId,
-  RpcScopeAuthorization,
-  WsRpcGroup,
-  type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
 import {
+  EventId,
+  ProviderInstanceId,
   BotId,
   EntityVersion,
+  RequestId,
+} from "@exodus/contracts/protocol/identity";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import {
+  RpcScopeAuthorization,
+  WsRpcGroup,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
@@ -23,10 +25,10 @@ import {
   EXODUS_USAGE_QUERY_METHODS,
   EXODUS_WS_METHODS,
   ExodusRpcGroup,
-  MainSendCommand,
-  ProjectionCursor,
-  RequestId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/rpc";
+import type { ServerProvider } from "@exodus/contracts/host";
+import { MainSendCommand } from "@exodus/contracts/conversation";
+import { ProjectionCursor } from "@exodus/contracts/protocol/projection";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

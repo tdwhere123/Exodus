@@ -3,7 +3,7 @@ import {
   type ModelSelection,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import { modelSelectionsEqual } from "@exodus/shared/model";
 import { runRanAfter } from "@exodus/shared/orchestrationV2ThreadError";
 

@@ -1,5 +1,5 @@
 import type { DeviceHubAccess } from "@exodus/client-runtime/device/hub-access";
-import type { DevicePlatform } from "@exodus/contracts";
+import type { DevicePlatform } from "@exodus/contracts/workspace";
 import type { PlatformOSType } from "react-native";
 
 export interface DeviceStreamConfiguration {

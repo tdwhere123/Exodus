@@ -7,7 +7,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
 import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@exodus/client-runtime/state/threads";
-import { ThreadId } from "@exodus/contracts";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { linkedThreadRouteParams } from "./linkedThreadSurface";

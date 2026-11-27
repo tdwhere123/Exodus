@@ -1,15 +1,13 @@
 import { ThreadDetailsIssueRows } from "./ThreadDetailsIssueRows";
 import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  EnvironmentId,
   IssueTrackerKind,
-  ProjectId,
   SourceControlProviderKind,
-  ThreadId,
   type PullRequestCheck,
-  type ScopedThreadRef,
   type ThreadIssueLink,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { DraftId } from "~/composerDraftStore";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";

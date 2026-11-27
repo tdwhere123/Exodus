@@ -1,8 +1,8 @@
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   UserInputAttachmentAnswerPayload,
   UserInputAttachments,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import { Image } from "expo-image";
 import { Pressable, View } from "react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";

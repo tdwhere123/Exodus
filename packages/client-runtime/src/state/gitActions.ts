@@ -2,7 +2,7 @@ import type {
   GitRunStackedActionInput,
   GitStackedAction,
   VcsStatusResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { type ChangeRequestTerminology, sourceControlClients } from "../source-control/sourceControlClients.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";

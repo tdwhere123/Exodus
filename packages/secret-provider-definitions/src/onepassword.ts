@@ -1,4 +1,4 @@
-import type { SecretProviderConfig } from "@exodus/contracts";
+import type { SecretProviderConfig } from "@exodus/contracts/host";
 import * as OnePassword from "@exodus/secret-provider-onepassword/shared/definition";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

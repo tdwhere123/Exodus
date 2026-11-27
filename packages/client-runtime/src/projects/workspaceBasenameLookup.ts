@@ -1,4 +1,4 @@
-import { FILESYSTEM_METADATA_BATCH_LIMIT } from "@exodus/contracts";
+import { FILESYSTEM_METADATA_BATCH_LIMIT } from "@exodus/contracts/workspace";
 import {
   isAbsolutePath,
   isWindowsAbsolutePath,

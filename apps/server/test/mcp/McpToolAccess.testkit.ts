@@ -1,13 +1,15 @@
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
+  ProviderInteractionMode,
+  RuntimeMode,
+} from "@exodus/contracts/execution";
 import {
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
   ProjectId,
-  type ProviderInteractionMode,
   ProviderInstanceId,
   RunId,
-  type RuntimeMode,
   type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -1,4 +1,4 @@
-import { SecretProviderKind } from "@exodus/contracts";
+import { SecretProviderKind } from "@exodus/contracts/host";
 import {
   ONE_PASSWORD_PROVIDER_KIND,
   makeOnePasswordSecretProviderConfig,

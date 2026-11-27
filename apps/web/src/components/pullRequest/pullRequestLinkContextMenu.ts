@@ -1,4 +1,4 @@
-import type { ContextMenuItem } from "@exodus/contracts";
+import type { ContextMenuItem } from "@exodus/contracts/host";
 import {
   type SourceControlDefinition,
   UNKNOWN_SOURCE_CONTROL_CLIENT,

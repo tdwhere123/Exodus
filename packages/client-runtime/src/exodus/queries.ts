@@ -1,4 +1,4 @@
-import { EXODUS_OBSERVATION_QUERY_METHODS } from "@exodus/contracts/exodus";
+import { EXODUS_OBSERVATION_QUERY_METHODS } from "@exodus/contracts/protocol/rpc";
 import type { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";

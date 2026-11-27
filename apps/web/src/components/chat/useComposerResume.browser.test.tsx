@@ -1,4 +1,9 @@
-import { EnvironmentId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
+import {
+  EnvironmentId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import type { AtomCommandResult } from "@exodus/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";

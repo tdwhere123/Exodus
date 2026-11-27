@@ -1,4 +1,4 @@
-import type { OrchestrationV2RuntimeRequest } from "@exodus/contracts";
+import type { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

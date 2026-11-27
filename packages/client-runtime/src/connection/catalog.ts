@@ -1,4 +1,5 @@
-import { DesktopSshEnvironmentTargetSchema, EnvironmentId } from "@exodus/contracts";
+import { DesktopSshEnvironmentTargetSchema } from "@exodus/contracts/host";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

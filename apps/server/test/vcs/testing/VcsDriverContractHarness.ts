@@ -8,7 +8,7 @@ import type * as Scope from "effect/Scope";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
-import type { VcsDriverKind } from "@exodus/contracts";
+import type { VcsDriverKind } from "@exodus/contracts/workspace";
 import * as VcsDriver from "../../../src/vcs/VcsDriver.ts";
 
 function normalizePathForComparison(value: string): string {

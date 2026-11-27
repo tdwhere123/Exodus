@@ -2,9 +2,9 @@ import { BearerConnectionTarget } from "@exodus/client-runtime/connection";
 import { VoiceInputController } from "@exodus/client-runtime/voice-input";
 import {
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-  EnvironmentId,
   type EnvironmentSpeechStatus,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { decodeSpeechPcmRequest } from "@exodus/shared/speech";
 import { expect, it, vi } from "vite-plus/test";
 

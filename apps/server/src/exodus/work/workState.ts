@@ -1,29 +1,29 @@
 import {
+  PositiveInt,
+  BindingId,
+  BotId,
+  DeliveryId,
+  EntityVersion,
+  WorkAttemptId,
   type IsoDateTime,
   type NodeId,
-  PositiveInt,
   type ProjectId,
   type RunId,
   type ThreadId,
-} from "@exodus/contracts";
-import {
-  BindingId,
-  BotId,
-  type CommandError,
-  DeliveryId,
-  EntityVersion,
-  type ExecutionSnapshotId,
-  type SourceRevisionRef,
-  WorkAttemptId,
-  type WorkAttemptTerminalOutcome,
-  type WorkDeliveryKind,
-  type WorkDeliveryProjection,
-  type WorkItem,
   type WorkItemId,
-  type WorkLaunchMode,
-  type WorkOrigin,
-  type WorkWaitingReason,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { CommandError } from "@exodus/contracts/protocol/command";
+import type { ExecutionSnapshotId } from "@exodus/contracts/execution";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
+import type {
+  WorkAttemptTerminalOutcome,
+  WorkDeliveryKind,
+  WorkDeliveryProjection,
+  WorkItem,
+  WorkLaunchMode,
+  WorkOrigin,
+  WorkWaitingReason,
+} from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -39,7 +39,7 @@ export type WorkStateError = Extract<
   }
 >;
 
-export type WorkAttemptRecord = import("@exodus/contracts/exodus").WorkAttempt;
+export type WorkAttemptRecord = import("@exodus/contracts/work").WorkAttempt;
 
 const decodePositiveInt = Schema.decodeUnknownSync(PositiveInt);
 const INITIAL_VERSION = EntityVersion.make(1);

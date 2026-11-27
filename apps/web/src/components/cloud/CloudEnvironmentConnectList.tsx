@@ -17,15 +17,12 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
-import {
-  type EnvironmentId,
-  resolveEnvironmentMachineKind,
-  type ServerConfig,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { resolveEnvironmentMachineKind, type ServerConfig } from "@exodus/contracts/host";
 import type {
   RelayClientEnvironmentRecord,
   RelayEnvironmentStatusResponse,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import * as Option from "effect/Option";
 import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";

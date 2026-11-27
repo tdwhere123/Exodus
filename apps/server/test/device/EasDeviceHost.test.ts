@@ -1,7 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { type EasDeviceHostConfig, SecretProviderId, ThreadId } from "@exodus/contracts";
+import type { EasDeviceHostConfig } from "@exodus/contracts/workspace";
+import { SecretProviderId } from "@exodus/contracts/access";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

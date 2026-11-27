@@ -1,4 +1,4 @@
-import { ProjectId } from "@exodus/contracts";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

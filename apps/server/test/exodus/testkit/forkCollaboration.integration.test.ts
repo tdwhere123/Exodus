@@ -6,19 +6,20 @@ import {
   CommandId,
   EventId,
   MessageId,
-  PI_DRIVER_KIND,
   ProjectId,
   ProviderThreadId,
   ThreadId,
-  type OrchestrationV2Run,
-  type ServerProvider,
-} from "@exodus/contracts";
-import {
   BindingId,
+  RequestId,
+  Revision,
+  SourceId,
+  type ConversationId,
+  type RoomId,
+} from "@exodus/contracts/protocol/identity";
+import { PI_DRIVER_KIND, ToolId, type OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
+import {
   CompactionId,
-  CreateBotsToolName,
-  deriveBotSkillId,
-  EditAboutMeCommand,
   ForkBringBackConclusionCommand,
   ForkBringBackConclusionResult,
   ForkCreateNativeCommand,
@@ -27,19 +28,13 @@ import {
   ForkSendMessageCommand,
   ForkSendMessageResult,
   ForkUpdateModelOverrideCommand,
-  GrantBotProjectCommand,
-  RequestId,
-  Revision,
-  RevokeBotProjectCommand,
   RoomCreateCommand,
   RoomSendMessageCommand,
   SegmentSwitchResult,
-  SourceId,
-  ToolId,
-  type CommandEnvelope,
-  type ConversationId,
-  type RoomId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
+import { CreateBotsToolName, deriveBotSkillId, EditAboutMeCommand } from "@exodus/contracts/bot";
+import { GrantBotProjectCommand, RevokeBotProjectCommand } from "@exodus/contracts/access";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import { AGENT_THREAD_ENV } from "@exodus/shared/host/env";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

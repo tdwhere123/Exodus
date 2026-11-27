@@ -1,9 +1,6 @@
-import {
-  AuthStandardClientScopes,
-  EnvironmentId,
-  type ServerConfig,
-  type ServerConfigStreamEvent,
-} from "@exodus/contracts";
+import { AuthStandardClientScopes } from "@exodus/contracts/access";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ServerConfig, ServerConfigStreamEvent } from "@exodus/contracts/host";
 import { describe, expect, it } from "@effect/vitest";
 import { RelayClientTracer } from "@exodus/shared/relayTracing";
 import * as Cause from "effect/Cause";

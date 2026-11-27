@@ -5,7 +5,8 @@ import {
   type SourceControlAppSignIn,
   type SourceControlDefinition,
 } from "@exodus/source-control-core/shared/definition";
-import type { ServerSettings, SourceControlAppAccessInput } from "@exodus/contracts";
+import type { ServerSettings } from "@exodus/contracts/host";
+import type { SourceControlAppAccessInput } from "@exodus/contracts/workspace";
 import { parseGitRemoteRepository } from "@exodus/shared/git";
 
 export {

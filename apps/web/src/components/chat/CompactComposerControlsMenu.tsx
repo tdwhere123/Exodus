@@ -1,4 +1,4 @@
-import type { RuntimeMode } from "@exodus/contracts";
+import type { RuntimeMode } from "@exodus/contracts/execution";
 import { useGT } from "gt-react";
 import { memo, useRef } from "react";
 import { EllipsisIcon } from "lucide-react";

@@ -1,9 +1,5 @@
-import type {
-  ModelSelection,
-  OrchestrationV2ProviderThread,
-  ThreadId,
-  ProviderThreadId,
-} from "@exodus/contracts";
+import type { ModelSelection, OrchestrationV2ProviderThread } from "@exodus/contracts/execution";
+import type { ThreadId, ProviderThreadId } from "@exodus/contracts/protocol/identity";
 import type * as Cause from "effect/Cause";
 import type * as Fiber from "effect/Fiber";
 import type * as Queue from "effect/Queue";

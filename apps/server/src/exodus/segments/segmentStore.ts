@@ -1,5 +1,6 @@
-import type { ProjectId } from "@exodus/contracts";
-import type { BindingId, BotId, CommandEnvelope, CompactionId } from "@exodus/contracts/exodus";
+import type { ProjectId, BindingId, BotId } from "@exodus/contracts/protocol/identity";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type { CompactionId } from "@exodus/contracts/conversation";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

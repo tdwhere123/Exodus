@@ -2,9 +2,9 @@ import * as NodeNet from "node:net";
 
 import {
   connectReachabilityHelpUrl,
-  type EnvironmentConnectReachability,
   formatConnectReachable,
-} from "@exodus/contracts";
+  type EnvironmentConnectReachability,
+} from "@exodus/contracts/host";
 import { readTailscaleExitNode, type TailscaleExitNode } from "@exodus/tailscale";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

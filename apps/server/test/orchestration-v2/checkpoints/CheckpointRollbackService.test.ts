@@ -6,8 +6,6 @@ import {
   EventId,
   MessageId,
   NodeId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ProviderTurn,
   ProviderDriverKind,
   ProviderTurnId,
   RunAttemptId,
@@ -18,7 +16,11 @@ import {
   ProviderSessionId,
   ProviderThreadId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ProviderTurn,
+} from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as SqlClient from "effect/sql/SqlClient";

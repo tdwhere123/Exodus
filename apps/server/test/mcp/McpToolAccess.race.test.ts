@@ -2,12 +2,12 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   EnvironmentId,
-  OrchestratorMcpFailure,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
 import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/testkit/testProviderCapabilities.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

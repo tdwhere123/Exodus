@@ -8,13 +8,13 @@ import {
   getBrowseParentPath,
   suggestedTrackedFolders,
 } from "@exodus/client-runtime/state/projects";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  AuthOrchestrationOperateScope,
   PROJECT_TRACKED_FOLDERS_MAX,
-  type EnvironmentId,
   type ProjectTrackedFolder,
   type WorkspaceFolderState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { FolderIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useId, useState } from "react";

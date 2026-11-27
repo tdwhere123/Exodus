@@ -3,10 +3,12 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ServerCommand,
+} from "@exodus/contracts/execution";
+import {
+  threadIssueKeysEqual,
   type ThreadPullRequestLink,
   type ThreadPullRequestWatch,
-  threadIssueKeysEqual,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { latestExecutedRun } from "@exodus/shared/orchestrationV2ThreadError";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";

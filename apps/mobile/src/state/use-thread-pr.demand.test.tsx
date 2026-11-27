@@ -1,11 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
-import {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  WS_METHODS,
-  type PullRequestRef,
-} from "@exodus/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import type { PullRequestRef } from "@exodus/contracts/workspace";
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
 import {
   EnvironmentRegistry,

@@ -5,7 +5,7 @@ import type {
   PullRequestDetail,
   PullRequestReaction,
   PullRequestReactionContent,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 
 export function canReactPullRequestComment(
   detail: Pick<PullRequestDetail, "capabilities">,

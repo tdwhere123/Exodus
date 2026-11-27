@@ -1,4 +1,7 @@
-import { PreviewCaptureFailure, type PreviewCaptureFailureEncoded } from "@exodus/contracts";
+import {
+  PreviewCaptureFailure,
+  type PreviewCaptureFailureEncoded,
+} from "@exodus/contracts/workspace";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

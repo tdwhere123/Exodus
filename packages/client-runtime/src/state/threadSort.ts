@@ -1,5 +1,8 @@
-import type { ProjectId } from "@exodus/contracts";
-import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@exodus/contracts/settings";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
+import type {
+  SidebarProjectSortOrder,
+  SidebarThreadSortOrder,
+} from "@exodus/contracts/host/settings";
 import { generateSpreadPinOrderKeys, pinOrderKeyBetween } from "@exodus/shared/pinOrderKey";
 import type { EnvironmentThreadShell } from "./models.ts";
 

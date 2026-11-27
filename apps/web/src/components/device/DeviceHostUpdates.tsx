@@ -1,4 +1,5 @@
-import type { DeviceServiceState, EnvironmentId } from "@exodus/contracts";
+import type { DeviceServiceState } from "@exodus/contracts/workspace";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";

@@ -1,5 +1,5 @@
 import { pipe } from "effect/Function";
-import { THEME_CSS_MAX_LENGTH, type EnvironmentTheme } from "@exodus/contracts";
+import { THEME_CSS_MAX_LENGTH, type EnvironmentTheme } from "@exodus/contracts/host";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

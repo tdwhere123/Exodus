@@ -4,8 +4,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Layer from "effect/Layer";
-import { EnvironmentId } from "@exodus/contracts";
-import { RelayMobileClientId } from "@exodus/contracts/relay";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { RelayMobileClientId } from "@exodus/contracts/host/relay";
 import {
   EnvironmentSupervisor,
   AVAILABLE_CONNECTION_STATE,

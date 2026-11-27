@@ -1,5 +1,5 @@
 /* oxlint-disable exodus/no-untranslated-copy -- dev-only debug UI intentionally stays untranslated English */
-import type { ForkMode, SegmentRestartMode } from "@exodus/contracts/exodus";
+import type { ForkMode, SegmentRestartMode } from "@exodus/contracts/conversation";
 import { useState } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";

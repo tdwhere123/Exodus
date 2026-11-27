@@ -1,11 +1,11 @@
 import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-  WS_METHODS,
   type AttachmentCreateUploadUrlInput,
   type AttachmentCreateUploadUrlResult,
   type AttachmentDeleteInput,
-  type EnvironmentId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

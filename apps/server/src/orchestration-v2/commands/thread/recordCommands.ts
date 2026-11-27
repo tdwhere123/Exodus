@@ -4,8 +4,8 @@ import type {
   OrchestrationV2InternalCommand,
   OrchestrationV2ServerCommand,
   OrchestrationV2TurnItem,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { settlePromise } from "@exodus/client-runtime/state/runtime";
-import type { DesktopSshPasswordPromptRequest } from "@exodus/contracts";
+import type { DesktopSshPasswordPromptRequest } from "@exodus/contracts/host";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { msg, T, useGT, Var } from "gt-react";

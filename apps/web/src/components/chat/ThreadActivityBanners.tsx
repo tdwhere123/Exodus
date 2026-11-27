@@ -1,10 +1,9 @@
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   OrchestrationV2PendingBackgroundTask,
   OrchestrationV2ProviderGoal,
   OrchestrationV2ProviderSession,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import type { EnvironmentThreadShell, ThreadStructure } from "@exodus/client-runtime/state/shell";
 import {
   presentPendingBackgroundWork,

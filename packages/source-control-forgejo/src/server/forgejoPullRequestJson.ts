@@ -9,7 +9,7 @@ import type {
   PullRequestReaction,
   PullRequestReactionContent,
   PullRequestReviewThread,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import type { ProviderChangeRequest } from "@exodus/source-control-core/server/PullRequestProvider";
 import { dedupeChecks } from "@exodus/source-control-core/server/pullRequestChecks";
 import { forgejoHeadBranch } from "./forgejoPullRequests.ts";

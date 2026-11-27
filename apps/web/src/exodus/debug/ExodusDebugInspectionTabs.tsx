@@ -4,11 +4,13 @@ import {
   RequestId,
   WorkAttemptId,
   type BotId,
-  type EvidenceQueryRequest,
-  type PersonaDocumentKind,
-  type PersonaDocumentSelector,
-  type PersonaDocumentView,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { EvidenceQueryRequest } from "@exodus/contracts/source";
+import type {
+  PersonaDocumentKind,
+  PersonaDocumentSelector,
+  PersonaDocumentView,
+} from "@exodus/contracts/bot";
 import { useState } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";

@@ -11,12 +11,12 @@ import { resolveAssetUrl } from "@exodus/client-runtime/state/assets";
 import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
 import {
   AuthFilesystemReadScope,
-  type AssetResource,
-  type ContextMenuItem,
-  type EnvironmentId,
   sessionGrantsScope,
   type SessionGrantInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { AssetResource } from "@exodus/contracts/content";
+import type { ContextMenuItem } from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";
 import { useRef, useState, type ReactElement } from "react";

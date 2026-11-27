@@ -1,5 +1,5 @@
 import { deadlineAfter } from "@exodus/client-runtime/clock";
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useState } from "react";
 
 import { useDeadlinePassed } from "./useDeadline";

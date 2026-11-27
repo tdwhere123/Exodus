@@ -1,5 +1,5 @@
 import { assert, describe, expect, it } from "vite-plus/test";
-import type { ResolvedKeybindingsConfig } from "@exodus/contracts";
+import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import {
   compileResolvedKeybindingsConfig,
   parseKeybindingShortcut,

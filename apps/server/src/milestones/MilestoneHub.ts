@@ -1,9 +1,9 @@
 import {
+  milestoneMatches,
   type MilestoneEvent,
   type MilestoneFilter,
   type MilestoneId,
-  milestoneMatches,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workflow";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

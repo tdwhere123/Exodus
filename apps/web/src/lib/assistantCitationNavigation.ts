@@ -1,11 +1,9 @@
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
 import { pipe } from "effect/Function";
-import type {
-  AssistantCitation,
-  OrchestrationV2ThreadShell,
-  ScopedThreadRef,
-  ThreadId,
-} from "@exodus/contracts";
+import type { AssistantCitation } from "@exodus/contracts/content";
+import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { useRouter, type AnyRouter } from "@tanstack/react-router";
 import {
   formatAssistantCitationHref,

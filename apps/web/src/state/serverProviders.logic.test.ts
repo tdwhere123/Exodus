@@ -1,4 +1,4 @@
-import type { ServerProvider } from "@exodus/contracts";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 
 import { reuseProvidersIgnoringCheckedAt } from "./serverProviders.logic";

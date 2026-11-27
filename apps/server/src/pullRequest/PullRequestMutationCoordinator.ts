@@ -4,7 +4,7 @@ import type {
   PullRequestLinkedThreadsResult,
   PullRequestOperationError,
   PullRequestRef,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

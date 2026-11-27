@@ -1,9 +1,6 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ProviderOptionSelection,
-  type ServerProviderModel,
-} from "@exodus/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ProviderOptionSelection } from "@exodus/contracts/execution";
+import type { ServerProviderModel } from "@exodus/contracts/host";
 import { createModelCapabilities } from "@exodus/shared/model";
 import { useState } from "react";
 import { expect, it } from "vite-plus/test";

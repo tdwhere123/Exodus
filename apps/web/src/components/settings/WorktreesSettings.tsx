@@ -1,4 +1,4 @@
-import { DEFAULT_UNIFIED_SETTINGS } from "@exodus/contracts/settings";
+import { DEFAULT_UNIFIED_SETTINGS } from "@exodus/contracts/host/settings";
 import { useGT } from "gt-react";
 
 import { AdvancedSettings } from "./AdvancedSettings";

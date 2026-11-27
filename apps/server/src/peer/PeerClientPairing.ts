@@ -1,15 +1,14 @@
+import { AuthStandardClientScopes, type AuthEnvironmentScope } from "@exodus/contracts/access";
+import type { AuthSessionId } from "@exodus/contracts/protocol/identity";
 import {
-  type AuthEnvironmentScope,
-  type AuthSessionId,
-  AuthStandardClientScopes,
   EnvironmentHttpApi,
+  PeerLinkError,
   type PeerLinkClientPairingCredential,
   type PeerLinkClientPairingInput,
   type PeerLinkClientPairingRequest,
   type PeerLinkClientPairingResult,
-  PeerLinkError,
   type PeerLinkLinkPairingInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

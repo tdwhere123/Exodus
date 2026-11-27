@@ -1,4 +1,4 @@
-import { FILL_PREVIEW_VIEWPORT } from "@exodus/contracts";
+import { FILL_PREVIEW_VIEWPORT } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

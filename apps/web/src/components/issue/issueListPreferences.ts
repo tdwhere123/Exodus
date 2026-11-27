@@ -1,12 +1,11 @@
 import * as Schema from "effect/Schema";
 
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
-  EnvironmentId,
   ISSUE_LIST_MAX_EXCLUDED_PROJECTS,
   IssueInvolvement,
   IssueListState,
-  ProjectId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 
 /**
  * What the issues page remembers between visits; the selection in the URL is not part of it.

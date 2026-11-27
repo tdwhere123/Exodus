@@ -1,21 +1,18 @@
 import {
   CommandId,
   EventId,
-  type MessageId as NativeMessageId,
   RunId,
+  EntityVersion,
+  type MessageId as NativeMessageId,
   type ThreadId,
-} from "@exodus/contracts";
-import {
   type BindingId,
   type BotId,
   type DeliveryId,
-  EntityVersion,
-  type MessageId,
-  type RecipientDelivery,
   type Revision,
   type RoomId,
   type SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { MessageId, RecipientDelivery } from "@exodus/contracts/conversation";
 import * as DateTime from "effect/DateTime";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -58,7 +55,7 @@ type DeliveryRow = {
   bodyText: string;
   sourceId: SourceId;
   sourceIsCurrent: number;
-  projectId: import("@exodus/contracts").ProjectId | null;
+  projectId: import("@exodus/contracts/protocol/identity").ProjectId | null;
 };
 
 const decodeFrozen = Schema.decodeUnknownEffect(Schema.fromJsonString(StoredRoomDeliveryInput));

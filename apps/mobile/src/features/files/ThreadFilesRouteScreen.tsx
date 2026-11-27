@@ -12,7 +12,8 @@ import { useGT, useMessages } from "gt-react-native";
 import { type ComponentProps, type ReactNode, useId, useState } from "react";
 import { Platform, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { EnvironmentId, type ProjectReadFileResult, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ProjectReadFileResult } from "@exodus/contracts/workspace";
 import { videoMimeType } from "@exodus/shared/video";
 import {
   isWorkspaceBrowserPreviewPath,

@@ -1,4 +1,4 @@
-import type { ProviderOptionSelection } from "@exodus/contracts";
+import type { ProviderOptionSelection } from "@exodus/contracts/execution";
 import { appAtomRegistry } from "./atom-registry";
 import {
   modelOptionMemoryAtom,

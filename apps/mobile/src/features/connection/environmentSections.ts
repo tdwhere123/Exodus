@@ -1,5 +1,5 @@
-import type { EnvironmentId } from "@exodus/contracts";
-import type { RelayClientEnvironmentRecord } from "@exodus/contracts/relay";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { RelayClientEnvironmentRecord } from "@exodus/contracts/host/relay";
 import type { ConnectedEnvironmentSummary } from "../../state/remote-runtime-types";
 
 export interface EnvironmentSectionsInput {

@@ -1,9 +1,9 @@
-import type { ServerProvider } from "@exodus/contracts";
+import type { ServerProvider } from "@exodus/contracts/host";
 import {
   ProjectionCursor,
   type DomainProjectionStreamItem,
   type DomainProjectionSubscribeRequest,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/projection";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

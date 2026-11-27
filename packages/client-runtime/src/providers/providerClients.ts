@@ -1,4 +1,4 @@
-import { isProviderDriverKind, type ProviderDriverKind } from "@exodus/contracts";
+import { isProviderDriverKind, type ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 import { makeProviderClientRegistry, type ProviderIcon } from "@exodus/provider-core/client";
 import { modelShortName } from "@exodus/provider-core/modelShortName";
 import { piClient } from "@exodus/provider-pi/client";

@@ -1,5 +1,5 @@
+import { CommandId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  CommandId,
   isOrchestrationV2WorkActive,
   type OrchestrationV2AppThread,
   type OrchestrationV2Command,
@@ -7,8 +7,7 @@ import {
   type OrchestrationV2ServerCommand,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

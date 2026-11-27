@@ -1,36 +1,37 @@
-import type {
-  ChatAttachment,
-  OrchestrationMessageContext,
-  RunAttemptId,
-  RunId,
-} from "@exodus/contracts";
+import type { ChatAttachment, OrchestrationMessageContext } from "@exodus/contracts/content";
 import {
+  EntityVersion,
+  type RunAttemptId,
+  type RunId,
   type Bot,
   type BotId,
-  type BotModelReadiness,
-  type CommandEnvelope,
-  type CommandError,
-  type CommandReceipt,
-  EntityVersion,
+  type PiModelSelection,
+  type RequestId,
+} from "@exodus/contracts/protocol/identity";
+import type { BotModelReadiness } from "@exodus/contracts/bot";
+import type {
+  CommandEnvelope,
+  CommandError,
+  CommandReceipt,
+} from "@exodus/contracts/protocol/command";
+import {
+  MainClearQueueCommand,
+  MainResumeQueueCommand,
+  MainUpdateModelCommand,
+  MainUpdateModelPayload,
+  MainUpdateModelResult,
+  toMainBindingView,
   type MainBindingView,
   type MainCommand,
   type MainHeldQueueDisposition,
   type MainQueueMutationResult,
-  MainClearQueueCommand,
   type MainClearQueuePayload,
   type MainClearQueueResult,
-  MainResumeQueueCommand,
   type MainResumeQueuePayload,
   type MainResumeQueueResult,
   type MainSendResult,
   type MainStopRunResult,
-  MainUpdateModelCommand,
-  MainUpdateModelPayload,
-  MainUpdateModelResult,
-  type PiModelSelection,
-  type RequestId,
-  toMainBindingView,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

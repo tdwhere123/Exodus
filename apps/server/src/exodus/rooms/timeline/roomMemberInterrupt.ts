@@ -1,24 +1,23 @@
 import {
-  type IsoDateTime,
   PositiveInt,
+  BindingId,
+  PiModelSelection,
+  type IsoDateTime,
   type RunAttemptId,
   type RunId,
   type ThreadId,
-} from "@exodus/contracts";
-import {
-  BindingId,
   type BotId,
-  type DomainProjectionChange,
-  ExecutionSnapshotId,
-  type MessageId,
-  PiModelSelection,
-  RecipientDelivery,
   type RequestId,
   type RoomId,
+} from "@exodus/contracts/protocol/identity";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import { ExecutionSnapshotId, SkillId } from "@exodus/contracts/execution";
+import {
+  RecipientDelivery,
+  type MessageId,
   type RoomMessage,
-  SkillId,
-  SourceRevisionRef,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
+import { SourceRevisionRef } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

@@ -2,10 +2,10 @@ import {
   isModifierPairShortcut,
   snapShotModifierPairLabel,
   snapShotShortcutModifierPair,
-  type KeybindingShortcut,
   type SnapShotModifier,
   type SnapShotShortcut,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { KeybindingShortcut } from "@exodus/contracts/content";
 import { parseKeybindingShortcut } from "@exodus/shared/keybindings";
 
 import { formatShortcutKeyLabel, formatShortcutLabel, shortcutConflictKey } from "../keybindings";

@@ -1,15 +1,15 @@
 import { assert, it } from "@effect/vitest";
 import {
   BotId,
-  MessageId,
   RequestId,
   Revision,
   RoomId,
   SourceDisclosureId,
   SourceId,
   WorkItemId,
-  type SourceRef,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { MessageId } from "@exodus/contracts/conversation";
+import type { SourceRef } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

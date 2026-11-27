@@ -1,15 +1,17 @@
-import { AuthOrchestrationReadScope, EnvironmentId, ProjectId } from "@exodus/contracts";
+import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
 import {
+  EnvironmentId,
+  ProjectId,
   BotId,
   ConversationId,
-  EXODUS_MILESTONE_DEEP_LINK_METHODS,
   ObservationEventId,
   ObservationRuleId,
   ObservationSubscriptionId,
   SourceId,
   WorkItemId,
-  type ResourceRef,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { EXODUS_MILESTONE_DEEP_LINK_METHODS } from "@exodus/contracts/protocol/rpc";
+import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { Atom, AtomRegistry } from "effect/reactivity";

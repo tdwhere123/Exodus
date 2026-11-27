@@ -1,4 +1,4 @@
-import { type ProviderDriverKind, type ProviderInstanceId } from "@exodus/contracts";
+import type { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
 import { CheckIcon, StarIcon } from "lucide-react";

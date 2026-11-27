@@ -1,9 +1,6 @@
-import {
-  BotDeletionJobId,
-  type BotId,
-  type DomainProjectionChange,
-  type EntityVersion,
-} from "@exodus/contracts/exodus";
+import { BotDeletionJobId } from "@exodus/contracts/bot";
+import type { BotId, EntityVersion } from "@exodus/contracts/protocol/identity";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";

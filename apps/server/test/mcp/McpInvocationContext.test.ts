@@ -1,11 +1,9 @@
 import { expect, it } from "@effect/vitest";
+import { EnvironmentId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  EnvironmentId,
   McpCapabilityUnavailableError,
   PreviewAutomationUnavailableError,
-  ProviderInstanceId,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 
 import * as McpInvocationContext from "../../src/mcp/McpInvocationContext.ts";

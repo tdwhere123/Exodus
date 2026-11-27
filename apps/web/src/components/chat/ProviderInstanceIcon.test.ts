@@ -1,4 +1,5 @@
-import { PI_DRIVER_KIND, ProviderDriverKind } from "@exodus/contracts";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { providerLogoColor, providerTextColor } from "./ProviderInstanceIcon";

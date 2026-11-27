@@ -1,5 +1,5 @@
 import { scopeThreadRef, scopedThreadKey } from "@exodus/client-runtime/environment";
-import { ThreadId } from "@exodus/contracts";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {

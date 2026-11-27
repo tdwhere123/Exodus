@@ -4,12 +4,9 @@ import type {
 } from "@exodus/client-runtime/connection";
 import { linkBackOffer } from "@exodus/client-runtime/link-batch";
 import { peerLinkHealth, type PeerLinkHealth } from "@exodus/client-runtime/state/peerLinks";
-import {
-  AuthMcpClientAccess,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type PeerLinkSummary,
-} from "@exodus/contracts";
+import { AuthMcpClientAccess } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { EnvironmentMachineKind, PeerLinkSummary } from "@exodus/contracts/host";
 import type * as DateTime from "effect/DateTime";
 
 export const FLEET_CLIENT_NODE_ID = "client";

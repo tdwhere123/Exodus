@@ -1,20 +1,20 @@
 import type { ThreadStructureRuntime } from "@exodus/client-runtime/state/shell";
 import { msg } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@exodus/client-runtime/state/models";
-import {
-  type AssetResource,
-  type OrchestrationV2Checkpoint,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2PlanArtifact,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2RunAttempt,
-  type OrchestrationV2TurnItem,
-  type RunId,
-  type ToolActivitySurface,
-  type ToolActivityIcon,
-  type ToolActivitySource,
-} from "@exodus/contracts";
+import type { AssetResource } from "@exodus/contracts/content";
+import type {
+  OrchestrationV2Checkpoint,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2PlanArtifact,
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2RunAttempt,
+  OrchestrationV2TurnItem,
+  ToolActivitySurface,
+  ToolActivityIcon,
+  ToolActivitySource,
+} from "@exodus/contracts/execution";
+import type { RunId } from "@exodus/contracts/protocol/identity";
 import { extractToolActivityPresentation } from "@exodus/client-runtime/work-log/tool-presentation";
 import { classifyToolActivity, collectToolFilePaths } from "@exodus/shared/toolActivity";
 import { formatReadToolLabel, formatSearchToolLabel } from "@exodus/shared/toolActivityCopy";
@@ -61,7 +61,7 @@ export type WorkLogToolLifecycleStatus =
   | "stopped";
 
 export interface WorkLogEntry {
-  readonly questionAnswer?: import("@exodus/contracts").UserInputAttachmentAnswerPayload;
+  readonly questionAnswer?: import("@exodus/contracts/execution").UserInputAttachmentAnswerPayload;
   readonly id: string;
   readonly createdAt: string;
   readonly runId?: RunId | null;

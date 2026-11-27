@@ -33,20 +33,19 @@ import {
 } from "@exodus/client-runtime/exodus";
 import { errorDisplayMessage } from "@exodus/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
-import { RunId, type ProjectId } from "@exodus/contracts";
 import {
-  type BindingId,
-  HandoffId,
+  RunId,
   RequestId,
+  type ProjectId,
+  type BindingId,
   type BotId,
-  type CommandEnvelope,
-  type CommandReceipt,
   type ConversationId,
   type EntityVersion,
-  type EvidenceQueryRequest,
   type RoomId,
-  type SegmentRestartMode,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { HandoffId, type SegmentRestartMode } from "@exodus/contracts/conversation";
+import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
+import type { EvidenceQueryRequest } from "@exodus/contracts/source";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";

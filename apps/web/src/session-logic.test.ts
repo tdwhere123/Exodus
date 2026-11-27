@@ -13,12 +13,14 @@ import {
   ScheduledTaskId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2PlanArtifact,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2RunAttempt,
-  type OrchestrationV2TurnItem,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2PlanArtifact,
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2RunAttempt,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
 import type { ThreadRuntimeSummary } from "@exodus/client-runtime/state/shell";
 import { deriveMessagesTimelineRows } from "./components/chat/MessagesTimeline.logic";
 import * as DateTime from "effect/DateTime";

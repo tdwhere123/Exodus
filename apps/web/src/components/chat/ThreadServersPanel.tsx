@@ -1,13 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import {
-  AuthPreviewOperateScope,
-  AuthTerminalOperateScope,
-  type DiscoveredLocalServer,
-  type EnvironmentId,
-  type ThreadId,
-} from "@exodus/contracts";
+import { AuthPreviewOperateScope, AuthTerminalOperateScope } from "@exodus/contracts/access";
+import type { DiscoveredLocalServer } from "@exodus/contracts/workspace";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

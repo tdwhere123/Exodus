@@ -1,14 +1,15 @@
 import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
 import {
   AuthProvidersManageScope,
-  type EnvironmentId,
-  type ProjectId,
-  type ProjectSettingsOverrides,
-  type ProviderInstanceId,
   sessionGrantsScope,
-  type ServerSettings,
   type SessionGrantInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
+import type { ProjectSettingsOverrides, ServerSettings } from "@exodus/contracts/host";
 
 export interface ProviderEnvironmentOptionLike {
   readonly environmentId: EnvironmentId;

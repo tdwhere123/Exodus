@@ -6,7 +6,8 @@ import * as NodePath from "node:path";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { AuthStandardClientScopes, ORCHESTRATION_PROTOCOL_VERSION } from "@exodus/contracts";
+import { AuthStandardClientScopes } from "@exodus/contracts/access";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@exodus/contracts/host";
 import * as NetService from "@exodus/shared/Net";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { assert, describe, expect, it } from "@effect/vitest";

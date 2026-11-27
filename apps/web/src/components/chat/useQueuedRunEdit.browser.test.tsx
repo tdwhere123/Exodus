@@ -1,6 +1,7 @@
 import { useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
 import type { ThreadStructure } from "@exodus/client-runtime/state/shell";
-import { EnvironmentId, MessageId, RunId, ThreadId, type ScopedThreadRef } from "@exodus/contracts";
+import { EnvironmentId, MessageId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { useImperativeHandle, type RefObject } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { threadContextRecord } from "@exodus/shared/composerContextReferences";

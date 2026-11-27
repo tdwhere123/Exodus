@@ -4,9 +4,9 @@ import {
   BotRestoreCommand,
   BotResumeDeletionCleanupCommand,
   type BotDeletionJobId,
-  type BotId,
-  type CommandEnvelope,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import type { BotId } from "@exodus/contracts/protocol/identity";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 
 import { makeCommandEnvelope } from "../command.ts";
 

@@ -1,10 +1,9 @@
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
-  ProjectId,
   PullRequestDetailView,
   PullRequestRef,
   PullRequestReferenceCandidate,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import {
   debouncedPullRequestCompletionSearch,
   detectPullRequestComposerTrigger,

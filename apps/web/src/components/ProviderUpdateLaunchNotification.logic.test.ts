@@ -3,8 +3,8 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 

@@ -1,5 +1,6 @@
 import { AVAILABLE_CONNECTION_STATE } from "@exodus/client-runtime/connection";
-import { EnvironmentId, type ServerConfig } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ServerConfig } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

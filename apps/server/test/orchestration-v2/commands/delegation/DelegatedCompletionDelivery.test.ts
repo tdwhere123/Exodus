@@ -11,11 +11,8 @@ import {
   CommandId,
   EventId,
   MessageId,
-  type ModelSelection,
   NodeId,
   PositiveInt,
-  type OrchestrationV2DelegatedCompletionWake,
-  type OrchestrationV2Run,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -27,14 +24,17 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
-import {
   BindingId,
   BotId,
   ConversationId,
-  ExecutionSnapshotId,
   Revision,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import {
+  ExecutionSnapshotId,
+  type ModelSelection,
+  type OrchestrationV2DelegatedCompletionWake,
+  type OrchestrationV2Run,
+} from "@exodus/contracts/execution";
 import { PiProviderCapabilitiesV2 } from "../../testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

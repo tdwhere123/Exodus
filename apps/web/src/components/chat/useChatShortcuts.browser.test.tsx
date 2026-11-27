@@ -1,4 +1,4 @@
-import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@exodus/contracts";
+import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import { useEffect, useState } from "react";
 import { expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";

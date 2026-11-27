@@ -1,6 +1,6 @@
-import type { UsageProviderKind } from "@exodus/contracts";
+import type { UsageProviderKind } from "@exodus/contracts/execution";
 
-import { ProviderDriverKind } from "@exodus/contracts";
+import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 
 import type { UsageMetric } from "./usageShortcuts";
 

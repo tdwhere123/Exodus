@@ -12,7 +12,7 @@ import type {
   PullRequestComment,
   PullRequestReaction,
   PullRequestReactionContent,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";

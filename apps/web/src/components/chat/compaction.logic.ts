@@ -1,4 +1,4 @@
-import type { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts";
+import type { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { msg } from "gt-react";
 
 import { getActiveLocale, m, type MessageResolver } from "../../i18n/messages";

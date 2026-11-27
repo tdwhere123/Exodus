@@ -4,7 +4,7 @@ import {
   type UsageResolution,
   type UsageSource,
   type UsageSummaryInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 
 const CURRENCY = new Intl.NumberFormat("en-US", {
   style: "currency",

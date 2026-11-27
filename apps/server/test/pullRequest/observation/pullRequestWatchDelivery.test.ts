@@ -5,10 +5,10 @@ import {
   MessageId,
   ProjectId,
   ThreadId,
-  type ThreadPullRequestLink,
-  type ThreadPullRequestWatch,
-} from "@exodus/contracts";
-import { BindingId, ConversationId } from "@exodus/contracts/exodus";
+  BindingId,
+  ConversationId,
+} from "@exodus/contracts/protocol/identity";
+import type { ThreadPullRequestLink, ThreadPullRequestWatch } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";

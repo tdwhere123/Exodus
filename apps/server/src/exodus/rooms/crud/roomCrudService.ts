@@ -1,17 +1,22 @@
-import { CommandId, EventId, NonNegativeInt, type ProjectId } from "@exodus/contracts";
 import {
-  type AddRoomMemberResult,
+  CommandId,
+  EventId,
+  NonNegativeInt,
+  type ProjectId,
   type BotId,
   type ConversationId,
-  type CreateRoomResult,
-  type DomainProjectionChange,
-  type RemoveRoomMemberResult,
   type RequestId,
   type Revision,
-  type Room,
   type RoomId,
-  type RoomMember,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  AddRoomMemberResult,
+  CreateRoomResult,
+  RemoveRoomMemberResult,
+  Room,
+  RoomMember,
+} from "@exodus/contracts/conversation";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

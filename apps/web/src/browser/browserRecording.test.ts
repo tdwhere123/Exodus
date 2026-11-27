@@ -1,9 +1,8 @@
 import {
   DESKTOP_PREVIEW_RECORDING_CAPTURE_TRIGGER,
-  EnvironmentId,
-  ThreadId,
   type DesktopPreviewBridge,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const {

@@ -1,18 +1,13 @@
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
-import type {
-  EnvironmentId,
-  OrchestrationV2ShellSnapshot,
-  ProjectId,
-  ScopedProjectRef,
-  ScopedThreadRef,
-  ThreadId,
-} from "@exodus/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   isListedThreadLineage,
   isProviderNativeSubagentThread,
   OrchestrationV2ThreadShell,
-} from "@exodus/contracts";
+  type OrchestrationV2ShellSnapshot,
+} from "@exodus/contracts/execution";
+import type { ScopedProjectRef, ScopedThreadRef } from "@exodus/contracts/host";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 

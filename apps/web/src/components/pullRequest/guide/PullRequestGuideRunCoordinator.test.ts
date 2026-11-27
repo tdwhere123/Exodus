@@ -1,10 +1,6 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import {
-  EnvironmentId,
-  ProjectId,
-  type PullRequestRef,
-  type PullRequestReviewGuideResult,
-} from "@exodus/contracts";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { PullRequestRef, PullRequestReviewGuideResult } from "@exodus/contracts/workspace";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 

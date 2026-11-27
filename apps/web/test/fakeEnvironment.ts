@@ -1,29 +1,29 @@
 // An in-process environment for app render scenarios: a fetch stub for its HTTP API and a
 // session that answers the shell, thread and config subscriptions from fixtures. Other RPCs
 // stay pending so nothing retries on timers. Everything above the wire is the app's own.
+import type { AssetCreateUrlResult, ResolvedKeybindingsConfig } from "@exodus/contracts/content";
+import { AuthStandardClientScopes } from "@exodus/contracts/access";
 import {
-  type AssetCreateUrlResult,
-  AuthStandardClientScopes,
   EnvironmentId,
   EventId,
-  ExecutionEnvironmentDescriptor,
   MessageId,
   NodeId,
-  OrchestrationV2DispatchCommandError,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  ORCHESTRATION_V2_WS_METHODS,
   ProjectId,
   ProviderInstanceId,
   RunId,
   RuntimeRequestId,
-  ServerConfig,
   ThreadId,
   TurnItemId,
-  WS_METHODS,
-  WsRpcGroup,
-  type VcsStatusStreamEvent,
+} from "@exodus/contracts/protocol/identity";
+import {
+  ExecutionEnvironmentDescriptor,
+  ORCHESTRATION_PROTOCOL_VERSION,
+  ServerConfig,
+} from "@exodus/contracts/host";
+import {
+  OrchestrationV2DispatchCommandError,
+  ORCHESTRATION_V2_WS_METHODS,
   type ModelSelection,
-  type OrchestrationProjectShell,
   type OrchestrationV2Command,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderThread,
@@ -33,9 +33,13 @@ import {
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2TurnItem,
-  type TerminalMetadataStreamEvent,
-  type ResolvedKeybindingsConfig,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import { WS_METHODS, WsRpcGroup } from "@exodus/contracts/protocol/rpc";
+import type {
+  VcsStatusStreamEvent,
+  OrchestrationProjectShell,
+  TerminalMetadataStreamEvent,
+} from "@exodus/contracts/workspace";
 import type {
   ConnectionAttemptError,
   ConnectionCatalogEntry,

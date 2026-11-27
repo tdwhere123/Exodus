@@ -1,5 +1,6 @@
 import { useGT } from "gt-react-native";
-import type { EnvironmentId, ServerSettingsPatch } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ServerSettingsPatch } from "@exodus/contracts/host";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

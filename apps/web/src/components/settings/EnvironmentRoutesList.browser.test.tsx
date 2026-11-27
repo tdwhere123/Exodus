@@ -4,7 +4,7 @@ import {
   type ConnectionCatalogEntry,
   type ConnectionRoute,
 } from "@exodus/client-runtime/connection";
-import { EnvironmentId } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";

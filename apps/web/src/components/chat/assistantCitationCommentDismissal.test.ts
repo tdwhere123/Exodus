@@ -1,4 +1,4 @@
-import { ASSISTANT_CITATION_MAX_COMMENT_LENGTH } from "@exodus/contracts";
+import { ASSISTANT_CITATION_MAX_COMMENT_LENGTH } from "@exodus/contracts/content";
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolveAssistantCitationCommentDismissal } from "./assistantCitationCommentDismissal";

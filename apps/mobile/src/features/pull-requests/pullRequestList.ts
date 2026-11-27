@@ -1,15 +1,14 @@
 import { pullRequestFilterProjects } from "@exodus/client-runtime/pull-request-project-filter";
 import { parsePullRequestQuery } from "@exodus/client-runtime/pull-request-query";
+import { ProjectId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  ProjectId,
   resolvePullRequestAuthorFilter,
-  type EnvironmentId,
   type PullRequestDiffStat,
   type PullRequestListEntry,
   type PullRequestListInput,
   type PullRequestListResult,
   type PullRequestListStatsInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { msg } from "gt-react-native";
 import type { PullRequestListControls } from "../../persistence/mobile-preferences";
 import { compareTimestamps } from "../../lib/time";

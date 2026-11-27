@@ -1,6 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
-import type { ReviewDiffPreviewSource } from "@exodus/contracts";
-import { EnvironmentId } from "@exodus/contracts";
+import type { ReviewDiffPreviewSource } from "@exodus/contracts/workspace";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { expect, it, vi } from "vite-plus/test";

@@ -1,6 +1,6 @@
 import "~/index.css";
 
-import { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { serializeAssistantCitation } from "@exodus/shared/assistantCitations";
 import { expect, it } from "vite-plus/test";
 

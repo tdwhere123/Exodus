@@ -1,5 +1,12 @@
 import { assert, it } from "@effect/vitest";
-import { CommandId, EventId, MessageId, TurnItemId, ProjectId, ThreadId } from "@exodus/contracts";
+import {
+  CommandId,
+  EventId,
+  MessageId,
+  TurnItemId,
+  ProjectId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 
 import * as ProjectService from "../../../src/project/ProjectService.ts";

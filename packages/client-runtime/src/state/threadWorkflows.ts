@@ -1,10 +1,10 @@
-import { isPlainTextQueuedMessage } from "@exodus/contracts";
 import {
-  type ChatAttachment,
+  isPlainTextQueuedMessage,
   isCompactionCommandMessage,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderCapabilities,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ChatAttachment } from "@exodus/contracts/content";
 import { copySorted } from "@exodus/shared/Array";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";

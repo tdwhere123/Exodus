@@ -2,8 +2,8 @@ import {
   ContextHandoffId,
   MessageId,
   ProviderInstanceId,
-  type OrchestrationV2ThreadProjection,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import { describe, expect, it } from "vite-plus/test";
 
 import { modelSwitchSince } from "../../../src/orchestration-v2/policy/modelSwitch.ts";

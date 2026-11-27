@@ -1,5 +1,6 @@
-import { PositiveInt, ScheduledTaskWebhookDeliveryId, type ScheduledTask } from "@exodus/contracts";
-import { ObservationSubscriptionId, type ObservationSubscription } from "@exodus/contracts/exodus";
+import { PositiveInt, ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
+import { ScheduledTaskWebhookDeliveryId, type ScheduledTask } from "@exodus/contracts/legacy-ade";
+import type { ObservationSubscription } from "@exodus/contracts/observation";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS, ObservationSourceKind } from "@exodus/observation-core/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

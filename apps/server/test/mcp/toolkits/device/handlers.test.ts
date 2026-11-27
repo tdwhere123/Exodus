@@ -1,4 +1,4 @@
-import type { DeviceHostSummary } from "@exodus/contracts";
+import type { DeviceHostSummary } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import { describe, expect, it } from "@effect/vitest";
 

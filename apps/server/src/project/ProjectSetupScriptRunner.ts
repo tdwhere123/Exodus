@@ -1,4 +1,6 @@
-import { linkOriginIsFenced, ProjectId, type ProjectScript, ThreadId } from "@exodus/contracts";
+import { linkOriginIsFenced } from "@exodus/contracts/execution";
+import { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ProjectScript } from "@exodus/contracts/workspace";
 import { splitsSurrogatePair } from "@exodus/shared/assistantCitations";
 import {
   projectScriptRuntimeEnv,

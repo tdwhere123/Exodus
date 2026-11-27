@@ -1,7 +1,12 @@
 import type {
   MessageId,
-  ModelSelection,
   NodeId,
+  RunId,
+  ThreadId,
+  TurnItemId,
+} from "@exodus/contracts/protocol/identity";
+import type {
+  ModelSelection,
   OrchestrationV2AppThread,
   OrchestrationV2CheckpointScope,
   OrchestrationV2ContextHandoff,
@@ -15,10 +20,7 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2RunAttempt,
   OrchestrationV2TurnItem,
-  RunId,
-  ThreadId,
-  TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import type * as DateTime from "effect/DateTime";
 
 export function steeringRestartEvents({

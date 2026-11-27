@@ -1,20 +1,23 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Hash passive citation text synchronously at commit.
 import * as NodeCrypto from "node:crypto";
-import { EventId, MessageId, TurnItemId, type OrchestrationV2DomainEvent } from "@exodus/contracts";
 import {
+  EventId,
+  MessageId,
+  TurnItemId,
   BindingId,
+  SourceId,
   type BotId,
-  type CommandEnvelope,
-  type CommandError,
-  type ExecutionCallerContext,
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type { CommandEnvelope, CommandError } from "@exodus/contracts/protocol/command";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import {
   ForkBringBackConclusionCommand,
   ForkBringBackConclusionPayload,
   type ForkBringBackRecord,
   type ForkProjection,
-  SourceId,
-  type SourceRef,
-  type SourceRevisionRef,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
+import type { SourceRef, SourceRevisionRef } from "@exodus/contracts/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

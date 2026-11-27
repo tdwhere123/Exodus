@@ -1,13 +1,13 @@
 import {
   USAGE_MERGE_COMPATIBLE_SINCE,
-  type EnvironmentId,
   type UsageBucket,
   type UsageProviderKind,
   type UsageSource,
   type UsageSourceFingerprint,
   type UsageSummary,
   type UsageTokenTotals,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
 export interface EnvironmentUsage {
   readonly environmentId: EnvironmentId;

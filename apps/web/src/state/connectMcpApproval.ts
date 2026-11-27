@@ -3,7 +3,7 @@ import {
   createConnectMcpApprovalCommand,
 } from "@exodus/client-runtime/state/connectMcpApproval";
 import { runAtomCommand, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Result from "effect/Result";
 
 import { connectionAtomRuntime } from "../connection/runtime";

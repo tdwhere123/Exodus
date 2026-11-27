@@ -1,26 +1,30 @@
 import {
+  Revision,
+  SourceDisclosureId,
   type BindingId,
   type BotId,
-  type CommandEnvelope,
-  type CommandError,
-  type CommandReceipt,
-  type ExecutionCallerContext,
-  ExecutionDisclosureRef,
-  GrantSourceDisclosureCommand,
-  GrantSourceDisclosurePayload,
   type ObservationRuleId,
   type ObservationSubscriptionId,
   type RequestId,
-  Revision,
+  type SourceId,
+  type WorkItemId,
+} from "@exodus/contracts/protocol/identity";
+import type {
+  CommandEnvelope,
+  CommandError,
+  CommandReceipt,
+} from "@exodus/contracts/protocol/command";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import { ExecutionDisclosureRef } from "@exodus/contracts/execution";
+import {
+  GrantSourceDisclosureCommand,
+  GrantSourceDisclosurePayload,
   RevokeSourceDisclosureCommand,
   RevokeSourceDisclosurePayload,
   SourceDisclosureGrant,
-  SourceDisclosureId,
-  type SourceId,
-  type ObservationInstant,
-  type SourceRef,
-  type WorkItemId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/automation";
+import type { ObservationInstant } from "@exodus/contracts/observation";
+import type { SourceRef } from "@exodus/contracts/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

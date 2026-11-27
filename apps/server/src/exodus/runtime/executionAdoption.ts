@@ -1,4 +1,4 @@
-import type { RunId } from "@exodus/contracts";
+import type { RunId } from "@exodus/contracts/protocol/identity";
 import type { ProviderAdapterV2SessionRuntime } from "@exodus/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -12,7 +12,7 @@ import {
   type ExecutionSnapshot,
   type SkillId,
   type WorkspaceIdentity,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/execution";
 import { readExecutionSnapshot } from "./executionSnapshots.ts";
 import { sameWorkspace } from "./executionStart.ts";
 

@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { formatAttachmentSize } from "@exodus/client-runtime/state/attachments";
 import { useMessages } from "gt-react";
 

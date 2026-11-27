@@ -1,14 +1,13 @@
+import type { ApplicationProjectEvent } from "@exodus/contracts/protocol/projection";
+import { IsoDateTime, ProjectId } from "@exodus/contracts/protocol/identity";
+import { ModelSelection } from "@exodus/contracts/execution";
 import {
-  type ApplicationProjectEvent,
-  IsoDateTime,
-  ModelSelection,
-  type OrchestrationProjectShell,
   StoredProjectIcon,
-  ProjectId,
   ProjectScript,
   ProjectTrackedFolders,
-  ThreadEnvMode,
-} from "@exodus/contracts";
+  type OrchestrationProjectShell,
+} from "@exodus/contracts/workspace";
+import { ThreadEnvMode } from "@exodus/contracts/host";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";

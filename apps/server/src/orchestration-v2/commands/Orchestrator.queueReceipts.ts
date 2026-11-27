@@ -1,12 +1,10 @@
-import {
-  NonNegativeInt,
-  PositiveInt,
-  type CommandReceiptResultProof,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2StoredEvent,
-  type RunId,
-} from "@exodus/contracts";
+import { NonNegativeInt, PositiveInt, type RunId } from "@exodus/contracts/protocol/identity";
+import type {
+  CommandReceiptResultProof,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ServerCommand,
+  OrchestrationV2StoredEvent,
+} from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 
 import type { CommandReceiptV2 } from "../journal/CommandReceiptStore.ts";

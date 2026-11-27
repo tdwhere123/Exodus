@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { threadContextRecord } from "@exodus/shared/composerContextReferences";
 import { describe, expect, it } from "vite-plus/test";
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";

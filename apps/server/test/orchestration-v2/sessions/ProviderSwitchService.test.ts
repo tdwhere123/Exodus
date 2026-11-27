@@ -5,8 +5,8 @@ import {
   ProviderSessionId,
   ProviderThreadId,
   ThreadId,
-  type OrchestrationV2ThreadProjection,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import { PiProviderCapabilitiesV2 } from "../testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

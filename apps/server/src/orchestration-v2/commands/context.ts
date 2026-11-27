@@ -3,12 +3,10 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ServerCommand,
   OrchestrationV2ThreadProjection,
-  ProjectId,
   ProviderInteractionMode,
-  RunId,
   RuntimeMode,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ProjectId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

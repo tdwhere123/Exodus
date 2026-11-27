@@ -1,15 +1,17 @@
 import { expect, it } from "@effect/vitest";
-import { ProjectId } from "@exodus/contracts";
 import {
-  GrantSourceDisclosureCommand,
+  ProjectId,
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
   Revision,
-  RevokeSourceDisclosureCommand,
   SourceDisclosureId,
   SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import {
+  GrantSourceDisclosureCommand,
+  RevokeSourceDisclosureCommand,
+} from "@exodus/contracts/automation";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";

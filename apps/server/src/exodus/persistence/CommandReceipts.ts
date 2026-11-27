@@ -1,15 +1,17 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Canonical fingerprinting uses a synchronous SHA-256.
 import * as NodeCrypto from "node:crypto";
-import { IsoDateTime } from "@exodus/contracts";
+import {
+  IsoDateTime,
+  ReceiptId,
+  RequestId,
+  type WorkAttemptId,
+} from "@exodus/contracts/protocol/identity";
 import {
   CommandError,
   CommandReceipt,
-  ReceiptId,
-  RequestId,
   type CommandEnvelope,
   type ExodusCommandTag,
-  type WorkAttemptId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";

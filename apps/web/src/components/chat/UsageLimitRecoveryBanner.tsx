@@ -1,12 +1,12 @@
 import { msg, useGT } from "gt-react";
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { m, type MessageResolver } from "~/i18n/messages";
-import {
-  type OrchestrationV2LimitRecovery,
-  type OrchestrationV2LimitRecoveryUpdate,
-  type RunId,
-} from "@exodus/contracts";
-import { type TimestampFormat } from "@exodus/contracts/settings";
+import type {
+  OrchestrationV2LimitRecovery,
+  OrchestrationV2LimitRecoveryUpdate,
+} from "@exodus/contracts/execution";
+import type { RunId } from "@exodus/contracts/protocol/identity";
+import type { TimestampFormat } from "@exodus/contracts/host/settings";
 import { deadlineStore } from "@exodus/client-runtime/clock";
 import { limitRecoveryOwnsSnooze } from "@exodus/client-runtime/state/thread-execution";
 import { GaugeIcon } from "lucide-react";

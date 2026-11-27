@@ -2,10 +2,10 @@ import type { MarkedText } from "../errors/translatable.ts";
 import {
   resolveEnvironmentMachineKind,
   type EnvironmentMachineKind,
-  type EnvironmentId,
   type ServerConfig,
   type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 

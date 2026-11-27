@@ -1,8 +1,8 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
+import type { RepositoryIdentity } from "@exodus/contracts/host";
 import type {
-  RepositoryIdentity,
   ChangeRequest,
   ChangeRequestState,
   SourceControlProviderError,
@@ -10,7 +10,7 @@ import type {
   SourceControlProviderKind,
   SourceControlRepositoryCloneUrls,
   SourceControlRepositoryVisibility,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 
 export interface SourceControlLinkSubject {
   readonly title: string;

@@ -1,15 +1,12 @@
 import { vi } from "vite-plus/test";
-import {
-  EnvironmentId,
-  AuthOrchestrationReadScope,
-  AuthSourceControlWriteScope,
-  ThreadId,
-  ProjectId,
-  WS_METHODS,
-  type GitActionProgressEvent,
-  type GitRunStackedActionInput,
-  type GitRunStackedActionResult,
-} from "@exodus/contracts";
+import { EnvironmentId, ThreadId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { AuthOrchestrationReadScope, AuthSourceControlWriteScope } from "@exodus/contracts/access";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import type {
+  GitActionProgressEvent,
+  GitRunStackedActionInput,
+  GitRunStackedActionResult,
+} from "@exodus/contracts/workspace";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";

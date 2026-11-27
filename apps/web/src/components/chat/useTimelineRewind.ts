@@ -6,14 +6,14 @@ import type { ComposerThreadTarget } from "../../composerDraftStore";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import type { SessionPhase } from "../../types";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type MessageId,
-  type ScopedThreadRef,
-  type ThreadId,
-  type RunId,
-} from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import type {
+  EnvironmentId,
+  MessageId,
+  ThreadId,
+  RunId,
+} from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import {

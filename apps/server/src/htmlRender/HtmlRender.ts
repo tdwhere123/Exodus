@@ -1,4 +1,4 @@
-import type { ThreadId } from "@exodus/contracts";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import {

@@ -1,4 +1,5 @@
-import { type BotId, type RoomMention, extractMentionedBotIds } from "@exodus/contracts/exodus";
+import type { BotId } from "@exodus/contracts/protocol/identity";
+import { extractMentionedBotIds, type RoomMention } from "@exodus/contracts/conversation";
 import * as Result from "effect/Result";
 
 export type RoomRoutingError =

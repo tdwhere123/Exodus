@@ -17,7 +17,7 @@ import {
   type IssueInvolvement,
   type IssueLinkedPullRequest,
   type IssueViewerPermissions,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import {
   IssueTrackerError,
   type IssueTrackerApi,

@@ -1,8 +1,9 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { useScopedSettingsWriteAllowed } from "./useScopedSettings";
-import { AuthSettingsWriteScope } from "@exodus/contracts";
-import { EnvironmentId, type ExodusProjectFileScript } from "@exodus/contracts";
+import { AuthSettingsWriteScope } from "@exodus/contracts/access";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ExodusProjectFileScript } from "@exodus/contracts/workspace";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

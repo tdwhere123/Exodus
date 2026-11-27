@@ -1,14 +1,14 @@
 import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  AuthOrchestrationOperateScope,
+  DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
   type CloudSpeechModelId,
   type CloudSpeechProvider,
-  type EnvironmentId,
-  DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-  type VoiceTranscriptionDestination,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { VoiceTranscriptionDestination } from "@exodus/contracts/host";
 import {
   getEnvironmentSpeechModels,
   getCloudSpeechKeys,

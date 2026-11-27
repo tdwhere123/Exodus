@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { AuthMcpClientAccess } from "@exodus/contracts";
+import { AuthMcpClientAccess } from "@exodus/contracts/access";
 
 import {
   agentRedirectUrl,

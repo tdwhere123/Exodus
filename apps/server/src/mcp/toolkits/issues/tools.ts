@@ -6,12 +6,10 @@ import {
   IssueTrackerKind,
   IssueUnavailableError,
   McpCapabilityUnavailableError,
-  OrchestratorMcpFailure,
-  ProjectId,
-  ThreadId,
   ThreadIssueLinkSource,
-  TrimmedNonEmptyString,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { ProjectId, ThreadId, TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";

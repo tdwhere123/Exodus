@@ -1,12 +1,8 @@
 import { threadPullRequestKeyOf } from "@exodus/client-runtime/thread-pull-requests";
 import * as Dialog from "../../components/ui/Dialog";
-import type {
-  EnvironmentId,
-  ProjectId,
-  ServerProvider,
-  ThreadId,
-  ThreadPullRequestLink,
-} from "@exodus/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
+import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import {
   type ComposerEnvironmentCandidate,
   matchComposerEnvironmentItems,
@@ -17,7 +13,7 @@ import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/models
 const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = [];
 const EMPTY_ENVIRONMENTS: ReadonlyArray<ComposerEnvironmentCandidate> = [];
 const NO_LINKED_ENVIRONMENTS: ReadonlyMap<EnvironmentId, string> = new Map();
-import { COMPOSER_CONTEXT_MAX_RECORDS } from "@exodus/contracts";
+import { COMPOSER_CONTEXT_MAX_RECORDS } from "@exodus/contracts/content";
 import {
   formatComposerContextReference,
   threadContextRecord,

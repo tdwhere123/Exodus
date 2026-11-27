@@ -6,7 +6,8 @@ import {
 } from "@exodus/shared/observability";
 import * as OtelEnvironment from "@exodus/shared/otelEnvironment";
 import { parsePersistedServerObservabilitySettings } from "@exodus/shared/serverSettings";
-import { DesktopBackendBootstrap, PortSchema } from "@exodus/contracts";
+import { DesktopBackendBootstrap } from "@exodus/contracts/host";
+import { PortSchema } from "@exodus/contracts/protocol/identity";
 import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

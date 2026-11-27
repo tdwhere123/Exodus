@@ -1,9 +1,8 @@
+import type { MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  MessageId,
   OrchestrationV2ConversationMessage,
   OrchestrationV2ThreadHistoryPage,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import type * as SqlClient from "effect/sql/SqlClient";

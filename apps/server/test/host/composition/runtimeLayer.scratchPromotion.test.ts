@@ -1,6 +1,14 @@
 import { assert, it } from "@effect/vitest";
-import { BindingId, BotId, ConversationId } from "@exodus/contracts/exodus";
-import { CommandId, MessageId, ProjectId, ScheduledTaskId, ThreadId } from "@exodus/contracts";
+import {
+  BindingId,
+  BotId,
+  ConversationId,
+  CommandId,
+  MessageId,
+  ProjectId,
+  ScheduledTaskId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";

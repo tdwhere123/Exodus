@@ -6,7 +6,7 @@ import { isMacPlatform } from "../../lib/utils";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { getTerminalFocusOwner } from "../../lib/terminalFocus";
 import { isInSideChatPane } from "../../lib/sideChatPane";
-import type { ThreadId } from "@exodus/contracts";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 /**
  * Paste-to-focus: the resting composer blurs on a click into the timeline, so a paste that

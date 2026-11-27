@@ -1,7 +1,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type { SourceControlProviderKind } from "@exodus/contracts";
+import type { SourceControlProviderKind } from "@exodus/contracts/workspace";
 
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import type { PullRequestProviderApi } from "@exodus/source-control-core/server/PullRequestProvider";

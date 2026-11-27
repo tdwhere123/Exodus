@@ -5,11 +5,8 @@ import {
   type PreparedConnection,
 } from "@exodus/client-runtime/connection";
 import type * as Effect from "effect/Effect";
-import {
-  EnvironmentId,
-  type EnvironmentSpeechModel,
-  type EnvironmentSpeechStatus,
-} from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { EnvironmentSpeechModel, EnvironmentSpeechStatus } from "@exodus/contracts/content";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";

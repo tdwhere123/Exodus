@@ -3,21 +3,23 @@ import {
   CommandId,
   EventId,
   MessageId,
-  type ModelSelection,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
-  type RunId,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
+  type RunId,
+} from "@exodus/contracts/protocol/identity";
+import type {
+  ModelSelection,
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+} from "@exodus/contracts/execution";
 import { CodexProviderCapabilitiesV2 } from "./testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

@@ -1,13 +1,13 @@
 import {
   DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
   ServerConfig,
-  type ServerConfig as ServerConfigType,
   ServerConfigStreamEvent,
-  type ServerConfigStreamEvent as ServerConfigStreamEventType,
   ServerProvider,
-  WS_METHODS,
-} from "@exodus/contracts";
+  type ServerConfig as ServerConfigType,
+  type ServerConfigStreamEvent as ServerConfigStreamEventType,
+} from "@exodus/contracts/host";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { splitSocketFrame } from "@exodus/shared/socketFrameParts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";

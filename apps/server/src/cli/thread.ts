@@ -4,16 +4,18 @@ import {
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitResult,
-  ProjectId,
-  RunId,
-  ThreadId,
-  TrimmedNonEmptyString,
   type OrchestratorMcpThreadDetail,
   type OrchestratorMcpThreadListItem,
   type OrchestratorMcpThreadRun,
   type OrchestratorMcpThreadStatus,
   type OrchestratorMcpThreadTimelineItem,
-} from "@exodus/contracts";
+} from "@exodus/contracts/legacy-ade";
+import {
+  ProjectId,
+  RunId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "@exodus/contracts/protocol/identity";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";

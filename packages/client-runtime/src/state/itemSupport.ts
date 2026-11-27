@@ -1,4 +1,5 @@
-import type { OrchestrationV2ThreadProjection, TurnItemId } from "@exodus/contracts";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { TurnItemId } from "@exodus/contracts/protocol/identity";
 
 type Projection = OrchestrationV2ThreadProjection;
 

@@ -5,15 +5,17 @@ import {
   ResetPersonaDocumentPayload,
   RevertPersonaDocumentCommand,
   RevertPersonaDocumentPayload,
-  type CommandEnvelope,
-  type CommandReceipt,
-  type CommandError,
   type PersonaDocumentWriteResult,
   type PersonaMutationReceipt,
   type PersonaDocumentTooLargeError,
   type PersonaIntegrityError,
   type PersonaKindNotWritableError,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import type {
+  CommandEnvelope,
+  CommandReceipt,
+  CommandError,
+} from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import * as Option from "effect/Option";

@@ -3,8 +3,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
-import type { EnvironmentId } from "@exodus/contracts";
-import type { RelayClientEnvironmentRecord } from "@exodus/contracts/relay";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { RelayClientEnvironmentRecord } from "@exodus/contracts/host/relay";
 import { ServerIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useRef, useState } from "react";

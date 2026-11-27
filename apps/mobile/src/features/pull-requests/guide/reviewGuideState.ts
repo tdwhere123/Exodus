@@ -1,4 +1,4 @@
-import type { PullRequestReviewGuideResult } from "@exodus/contracts";
+import type { PullRequestReviewGuideResult } from "@exodus/contracts/workspace";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../../i18n/messages";

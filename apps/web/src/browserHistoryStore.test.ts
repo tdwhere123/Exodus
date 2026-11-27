@@ -2,13 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { scopeProjectRef } from "@exodus/client-runtime/environment";
 import {
-  type BrowserProfileId,
-  EnvironmentId,
   INCOGNITO_BROWSER_PROFILE_ID,
+  type BrowserProfileId,
   type PreviewSessionSnapshot,
-  ProjectId,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 
 const { readPreparedConnection, entities, settingsHydration } = vi.hoisted(() => ({
   readPreparedConnection: vi.fn<() => { httpBaseUrl: string } | null>(() => null),
@@ -35,7 +33,7 @@ vi.mock("~/state/entities", () => ({
   useQuietThreadShell: () => null,
 }));
 vi.mock("./hooks/useSettings", async () => {
-  const { DEFAULT_CLIENT_SETTINGS } = await import("@exodus/contracts/settings");
+  const { DEFAULT_CLIENT_SETTINGS } = await import("@exodus/contracts/host/settings");
   return {
     getClientSettings: () => DEFAULT_CLIENT_SETTINGS,
     useClientSettings: () => DEFAULT_CLIENT_SETTINGS,

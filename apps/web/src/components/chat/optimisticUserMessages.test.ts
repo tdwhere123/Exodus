@@ -1,4 +1,4 @@
-import { MessageId, ThreadId } from "@exodus/contracts";
+import { MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 

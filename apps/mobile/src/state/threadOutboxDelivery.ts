@@ -13,15 +13,13 @@ import {
 } from "@exodus/client-runtime/state/runtime";
 import { threadFamilyRead, type ThreadFamilyRead } from "@exodus/client-runtime/state/threads";
 import { deriveThreadTitleSeed } from "@exodus/client-runtime/operations";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import { CommandId, MessageId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  AuthOrchestrationOperateScope,
-  CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
-  MessageId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  type EnvironmentId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@exodus/contracts/content";
 import { buildTemporaryWorktreeBranchName } from "@exodus/shared/git";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

@@ -1,5 +1,6 @@
-import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@exodus/contracts";
-import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@exodus/contracts/settings";
+import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
+import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@exodus/contracts/host/settings";
 import { createModelSelection } from "@exodus/shared/model";
 import { describe, expect, it } from "vite-plus/test";
 

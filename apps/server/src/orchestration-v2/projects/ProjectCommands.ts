@@ -1,15 +1,12 @@
-import {
-  type CommandId,
-  type EventId,
-  MAX_SCRIPT_ID_LENGTH,
-  type ModelSelection,
-  type ProjectIconOverride,
-  ProjectId,
-  type ProjectScript,
-  type ProjectTrackedFolder,
-  SCRIPT_RUN_COMMAND_PATTERN,
-  type ThreadEnvMode,
-} from "@exodus/contracts";
+import { ProjectId, type CommandId, type EventId } from "@exodus/contracts/protocol/identity";
+import { MAX_SCRIPT_ID_LENGTH, SCRIPT_RUN_COMMAND_PATTERN } from "@exodus/contracts/content";
+import type { ModelSelection } from "@exodus/contracts/execution";
+import type {
+  ProjectIconOverride,
+  ProjectScript,
+  ProjectTrackedFolder,
+} from "@exodus/contracts/workspace";
+import type { ThreadEnvMode } from "@exodus/contracts/host";
 import * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";

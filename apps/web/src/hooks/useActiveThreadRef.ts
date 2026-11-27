@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@exodus/contracts";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { useState } from "react";
 
 function toThreadRef(

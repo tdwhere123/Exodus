@@ -5,27 +5,25 @@ import {
   DesktopPreviewAnnotationVoiceEventSchema,
   DesktopPreviewRecordingInputSchema,
   DESKTOP_PREVIEW_RECORDING_CAPTURE_TRIGGER,
-} from "@exodus/contracts";
-import type {
-  DesktopPreviewAnnotationTheme,
-  DesktopPreviewAnnotationVoiceConfig,
-  DesktopPreviewAnnotationVoiceState,
-  DesktopPreviewColorScheme,
-  DesktopPreviewFavicon,
-  DesktopPreviewFindResultEvent,
-  DesktopPreviewOpenLinkEvent,
-  DesktopPreviewPointerEvent,
-  PreviewAnnotationPayload,
-  PreviewAnnotationRect,
-  PreviewAnnotationSubmissionResult,
-  DesktopPreviewRecordingArtifact,
-  DesktopPreviewRecordingFrame,
-  DesktopPreviewRecordingInputEvent,
-  DesktopPreviewScreenshotArtifact,
-  DesktopPreviewTabDefaults,
-  PreviewForwardedShortcut,
-  PreviewAutomationLoadError,
-} from "@exodus/contracts";
+  type DesktopPreviewAnnotationTheme,
+  type DesktopPreviewAnnotationVoiceConfig,
+  type DesktopPreviewAnnotationVoiceState,
+  type DesktopPreviewColorScheme,
+  type DesktopPreviewFavicon,
+  type DesktopPreviewFindResultEvent,
+  type DesktopPreviewOpenLinkEvent,
+  type DesktopPreviewPointerEvent,
+  type PreviewAnnotationPayload,
+  type PreviewAnnotationRect,
+  type PreviewAnnotationSubmissionResult,
+  type DesktopPreviewRecordingArtifact,
+  type DesktopPreviewRecordingFrame,
+  type DesktopPreviewRecordingInputEvent,
+  type DesktopPreviewScreenshotArtifact,
+  type DesktopPreviewTabDefaults,
+} from "@exodus/contracts/host";
+import type { PreviewForwardedShortcut } from "@exodus/contracts/content";
+import type { PreviewAutomationLoadError } from "@exodus/contracts/workspace";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { matchesKeybindingShortcut } from "@exodus/shared/keybindings";
 import { normalizePreviewUrl } from "@exodus/shared/preview";

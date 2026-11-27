@@ -1,4 +1,4 @@
-import type { IssueTrackerKind } from "@exodus/contracts";
+import type { IssueTrackerKind } from "@exodus/contracts/workspace";
 import { linearIssueTrackerDefinition } from "@exodus/issue-tracker-linear/shared/issueUrl";
 
 export interface ParsedStandaloneIssueUrl {

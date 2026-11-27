@@ -1,14 +1,15 @@
 import {
+  SourceControlProviderKind,
   type PullRequestAction,
   type PullRequestReviewVerdict,
-  type RepositoryIdentity,
+  type SourceControlProviderInfo,
+} from "@exodus/contracts/workspace";
+import {
   secretSetting,
   SettingsSecretValue,
-  SourceControlProviderKind,
-  type SourceControlProviderInfo,
-  TrimmedNonEmptyString,
-  TrimmedString,
-} from "@exodus/contracts";
+  type RepositoryIdentity,
+} from "@exodus/contracts/host";
+import { TrimmedNonEmptyString, TrimmedString } from "@exodus/contracts/protocol/identity";
 import {
   canonicalRepositoryPath,
   normalizeGitRemoteUrl,

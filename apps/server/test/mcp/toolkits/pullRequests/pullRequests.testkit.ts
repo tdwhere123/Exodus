@@ -1,4 +1,20 @@
-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId, type OrchestrationV2ServerCommand as OrchestrationCommand, PullRequestOperationError, type OrchestrationProjectShell, type PullRequestRef, type PullRequestReviewGuideResult, type ThreadPullRequestLink, SourceControlProviderKind } from "@exodus/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2ServerCommand as OrchestrationCommand,
+} from "@exodus/contracts/execution";
+import {
+  PullRequestOperationError,
+  SourceControlProviderKind,
+  type OrchestrationProjectShell,
+  type PullRequestRef,
+  type PullRequestReviewGuideResult,
+  type ThreadPullRequestLink,
+} from "@exodus/contracts/workspace";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

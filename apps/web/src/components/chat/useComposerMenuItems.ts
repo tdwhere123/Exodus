@@ -14,11 +14,10 @@ import type {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  PullRequestListInput,
-  ServerProvider,
   ThreadId,
-  ThreadPullRequestLink,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { PullRequestListInput, ThreadPullRequestLink } from "@exodus/contracts/workspace";
+import type { ServerProvider } from "@exodus/contracts/host";
 import {
   composerPullRequestsFromLinks,
   filterComposerPullRequestMatches,

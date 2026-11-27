@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { DEFAULT_TERMINAL_ID } from "@exodus/contracts";
+import { DEFAULT_TERMINAL_ID } from "@exodus/contracts/workspace";
 
 import { getTerminalLabel } from "@exodus/shared/terminalLabels";
 

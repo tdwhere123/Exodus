@@ -1,4 +1,4 @@
-import type { IssueDetail, IssueState } from "@exodus/contracts";
+import type { IssueDetail, IssueState } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
 import { issueWriteAccess } from "../../../src/source-control/issues/issuePresentation.ts";

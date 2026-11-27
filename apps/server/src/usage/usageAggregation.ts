@@ -7,7 +7,7 @@ import type {
   UsageModelSelector,
   UsageResolution,
   UsageTokenTotals,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 
 import { EMPTY_TOTALS, type UsageRecord } from "@exodus/provider-core/server/usage";
 import { cacheSavingsUsd, lookupRate, priceUsage, type RateTable } from "./usagePricing.ts";

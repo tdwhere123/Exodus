@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  makeProviderSettingsSchema,
-  ProviderDriverKind,
-  SettingsSecretValue,
-  TrimmedString,
-} from "@exodus/contracts";
+import { makeProviderSettingsSchema, SettingsSecretValue } from "@exodus/contracts/host";
+import { ProviderDriverKind, TrimmedString } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 
 import { providerClients } from "./providerDriverMeta";

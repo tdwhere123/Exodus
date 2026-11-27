@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId, type ThreadJumpKeybindingCommand } from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ThreadJumpKeybindingCommand } from "@exodus/contracts/content";
 import { useEffect } from "react";
 
 export type HardwareKeyboardCommand =

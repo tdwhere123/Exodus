@@ -9,7 +9,7 @@ import type {
   PullRequestAction,
   PullRequestDetail,
   PullRequestUpdateMethod,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { composerPullRequests } from "../../state/pull-requests";

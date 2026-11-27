@@ -1,4 +1,5 @@
-import type { RunId, ScreenReaderAnnouncements } from "@exodus/contracts";
+import type { RunId } from "@exodus/contracts/protocol/identity";
+import type { ScreenReaderAnnouncements } from "@exodus/contracts/host";
 import * as DateTime from "effect/DateTime";
 import { searchToolLabelParts } from "@exodus/shared/toolActivity";
 import { msg } from "gt-react";

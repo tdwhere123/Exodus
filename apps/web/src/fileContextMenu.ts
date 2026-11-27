@@ -1,9 +1,6 @@
-import {
-  EDITORS,
-  type ContextMenuItem,
-  type EditorId,
-  type EnvironmentId,
-} from "@exodus/contracts";
+import { EDITORS, type EditorId } from "@exodus/contracts/workspace";
+import type { ContextMenuItem } from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
 import { resolveDiffPathForWorkspace } from "./diffFileActions";
 import {

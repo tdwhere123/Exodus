@@ -1,7 +1,5 @@
+import type { CheckpointId, MessageId, NodeId } from "@exodus/contracts/protocol/identity";
 import type {
-  CheckpointId,
-  MessageId,
-  NodeId,
   OrchestrationV2Checkpoint,
   OrchestrationV2DomainEvent,
   OrchestrationV2ContextHandoff,
@@ -10,7 +8,7 @@ import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
   OrchestrationV2TurnItem,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import {
   dedupeSubagentBodies,
   dedupeTurnItemBodies,

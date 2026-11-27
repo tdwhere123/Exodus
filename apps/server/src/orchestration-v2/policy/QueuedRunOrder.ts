@@ -3,7 +3,7 @@ import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 
 import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
 

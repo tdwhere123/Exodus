@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { type DesktopPortForward, type EnvironmentId } from "@exodus/contracts";
+import type { DesktopPortForward } from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";

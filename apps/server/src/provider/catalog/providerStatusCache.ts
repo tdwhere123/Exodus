@@ -1,8 +1,8 @@
+import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import {
-  type ProviderInstanceId,
-  type ServerProvider,
   ServerProvider as ServerProviderSchema,
-} from "@exodus/contracts";
+  type ServerProvider,
+} from "@exodus/contracts/host";
 import { causeErrorTag } from "@exodus/shared/observability";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

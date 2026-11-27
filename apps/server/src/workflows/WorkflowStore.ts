@@ -1,12 +1,12 @@
 import {
-  type MilestoneEvent,
   MilestoneId,
-  type WorkflowCounts,
   WorkflowRun,
-  type WorkflowRunReference,
   WorkflowRunStatus,
   WorkflowStep,
-} from "@exodus/contracts";
+  type MilestoneEvent,
+  type WorkflowCounts,
+  type WorkflowRunReference,
+} from "@exodus/contracts/workflow";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

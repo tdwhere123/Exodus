@@ -5,7 +5,7 @@ import {
   offersLinkedEnvironments,
 } from "@exodus/client-runtime/link-request";
 import { createPeerLinkEnvironmentAtoms } from "@exodus/client-runtime/state/peerLinks";
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useEffect, useEffectEvent, useMemo } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime";

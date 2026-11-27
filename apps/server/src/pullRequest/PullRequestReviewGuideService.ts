@@ -18,9 +18,9 @@ import {
   type PullRequestReviewGuideResult,
   type PullRequestReviewGuideRun,
   type PullRequestStack,
-  type RepositoryIdentity,
   type ThreadPullRequestKey,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { RepositoryIdentity } from "@exodus/contracts/host";
 import type { ReviewGuideStackLayer } from "@exodus/provider-core/server/textGeneration";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";

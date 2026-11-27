@@ -2,7 +2,7 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadProjection,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 

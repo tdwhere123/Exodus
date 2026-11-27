@@ -1,5 +1,8 @@
-import { PositiveInt, ProjectId } from "@exodus/contracts";
-import { ObservationSubscriptionId } from "@exodus/contracts/exodus";
+import {
+  PositiveInt,
+  ProjectId,
+  ObservationSubscriptionId,
+} from "@exodus/contracts/protocol/identity";
 import {
   ObservationChangeFeed,
   type ObservationConsumerScope,

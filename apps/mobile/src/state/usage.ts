@@ -1,11 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
+import { AuthDiagnosticsReadScope } from "@exodus/contracts/access";
 import {
-  AuthDiagnosticsReadScope,
   USAGE_CONTRACT_VERSION,
-  type EnvironmentId,
   type UsageSummary,
   type UsageSummaryInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { refreshUsage, usageSummaryInput } from "@exodus/client-runtime/state/usage";
 import { resolveUsageAccess } from "@exodus/client-runtime/state/usage-access";
 import { mergeUsage, type EnvironmentUsage, type MergedUsage } from "@exodus/shared/usageMerge";

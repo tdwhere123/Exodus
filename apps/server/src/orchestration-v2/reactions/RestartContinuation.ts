@@ -2,13 +2,15 @@ import { runRanAfter } from "@exodus/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import {
   CommandId,
-  isOrchestrationV2WorkActive,
-  latestProviderTurnForAttempt,
   MessageId,
-  type OrchestrationV2Run,
   type RunId,
   type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import {
+  isOrchestrationV2WorkActive,
+  latestProviderTurnForAttempt,
+  type OrchestrationV2Run,
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type {

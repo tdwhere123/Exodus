@@ -1,4 +1,4 @@
-import { ProviderInstanceId } from "@exodus/contracts";
+import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

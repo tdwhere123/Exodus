@@ -1,12 +1,10 @@
 import {
   DEFAULT_SERVER_SETTINGS,
-  EnvironmentAuthorizationError,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
   type ServerSettings,
   type ServerSettingsPatch,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import { EnvironmentAuthorizationError } from "@exodus/contracts/access";
+import { EnvironmentId, ProjectId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { applyServerSettingsPatch } from "@exodus/shared/serverSettings";
 import * as Cause from "effect/Cause";

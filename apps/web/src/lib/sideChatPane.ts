@@ -3,11 +3,8 @@ import {
   resolveSideThreadOpenTarget,
   type SideThreadOpenIntent,
 } from "@exodus/client-runtime/side-thread";
-import type {
-  OrchestrationV2ThreadShell,
-  ScopedThreadRef,
-  SideThreadOpenTarget,
-} from "@exodus/contracts";
+import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { ScopedThreadRef, SideThreadOpenTarget } from "@exodus/contracts/host";
 
 import type { ToolCallDiffTarget } from "../diffPanelStore";
 import type { LinkedThreadTarget } from "@exodus/client-runtime/linked-thread";

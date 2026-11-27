@@ -1,10 +1,9 @@
-import {
-  EnvironmentId,
-  ThreadId,
-  type PreviewEvent,
-  type PreviewListResult,
-  type PreviewSessionSnapshot,
-} from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  PreviewEvent,
+  PreviewListResult,
+  PreviewSessionSnapshot,
+} from "@exodus/contracts/workspace";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { createElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";

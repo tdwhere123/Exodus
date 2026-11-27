@@ -1,5 +1,5 @@
 /* oxlint-disable exodus/no-untranslated-copy -- dev-only debug drawer intentionally stays untranslated English */
-import type { EvidenceQueryRequest } from "@exodus/contracts/exodus";
+import type { EvidenceQueryRequest } from "@exodus/contracts/source";
 
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { Separator } from "~/components/ui/separator";

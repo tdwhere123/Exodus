@@ -4,7 +4,7 @@ import type {
   PullRequestFilterOptions,
   PullRequestReferenceCandidate,
   PullRequestReferenceSigil,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 
 import { replaceTextRange } from "../orchestration/composer/composerTrigger.ts";
 

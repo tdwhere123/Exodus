@@ -1,8 +1,8 @@
-import { EnvironmentId } from "@exodus/contracts";
-import {
-  type RelayClientDeviceRecord,
-  type RelayClientEnvironmentRecord,
-} from "@exodus/contracts/relay";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type {
+  RelayClientDeviceRecord,
+  RelayClientEnvironmentRecord,
+} from "@exodus/contracts/host/relay";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

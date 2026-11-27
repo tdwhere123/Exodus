@@ -1,13 +1,14 @@
+import { CommandId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  CommandId,
   isOrchestrationV2WorkActive,
   type OrchestrationV2TurnItem,
-  type PullRequestSummary,
-  type ThreadId,
-  type ThreadPullRequestKey,
-  type ThreadPullRequestLink,
-  type ThreadPullRequestStack,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type {
+  PullRequestSummary,
+  ThreadPullRequestKey,
+  ThreadPullRequestLink,
+  ThreadPullRequestStack,
+} from "@exodus/contracts/workspace";
 import { makeDrainableWorker } from "@exodus/shared/DrainableWorker";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import {

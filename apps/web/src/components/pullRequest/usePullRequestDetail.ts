@@ -1,13 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { resolvePullRequestDetailChecks } from "@exodus/client-runtime/pull-request-checks";
 import { pullRequestPendingEditsFor } from "@exodus/client-runtime/state/pull-requests";
-import {
-  AuthSourceControlWriteScope,
-  type EnvironmentId,
-  type PullRequestListEntry,
-  type PullRequestRef,
-  type ProjectId,
-} from "@exodus/contracts";
+import { AuthSourceControlWriteScope } from "@exodus/contracts/access";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { PullRequestListEntry, PullRequestRef } from "@exodus/contracts/workspace";
 import { useState } from "react";
 
 import { usePullRequestChecksRefresh } from "~/hooks/usePullRequestChecksRefresh";

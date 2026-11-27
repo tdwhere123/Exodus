@@ -1,20 +1,20 @@
 import {
   isOrchestrationV2WorkActive,
-  type NodeId,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2ThreadProjection,
-  type OrchestratorMcpDelegateTaskInput,
-  type OrchestratorMcpDelegateTaskResult,
-  type OrchestratorMcpFailure,
-  type OrchestratorMcpTarget,
-  type OrchestratorMcpTaskCancelInput,
-  type OrchestratorMcpTaskCancelResult,
-  type Project,
-  type ProjectId,
-  type ServerProvider,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { NodeId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestratorMcpDelegateTaskInput,
+  OrchestratorMcpDelegateTaskResult,
+  OrchestratorMcpFailure,
+  OrchestratorMcpTarget,
+  OrchestratorMcpTaskCancelInput,
+  OrchestratorMcpTaskCancelResult,
+} from "@exodus/contracts/legacy-ade";
+import type { Project } from "@exodus/contracts/workspace";
+import type { ServerProvider } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 

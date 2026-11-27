@@ -1,5 +1,5 @@
 import { settlePromise } from "@exodus/client-runtime/state/runtime";
-import type { EnvironmentId, ThreadId } from "@exodus/contracts";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { resolveMobileMarkdownMediaSource } from "../../lib/markdownMediaSource";
 import { getBrowseDirectoryPath } from "@exodus/client-runtime/state/projects";
 import { maskMarkdownFrontmatter } from "@exodus/shared/markdownFrontmatter";

@@ -1,4 +1,5 @@
-import { NonNegativeInt, ThreadId, type VcsError } from "@exodus/contracts";
+import { NonNegativeInt, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { VcsError } from "@exodus/contracts/workspace";
 import * as Schema from "effect/Schema";
 
 import type { ProjectionRepositoryError } from "../persistence/Errors.ts";

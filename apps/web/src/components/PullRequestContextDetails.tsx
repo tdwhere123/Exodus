@@ -1,4 +1,4 @@
-import type { PullRequestContextMetadata } from "@exodus/contracts";
+import type { PullRequestContextMetadata } from "@exodus/contracts/content";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import { useGT, useMessages } from "gt-react";
 import { ArrowRightIcon } from "lucide-react";

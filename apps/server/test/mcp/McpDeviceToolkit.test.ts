@@ -1,12 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  DeviceHostUnavailableError,
-  DeviceId,
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@exodus/contracts";
+import { DeviceHostUnavailableError, DeviceId } from "@exodus/contracts/workspace";
+import { EnvironmentId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

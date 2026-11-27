@@ -1,4 +1,4 @@
-import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@exodus/contracts";
+import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { dispatchMenuAction, registerCommands, registerMenuAction } from "./dispatcher";

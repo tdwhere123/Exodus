@@ -1,4 +1,4 @@
-import { ExecutionEnvironmentDescriptor } from "@exodus/contracts";
+import { ExecutionEnvironmentDescriptor } from "@exodus/contracts/host";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as NetService from "@exodus/shared/Net";
 import { isLocalLoopbackHost, normalizeHostname } from "@exodus/shared/hostClassification";

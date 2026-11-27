@@ -1,8 +1,8 @@
-import {
-  type PullRequestDetail,
-  type PullRequestReaction,
-  type PullRequestReactionContent,
-} from "@exodus/contracts";
+import type {
+  PullRequestDetail,
+  PullRequestReaction,
+  PullRequestReactionContent,
+} from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

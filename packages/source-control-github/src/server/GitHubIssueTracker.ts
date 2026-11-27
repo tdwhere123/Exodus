@@ -8,7 +8,7 @@ import {
   type IssueInvolvement,
   type IssueLabel,
   type IssueListSort,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import {
   IssueTrackerError,
   type IssueInvolvementFilter,

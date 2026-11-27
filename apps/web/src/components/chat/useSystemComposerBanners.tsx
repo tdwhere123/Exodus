@@ -2,7 +2,7 @@ import { T, msg, useGT, useMessages } from "gt-react";
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { type EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { type EnvironmentConnectionPresentation } from "@exodus/client-runtime/connection";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";

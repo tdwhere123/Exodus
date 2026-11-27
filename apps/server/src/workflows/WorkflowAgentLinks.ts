@@ -1,13 +1,12 @@
 // Agent steps in a linked environment: the same three operations, as that environment's T3 tools.
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
-  EnvironmentId,
-  ProjectId,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/legacy-ade";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

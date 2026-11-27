@@ -3,12 +3,10 @@ import { m } from "../../i18n/messages";
 import {
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
-  chunkTerminalWrite,
-  DEFAULT_TERMINAL_ID,
-  EnvironmentId,
-  ThreadId,
   sessionGrantsScope,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { chunkTerminalWrite, DEFAULT_TERMINAL_ID } from "@exodus/contracts/workspace";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { type KnownTerminalSession } from "@exodus/client-runtime/state/terminal";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppBar } from "../../components/ui/AppBar";

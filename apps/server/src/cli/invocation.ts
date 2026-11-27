@@ -4,7 +4,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import type { ServerInstallation } from "@exodus/contracts";
+import type { ServerInstallation } from "@exodus/contracts/host";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { resolveCommandPath } from "@exodus/shared/shell";
 

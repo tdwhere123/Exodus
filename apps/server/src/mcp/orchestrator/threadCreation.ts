@@ -1,18 +1,19 @@
 import {
   CommandId,
   MessageId,
-  type ModelSelection,
-  type NodeId,
-  type OrchestrationV2ThreadProjection,
-  type OrchestratorMcpCreateThreadsInput,
-  type OrchestratorMcpCreateThreadsResult,
-  type OrchestratorMcpCreatedThread,
-  type OrchestratorMcpFailure,
-  type OrchestratorMcpTarget,
-  type RunId,
-  type ServerProvider,
   ThreadId,
-} from "@exodus/contracts";
+  type NodeId,
+  type RunId,
+} from "@exodus/contracts/protocol/identity";
+import type { ModelSelection, OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type {
+  OrchestratorMcpCreateThreadsInput,
+  OrchestratorMcpCreateThreadsResult,
+  OrchestratorMcpCreatedThread,
+  OrchestratorMcpFailure,
+  OrchestratorMcpTarget,
+} from "@exodus/contracts/legacy-ade";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { formatThreadLink } from "@exodus/shared/threadLinks";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";

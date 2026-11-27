@@ -11,14 +11,10 @@ import type { selectThreadTerminalUiState } from "../../terminalUiStateStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useThreadTerminalActions } from "../terminal/useThreadTerminalActions";
 import { getTerminalLabel } from "@exodus/shared/terminalLabelsCopy";
-import {
-  AuthTerminalReadScope,
-  AuthTerminalOperateScope,
-  type EnvironmentId,
-  type ProjectScript,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@exodus/contracts";
+import { AuthTerminalReadScope, AuthTerminalOperateScope } from "@exodus/contracts/access";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ProjectScript } from "@exodus/contracts/workspace";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { projectScriptTerminalInput } from "@exodus/shared/projectScripts";
 import { type SetStateAction } from "react";
 import {

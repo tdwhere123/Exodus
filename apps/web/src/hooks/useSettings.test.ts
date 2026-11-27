@@ -1,5 +1,6 @@
-import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@exodus/contracts";
-import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@exodus/contracts/settings";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
+import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@exodus/contracts/host/settings";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const persistenceMocks = vi.hoisted(() => ({

@@ -1,11 +1,10 @@
+import { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  ProjectId,
   SourceControlProviderKind,
-  ThreadId,
   type OrchestrationProjectShell,
   type ThreadPullRequestKey,
-} from "@exodus/contracts";
-import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/settings";
+} from "@exodus/contracts/workspace";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host/settings";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";

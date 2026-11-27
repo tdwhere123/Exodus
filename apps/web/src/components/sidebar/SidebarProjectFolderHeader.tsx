@@ -1,6 +1,6 @@
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@exodus/client-runtime/environment";
-import type { ContextMenuSource } from "@exodus/contracts";
+import type { ContextMenuSource } from "@exodus/contracts/host";
 import { ChevronDownIcon, SquarePenIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo } from "react";

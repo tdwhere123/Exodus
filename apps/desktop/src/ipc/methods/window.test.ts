@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EDITORS, REMOTE_CAPABLE_EDITOR_IDS } from "@exodus/contracts";
+import { EDITORS, REMOTE_CAPABLE_EDITOR_IDS } from "@exodus/contracts/workspace";
 import { resolveEditorCommand } from "@exodus/shared/editor";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { makePathDirectoryListings, PathDirectoryListings } from "@exodus/shared/shell";

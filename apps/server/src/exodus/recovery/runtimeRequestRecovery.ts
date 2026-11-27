@@ -1,10 +1,10 @@
 import {
   isProviderNativeSubagentThread,
+  ProviderRequestKind,
   type OrchestrationV2AppThread,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2ThreadProjection,
-  ProviderRequestKind,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import * as Schema from "effect/Schema";
 
 const isApproval = Schema.is(ProviderRequestKind);

@@ -1,6 +1,6 @@
 import { BearerConnectionTarget } from "@exodus/client-runtime/connection";
 import type { Discovery } from "@exodus/client-runtime/relay";
-import { EnvironmentId } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 import { describe, expect, it, vi } from "vite-plus/test";
 

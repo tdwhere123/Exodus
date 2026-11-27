@@ -1,8 +1,7 @@
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
+import type { IssueRef, PullRequestRef } from "@exodus/contracts/workspace";
 import {
-  type IssueRef,
-  type PullRequestRef,
   WorkflowIssueAddress,
   WorkflowPullRequestAddress,
   WorkflowReferenceKind,
@@ -12,7 +11,7 @@ import {
   type WorkflowRunsSnapshot,
   type WorkflowStep,
   type WorkflowSummary,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workflow";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { formatDuration } from "@exodus/shared/orchestrationTiming";

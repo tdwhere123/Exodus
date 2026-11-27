@@ -1,4 +1,4 @@
-import type { OrchestrationV2UserMessageInputIntent } from "@exodus/contracts";
+import type { OrchestrationV2UserMessageInputIntent } from "@exodus/contracts/execution";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";

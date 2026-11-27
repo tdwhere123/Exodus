@@ -1,6 +1,7 @@
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, type DeviceHostSummary } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { DeviceHostSummary } from "@exodus/contracts/workspace";
 import {
   checkDeviceHostConnections,
   parseDeviceHostDraft,

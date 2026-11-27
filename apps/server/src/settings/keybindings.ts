@@ -6,10 +6,12 @@ import {
   MAX_KEYBINDINGS_COUNT,
   ResolvedKeybindingRule,
   ResolvedKeybindingsConfig,
+} from "@exodus/contracts/content";
+import {
+  ServerConfigIssue,
   type ServerRemoveKeybindingInput,
   type ServerUpsertKeybindingInput,
-  ServerConfigIssue,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as Array from "effect/Array";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";

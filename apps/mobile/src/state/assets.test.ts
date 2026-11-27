@@ -1,11 +1,10 @@
+import { AssetWorkspaceAssetNotFoundError } from "@exodus/contracts/content";
 import {
-  AssetWorkspaceAssetNotFoundError,
   AuthFilesystemReadScope,
   EnvironmentAuthorizationError,
-  EnvironmentId,
-  ThreadId,
   type AuthSessionState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { beforeEach, expect, it, vi } from "vite-plus/test";

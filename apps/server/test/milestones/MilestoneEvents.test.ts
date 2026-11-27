@@ -2,13 +2,12 @@ import { NodeHttpServer } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
-  type MilestoneEvent,
-  MilestoneId,
   ProjectId,
   ProviderInstanceId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { MilestoneId, type MilestoneEvent } from "@exodus/contracts/workflow";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Mac from "effect/crypto/Mac";
 import * as SecureRandom from "effect/crypto/SecureRandom";

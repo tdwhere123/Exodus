@@ -1,4 +1,4 @@
-import type { DesktopUpdateChannel, DesktopUpdateState } from "@exodus/contracts";
+import type { DesktopUpdateChannel, DesktopUpdateState } from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

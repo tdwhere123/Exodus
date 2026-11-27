@@ -10,7 +10,7 @@ import type {
   DesktopCaptureConfigApplied,
   DesktopCaptureConfigPreview,
   DesktopCaptureConfigRequest,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import {
   captureConfigKeys,
   editCaptureConfig,

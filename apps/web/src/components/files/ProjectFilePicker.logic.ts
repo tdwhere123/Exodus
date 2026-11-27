@@ -1,4 +1,4 @@
-import type { ProjectEntry } from "@exodus/contracts";
+import type { ProjectEntry } from "@exodus/contracts/workspace";
 import { normalizeSearchQuery } from "@exodus/shared/searchRanking";
 
 export const PROJECT_FILE_PICKER_RESULT_LIMIT = 200;

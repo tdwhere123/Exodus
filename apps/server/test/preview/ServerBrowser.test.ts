@@ -8,16 +8,14 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { it } from "@effect/vitest";
 import {
-  type BrowserRecordingFrameRate,
-  EnvironmentId,
   PreviewTabId,
-  ProviderInstanceId,
-  ThreadId,
+  type BrowserRecordingFrameRate,
   type PreviewAutomationLoadError,
   type PreviewAutomationResizeResult,
   type PreviewAutomationSnapshot,
   type PreviewAutomationStatus,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { EnvironmentId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

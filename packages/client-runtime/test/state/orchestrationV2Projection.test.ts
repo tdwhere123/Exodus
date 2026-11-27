@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
+import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
 import {
-  type ThreadPullRequestLink,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
   MessageId,
   ProjectId,
   ProviderInstanceId,
@@ -15,7 +17,7 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 
 import { applyOrchestrationV2ProjectionEvent } from "../../src/state/orchestrationV2Projection.ts";

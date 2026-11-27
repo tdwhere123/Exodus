@@ -1,6 +1,6 @@
 import { pipe } from "effect/Function";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type { ProviderReplayEntry, ProviderReplayTranscript } from "@exodus/contracts";
+import type { ProviderReplayEntry, ProviderReplayTranscript } from "@exodus/contracts/execution";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

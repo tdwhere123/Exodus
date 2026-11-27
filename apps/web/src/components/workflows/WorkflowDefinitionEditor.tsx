@@ -2,7 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import type { FileContents } from "@pierre/diffs";
 import { Editor, type EditorFactory, type EditorOptions, type Marker } from "@pierre/diffs/edit";
 import { EditProvider, File, Virtualizer } from "@pierre/diffs/react";
-import { type EnvironmentId, type WorkflowDefinitionProblem } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { WorkflowDefinitionProblem } from "@exodus/contracts/workflow";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

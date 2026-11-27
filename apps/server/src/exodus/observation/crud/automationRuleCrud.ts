@@ -1,10 +1,15 @@
-import { NonNegativeInt, PositiveInt } from "@exodus/contracts";
+import {
+  NonNegativeInt,
+  PositiveInt,
+  EntityVersion,
+  ObservationRuleId,
+  type ObservationDeliveryId,
+  type RequestId,
+  type Revision,
+} from "@exodus/contracts/protocol/identity";
 import {
   AutomationRuleAction,
   AutomationRuleProposal,
-  EntityVersion,
-  ObservationRule,
-  ObservationRuleId,
   type AutomationConfirmProposalCommand,
   type AutomationRuleCreateCommand,
   type AutomationRulePauseCommand,
@@ -13,12 +18,9 @@ import {
   type AutomationRuleRevokeCommand,
   type AutomationRuleUpdateCommand,
   type AutomationSetPausedCommand,
-  type CommandEnvelope,
-  type ObservationDeliveryId,
-  type ObservationInstant,
-  type RequestId,
-  type Revision,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/automation";
+import { ObservationRule, type ObservationInstant } from "@exodus/contracts/observation";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

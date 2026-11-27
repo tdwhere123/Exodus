@@ -1,10 +1,9 @@
 import {
   AuthOrchestrationOperateScope,
-  EDITORS,
-  EditorId,
   EnvironmentAuthorizationError,
-  EnvironmentId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { EDITORS, EditorId } from "@exodus/contracts/workspace";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   mapAtomCommandResult,
   type AtomCommandFailure,

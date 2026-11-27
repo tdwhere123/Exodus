@@ -1,5 +1,5 @@
 import { pullRequestChecksRefreshIntervalMs } from "@exodus/client-runtime/pull-request-checks";
-import type { PullRequestCheck } from "@exodus/contracts";
+import type { PullRequestCheck } from "@exodus/contracts/workspace";
 
 import { useLiveRefresh } from "./useLiveRefresh";
 

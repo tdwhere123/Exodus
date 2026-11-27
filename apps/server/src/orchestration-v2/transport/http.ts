@@ -1,8 +1,6 @@
-import {
-  AuthOrchestrationReadScope,
-  EnvironmentHttpApi,
-  type OrchestrationProjectShell,
-} from "@exodus/contracts";
+import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
+import { EnvironmentHttpApi } from "@exodus/contracts/host";
+import type { OrchestrationProjectShell } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";

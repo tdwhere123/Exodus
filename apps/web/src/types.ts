@@ -3,20 +3,24 @@ import type {
   ChatFileAttachment as ContractChatFileAttachment,
   ChatImageAttachment as ContractChatImageAttachment,
   ChatUnknownAttachment as ContractChatUnknownAttachment,
+} from "@exodus/contracts/content";
+import type {
   MessageId,
+  PlanId,
+  RunId,
+  ScheduledTaskId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import type {
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2PlanArtifact,
   OrchestrationV2UserMessageInputIntent,
-  PlanId,
-  ProjectScript as ContractProjectScript,
   ProviderInteractionMode,
-  RunId,
   RuntimeMode,
   OrchestrationV2LinkedSender,
-  ScheduledTaskId,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ProjectScript as ContractProjectScript } from "@exodus/contracts/workspace";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -73,7 +77,7 @@ export function isVideoAttachment(attachment: ChatFileAttachment): boolean {
 }
 
 export interface ChatMessage {
-  readonly context?: import("@exodus/contracts").OrchestrationMessageContext | undefined;
+  readonly context?: import("@exodus/contracts/content").OrchestrationMessageContext | undefined;
   readonly id: MessageId;
   readonly role: "user" | "assistant" | "system";
   readonly text: string;
@@ -85,7 +89,7 @@ export interface ChatMessage {
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly senderThreadId?: ThreadId;
   readonly linkedSender?: OrchestrationV2LinkedSender;
-  readonly idleCompaction?: import("@exodus/contracts").OrchestrationV2IdleCompaction;
+  readonly idleCompaction?: import("@exodus/contracts/execution").OrchestrationV2IdleCompaction;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly inputIntent?: OrchestrationV2UserMessageInputIntent | undefined;

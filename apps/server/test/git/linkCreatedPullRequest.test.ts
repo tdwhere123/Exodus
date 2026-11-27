@@ -3,11 +3,15 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
-  type GitRunStackedActionResult,
-  type OrchestrationV2ServerCommand as OrchestrationCommand,
-  type OrchestrationProjectShell,
+} from "@exodus/contracts/protocol/identity";
+import {
   SourceControlProviderKind,
-} from "@exodus/contracts";
+  type GitRunStackedActionResult,
+  type OrchestrationProjectShell,
+} from "@exodus/contracts/workspace";
+import type {
+  OrchestrationV2ServerCommand as OrchestrationCommand,
+} from "@exodus/contracts/execution";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

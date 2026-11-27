@@ -1,12 +1,8 @@
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { m } from "~/i18n/messages";
-import {
-  type EnvironmentId,
-  type ModelSelection,
-  type RuntimeMode,
-  type ThreadId,
-} from "@exodus/contracts";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ModelSelection, RuntimeMode } from "@exodus/contracts/execution";
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
 import { deriveThreadTitleSeed } from "@exodus/client-runtime/operations";
 import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";

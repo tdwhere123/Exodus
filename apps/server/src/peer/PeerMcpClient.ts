@@ -1,11 +1,11 @@
-import {
-  type EnvironmentId,
-  OrchestratorMcpFailure,
-  type PeerLinkError,
-  type ProviderInteractionMode,
-  type OrchestrationV2LinkedSender,
-  type RuntimeMode,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import type { PeerLinkError } from "@exodus/contracts/host";
+import type {
+  ProviderInteractionMode,
+  OrchestrationV2LinkedSender,
+  RuntimeMode,
+} from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

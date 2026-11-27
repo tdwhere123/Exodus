@@ -6,22 +6,28 @@
  */
 import {
   CommandId,
-  type EnvironmentId,
   MessageId,
+  TurnItemId,
+  type EnvironmentId,
   type NodeId,
-  type OrchestrationV2Notification,
-  type OrchestrationV2TurnItem,
-  type OrchestratorMcpEnvironmentLinkInput,
-  type OrchestratorMcpEnvironmentLinkResult,
-  OrchestratorMcpFailure,
-  type PeerLink,
-  PeerLinkError,
-  PeerLinkRequestError,
-  type PeerLinkRequestAnswerInput,
   type RunId,
   type ThreadId,
-  TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2Notification,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
+import {
+  OrchestratorMcpFailure,
+  type OrchestratorMcpEnvironmentLinkInput,
+  type OrchestratorMcpEnvironmentLinkResult,
+} from "@exodus/contracts/legacy-ade";
+import {
+  PeerLinkError,
+  PeerLinkRequestError,
+  type PeerLink,
+  type PeerLinkRequestAnswerInput,
+} from "@exodus/contracts/host";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";

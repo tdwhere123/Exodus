@@ -1,14 +1,16 @@
 import {
   EnvironmentId,
-  IssueTrackerKind,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  IssueTrackerKind,
+  SourceControlProviderKind,
   type IssueDetail,
   type OrchestrationProjectShell,
   type ThreadIssueLink,
-  SourceControlProviderKind,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { describe, expect, it } from "@effect/vitest";
 import {
   IssueTrackerError,

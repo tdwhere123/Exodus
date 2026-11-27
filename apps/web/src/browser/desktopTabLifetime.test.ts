@@ -1,10 +1,9 @@
 import {
   DEFAULT_PREVIEW_APPEARANCE,
   DEFAULT_PREVIEW_ZOOM_FACTOR,
-  DEFAULT_CLIENT_SETTINGS,
-  EnvironmentId,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/host";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const { closeTab, createTab, stopBrowserRecording } = vi.hoisted(() => ({

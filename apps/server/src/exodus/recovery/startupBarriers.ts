@@ -1,5 +1,11 @@
-import type { ProjectId, ThreadId } from "@exodus/contracts";
-import type { BindingId, BotId, DeliveryId, WorkItemId } from "@exodus/contracts/exodus";
+import type {
+  ProjectId,
+  ThreadId,
+  BindingId,
+  BotId,
+  DeliveryId,
+  WorkItemId,
+} from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

@@ -1,4 +1,4 @@
-import { MessageId, RunId } from "@exodus/contracts";
+import { MessageId, RunId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 import type { TimelineEntry } from "../../session-logic";
 import {

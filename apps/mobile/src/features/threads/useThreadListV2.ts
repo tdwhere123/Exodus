@@ -1,5 +1,5 @@
 import type { OlderSettledScope } from "@exodus/client-runtime/state/threads";
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useMemo, useSyncExternalStore } from "react";
 
 import { keepMarked } from "../../i18n/messages";

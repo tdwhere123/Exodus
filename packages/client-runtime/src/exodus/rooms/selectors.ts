@@ -1,13 +1,11 @@
+import type { Bot, BotId, RoomId } from "@exodus/contracts/protocol/identity";
 import type {
-  Bot,
-  BotId,
   MessageId,
   RecipientDelivery,
   Room,
-  RoomId,
   RoomMember,
   RoomMessage,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
 
 import { roomMemberKey, type DomainProjectionState } from "../projectionReducer.ts";
 

@@ -1,4 +1,5 @@
-import { type EnvironmentContextRecord, resolveEnvironmentMachineKind } from "@exodus/contracts";
+import type { EnvironmentContextRecord } from "@exodus/contracts/content";
+import { resolveEnvironmentMachineKind } from "@exodus/contracts/host";
 
 import { useGT } from "gt-react";
 

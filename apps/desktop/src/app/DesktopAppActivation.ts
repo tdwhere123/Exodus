@@ -11,7 +11,7 @@ import {
   DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
   DesktopAppActivationRequest,
   type DesktopAppActivationResponse,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { resolveDesktopAppControlAddress } from "@exodus/shared/desktopAppControl";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Context from "effect/Context";

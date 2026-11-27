@@ -2,21 +2,20 @@ import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { SideThreadOpenIntent } from "@exodus/client-runtime/side-thread";
 import type {
   ProviderApprovalDecision,
-  ResponseContextRecord,
-  RuntimeRequestId,
-  WorktreeSetupSnapshot,
-} from "@exodus/contracts";
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
+import type { ResponseContextRecord } from "@exodus/contracts/content";
 import {
+  ThreadId,
+  type RuntimeRequestId,
   type EnvironmentId,
   type MessageId,
-  type OrchestrationV2TurnItem,
   type RunAttemptId,
-  type ScopedThreadRef,
-  type ServerProviderSkill,
   type RunId,
-  ThreadId,
   type TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { WorktreeSetupSnapshot } from "@exodus/contracts/workspace";
+import type { ScopedThreadRef, ServerProviderSkill } from "@exodus/contracts/host";
 import type { AsyncResult, Atom } from "effect/reactivity";
 import type { CommandOutputView } from "@exodus/client-runtime/state/command-output";
 import type { WorkflowOpening } from "@exodus/client-runtime/state/subagentRuntime";
@@ -28,7 +27,7 @@ import { type ChatFileAttachment } from "../../types";
 import { type ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
 import { type AssistantCitationTarget } from "./AssistantCitationSource";
 import { type MessagesTimelineRow, type WorkGroupScrollAnchor } from "./MessagesTimeline.logic";
-import { type TimestampFormat } from "@exodus/contracts/settings";
+import type { TimestampFormat } from "@exodus/contracts/host/settings";
 import type { TurnItemDetailSource } from "../../state/queries";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
 

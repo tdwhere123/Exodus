@@ -1,4 +1,4 @@
-import type { DesktopPreviewRecordingInput } from "@exodus/contracts";
+import type { DesktopPreviewRecordingInput } from "@exodus/contracts/host";
 
 import { readPreviewAnnotationTheme } from "./annotationTheme";
 

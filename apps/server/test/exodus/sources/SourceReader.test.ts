@@ -1,12 +1,12 @@
 import { assert, expect, it } from "@effect/vitest";
-import { AuthOrchestrationReadScope } from "@exodus/contracts";
+import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
 import {
   RequestId,
   Revision,
   SourceDisclosureId,
   SourceId,
-  type SourceResourceMetadata,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { SourceResourceMetadata } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";

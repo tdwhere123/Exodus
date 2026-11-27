@@ -1,14 +1,14 @@
 import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import {
-  WS_METHODS,
   PullRequestRef,
   PullRequestInvalidateInput,
   PullRequestState,
-  type EnvironmentId,
   type PullRequestRoutingResult,
   type PullRequestRoutingIdentityResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";

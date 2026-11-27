@@ -6,11 +6,13 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
-  AuthSessionId,
+  type AuthEnvironmentScope,
+} from "@exodus/contracts/access";
+import { AuthSessionId } from "@exodus/contracts/protocol/identity";
+import {
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
   PreviewStreamHostSetup,
-  type AuthEnvironmentScope,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

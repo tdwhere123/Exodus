@@ -4,15 +4,17 @@ import {
   CommandId,
   EventId,
   MessageId,
-  type OrchestrationV2Run,
-  type OrchestrationV2HeldQueueDisposition,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
   RunAttemptId,
   TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2HeldQueueDisposition,
+} from "@exodus/contracts/execution";
 import { CodexProviderCapabilitiesV2 } from "../testkit/testProviderCapabilities.ts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";

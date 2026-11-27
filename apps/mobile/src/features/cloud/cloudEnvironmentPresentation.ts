@@ -1,4 +1,4 @@
-import type { RelayEnvironmentStatusResponse } from "@exodus/contracts/relay";
+import type { RelayEnvironmentStatusResponse } from "@exodus/contracts/host/relay";
 import {
   orchestrationProtocolCompatibilityError,
   type EnvironmentConnectionPhase,

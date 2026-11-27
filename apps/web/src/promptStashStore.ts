@@ -1,4 +1,5 @@
-import { ComposerContextRecord, ForwardCompatibleArray } from "@exodus/contracts";
+import { ComposerContextRecord } from "@exodus/contracts/content";
+import { ForwardCompatibleArray } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 

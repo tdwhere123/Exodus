@@ -1,10 +1,10 @@
+import type { OrchestrationV2Notification } from "@exodus/contracts/execution";
 import type {
-  OrchestrationV2Notification,
   PullRequestCheck,
   PullRequestComment,
   PullRequestDetail,
   ThreadPullRequestWatch,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
 
 /** Bounds consecutive comment-only wakes to stop bot reply loops; check, conflict, or push news resets it. */

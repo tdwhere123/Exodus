@@ -8,8 +8,8 @@ import {
   IssueTrackerAccountId,
   IssueTrackerKind,
   IssueTrackerProjectBinding,
-  ProjectId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
 
 import {
   PersistenceDecodeError,

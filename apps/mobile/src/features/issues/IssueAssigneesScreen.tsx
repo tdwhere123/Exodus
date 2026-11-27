@@ -9,7 +9,7 @@ import {
   noIssuePicks,
 } from "@exodus/client-runtime/issue-selection";
 import { isSelected, toggleSelection } from "@exodus/client-runtime/pull-request-selection";
-import type { IssueAssigneeCandidate } from "@exodus/contracts";
+import type { IssueAssigneeCandidate } from "@exodus/contracts/workspace";
 import { msg, useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
 

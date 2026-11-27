@@ -12,10 +12,10 @@ import {
   ProjectId,
   RunId,
   ThreadId,
-  type OrchestrationV2ThreadShell,
-  type Project,
-  type RepositoryIdentity,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { Project } from "@exodus/contracts/workspace";
+import type { RepositoryIdentity } from "@exodus/contracts/host";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

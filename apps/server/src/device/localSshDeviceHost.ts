@@ -1,6 +1,6 @@
 import * as NodeDnsPromises from "node:dns/promises";
 import * as NodeNet from "node:net";
-import type { DeviceHostConfig, SshDeviceHostConfig } from "@exodus/contracts";
+import type { DeviceHostConfig, SshDeviceHostConfig } from "@exodus/contracts/workspace";
 import * as NodeOS from "node:os";
 import * as Context from "effect/Context";
 import { runSshCommand } from "@exodus/ssh/command";

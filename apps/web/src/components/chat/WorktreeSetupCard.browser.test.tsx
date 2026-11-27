@@ -1,4 +1,5 @@
-import { ThreadId, type WorktreeSetupSnapshot } from "@exodus/contracts";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
+import type { WorktreeSetupSnapshot } from "@exodus/contracts/workspace";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, fakeTimers, render } from "../../../test/render";

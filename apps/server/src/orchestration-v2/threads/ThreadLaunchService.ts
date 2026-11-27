@@ -2,15 +2,13 @@ import * as WorktreeSetupTracker from "../../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../../terminal/Manager.ts";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
+import { CommandId, ThreadId, type RunId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import {
-  CommandId,
-  type OrchestrationV2ThreadProjection,
-  type RunId,
+  TaskFolderError,
   type GitCommandError,
   type GitManagerServiceError,
-  TaskFolderError,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

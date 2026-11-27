@@ -1,4 +1,4 @@
-import type { SnoozePresetSetting } from "@exodus/contracts/settings";
+import type { SnoozePresetSetting } from "@exodus/contracts/host/settings";
 import { resolveSnoozePreset } from "@exodus/client-runtime/state/thread-settled";
 import * as Equal from "effect/Equal";
 

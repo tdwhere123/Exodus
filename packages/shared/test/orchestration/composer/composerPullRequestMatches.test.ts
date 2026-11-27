@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ThreadPullRequestKey, ThreadPullRequestLink } from "@exodus/contracts";
+import type { ThreadPullRequestKey, ThreadPullRequestLink } from "@exodus/contracts/workspace";
 
 import {
   composerPullRequestsFromLinks,

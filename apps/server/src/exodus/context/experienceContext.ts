@@ -1,4 +1,4 @@
-import type { ExperienceFragment, ExperienceQuery } from "@exodus/contracts/exodus";
+import type { ExperienceFragment, ExperienceQuery } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";

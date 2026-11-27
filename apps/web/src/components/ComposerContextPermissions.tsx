@@ -1,4 +1,5 @@
-import type { EnvironmentId, RuntimeMode } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { RuntimeMode } from "@exodus/contracts/execution";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages } from "gt-react";
 

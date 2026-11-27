@@ -2,7 +2,7 @@ import {
   RelayEnvironmentLinkProofPayload,
   RelayEnvironmentLinkProofInvalidReason,
   type RelayEnvironmentLinkRequest,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import {
   decodeRelayJwt,
   normalizeRelayIssuer,

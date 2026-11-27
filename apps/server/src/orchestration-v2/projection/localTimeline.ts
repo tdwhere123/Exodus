@@ -1,14 +1,16 @@
 import {
   NodeId,
   RunId,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
   type ProjectId,
   type ThreadId,
   type TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2Run,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
 import { createOrchestrationV2TurnItemVisibility } from "@exodus/shared/orchestrationV2Timeline";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";

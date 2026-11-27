@@ -1,10 +1,16 @@
 import {
   CommandId,
   MessageId,
-  type ModelSelection,
   type NodeId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import type {
+  ModelSelection,
+  OrchestrationV2Subagent,
+  RuntimeMode,
+} from "@exodus/contracts/execution";
+import {
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
-  type OrchestrationV2Subagent,
   type OrchestratorMcpFailure,
   type OrchestratorMcpThreadInterruptInput,
   type OrchestratorMcpThreadInterruptResult,
@@ -12,9 +18,7 @@ import {
   type OrchestratorMcpThreadSendResult,
   type OrchestratorMcpThreadWaitInput,
   type OrchestratorMcpThreadWaitResult,
-  type RuntimeMode,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/legacy-ade";
 import * as Effect from "effect/Effect";
 
 import { runOutcome } from "../../orchestration-v2/policy/messages/RestartBackgroundNote.ts";

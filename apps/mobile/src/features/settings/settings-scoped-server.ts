@@ -1,12 +1,11 @@
 import {
   isNullableProjectSettingsOverride,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
-  type EnvironmentId,
-  type ProjectId,
   type ProjectScopedServerSettingKey,
   type ServerSettings,
   type ServerSettingsPatch,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   clearProjectSettingsOverrides,
   resolveProjectSettings,

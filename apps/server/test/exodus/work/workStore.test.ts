@@ -1,12 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
-import { NodeId, ProjectId, RunId, ThreadId } from "@exodus/contracts";
 import {
+  NodeId,
+  ProjectId,
+  RunId,
+  ThreadId,
   BindingId,
   BotId,
   ConversationId,
   DeliveryId,
   EntityVersion,
-  ExecutionSnapshotId,
   ObservationDeliveryId,
   ObservationRuleId,
   ObservationSubscriptionId,
@@ -16,8 +18,9 @@ import {
   SourceId,
   WorkAttemptId,
   WorkItemId,
-  deriveWorkDelegationRowL1,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { ExecutionSnapshotId } from "@exodus/contracts/execution";
+import { deriveWorkDelegationRowL1 } from "@exodus/contracts/work";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

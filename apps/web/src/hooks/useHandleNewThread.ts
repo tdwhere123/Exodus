@@ -3,12 +3,9 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@exodus/client-runtime/environment";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type ScopedProjectRef,
-  type ExodusProjectFile,
-  type ThreadId,
-} from "@exodus/contracts";
+import { DEFAULT_SERVER_SETTINGS, type ScopedProjectRef } from "@exodus/contracts/host";
+import type { ExodusProjectFile } from "@exodus/contracts/workspace";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import { flushSync } from "react-dom";
 import {

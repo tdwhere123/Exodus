@@ -1,4 +1,7 @@
-import { PROJECT_TRACKED_FOLDERS_MAX, type WorkspaceScannedFolder } from "@exodus/contracts";
+import {
+  PROJECT_TRACKED_FOLDERS_MAX,
+  type WorkspaceScannedFolder,
+} from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
 import { appendTrackedFolders, suggestedTrackedFolders } from "../../src/state/projectTrackedFolders.ts";

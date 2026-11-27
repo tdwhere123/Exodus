@@ -1,8 +1,8 @@
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  EnvironmentId,
   getProviderAttachmentLimitError,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
 import { describe, expect, it } from "vite-plus/test";
 
 import { isFileAttachment, isImageAttachment } from "../../types";

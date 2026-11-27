@@ -1,11 +1,8 @@
 import { errorDisplayMessage } from "@exodus/client-runtime/errors";
 import { msg, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
-import {
-  AuthRelayConfigureScope,
-  AuthRelayWriteScope,
-  type EnvironmentId,
-} from "@exodus/contracts";
+import { AuthRelayConfigureScope, AuthRelayWriteScope } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { readEnvironmentScope } from "../../state/session";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";

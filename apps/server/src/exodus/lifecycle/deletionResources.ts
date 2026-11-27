@@ -5,8 +5,9 @@ import {
   type RunId,
   type ScheduledTaskId,
   type ThreadId,
-} from "@exodus/contracts";
-import type { BotDeletionJob, BotId } from "@exodus/contracts/exodus";
+  type BotId,
+} from "@exodus/contracts/protocol/identity";
+import type { BotDeletionJob } from "@exodus/contracts/bot";
 import { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import { resolvePiAgentDirectories } from "@exodus/provider-pi/server/usage";
 import * as DateTime from "effect/DateTime";

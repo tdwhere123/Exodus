@@ -1,24 +1,27 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationReadScope,
-  EnvironmentId,
   type EnvironmentAuthorizationError,
-  EventId,
-  type HostResourcesSnapshot,
-  type ResourceTelemetrySnapshot,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
 import {
+  EnvironmentId,
+  EventId,
   BotId,
   EntityVersion,
+  ObservationSubscriptionId,
+} from "@exodus/contracts/protocol/identity";
+import type { HostResourcesSnapshot, ResourceTelemetrySnapshot } from "@exodus/contracts/host";
+import {
   ObservationCursor,
   ObservationProjectionSnapshot,
   ObservationProjectionStreamItem,
   ObservationSubscription,
-  ObservationSubscriptionId,
-  type PhysicalResourceAdmissionProjectionSnapshotSchema,
-  ProjectionCursor,
   type ObservationSubscribeRequest,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/observation";
+import type {
+  PhysicalResourceAdmissionProjectionSnapshotSchema,
+} from "@exodus/contracts/protocol/rpc";
+import { ProjectionCursor } from "@exodus/contracts/protocol/projection";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";

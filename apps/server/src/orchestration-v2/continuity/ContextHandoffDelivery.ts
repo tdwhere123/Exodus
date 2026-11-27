@@ -1,8 +1,9 @@
 import type {
   OrchestrationV2ContextHandoff,
   OrchestrationV2ProviderThread,
-} from "@exodus/contracts";
-import type { ExecutionSnapshot, SourceRevisionRef } from "@exodus/contracts/exodus";
+  ExecutionSnapshot,
+} from "@exodus/contracts/execution";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import { ContextHandoffBudgetError } from "@exodus/provider-core/server/failure";
 import * as Effect from "effect/Effect";

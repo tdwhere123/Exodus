@@ -11,10 +11,12 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2RunStatus,
-  type OrchestrationV2RuntimeRequest,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2RunStatus,
+  OrchestrationV2RuntimeRequest,
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import { createModelCapabilities, createModelSelection } from "@exodus/shared/model";
 import { usageLimitBlockedRun } from "@exodus/shared/orchestrationV2ThreadError";

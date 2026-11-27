@@ -1,4 +1,4 @@
-import type { ScopedProjectRef } from "@exodus/contracts";
+import type { ScopedProjectRef } from "@exodus/contracts/host";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@exodus/shared/usageLimits";
 

@@ -14,12 +14,14 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-  type ApplicationProjectEvent,
   type ProviderDriverKind,
-  type OrchestrationV2DomainEvent,
-  type RepositoryIdentity,
-  type OrchestrationV2TurnItem,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ApplicationProjectEvent } from "@exodus/contracts/protocol/projection";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
+import type { RepositoryIdentity } from "@exodus/contracts/host";
 import * as DateTime from "effect/DateTime";
 import {
   diagnosticOutput,

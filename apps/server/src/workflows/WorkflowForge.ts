@@ -4,18 +4,17 @@
 import {
   IssueDetail,
   IssueListEntry,
+  PullRequestListEntry,
   type IssueCreateResult,
   type IssueListState,
   type IssueRef,
   type PullRequestAction,
   type PullRequestDetail,
-  PullRequestListEntry,
   type PullRequestListState,
   type PullRequestMergeMethod,
   type PullRequestRef,
-  ProjectId,
-} from "@exodus/contracts";
-import type { BotId } from "@exodus/contracts/exodus";
+} from "@exodus/contracts/workspace";
+import { ProjectId, type BotId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

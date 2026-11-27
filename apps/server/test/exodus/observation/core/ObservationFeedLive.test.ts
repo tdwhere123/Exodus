@@ -1,7 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { PositiveInt } from "@exodus/contracts";
-import { BotId, ObservationSubscriptionId } from "@exodus/contracts/exodus";
+import { PositiveInt, BotId, ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import { ObservationChangeFeed, ObservationTruthQuery } from "@exodus/observation-core/feed";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import * as Effect from "effect/Effect";

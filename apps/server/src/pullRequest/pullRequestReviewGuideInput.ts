@@ -1,4 +1,4 @@
-import type { PullRequestActivity, PullRequestDetail } from "@exodus/contracts";
+import type { PullRequestActivity, PullRequestDetail } from "@exodus/contracts/workspace";
 import type { ReviewGuideGenerationInput } from "@exodus/provider-core/server/textGeneration";
 
 const SETTLED_REMARK_CHARS = 200;

@@ -1,5 +1,6 @@
 import type { ModelOption, ProviderGroup } from "../../lib/modelOptions";
-import type { ModelSelection, ProviderInstanceId } from "@exodus/contracts";
+import type { ModelSelection } from "@exodus/contracts/execution";
+import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 
 export function modelFavoriteKey(provider: ProviderInstanceId, model: string): string {
   return `${provider}:${model}`;

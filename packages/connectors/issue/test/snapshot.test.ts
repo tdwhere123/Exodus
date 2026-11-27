@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import type { IssueComment } from "@exodus/contracts";
-import { ObservationInstant } from "@exodus/contracts/exodus";
+import type { IssueComment } from "@exodus/contracts/workspace";
+import { ObservationInstant } from "@exodus/contracts/observation";
 import type {
   TrackerIssueDetail,
   TrackerIssueSummary,

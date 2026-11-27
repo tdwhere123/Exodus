@@ -1,5 +1,7 @@
 import type { EnvironmentRpcSubscriptionObservation } from "@exodus/client-runtime/rpc";
-import { type BackgroundScope, type EnvironmentId, WS_METHODS } from "@exodus/contracts";
+import type { BackgroundScope } from "@exodus/contracts/execution";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Effect from "effect/Effect";
 
 interface RetainedScope {

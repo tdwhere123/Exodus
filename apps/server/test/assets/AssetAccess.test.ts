@@ -8,9 +8,8 @@ import {
   AssetCreateUrlInput,
   AssetPreviewTypeValidationError,
   SOURCE_CONTROL_MEDIA_ASSET,
-  ThreadId,
-  TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import { ThreadId, TurnItemId, BindingId } from "@exodus/contracts/protocol/identity";
 import { PROJECT_FAVICON_FALLBACK_MARKER } from "@exodus/shared/projectFavicon";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -44,7 +43,6 @@ import * as BuiltInDrivers from "../../src/sourceControl/builtInDrivers.ts";
 import { sourceControlDefinitions } from "../../src/sourceControl/sourceControlDefinitions.ts";
 import { sourceControlMediaResponse } from "../../src/assets/sourceControlMediaResponse.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { BindingId } from "@exodus/contracts/exodus";
 import {
   botId,
   otherBotId,

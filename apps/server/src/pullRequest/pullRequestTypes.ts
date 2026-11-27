@@ -2,7 +2,7 @@ import type {
   OrchestrationProjectShell,
   PullRequestOperationError,
   PullRequestUnavailableError,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import type { PullRequestProviderApi } from "@exodus/source-control-core/server/PullRequestProvider";
 
 export type PullRequestError = PullRequestUnavailableError | PullRequestOperationError;

@@ -1,8 +1,5 @@
-import {
-  ChatAttachmentId,
-  ComposerContextId,
-  type PreviewAnnotationPayload,
-} from "@exodus/contracts";
+import { ChatAttachmentId, ComposerContextId } from "@exodus/contracts/content";
+import type { PreviewAnnotationPayload } from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ComposerImageAttachment } from "../../composerDraftStore";

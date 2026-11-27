@@ -11,15 +11,18 @@ import type { PreparedConnection } from "@exodus/client-runtime/connection";
 import type {
   CloudSpeechModelId,
   CloudSpeechProvider,
-  ClientSettings,
-  EnvironmentId,
   EnvironmentSpeechStatus,
   SpeechCustomWords,
   SpeechPostProcessingOptions,
   SpeechStreamText,
   SpeechTranscriptionOptions,
-} from "@exodus/contracts";
-import { DEFAULT_CLIENT_SETTINGS, EnvironmentInternalError } from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  EnvironmentInternalError,
+  type ClientSettings,
+} from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { resolveSpeechVocabulary } from "@exodus/shared/speech";
 import * as Schema from "effect/Schema";
 import { useEffect, useSyncExternalStore } from "react";

@@ -1,23 +1,21 @@
 import { makeSteerClear } from "../steerClear.ts";
-import {
-  CommandId,
-  type OrchestrationV2CheckpointScope,
-  type OrchestrationV2ContextHandoff,
-  type OrchestrationV2ContextTransfer,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2RunAttempt,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
-  type RunId,
-  type ThreadId,
-} from "@exodus/contracts";
+import { CommandId, type RunId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2CheckpointScope,
+  OrchestrationV2ContextHandoff,
+  OrchestrationV2ContextTransfer,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2Run,
+  OrchestrationV2RunAttempt,
+  OrchestrationV2ServerCommand,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
 import type { IdAllocatorV2, IdAllocatorV2Error } from "@exodus/provider-core/server/IdAllocator";
 import { notificationTurnItem } from "@exodus/provider-core/server/notification";
 import type { ProviderAdapterV2 } from "@exodus/provider-core/server/ProviderAdapter";

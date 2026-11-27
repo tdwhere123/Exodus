@@ -1,13 +1,14 @@
 import { groupBy } from "effect/Array";
 import * as DateTime from "effect/DateTime";
-import type {
-  ModelSelection,
-  OrchestrationV2AppThread,
-  OrchestrationV2Subagent,
-  OrchestrationV2SubagentWorkflow,
-  OrchestrationV2TurnItem,
-} from "@exodus/contracts";
-import { isOrchestrationV2WorkActive, isProviderNativeSubagentThread } from "@exodus/contracts";
+import {
+  isOrchestrationV2WorkActive,
+  isProviderNativeSubagentThread,
+  type ModelSelection,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2SubagentWorkflow,
+  type OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 

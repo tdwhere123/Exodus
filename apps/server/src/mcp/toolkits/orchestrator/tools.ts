@@ -35,8 +35,8 @@ import {
   OrchestratorMcpThreadWaitResult,
   ThreadMetadataMcpUpdateInput,
   ThreadMetadataMcpUpdateResult,
-  TrimmedNonEmptyString,
-} from "@exodus/contracts";
+} from "@exodus/contracts/legacy-ade";
+import { TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";

@@ -1,21 +1,26 @@
-import { EventId, type ProjectId, type RunId, type TurnItemId } from "@exodus/contracts";
 import {
+  EventId,
   AnchorId,
   BindingId,
+  ConversationId,
+  EntityVersion,
+  RequestId,
+  type ProjectId,
+  type RunId,
+  type TurnItemId,
+} from "@exodus/contracts/protocol/identity";
+import {
   ChapterAnchor,
   ChapterCreateMarkCommand,
   ChapterDeleteMarkCommand,
   ChapterRenameMarkCommand,
-  CommandEnvelope,
   CompactionId,
-  ConversationId,
   CreateChapterMarkPayload,
   DeleteChapterMarkPayload,
-  EntityVersion,
-  RequestId,
   RenameChapterMarkPayload,
-  type DomainProjectionChange,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
+import { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import * as Context from "effect/Context";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";

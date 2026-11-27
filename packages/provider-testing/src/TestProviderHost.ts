@@ -1,4 +1,4 @@
-import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@exodus/contracts";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@exodus/contracts/host";
 import {
   noCompatibilityPolicy,
   type ProviderCompatibilityLookup,

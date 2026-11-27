@@ -1,25 +1,24 @@
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { PI_DRIVER_KIND, ExecutionSnapshot } from "@exodus/contracts/execution";
 import {
-  PI_DRIVER_KIND,
   ProviderInstanceId,
   RunId,
   RuntimeRequestId,
   ThreadId,
-  type ServerProvider,
-} from "@exodus/contracts";
-import {
   BindingId,
-  ExecutionSnapshot,
   RequestId,
   Revision,
   SourceDisclosureId,
   SourceId,
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
+import {
   StartWorkerResult,
   WorkAnswerRuntimeRequestCommand,
   WorkStartWorkerCommand,
-  type CommandEnvelope,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/work";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

@@ -1,4 +1,4 @@
-import { OrchestrationV2ThreadShellJson } from "@exodus/contracts";
+import { OrchestrationV2ThreadShellJson } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

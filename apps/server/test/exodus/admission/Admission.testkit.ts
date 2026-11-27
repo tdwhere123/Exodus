@@ -1,15 +1,16 @@
-import { MessageId, ProjectId, ProviderInstanceId, ThreadId } from "@exodus/contracts";
 import {
+  MessageId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
   BotId,
-  type BotSkillConfig,
-  type CommandResultFor,
   EntityVersion,
   RequestId,
-  SetBotSkillsConfigCommand,
-  SkillId,
-  type CommandEnvelope,
   type WorkAttemptId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { SetBotSkillsConfigCommand, type BotSkillConfig } from "@exodus/contracts/bot";
+import type { CommandResultFor, CommandEnvelope } from "@exodus/contracts/protocol/command";
+import { SkillId } from "@exodus/contracts/execution";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

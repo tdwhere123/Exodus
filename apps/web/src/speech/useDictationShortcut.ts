@@ -1,5 +1,5 @@
 import type { VoiceInputState } from "@exodus/client-runtime/voice-input";
-import type { ResolvedKeybindingsConfig } from "@exodus/contracts";
+import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import { useEffect, useRef, type RefObject } from "react";
 
 import { isCommandPaletteOpen } from "../commandPaletteBus";

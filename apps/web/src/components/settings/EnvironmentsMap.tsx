@@ -14,7 +14,8 @@ import {
 } from "@exodus/client-runtime/link-request";
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import type { PeerLinkHealth } from "@exodus/client-runtime/state/peerLinks";
-import { AuthAccessWriteScope, type EnvironmentId } from "@exodus/contracts";
+import { AuthAccessWriteScope } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react";

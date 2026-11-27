@@ -1,7 +1,5 @@
 import {
   BrowserNavigationTarget,
-  OrchestratorMcpFailure,
-  ToolActivityIcon,
   PreviewAutomationActInput,
   PreviewAutomationDialogInput,
   PreviewAutomationError,
@@ -20,7 +18,9 @@ import {
   PreviewAutomationStatus,
   PreviewAutomationTabTargetInput,
   PreviewAutomationWaitForInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { ToolActivityIcon } from "@exodus/contracts/execution";
 import * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";
 import { McpSchema, Tool, Toolkit } from "effect/ai";

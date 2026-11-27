@@ -1,7 +1,6 @@
-import { SourceControlProviderKind } from "@exodus/contracts";
 import {
+  SourceControlProviderKind,
   GitCommandError,
-  ProjectId,
   type PullRequestCheck,
   type PullRequestComment,
   type PullRequestDetail,
@@ -9,9 +8,10 @@ import {
   type PullRequestRef,
   type PullRequestReviewThread,
   type PullRequestState,
-  type RepositoryIdentity,
   type ThreadPullRequestLink,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
+import type { RepositoryIdentity } from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 import {
   formatComposerContextReference,

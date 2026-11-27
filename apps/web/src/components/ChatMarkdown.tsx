@@ -19,8 +19,12 @@ import { usePullRequestLinking } from "~/hooks/usePullRequestLinking";
 import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
+  AuthPreviewOperateScope,
+} from "@exodus/contracts/access";
+import {
   SOURCE_CONTROL_MEDIA_ASSET,
-} from "@exodus/contracts";
+  AssetWorkspaceAssetNotFoundError,
+} from "@exodus/contracts/content";
 import { chatMarkdownImageSource } from "@exodus/shared/markdownHast";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -43,16 +47,9 @@ import {
   TriangleAlertIcon,
   type LucideIcon,
 } from "lucide-react";
-import {
-  AssetWorkspaceAssetNotFoundError,
-  AuthPreviewOperateScope,
-  type EditorId,
-  type EnvironmentId,
-  type ServerConfig,
-  type ScopedThreadRef,
-  type ServerProviderSkill,
-  type ThreadPullRequestKey,
-} from "@exodus/contracts";
+import type { EditorId, ThreadPullRequestKey } from "@exodus/contracts/workspace";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ServerConfig, ScopedThreadRef, ServerProviderSkill } from "@exodus/contracts/host";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

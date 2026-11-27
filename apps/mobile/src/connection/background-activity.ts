@@ -1,11 +1,8 @@
 import { EnvironmentRegistry } from "@exodus/client-runtime/connection";
 import { EnvironmentRpcSubscriptionObserver, request } from "@exodus/client-runtime/rpc";
-import {
-  type BackgroundScope,
-  type ClientActivityReportInput,
-  type EnvironmentId,
-  WS_METHODS,
-} from "@exodus/contracts";
+import type { BackgroundScope, ClientActivityReportInput } from "@exodus/contracts/execution";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

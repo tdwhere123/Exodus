@@ -8,7 +8,7 @@ import {
   type AdvertisedEndpointProvider,
   type DesktopServerExposureMode,
   type DesktopServerExposureState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { isTailscaleIpv4Address, readTailscaleStatus } from "@exodus/tailscale";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";

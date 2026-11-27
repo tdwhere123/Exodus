@@ -1,5 +1,5 @@
 import { formatProviderSkillDisplayName } from "@exodus/shared/inlineSkills";
-import type { ServerProviderSkill } from "@exodus/contracts";
+import type { ServerProviderSkill } from "@exodus/contracts/host";
 import {
   dedupeProviderSkillsByName,
   isProviderSkillUserInvocable,

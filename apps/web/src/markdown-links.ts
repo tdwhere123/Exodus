@@ -1,4 +1,4 @@
-import { isLocalEditorFileUrl } from "@exodus/contracts";
+import { isLocalEditorFileUrl } from "@exodus/contracts/workspace";
 import { fileBasename, isAbsolutePath, workspaceRelativeFilePath } from "@exodus/shared/path";
 import {
   inlineCodeFilePathCandidate,

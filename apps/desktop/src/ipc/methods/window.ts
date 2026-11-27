@@ -5,16 +5,14 @@ import {
   DesktopEnvironmentBootstrapSchema,
   DesktopMediaReadSchema,
   DesktopThemeSchema,
-  EDITORS,
-  EditorId,
   PickedThemeFileSchema,
   PickFolderOptionsSchema,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
-  REMOTE_CAPABLE_EDITOR_IDS,
   SystemSettingsPaneSchema,
   type DesktopEnvironmentBootstrap,
   type PickedThemeFile,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import { EDITORS, EditorId, REMOTE_CAPABLE_EDITOR_IDS } from "@exodus/contracts/workspace";
 import { PROJECT_FAVICON_EXTENSIONS } from "@exodus/shared/projectFavicon";
 import { resolveEditorCommand } from "@exodus/shared/editor";
 import * as HostProcess from "@exodus/shared/HostProcess";

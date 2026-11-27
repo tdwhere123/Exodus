@@ -2,10 +2,10 @@ import {
   CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS,
   PREVIEW_URL_MAX_LENGTH,
   PreviewStopLocalServerError,
-  ThreadId,
   type DiscoveredLocalServer,
   type PreviewStopLocalServerInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
 import { signalProcessGroup } from "@exodus/provider-core/server/processGroup";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { AGENT_THREAD_ENV } from "@exodus/shared/host/env";

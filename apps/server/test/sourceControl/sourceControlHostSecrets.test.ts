@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { DeviceHostId, SecretProviderId } from "@exodus/contracts";
+import { DeviceHostId } from "@exodus/contracts/workspace";
+import { SecretProviderId } from "@exodus/contracts/access";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 

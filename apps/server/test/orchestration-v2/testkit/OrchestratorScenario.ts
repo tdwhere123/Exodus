@@ -9,10 +9,8 @@ import type {
   OrchestrationV2TurnItem,
   ProviderApprovalDecision,
   ProviderUserInputAnswers,
-  CommandId,
-  ThreadId,
-  TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { CommandId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";

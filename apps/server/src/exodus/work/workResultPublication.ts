@@ -1,17 +1,17 @@
-import type { MessageId, ProjectId, RunId, ThreadId } from "@exodus/contracts";
 import {
-  type BotId,
-  type ExecutionCallerContext,
-  type ExecutionDisclosureRef,
-  type ObservationRuleId,
   Revision,
-  type SourceRef,
-  type SourceRevisionRef,
   SourceId,
-  type WorkAttempt,
-  type WorkItem,
-  type WorkOrigin,
-} from "@exodus/contracts/exodus";
+  type MessageId,
+  type ProjectId,
+  type RunId,
+  type ThreadId,
+  type BotId,
+  type ObservationRuleId,
+} from "@exodus/contracts/protocol/identity";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import type { ExecutionDisclosureRef } from "@exodus/contracts/execution";
+import type { SourceRef, SourceRevisionRef } from "@exodus/contracts/source";
+import type { WorkAttempt, WorkItem, WorkOrigin } from "@exodus/contracts/work";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

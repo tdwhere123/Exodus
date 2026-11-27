@@ -1,9 +1,8 @@
-import {
-  type EditorId,
-  type FileManagerRevealKind,
-  type ServerConfig as ClientServerConfig,
-  type ServerConfigStreamEvent,
-} from "@exodus/contracts";
+import type { EditorId, FileManagerRevealKind } from "@exodus/contracts/workspace";
+import type {
+  ServerConfig as ClientServerConfig,
+  ServerConfigStreamEvent,
+} from "@exodus/contracts/host";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

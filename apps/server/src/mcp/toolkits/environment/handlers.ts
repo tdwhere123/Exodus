@@ -1,4 +1,5 @@
-import { OrchestratorMcpFailure, type ServerSettings } from "@exodus/contracts";
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import type { ServerSettings } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/commit/ThreadCommandExecutor.ts";

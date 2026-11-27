@@ -9,8 +9,8 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   ThreadId,
-  type OrchestrationV2DomainEvent,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
 import { ClaudeProviderCapabilitiesV2 } from "../../testkit/testProviderCapabilities.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";

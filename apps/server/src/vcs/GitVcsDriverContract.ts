@@ -24,8 +24,8 @@ import type {
   VcsStatusResult,
   VcsSwitchRefInput,
   VcsSwitchRefResult,
-  WorktreeSubmodules,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { WorktreeSubmodules } from "@exodus/contracts/host";
 
 export interface ExecuteGitInput {
   readonly operation: string;

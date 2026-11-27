@@ -1,12 +1,11 @@
 import { RegistryContext } from "@effect/atom-react";
+import { AuthProvidersManageScope, type AuthSessionState } from "@exodus/contracts/access";
 import {
-  AuthProvidersManageScope,
-  type AuthSessionState,
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect } from "react";

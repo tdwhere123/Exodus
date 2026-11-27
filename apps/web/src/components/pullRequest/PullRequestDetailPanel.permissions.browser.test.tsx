@@ -1,11 +1,9 @@
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
-  EnvironmentId,
-  ProjectId,
-  SourceControlProviderKind,
-  type PullRequestDetailView,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { SourceControlProviderKind, type PullRequestDetailView } from "@exodus/contracts/workspace";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import appCss from "~/index.css?inline";

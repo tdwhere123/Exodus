@@ -1,15 +1,9 @@
-import type {
-  BindingId,
-  BotId,
-  ExecutionCallerContext,
-  HandoffId,
-  InternalFault,
-  PersonaVersionRefs,
-  SourceAuthor,
-  SourceRef,
-  SourceRevisionRef,
-  ToolId,
-} from "@exodus/contracts/exodus";
+import type { BindingId, BotId } from "@exodus/contracts/protocol/identity";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import type { HandoffId } from "@exodus/contracts/conversation";
+import type { InternalFault } from "@exodus/contracts/protocol/command";
+import type { PersonaVersionRefs, ToolId } from "@exodus/contracts/execution";
+import type { SourceAuthor, SourceRef, SourceRevisionRef } from "@exodus/contracts/source";
 import type * as Effect from "effect/Effect";
 
 export interface PersonaContextMaterial {

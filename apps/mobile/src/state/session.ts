@@ -4,11 +4,11 @@ import {
   sessionDeniesScope,
 } from "@exodus/client-runtime/state/session";
 import {
+  sessionGrantsScope,
   type AuthEnvironmentScope,
   type AuthSessionState,
-  type EnvironmentId,
-  sessionGrantsScope,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useMemo } from "react";

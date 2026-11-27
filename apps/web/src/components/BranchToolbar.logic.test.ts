@@ -1,10 +1,5 @@
-import {
-  EnvironmentId,
-  GitCommandError,
-  ProviderInstanceId,
-  RunId,
-  type VcsRef,
-} from "@exodus/contracts";
+import { EnvironmentId, ProviderInstanceId, RunId } from "@exodus/contracts/protocol/identity";
+import { GitCommandError, type VcsRef } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 import { dedupeRemoteBranchesWithLocalMatches } from "@exodus/shared/git";
 import {

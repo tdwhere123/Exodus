@@ -1,11 +1,10 @@
+import { AuthFilesystemReadScope, type AuthSessionState } from "@exodus/contracts/access";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  AuthFilesystemReadScope,
-  EnvironmentId,
-  type AuthSessionState,
-  type ProjectFileFailure,
   ProjectReadFileError,
+  type ProjectFileFailure,
   type ProjectReadFileResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

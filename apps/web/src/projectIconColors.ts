@@ -1,4 +1,4 @@
-import type { ProjectIconColor } from "@exodus/contracts";
+import type { ProjectIconColor } from "@exodus/contracts/workspace";
 import { msg } from "gt-react";
 
 export const PROJECT_ICON_COLORS: ReadonlyArray<{

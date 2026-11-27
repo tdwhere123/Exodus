@@ -1,5 +1,6 @@
 import * as Exodus from "@exodus/client-runtime/exodus";
-import { ExodusCommandTags, ExodusRpcGroup } from "@exodus/contracts/exodus";
+import { ExodusCommandTags } from "@exodus/contracts/protocol/command";
+import { ExodusRpcGroup } from "@exodus/contracts/protocol/rpc";
 import { expect, it } from "vite-plus/test";
 
 it("accounts for every Exodus RPC and command with an exported binding or a server-only reason", () => {

@@ -1,8 +1,8 @@
 import {
   t3ConnectTroubleshootingUrl,
   type T3ConnectTroubleshootingSection,
-} from "@exodus/contracts";
-import type { RelayEnvironmentStatusResponse } from "@exodus/contracts/relay";
+} from "@exodus/contracts/host";
+import type { RelayEnvironmentStatusResponse } from "@exodus/contracts/host/relay";
 import * as DateTime from "effect/DateTime";
 
 import type {

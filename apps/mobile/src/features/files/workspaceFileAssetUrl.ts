@@ -1,4 +1,5 @@
-import type { AssetResource, EnvironmentId, ThreadId } from "@exodus/contracts";
+import type { AssetResource } from "@exodus/contracts/content";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { useMemo } from "react";
 
 import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";

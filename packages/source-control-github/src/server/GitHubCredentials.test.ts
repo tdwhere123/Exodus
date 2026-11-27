@@ -7,7 +7,8 @@ import * as Redacted from "effect/Redacted";
 import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 
-import { DEFAULT_SERVER_SETTINGS, SecretProviderId, SecretProviderKind } from "@exodus/contracts";
+import { DEFAULT_SERVER_SETTINGS, SecretProviderKind } from "@exodus/contracts/host";
+import { SecretProviderId } from "@exodus/contracts/access";
 import type * as SourceControlHost from "@exodus/source-control-core/server/SourceControlHost";
 import { applyServerSettingsPatch } from "@exodus/shared/serverSettings";
 import * as TestSourceControlHost from "@exodus/source-control-testing/TestSourceControlHost";

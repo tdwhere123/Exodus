@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import type { HostResourcesSnapshot } from "@exodus/contracts";
+import type { HostResourcesSnapshot } from "@exodus/contracts/host";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

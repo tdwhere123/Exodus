@@ -1,31 +1,27 @@
+import type { ChatAttachment, OrchestrationMessageContext } from "@exodus/contracts/content";
 import type {
-  ChatAttachment,
-  OrchestrationMessageContext,
   ProjectId,
   RunAttemptId,
   RunId,
-} from "@exodus/contracts";
+  BotId,
+  DeliveryId,
+  EntityVersion,
+  Revision,
+  RoomId,
+} from "@exodus/contracts/protocol/identity";
 import {
   AddRoomMemberPayload,
-  type BotId,
   CancelRoomDeliveryPayload,
   ChangeRoomCoordinatorPayload,
-  type CommandEnvelope,
   CreateRoomPayload,
-  type DeliveryId,
-  type EntityVersion,
-  type MessageId,
   RemoveRoomMemberPayload,
   RenameRoomPayload,
   RetryRoomDeliveryPayload,
-  type Revision,
   RoomAddMemberCommand,
   RoomCancelDeliveryCommand,
   RoomChangeCoordinatorCommand,
   RoomClearMemberQueueCommand,
   RoomCreateCommand,
-  type RoomId,
-  type RoomMention,
   RoomRemoveMemberCommand,
   RoomRenameCommand,
   RoomResumeMemberQueueCommand,
@@ -37,7 +33,10 @@ import {
   SendRoomMessagePayload,
   SetRoomProjectPayload,
   StopRoomMemberRunPayload,
-} from "@exodus/contracts/exodus";
+  type MessageId,
+  type RoomMention,
+} from "@exodus/contracts/conversation";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as Schema from "effect/Schema";
 
 import { makeCommandEnvelope } from "../command.ts";

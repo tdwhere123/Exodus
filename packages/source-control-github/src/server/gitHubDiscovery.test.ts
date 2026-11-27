@@ -1,4 +1,5 @@
-import { ServerSettings, SourceControlProviderKind } from "@exodus/contracts";
+import { ServerSettings } from "@exodus/contracts/host";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

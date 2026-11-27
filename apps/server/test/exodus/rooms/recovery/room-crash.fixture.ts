@@ -1,6 +1,5 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
-import { EventId } from "@exodus/contracts";
-import { type DeliveryId, type RoomId } from "@exodus/contracts/exodus";
+import { EventId, type DeliveryId, type RoomId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

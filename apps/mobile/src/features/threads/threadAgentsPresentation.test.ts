@@ -3,13 +3,8 @@ import {
   deriveWorkflowGroups,
   projectedSubagentsToRuntime,
 } from "@exodus/client-runtime/state/subagentRuntime";
-import {
-  NodeId,
-  ProviderDriverKind,
-  RunId,
-  ThreadId,
-  type OrchestrationV2SubagentWorkflow,
-} from "@exodus/contracts";
+import { NodeId, ProviderDriverKind, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2SubagentWorkflow } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
 import {

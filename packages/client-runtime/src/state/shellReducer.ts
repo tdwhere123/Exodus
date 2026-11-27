@@ -1,11 +1,10 @@
+import { OrchestrationProjectShell, ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import {
-  OrchestrationProjectShell,
   OrchestrationV2ThreadShell,
-  RepositoryIdentity,
-  ThreadPullRequestLink,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ShellStreamItem,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import { RepositoryIdentity } from "@exodus/contracts/host";
 import * as Schema from "effect/Schema";
 
 const sameThreadShell = Schema.toEquivalence(OrchestrationV2ThreadShell);

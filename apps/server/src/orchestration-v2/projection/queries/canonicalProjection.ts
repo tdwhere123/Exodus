@@ -1,11 +1,9 @@
-import {
-  TurnItemId,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
-  type RunId,
-  type ThreadId,
-} from "@exodus/contracts";
+import { TurnItemId, type RunId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";

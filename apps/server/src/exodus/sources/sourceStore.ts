@@ -1,4 +1,4 @@
-import { SourceRef, SourceRevisionRef } from "@exodus/contracts/exodus";
+import { SourceRef, SourceRevisionRef } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

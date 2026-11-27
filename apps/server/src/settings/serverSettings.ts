@@ -1,25 +1,26 @@
 import {
   DEFAULT_SERVER_SETTINGS,
-  ModelSelection,
-  ProjectId,
-  ProjectScript,
   keepUnknownOverrideKeys,
   ProjectSettingsOverrides,
-  type ProviderInstanceConfig,
-  type ProviderInstanceMutation,
-  defaultInstanceIdForDriver,
-  isProviderDriverKind,
-  PI_DRIVER_KIND,
-  ProviderInstanceId,
   isUnconfiguredDefaultInstanceEnabled,
   resolveProviderInstanceEnabled,
   ResponseStreamingMode,
   ServerSettings,
   ServerSettingsError,
-  type ServerSettingsPatch,
   isSecretReference,
-  type SecretReference,
-} from "@exodus/contracts";
+  type ServerSettingsPatch,
+} from "@exodus/contracts/host";
+import { ModelSelection, PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import {
+  ProjectId,
+  defaultInstanceIdForDriver,
+  isProviderDriverKind,
+  ProviderInstanceId,
+  type ProviderInstanceConfig,
+  type ProviderInstanceMutation,
+} from "@exodus/contracts/protocol/identity";
+import { ProjectScript } from "@exodus/contracts/workspace";
+import type { SecretReference } from "@exodus/contracts/access";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

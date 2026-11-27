@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { ModelCapabilities } from "@exodus/contracts";
+import type { ModelCapabilities } from "@exodus/contracts/execution";
 import { createModelCapabilities } from "@exodus/shared/model";
 import { foreignSubprocessEnvironment } from "@exodus/shared/testing/subprocessEnvironment";
 

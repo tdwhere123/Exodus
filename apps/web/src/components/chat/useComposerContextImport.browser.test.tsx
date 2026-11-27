@@ -1,11 +1,7 @@
 import { threadContextRecord } from "@exodus/shared/composerContextReferences";
 import { useEffect } from "react";
-import {
-  type ComposerContextRecord,
-  ComposerContextId,
-  EnvironmentId,
-  ThreadId,
-} from "@exodus/contracts";
+import { ComposerContextId, type ComposerContextRecord } from "@exodus/contracts/content";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render, stubGlobal } from "../../../test/render";

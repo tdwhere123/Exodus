@@ -23,7 +23,7 @@ import type {
   ProjectSearchContentsResult,
   ProjectSearchEntriesInput,
   ProjectSearchEntriesResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { isExplicitRelativePath, isWindowsAbsolutePath } from "@exodus/shared/path";
 import { normalizeSearchQuery } from "@exodus/shared/searchRanking";

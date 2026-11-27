@@ -1,4 +1,5 @@
-import { threadIssueKeyOf, type ScopedThreadRef, type ThreadIssueLink } from "@exodus/contracts";
+import { threadIssueKeyOf, type ThreadIssueLink } from "@exodus/contracts/workspace";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { scopedThreadKey } from "@exodus/client-runtime/environment";
 import { useGT } from "gt-react";
 import { MessageSquareIcon } from "lucide-react";

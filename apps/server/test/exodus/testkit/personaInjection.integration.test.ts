@@ -1,11 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off - suite registration needs the pinned Pi artifact.
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
-import {
-  PUBLIC_BASELINE_CONTENT,
-  Revision,
-  type PersonaDocumentWriteResult,
-} from "@exodus/contracts/exodus";
+import { PUBLIC_BASELINE_CONTENT, type PersonaDocumentWriteResult } from "@exodus/contracts/bot";
+import { Revision } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

@@ -1,15 +1,13 @@
+import { CommandId, ProjectId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  CommandId,
-  type OrchestrationProjectShell,
   PROJECT_TRACKED_FOLDERS_MAX,
-  ProjectId,
+  type OrchestrationProjectShell,
   type Project,
   type ProjectCreatePayload,
   type ProjectTrackedFolder,
   type ProjectUpdatePayload,
   type ProjectSnapshot,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as Clock from "effect/Clock";

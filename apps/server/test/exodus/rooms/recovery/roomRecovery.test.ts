@@ -1,11 +1,17 @@
 import { assert, it } from "@effect/vitest";
-import { CommandId, MessageId, PositiveInt, RunId, type ThreadId } from "@exodus/contracts";
 import {
+  CommandId,
+  MessageId,
+  PositiveInt,
+  RunId,
   RequestId,
   Revision,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import {
   RoomStopMemberRunCommand,
   type SendRoomMessagePayload,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

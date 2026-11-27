@@ -1,4 +1,4 @@
-import type { ClientSettings } from "@exodus/contracts";
+import type { ClientSettings } from "@exodus/contracts/host";
 import { msg } from "gt-react";
 
 // Ids are stored in client settings, so never rename one.

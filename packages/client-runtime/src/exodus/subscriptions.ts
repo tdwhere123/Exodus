@@ -1,9 +1,5 @@
 import {
   WS_METHODS,
-  type HostResourcesSnapshot,
-  type ResourceTelemetrySnapshot,
-} from "@exodus/contracts";
-import {
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -12,10 +8,10 @@ import {
   EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
   EXODUS_WS_METHODS,
-  type BotId,
-  type ObservationSubscriptionId,
   type PhysicalResourceAdmissionProjectionSnapshotSchema,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/rpc";
+import type { HostResourcesSnapshot, ResourceTelemetrySnapshot } from "@exodus/contracts/host";
+import type { BotId, ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";

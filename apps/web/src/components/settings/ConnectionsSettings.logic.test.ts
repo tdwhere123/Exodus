@@ -1,4 +1,5 @@
-import { type DesktopWslState, EnvironmentId } from "@exodus/contracts";
+import type { DesktopWslState } from "@exodus/contracts/host";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   applyWslEnableSelection,

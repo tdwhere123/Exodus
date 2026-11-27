@@ -1,12 +1,13 @@
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2LinkOrigin,
+  ProviderInteractionMode,
+  RuntimeMode,
+} from "@exodus/contracts/execution";
 import {
-  type EnvironmentId,
-  type OrchestrationV2LinkOrigin,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
-  type ProviderInteractionMode,
-  type RuntimeMode,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/legacy-ade";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

@@ -3,7 +3,7 @@ import {
   type PullRequestActivity,
   type PullRequestActor,
   type PullRequestConversationThread,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 
 export interface ActivityFilter {
   readonly kind: "all" | "comments" | "commits";

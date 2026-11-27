@@ -1,4 +1,4 @@
-import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@exodus/contracts";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@exodus/contracts/content";
 import { expandAssistantCitationsForProvider } from "@exodus/shared/assistantCitations";
 import { msg } from "gt-react";
 

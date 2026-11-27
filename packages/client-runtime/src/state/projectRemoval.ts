@@ -1,4 +1,4 @@
-import { isListedThreadLineage } from "@exodus/contracts";
+import { isListedThreadLineage } from "@exodus/contracts/execution";
 
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import { mFallback, msg } from "gt-i18n";

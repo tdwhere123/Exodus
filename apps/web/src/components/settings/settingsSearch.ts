@@ -1,8 +1,8 @@
 import { HOSTED_APP_CHANNEL } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
-import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@exodus/contracts";
-import type { EnvironmentId } from "@exodus/contracts";
+import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
 import {
   sourceControlClients,

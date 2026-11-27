@@ -1,4 +1,4 @@
-import type { MessageId } from "@exodus/contracts";
+import type { MessageId } from "@exodus/contracts/protocol/identity";
 import type { ProviderAdapterV2SteerClear } from "@exodus/provider-core/server/ProviderAdapter";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

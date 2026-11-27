@@ -5,7 +5,7 @@ import {
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { latestExecutedRun } from "@exodus/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";

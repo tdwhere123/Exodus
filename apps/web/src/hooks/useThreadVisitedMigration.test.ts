@@ -1,7 +1,7 @@
 import { scopeThreadRef, scopedThreadKey } from "@exodus/client-runtime/environment";
 import { runAtomCommand } from "@exodus/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
-import { EnvironmentId } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 

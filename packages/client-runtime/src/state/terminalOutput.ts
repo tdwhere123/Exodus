@@ -3,7 +3,7 @@ import {
   TERMINAL_SEQUENCE_GROUND,
   terminalSequenceEnd,
   terminalSequenceStateAfter,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 
 export interface TerminalOutputChunk {
   readonly startOffset: number;

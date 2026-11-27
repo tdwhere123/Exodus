@@ -1,29 +1,17 @@
+import { AutomationHumanCommands, DisclosureHumanCommands } from "@exodus/contracts/automation";
 import {
-  AutomationHumanCommands,
   BotUserCommands,
+  EditAboutMeCommand,
+  LifecycleUserCommands,
+  ResetPersonaDocumentCommand,
+  RevertPersonaDocumentCommand,
+} from "@exodus/contracts/bot";
+import {
   ChapterCreateMarkCommand,
   ChapterDeleteMarkCommand,
   ChapterRenameMarkCommand,
-  type CommandEnvelope,
-  type CommandError,
-  type CommandReceipt,
-  commandRequiresHumanPrincipal,
-  DisclosureHumanCommands,
-  EditAboutMeCommand,
-  type ExodusCommandTag,
   ForkUserCommands,
-  GrantBotProjectCommand,
-  LifecycleUserCommands,
-  ObservationHumanCommands,
-  ReceiptId,
   RemoveRoomMemberResult,
-  type RequestId,
-  ResetPersonaDocumentCommand,
-  RevertPersonaDocumentCommand,
-  RevokeBotProjectCommand,
-  RichViewActionCommand,
-  RichViewActionCommandPayload,
-  type RichViewActionError,
   RoomCancelDeliveryCommand,
   RoomClearMemberQueueCommand,
   RoomCrudCommands,
@@ -32,8 +20,23 @@ import {
   RoomRetryDeliveryCommand,
   RoomSendMessageCommand,
   RoomStopMemberRunCommand,
-  WorkUserCommands,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
+import {
+  commandRequiresHumanPrincipal,
+  type CommandEnvelope,
+  type CommandError,
+  type CommandReceipt,
+  type ExodusCommandTag,
+} from "@exodus/contracts/protocol/command";
+import { GrantBotProjectCommand, RevokeBotProjectCommand } from "@exodus/contracts/access";
+import { ObservationHumanCommands } from "@exodus/contracts/observation";
+import { ReceiptId, type RequestId } from "@exodus/contracts/protocol/identity";
+import {
+  RichViewActionCommand,
+  RichViewActionCommandPayload,
+  type RichViewActionError,
+} from "@exodus/contracts/content";
+import { WorkUserCommands } from "@exodus/contracts/work";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

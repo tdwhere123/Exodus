@@ -1,7 +1,7 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef } from "@exodus/client-runtime/environment";
-import { ProjectId } from "@exodus/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/settings";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
+import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/host/settings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

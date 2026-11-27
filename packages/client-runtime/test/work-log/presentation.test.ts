@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { ThreadId, TurnItemId, type OrchestrationV2TurnItem } from "@exodus/contracts";
+import { ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
 import {

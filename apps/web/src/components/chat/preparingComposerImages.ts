@@ -1,5 +1,5 @@
 import { scopedThreadKey } from "@exodus/client-runtime/environment";
-import type { ScopedThreadRef } from "@exodus/contracts";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
 

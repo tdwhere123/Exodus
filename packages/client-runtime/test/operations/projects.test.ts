@@ -1,6 +1,6 @@
-import { SourceControlProviderKind } from "@exodus/contracts";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, ProjectId } from "@exodus/contracts";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 
 import {
   findExistingAddProject,

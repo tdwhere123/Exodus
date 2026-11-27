@@ -1,14 +1,13 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { DEFAULT_SERVER_SETTINGS, type ServerLifecycleStreamEvent } from "@exodus/contracts/host";
 import {
-  DEFAULT_SERVER_SETTINGS,
   ProjectId,
   ProviderInstanceId,
   ProviderDriverKind,
   CommandId,
   EnvironmentId,
-  type ServerLifecycleStreamEvent,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import { DEFAULT_SIGNAL_EXPORT } from "@exodus/shared/observability";
 import * as OtelEnvironment from "@exodus/shared/otelEnvironment";
 import { HttpServer } from "effect/http";

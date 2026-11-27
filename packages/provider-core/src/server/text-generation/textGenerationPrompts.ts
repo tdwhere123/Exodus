@@ -1,7 +1,8 @@
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import { limitTitleMessage } from "./threadTitleContext.ts";
-import type { BranchNamingOptions, ChatAttachment } from "@exodus/contracts";
+import type { BranchNamingOptions } from "@exodus/contracts/host";
+import type { ChatAttachment } from "@exodus/contracts/content";
 
 import { limitSection } from "./textGenerationUtils.ts";
 import type { ReviewGuideStackLayer, ThreadTitleForkSource } from "./textGeneration.ts";

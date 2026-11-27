@@ -1,34 +1,37 @@
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  AuthOrchestrationOperateScope,
   PositiveInt,
   ProjectId,
   ProviderInstanceId,
   RunAttemptId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
-import {
   BindingId,
   Bot,
   BotId,
-  CommandEnvelope,
   Conversation,
   ConversationId,
   DeliveryId,
-  DomainProjectionStreamItem,
   EntityVersion,
   ExecutionBindingProjection,
-  MessageId,
-  ProjectionCursor,
-  RecipientDelivery,
   Revision,
+  RoomId,
+  SourceId,
+} from "@exodus/contracts/protocol/identity";
+import { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import {
+  DomainProjectionStreamItem,
+  ProjectionCursor,
+} from "@exodus/contracts/protocol/projection";
+import {
+  MessageId,
+  RecipientDelivery,
   Room,
   RoomAddMemberCommand,
   RoomCancelDeliveryCommand,
   RoomChangeCoordinatorCommand,
   RoomCommand,
   RoomCreateCommand,
-  RoomId,
   RoomMember,
   RoomMessage,
   RoomRemoveMemberCommand,
@@ -37,8 +40,7 @@ import {
   RoomSendMessageCommand,
   RoomSetProjectCommand,
   RoomStopMemberRunCommand,
-  SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

@@ -1,4 +1,4 @@
-import type { OrchestrationV2TurnItem } from "@exodus/contracts";
+import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import {
   MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
   readToolOutputImage,

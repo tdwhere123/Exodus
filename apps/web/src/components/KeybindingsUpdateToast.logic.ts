@@ -1,4 +1,4 @@
-import type { ServerConfigStreamEvent } from "@exodus/contracts";
+import type { ServerConfigStreamEvent } from "@exodus/contracts/host";
 
 const KEYBINDINGS_TOAST_COOLDOWN_MS = 2_000;
 

@@ -1,5 +1,5 @@
 import { T, useGT } from "gt-react-native";
-import type { EnvironmentId, ThreadId, TurnItemId } from "@exodus/contracts";
+import type { EnvironmentId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import { TERMINAL_PALETTES, terminalOutputSpans } from "@exodus/shared/terminalOutput";
 import type React from "react";
 import { useMemo, useRef } from "react";

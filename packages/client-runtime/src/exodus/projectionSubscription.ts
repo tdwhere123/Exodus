@@ -1,8 +1,8 @@
-import {
-  EXODUS_WS_METHODS,
-  type DomainProjectionStreamItem,
-  type DomainProjectionSubscribeRequest,
-} from "@exodus/contracts/exodus";
+import { EXODUS_WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import type {
+  DomainProjectionStreamItem,
+  DomainProjectionSubscribeRequest,
+} from "@exodus/contracts/protocol/projection";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 

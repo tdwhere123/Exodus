@@ -3,7 +3,7 @@ import {
   pullRequestChecksRefreshIntervalMs,
   resolvePullRequestDetailChecks,
 } from "@exodus/client-runtime/pull-request-checks";
-import type { PullRequestDetail } from "@exodus/contracts";
+import type { PullRequestDetail } from "@exodus/contracts/workspace";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { composerPullRequests } from "../../state/pull-requests";
 import { useEnvironmentQuery } from "../../state/query";

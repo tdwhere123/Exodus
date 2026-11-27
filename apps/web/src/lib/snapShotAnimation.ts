@@ -1,5 +1,6 @@
 import { scopedThreadKey } from "@exodus/client-runtime/environment";
-import type { ScopedThreadRef, SnapShotSource } from "@exodus/contracts";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import type { SnapShotSource } from "@exodus/contracts/content";
 
 import type { DraftId } from "../composerDraftStore";
 import { getDesktopSnapShotBridge } from "./desktopSnapShot";

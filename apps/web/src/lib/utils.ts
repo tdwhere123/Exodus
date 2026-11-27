@@ -1,4 +1,4 @@
-import { MessageId, ProjectId, ThreadId } from "@exodus/contracts";
+import { MessageId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { isMacPlatform } from "@exodus/shared/keybindings";
 import { type CxOptions, cx } from "class-variance-authority";
 import * as Hex from "effect/encoding/Hex";

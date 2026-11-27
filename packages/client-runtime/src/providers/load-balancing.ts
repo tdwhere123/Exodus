@@ -1,4 +1,4 @@
-import type { HostResourcesSnapshot } from "@exodus/contracts";
+import type { HostResourcesSnapshot } from "@exodus/contracts/host";
 
 export type LoadBalancedHostResources = Pick<
   HostResourcesSnapshot,

@@ -1,14 +1,16 @@
 import {
-  type OrchestrationV2AppThread,
   OrchestrationV2ContextHandoff,
+  type OrchestrationV2AppThread,
   type OrchestrationV2TurnItem,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
-  type ProviderInstanceId,
+} from "@exodus/contracts/execution";
+import {
   ProviderThreadId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
+  type ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

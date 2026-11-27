@@ -5,13 +5,15 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItem,
-  type OrchestratorMcpThreadDetail,
-  type OrchestratorMcpThreadListItem,
-  type OrchestratorMcpThreadReadResult,
-  type OrchestratorMcpThreadRun,
-  type OrchestratorMcpThreadTimelineItem,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type {
+  OrchestratorMcpThreadDetail,
+  OrchestratorMcpThreadListItem,
+  OrchestratorMcpThreadReadResult,
+  OrchestratorMcpThreadRun,
+  OrchestratorMcpThreadTimelineItem,
+} from "@exodus/contracts/legacy-ade";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestUpdatedAtMs } from "@exodus/shared/threadPullRequests";
 import * as DateTime from "effect/DateTime";

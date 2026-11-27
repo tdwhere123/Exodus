@@ -1,13 +1,13 @@
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  AuthOrchestrationOperateScope,
   EnvironmentId,
   NodeId,
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
   ThreadId,
-  type OrchestrationV2Subagent,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";

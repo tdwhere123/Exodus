@@ -1,4 +1,4 @@
-import type { ScheduledTaskWebhookEndpoint } from "@exodus/contracts";
+import type { ScheduledTaskWebhookEndpoint } from "@exodus/contracts/legacy-ade";
 import { isLocalLoopbackHost } from "@exodus/shared/hostClassification";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";

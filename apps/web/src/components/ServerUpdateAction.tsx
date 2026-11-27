@@ -2,17 +2,17 @@ import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthEnvironmentMaintainScope,
-  type AuthSessionState,
   sessionGrantsScope,
-} from "@exodus/contracts";
+  type AuthSessionState,
+} from "@exodus/contracts/access";
 import type { AsyncResult } from "effect/reactivity";
 import { environmentSession } from "~/state/session";
 import type {
   DesktopUpdateChannel,
-  EnvironmentId,
   ServerInstallation,
   ServerSelfUpdateCapability,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   serverUpdateFailureText,
   type ServerUpdateStage,

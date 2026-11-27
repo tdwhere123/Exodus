@@ -1,4 +1,5 @@
-import { resolveEnvironmentMachineKind, type EnvironmentId } from "@exodus/contracts";
+import { resolveEnvironmentMachineKind } from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ChevronRightIcon, LayersIcon } from "lucide-react";

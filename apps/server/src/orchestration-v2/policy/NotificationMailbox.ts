@@ -1,9 +1,9 @@
 import {
   latestProviderTurnForAttempt,
-  type MessageId,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ThreadProjection,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { MessageId } from "@exodus/contracts/protocol/identity";
 
 export function isBufferedProviderNotification(
   message: Pick<

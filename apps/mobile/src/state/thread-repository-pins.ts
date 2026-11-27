@@ -4,7 +4,7 @@ import {
   unpinThreadRepository,
   type PinnedThreadRepository,
 } from "@exodus/client-runtime/state/thread-repositories";
-import type { ScopedThreadRef } from "@exodus/contracts";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "./atom-registry";

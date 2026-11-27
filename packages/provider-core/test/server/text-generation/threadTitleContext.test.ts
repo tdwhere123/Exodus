@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ChatAttachmentId } from "@exodus/contracts";
+import { ChatAttachmentId } from "@exodus/contracts/content";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@exodus/shared/composerContextReferences";
 import { formatThreadTitleContext, limitTitleMessage } from "../../../src/server/text-generation/threadTitleContext.ts";
 

@@ -6,7 +6,7 @@ import {
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateProgressStage,
   type ServerSelfUpdateResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";

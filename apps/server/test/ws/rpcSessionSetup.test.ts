@@ -2,12 +2,14 @@ import {
   AuthAccessReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+} from "@exodus/contracts/access";
+import {
   CLIENT_CAPABILITIES_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
-  type ScheduledTaskListResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { ScheduledTaskListResult } from "@exodus/contracts/legacy-ade";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import {

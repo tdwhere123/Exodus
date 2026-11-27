@@ -1,30 +1,35 @@
-import { ProjectId, ProviderInstanceId, ThreadId } from "@exodus/contracts";
 import {
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
   Bot,
   BotId,
   BotProjectGrant,
   Conversation,
   ConversationId,
   CurrentExecutionBinding,
-  DomainProjectionStreamItem,
   ExecutionBindingProjection,
-  ObservationDelivery,
   ObservationDeliveryId,
-  ObservationEvent,
   ObservationEventId,
-  ObservationRule,
   ObservationRuleId,
-  ObservationSubscription,
   ObservationSubscriptionId,
-  ProjectionCursor,
   RequestId,
   WorkAttemptId,
-  WorkDeliveryProjection,
   WorkItemId,
-  WorkItemProjection,
   DeliveryId,
   BindingId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import {
+  DomainProjectionStreamItem,
+  ProjectionCursor,
+} from "@exodus/contracts/protocol/projection";
+import {
+  ObservationDelivery,
+  ObservationEvent,
+  ObservationRule,
+  ObservationSubscription,
+} from "@exodus/contracts/observation";
+import { WorkDeliveryProjection, WorkItemProjection } from "@exodus/contracts/work";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 

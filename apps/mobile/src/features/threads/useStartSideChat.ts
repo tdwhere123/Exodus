@@ -6,13 +6,9 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@exodus/client-runtime/state/runtime";
-import {
-  MessageId,
-  ThreadId,
-  type ModelSelection,
-  type RuntimeMode,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+import { MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ModelSelection, RuntimeMode } from "@exodus/contracts/execution";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { msg, useGT } from "gt-react-native";
 import { m } from "../../i18n/messages";
 

@@ -1,21 +1,22 @@
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-} from "@exodus/contracts";
+  GrantBotProjectCommand,
+  RevokeBotProjectCommand,
+} from "@exodus/contracts/access";
 import {
   AutomationGrantId,
-  AutomationPutGrantCommand,
   BotId,
-  CommandEnvelope,
-  GrantBotProjectCommand,
-  GrantSourceDisclosureCommand,
   RequestId,
   Revision,
-  RevokeBotProjectCommand,
-  RichViewActionCommand,
-  RichViewServerActionEnvelope,
   SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import {
+  AutomationPutGrantCommand,
+  GrantSourceDisclosureCommand,
+} from "@exodus/contracts/automation";
+import { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import { RichViewActionCommand, RichViewServerActionEnvelope } from "@exodus/contracts/content";
 import { expect, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";

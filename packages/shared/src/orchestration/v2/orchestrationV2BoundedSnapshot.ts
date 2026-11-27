@@ -1,7 +1,7 @@
 import type {
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2ThreadProjection,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 
 import { restoreSnapshotBodies } from "./orchestrationV2DedupedBodies.ts";
 

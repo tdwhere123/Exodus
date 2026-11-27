@@ -6,11 +6,8 @@ import {
   getQuestionTextPreview,
   hasQuestionAnswer,
 } from "@exodus/client-runtime/work-log/user-input";
-import {
-  ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
-  type EnvironmentId,
-  ThreadId,
-} from "@exodus/contracts";
+import { ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE } from "@exodus/contracts/execution";
+import { ThreadId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
 import { Link } from "@tanstack/react-router";
 import { notificationChildThreadId } from "@exodus/client-runtime/state/thread-execution";
@@ -724,7 +721,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
 function QuestionAnswerHistory({
   answer,
 }: {
-  answer: import("@exodus/contracts").UserInputAttachmentAnswerPayload;
+  answer: import("@exodus/contracts/execution").UserInputAttachmentAnswerPayload;
 }) {
   const { activeThreadEnvironmentId } = use(TimelineRowCtx);
   const attachments = Object.values(answer.attachmentsByQuestionId).flat();

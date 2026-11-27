@@ -1,13 +1,13 @@
-import type { EnvironmentAuthorizationError } from "@exodus/contracts";
+import type { EnvironmentAuthorizationError } from "@exodus/contracts/access";
+import { EXODUS_MILESTONE_DEEP_LINK_METHODS } from "@exodus/contracts/protocol/rpc";
 import {
-  EXODUS_MILESTONE_DEEP_LINK_METHODS,
   MilestoneDeepLinkOpenRequest as MilestoneDeepLinkOpenRequestSchema,
-  type InternalFault,
   type MilestoneDeepLinkOpenRequest,
   type ResourceRef,
   type ResourceRefKind,
   type ResourceRefResolution,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/resource-ref";
+import type { InternalFault } from "@exodus/contracts/protocol/command";
 import type * as Effect from "effect/Effect";
 import type { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";

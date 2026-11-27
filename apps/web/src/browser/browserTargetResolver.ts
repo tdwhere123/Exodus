@@ -1,8 +1,5 @@
-import type {
-  BrowserNavigationTarget,
-  EnvironmentId,
-  PreviewUrlResolution,
-} from "@exodus/contracts";
+import type { BrowserNavigationTarget, PreviewUrlResolution } from "@exodus/contracts/workspace";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { isLoopbackHost, normalizePreviewUrl } from "@exodus/shared/preview";
 import { isLocalLoopbackHost, isPrivateNetworkHost } from "@exodus/shared/hostClassification";
 

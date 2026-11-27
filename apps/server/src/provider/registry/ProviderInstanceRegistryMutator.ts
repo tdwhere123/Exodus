@@ -2,8 +2,8 @@
 import type {
   ProviderInstanceConfigMap,
   ProviderInstanceId,
-  SecretReference,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { SecretReference } from "@exodus/contracts/access";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 

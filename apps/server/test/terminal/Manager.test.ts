@@ -3,19 +3,17 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   DEFAULT_TERMINAL_ID,
-  ProjectId,
-  ThreadId,
   TerminalCwdNotFoundError,
-  type TerminalAttachStreamEvent,
-  type TerminalEvent,
-  type TerminalOpenInput,
-  ProviderInstanceId,
   retainedTerminalHistory,
   terminalSequenceEnd,
   terminalSequenceStateAfter,
   TerminalProviderInstanceNotFoundError,
-  PI_DRIVER_KIND,
-} from "@exodus/contracts";
+  type TerminalAttachStreamEvent,
+  type TerminalEvent,
+  type TerminalOpenInput,
+} from "@exodus/contracts/workspace";
+import { ProjectId, ThreadId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { SpawnExecutableResolution } from "@exodus/shared/shell";
 import { foreignSubprocessEnvironment } from "@exodus/shared/testing/subprocessEnvironment";

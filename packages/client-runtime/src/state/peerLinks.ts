@@ -1,9 +1,6 @@
-import {
-  type EnvironmentId,
-  type PeerLinkSummary,
-  type PeerLinkThreadInput,
-  WS_METHODS,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { PeerLinkSummary, PeerLinkThreadInput } from "@exodus/contracts/host";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

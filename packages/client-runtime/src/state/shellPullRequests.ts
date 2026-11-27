@@ -1,8 +1,6 @@
-import {
-  OrchestrationV2ShellSnapshot,
-  type ThreadId,
-  ThreadPullRequestLink,
-} from "@exodus/contracts";
+import { OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
+import { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";

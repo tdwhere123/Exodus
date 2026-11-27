@@ -9,9 +9,11 @@ import {
   ProviderThreadId,
   RunId,
   ThreadId,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2Notification,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2Notification,
+} from "@exodus/contracts/execution";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

@@ -4,10 +4,12 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
-  type PullRequestLinkedThreadsResult,
-  type RepositoryIdentity,
-  type ThreadPullRequestLink,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  PullRequestLinkedThreadsResult,
+  ThreadPullRequestLink,
+} from "@exodus/contracts/workspace";
+import type { RepositoryIdentity } from "@exodus/contracts/host";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 

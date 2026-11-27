@@ -24,15 +24,16 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { T, useGT, useMessages } from "gt-react";
-import {
-  AuthOrchestrationOperateScope,
-  AuthSettingsWriteScope,
-  type KeybindingCommand,
-  type KeybindingShortcut,
-  type KeybindingWhenNode,
-  type ServerRemoveKeybindingInput,
-  type ServerUpsertKeybindingInput,
-} from "@exodus/contracts";
+import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "@exodus/contracts/access";
+import type {
+  KeybindingCommand,
+  KeybindingShortcut,
+  KeybindingWhenNode,
+} from "@exodus/contracts/content";
+import type {
+  ServerRemoveKeybindingInput,
+  ServerUpsertKeybindingInput,
+} from "@exodus/contracts/host";
 import {
   mergeWithDefaultKeybindings,
   parseKeybindingWhenExpression,

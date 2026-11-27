@@ -1,4 +1,4 @@
-import type { SnapShotShortcut } from "@exodus/contracts";
+import type { SnapShotShortcut } from "@exodus/contracts/host";
 import { snapShotShortcutKeyLabels } from "../../lib/snapShotShortcut";
 import { Kbd, KbdGroup } from "../ui/kbd";
 

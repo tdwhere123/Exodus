@@ -2,10 +2,12 @@ import { msg } from "gt-react";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+} from "@exodus/contracts/access";
+import {
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
   type ChatAttachment,
-  type EnvironmentId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { parseScopedThreadKey } from "@exodus/client-runtime/environment";
 import { errorDisplayMessage } from "@exodus/client-runtime/errors";
 import { resolveAssetUrl } from "@exodus/client-runtime/state/assets";

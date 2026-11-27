@@ -1,15 +1,17 @@
 import {
   CommandId,
-  DEFAULT_MODEL,
-  DEFAULT_PROVIDER_INTERACTION_MODE,
-  DEFAULT_SERVER_SETTINGS,
-  isListedThreadLineage,
-  type ModelSelection,
-  type Project,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import {
+  DEFAULT_MODEL,
+  DEFAULT_PROVIDER_INTERACTION_MODE,
+  isListedThreadLineage,
+  type ModelSelection,
+} from "@exodus/contracts/execution";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
+import type { Project } from "@exodus/contracts/workspace";
 import { formatHostForUrl, isWildcardHost } from "@exodus/shared/hostClassification";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import * as Cause from "effect/Cause";

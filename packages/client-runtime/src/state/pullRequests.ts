@@ -1,7 +1,7 @@
 import { msg } from "gt-i18n";
 import { MarkedText, translatableMessage } from "../errors/translatable.ts";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import {
-  WS_METHODS,
   PullRequestActivity,
   PullRequestDetail as PullRequestDetailSchema,
   PullRequestPreview,
@@ -13,7 +13,8 @@ import {
   PullRequestChangeBreakdown,
   PullRequestFilesViewedResult,
   PullRequestLinkedThreadsResult,
-  type EnvironmentId,
+  PullRequestOperationError,
+  PullRequestSummary,
   type PullRequestActor,
   type PullRequestActionInput,
   type PullRequestListInput,
@@ -28,10 +29,9 @@ import {
   type PullRequestLabel,
   type PullRequestLabelCandidateList,
   type PullRequestState,
-  PullRequestOperationError,
-  PullRequestSummary,
   type VcsStatusResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { persistPullRequestStats } from "./pullRequestStatsPersistence.ts";

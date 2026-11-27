@@ -13,7 +13,7 @@ import {
   type EditorId,
   type FileManagerRevealKind,
   type LaunchEditorInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { resolveEditorCommand } from "@exodus/shared/editor";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { isCommandAvailable, resolveSpawnCommand } from "@exodus/shared/shell";
@@ -41,7 +41,7 @@ export {
   ExternalLauncherUnknownEditorError,
   ExternalLauncherUnsupportedEditorError,
   ExternalLauncherUnsupportedTargetError,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 export type { LaunchEditorInput };
 interface EditorLaunch {
   readonly editor: EditorId;

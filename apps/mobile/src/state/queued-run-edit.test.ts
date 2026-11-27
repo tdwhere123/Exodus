@@ -4,7 +4,8 @@ import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   restoreAttachmentOnlyBootstrapPrompt,
 } from "@exodus/shared/composerContextReferences";
-import { ChatAttachmentId, MessageId, RunId, type ChatAttachment } from "@exodus/contracts";
+import { ChatAttachmentId, type ChatAttachment } from "@exodus/contracts/content";
+import { MessageId, RunId } from "@exodus/contracts/protocol/identity";
 
 import { appAtomRegistry } from "./atom-registry";
 import {

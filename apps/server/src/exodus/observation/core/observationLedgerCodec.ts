@@ -1,4 +1,4 @@
-import { SourceOwner } from "@exodus/contracts/exodus";
+import { SourceOwner } from "@exodus/contracts/source";
 import {
   ObservationFactRecord,
   type ObservationConsumerScope,

@@ -7,16 +7,14 @@ import {
 import { runAtomCommand, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
-import type {
-  ChatFileAttachment,
-  ChatImageAttachment,
-  EnvironmentId,
-  UploadChatImageAttachment,
-} from "@exodus/contracts";
 import {
-  AuthOrchestrationOperateScope,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
-} from "@exodus/contracts";
+  type ChatFileAttachment,
+  type ChatImageAttachment,
+  type UploadChatImageAttachment,
+} from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 

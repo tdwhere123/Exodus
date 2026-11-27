@@ -1,4 +1,4 @@
-import type { RelayManagedEndpointRuntimeConfig } from "@exodus/contracts/relay";
+import type { RelayManagedEndpointRuntimeConfig } from "@exodus/contracts/host/relay";
 import { RotatingFileSink, RotatingFileSinkError } from "@exodus/shared/logging";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as RelayClient from "@exodus/shared/relayClient";

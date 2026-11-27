@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { ProjectId, SourceControlProviderKind, type PullRequestDetail } from "@exodus/contracts";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
+import { SourceControlProviderKind, type PullRequestDetail } from "@exodus/contracts/workspace";
 import * as Schema from "effect/Schema";
 
 import {

@@ -1,14 +1,16 @@
 import { describe, expect, it } from "@effect/vitest";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import {
-  PI_DRIVER_KIND,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  WS_METHODS,
+} from "@exodus/contracts/protocol/identity";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import {
   isUnconfiguredDefaultInstanceEnabled,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { PiSettings } from "@exodus/provider-pi/settings";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

@@ -19,7 +19,7 @@ import {
   type IssueTrackerConnectInput,
   type IssueTrackerConnection,
   type IssueTrackerConnectionList,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import type { StandaloneIssueTrackerApi } from "@exodus/source-control-core/server/IssueTracker";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";

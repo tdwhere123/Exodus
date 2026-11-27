@@ -14,9 +14,9 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
-  VcsProcessExitError,
-  type OrchestrationV2ThreadProjection,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { VcsProcessExitError } from "@exodus/contracts/workspace";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

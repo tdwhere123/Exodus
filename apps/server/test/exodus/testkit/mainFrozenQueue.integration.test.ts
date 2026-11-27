@@ -3,18 +3,15 @@ import * as NodeFS from "node:fs";
 import { describe, expect, it } from "@effect/vitest";
 import {
   CommandId,
-  PI_DRIVER_KIND,
   ProjectId,
-  type ServerProvider,
   ThreadId,
-} from "@exodus/contracts";
-import {
-  GrantBotProjectCommand,
-  type PersonaDocumentWriteResult,
   RequestId,
   Revision,
-  RevokeBotProjectCommand,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
+import { GrantBotProjectCommand, RevokeBotProjectCommand } from "@exodus/contracts/access";
+import type { PersonaDocumentWriteResult } from "@exodus/contracts/bot";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

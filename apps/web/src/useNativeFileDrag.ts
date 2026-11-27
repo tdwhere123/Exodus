@@ -2,7 +2,8 @@ import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { splitFilePathPosition } from "@exodus/shared/fileLinks";
 import { isMacPlatform, isWindowsPlatform } from "./lib/utils";
 import { useAtomValue } from "@effect/atom-react";
-import { AuthOrchestrationOperateScope, type EnvironmentId } from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { msg } from "gt-react";
 import type { DragEvent } from "react";
 

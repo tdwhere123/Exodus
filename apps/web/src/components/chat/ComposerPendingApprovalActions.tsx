@@ -1,8 +1,5 @@
-import {
-  type ProviderApprovalDecision,
-  type ProviderApprovalOption,
-  type RuntimeRequestId,
-} from "@exodus/contracts";
+import type { ProviderApprovalDecision, ProviderApprovalOption } from "@exodus/contracts/execution";
+import type { RuntimeRequestId } from "@exodus/contracts/protocol/identity";
 import { msg, useGT, useMessages } from "gt-react";
 import { memo } from "react";
 import { EllipsisIcon, TriangleAlertIcon } from "lucide-react";

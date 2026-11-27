@@ -1,12 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, it, assert } from "@effect/vitest";
+import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import {
-  ProviderDriverKind,
-  ProviderInstanceId,
+  ServerProviderUpdateError,
   type ServerProvider,
   type ServerProviderUpdateState,
-} from "@exodus/contracts";
-import { ServerProviderUpdateError } from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

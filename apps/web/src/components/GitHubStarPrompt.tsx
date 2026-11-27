@@ -1,4 +1,5 @@
-import { type EnvironmentId, SourceControlProviderKind } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import { runAtomCommand } from "@exodus/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";

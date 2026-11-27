@@ -4,15 +4,17 @@ import { type MarkedText, markedTextEnglish } from "../errors/translatable.ts";
 import {
   EnvironmentId,
   type EnvironmentId as EnvironmentIdType,
+  type ThreadId,
+  type ProjectId,
+} from "@exodus/contracts/protocol/identity";
+import {
   GitActionProgressPhase,
+  GitStackedAction,
   type GitActionProgressEvent,
   type GitRunStackedActionInput,
   type GitRunStackedActionResult,
-  GitStackedAction,
-  type ThreadId,
-  type ProjectId,
-  WS_METHODS,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

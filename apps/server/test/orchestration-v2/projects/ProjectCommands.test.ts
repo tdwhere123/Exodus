@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { CommandId, EventId, ProjectId, type ProjectScript } from "@exodus/contracts";
+import { CommandId, EventId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ProjectScript } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
 

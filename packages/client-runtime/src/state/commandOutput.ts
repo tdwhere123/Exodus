@@ -1,4 +1,4 @@
-import type { OrchestrationV2CommandOutputFrame } from "@exodus/contracts";
+import type { OrchestrationV2CommandOutputFrame } from "@exodus/contracts/execution";
 import {
   appendTerminalOutput,
   EMPTY_TERMINAL_OUTPUT,

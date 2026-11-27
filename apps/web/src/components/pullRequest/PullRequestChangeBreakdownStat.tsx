@@ -1,4 +1,5 @@
-import type { EnvironmentId, PullRequestRef } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { PullRequestRef } from "@exodus/contracts/workspace";
 import { T } from "gt-react";
 import { useState } from "react";
 

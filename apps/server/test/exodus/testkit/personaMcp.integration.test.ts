@@ -2,17 +2,17 @@
 import { expect, it } from "@effect/vitest";
 import {
   MessageId,
-  OrchestrationV2ConversationMessageJson,
   ProviderInstanceId,
   RunId,
-} from "@exodus/contracts";
+  SourceId,
+} from "@exodus/contracts/protocol/identity";
+import { OrchestrationV2ConversationMessageJson } from "@exodus/contracts/execution";
 import {
   CreateBotsToolName,
   personaSelfWriteCeilingId,
-  SourceId,
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";

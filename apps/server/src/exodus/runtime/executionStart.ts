@@ -1,12 +1,13 @@
-import type { ModelSelection, OrchestrationV2AppThread } from "@exodus/contracts";
-import * as Effect from "effect/Effect";
-
 import {
+  StartValidationFailure,
+  type ModelSelection,
+  type OrchestrationV2AppThread,
   type ExecutionSnapshot,
   type ExplicitPiModelSelection,
-  StartValidationFailure,
   type WorkspaceIdentity,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/execution";
+import * as Effect from "effect/Effect";
+
 import * as RuntimePolicy from "../../orchestration-v2/projects/RuntimePolicy.ts";
 import type { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
 import * as ProviderInstanceRegistry from "../../provider/registry/ProviderInstanceRegistry.ts";

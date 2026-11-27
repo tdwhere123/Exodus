@@ -1,10 +1,7 @@
 import { scopedThreadKey } from "@exodus/client-runtime/environment";
-import {
-  ChatFileAttachment,
-  INCOGNITO_BROWSER_PROFILE_ID,
-  PreviewSessionSnapshot,
-  ScopedThreadRef,
-} from "@exodus/contracts";
+import { ChatFileAttachment } from "@exodus/contracts/content";
+import { INCOGNITO_BROWSER_PROFILE_ID, PreviewSessionSnapshot } from "@exodus/contracts/workspace";
+import { ScopedThreadRef } from "@exodus/contracts/host";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";

@@ -1,4 +1,5 @@
-import type { EnvironmentId, OrchestrationV2ShellSnapshot } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 

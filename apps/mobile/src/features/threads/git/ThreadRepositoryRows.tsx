@@ -16,13 +16,10 @@ import {
   type ThreadRepositorySection,
   type ThreadRepositorySections,
 } from "@exodus/client-runtime/state/thread-repositories";
-import {
-  AuthFilesystemReadScope,
-  type EnvironmentId,
-  type ProjectId,
-  type ScopedThreadRef,
-  type TaskFolder,
-} from "@exodus/contracts";
+import { AuthFilesystemReadScope } from "@exodus/contracts/access";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import type { TaskFolder } from "@exodus/contracts/workspace";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { memo, useState } from "react";
 

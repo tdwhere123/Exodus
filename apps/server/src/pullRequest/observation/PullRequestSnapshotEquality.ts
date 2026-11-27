@@ -3,7 +3,7 @@ import type {
   ThreadPullRequestLink,
   ThreadPullRequestSnapshot,
   ThreadPullRequestStack,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 
 import { normalizeThreadPullRequestKey } from "../../sourceControl/threadPullRequests.ts";
 

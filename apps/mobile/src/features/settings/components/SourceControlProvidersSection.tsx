@@ -8,11 +8,9 @@ import {
   type SourceControlDefinition,
   type SourceControlHostCredentials,
 } from "@exodus/client-runtime/source-control-clients";
-import type {
-  EnvironmentId,
-  SettingsSecretValue,
-  SourceControlProviderDiscoveryItem,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { SettingsSecretValue } from "@exodus/contracts/host";
+import type { SourceControlProviderDiscoveryItem } from "@exodus/contracts/workspace";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useNavigation } from "@react-navigation/native";

@@ -1,4 +1,5 @@
-import { type EnvironmentId, type WorkflowRunReference } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { WorkflowRunReference } from "@exodus/contracts/workflow";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { WorkflowIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";

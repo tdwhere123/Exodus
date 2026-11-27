@@ -1,9 +1,5 @@
-import type {
-  ChatAttachment,
-  MessageId,
-  OrchestrationMessageContext,
-  RunId,
-} from "@exodus/contracts";
+import type { ChatAttachment, OrchestrationMessageContext } from "@exodus/contracts/content";
+import type { MessageId, RunId } from "@exodus/contracts/protocol/identity";
 import { useAtomValue } from "@effect/atom-react";
 import { msg } from "gt-react-native";
 import { stripAttachmentOnlyBootstrapPrompt } from "@exodus/shared/composerContextReferences";

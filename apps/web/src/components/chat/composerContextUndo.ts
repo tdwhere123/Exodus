@@ -2,9 +2,9 @@ import type {
   ChatAttachment,
   ComposerContextId,
   EnvironmentContextRecord,
-  PreviewAnnotationPayload,
   ThreadContextRecord,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import type { PreviewAnnotationPayload } from "@exodus/contracts/host";
 import { useEffect, useState } from "react";
 
 import type { ComposerFileAttachment, ComposerImageAttachment } from "../../composerDraftStore";

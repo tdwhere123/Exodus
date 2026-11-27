@@ -1,11 +1,7 @@
-import {
-  CommandId,
-  type EnvironmentId,
-  type ModelSelection,
-  type ScopedThreadRef,
-  type ThreadId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-} from "@exodus/contracts";
+import { CommandId, type EnvironmentId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ModelSelection } from "@exodus/contracts/execution";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@exodus/contracts/content";
 import {
   wasBootstrapThreadDeleted,
   wasBootstrapThreadNotCreated,

@@ -1,8 +1,8 @@
-import {
-  ProviderDriverKind,
-  type OrchestrationV2ProviderRef,
-  type OrchestrationV2ProviderTurn,
-} from "@exodus/contracts";
+import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2ProviderRef,
+  OrchestrationV2ProviderTurn,
+} from "@exodus/contracts/execution";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

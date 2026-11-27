@@ -1,13 +1,11 @@
 import { describe, expect, it, vi } from "@effect/vitest";
-import {
-  EnvironmentId,
-  ThreadId,
-  AuthFilesystemReadScope,
-  EnvironmentAuthorizationError,
-  type FilesystemEntryMetadata,
-  type FilesystemGetMetadataInput,
-  WS_METHODS,
-} from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { AuthFilesystemReadScope, EnvironmentAuthorizationError } from "@exodus/contracts/access";
+import type {
+  FilesystemEntryMetadata,
+  FilesystemGetMetadataInput,
+} from "@exodus/contracts/workspace";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";

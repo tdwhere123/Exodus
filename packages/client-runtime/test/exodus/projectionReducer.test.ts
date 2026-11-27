@@ -4,24 +4,29 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   Bot,
   BotId,
-  BotModelReadiness,
   BotProjectGrant,
-  BotSkillConfig,
-  ChapterAnchorProjection,
   Conversation,
   CurrentExecutionBinding,
-  DomainProjectionStreamItem,
   ExecutionBindingProjection,
+} from "@exodus/contracts/protocol/identity";
+import { BotModelReadiness, BotSkillConfig } from "@exodus/contracts/bot";
+import {
+  ChapterAnchorProjection,
   ForkProjection,
-  ProjectionCursor,
   RecipientDelivery,
   Room,
   RoomMember,
   RoomMessage,
+} from "@exodus/contracts/conversation";
+import {
+  DomainProjectionStreamItem,
+  ProjectionCursor,
+} from "@exodus/contracts/protocol/projection";
+import {
   WorkAttemptProjection,
   WorkDeliveryProjection,
   WorkItemProjection,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/work";
 
 import {
   applyDomainProjectionStreamItem,

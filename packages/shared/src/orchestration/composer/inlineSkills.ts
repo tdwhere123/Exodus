@@ -1,4 +1,4 @@
-import type { ServerProviderSkill } from "@exodus/contracts";
+import type { ServerProviderSkill } from "@exodus/contracts/host";
 
 export type InlineSkill = Pick<ServerProviderSkill, "name" | "displayName">;
 

@@ -1,27 +1,31 @@
+import type {
+  AutomationRuleGetRequest,
+  AutomationRuleGetResponse,
+  AutomationRuleListRequest,
+  AutomationRuleListResponse,
+  ObservationSubscriptionGetRequest,
+  ObservationSubscriptionGetResponse,
+  ObservationSubscriptionListRequest,
+  ObservationSubscriptionListResponse,
+  ObservationSnapshotPaginatedRequest,
+} from "@exodus/contracts/protocol/rpc";
+import type {
+  BotId,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+} from "@exodus/contracts/protocol/identity";
+import type { InternalFault } from "@exodus/contracts/protocol/command";
 import {
-  type AutomationRuleGetRequest,
-  type AutomationRuleGetResponse,
-  type AutomationRuleListRequest,
-  type AutomationRuleListResponse,
-  type BotId,
-  type InternalFault,
+  ObservationInstant,
   type ObservationDelivery,
   type ObservationEvent,
-  ObservationInstant,
   type ObservationProjectionSnapshot,
   type ObservationRule,
-  type ObservationRuleId,
-  type ObservationSubscriptionGetRequest,
-  type ObservationSubscriptionGetResponse,
-  type ObservationSubscriptionListRequest,
-  type ObservationSubscriptionListResponse,
   type ObservationProjectionStreamItem,
-  type ObservationSnapshotPaginatedRequest,
   type ObservationSnapshotRequest,
   type ObservationSubscribeRequest,
-  type ObservationSubscriptionId,
-  ProjectionCursor,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/observation";
+import { ProjectionCursor } from "@exodus/contracts/protocol/projection";
 import { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";

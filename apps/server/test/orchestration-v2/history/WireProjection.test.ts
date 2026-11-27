@@ -13,13 +13,15 @@ import {
   ProviderInstanceId,
   ThreadId,
   TurnItemId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  OrchestrationV2TurnItem,
+  OrchestrationV2TurnItemJson,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadStreamItem,
-  OrchestrationV2TurnItem,
-  OrchestrationV2TurnItemJson,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";

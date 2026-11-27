@@ -1,4 +1,4 @@
-import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@exodus/contracts";
+import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 
 import { resolveShortcutCommand, type ShortcutMatchContext } from "../keybindings";
 import { isEditableFocused } from "../lib/editableFocus";

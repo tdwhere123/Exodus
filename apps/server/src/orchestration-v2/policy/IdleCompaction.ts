@@ -1,4 +1,7 @@
-import { isListedThreadLineage, type OrchestrationV2ThreadProjection } from "@exodus/contracts";
+import {
+  isListedThreadLineage,
+  type OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
 import { isCompactionThresholdMet } from "@exodus/shared/contextCompaction";
 import { modelSelectionsEqual } from "@exodus/shared/model";
 import { derivePendingBackgroundWork } from "@exodus/shared/orchestrationV2PendingBackgroundWork";

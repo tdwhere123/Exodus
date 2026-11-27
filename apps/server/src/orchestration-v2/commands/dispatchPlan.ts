@@ -5,10 +5,9 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2StoredEvent,
-  type RunId,
-  type ThreadId,
-} from "@exodus/contracts";
-import type { ExecutionSnapshotId } from "@exodus/contracts/exodus";
+  type ExecutionSnapshotId,
+} from "@exodus/contracts/execution";
+import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

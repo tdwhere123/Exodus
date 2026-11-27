@@ -1,9 +1,6 @@
-import {
-  AuthStandardClientScopes,
-  EnvironmentId,
-  type AuthEnvironmentScope,
-  ORCHESTRATION_PROTOCOL_VERSION,
-} from "@exodus/contracts";
+import { AuthStandardClientScopes, type AuthEnvironmentScope } from "@exodus/contracts/access";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@exodus/contracts/host";
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

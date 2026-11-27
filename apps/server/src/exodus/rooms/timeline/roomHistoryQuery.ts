@@ -1,11 +1,6 @@
-import {
-  type MessageId,
-  type RoomId,
-  type RoomMessage,
-  type SourceId,
-  SourceRef,
-  type SourceRevisionRef,
-} from "@exodus/contracts/exodus";
+import type { MessageId, RoomMessage } from "@exodus/contracts/conversation";
+import type { RoomId, SourceId } from "@exodus/contracts/protocol/identity";
+import { SourceRef, type SourceRevisionRef } from "@exodus/contracts/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

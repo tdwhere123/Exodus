@@ -1,10 +1,9 @@
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
-  EnvironmentId,
   IssueTrackerAccountId,
   IssueTrackerKind,
-  ProjectId,
   SourceControlProviderKind,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import {
   builtInStandaloneIssueTrackerDefinitions,
   makeStandaloneIssueTrackerDefinitionRegistry,

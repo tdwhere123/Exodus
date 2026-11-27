@@ -14,17 +14,21 @@ import {
 import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
+  type SecretProviderId,
+} from "@exodus/contracts/access";
+import {
   CloudSpeechApiKey,
   CloudSpeechModelId,
   CLOUD_SPEECH_LABELS,
   CLOUD_SPEECH_PROVIDER_NAMES,
-  isSecretReference,
   type CloudSpeechModel,
   type CloudSpeechProvider,
-  type SecretProviderId,
+} from "@exodus/contracts/content";
+import {
+  isSecretReference,
   type SettingsSecretValue,
   type VoiceTranscriptionDestination,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

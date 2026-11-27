@@ -18,14 +18,13 @@ import {
   type ThreadSearchShell,
 } from "@exodus/client-runtime/state/thread-search";
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@exodus/shared/paletteSearch";
-import {
-  type ContextMenuItem,
-  type EnvironmentId,
-  type ResolvedKeybindingsConfig,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@exodus/contracts";
-import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@exodus/contracts/settings";
+import type { ContextMenuItem, ScopedThreadRef } from "@exodus/contracts/host";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
+import type {
+  SidebarProjectSortOrder,
+  SidebarThreadSortOrder,
+} from "@exodus/contracts/host/settings";
 import type { AsyncResult } from "effect/reactivity";
 import {
   effectiveSnoozed,

@@ -3,13 +3,15 @@ import type { MFunctionType } from "gt-i18n/types";
 import {
   isOrchestrationV2WorkActive,
   ORCHESTRATION_V2_WS_METHODS,
-  type EnvironmentId as EnvironmentIdType,
   type OrchestrationV2ThreadDetailSnapshot,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2TurnItem,
-  type ThreadId as ThreadIdType,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type {
+  EnvironmentId as EnvironmentIdType,
+  ThreadId as ThreadIdType,
+} from "@exodus/contracts/protocol/identity";
 import { boundedSnapshotProjection } from "@exodus/shared/orchestrationV2BoundedSnapshot";
 import { pendingBackgroundTurnItems } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import * as Cause from "effect/Cause";

@@ -4,13 +4,12 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
   EnvironmentId,
-  type OrchestrationV2ThreadProjection,
-  type Project,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
-  WorktreeMcpHandoffInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import { WorktreeMcpHandoffInput, type Project } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

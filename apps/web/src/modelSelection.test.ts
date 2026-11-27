@@ -1,16 +1,15 @@
+import { DEFAULT_TEXT_GENERATION_MODEL } from "@exodus/contracts/execution";
+import { DEFAULT_SERVER_SETTINGS, type ServerProvider } from "@exodus/contracts/host";
 import {
-  DEFAULT_TEXT_GENERATION_MODEL,
-  DEFAULT_SERVER_SETTINGS,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import {
   DEFAULT_CLIENT_SETTINGS,
   DEFAULT_UNIFIED_SETTINGS,
   type UnifiedSettings,
-} from "@exodus/contracts/settings";
+} from "@exodus/contracts/host/settings";
 import { describe, expect, it } from "vite-plus/test";
 import { createModelSelection } from "@exodus/shared/model";
 import { deriveEffectiveComposerModelState } from "./composerDraftStore";

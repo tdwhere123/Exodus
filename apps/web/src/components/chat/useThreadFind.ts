@@ -1,5 +1,6 @@
 import type { InlineSkill } from "@exodus/shared/inlineSkills";
-import type { OrchestrationV2SearchThreadResult, ScopedThreadRef } from "@exodus/contracts";
+import type { OrchestrationV2SearchThreadResult } from "@exodus/contracts/execution";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { scopedThreadKey } from "@exodus/client-runtime/environment";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { orchestrationEnvironment } from "~/state/orchestration";

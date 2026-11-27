@@ -1,5 +1,6 @@
 import { createReviewEnvironmentAtoms } from "@exodus/client-runtime/state/review";
-import type { EnvironmentId, ReviewDiffPreviewSource } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ReviewDiffPreviewSource } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 

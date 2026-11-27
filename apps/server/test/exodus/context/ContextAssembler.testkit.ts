@@ -1,4 +1,6 @@
-import { Revision, SourceId, type InternalFault, type SourceRef } from "@exodus/contracts/exodus";
+import { Revision, SourceId } from "@exodus/contracts/protocol/identity";
+import type { InternalFault } from "@exodus/contracts/protocol/command";
+import type { SourceRef } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SecureRandom from "effect/crypto/SecureRandom";

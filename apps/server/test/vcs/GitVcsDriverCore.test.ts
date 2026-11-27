@@ -32,17 +32,16 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 import { ChildProcess, ChildProcessSpawner, CommandLine } from "effect/process";
 
+import { DEFAULT_SERVER_SETTINGS, type WorktreeSubmodules } from "@exodus/contracts/host";
 import {
-  DEFAULT_SERVER_SETTINGS,
   GitCommandError,
-  ProjectId,
   ReviewDiffPreviewInput,
   VcsRef,
   VcsListRefsResult,
   type ReviewDiffFileContentsInput,
   type ReviewDiffPreviewResult,
-  type WorktreeSubmodules,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   foreignSubprocessEnvironment,
   modelSubprocessEnvironment,

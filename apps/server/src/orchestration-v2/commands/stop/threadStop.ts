@@ -1,7 +1,6 @@
 import { threadBackgroundInterrupts } from "./threadBackgroundInterrupts.ts";
 import {
   isOrchestrationV2WorkActive,
-  type CommandId,
   type OrchestrationV2AppThread,
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
@@ -9,9 +8,8 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadProjection,
-  type RunId,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { CommandId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { derivePendingBackgroundWork } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import {
   latestExecutedRun,

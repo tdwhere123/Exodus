@@ -5,11 +5,10 @@ import {
   PersonaDocumentSelector,
   PersonaDocumentTooLargeError,
   PersonaIntegrityError,
-  Revision,
-  type BotId,
   type PersonaDocumentKind,
   type PersonaOwner,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import { Revision, type BotId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";

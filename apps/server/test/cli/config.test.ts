@@ -19,7 +19,7 @@ import * as Schema from "effect/Schema";
 import {
   DesktopBackendBootstrap,
   type DesktopBackendBootstrap as DesktopBackendBootstrapValue,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as NetService from "@exodus/shared/Net";
 import { DEFAULT_SIGNAL_EXPORT } from "@exodus/shared/observability";
 import * as OtelEnvironment from "@exodus/shared/otelEnvironment";

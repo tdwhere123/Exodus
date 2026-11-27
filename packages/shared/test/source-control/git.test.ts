@@ -1,5 +1,8 @@
-import { SourceControlProviderKind } from "@exodus/contracts";
-import type { VcsStatusRemoteResult, VcsStatusResult } from "@exodus/contracts";
+import {
+  SourceControlProviderKind,
+  type VcsStatusRemoteResult,
+  type VcsStatusResult,
+} from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

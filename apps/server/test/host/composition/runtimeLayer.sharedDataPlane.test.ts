@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { type ApplicationStoredEvent, CommandId, ProjectId, ThreadId } from "@exodus/contracts";
+import type { ApplicationStoredEvent } from "@exodus/contracts/protocol/projection";
+import { CommandId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";

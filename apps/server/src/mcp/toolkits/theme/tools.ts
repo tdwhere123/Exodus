@@ -2,8 +2,8 @@ import {
   DefaultThemePreference,
   EnvironmentThemeFile,
   EnvironmentThemeId,
-  OrchestratorMcpFailure,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
 import { ExodusToolCategoryTag } from "../../../exodus/tool-policy/toolExposurePolicy.ts";

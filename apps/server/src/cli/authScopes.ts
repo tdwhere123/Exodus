@@ -1,4 +1,4 @@
-import { AuthGrantScope } from "@exodus/contracts";
+import { AuthGrantScope } from "@exodus/contracts/access";
 import { Flag } from "effect/cli";
 
 export const authScopesFlag = (defaults: ReadonlyArray<AuthGrantScope>) =>

@@ -1,4 +1,4 @@
-import { PositiveInt } from "@exodus/contracts";
+import { PositiveInt } from "@exodus/contracts/protocol/identity";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";

@@ -1,21 +1,23 @@
-import { PositiveInt, ThreadId } from "@exodus/contracts";
 import {
+  PositiveInt,
+  ThreadId,
   BindingId,
-  type Bot,
-  type CommandEnvelope,
-  type CommandError,
   ConversationId,
-  type DomainProjectionChange,
+  type Bot,
+} from "@exodus/contracts/protocol/identity";
+import type { CommandEnvelope, CommandError } from "@exodus/contracts/protocol/command";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import {
   ForkCreateNativeCommand,
   ForkCreateNativePayload,
-  type ForkCreateResult,
   ForkCreateSummaryContinuationCommand,
   ForkCreateSummaryContinuationPayload,
   ForkSendMessageCommand,
   ForkSendMessagePayload,
   ForkUpdateModelOverrideCommand,
   ForkUpdateModelOverridePayload,
-} from "@exodus/contracts/exodus";
+  type ForkCreateResult,
+} from "@exodus/contracts/conversation";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

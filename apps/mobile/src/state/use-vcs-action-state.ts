@@ -5,7 +5,7 @@ import {
   type VcsActionState,
   type VcsActionTarget,
 } from "@exodus/client-runtime/state/vcs";
-import type { ScopedThreadRef } from "@exodus/contracts";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { Atom } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
 import { msg, useMessages } from "gt-react-native";

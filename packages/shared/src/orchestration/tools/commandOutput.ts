@@ -1,4 +1,4 @@
-import type { OrchestrationV2TurnItem } from "@exodus/contracts";
+import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

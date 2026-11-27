@@ -1,9 +1,6 @@
-import {
-  ProviderDriverKind,
-  type CustomModelSetting,
-  type ServerProvider,
-  type ServerProviderModel,
-} from "@exodus/contracts";
+import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
+import type { CustomModelSetting } from "@exodus/contracts/execution";
+import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
 import type { PiSettings } from "../../settings.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { causeErrorTag } from "@exodus/shared/observability";

@@ -5,19 +5,18 @@ import { expect, it } from "@effect/vitest";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { DeviceId, DeviceOperationError, PreviewTabId } from "@exodus/contracts/workspace";
 import {
-  DeviceId,
-  DeviceOperationError,
   EnvironmentId,
-  OrchestratorMcpEnvironmentTarget,
-  OrchestratorMcpFailure,
-  PreviewTabId,
   ProjectId,
   ProviderInstanceId,
-  ProviderInteractionMode,
-  RuntimeMode,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import {
+  OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpFailure,
+} from "@exodus/contracts/legacy-ade";
+import { ProviderInteractionMode, RuntimeMode } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

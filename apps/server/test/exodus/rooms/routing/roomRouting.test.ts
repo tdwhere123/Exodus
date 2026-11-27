@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
-import { BotId, type RoomMention } from "@exodus/contracts/exodus";
+import { BotId } from "@exodus/contracts/protocol/identity";
+import type { RoomMention } from "@exodus/contracts/conversation";
 import * as Result from "effect/Result";
 import { routeRoomMessage } from "../../../../src/exodus/rooms/routing/roomRouting.ts";
 

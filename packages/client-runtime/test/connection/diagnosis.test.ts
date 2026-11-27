@@ -1,8 +1,8 @@
-import { EnvironmentAuthInvalidError } from "@exodus/contracts";
+import { EnvironmentAuthInvalidError } from "@exodus/contracts/host";
 import {
   RelayEnvironmentEndpointUnavailableError,
   type RelayProtectedError,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import { describe, expect, it } from "@effect/vitest";
 
 import { presentConnectionDiagnosis } from "../../src/connection/diagnosis.ts";

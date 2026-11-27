@@ -6,11 +6,9 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@exodus/client-runtime/state/runtime";
-import {
-  AuthProvidersManageScope,
-  type ProviderAuthResponse,
-  type ServerProvider,
-} from "@exodus/contracts";
+import { AuthProvidersManageScope } from "@exodus/contracts/access";
+import type { ProviderAuthResponse } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
 import { Pressable, ScrollView, TextInput, useWindowDimensions, View } from "react-native";

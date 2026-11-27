@@ -1,8 +1,5 @@
-import type {
-  EnvironmentId,
-  ServerSettingsPatch,
-  UsageModelPriceOverride,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ServerSettingsPatch, UsageModelPriceOverride } from "@exodus/contracts/host";
 import { msg } from "gt-react";
 
 import { m } from "~/i18n/messages";

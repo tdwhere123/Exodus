@@ -1,16 +1,18 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ProjectId } from "@exodus/contracts";
 import {
+  ProjectId,
   BindingId,
   BotId,
   ConversationId,
   EntityVersion,
+} from "@exodus/contracts/protocol/identity";
+import {
   RichActionId,
   RichComponentId,
   RichViewId,
   type RichViewRecord,
-  SourceRevisionRef,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/content";
+import { SourceRevisionRef } from "@exodus/contracts/source";
 import * as Schema from "effect/Schema";
 
 import {

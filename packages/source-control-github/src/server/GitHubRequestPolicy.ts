@@ -1,5 +1,5 @@
 import { normalizeHost } from "@exodus/source-control-core/server/pullRequestUtils";
-import { SourceControlProviderKind } from "@exodus/contracts";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

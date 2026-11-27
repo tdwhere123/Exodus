@@ -14,7 +14,7 @@ import {
   VcsCheckpointStorageError,
   VcsProcessExitError,
   VcsUnsupportedOperationError,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { isMissingExecutable } from "@exodus/source-control-core/server/discovery";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { quoteGitPatchPath } from "@exodus/shared/gitPatchPath";

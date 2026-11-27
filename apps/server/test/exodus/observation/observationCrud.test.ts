@@ -2,10 +2,10 @@ import { expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+} from "@exodus/contracts/access";
+import {
   NonNegativeInt,
   PositiveInt,
-} from "@exodus/contracts";
-import {
   AutomationGrantId,
   EntityVersion,
   ObservationDeliveryId,
@@ -14,12 +14,14 @@ import {
   RequestId,
   Revision,
   SourceDisclosureId,
-  ToolId,
-  type CommandEnvelope,
-  type CommandPayloadFor,
-  type CommandReceipt,
-  type CommandResultFor,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { ToolId } from "@exodus/contracts/execution";
+import type {
+  CommandEnvelope,
+  CommandPayloadFor,
+  CommandReceipt,
+  CommandResultFor,
+} from "@exodus/contracts/protocol/command";
 import { ObservationChangeFeed, ObservationTruthQuery } from "@exodus/observation-core/feed";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import {

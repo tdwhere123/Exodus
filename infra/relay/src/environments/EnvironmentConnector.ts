@@ -4,7 +4,7 @@ import {
   EnvironmentHttpForbiddenError,
   EnvironmentHttpInternalServerError,
   EnvironmentHttpUnauthorizedError,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { makeEnvironmentHttpApiClient } from "@exodus/client-runtime/rpc";
 import {
   RelayCloudEnvironmentHealthProofPayload,
@@ -18,7 +18,7 @@ import {
   type RelayEnvironmentConnectResponse,
   type RelayEnvironmentStatusResponse,
   type RelayManagedEndpoint,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import {
   normalizeRelayIssuer,
   RELAY_HEALTH_REQUEST_TYP,

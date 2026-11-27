@@ -1,28 +1,34 @@
-import { SourceControlProviderKind } from "@exodus/contracts";
+import {
+  SourceControlProviderKind,
+  GitManagerError,
+  type OrchestrationProjectShell,
+  type PullRequestSummary,
+} from "@exodus/contracts/workspace";
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import {
   DEFAULT_SERVER_SETTINGS,
-  GitManagerError,
+  type ServerSettings as ContractServerSettings,
+  type ServerSettingsPatch,
+} from "@exodus/contracts/host";
+import {
   ProjectId,
   EventId,
   ProviderInstanceId,
   MessageId,
   RuntimeRequestId,
   RunId,
-  type OrchestrationV2Run,
   ThreadId,
   TurnItemId,
-  type OrchestrationProjectShell,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Command,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ThreadShell,
-  type PullRequestSummary,
-  type ServerSettings as ContractServerSettings,
-  type ServerSettingsPatch,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2AppThread,
+  OrchestrationV2Command,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ShellSnapshot,
+  OrchestrationV2ThreadShell,
+} from "@exodus/contracts/execution";
 import { applyServerSettingsPatch } from "@exodus/shared/serverSettings";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";

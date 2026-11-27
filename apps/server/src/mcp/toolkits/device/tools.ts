@@ -1,5 +1,5 @@
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
 import {
-  OrchestratorMcpFailure,
   DeviceToolCloseInput,
   DeviceToolError,
   DeviceToolListResult,
@@ -7,7 +7,7 @@ import {
   DeviceToolOpenResult,
   DeviceToolScreenshotResult,
   DeviceToolTargetInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";

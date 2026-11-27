@@ -1,4 +1,4 @@
-import { RelayAuthInvalidError } from "@exodus/contracts/relay";
+import { RelayAuthInvalidError } from "@exodus/contracts/host/relay";
 import { describe, expect, it } from "@effect/vitest";
 
 import {

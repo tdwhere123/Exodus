@@ -1,4 +1,8 @@
-import { type EnvironmentId, type MessageId, type RuntimeRequestId } from "@exodus/contracts";
+import type {
+  EnvironmentId,
+  MessageId,
+  RuntimeRequestId,
+} from "@exodus/contracts/protocol/identity";
 import { useState } from "react";
 import { type ComposerSubmissionIntent } from "../../composer-logic";
 import { type SessionPhase, type Thread } from "../../types";

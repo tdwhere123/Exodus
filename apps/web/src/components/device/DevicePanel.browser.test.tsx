@@ -1,9 +1,6 @@
-import {
-  EnvironmentId,
-  ThreadId,
-  type DeviceServiceState,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { DeviceServiceState } from "@exodus/contracts/workspace";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 

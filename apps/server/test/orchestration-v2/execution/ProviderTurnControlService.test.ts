@@ -1,9 +1,11 @@
 import { assert, it } from "@effect/vitest";
+import type {
+  ModelSelection,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
 import {
-  type ModelSelection,
   NodeId,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ThreadProjection,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -13,7 +15,7 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import { CodexProviderCapabilitiesV2 } from "../testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

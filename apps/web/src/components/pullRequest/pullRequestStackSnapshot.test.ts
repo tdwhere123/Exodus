@@ -1,5 +1,5 @@
-import type { ThreadPullRequestLink } from "@exodus/contracts";
-import { ProjectId } from "@exodus/contracts";
+import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 import { savedPullRequestStack, pullRequestStackView } from "./pullRequestStackSnapshot";
 

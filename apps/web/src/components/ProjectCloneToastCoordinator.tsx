@@ -6,12 +6,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
-import {
-  projectCloneDisplayName,
-  type EnvironmentId,
-  type ProjectCloneSnapshot,
-  type ProjectId,
-} from "@exodus/contracts";
+import { projectCloneDisplayName, type ProjectCloneSnapshot } from "@exodus/contracts/workspace";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { projectCloneProgressSummary } from "@exodus/client-runtime/contract-labels";
 import { useEffect, useRef } from "react";
 import { msg } from "gt-react";

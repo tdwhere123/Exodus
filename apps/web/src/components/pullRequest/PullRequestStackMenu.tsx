@@ -1,10 +1,10 @@
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   PullRequestRef,
   PullRequestStack,
   PullRequestMergeMethod,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
 import { RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
 import { msg, T, useGT, Var } from "gt-react";

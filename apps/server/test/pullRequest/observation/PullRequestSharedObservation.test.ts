@@ -1,10 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  ProjectId,
-  SourceControlProviderKind,
-  type PullRequestSummary,
-  ThreadId,
-} from "@exodus/contracts";
+import { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { SourceControlProviderKind, type PullRequestSummary } from "@exodus/contracts/workspace";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

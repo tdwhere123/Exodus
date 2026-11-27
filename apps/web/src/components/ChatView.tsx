@@ -71,20 +71,24 @@ import {
   AuthSourceControlWriteScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
-  type AssistantCitation,
-  type ResponseContextRecord,
-  type ChatFileAttachment,
-  type EnvironmentId,
-  type MessageId,
+} from "@exodus/contracts/access";
+import type {
+  AssistantCitation,
+  ResponseContextRecord,
+  ChatFileAttachment,
+} from "@exodus/contracts/content";
+import type { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
+import {
+  ProviderInteractionMode,
+  RuntimeMode,
   type ModelSelection,
+} from "@exodus/contracts/execution";
+import {
+  resolveIdleCompaction,
   type PreviewAnnotationPayload,
   type ServerProvider,
   type ScopedThreadRef,
-  type ThreadId,
-  ProviderInteractionMode,
-  resolveIdleCompaction,
-  RuntimeMode,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import {
   canResumeThread,
   deriveProviderSubagentStatus,

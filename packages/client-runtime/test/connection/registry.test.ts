@@ -1,11 +1,11 @@
 import {
-  type DesktopSshEnvironmentTarget,
-  EnvironmentId,
-  type OrchestrationV2ShellSnapshot,
   ORCHESTRATION_PROTOCOL_VERSION,
+  type DesktopSshEnvironmentTarget,
   type ExecutionEnvironmentDescriptor,
   type ServerConfig,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
 import { describe, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -67,7 +67,7 @@ import * as EnvironmentSupervisor from "../../src/connection/supervisor.ts";
 import * as ConnectionWakeups from "../../src/connection/wakeups.ts";
 import { watchDiscoveredCompatibility } from "../../src/connection/layer.ts";
 import * as RelayEnvironmentDiscovery from "../../src/relay/discovery.ts";
-import type { RelayEnvironmentStatusResponse } from "@exodus/contracts/relay";
+import type { RelayEnvironmentStatusResponse } from "@exodus/contracts/host/relay";
 import { runDesktopCommitWithReconnectObserver } from "../../src/state/server.ts";
 import { v2ShellSnapshot } from "../state/orchestrationV2TestFixtures.ts";
 

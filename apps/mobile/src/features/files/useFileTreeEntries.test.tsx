@@ -1,9 +1,9 @@
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  EnvironmentId,
   ProjectListEntriesError,
   type ProjectEntry,
   type ProjectListEntriesResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";

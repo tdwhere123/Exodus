@@ -1,4 +1,4 @@
-import type { PullRequestCheck, PullRequestCheckStatus } from "@exodus/contracts";
+import type { PullRequestCheck, PullRequestCheckStatus } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
 import { dedupeChecks } from "./pullRequestChecks.ts";

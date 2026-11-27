@@ -2,8 +2,6 @@ import { assert, describe, it, vi } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
-  ChatAttachmentId,
-  type ChatAttachment,
   EventId,
   MessageId,
   ProjectId,
@@ -11,9 +9,10 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   RunId,
-  TextGenerationError,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { ChatAttachmentId, type ChatAttachment } from "@exodus/contracts/content";
+import { TextGenerationError } from "@exodus/contracts/workspace";
 import { PiProviderCapabilitiesV2 } from "../testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

@@ -1,4 +1,4 @@
-import type { BrowserLinkTarget } from "@exodus/contracts";
+import type { BrowserLinkTarget } from "@exodus/contracts/host";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { resolveLinkTarget } from "./browserLinkTarget";

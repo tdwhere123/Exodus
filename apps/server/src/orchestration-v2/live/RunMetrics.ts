@@ -1,9 +1,5 @@
-import type {
-  OrchestrationV2Run,
-  OrchestrationV2StoredEvent,
-  RunId,
-  ThreadId,
-} from "@exodus/contracts";
+import type { OrchestrationV2Run, OrchestrationV2StoredEvent } from "@exodus/contracts/execution";
+import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

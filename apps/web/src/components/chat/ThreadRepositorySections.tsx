@@ -13,13 +13,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-  TaskFolder,
-  ThreadId,
-} from "@exodus/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import type { TaskFolder } from "@exodus/contracts/workspace";
 import { useAtomValue } from "@effect/atom-react";
 import {
   ChevronDownIcon,

@@ -2,9 +2,9 @@ import type {
   ModelSelection,
   OrchestrationV2TurnItemStatus,
   OrchestrationV2ThreadShell,
-  OrchestrationProjectShell,
-  ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { OrchestrationProjectShell } from "@exodus/contracts/workspace";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { formatModelSlugName, resolveSelectableModel } from "@exodus/shared/model";
 import { fileDisplayName } from "@exodus/shared/path";
 import { resolveModelShortName } from "../providers/providerClients.ts";

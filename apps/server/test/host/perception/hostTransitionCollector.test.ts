@@ -1,10 +1,9 @@
 import { assert, it } from "@effect/vitest";
-import {
-  PositiveInt,
-  type HostResourcesSnapshot,
-  type PhysicalResourceOperationalNotice,
-} from "@exodus/contracts";
-import { ObservationSubscriptionId } from "@exodus/contracts/exodus";
+import { PositiveInt, ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
+import type {
+  HostResourcesSnapshot,
+  PhysicalResourceOperationalNotice,
+} from "@exodus/contracts/host";
 import { ObservationFactBatch } from "@exodus/observation-core/collector";
 import { ObservationChangeFeed, ObservationTruthQuery } from "@exodus/observation-core/feed";
 import * as DateTime from "effect/DateTime";

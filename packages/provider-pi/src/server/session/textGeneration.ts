@@ -4,7 +4,8 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { ProviderDriverKind, TextGenerationError } from "@exodus/contracts";
+import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
+import { TextGenerationError } from "@exodus/contracts/workspace";
 import { getModelSelectionStringOptionValue } from "@exodus/shared/model";
 import {
   brokenVersionDetail,

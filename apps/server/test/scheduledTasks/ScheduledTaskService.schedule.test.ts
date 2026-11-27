@@ -1,13 +1,12 @@
 import * as Scheduler from "../../src/scheduling/Scheduler.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
-import {
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2Run,
-  MessageId,
-  RunId,
-  ScheduledTaskUpsertInput,
-} from "@exodus/contracts";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2Run,
+} from "@exodus/contracts/execution";
+import { MessageId, RunId } from "@exodus/contracts/protocol/identity";
+import { ScheduledTaskUpsertInput } from "@exodus/contracts/legacy-ade";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

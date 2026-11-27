@@ -1,4 +1,4 @@
-import { SourceControlProviderKind, type VcsStatusResult } from "@exodus/contracts";
+import { SourceControlProviderKind, type VcsStatusResult } from "@exodus/contracts/workspace";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import { resolveAutoFeatureBranchName } from "@exodus/shared/git";
 import { assert, describe, it } from "vite-plus/test";

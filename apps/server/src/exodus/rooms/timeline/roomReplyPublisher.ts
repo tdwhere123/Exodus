@@ -2,26 +2,25 @@
 import * as NodeCrypto from "node:crypto";
 import {
   EventId,
+  PositiveInt,
+  SourceId,
   type IsoDateTime,
   type MessageId as NativeMessageId,
-  PositiveInt,
   type RunId,
   type ThreadId,
-} from "@exodus/contracts";
-import {
   type BindingId,
   type BotId,
   type ConversationId,
-  type DomainEvent,
-  type DomainProjectionChange,
-  MessageId,
   type RequestId,
   type RoomId,
+} from "@exodus/contracts/protocol/identity";
+import type { DomainEvent, DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import {
+  MessageId,
   RoomMention,
   RoomMessage,
   type RoomMessagePublicationStatus,
-  SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

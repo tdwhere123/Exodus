@@ -1,11 +1,7 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
-import {
-  type ServerConfig,
-  type ServerConfigStreamEvent,
-  WsSubscribeServerConfigRpc,
-  WS_METHODS,
-} from "@exodus/contracts";
+import type { ServerConfig, ServerConfigStreamEvent } from "@exodus/contracts/host";
+import { WsSubscribeServerConfigRpc, WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import {
   joinSocketFrameParts,
   SOCKET_FRAME_PARTS_QUERY_PARAM,

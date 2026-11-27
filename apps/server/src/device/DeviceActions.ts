@@ -1,15 +1,15 @@
 // serve-sim's preview socket accepts shell commands; use typed actions to avoid arbitrary host execution.
 import {
+  DeviceOperationError,
+  DeviceActionUnavailableError,
   type DeviceActionInput,
   type DeviceActionType,
   type DeviceForegroundApp,
-  DeviceOperationError,
-  DeviceActionUnavailableError,
   type DeviceOrientation,
   type DevicePlatform,
   type DeviceSettings,
   type DeviceTextSize,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";

@@ -1,10 +1,8 @@
 import {
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
-  type ProviderThreadId,
-  type RunId,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { ProviderThreadId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { MaintenanceCompactionOutcome } from "@exodus/provider-core/server/ProviderAdapter";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

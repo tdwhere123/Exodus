@@ -1,7 +1,14 @@
 import {
   CommandId,
-  type EnvironmentId,
   NodeId,
+  ProviderDriverKind,
+  type EnvironmentId,
+  type ProjectId,
+  type ProviderInstanceId,
+  type RunId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import {
   OrchestratorMcpCapabilitiesInput,
   OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpFailure,
@@ -11,15 +18,12 @@ import {
   type OrchestratorMcpThreadSendInput,
   type OrchestratorMcpThreadSendResult,
   type OrchestratorMcpThreadTimelineItem,
-  type OrchestrationV2RemoteTaskChild,
-  type OrchestrationV2StoredEvent,
-  type OrchestrationV2Subagent,
-  type ProjectId,
-  type ProviderInstanceId,
-  ProviderDriverKind,
-  type RunId,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/legacy-ade";
+import type {
+  OrchestrationV2RemoteTaskChild,
+  OrchestrationV2StoredEvent,
+  OrchestrationV2Subagent,
+} from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";

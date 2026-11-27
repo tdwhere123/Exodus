@@ -1,7 +1,11 @@
 // @effect-diagnostics globalFetchInEffect:off - these fixtures exercise actual HTTP transport.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import { EnvironmentId, type ProviderInstanceId, type RunId } from "@exodus/contracts";
+import {
+  EnvironmentId,
+  type ProviderInstanceId,
+  type RunId,
+} from "@exodus/contracts/protocol/identity";
 import {
   EXECUTION_BARRIER_PATH,
   EXECUTION_BOOTSTRAP_PATH,
@@ -10,12 +14,9 @@ import {
   MCP_TOOL_EXPOSURE_HEADER,
   type McpProviderSessionConfig,
 } from "@exodus/provider-core/server/mcpSession";
-import {
-  ExecutionSnapshot,
-  isPersonaBearingBindingKind,
-  type ExecutionCallerContext,
-  type ExplicitPiModelSelection,
-} from "@exodus/contracts/exodus";
+import { ExecutionSnapshot, type ExplicitPiModelSelection } from "@exodus/contracts/execution";
+import { isPersonaBearingBindingKind } from "@exodus/contracts/bot";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

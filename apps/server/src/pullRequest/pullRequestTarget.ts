@@ -1,4 +1,7 @@
-import type { OrchestrationProjectShell, SourceControlProviderKind } from "@exodus/contracts";
+import type {
+  OrchestrationProjectShell,
+  SourceControlProviderKind,
+} from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

@@ -1,7 +1,7 @@
 import type {
   RelayAgentActivityAggregateState,
   RelayAgentActivityState,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import {

@@ -1,4 +1,5 @@
-import { ProjectSnapshot, ProviderInstanceId } from "@exodus/contracts";
+import { ProjectSnapshot } from "@exodus/contracts/workspace";
+import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";

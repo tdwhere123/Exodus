@@ -1,4 +1,4 @@
-import type { DesktopWslState } from "@exodus/contracts";
+import type { DesktopWslState } from "@exodus/contracts/host";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 

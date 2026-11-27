@@ -1,26 +1,24 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
 import {
-  AuthOrchestrationReadScope,
   AuthSessionId,
   MessageId,
   ProviderInstanceId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
-import {
   BindingId,
   BotId,
   ConversationId,
-  ExecutionSnapshotId,
-  MessageId as RoomMessageId,
   RequestId,
   Revision,
   SourceId,
   WorkAttemptId,
   WorkItemId,
-  type SourceOwner,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { ExecutionSnapshotId } from "@exodus/contracts/execution";
+import { MessageId as RoomMessageId } from "@exodus/contracts/conversation";
+import type { SourceOwner } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";

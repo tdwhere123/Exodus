@@ -1,13 +1,13 @@
-import { PositiveInt } from "@exodus/contracts";
+import { PositiveInt } from "@exodus/contracts/protocol/identity";
 import {
   ObservationEvent,
   ObservationInstant,
+  ObservationSubscription,
   type ObservationProjectionEntity,
   type ObservationProjectionKey,
   type ObservationProjectionSnapshot,
   type ObservationSubscribeRequest,
-  ObservationSubscription,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/observation";
 import { redactPrivateEvent } from "./observationProjectionRows.ts";
 
 function entityKeyFromEntityOrKey(

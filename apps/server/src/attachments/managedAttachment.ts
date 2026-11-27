@@ -1,4 +1,5 @@
-import type { AssetResource, ThreadId } from "@exodus/contracts";
+import type { AssetResource } from "@exodus/contracts/content";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { hostPreviewMimeTypeFromExtension } from "@exodus/shared/filePreview";
 import { IMAGE_DIMENSIONS_HEADER_BYTES, readImageDimensions } from "@exodus/shared/imageDimensions";
 import * as Effect from "effect/Effect";

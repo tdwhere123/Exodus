@@ -1,4 +1,4 @@
-import type { ScopedProjectRef, ScopedThreadRef } from "@exodus/contracts";
+import type { ScopedProjectRef, ScopedThreadRef } from "@exodus/contracts/host";
 import { scopedThreadKey } from "@exodus/client-runtime/environment";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";

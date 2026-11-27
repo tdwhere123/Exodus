@@ -1,4 +1,5 @@
-import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@exodus/contracts";
+import type { ModelSelection, RuntimeMode } from "@exodus/contracts/execution";
+import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { createModelSelection } from "@exodus/shared/model";
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, memo, useId, useRef, useState } from "react";

@@ -1,5 +1,4 @@
-import type { ThreadId } from "@exodus/contracts";
-import type { BindingId, BotId } from "@exodus/contracts/exodus";
+import type { ThreadId, BindingId, BotId } from "@exodus/contracts/protocol/identity";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

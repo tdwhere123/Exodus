@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-  EnvironmentId,
-  makeProviderSettingsSchema,
-  SourceControlProviderKind,
-} from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { makeProviderSettingsSchema } from "@exodus/contracts/host";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import { UNKNOWN_SOURCE_CONTROL_CLIENT } from "@exodus/client-runtime/source-control-clients";
 import * as Schema from "effect/Schema";
 import { decodeMsg } from "gt-react";

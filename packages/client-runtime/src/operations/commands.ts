@@ -1,36 +1,39 @@
 import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import { remapComposerContextAttachments } from "@exodus/shared/composerContextReferences";
+import type {
+  ThreadLinkedPullRequest,
+  ProjectIconOverride,
+  ProjectScript,
+  ProjectTrackedFolder,
+} from "@exodus/contracts/workspace";
 import {
-  type ThreadLinkedPullRequest,
   CommandId,
   CheckpointId,
   CheckpointScopeId,
+  MessageId,
+  type NodeId,
+  type PlanId,
+  type ProjectId,
+  type RunId,
+  type RuntimeRequestId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2CheckpointUnavailableError,
-  WS_METHODS,
-  type ChatAttachment,
-  MessageId,
   type ModelSelection,
-  type NodeId,
   type OrchestrationV2Command,
   type OrchestrationV2CreationSource,
   type OrchestrationV2HeldQueueDisposition,
-  type PlanId,
-  type ProjectId,
-  type ProjectIconOverride,
-  type ProjectScript,
-  type ProjectTrackedFolder,
   type ProviderApprovalDecision,
   type ProviderInteractionMode,
   type ProviderUserInputAnswers,
-  type RunId,
   type RuntimeMode,
-  type RuntimeRequestId,
-  type ThreadId,
-  type ThreadEnvMode,
-  type UploadChatAttachment,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import type { ChatAttachment, UploadChatAttachment } from "@exodus/contracts/content";
+import type { ThreadEnvMode } from "@exodus/contracts/host";
 import { derivePendingBackgroundWork } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import { visibleThreadPullRequests } from "@exodus/shared/threadPullRequests";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -149,7 +152,7 @@ export interface VisitThreadInput extends ThreadCommandInput {
 export type MarkThreadUnreadInput = ThreadCommandInput;
 
 export interface UpdateThreadMetadataInput extends ThreadCommandInput {
-  readonly limitRecovery?: import("@exodus/contracts").OrchestrationV2LimitRecoveryUpdate | null;
+  readonly limitRecovery?: import("@exodus/contracts/execution").OrchestrationV2LimitRecoveryUpdate | null;
   readonly title?: string;
   readonly modelSelection?: ModelSelection;
   readonly branch?: string | null;
@@ -197,8 +200,8 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
     readonly role: "user";
     readonly text: string;
     readonly attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
-    readonly context?: import("@exodus/contracts").OrchestrationMessageContext;
-    readonly idleCompaction?: import("@exodus/contracts").OrchestrationV2IdleCompaction;
+    readonly context?: import("@exodus/contracts/content").OrchestrationMessageContext;
+    readonly idleCompaction?: import("@exodus/contracts/execution").OrchestrationV2IdleCompaction;
   };
   readonly modelSelection?: ModelSelection;
   readonly titleSeed?: string;
@@ -215,7 +218,7 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
 }
 
 export interface InterruptThreadTurnInput extends ThreadCommandInput {
-  readonly expectedVersion?: import("@exodus/contracts").RunAttemptId;
+  readonly expectedVersion?: import("@exodus/contracts/protocol/identity").RunAttemptId;
   readonly runId?: RunId;
   readonly subagentId?: NodeId;
   readonly turnId?: string;
@@ -230,7 +233,7 @@ export interface RespondToThreadApprovalInput extends ThreadCommandInput {
 export interface RespondToThreadUserInputInput extends ThreadCommandInput {
   readonly requestId: RuntimeRequestId;
   readonly answers: ProviderUserInputAnswers;
-  readonly attachmentsByQuestionId?: import("@exodus/contracts").UserInputAttachments;
+  readonly attachmentsByQuestionId?: import("@exodus/contracts/execution").UserInputAttachments;
 }
 
 export interface DismissThreadUserInputInput extends ThreadCommandInput {

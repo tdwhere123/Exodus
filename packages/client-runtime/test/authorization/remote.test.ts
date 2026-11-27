@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { EnvironmentAuthInvalidError } from "@exodus/contracts";
+import { EnvironmentAuthInvalidError } from "@exodus/contracts/host";
 import { hashTelemetryId } from "@exodus/shared/telemetryId";
 import {
   bootstrapRemoteBearerSession,

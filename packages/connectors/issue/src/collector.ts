@@ -4,16 +4,13 @@ import {
   NonNegativeInt,
   PositiveInt,
   TrimmedNonEmptyString,
-  type IssueListState,
-  type IssueTrackerKind,
-  type ProjectId,
-} from "@exodus/contracts";
-import {
   EntityVersion,
-  ObservationInstant,
   Revision,
+  type ProjectId,
   type ObservationSubscriptionId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { IssueListState, IssueTrackerKind } from "@exodus/contracts/workspace";
+import { ObservationInstant } from "@exodus/contracts/observation";
 import {
   ObservationCollectorError,
   ObservationFactBatch,

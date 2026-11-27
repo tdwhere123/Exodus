@@ -1,9 +1,9 @@
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
-  type CommandEnvelope,
   MainUpdateModelCommand,
   MainUpdateModelPayload,
   type MainUpdateModelResult,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

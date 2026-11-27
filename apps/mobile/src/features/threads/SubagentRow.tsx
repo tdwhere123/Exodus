@@ -9,7 +9,8 @@ import {
   subagentCardDetail,
 } from "@exodus/client-runtime/state/subagent-display";
 import { formatSubagentEffort } from "@exodus/client-runtime/state/thread-execution";
-import type { EnvironmentId, OrchestrationV2Subagent } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
 import { msg, T, useMessages, Var } from "gt-react-native";
 import type { ReactNode } from "react";
 import { View } from "react-native";

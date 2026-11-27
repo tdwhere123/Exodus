@@ -1,18 +1,22 @@
-import { type IsoDateTime, PositiveInt, ProjectId } from "@exodus/contracts";
 import {
-  type AddRoomMemberResult,
+  PositiveInt,
+  ProjectId,
   BotId,
   Conversation,
   ConversationId,
-  type CreateRoomResult,
-  type DomainProjectionChange,
   ExecutionBindingProjection,
-  type RemoveRoomMemberResult,
   Revision,
-  Room,
   RoomId,
+  type IsoDateTime,
+} from "@exodus/contracts/protocol/identity";
+import {
+  Room,
   RoomMember,
-} from "@exodus/contracts/exodus";
+  type AddRoomMemberResult,
+  type CreateRoomResult,
+  type RemoveRoomMemberResult,
+} from "@exodus/contracts/conversation";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

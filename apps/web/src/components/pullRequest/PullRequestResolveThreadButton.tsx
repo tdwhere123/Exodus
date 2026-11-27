@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   PullRequestDetailView,
   PullRequestRef,
   PullRequestConversationThread,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { canResolvePullRequestThread } from "@exodus/client-runtime/pull-request-editing";
 import { msg, useGT } from "gt-react";
 import { useState } from "react";

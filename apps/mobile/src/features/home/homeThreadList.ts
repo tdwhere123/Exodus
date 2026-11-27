@@ -11,12 +11,12 @@ import {
   getThreadSortTimestamp,
   toSortableTimestamp,
 } from "@exodus/client-runtime/state/thread-sort";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   ScopedProjectRef,
   SidebarProjectGroupingMode,
   SidebarProjectSortOrder,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 

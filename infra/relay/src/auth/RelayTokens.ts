@@ -7,7 +7,7 @@ import {
   RelayWebClientId,
   type RelayPublicClientId,
   type RelayEnvironmentLinkChallengeRequest,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import { encodeOAuthScope, parseAllowedOAuthScope } from "@exodus/shared/oauthScope";
 import { normalizeRelayIssuer, RelayJwtError } from "@exodus/shared/relayJwt";
 import * as Context from "effect/Context";

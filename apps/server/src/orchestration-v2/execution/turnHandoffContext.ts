@@ -1,11 +1,11 @@
 import { modelSelectionsEqual } from "@exodus/shared/model";
 import {
+  isDeliveredProviderTurn,
   type OrchestrationV2ContextHandoff,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
-  isDeliveredProviderTurn,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as ContextHandoffService from "../continuity/ContextHandoffService.ts";
 import {

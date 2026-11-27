@@ -1,35 +1,40 @@
 import "~/index.css";
 
-import { EnvironmentId, ProjectId, RunId, ThreadId } from "@exodus/contracts";
 import {
+  EnvironmentId,
+  ProjectId,
+  RunId,
+  ThreadId,
   BindingId,
   Bot,
   BotId,
   ConversationId,
   DeliveryId,
   EntityVersion,
-  EvidenceQueryResponse,
   ExecutionBindingProjection,
-  ForkProjection,
-  HandoffId,
-  MessageId,
-  ObservationCursor,
-  ObservationSubscription,
   ObservationSubscriptionId,
-  PersonaBotDocuments,
-  PersonaHistoryEntry,
   ReceiptId,
   RequestId,
   Revision,
-  Room,
   RoomId,
-  RoomMember,
   WorkAttemptId,
+  WorkItemId,
+} from "@exodus/contracts/protocol/identity";
+import { EvidenceQueryResponse } from "@exodus/contracts/source";
+import {
+  ForkProjection,
+  HandoffId,
+  MessageId,
+  Room,
+  RoomMember,
+} from "@exodus/contracts/conversation";
+import { ObservationCursor, ObservationSubscription } from "@exodus/contracts/observation";
+import { PersonaBotDocuments, PersonaHistoryEntry } from "@exodus/contracts/bot";
+import {
   WorkAttemptProjection,
   WorkDeliveryProjection,
-  WorkItemId,
   WorkItemProjection,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/work";
 import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

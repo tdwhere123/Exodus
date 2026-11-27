@@ -5,16 +5,18 @@ import {
   usageLimitBlockedRun,
 } from "@exodus/shared/orchestrationV2ThreadError";
 import {
+  parseGoalCommand,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
-  parseGoalCommand,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type RunId,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import { outputRequestProblem } from "../../policy/messages/runOutput.ts";
 import { isSlashCommand } from "@exodus/shared/composerTrigger";
 import * as DateTime from "effect/DateTime";

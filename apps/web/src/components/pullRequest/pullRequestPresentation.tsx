@@ -8,7 +8,7 @@ import type {
   PullRequestMergeability,
   PullRequestReviewDecision,
   PullRequestState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { formatDiffCount } from "@exodus/client-runtime/diff-count";
 import {
   CircleCheckIcon,

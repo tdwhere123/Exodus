@@ -2,16 +2,16 @@ import { expect, it } from "@effect/vitest";
 import {
   AutomationGrantId,
   EntityVersion,
-  GrantSourceDisclosureCommand,
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
   Revision,
   SourceDisclosureId,
-  ThinObservationWakeHeader,
   WorkAttemptId,
-  type CommandEnvelope,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { GrantSourceDisclosureCommand } from "@exodus/contracts/automation";
+import { ThinObservationWakeHeader } from "@exodus/contracts/observation";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

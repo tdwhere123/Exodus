@@ -11,7 +11,7 @@ import {
   createThreadFamilyAtoms,
 } from "@exodus/client-runtime/state/threads";
 import { createSteadyShellAtoms } from "@exodus/client-runtime/state/shell";
-import type { EnvironmentId, ThreadId } from "@exodus/contracts";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";

@@ -7,7 +7,7 @@ import {
   requiresDefaultBranchConfirmation,
 } from "@exodus/client-runtime/state/vcs";
 import type { ThreadRepositorySection } from "@exodus/client-runtime/state/thread-repositories";
-import { EnvironmentId, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../../lib/changeRequestTerm";
 import {

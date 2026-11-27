@@ -1,4 +1,4 @@
-import type { UsageTokenTotals } from "@exodus/contracts";
+import type { UsageTokenTotals } from "@exodus/contracts/execution";
 import {
   isModelCostUnknown,
   type CategoryCost,

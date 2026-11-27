@@ -1,5 +1,5 @@
-import type { ClientConnectionMethod, EnvironmentId } from "@exodus/contracts";
-import type { RelayProtectedError } from "@exodus/contracts/relay";
+import type { ClientConnectionMethod, EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { RelayProtectedError } from "@exodus/contracts/host/relay";
 import type { ManagedRelayClientError } from "../relay/managedRelay.ts";
 import { msg } from "gt-i18n";
 import { dpopFailureText, relayProtectedErrorText } from "../relay/errorPresentation.ts";

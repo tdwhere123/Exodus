@@ -5,7 +5,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { PositiveInt, type PullRequestChecks } from "@exodus/contracts";
+import { PositiveInt } from "@exodus/contracts/protocol/identity";
+import type { PullRequestChecks } from "@exodus/contracts/workspace";
 
 import * as GitHubRest from "./GitHubRest.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";

@@ -1,4 +1,5 @@
-import type { EnvironmentId, OrchestrationV2Run, RunId } from "@exodus/contracts";
+import type { EnvironmentId, RunId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2Run } from "@exodus/contracts/execution";
 import { useSyncExternalStore } from "react";
 
 import type { Thread } from "../../types";

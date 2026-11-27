@@ -1,5 +1,5 @@
 import { parseScopedThreadKey, scopedThreadKey } from "@exodus/client-runtime/environment";
-import { type ScopedThreadRef } from "@exodus/contracts";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { resolveStorage } from "./lib/storage";

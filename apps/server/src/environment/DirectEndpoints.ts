@@ -1,4 +1,4 @@
-import type { ServerDirectEndpoint } from "@exodus/contracts";
+import type { ServerDirectEndpoint } from "@exodus/contracts/host";
 import {
   buildTailscaleHttpsBaseUrl,
   probeTailscaleHttpsEndpoint,

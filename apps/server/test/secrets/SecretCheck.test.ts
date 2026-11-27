@@ -1,15 +1,13 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import { SecretProviderId, type SecretReference } from "@exodus/contracts/access";
 import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  SecretProviderId,
   SecretProviderKind,
-  type SecretReference,
   SettingsSecretValue,
   type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import type { AnyProviderDriver, ProviderInstance } from "@exodus/provider-core/server/driver";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "@exodus/provider-core/server/maintenanceResolver";
 import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";

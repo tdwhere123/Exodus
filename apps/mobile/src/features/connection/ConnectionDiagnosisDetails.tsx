@@ -9,7 +9,7 @@ import {
   presentConnectionDiagnosis,
   type EnvironmentPresentation,
 } from "@exodus/client-runtime/connection";
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import Constants from "expo-constants";
 import { AsyncResult } from "effect/reactivity";
 import { View } from "react-native";

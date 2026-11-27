@@ -4,7 +4,7 @@ import {
   type BrowserImportResult,
   type BrowserImportSource,
   type BrowserImportUnavailableReason,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
 import type { Session } from "electron";
 import * as Effect from "effect/Effect";

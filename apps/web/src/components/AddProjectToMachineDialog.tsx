@@ -8,12 +8,9 @@ import {
   getCloneDirectoryPath,
 } from "@exodus/client-runtime/operations/projects";
 import { resolvePastedPath } from "@exodus/shared/path";
-import {
-  type EnvironmentId,
-  type ProjectIgnoredFile,
-  type ScopedProjectRef,
-  resolveEnvironmentMachineKind,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ProjectIgnoredFile } from "@exodus/contracts/workspace";
+import { resolveEnvironmentMachineKind, type ScopedProjectRef } from "@exodus/contracts/host";
 import { type CloneProtocol, cloneUrlForProtocol, cloneUrlProtocol } from "@exodus/shared/cloneUrl";
 import { ArrowRightIcon } from "lucide-react";
 import { useId, useState } from "react";

@@ -1,4 +1,13 @@
-import { SourceControlProviderKind } from "@exodus/contracts";
+import {
+  SourceControlProviderKind,
+  GitCommandError,
+  GitManagerError,
+  type VcsBranchStatus,
+  type VcsStatusLocalResult,
+  type VcsStatusRemoteResult,
+  type VcsStatusResult,
+  type VcsStatusStreamEvent,
+} from "@exodus/contracts/workspace";
 import { assert, it, describe } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Deferred from "effect/Deferred";
@@ -17,15 +26,7 @@ import * as Scheduler from "effect/Scheduler";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
-import type {
-  BackgroundScope,
-  VcsBranchStatus,
-  VcsStatusLocalResult,
-  VcsStatusRemoteResult,
-  VcsStatusResult,
-  VcsStatusStreamEvent,
-} from "@exodus/contracts";
-import { GitCommandError, GitManagerError } from "@exodus/contracts";
+import type { BackgroundScope } from "@exodus/contracts/execution";
 import { applyGitStatusStreamEvent } from "@exodus/shared/git";
 
 import * as VcsAutomaticFetchInterval from "../../src/vcs/VcsAutomaticFetchInterval.ts";

@@ -1,9 +1,6 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderUsageLimits,
-} from "@exodus/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
+import type { ServerProviderUsageLimits } from "@exodus/contracts/execution";
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";

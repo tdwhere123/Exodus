@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";

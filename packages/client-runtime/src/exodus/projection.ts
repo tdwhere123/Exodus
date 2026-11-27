@@ -1,16 +1,16 @@
-import type { ProjectId, ThreadId } from "@exodus/contracts";
 import type {
+  ProjectId,
+  ThreadId,
   BindingId,
   BotId,
-  BotModelReadiness,
   ConversationId,
   ExecutionBindingProjection,
   RoomId,
   WorkAttemptId,
-  WorkDeliveryProjection,
   WorkItemId,
-  WorkItemProjection,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { BotModelReadiness } from "@exodus/contracts/bot";
+import type { WorkDeliveryProjection, WorkItemProjection } from "@exodus/contracts/work";
 
 import type { DomainProjectionState } from "./projectionReducer.ts";
 import { isUserViewed } from "./work/selectors.ts";

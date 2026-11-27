@@ -1,4 +1,4 @@
-import type { PullRequestStack } from "@exodus/contracts";
+import type { PullRequestStack } from "@exodus/contracts/workspace";
 import { useMessages } from "gt-react";
 import { cn } from "~/lib/utils";
 import { resolvePullRequestState } from "./pullRequestPresentation";

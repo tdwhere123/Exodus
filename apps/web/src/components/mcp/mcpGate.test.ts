@@ -1,4 +1,4 @@
-import type { EnvironmentCloudLinkStateResult } from "@exodus/contracts";
+import type { EnvironmentCloudLinkStateResult } from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 
 import { afterFailedCheck, resolveMcpGate } from "./mcpGate";

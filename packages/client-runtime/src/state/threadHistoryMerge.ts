@@ -2,7 +2,7 @@ import type {
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import { isOrchestrationV2TurnItemVisible } from "@exodus/shared/orchestrationV2Timeline";
 
 export type ThreadHistoryMeta = {

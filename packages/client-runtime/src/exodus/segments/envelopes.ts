@@ -1,17 +1,19 @@
-import type { ProjectId } from "@exodus/contracts";
+import type {
+  ProjectId,
+  BindingId,
+  BotId,
+  EntityVersion,
+} from "@exodus/contracts/protocol/identity";
 import {
-  type BindingId,
-  type BotId,
-  type CompactionId,
-  type EntityVersion,
   SegmentConfirmRestartSummaryCommand,
   SegmentOpenNewCommand,
   SegmentRestartCommand,
-  type SegmentRestartMode,
   SegmentRestoreCommand,
   SegmentSwitchProjectCommand,
-  type SourceRevisionRef,
-} from "@exodus/contracts/exodus";
+  type CompactionId,
+  type SegmentRestartMode,
+} from "@exodus/contracts/conversation";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
 
 import { makeCommandEnvelope } from "../command.ts";
 

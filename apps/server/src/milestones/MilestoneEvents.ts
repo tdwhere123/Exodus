@@ -1,12 +1,14 @@
 import {
   AuthSessionId,
-  type MilestoneEvent as MilestoneEventValue,
-  MilestoneEvent,
-  type MilestoneFilter,
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import {
+  MilestoneEvent,
+  type MilestoneEvent as MilestoneEventValue,
+  type MilestoneFilter,
+} from "@exodus/contracts/workflow";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";

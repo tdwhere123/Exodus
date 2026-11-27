@@ -1,9 +1,9 @@
 import {
   EXODUS_PROJECT_FILE_NAME,
-  type EnvironmentId,
   type ExodusProjectFile,
   type ExodusProjectFileScript,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { parseExodusProjectFile } from "@exodus/shared/exodusProjectFile";
 
 import { useProjectFileQuery } from "~/components/files/projectFilesQueryState";

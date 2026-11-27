@@ -32,8 +32,8 @@ import type { NodeType, ResolvedPos } from "@tiptap/pm/model";
 import type {
   AssistantCitation,
   ComposerContextClipboardFragment,
-  ServerProviderSkill,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import type { ServerProviderSkill } from "@exodus/contracts/host";
 import {
   serializeAssistantCitation,
   withAssistantCitationComment,

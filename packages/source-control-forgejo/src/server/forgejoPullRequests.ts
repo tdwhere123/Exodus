@@ -1,7 +1,6 @@
-import { SourceControlProviderKind } from "@exodus/contracts";
+import { SourceControlProviderKind, type ChangeRequest } from "@exodus/contracts/workspace";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
-import type { ChangeRequest } from "@exodus/contracts";
 
 const Repository = Schema.Struct({
   full_name: Schema.String,

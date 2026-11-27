@@ -1,5 +1,5 @@
 import { formatDiffCount } from "@exodus/client-runtime/diff-count";
-import type { PullRequestChangeBreakdown } from "@exodus/contracts";
+import type { PullRequestChangeBreakdown } from "@exodus/contracts/workspace";
 import { msg, useGT, useMessages } from "gt-react";
 
 const KIND_LABELS = {

@@ -29,4 +29,4 @@ export function resolveToolCeiling(ceiling: ToolCeiling): ReadonlySet<string> {
   return allowedToolIds;
 }
 
-export { DEFAULT_NO_PROJECT_TOOL_IDS } from "@exodus/contracts/exodus";
+export { DEFAULT_NO_PROJECT_TOOL_IDS } from "@exodus/contracts/execution";

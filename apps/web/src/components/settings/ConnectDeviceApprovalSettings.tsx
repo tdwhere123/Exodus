@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import type { AuthConnectDevice, EnvironmentId } from "@exodus/contracts";
+import type { AuthConnectDevice } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

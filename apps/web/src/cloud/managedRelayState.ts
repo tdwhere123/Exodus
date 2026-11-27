@@ -18,8 +18,8 @@ import {
   type RelayClientDeviceRecord,
   type RelayClientEnvironmentRecord,
   type RelayT3ChatLinkResponse,
-} from "@exodus/contracts/relay";
-import type { EnvironmentId } from "@exodus/contracts";
+} from "@exodus/contracts/host/relay";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

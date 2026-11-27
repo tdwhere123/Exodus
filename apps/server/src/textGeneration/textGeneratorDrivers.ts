@@ -1,4 +1,4 @@
-import type { TextGeneratorKind, TextGeneratorModel } from "@exodus/contracts";
+import type { TextGeneratorKind, TextGeneratorModel } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {

@@ -14,21 +14,17 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
-  type OrchestrationV2AppThread,
-} from "@exodus/contracts";
-import {
   BindingId,
   BotId,
   ConversationId,
   EntityVersion,
-  ExecutionCallerContext,
   Revision,
-  RichActionId,
-  RichComponentId,
-  RichViewId,
   SourceId,
-  type SourceResourceMetadata,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import { ExecutionCallerContext } from "@exodus/contracts/access";
+import { RichActionId, RichComponentId, RichViewId } from "@exodus/contracts/content";
+import type { SourceResourceMetadata } from "@exodus/contracts/source";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import * as DateTime from "effect/DateTime";

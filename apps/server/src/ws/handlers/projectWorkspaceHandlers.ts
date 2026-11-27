@@ -2,26 +2,26 @@ import {
   AssetWorkspaceContextNotFoundError,
   AssetWorkspaceContextResolutionError,
   ChatAttachmentId,
-  CommandId,
-  FilesystemBrowseError,
-  type FilesystemBrowseFailure,
-  type MessageId,
-  OrchestrationDispatchCommandError,
   PersistChatAttachmentsError,
-  type ProjectEntriesFailure,
-  type ProjectFileFailure,
-  type ProjectFileOperation,
+  SOURCE_CONTROL_MEDIA_ASSET,
+} from "@exodus/contracts/content";
+import { CommandId, type MessageId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import {
+  FilesystemBrowseError,
   ProjectListEntriesError,
-  type ProjectMutation,
   ProjectMutationError,
   ProjectReadFileError,
   ProjectSearchContentsError,
   ProjectSearchEntriesError,
   ProjectWriteFileError,
-  SOURCE_CONTROL_MEDIA_ASSET,
-  type ThreadId,
-  WS_METHODS,
-} from "@exodus/contracts";
+  type FilesystemBrowseFailure,
+  type ProjectEntriesFailure,
+  type ProjectFileFailure,
+  type ProjectFileOperation,
+  type ProjectMutation,
+} from "@exodus/contracts/workspace";
+import { OrchestrationDispatchCommandError } from "@exodus/contracts/execution";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { isNetworkPath } from "@exodus/shared/path";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

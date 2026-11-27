@@ -1,4 +1,8 @@
-import type { IssueAssigneeCandidate, IssueDetail, IssueLabelCandidate } from "@exodus/contracts";
+import type {
+  IssueAssigneeCandidate,
+  IssueDetail,
+  IssueLabelCandidate,
+} from "@exodus/contracts/workspace";
 
 import { selectionChanges, type SelectionDraft } from "../pull-requests/pullRequestSelection.ts";
 

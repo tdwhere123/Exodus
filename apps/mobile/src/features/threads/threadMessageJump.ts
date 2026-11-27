@@ -1,4 +1,4 @@
-import type { MessageId } from "@exodus/contracts";
+import type { MessageId } from "@exodus/contracts/protocol/identity";
 
 // A palette message result opens its thread at that message. The thread
 // screen reads the request while it shows that thread, and finishes it once

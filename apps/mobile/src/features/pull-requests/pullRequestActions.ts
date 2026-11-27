@@ -7,7 +7,7 @@ import type {
   PullRequestDetail,
   PullRequestMergeMethod,
   SourceControlProviderKind,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { msg } from "gt-react-native";
 
 import type { AppSymbolName } from "../../components/ui/AppSymbol";

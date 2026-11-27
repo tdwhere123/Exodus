@@ -1,10 +1,10 @@
 import {
   resolveEnvironmentMachineKind,
-  type EnvironmentId,
   type EnvironmentMachineKind,
   type ServerConfig,
   type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 
 export type ThreadListProvider = Pick<

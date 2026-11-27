@@ -1,4 +1,4 @@
-import type { DesktopSnapShotState } from "@exodus/contracts";
+import type { DesktopSnapShotState } from "@exodus/contracts/host";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";

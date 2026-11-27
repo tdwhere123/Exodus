@@ -2,35 +2,32 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { DEFAULT_SERVER_SETTINGS, type ServerProvider } from "@exodus/contracts/host";
 import {
-  DEFAULT_SERVER_SETTINGS,
   MessageId,
   ProviderDriverKind,
   RunId,
   ThreadId,
-  type ServerProvider,
-} from "@exodus/contracts";
-import {
   BindingId,
   BotId,
-  type CommandEnvelope,
-  CompactionId,
   ConversationId,
-  CreateBotsToolName,
   EntityVersion,
-  ExecutionSnapshotId,
-  ForkCreateSummaryContinuationCommand,
-  ForkSendMessageCommand,
-  ForkUpdateModelOverrideCommand,
-  ForkUserCommands,
   PiModelSelection,
   RequestId,
   Revision,
   RoomId,
-  SkillId,
   SourceId,
-  ToolId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import {
+  CompactionId,
+  ForkCreateSummaryContinuationCommand,
+  ForkSendMessageCommand,
+  ForkUpdateModelOverrideCommand,
+  ForkUserCommands,
+} from "@exodus/contracts/conversation";
+import { CreateBotsToolName } from "@exodus/contracts/bot";
+import { ExecutionSnapshotId, SkillId, ToolId } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

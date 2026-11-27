@@ -1,13 +1,13 @@
-import type {
-  OrchestrationV2PendingBackgroundTask,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2Run,
-  OrchestrationV2ThreadShell,
-  OrchestrationV2TurnItem,
-  ThreadId,
-  ThreadPullRequestLink,
-} from "@exodus/contracts";
-import { isOrchestrationV2WorkActive } from "@exodus/contracts";
+import {
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2PendingBackgroundTask,
+  type OrchestrationV2ProviderThread,
+  type OrchestrationV2Run,
+  type OrchestrationV2ThreadShell,
+  type OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import * as Predicate from "effect/Predicate";
 
 import { resolveExodusMcpToolId } from "../tools/exodusMcpToolPresentation.ts";

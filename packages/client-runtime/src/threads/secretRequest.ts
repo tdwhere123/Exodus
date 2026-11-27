@@ -2,12 +2,11 @@ import { errorDisplayMessage } from "../errors/translatable.ts";
 import {
   SecretReference,
   secretRequestPageUrl,
-  type OrchestrationV2TurnItem,
   type SecretProviderId,
   type SecretRequestAnswerInput,
-  type ServerConfig,
-  type ServerSettings,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ServerConfig, ServerSettings } from "@exodus/contracts/host";
 import { builtInSecretProviderDefinitions } from "@exodus/secret-provider-definitions/registry";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

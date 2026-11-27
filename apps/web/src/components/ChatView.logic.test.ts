@@ -25,7 +25,21 @@ import {
   rememberCheckoutIsRepo,
   resolveThreadErrorBanner,
 } from "./ChatView.logic";
-import { ProviderDriverKind, type ServerProvider } from "@exodus/contracts";
+import {
+  ProviderDriverKind,
+  CheckpointScopeId,
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  ProviderInstanceId,
+  ProviderSessionId,
+  ProviderThreadId,
+  ThreadId,
+  RunId,
+  TurnItemId,
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { deriveProviderInstanceEntries } from "../providerInstances";
 import { ensureInlineContextReferences } from "../lib/composerContextReferences";
 import {
@@ -33,22 +47,9 @@ import {
   responseContextReference,
   terminalContextReference,
 } from "../lib/composerContextRecords";
-import {
-  CheckpointScopeId,
-  CommandId,
-  EnvironmentId,
-  MessageId,
-  ProjectId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  ProviderInstanceId,
-  ProviderSessionId,
-  ProviderThreadId,
-  ThreadId,
-  RunId,
-  TurnItemId,
-  type OrchestrationV2ProjectedTurnItem,
-  type WorktreeSetupSnapshot,
-} from "@exodus/contracts";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@exodus/contracts/content";
+import type { OrchestrationV2ProjectedTurnItem } from "@exodus/contracts/execution";
+import type { WorktreeSetupSnapshot } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

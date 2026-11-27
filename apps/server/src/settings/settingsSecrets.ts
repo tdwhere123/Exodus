@@ -1,14 +1,13 @@
 import {
   CloudSpeechCredentials,
-  EasDeviceHostConfig,
-  type ProviderInstanceConfig,
-  type ServerSettings,
-  type SettingsSecretValue,
-  SimlockDeviceHostConfig,
   TextGeneratorConfig,
   isSecretReference,
   secretSettingsFields,
-} from "@exodus/contracts";
+  type ServerSettings,
+  type SettingsSecretValue,
+} from "@exodus/contracts/host";
+import { EasDeviceHostConfig, SimlockDeviceHostConfig } from "@exodus/contracts/workspace";
+import type { ProviderInstanceConfig } from "@exodus/contracts/protocol/identity";
 import { piClient } from "@exodus/provider-pi/client";
 import {
   readSecretFieldValues,

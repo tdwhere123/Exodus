@@ -4,7 +4,7 @@ import {
   isSharedAddressSpaceHost,
   isTailnetHost,
 } from "@exodus/shared/hostClassification";
-import type { DesktopSshEnvironmentTarget } from "@exodus/contracts";
+import type { DesktopSshEnvironmentTarget } from "@exodus/contracts/host";
 import * as Option from "effect/Option";
 
 import {

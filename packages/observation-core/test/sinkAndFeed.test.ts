@@ -1,13 +1,13 @@
 import { assert, it } from "@effect/vitest";
-import { PositiveInt } from "@exodus/contracts";
 import {
+  PositiveInt,
   EntityVersion,
   ObservationEventId,
-  ObservationInstant,
   ObservationSubscriptionId,
   Revision,
   SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { ObservationInstant } from "@exodus/contracts/observation";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

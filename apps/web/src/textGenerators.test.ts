@@ -1,4 +1,4 @@
-import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { nextTextGeneratorId, textGeneratorBrand } from "./textGenerators";

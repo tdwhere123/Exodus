@@ -6,17 +6,17 @@ import {
   EventId,
   MessageId,
   NodeId,
-  OrchestratorMcpFailure,
-  type PeerLinkCreateInput,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
-  type RuntimeMode,
   RunId,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import type { PeerLinkCreateInput } from "@exodus/contracts/host";
+import type { RuntimeMode } from "@exodus/contracts/execution";
 import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/testkit/testProviderCapabilities.ts";
 import { expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";

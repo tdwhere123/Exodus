@@ -7,7 +7,12 @@
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type { IssueComment, IssueEvent, IssueState, IssueTemplate } from "@exodus/contracts";
+import type {
+  IssueComment,
+  IssueEvent,
+  IssueState,
+  IssueTemplate,
+} from "@exodus/contracts/workspace";
 import type { TrackerIssueSummary } from "@exodus/source-control-core/server/IssueTracker";
 
 import {

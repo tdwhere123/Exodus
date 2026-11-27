@@ -6,7 +6,7 @@ import type {
   DesktopPreviewRecordingInputEvent,
   PreviewAnnotationPayload,
   PreviewAnnotationRect,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { parseKeybindingShortcut } from "@exodus/shared/keybindings";
 import { app, shell } from "electron";

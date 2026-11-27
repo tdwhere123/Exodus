@@ -1,12 +1,11 @@
+import { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
-  CommandEnvelope,
   EditAboutMeCommand,
-  type PersonaCommand,
-  RequestId,
   ResetPersonaDocumentCommand,
-  Revision,
   PERSONA_DOCUMENT_MAX_BYTES,
-} from "@exodus/contracts/exodus";
+  type PersonaCommand,
+} from "@exodus/contracts/bot";
+import { RequestId, Revision } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

@@ -1,13 +1,13 @@
 // What a run touched, for a person reading the run: the issue that started it, the pull request a
 // step merged. Anything that touches something calls `noteReference`; a new kind of thing is a
 // new caller, and nothing else changes.
-import {
-  type IssueListEntry,
-  type IssueRef,
-  type IssueState,
-  type PullRequestRef,
-  WorkflowReferenceKind,
-} from "@exodus/contracts";
+import type {
+  IssueListEntry,
+  IssueRef,
+  IssueState,
+  PullRequestRef,
+} from "@exodus/contracts/workspace";
+import { WorkflowReferenceKind } from "@exodus/contracts/workflow";
 
 /** An issue by its web address, or as a trigger or a listing gave it. */
 export type IssueAddress =

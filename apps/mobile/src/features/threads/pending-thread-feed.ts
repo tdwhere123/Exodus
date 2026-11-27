@@ -1,4 +1,4 @@
-import { isCompactionCommandMessage } from "@exodus/contracts";
+import { isCompactionCommandMessage } from "@exodus/contracts/execution";
 import { LIVE_ACTIVITY_ROW_ID, type ThreadFeedEntry } from "../../lib/threadActivity";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { threadHasCaughtUpTo } from "@exodus/client-runtime/state/threads";

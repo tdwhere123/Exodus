@@ -1,4 +1,8 @@
-import type { PullRequestCheck, PullRequestChecks, PullRequestDetail } from "@exodus/contracts";
+import type {
+  PullRequestCheck,
+  PullRequestChecks,
+  PullRequestDetail,
+} from "@exodus/contracts/workspace";
 
 export function resolvePullRequestDetailChecks(
   detail: PullRequestDetail | null,

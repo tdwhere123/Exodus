@@ -1,7 +1,9 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { type ChatAttachment, type ModelSelection, TextGenerationError } from "@exodus/contracts";
+import type { ChatAttachment } from "@exodus/contracts/content";
+import type { ModelSelection } from "@exodus/contracts/execution";
+import { TextGenerationError } from "@exodus/contracts/workspace";
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@exodus/shared/git";
 import { extractJsonObject } from "@exodus/shared/schemaJson";
 

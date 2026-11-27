@@ -7,7 +7,9 @@ import {
   makeStoredThreadSnapshotEncoder,
   makeThreadCacheWriteOrder,
 } from "@exodus/client-runtime/platform";
-import { type EnvironmentId, ServerConfig, VcsListRefsResult } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { ServerConfig } from "@exodus/contracts/host";
+import { VcsListRefsResult } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

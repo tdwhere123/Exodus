@@ -10,7 +10,8 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { type ScopedThreadRef, type ThreadId } from "@exodus/contracts";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   CircleAlertIcon,
   CircleCheckIcon,

@@ -4,8 +4,8 @@ import type {
   OrchestrationV2NotificationSource,
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 
 type NotificationOutcome = OrchestrationV2Notification["outcome"];
 

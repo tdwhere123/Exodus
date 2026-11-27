@@ -1,15 +1,15 @@
 import { errorDisplayMessage } from "../../errors/translatable.ts";
+import type { AuthMcpClientAccess } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  type AuthMcpClientAccess,
-  type EnvironmentId,
+  resolveEnvironmentMachineKind,
   type EnvironmentMachineKind,
-  type OrchestrationV2TurnItem,
   type PeerLinkRequestAnswerInput,
   type PeerLinkName,
   type PeerLinkSummary,
-  resolveEnvironmentMachineKind,
   type ServerConfig,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import { isLocalLoopbackHost } from "@exodus/shared/hostClassification";
 import * as Option from "effect/Option";
 

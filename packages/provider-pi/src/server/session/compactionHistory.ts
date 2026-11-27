@@ -1,5 +1,5 @@
 import type { MaintenanceCompactionOutcome } from "@exodus/provider-core/server/ProviderAdapter";
-import type { RunId } from "@exodus/contracts";
+import type { RunId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

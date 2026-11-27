@@ -1,16 +1,15 @@
 import {
   PersonaIntegrityError,
-  type PersonaHistoryQueryRequest,
   documentKindFromSelector,
   emptyPersonaDocument,
   ownerFromSelector,
-  type BotId,
+  type PersonaHistoryQueryRequest,
   type PersonaDocumentSelector,
   type PersonaDocumentView,
   type PersonaHistoryEntry,
-  type PersonaVersionRefs,
-  type Revision,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import type { BotId, Revision } from "@exodus/contracts/protocol/identity";
+import type { PersonaVersionRefs } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 
 import { readVerifiedBlob } from "./PersonaBlobs.ts";

@@ -2,7 +2,6 @@ import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CheckpointId,
-  ChatAttachmentId,
   EnvironmentId,
   MessageId,
   NodeId,
@@ -13,13 +12,15 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
-  type ChatAttachment,
+} from "@exodus/contracts/protocol/identity";
+import { ChatAttachmentId, type ChatAttachment } from "@exodus/contracts/content";
+import {
+  OrchestrationV2UserInputQuestion,
   type ModelSelection,
   type OrchestrationV2AppThread,
   type OrchestrationV2ProviderThread,
-  OrchestrationV2UserInputQuestion,
   type OrchestrationV2ProviderTurn,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as PlatformError from "effect/PlatformError";
 import * as DateTime from "effect/DateTime";

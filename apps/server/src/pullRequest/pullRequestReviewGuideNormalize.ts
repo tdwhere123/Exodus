@@ -1,4 +1,7 @@
-import type { PullRequestReviewGuideExcerpt, PullRequestReviewGuideStop } from "@exodus/contracts";
+import type {
+  PullRequestReviewGuideExcerpt,
+  PullRequestReviewGuideStop,
+} from "@exodus/contracts/workspace";
 import type { ReviewGuideGenerationResult } from "@exodus/provider-core/server/textGeneration";
 import { unquoteGitPatchPath } from "@exodus/shared/gitPatchPath";
 

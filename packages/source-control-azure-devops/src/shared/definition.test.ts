@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@exodus/contracts";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import type { ChangeRequestProjectIdentity } from "@exodus/source-control-core/shared/definition";
 import {
   makeSourceControlDefinitionRegistry,

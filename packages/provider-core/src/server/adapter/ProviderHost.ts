@@ -1,9 +1,6 @@
-import type {
-  BackgroundScope,
-  ChatAttachment,
-  ServerSettings,
-  ServerSettingsError,
-} from "@exodus/contracts";
+import type { BackgroundScope } from "@exodus/contracts/execution";
+import type { ChatAttachment } from "@exodus/contracts/content";
+import type { ServerSettings, ServerSettingsError } from "@exodus/contracts/host";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";

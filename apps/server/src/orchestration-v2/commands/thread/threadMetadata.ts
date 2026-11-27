@@ -1,13 +1,11 @@
+import type { CommandId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  CommandId,
-  MessageId,
   OrchestrationV2AppThread,
   OrchestrationV2Command,
   OrchestrationV2DomainEvent,
   OrchestrationV2ServerCommand,
   OrchestrationV2ThreadProjection,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import {
   latestRootProviderFailure,
   usageLimitBlockedRun,

@@ -1,4 +1,4 @@
-import { WorkflowHook, WorkflowRunStatus } from "@exodus/contracts";
+import { WorkflowHook, WorkflowRunStatus } from "@exodus/contracts/workflow";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

@@ -1,11 +1,10 @@
-import {
-  ProviderDriverKind,
-  type ProviderInstanceId,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurn,
-} from "@exodus/contracts";
+import { ProviderDriverKind, type ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurn,
+} from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

@@ -1,4 +1,7 @@
-import type { OrchestrationV2Run, OrchestrationV2ThreadProjection } from "@exodus/contracts";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
 
 import { cancelledBeforeStart } from "./RestartBackgroundNote.ts";
 

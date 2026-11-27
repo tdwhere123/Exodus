@@ -1,23 +1,23 @@
-import { EventId } from "@exodus/contracts";
+import { EventId, RequestId, type BotId } from "@exodus/contracts/protocol/identity";
 import {
   BotArchiveCommand,
   BotDeletionJob,
-  type BotDeletionJobId,
-  type BotDeletionJobProgress,
   BotDeletionStep,
-  type BotId,
   BotPermanentDeleteCommand,
   BotPermanentDeletePayload,
   BotRestoreCommand,
   BotResumeDeletionCleanupCommand,
   BotResumeDeletionCleanupPayload,
-  RequestId,
+  type BotDeletionJobId,
+  type BotDeletionJobProgress,
   type BotArchiveImpact,
-  type CommandEnvelope,
-  type CommandError,
-  type CommandReceipt,
   type LifecycleCommand,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import type {
+  CommandEnvelope,
+  CommandError,
+  CommandReceipt,
+} from "@exodus/contracts/protocol/command";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";

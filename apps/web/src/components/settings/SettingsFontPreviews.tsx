@@ -1,4 +1,4 @@
-import type { ServerProviderSkill } from "@exodus/contracts";
+import type { ServerProviderSkill } from "@exodus/contracts/host";
 import { preloadPatchFile } from "@pierre/diffs/ssr";
 import { useAtomValue } from "@effect/atom-react";
 import * as Effect from "effect/Effect";

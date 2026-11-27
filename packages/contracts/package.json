@@ -7,21 +7,93 @@
   ],
   "type": "module",
   "exports": {
-    ".": {
-      "types": "./src/index.ts",
-      "import": "./src/index.ts"
+    "./host": {
+      "types": "./src/host/index.ts",
+      "import": "./src/host/index.ts"
     },
-    "./settings": {
-      "types": "./src/settings/settings.ts",
-      "import": "./src/settings/settings.ts"
+    "./host/settings": {
+      "types": "./src/host/settings/settings.ts",
+      "import": "./src/host/settings/settings.ts"
     },
-    "./relay": {
-      "types": "./src/transport/relay.ts",
-      "import": "./src/transport/relay.ts"
+    "./host/relay": {
+      "types": "./src/host/connection/relay.ts",
+      "import": "./src/host/connection/relay.ts"
     },
-    "./exodus": {
-      "types": "./src/exodus/index.ts",
-      "import": "./src/exodus/index.ts"
+    "./access": {
+      "types": "./src/access/index.ts",
+      "import": "./src/access/index.ts"
+    },
+    "./source": {
+      "types": "./src/source/index.ts",
+      "import": "./src/source/index.ts"
+    },
+    "./bot": {
+      "types": "./src/bot/index.ts",
+      "import": "./src/bot/index.ts"
+    },
+    "./conversation": {
+      "types": "./src/conversation/index.ts",
+      "import": "./src/conversation/index.ts"
+    },
+    "./conversation/timeline": {
+      "types": "./src/conversation/timeline/timeline.ts",
+      "import": "./src/conversation/timeline/timeline.ts"
+    },
+    "./execution": {
+      "types": "./src/execution/index.ts",
+      "import": "./src/execution/index.ts"
+    },
+    "./work": {
+      "types": "./src/work/index.ts",
+      "import": "./src/work/index.ts"
+    },
+    "./observation": {
+      "types": "./src/observation/index.ts",
+      "import": "./src/observation/index.ts"
+    },
+    "./automation": {
+      "types": "./src/automation/index.ts",
+      "import": "./src/automation/index.ts"
+    },
+    "./workflow": {
+      "types": "./src/workflow/index.ts",
+      "import": "./src/workflow/index.ts"
+    },
+    "./workspace": {
+      "types": "./src/workspace/index.ts",
+      "import": "./src/workspace/index.ts"
+    },
+    "./workspace/source-control": {
+      "types": "./src/workspace/source-control/index.ts",
+      "import": "./src/workspace/source-control/index.ts"
+    },
+    "./content": {
+      "types": "./src/content/index.ts",
+      "import": "./src/content/index.ts"
+    },
+    "./protocol/identity": {
+      "types": "./src/protocol/identity/index.ts",
+      "import": "./src/protocol/identity/index.ts"
+    },
+    "./protocol/command": {
+      "types": "./src/protocol/command/index.ts",
+      "import": "./src/protocol/command/index.ts"
+    },
+    "./protocol/projection": {
+      "types": "./src/protocol/projection/index.ts",
+      "import": "./src/protocol/projection/index.ts"
+    },
+    "./protocol/resource-ref": {
+      "types": "./src/protocol/resource-ref/notifications.ts",
+      "import": "./src/protocol/resource-ref/notifications.ts"
+    },
+    "./protocol/rpc": {
+      "types": "./src/protocol/rpc/index.ts",
+      "import": "./src/protocol/rpc/index.ts"
+    },
+    "./legacy-ade": {
+      "types": "./src/legacy-ade/index.ts",
+      "import": "./src/legacy-ade/index.ts"
     }
   },
   "scripts": {

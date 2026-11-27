@@ -1,11 +1,6 @@
-import type {
-  EditorId,
-  EnvironmentId,
-  ProjectId,
-  ProjectScript,
-  ResolvedKeybindingsConfig,
-  ThreadId,
-} from "@exodus/contracts";
+import type { EditorId, ProjectScript } from "@exodus/contracts/workspace";
+import type { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 
 import { scopeProjectRef } from "@exodus/client-runtime/environment";
 import { isScratchProject } from "@exodus/client-runtime/state/projects";

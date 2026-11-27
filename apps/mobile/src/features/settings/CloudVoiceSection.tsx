@@ -7,19 +7,20 @@ import {
   configuredSecretSources,
   secretRequestReference,
 } from "@exodus/client-runtime/secret-request";
+import { AuthSettingsWriteScope, type SecretProviderId } from "@exodus/contracts/access";
 import {
-  AuthSettingsWriteScope,
   CLOUD_SPEECH_LABELS,
   CLOUD_SPEECH_PROVIDER_NAMES,
   CloudSpeechProvider,
   CloudSpeechApiKey,
   CloudSpeechModelId,
-  isSecretReference,
   type CloudSpeechModel,
-  type SecretProviderId,
+} from "@exodus/contracts/content";
+import {
+  isSecretReference,
   type SettingsSecretValue,
   type VoiceTranscriptionDestination,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, useState } from "react";

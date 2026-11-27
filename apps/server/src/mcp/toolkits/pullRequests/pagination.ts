@@ -1,4 +1,5 @@
-import { NonNegativeInt, PullRequestListCursors, TrimmedNonEmptyString } from "@exodus/contracts";
+import { NonNegativeInt, TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
+import { PullRequestListCursors } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Schema from "effect/Schema";

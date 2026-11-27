@@ -1,9 +1,6 @@
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  SourceControlProviderKind,
-  type ClientSettings,
-} from "@exodus/contracts";
-import { EnvironmentId, ProjectId, type PullRequestDetailView } from "@exodus/contracts";
+import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@exodus/contracts/host";
+import { SourceControlProviderKind, type PullRequestDetailView } from "@exodus/contracts/workspace";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

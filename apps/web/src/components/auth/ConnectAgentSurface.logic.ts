@@ -1,9 +1,9 @@
 import {
+  parseMcpApprovalCode,
   type AuthMcpApprovalDecision,
   type AuthMcpApprovalDetails,
   type AuthMcpClientAccess,
-  parseMcpApprovalCode,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
 import { isLoopbackHost } from "@exodus/shared/preview";
 
 /**

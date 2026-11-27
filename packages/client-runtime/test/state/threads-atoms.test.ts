@@ -1,13 +1,11 @@
+import { EnvironmentId, EventId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import {
-  EnvironmentId,
-  EventId,
   ORCHESTRATION_V2_WS_METHODS,
-  TurnItemId,
   type OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadDetailSnapshot,
   type OrchestrationV2ThreadStreamItem,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

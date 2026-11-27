@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 
-import { ProviderInstanceId, type ProviderOptionSelection } from "@exodus/contracts";
+import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ProviderOptionSelection } from "@exodus/contracts/execution";
 import { getProviderOptionDescriptors } from "@exodus/shared/model";
 
 import type { ModelOption } from "../../lib/modelOptions";

@@ -1,6 +1,7 @@
 import { T, Var, useGT } from "gt-react";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
-import type { EnvironmentId, OrchestrationV2ProjectedTurnItem } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ProjectedTurnItem } from "@exodus/contracts/execution";
 import {
   isJsonToolText,
   toolCallLines,

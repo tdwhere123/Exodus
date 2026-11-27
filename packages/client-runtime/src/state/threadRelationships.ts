@@ -1,8 +1,8 @@
 import {
   isOrchestrationV2WorkActive,
   type OrchestrationV2ThreadShell,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 
 import type { ThreadStructure } from "./models.ts";

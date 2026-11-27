@@ -1,4 +1,4 @@
-import type { ServerProvider } from "@exodus/contracts";
+import type { ServerProvider } from "@exodus/contracts/host";
 
 export function getOnboardingProviderState(provider: ServerProvider | undefined) {
   if (provider === undefined) return "checking";

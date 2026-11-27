@@ -8,12 +8,9 @@ import {
 } from "@exodus/client-runtime/state/provider-instance-display";
 import { summarizeSubagentStatuses } from "@exodus/client-runtime/state/subagent-display";
 import { isActiveSubagentStatus } from "@exodus/client-runtime/state/subagentRuntime";
-import type {
-  EnvironmentId,
-  OrchestrationV2Subagent,
-  OrchestrationV2TurnItem,
-  ServerConfig,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2Subagent, OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ServerConfig } from "@exodus/contracts/host";
 import { Pressable, View, type ColorValue } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";

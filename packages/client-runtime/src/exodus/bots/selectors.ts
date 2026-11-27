@@ -1,14 +1,13 @@
-import type { ProjectId, ServerProvider } from "@exodus/contracts";
+import type { ProjectId, Bot, BotId } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
 import type {
   AvailableSkillEntry,
-  Bot,
   BotBatchCreateResultCard,
   BotBatchCreateResultItem,
-  BotId,
   BotModelReadiness,
   BotSkillConfig,
-  SkillId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import type { SkillId } from "@exodus/contracts/execution";
 import { evaluateBotModelReadiness } from "@exodus/shared/exodusModelReadiness";
 import {
   readBotSkillCatalog,

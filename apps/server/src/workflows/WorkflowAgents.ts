@@ -1,12 +1,10 @@
 import type {
   ModelSelection,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
-  ProjectId,
   ProviderInteractionMode,
   RuntimeMode,
-  ThreadId,
-} from "@exodus/contracts";
-import type { BotId } from "@exodus/contracts/exodus";
+} from "@exodus/contracts/execution";
+import type { ProjectId, ThreadId, BotId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

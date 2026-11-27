@@ -1,4 +1,4 @@
-import { VcsProcessExitError } from "@exodus/contracts";
+import { VcsProcessExitError } from "@exodus/contracts/workspace";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

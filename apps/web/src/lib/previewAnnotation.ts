@@ -1,4 +1,4 @@
-import type { PreviewAnnotationPayload } from "@exodus/contracts";
+import type { PreviewAnnotationPayload } from "@exodus/contracts/host";
 
 import { dataUrlToFile } from "./imageCompression";
 

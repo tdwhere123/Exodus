@@ -1,6 +1,8 @@
-import type { PullRequestReviewCommentDraft } from "@exodus/contracts";
+import {
+  PullRequestReviewCommentDraft as CommentSchema,
+  type PullRequestReviewCommentDraft,
+} from "@exodus/contracts/workspace";
 import * as Schema from "effect/Schema";
-import { PullRequestReviewCommentDraft as CommentSchema } from "@exodus/contracts";
 import type { PullRequestParams } from "./usePullRequestDiff";
 
 export type PendingReviewComment = PullRequestReviewCommentDraft & {

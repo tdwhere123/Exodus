@@ -1,4 +1,4 @@
-import { ProjectMonogramText } from "@exodus/contracts";
+import { ProjectMonogramText } from "@exodus/contracts/workspace";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 import { lucideIconNames } from "./lib/lucideIconByName";

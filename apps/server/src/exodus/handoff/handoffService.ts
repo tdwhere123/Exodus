@@ -1,15 +1,19 @@
-import { type MessageId, type ProjectId, type RunId, type ThreadId } from "@exodus/contracts";
 import {
-  type BotId,
-  type CompactionId,
-  type CompactionRecord,
-  type ExecutionCallerContext,
-  type ExecutionSnapshot,
-  type HandoffExcludedSource,
-  type SourceRef,
-  type SourceRevisionRef,
   SourceId,
-} from "@exodus/contracts/exodus";
+  type MessageId,
+  type ProjectId,
+  type RunId,
+  type ThreadId,
+  type BotId,
+} from "@exodus/contracts/protocol/identity";
+import type {
+  CompactionId,
+  CompactionRecord,
+  HandoffExcludedSource,
+} from "@exodus/contracts/conversation";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import type { ExecutionSnapshot } from "@exodus/contracts/execution";
+import type { SourceRef, SourceRevisionRef } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";

@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ProviderDriverKind } from "@exodus/contracts";
+import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 import * as ModelCatalog from "@exodus/provider-core/server/ModelCatalog";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";

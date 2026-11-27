@@ -1,4 +1,5 @@
-import { makeProviderSettingsSchema, SourceControlProviderKind } from "@exodus/contracts";
+import { makeProviderSettingsSchema } from "@exodus/contracts/host";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import {
   buildCommitUrl,
   changeRequestUrlBelow,

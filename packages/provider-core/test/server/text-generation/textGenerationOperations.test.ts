@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { ProviderInstanceId, TextGenerationError } from "@exodus/contracts";
+import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import { TextGenerationError } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 
 import { decodeJsonReply, fromRunner } from "../../../src/server/text-generation/textGenerationOperations.ts";

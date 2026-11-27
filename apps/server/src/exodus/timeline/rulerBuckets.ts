@@ -1,9 +1,9 @@
-import { PositiveInt, type ProjectId } from "@exodus/contracts";
+import { PositiveInt, type ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   ChapterAnchor,
   TimelineRulerBucket,
   type ChapterAnchorKind,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
 
 import type { ConversationTimelineEntry } from "../chapters/chapterStore.ts";
 

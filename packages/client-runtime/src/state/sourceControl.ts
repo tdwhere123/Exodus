@@ -1,4 +1,4 @@
-import { WS_METHODS } from "@exodus/contracts";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { Atom } from "effect/reactivity";
 
 import {

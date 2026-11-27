@@ -2,8 +2,8 @@ import {
   isRuntimeModeAbove,
   type ProviderInteractionMode,
   type RuntimeMode,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import type * as Ref from "effect/Ref";
 

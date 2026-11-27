@@ -1,4 +1,5 @@
-import { ProjectId, SourceControlProviderKind } from "@exodus/contracts";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
 import { appSignInTargetForRemote, sourceControlClients } from "../../src/source-control/sourceControlClients.ts";

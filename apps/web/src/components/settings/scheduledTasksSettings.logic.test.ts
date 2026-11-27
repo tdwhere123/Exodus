@@ -1,13 +1,12 @@
 import {
   EnvironmentId,
   ProjectId,
-  DEFAULT_SERVER_SETTINGS,
-  type ServerConfig,
   ProviderInstanceId,
   ScheduledTaskId,
-  type ScheduledTask,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { DEFAULT_SERVER_SETTINGS, type ServerConfig } from "@exodus/contracts/host";
+import type { ScheduledTask } from "@exodus/contracts/legacy-ade";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type {

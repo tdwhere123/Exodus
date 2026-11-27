@@ -5,7 +5,7 @@ import {
   presentPendingBackgroundWork,
   type PendingBackgroundWorkItem,
 } from "@exodus/client-runtime/state/thread-execution";
-import type { EnvironmentId, ThreadId } from "@exodus/contracts";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Haptics from "expo-haptics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { Pressable, ScrollView, View } from "react-native";

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { SecretProviderId, type SimlockDeviceHostConfig } from "@exodus/contracts";
+import { SecretProviderId } from "@exodus/contracts/access";
+import type { SimlockDeviceHostConfig } from "@exodus/contracts/workspace";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";

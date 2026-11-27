@@ -1,20 +1,18 @@
 import { NodeHttpServer } from "@effect/platform-node";
 import {
   EnvironmentId,
-  OrchestratorMcpFailure,
   ProjectId,
   ProviderInstanceId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
-import {
   BindingId,
   BotId,
   ConversationId,
-  CreateBotsToolName,
-  ToolId,
-  type ExecutionCallerContext,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { CreateBotsToolName } from "@exodus/contracts/bot";
+import { ToolId } from "@exodus/contracts/execution";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import { expect, it } from "@effect/vitest";
 import { Tool, Toolkit } from "effect/ai";
 import * as Cause from "effect/Cause";

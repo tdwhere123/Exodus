@@ -3,12 +3,12 @@ import {
   NodeId,
   ProviderDriverKind,
   ProviderInstanceId,
-  ProviderSetupError,
   ProviderThreadId,
   ProviderTurnId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { ProviderSetupError } from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

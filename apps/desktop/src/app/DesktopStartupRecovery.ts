@@ -1,4 +1,4 @@
-import type { DesktopUpdateState } from "@exodus/contracts";
+import type { DesktopUpdateState } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";

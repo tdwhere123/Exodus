@@ -1,5 +1,5 @@
 import type { DeviceHubAccess } from "@exodus/client-runtime/device/hub-access";
-import type { PreviewStreamHostSetup } from "@exodus/contracts";
+import type { PreviewStreamHostSetup } from "@exodus/contracts/workspace";
 import type {
   PreviewStreamControl,
   PreviewStreamDownload,

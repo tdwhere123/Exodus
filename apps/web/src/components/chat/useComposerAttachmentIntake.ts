@@ -2,11 +2,11 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import type { ChatComposerProps } from "./ChatComposer";
 import {
-  type ChatFileAttachment,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-} from "@exodus/contracts";
+  type ChatFileAttachment,
+} from "@exodus/contracts/content";
 import {
   type ComposerContextReference,
   collectInlineContextIds,

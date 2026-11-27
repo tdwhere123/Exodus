@@ -1,4 +1,4 @@
-import { AuthSessionId } from "@exodus/contracts";
+import { AuthSessionId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 

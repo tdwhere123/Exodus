@@ -4,12 +4,9 @@ import { T, useGT, useMessages, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import {
-  AuthProvidersManageScope,
-  AuthOrchestrationReadScope,
-  type EnvironmentId,
-  type ServerProvider,
-} from "@exodus/contracts";
+import { AuthProvidersManageScope, AuthOrchestrationReadScope } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
 import { sessionPermissionsUnavailableMessage } from "@exodus/shared/authScopeOptions";
 import * as Cause from "effect/Cause";

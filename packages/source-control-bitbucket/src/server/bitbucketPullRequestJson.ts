@@ -16,8 +16,8 @@ import type {
   PullRequestReviewThread,
   PullRequestReviewerCandidate,
   PullRequestState,
-} from "@exodus/contracts";
-import { TrimmedNonEmptyString } from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import { decodeJsonResult } from "@exodus/shared/schemaJson";
 
 import { dedupeChecks } from "@exodus/source-control-core/server/pullRequestChecks";

@@ -1,12 +1,9 @@
 import { msg } from "gt-i18n";
 import { type MarkedText, markedTextEnglish } from "../errors/translatable.ts";
-import {
-  type EnvironmentId,
-  ProjectId,
-  type ProjectReadFileResult,
-  type ScopedProjectRef,
-  WS_METHODS,
-} from "@exodus/contracts";
+import { ProjectId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ProjectReadFileResult } from "@exodus/contracts/workspace";
+import type { ScopedProjectRef } from "@exodus/contracts/host";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

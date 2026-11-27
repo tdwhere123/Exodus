@@ -1,4 +1,4 @@
-import { PI_DRIVER_KIND } from "@exodus/contracts";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import { describe, expect, it } from "vite-plus/test";
 
 import { getProviderClient, providerClients } from "../../src/providers/providerClients.ts";

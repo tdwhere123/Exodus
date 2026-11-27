@@ -1,5 +1,5 @@
 // Trust relay headers only with a mint-key-signed proof; otherwise handle the webhook as a direct request.
-import { RelayHookDeliveryProofPayload } from "@exodus/contracts/relay";
+import { RelayHookDeliveryProofPayload } from "@exodus/contracts/host/relay";
 import {
   normalizeRelayIssuer,
   RELAY_HOOK_DELIVERY_HEADER,

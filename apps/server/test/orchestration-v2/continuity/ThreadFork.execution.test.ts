@@ -18,7 +18,7 @@ import {
   ScheduledTaskId,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import {
   CodexProviderCapabilitiesV2,
   ClaudeProviderCapabilitiesV2,

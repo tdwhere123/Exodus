@@ -1,8 +1,5 @@
 import {
   McpCapabilityUnavailableError,
-  OrchestratorMcpEnvironmentTarget,
-  OrchestratorMcpFailure,
-  PositiveInt,
   PullRequestCheck,
   PullRequestCommentKind,
   PullRequestChecksState,
@@ -19,9 +16,12 @@ import {
   PullRequestVisibility,
   PullRequestWatchUntil,
   ThreadPullRequestLinkSource,
-  TrimmedNonEmptyString,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import {
+  OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpFailure,
+} from "@exodus/contracts/legacy-ade";
+import { PositiveInt, TrimmedNonEmptyString, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as Tool from "effect/ai/Tool";

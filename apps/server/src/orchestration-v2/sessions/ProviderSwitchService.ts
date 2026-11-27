@@ -1,9 +1,5 @@
-import {
-  ModelSelection,
-  OrchestrationV2ThreadProjection,
-  ProviderSessionId,
-  ThreadId,
-} from "@exodus/contracts";
+import { ModelSelection, OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import { ProviderSessionId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { modelSelectionsEqual } from "@exodus/shared/model";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

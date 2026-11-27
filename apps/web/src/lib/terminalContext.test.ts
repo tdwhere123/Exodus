@@ -1,4 +1,4 @@
-import { ThreadId } from "@exodus/contracts";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 import { collectComposerContextReferences } from "@exodus/shared/composerContextReferences";
 import { terminalContextRecord } from "./composerContextRecords";

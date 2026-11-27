@@ -4,8 +4,8 @@ import {
   ProjectId,
   ProviderInstanceId,
   ScheduledTaskId,
-  type ScheduledTask,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ScheduledTask } from "@exodus/contracts/legacy-ade";
 import { Atom } from "effect/reactivity";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";

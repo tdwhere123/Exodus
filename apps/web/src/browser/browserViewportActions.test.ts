@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  EnvironmentId,
-  type PreviewViewportSetting,
-  ThreadId,
-  type PreviewSessionSnapshot,
-} from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { PreviewViewportSetting, PreviewSessionSnapshot } from "@exodus/contracts/workspace";
 
 const mocks = vi.hoisted(() => ({
   resize: Symbol("preview-resize"),

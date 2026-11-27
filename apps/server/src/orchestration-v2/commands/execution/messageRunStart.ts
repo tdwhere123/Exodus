@@ -1,19 +1,18 @@
-import {
-  type ModelSelection,
-  type OrchestrationV2ContextHandoff,
-  type OrchestrationV2ContextTransfer,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2RunAttempt,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
-  type RunId,
-  type ThreadId,
-} from "@exodus/contracts";
+import type {
+  ModelSelection,
+  OrchestrationV2ContextHandoff,
+  OrchestrationV2ContextTransfer,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2Run,
+  OrchestrationV2RunAttempt,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
+import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { modelSelectionsEqual } from "@exodus/shared/model";
 import { modelSwitchSince } from "../../policy/modelSwitch.ts";
 import { contextBoundaryOrdinal } from "../../policy/messages/contextBoundary.ts";

@@ -1,13 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@exodus/client-runtime/environment";
-import {
-  type DesktopPreviewColorScheme,
-  type DesktopPreviewFavicon,
-  type PreviewEvent,
-  type PreviewListResult,
-  type PreviewSessionSnapshot,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+import type {
+  DesktopPreviewColorScheme,
+  DesktopPreviewFavicon,
+  ScopedThreadRef,
+} from "@exodus/contracts/host";
+import type {
+  PreviewEvent,
+  PreviewListResult,
+  PreviewSessionSnapshot,
+} from "@exodus/contracts/workspace";
 import { Atom } from "effect/reactivity";
 
 import { PREVIEW_RECENT_URL_LIMIT } from "./components/preview/previewConstants";

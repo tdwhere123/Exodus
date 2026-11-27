@@ -1,5 +1,5 @@
-import { EnvironmentId } from "@exodus/contracts";
-import { RelayManagedEndpoint } from "@exodus/contracts/relay";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { RelayManagedEndpoint } from "@exodus/contracts/host/relay";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";

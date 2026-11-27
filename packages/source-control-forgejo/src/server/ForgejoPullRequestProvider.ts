@@ -1,8 +1,12 @@
-import { resolvePullRequestAuthorFilter, SourceControlProviderKind } from "@exodus/contracts";
+import {
+  resolvePullRequestAuthorFilter,
+  SourceControlProviderKind,
+  type PullRequestCapabilities,
+  type PullRequestViewerPermissions,
+} from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Result from "effect/Result";
-import type { PullRequestCapabilities, PullRequestViewerPermissions } from "@exodus/contracts";
 import { decodeJsonResult } from "@exodus/shared/schemaJson";
 import * as ForgejoCli from "./ForgejoCli.ts";
 import { parseDiffFileRevisions } from "@exodus/source-control-core/server/diffFileRevisions";

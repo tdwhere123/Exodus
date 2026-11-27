@@ -2,9 +2,9 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ServerProvider,
-} from "@exodus/contracts";
-import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/settings";
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host/settings";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

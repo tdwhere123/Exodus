@@ -1,4 +1,4 @@
-import { CommandId } from "@exodus/contracts";
+import { CommandId } from "@exodus/contracts/protocol/identity";
 import { randomUuidV4 } from "@exodus/provider-core/server/randomUuid";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as Effect from "effect/Effect";

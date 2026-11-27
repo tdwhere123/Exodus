@@ -3,13 +3,9 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@exodus/client-runtime/environment";
-import type {
-  DeviceServiceState,
-  EnvironmentId,
-  PreviewSessionSnapshot,
-  ScopedThreadRef,
-  ThreadId,
-} from "@exodus/contracts";
+import type { DeviceServiceState, PreviewSessionSnapshot } from "@exodus/contracts/workspace";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { AsyncResult } from "effect/reactivity";
 
 import { getClientSettings } from "../../hooks/useSettings";

@@ -12,8 +12,8 @@ import {
 } from "@exodus/client-runtime/issue-selection";
 import { isSelected, toggleSelection } from "@exodus/client-runtime/pull-request-selection";
 import { executeAtomQuery, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   IssueAssigneeCandidate,
   IssueComment,
   IssueDetail,
@@ -25,8 +25,8 @@ import type {
   IssueReaction,
   IssueRef,
   PullRequestRef,
-  ScopedThreadRef,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import {
   CheckIcon,
   ChevronDownIcon,

@@ -1,6 +1,6 @@
 import { resolveAssetUrl } from "@exodus/client-runtime/state/assets";
 import { executeAtomQuery } from "@exodus/client-runtime/state/runtime";
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
 import { appAtomRegistry, subscribeAtomChanges } from "./rpc/atomRegistry";
 import { assetEnvironment } from "./state/assets";

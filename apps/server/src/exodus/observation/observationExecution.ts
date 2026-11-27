@@ -1,24 +1,25 @@
-import { NonNegativeInt } from "@exodus/contracts";
 import {
+  NonNegativeInt,
   ObservationDeliveryId,
   ObservationEventId,
   RequestId,
-  SourceRevisionRef,
-  SealedObservationAction,
-  StartWorkerResult,
-  THIN_OBSERVATION_WAKE_MAX_REFS,
-  ThinObservationWakeHeader,
-  WorkStartWorkerCommand,
-  type CommandError,
   type BotId,
-  type SealedObservationDisclosure,
   type Revision,
   type SourceDisclosureId,
+} from "@exodus/contracts/protocol/identity";
+import { SourceRevisionRef } from "@exodus/contracts/source";
+import {
+  SealedObservationAction,
+  THIN_OBSERVATION_WAKE_MAX_REFS,
+  ThinObservationWakeHeader,
+  type SealedObservationDisclosure,
   type ObservationDelivery,
   type ObservationEvent,
   type ObservationRule,
   type ObservationSubscription,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/observation";
+import { StartWorkerResult, WorkStartWorkerCommand } from "@exodus/contracts/work";
+import type { CommandError } from "@exodus/contracts/protocol/command";
 import {
   BUILTIN_OBSERVATION_SOURCE_KINDS as builtins,
   EnvironmentSourceRegistry,

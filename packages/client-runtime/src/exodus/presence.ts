@@ -1,12 +1,14 @@
-import type { ProjectId, ServerProvider, ThreadId } from "@exodus/contracts";
 import type {
+  ProjectId,
+  ThreadId,
   Bot,
   BotId,
-  BotModelReadiness,
   ConversationId,
   DeliveryId,
   WorkItemId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
+import type { BotModelReadiness } from "@exodus/contracts/bot";
 
 import {
   pendingAttentionItems,

@@ -1,20 +1,24 @@
 import {
   AuthSessionId,
-  type AuthEnvironmentScope,
+  EnvironmentId,
+  EventId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import type { AuthEnvironmentScope } from "@exodus/contracts/access";
+import {
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
   EnvironmentHttpApi,
-  EnvironmentId,
-  EventId,
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+} from "@exodus/contracts/host";
+import {
   OrchestrationV2AppThread,
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
   OrchestrationV2ThreadTranscript,
-  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@exodus/contracts/content";
 import { expect, it } from "@effect/vitest";
 import { threadTranscriptHeader } from "@exodus/shared/threadTranscript";
 import * as Effect from "effect/Effect";

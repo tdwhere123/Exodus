@@ -1,4 +1,5 @@
-import type { ConversationId, ForkProjection, PiModelSelection } from "@exodus/contracts/exodus";
+import type { ConversationId, PiModelSelection } from "@exodus/contracts/protocol/identity";
+import type { ForkProjection } from "@exodus/contracts/conversation";
 
 import { selectBotById } from "../bots/selectors.ts";
 import type { DomainProjectionState } from "../projectionReducer.ts";

@@ -1,4 +1,4 @@
-import type { ProjectEntry } from "@exodus/contracts";
+import type { ProjectEntry } from "@exodus/contracts/workspace";
 import { isWindowsAbsolutePath, isHostPath } from "@exodus/shared/path";
 
 export interface FileBreadcrumb {

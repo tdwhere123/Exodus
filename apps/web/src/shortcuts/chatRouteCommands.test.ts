@@ -1,4 +1,5 @@
-import { DEFAULT_CLIENT_SETTINGS, EnvironmentId, ProjectId } from "@exodus/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/host";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { AnyRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 

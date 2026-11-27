@@ -1,4 +1,4 @@
-import type { DesktopUpdateChannel, DesktopUpdateReleaseNote } from "@exodus/contracts";
+import type { DesktopUpdateChannel, DesktopUpdateReleaseNote } from "@exodus/contracts/host";
 
 import { desktopUpdateChannelOf } from "@exodus/shared/cliRelease";
 

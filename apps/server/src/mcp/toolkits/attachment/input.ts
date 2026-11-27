@@ -1,4 +1,4 @@
-import { ChatFileAttachment, ChatImageAttachment } from "@exodus/contracts";
+import { ChatFileAttachment, ChatImageAttachment } from "@exodus/contracts/content";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 

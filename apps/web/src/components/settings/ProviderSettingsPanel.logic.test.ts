@@ -1,9 +1,6 @@
-import {
-  AuthProvidersManageScope,
-  ProjectId,
-  ProviderInstanceId,
-  type ServerSettings,
-} from "@exodus/contracts";
+import { AuthProvidersManageScope } from "@exodus/contracts/access";
+import { ProjectId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ServerSettings } from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

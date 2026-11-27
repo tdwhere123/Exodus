@@ -4,7 +4,8 @@ import { AppText } from "./ui/AppText";
 import { Image } from "expo-image";
 import { memo, useLayoutEffect, useMemo, useState } from "react";
 import { View } from "react-native";
-import type { EnvironmentId, ProjectIconOverride } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ProjectIconOverride } from "@exodus/contracts/workspace";
 import {
   getProjectFaviconCacheKey,
   getProjectFaviconResourceKey,

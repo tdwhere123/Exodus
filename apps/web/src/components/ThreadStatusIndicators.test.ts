@@ -1,5 +1,9 @@
-import { SourceControlProviderKind } from "@exodus/contracts";
-import { ProjectId, type PullRequestSummary, type VcsStatusResult } from "@exodus/contracts";
+import {
+  SourceControlProviderKind,
+  type PullRequestSummary,
+  type VcsStatusResult,
+} from "@exodus/contracts/workspace";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "@effect/vitest";
 
 import {

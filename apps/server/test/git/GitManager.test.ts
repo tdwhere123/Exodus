@@ -1,6 +1,15 @@
 import * as BackgroundPolicy from "../../src/background/BackgroundPolicy.ts";
 import * as VcsStatusBroadcaster from "../../src/vcs/VcsStatusBroadcaster.ts";
-import { type PullRequestActionInput, SourceControlProviderKind } from "@exodus/contracts";
+import {
+  SourceControlProviderKind,
+  GitCommandError,
+  SourceControlProviderError as SourceControlProviderFailure,
+  TextGenerationError,
+  type PullRequestActionInput,
+  type ChangeRequest,
+  type GitActionProgressEvent,
+  type GitPreparePullRequestThreadInput,
+} from "@exodus/contracts/workspace";
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -24,27 +33,19 @@ import * as TestClock from "effect/testing/TestClock";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { ChildProcessSpawner } from "effect/process";
 import { expect } from "vite-plus/test";
-import type {
-  ChangeRequest,
-  GitActionProgressEvent,
-  GitPreparePullRequestThreadInput,
-  ModelSelection,
-} from "@exodus/contracts";
+import type { ModelSelection } from "@exodus/contracts/execution";
 
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import {
-  DEFAULT_SERVER_SETTINGS,
   EventId,
-  GitCommandError,
   MessageId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
-  SourceControlProviderError as SourceControlProviderFailure,
-  TextGenerationError,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as TextGeneration from "../../src/textGeneration/TextGeneration.ts";
 import { fromRunner, decodeJsonReply } from "@exodus/provider-core/server/textGenerationOperations";

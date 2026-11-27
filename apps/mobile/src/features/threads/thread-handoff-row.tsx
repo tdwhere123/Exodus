@@ -12,14 +12,13 @@ import {
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
 } from "@exodus/client-runtime/state/provider-instance-display";
+import type { EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   ModelSelection,
   OrchestrationV2ModelSwitch,
   OrchestrationV2ProjectedTurnItem,
-  ProviderInstanceId,
-  ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react-native";
 import { useMemo } from "react";

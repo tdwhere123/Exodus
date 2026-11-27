@@ -1,5 +1,5 @@
 import type { DeviceHubAccess } from "@exodus/client-runtime/state/deviceHubAccess";
-import type { DevicePermission, DeviceSummary, DeviceTextSize } from "@exodus/contracts";
+import type { DevicePermission, DeviceSummary, DeviceTextSize } from "@exodus/contracts/workspace";
 import { ChevronDown, X } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { msg, T, useGT, useMessages } from "gt-react";

@@ -1,9 +1,9 @@
 import {
   SERVER_EXIT_CODE_STATE_DIR_OWNED,
   DesktopBackendBootstrap,
-  type DesktopBackendBootstrap as DesktopBackendBootstrapValue,
   DesktopTelemetryControlMessage,
-} from "@exodus/contracts";
+  type DesktopBackendBootstrap as DesktopBackendBootstrapValue,
+} from "@exodus/contracts/host";
 import {
   DATABASE_MIGRATION_PROGRESS_MESSAGE,
   DATABASE_MIGRATIONS_FINISHED_MESSAGE,

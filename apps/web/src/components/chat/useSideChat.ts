@@ -1,7 +1,8 @@
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { m } from "~/i18n/messages";
-import type { ModelSelection, RuntimeMode, ScopedThreadRef } from "@exodus/contracts";
+import type { ModelSelection, RuntimeMode } from "@exodus/contracts/execution";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
 import type { StartThreadTurnInput } from "@exodus/client-runtime/operations";
 import {

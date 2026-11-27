@@ -1,10 +1,6 @@
-import {
-  isListedThreadLineage,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@exodus/contracts";
+import { isListedThreadLineage } from "@exodus/contracts/execution";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { EnvironmentMachineKind, ScopedThreadRef } from "@exodus/contracts/host";
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@exodus/shared/paletteSearch";
 
 import type { EnvironmentThreadShell } from "../state/models.ts";

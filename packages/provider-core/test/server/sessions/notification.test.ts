@@ -2,12 +2,11 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   MessageId,
   NodeId,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
   RunId,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2Subagent, OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
 import { backgroundWorkNotification, notificationTurnItem } from "../../../src/server/sessions/notification.ts";

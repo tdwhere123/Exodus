@@ -8,7 +8,7 @@ import {
   EnvironmentThemeFile,
   EnvironmentThemeId,
   environmentThemeFileHasColors,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { fromJsonStringPretty, fromLenientJson } from "@exodus/shared/schemaJson";
 import { BUILT_IN_THEME_IDS, UNPUBLISHABLE_THEME_IDS } from "@exodus/shared/themePalettes";
 import * as Config from "effect/Config";

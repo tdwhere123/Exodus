@@ -1,23 +1,22 @@
-import type {
-  ApplicationStoredEvent,
-  OrchestrationProjectShell,
-  OrchestrationV2OlderSettledCount,
-  OrchestrationV2OlderSettledThreads,
-  OrchestrationV2ShellSnapshot,
-  OrchestrationV2ThreadShell,
-  OrchestrationV2ThreadShellSnapshot,
-  OrchestrationV2ShellStreamItem,
-  OrchestrationV2StoredEvent,
-  ProjectId,
-  ThreadId,
-} from "@exodus/contracts";
+import type { ApplicationStoredEvent } from "@exodus/contracts/protocol/projection";
+import {
+  OrchestrationProjectShell as ProjectShellSchema,
+  type OrchestrationProjectShell,
+} from "@exodus/contracts/workspace";
 import {
   isListedThreadLineage,
   isLiveSubagentShell,
   isOlderSettledThreadShell,
-  OrchestrationProjectShell as ProjectShellSchema,
   OrchestrationV2ThreadShell as ThreadShellSchema,
-} from "@exodus/contracts";
+  type OrchestrationV2OlderSettledCount,
+  type OrchestrationV2OlderSettledThreads,
+  type OrchestrationV2ShellSnapshot,
+  type OrchestrationV2ThreadShell,
+  type OrchestrationV2ThreadShellSnapshot,
+  type OrchestrationV2ShellStreamItem,
+  type OrchestrationV2StoredEvent,
+} from "@exodus/contracts/execution";
+import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { turnItemCanChangeUserWait } from "@exodus/shared/agentAwareness";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - a synchronous digest of a few project rows.

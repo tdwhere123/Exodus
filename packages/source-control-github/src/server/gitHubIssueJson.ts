@@ -1,6 +1,6 @@
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { TrimmedNonEmptyString } from "@exodus/contracts";
+import { TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import type {
   IssueActor,
   IssueComment,
@@ -11,7 +11,7 @@ import type {
   IssueTemplate,
   IssueViewerPermissions,
   PullRequestState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { decodeJsonResult } from "@exodus/shared/schemaJson";
 import type { TrackerIssueSummary } from "@exodus/source-control-core/server/IssueTracker";
 

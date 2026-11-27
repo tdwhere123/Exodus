@@ -5,7 +5,7 @@ import { StackActions, useNavigation, type StaticScreenProps } from "@react-navi
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import type { PullRequestReviewVerdict } from "@exodus/contracts";
+import type { PullRequestReviewVerdict } from "@exodus/contracts/workspace";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";

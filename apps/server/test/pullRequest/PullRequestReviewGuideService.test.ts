@@ -10,15 +10,15 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Queue from "effect/Queue";
 import * as Tracer from "effect/Tracer";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
 import {
-  ProjectId,
   GitCommandError,
   type PullRequestActivity,
   type PullRequestDetail,
   type PullRequestStack,
   type PullRequestRef,
-  type RepositoryOrigin,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { RepositoryOrigin } from "@exodus/contracts/host";
 
 import * as ServerConfig from "../../src/config.ts";
 import * as SqlitePersistence from "../../src/persistence/Sqlite.ts";

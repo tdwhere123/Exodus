@@ -3,7 +3,8 @@ import {
   RelayConnectionTarget,
   SshConnectionTarget,
 } from "@exodus/client-runtime/connection";
-import { buildRemoteOpenUrl, EnvironmentId } from "@exodus/contracts";
+import { buildRemoteOpenUrl } from "@exodus/contracts/workspace";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { remoteFallbackEditors, resolveRemoteOpenState } from "./remoteOpen";

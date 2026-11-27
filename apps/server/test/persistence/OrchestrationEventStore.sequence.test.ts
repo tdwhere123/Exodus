@@ -1,4 +1,9 @@
-import { CommandId, EventId, ProviderSessionId, ThreadId } from "@exodus/contracts";
+import {
+  CommandId,
+  EventId,
+  ProviderSessionId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import { assert, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";

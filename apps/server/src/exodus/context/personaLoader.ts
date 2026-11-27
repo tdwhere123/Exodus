@@ -1,4 +1,5 @@
-import { personaVersionRefsFromDocuments, type InternalFault } from "@exodus/contracts/exodus";
+import { personaVersionRefsFromDocuments } from "@exodus/contracts/bot";
+import type { InternalFault } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";

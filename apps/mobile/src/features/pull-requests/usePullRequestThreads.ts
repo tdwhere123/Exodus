@@ -15,10 +15,12 @@ import { threadPullRequestLinkMode } from "@exodus/client-runtime/thread-pull-re
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
-  ThreadId,
-  type PullRequestDetail,
-  type PullRequestLinkedThreadsResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  PullRequestDetail,
+  PullRequestLinkedThreadsResult,
+} from "@exodus/contracts/workspace";
 import { formatComposerContextReference } from "@exodus/shared/composerContextReferences";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";

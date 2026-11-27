@@ -4,8 +4,8 @@ import {
   isReasoningControl,
   selectableProviderOptionChoices,
 } from "@exodus/client-runtime/model-traits";
-import type { ProviderOptionDescriptor, RuntimeMode } from "@exodus/contracts";
-import type { EffortDisplay } from "@exodus/contracts/settings";
+import type { ProviderOptionDescriptor, RuntimeMode } from "@exodus/contracts/execution";
+import type { EffortDisplay } from "@exodus/contracts/host/settings";
 import { getProviderOptionCurrentLabel } from "@exodus/shared/model";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide-react";

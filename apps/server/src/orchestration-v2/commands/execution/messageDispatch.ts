@@ -1,15 +1,15 @@
 import { ReturnUnreadSteer } from "../../../exodus/runtime/executionDispatch.ts";
 import type { makeQueueMutationCommands } from "./queueMutations.ts";
-import {
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2RunAttempt,
-  type OrchestrationV2ThreadProjection,
-  type RunId,
-} from "@exodus/contracts";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2Run,
+  OrchestrationV2RunAttempt,
+  OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
+import type { RunId } from "@exodus/contracts/protocol/identity";
 import { isPlaceholderThreadTitle } from "../../policy/messages/placeholderThreadTitle.ts";
 import { DispatchExecutionSnapshot } from "../../../exodus/runtime/executionSnapshots.ts";
 import * as DateTime from "effect/DateTime";

@@ -1,11 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Canonical filter digest hashes config deterministically and synchronously.
 import * as NodeCrypto from "node:crypto";
-import {
-  IssueListState,
-  IssueTrackerKind,
-  PositiveInt,
-  TrimmedNonEmptyString,
-} from "@exodus/contracts";
+import { IssueListState, IssueTrackerKind } from "@exodus/contracts/workspace";
+import { PositiveInt, TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import {
   BUILTIN_OBSERVATION_SOURCE_KINDS,
   defineEnvironmentSource,

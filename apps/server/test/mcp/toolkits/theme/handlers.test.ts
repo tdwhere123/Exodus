@@ -1,10 +1,6 @@
 import { expect, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  type EnvironmentThemeFile,
-  ProviderInstanceId,
-  ThreadId,
-} from "@exodus/contracts";
+import { EnvironmentId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { EnvironmentThemeFile } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";

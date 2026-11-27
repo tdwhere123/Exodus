@@ -1,9 +1,6 @@
-import {
-  PERSONA_DOCUMENT_MAX_BYTES,
-  type ExecutionCallerContext,
-  type PersonaVersionRefs,
-  type ToolId,
-} from "@exodus/contracts/exodus";
+import { PERSONA_DOCUMENT_MAX_BYTES } from "@exodus/contracts/bot";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import type { PersonaVersionRefs, ToolId } from "@exodus/contracts/execution";
 import type { ProviderAdapterV2TurnInput } from "@exodus/provider-core/server/ProviderAdapter";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

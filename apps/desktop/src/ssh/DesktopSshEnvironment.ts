@@ -2,7 +2,7 @@ import type {
   DesktopDiscoveredSshHost,
   DesktopSshEnvironmentBootstrap,
   DesktopSshEnvironmentTarget,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { CLI_RELEASE_BASE_URL_ENV } from "@exodus/shared/cliRelease";
 import * as NetService from "@exodus/shared/Net";
 import * as SshAuth from "@exodus/ssh/auth";

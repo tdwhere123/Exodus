@@ -1,4 +1,4 @@
-import type { ServerConfig } from "@exodus/contracts";
+import type { ServerConfig } from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolveEnvironmentIconPickerLock } from "./EnvironmentIconPicker";

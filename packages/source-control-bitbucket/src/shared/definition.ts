@@ -1,9 +1,6 @@
-import {
-  makeProviderSettingsSchema,
-  SettingsSecretValue,
-  SourceControlProviderKind,
-  TrimmedString,
-} from "@exodus/contracts";
+import { makeProviderSettingsSchema, SettingsSecretValue } from "@exodus/contracts/host";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
+import { TrimmedString } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {

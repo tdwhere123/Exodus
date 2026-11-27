@@ -8,11 +8,8 @@ import type {
   ProviderMaintenanceCapabilities,
   ProviderMaintenanceCommandAction,
 } from "./maintenance.ts";
-import {
-  ProviderDriverKind,
-  type ServerProvider,
-  type ServerProviderVersionAdvisory,
-} from "@exodus/contracts";
+import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider, ServerProviderVersionAdvisory } from "@exodus/contracts/host";
 import { compareSemverVersions, satisfiesSemverRange } from "@exodus/shared/semver";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { resolveCommandPath } from "@exodus/shared/shell";

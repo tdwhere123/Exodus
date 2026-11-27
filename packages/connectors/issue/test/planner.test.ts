@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { IssueTrackerKind } from "@exodus/contracts";
-import { ObservationInstant } from "@exodus/contracts/exodus";
+import { IssueTrackerKind } from "@exodus/contracts/workspace";
+import { ObservationInstant } from "@exodus/contracts/observation";
 import { ScopedObservationSubscription } from "@exodus/observation-core/collector";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
 import { collectComposerContextReferences } from "@exodus/shared/composerContextReferences";

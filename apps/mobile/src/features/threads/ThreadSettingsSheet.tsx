@@ -6,21 +6,23 @@ import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { createV5StackNavigator as createNativeStackNavigator } from "../../native/createV5StackNavigator";
 import { useSheetStackOptions } from "../layout/nested-stacks";
-import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@exodus/contracts";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@exodus/contracts/host";
+import {
+  ProviderInstanceId,
+  type EnvironmentId,
+  type ProjectId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import {
   modelPreferencesMigrationPatch,
   resolveModelPreferences,
 } from "@exodus/shared/serverSettings";
 import type {
-  EnvironmentId,
   ModelSelection,
-  ProjectId,
   ProviderOptionDescriptor,
   ProviderOptionSelection,
   RuntimeMode,
-  ServerSettings,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import type { LegendListRenderItemProps } from "@legendapp/list/react-native";
 import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";

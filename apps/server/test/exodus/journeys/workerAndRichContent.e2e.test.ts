@@ -1,33 +1,34 @@
 import { assert, expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
-  OrchestrationV2ConversationMessageJson,
   MessageId,
   ProviderInstanceId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
-import {
   EntityVersion,
   ObservationDeliveryId,
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
   Revision,
+  SourceId,
+} from "@exodus/contracts/protocol/identity";
+import { OrchestrationV2ConversationMessageJson, ToolId } from "@exodus/contracts/execution";
+import {
   RichActionId,
   RichComponentId,
   RichViewActionCommand,
   RichViewId,
-  SourceId,
+} from "@exodus/contracts/content";
+import {
   StartWorkerResult,
-  ToolId,
   WorkCancelCommand,
   WorkMarkUiDeliveredCommand,
   WorkMarkUserViewedCommand,
   WorkRetryCommand,
   WorkStartWorkerCommand,
-  type CommandEnvelope,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/work";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

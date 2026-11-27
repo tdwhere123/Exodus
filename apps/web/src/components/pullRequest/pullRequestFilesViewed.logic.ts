@@ -1,4 +1,7 @@
-import type { PullRequestFileViewedState, PullRequestFilesViewedResult } from "@exodus/contracts";
+import type {
+  PullRequestFileViewedState,
+  PullRequestFilesViewedResult,
+} from "@exodus/contracts/workspace";
 
 export type FileViewedStates = ReadonlyMap<string, PullRequestFileViewedState>;
 

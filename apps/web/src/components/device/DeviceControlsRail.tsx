@@ -1,4 +1,4 @@
-import type { DeviceHostSummary, DevicePlatform } from "@exodus/contracts";
+import type { DeviceHostSummary, DevicePlatform } from "@exodus/contracts/workspace";
 import {
   Camera,
   ChevronLeft,

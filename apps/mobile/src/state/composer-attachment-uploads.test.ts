@@ -1,4 +1,4 @@
-import { CommandId, EnvironmentId, MessageId, ThreadId } from "@exodus/contracts";
+import { CommandId, EnvironmentId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { afterEach, beforeEach, vi } from "vite-plus/test";

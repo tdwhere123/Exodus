@@ -1,16 +1,16 @@
 import { removeAgentCredits } from "@exodus/source-control-core/server/mergeMessage";
-import { SourceControlProviderKind } from "@exodus/contracts";
+import {
+  SourceControlProviderKind,
+  type PullRequestActor,
+  type PullRequestCapabilities,
+  type PullRequestReaction,
+  type PullRequestThreadComment,
+  type PullRequestViewerPermissions,
+} from "@exodus/contracts/workspace";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import type {
-  PullRequestActor,
-  PullRequestCapabilities,
-  PullRequestReaction,
-  PullRequestThreadComment,
-  PullRequestViewerPermissions,
-} from "@exodus/contracts";
 
 import * as GitLabPullRequestCli from "./GitLabPullRequestCli.ts";
 import type { GitLabDiffRefs, GitLabMergeRequestListState } from "./gitLabMergeRequestJson.ts";

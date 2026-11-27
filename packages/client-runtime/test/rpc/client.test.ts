@@ -1,17 +1,16 @@
-import {
-  AuthOrchestrationReadScope,
-  EnvironmentId,
-  type RelayClientInstallProgressEvent,
-  type ServerConfig,
-  type ServerLifecycleStreamEvent,
-  WS_METHODS,
-} from "@exodus/contracts";
+import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type {
+  RelayClientInstallProgressEvent,
+  ServerConfig,
+  ServerLifecycleStreamEvent,
+} from "@exodus/contracts/host";
+import { WS_METHODS, EXODUS_WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import {
   DomainProjectionStreamItem,
-  EXODUS_WS_METHODS,
   ProjectionCursor,
   type DomainProjectionSubscribeRequest,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/projection";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

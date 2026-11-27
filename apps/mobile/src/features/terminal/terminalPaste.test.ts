@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { TERMINAL_WRITE_MAX_LENGTH } from "@exodus/contracts";
+import { TERMINAL_WRITE_MAX_LENGTH } from "@exodus/contracts/workspace";
 import { createTerminalPasteSession } from "./terminalPaste";
 
 function deferred<T>() {

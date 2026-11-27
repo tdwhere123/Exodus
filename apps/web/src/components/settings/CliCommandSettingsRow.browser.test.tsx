@@ -1,5 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import type { DesktopCliCommandState } from "@exodus/contracts";
+import type { DesktopCliCommandState } from "@exodus/contracts/host";
 import { AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 

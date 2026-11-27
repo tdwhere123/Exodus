@@ -1,6 +1,6 @@
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import { DEFAULT_SERVER_SETTINGS, type ServerConfig } from "@exodus/contracts/host";
 import {
-  AuthOrchestrationOperateScope,
-  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   MessageId,
   ProjectId,
@@ -10,12 +10,13 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-  type ModelSelection,
-  type OrchestrationMessageContext,
-  type OrchestrationV2ThreadProjection,
-  type RuntimeMode,
-  type ServerConfig,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  ModelSelection,
+  OrchestrationV2ThreadProjection,
+  RuntimeMode,
+} from "@exodus/contracts/execution";
+import type { OrchestrationMessageContext } from "@exodus/contracts/content";
 import {
   v2Now,
   v2Projection,

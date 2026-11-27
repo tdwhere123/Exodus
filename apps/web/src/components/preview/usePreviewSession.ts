@@ -4,7 +4,8 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@exodus/client-runtime/environment";
-import { type EnvironmentId, type ScopedThreadRef, ThreadId } from "@exodus/contracts";
+import { ThreadId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 

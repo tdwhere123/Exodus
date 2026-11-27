@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { ComposerContextId, EnvironmentId, ThreadId } from "@exodus/contracts";
+import { ComposerContextId } from "@exodus/contracts/content";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { FilePreviewItem } from "../components/ui/FilePreviewModal.types";
 import type { DraftComposerAttachment } from "./composerImages";
 import { composerImageGallery } from "./composerImageGallery";

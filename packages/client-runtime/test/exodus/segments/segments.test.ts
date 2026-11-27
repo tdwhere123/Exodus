@@ -1,20 +1,26 @@
-import { AuthOrchestrationOperateScope, ProjectId, ThreadId } from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
+  ProjectId,
+  ThreadId,
   BindingId,
   BotId,
-  CompactionId,
   ConversationId,
-  DomainProjectionStreamItem,
   EntityVersion,
-  ProjectionCursor,
+  SourceId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  CompactionId,
   RestartSummaryConfirmationCardL1,
   SegmentConfirmRestartSummaryCommand,
   SegmentOpenNewCommand,
   SegmentRestartCommand,
   SegmentRestoreCommand,
   SegmentSwitchProjectCommand,
-  SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
+import {
+  DomainProjectionStreamItem,
+  ProjectionCursor,
+} from "@exodus/contracts/protocol/projection";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

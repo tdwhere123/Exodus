@@ -1,4 +1,4 @@
-import { RelayProtectedError } from "@exodus/contracts/relay";
+import { RelayProtectedError } from "@exodus/contracts/host/relay";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

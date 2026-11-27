@@ -32,19 +32,21 @@ import {
   GitRunStackedActionResult,
   GitStackedAction,
   VcsStatusInput,
+  VcsStatusResult,
+  SourceControlProviderError,
+  GitManagerError,
+  GitPullRequestMaterializationError,
   type VcsStatusLocalResult,
   type VcsStatusRemoteResult,
-  VcsStatusResult,
-  ModelSelection,
-  type OrchestrationV2TurnItem,
-  type ProjectId,
-  SourceControlProviderError,
-  type SourceControlWritingStyleSettings,
-  type ThreadId,
   type ThreadPullRequestKey,
   type VcsCreateWorktreeInput,
   type VcsCreateWorktreeResult,
-} from "@exodus/contracts";
+  type GitManagerServiceError,
+  type ChangeRequest,
+} from "@exodus/contracts/workspace";
+import { ModelSelection, type OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { SourceControlWritingStyleSettings } from "@exodus/contracts/host";
 import {
   hasProjectSettingsOverrides,
   resolveProjectSettings,
@@ -66,7 +68,6 @@ import {
 } from "../sourceControl/threadPullRequests.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 
-import { GitManagerError, GitPullRequestMaterializationError } from "@exodus/contracts";
 import {
   historicalMessage,
   renderHistory,
@@ -88,13 +89,11 @@ import * as ProviderRegistry from "../provider/registry/ProviderRegistry.ts";
 import { extractBranchNameFromRemoteRef } from "./remoteRefs.ts";
 import { detachStackFrame } from "./detachStackFrame.ts";
 import * as ServerSettings from "../settings/serverSettings.ts";
-import type { GitManagerServiceError } from "@exodus/contracts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isNonRepositoryGitStderr } from "../vcs/GitVcsDriverCore.ts";
 import * as SourceControlProvider from "@exodus/source-control-core/server/SourceControlProvider";
 import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
-import type { ChangeRequest } from "@exodus/contracts";
 
 export interface GitActionProgressReporter {
   readonly publish: (event: GitActionProgressEvent) => Effect.Effect<void, never>;

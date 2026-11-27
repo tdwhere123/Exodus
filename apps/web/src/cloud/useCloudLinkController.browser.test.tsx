@@ -3,14 +3,14 @@ import {
   AuthRelayWriteScope,
   AuthAdministrativeClientScopes,
   AuthRelayConfigureScope,
-  EnvironmentId,
-  type EnvironmentCloudLinkStateResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { EnvironmentCloudLinkStateResult } from "@exodus/contracts/host";
 import { ManagedRelay } from "@exodus/client-runtime/relay";
 import {
   RelayEnvironmentLinkLimitExceededError,
   type RelayManagedEndpointProviderKind,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { useLayoutEffect } from "react";

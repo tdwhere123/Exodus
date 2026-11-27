@@ -1,15 +1,15 @@
+import type { NodeId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  type NodeId,
+  ProviderRequestKind,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
+import {
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   type OrchestratorMcpDelegateTaskResult,
   type OrchestratorMcpThreadTimelineItem,
-  ProviderRequestKind,
-  type RunId,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/legacy-ade";
 import {
   subagentResultForRun,
   subagentStopNotice,

@@ -7,31 +7,37 @@ import { elementContextToPreviewAnnotation } from "./lib/elementContext";
 import {
   ResponseContextRecord,
   ElementContextDetails,
-  DEFAULT_MODEL,
-  DEFAULT_MODEL_BY_PROVIDER,
-  defaultInstanceIdForDriver,
-  EnvironmentId,
-  ModelSelection,
-  PI_DRIVER_KIND,
-  ProjectId,
-  ProviderInstanceId,
-  ProviderInteractionMode,
-  ProviderDriverKind,
-  ProviderOptionSelection,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  ProviderOptionSelections,
-  PreviewAnnotationPayloadSchema,
   PastedTextAttachmentSource,
-  type PreviewAnnotationPayload,
-  RuntimeMode,
   ThreadContextRecord,
   EnvironmentContextRecord,
+  SnapShotSource,
+} from "@exodus/contracts/content";
+import {
+  DEFAULT_MODEL,
+  DEFAULT_MODEL_BY_PROVIDER,
+  ModelSelection,
+  PI_DRIVER_KIND,
+  ProviderInteractionMode,
+  ProviderOptionSelection,
+  ProviderOptionSelections,
+  RuntimeMode,
+} from "@exodus/contracts/execution";
+import {
+  defaultInstanceIdForDriver,
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  ProviderDriverKind,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  PreviewAnnotationPayloadSchema,
+  type PreviewAnnotationPayload,
   type ServerProvider,
   type ScopedProjectRef,
   type ScopedThreadRef,
-  ThreadId,
-  SnapShotSource,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import {
   parseScopedProjectKey,
   parseScopedThreadKey,
@@ -105,7 +111,7 @@ import {
   toComposerContextId,
   toKindScopedComposerContextId,
 } from "@exodus/shared/composerContextReferences";
-import { UnifiedSettings } from "@exodus/contracts/settings";
+import { UnifiedSettings } from "@exodus/contracts/host/settings";
 
 const isElementContextDetails = Schema.is(ElementContextDetails);
 import { ReviewCommentContextSchema, type ReviewCommentContext } from "./reviewCommentContext";

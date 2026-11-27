@@ -2,20 +2,19 @@ import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import {
   repositoryRewindCheckpoint,
+  type OrchestrationV2Checkpoint,
+  type OrchestrationV2CheckpointFileTotals,
+  type OrchestrationV2CheckpointScope,
+  type OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
+import {
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
   type TaskFolder,
-} from "@exodus/contracts";
-import type {
-  CheckpointScopeId,
-  OrchestrationV2Checkpoint,
-  OrchestrationV2CheckpointFileTotals,
-  OrchestrationV2CheckpointScope,
-  OrchestrationV2ThreadProjection,
-  RunId,
-  ThreadTurnRepositoryDiff,
-  VcsStatusResult,
-  WorkspaceFolder,
-} from "@exodus/contracts";
+  type ThreadTurnRepositoryDiff,
+  type VcsStatusResult,
+  type WorkspaceFolder,
+} from "@exodus/contracts/workspace";
+import type { CheckpointScopeId, RunId } from "@exodus/contracts/protocol/identity";
 import { isAbsolutePath } from "@exodus/shared/path";
 
 type ChangedFiles = OrchestrationV2Checkpoint["files"];

@@ -2,7 +2,7 @@ import { trimOptionalString } from "@exodus/source-control-core/server/pullReque
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { PositiveInt, TrimmedNonEmptyString } from "@exodus/contracts";
+import { PositiveInt, TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 
 export interface NormalizedBitbucketPullRequestRecord {
   readonly number: number;

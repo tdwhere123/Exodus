@@ -18,13 +18,12 @@ import {
   HttpServerRequest,
   HttpServerResponse,
 } from "effect/http";
+import { AuthSessionId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  AuthSessionId,
   OrchestrationV2LinkedSender,
   ProviderInteractionMode,
   RuntimeMode,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import { resolveToolCeiling } from "@exodus/provider-core/server/toolCeiling";
 
 import { parseBearerToken } from "../../auth/EnvironmentAuth.ts";

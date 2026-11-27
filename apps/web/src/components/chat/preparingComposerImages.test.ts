@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import { EnvironmentId, ProviderDriverKind, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, ProviderDriverKind, ThreadId } from "@exodus/contracts/protocol/identity";
 import { expect, it } from "vite-plus/test";
 
 import { composerTargetKey, useComposerDraftStore } from "../../composerDraftStore";

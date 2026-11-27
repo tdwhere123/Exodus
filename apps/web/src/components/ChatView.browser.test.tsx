@@ -2,20 +2,21 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/environment";
 import {
   EnvironmentId,
-  IssueTrackerKind,
-  ORCHESTRATION_V2_WS_METHODS,
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
   ThreadId,
-  WS_METHODS,
+} from "@exodus/contracts/protocol/identity";
+import {
+  IssueTrackerKind,
   type IssueDetail,
   type IssueRef,
-  type ModelSelection,
-  type ServerProvider,
   type ThreadIssueLink,
-} from "@exodus/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/settings";
+} from "@exodus/contracts/workspace";
+import { ORCHESTRATION_V2_WS_METHODS, type ModelSelection } from "@exodus/contracts/execution";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import type { ServerProvider } from "@exodus/contracts/host";
+import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/host/settings";
 import {
   compileResolvedKeybindingsConfig,
   mergeWithDefaultKeybindings,

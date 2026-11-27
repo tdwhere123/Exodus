@@ -2,12 +2,13 @@ import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { useComposerMenuState } from "../chat/useComposerMenuState";
 import { m as resolveMessage } from "../../i18n/messages";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { AuthOrchestrationOperateScope } from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { mapAtomCommandResult, settlePromise } from "@exodus/client-runtime/state/runtime";
 import { scopeProjectRef, scopeThreadRef } from "@exodus/client-runtime/environment";
 import { planProjectRemoval } from "@exodus/client-runtime/state/projects";
-import { type EnvironmentId, type SidebarProjectGroupingMode } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { SidebarProjectGroupingMode } from "@exodus/contracts/host";
 import {
   checkProjectAccess,
   reportProjectFailure,

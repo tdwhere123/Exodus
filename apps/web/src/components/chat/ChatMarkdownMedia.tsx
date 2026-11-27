@@ -1,5 +1,6 @@
 import { mediaFileReference, mediaUrlReference } from "@exodus/client-runtime/media-reference";
-import type { AssetResource, EnvironmentId, SOURCE_CONTROL_MEDIA_ASSET } from "@exodus/contracts";
+import type { AssetResource, SOURCE_CONTROL_MEDIA_ASSET } from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { msg, useGT, useMessages } from "gt-react";
 import { TriangleAlertIcon } from "lucide-react";
 import {

@@ -1,4 +1,5 @@
-import type { DeviceServiceState, ThreadId } from "@exodus/contracts";
+import type { DeviceServiceState } from "@exodus/contracts/workspace";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 
 /** Host identity is part of the selection because Android serials repeat across hosts. */
 export function threadDevicePreviews(state: DeviceServiceState | null, threadId: ThreadId) {

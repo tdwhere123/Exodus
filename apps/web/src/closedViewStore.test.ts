@@ -1,10 +1,9 @@
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { ThreadId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  type EnvironmentId,
   INCOGNITO_BROWSER_PROFILE_ID,
   type PreviewSessionSnapshot,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { type ClosedViewEntry, useClosedViewStore } from "./closedViewStore";

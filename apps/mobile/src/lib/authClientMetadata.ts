@@ -1,4 +1,4 @@
-import type { AuthClientPresentationMetadata } from "@exodus/contracts";
+import type { AuthClientPresentationMetadata } from "@exodus/contracts/access";
 import * as Device from "expo-device";
 import { Platform } from "react-native";
 

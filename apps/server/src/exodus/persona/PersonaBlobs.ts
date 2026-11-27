@@ -6,8 +6,8 @@ import {
   PERSONA_DOCUMENT_MAX_BYTES,
   PersonaIntegrityError,
   type PersonaDocumentKind,
-  type Revision,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import type { Revision } from "@exodus/contracts/protocol/identity";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";

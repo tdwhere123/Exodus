@@ -1,9 +1,6 @@
-import {
-  AuthOrchestrationOperateScope,
-  EnvironmentId,
-  ThreadId,
-  type ContextMenuItem,
-} from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ContextMenuItem } from "@exodus/contracts/host";
 import { AsyncResult } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 

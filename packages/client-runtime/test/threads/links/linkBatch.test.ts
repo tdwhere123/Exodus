@@ -1,4 +1,5 @@
-import { EnvironmentId, PeerLinkError } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { PeerLinkError } from "@exodus/contracts/host";
 import * as Result from "effect/Result";
 import { describe, expect, it } from "vite-plus/test";
 

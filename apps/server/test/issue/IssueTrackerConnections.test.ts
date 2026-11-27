@@ -6,7 +6,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
-import { IssueTrackerKind, type ProjectId } from "@exodus/contracts";
+import { IssueTrackerKind } from "@exodus/contracts/workspace";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   IssueTrackerError,
   type StandaloneIssueTrackerApi,

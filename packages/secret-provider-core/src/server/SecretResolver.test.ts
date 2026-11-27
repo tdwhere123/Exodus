@@ -1,12 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  SecretProviderId,
-  SecretProviderKind,
-  type SecretReference,
-  type ServerSettings,
-} from "@exodus/contracts";
+import { SecretProviderId, type SecretReference } from "@exodus/contracts/access";
+import { SecretProviderKind, type ServerSettings } from "@exodus/contracts/host";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

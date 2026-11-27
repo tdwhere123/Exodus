@@ -1,6 +1,11 @@
 import { threadKey } from "@exodus/client-runtime/state/entities";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@exodus/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import type { Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";
 import {

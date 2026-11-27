@@ -1,10 +1,10 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import {
-  DEFAULT_SERVER_SETTINGS,
   ProviderInstanceId,
   type ResolvedProviderInstanceEnvironment,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

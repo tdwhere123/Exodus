@@ -1,4 +1,5 @@
-import type { OrchestrationV2ThreadDetailSnapshot, ThreadId } from "@exodus/contracts";
+import type { OrchestrationV2ThreadDetailSnapshot } from "@exodus/contracts/execution";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 

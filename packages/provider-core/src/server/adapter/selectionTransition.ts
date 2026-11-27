@@ -1,4 +1,7 @@
-import type { ModelSelection, OrchestrationV2ProviderCapabilities } from "@exodus/contracts";
+import type {
+  ModelSelection,
+  OrchestrationV2ProviderCapabilities,
+} from "@exodus/contracts/execution";
 
 export interface ProviderSelectionTransitionInput {
   readonly current: ModelSelection;

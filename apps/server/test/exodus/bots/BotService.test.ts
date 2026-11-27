@@ -1,45 +1,46 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
+import { DEFAULT_SERVER_SETTINGS, type ServerProvider } from "@exodus/contracts/host";
 import {
-  DEFAULT_SERVER_SETTINGS,
   MessageId,
-  OrchestrationV2ConversationMessageJson,
-  PI_DRIVER_KIND,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
   ScheduledTaskId,
   ThreadId,
-  type ServerProvider,
-} from "@exodus/contracts";
-import {
   BindingId,
   BotId,
-  BotUserCommands,
-  CommandEnvelope,
   ConversationId,
+  EntityVersion,
+  RequestId,
+  RoomId,
+  SourceId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  OrchestrationV2ConversationMessageJson,
+  PI_DRIVER_KIND,
+  SkillId,
+} from "@exodus/contracts/execution";
+import {
+  BotUserCommands,
   CreateBotCommand,
   CreateBotsToolName,
-  EntityVersion,
   PERSONA_DOCUMENT_MAX_BYTES,
   RenameBotCommand,
-  RequestId,
   RetryFailedBotBatchCommand,
-  RoomId,
   SetBotSkillEnabledCommand,
   SetBotSkillsConfigCommand,
   SetMainBotCommand,
-  SkillId,
-  SourceId,
   UpdateBotAvatarCommand,
   UpdateBotDefaultModelCommand,
   deriveBotSkillId,
   type BotBatchCreateResultCard,
   type CreateBotResult,
-  type ExecutionCallerContext,
   type SetMainBotResult,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

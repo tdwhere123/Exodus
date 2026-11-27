@@ -1,11 +1,6 @@
-import {
-  threadIssueKeysEqual,
-  type IssueDetail,
-  type IssueRef,
-  type OrchestrationV2ThreadShell,
-  type ProjectId,
-  type ThreadId,
-} from "@exodus/contracts";
+import { threadIssueKeysEqual, type IssueDetail, type IssueRef } from "@exodus/contracts/workspace";
+import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

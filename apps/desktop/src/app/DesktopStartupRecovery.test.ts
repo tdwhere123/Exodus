@@ -1,4 +1,4 @@
-import type { DesktopUpdateState } from "@exodus/contracts";
+import type { DesktopUpdateState } from "@exodus/contracts/host";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

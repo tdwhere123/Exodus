@@ -35,8 +35,6 @@ import {
   RelayEnvironmentStatusScope,
   RelayMobileRegistrationScope,
   RelayAuthInvalidError,
-  type RelayAuthInvalidReason,
-  type RelayDpopFailureReason,
   RelayEnvironmentAuth,
   RelayEnvironmentConnectNotAuthorizedError,
   RelayEnvironmentEndpointTimedOutError,
@@ -47,12 +45,14 @@ import {
   RelayEnvironmentLinkUnavailableError,
   RelayEnvironmentLinkLimitExceededError,
   RelayEnvironmentPrincipal,
+  RelayManagedEndpointRecoveryProofPayload,
+  RelayInternalError,
+  type RelayAuthInvalidReason,
+  type RelayDpopFailureReason,
   type RelayEnvironmentConnectRequest,
   type RelayManagedEndpointOrigin,
-  RelayManagedEndpointRecoveryProofPayload,
   type RelayDpopAccessTokenScope,
-  RelayInternalError,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import {
   normalizeRelayIssuer,
   RELAY_MANAGED_TUNNEL_RECOVERY_TYP,

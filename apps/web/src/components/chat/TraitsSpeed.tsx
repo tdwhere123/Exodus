@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ProviderOptionDescriptor } from "@exodus/contracts";
+import type { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
+import type { ProviderOptionDescriptor } from "@exodus/contracts/execution";
 import { getProviderOptionCurrentValue } from "@exodus/shared/model";
 import { msg, T } from "gt-react";
 import { ZapIcon } from "lucide-react";

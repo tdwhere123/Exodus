@@ -2,15 +2,13 @@ import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import {
   ORCHESTRATION_V2_WS_METHODS,
-  type EnvironmentId,
-  type ExecutionEnvironmentDescriptor,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ShellStreamItem,
   type OrchestrationV2ThreadShell,
-  type ServerConfig,
-  type ThreadId,
-  type ThreadPullRequestLink,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ExecutionEnvironmentDescriptor, ServerConfig } from "@exodus/contracts/host";
+import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

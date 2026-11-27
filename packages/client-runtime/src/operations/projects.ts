@@ -1,16 +1,13 @@
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
-import type {
-  CommandId,
-  EnvironmentId,
-  ProjectMutation,
-  ProjectTrackedFolder,
-  ProjectId,
-  ServerConfig,
-  ServerSettings,
-  SourceControlDiscoveryResult,
-  SourceControlRepositoryInfo,
-} from "@exodus/contracts";
-import { SourceControlProviderKind } from "@exodus/contracts";
+import type { CommandId, EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import {
+  SourceControlProviderKind,
+  type ProjectMutation,
+  type ProjectTrackedFolder,
+  type SourceControlDiscoveryResult,
+  type SourceControlRepositoryInfo,
+} from "@exodus/contracts/workspace";
+import type { ServerConfig, ServerSettings } from "@exodus/contracts/host";
 import { cloneUrlRepositoryPath } from "@exodus/shared/cloneUrl";
 import { isAbsolutePath, isExplicitRelativePath, newProjectFolderName } from "@exodus/shared/path";
 import * as Arr from "effect/Array";

@@ -1,24 +1,32 @@
 import { describe, expect, it } from "@effect/vitest";
-import { AuthOrchestrationOperateScope, ProjectId, RunAttemptId, RunId, ThreadId } from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
+  ProjectId,
+  RunAttemptId,
+  RunId,
+  ThreadId,
   BindingId,
   Bot,
   BotId,
-  CompactionId,
   ConversationId,
-  DomainProjectionStreamItem,
   EntityVersion,
+  PiModelSelection,
+  Revision,
+  SourceId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  CompactionId,
   ForkBringBackConclusionCommand,
   ForkCreateNativeCommand,
   ForkCreateSummaryContinuationCommand,
   ForkProjection,
   ForkSendMessageCommand,
   ForkUpdateModelOverrideCommand,
-  PiModelSelection,
+} from "@exodus/contracts/conversation";
+import {
+  DomainProjectionStreamItem,
   ProjectionCursor,
-  Revision,
-  SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/projection";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

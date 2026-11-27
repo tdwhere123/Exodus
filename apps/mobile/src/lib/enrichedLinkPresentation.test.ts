@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { ComposerContextId, EnvironmentId, ThreadId } from "@exodus/contracts";
+import type { ComposerContextId } from "@exodus/contracts/content";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   enrichedLinkVariantPattern,
   buildEnrichedModelReferences,

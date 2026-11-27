@@ -2,14 +2,15 @@ import { RegistryContext } from "@effect/atom-react";
 import {
   AuthRelayReadScope,
   AuthRelayWriteScope,
+  type AuthEnvironmentScope,
+  type AuthSessionState,
+} from "@exodus/contracts/access";
+import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
-  type AuthEnvironmentScope,
-  type AuthSessionState,
-  type EnvironmentCloudLinkStateResult,
-  type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { EnvironmentCloudLinkStateResult, ServerProvider } from "@exodus/contracts/host";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 

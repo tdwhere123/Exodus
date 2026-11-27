@@ -1,14 +1,11 @@
-import { IsoDateTime } from "@exodus/contracts";
+import { IsoDateTime, Revision, SourceId, type BotId } from "@exodus/contracts/protocol/identity";
 import {
-  Revision,
-  type BotId,
   PersonaDocumentKind,
-  type PersonaOwner,
   PersonaTriggerSource,
-  PersonaVersionRefs,
-  SourceId,
   PersonaIntegrityError,
-} from "@exodus/contracts/exodus";
+  type PersonaOwner,
+} from "@exodus/contracts/bot";
+import { PersonaVersionRefs } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

@@ -24,15 +24,15 @@ import { bootstrapRemoteBearerSession } from "@exodus/client-runtime/authorizati
 import { fetchRemoteEnvironmentDescriptor } from "@exodus/client-runtime/environment";
 import { managedRelayAccountChanges, managedRelaySessionAtom } from "@exodus/client-runtime/relay";
 import { EnvironmentRpcRequestObserver } from "@exodus/client-runtime/rpc";
+import { AuthStandardClientScopes } from "@exodus/contracts/access";
 import {
-  AuthStandardClientScopes,
+  PRIMARY_LOCAL_ENVIRONMENT_ID,
   type DesktopBridge,
   type DesktopEnvironmentBootstrap,
   type DesktopSshEnvironmentBootstrap,
   type DesktopSshEnvironmentTarget,
-  type EnvironmentId,
-  PRIMARY_LOCAL_ENVIRONMENT_ID,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

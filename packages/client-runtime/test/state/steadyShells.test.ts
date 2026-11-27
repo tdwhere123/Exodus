@@ -1,4 +1,5 @@
-import { EnvironmentId, type OrchestrationV2ShellSnapshot } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";

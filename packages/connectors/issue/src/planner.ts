@@ -1,7 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Transition dedupe keys and frame identifiers hash synchronously.
 import * as NodeCrypto from "node:crypto";
-import type { IssueTrackerKind } from "@exodus/contracts";
-import type { ObservationInstant } from "@exodus/contracts/exodus";
+import type { IssueTrackerKind } from "@exodus/contracts/workspace";
+import type { ObservationInstant } from "@exodus/contracts/observation";
 import {
   NormalizedObservationFactInput,
   ObservationCorrelationHint,

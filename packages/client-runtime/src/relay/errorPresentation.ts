@@ -1,9 +1,9 @@
-import type { DpopFailureReason } from "@exodus/contracts";
+import type { DpopFailureReason } from "@exodus/contracts/protocol/identity";
 import {
   T3CHAT_PLAN_TUNNEL_LIMITS,
   type RelayEnvironmentStatusResponse,
   type RelayProtectedError,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 

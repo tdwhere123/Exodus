@@ -4,23 +4,26 @@ import {
   AuthAccessWriteScope,
   AuthStandardClientScopes,
   AuthGrantScope,
+  mcpClientScopes,
+  type AuthEnvironmentScope,
+} from "@exodus/contracts/access";
+import {
   EnvironmentAuthInvalidError,
-  type EnvironmentAuthInvalidReason,
   EnvironmentConnectApprovalPendingError,
   EnvironmentHttpApi,
   EnvironmentInternalError,
-  type EnvironmentInternalErrorReason,
   EnvironmentOperationForbiddenError,
   EnvironmentRequestInvalidError,
-  type EnvironmentRequestInvalidReason,
   EnvironmentResourceNotFoundError,
-  type EnvironmentResourceNotFoundReason,
   EnvironmentScopeRequiredError,
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
-  mcpClientScopes,
-} from "@exodus/contracts";
-import type { AuthEnvironmentScope, DpopFailureReason } from "@exodus/contracts";
+  type EnvironmentAuthInvalidReason,
+  type EnvironmentInternalErrorReason,
+  type EnvironmentRequestInvalidReason,
+  type EnvironmentResourceNotFoundReason,
+} from "@exodus/contracts/host";
+import type { DpopFailureReason } from "@exodus/contracts/protocol/identity";
 import { parseOAuthScope } from "@exodus/shared/oauthScope";
 import { causeErrorTag } from "@exodus/shared/observability";
 import * as Clock from "effect/Clock";

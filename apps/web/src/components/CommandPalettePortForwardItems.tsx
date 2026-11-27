@@ -1,9 +1,6 @@
-import {
-  AuthTerminalOperateScope,
-  type DesktopPortForward,
-  type EnvironmentId,
-  type ThreadId,
-} from "@exodus/contracts";
+import { AuthTerminalOperateScope } from "@exodus/contracts/access";
+import type { DesktopPortForward } from "@exodus/contracts/host";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import { CableIcon, ClipboardCopyIcon, ExternalLinkIcon, SquareIcon } from "lucide-react";

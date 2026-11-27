@@ -9,7 +9,8 @@ import {
   resolveAssetUrl,
 } from "@exodus/client-runtime/state/assets";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import { AssetResource, EnvironmentId } from "@exodus/contracts";
+import { AssetResource } from "@exodus/contracts/content";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { AsyncResult } from "effect/reactivity";
 
 import { assetEnvironment } from "~/state/assets";

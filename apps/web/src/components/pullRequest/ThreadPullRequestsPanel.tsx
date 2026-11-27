@@ -1,4 +1,6 @@
-import type { ProjectId, ScopedThreadRef, ThreadPullRequestLink } from "@exodus/contracts";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import {
   sourceControlClients,
   UNKNOWN_SOURCE_CONTROL_CLIENT,

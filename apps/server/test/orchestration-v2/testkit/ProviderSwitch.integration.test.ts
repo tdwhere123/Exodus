@@ -3,16 +3,8 @@ import { historyResponseItems } from "@exodus/provider-core/server/handoffBudget
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
-  type ChatAttachment,
   EventId,
   MessageId,
-  type ModelSelection,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurnTokenUsage,
-  type OrchestrationV2ThreadProjection,
   ProjectId,
   ProviderInstanceId,
   ProviderSessionId,
@@ -22,7 +14,17 @@ import {
   ThreadId,
   TurnItemId,
   ProviderDriverKind,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ChatAttachment } from "@exodus/contracts/content";
+import type {
+  ModelSelection,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurnTokenUsage,
+  OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
 import {
   PiProviderCapabilitiesV2,
   canReuseCodexContextUsage,

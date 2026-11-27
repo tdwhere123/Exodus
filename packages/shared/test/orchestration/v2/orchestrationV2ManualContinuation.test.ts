@@ -4,9 +4,8 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2RunAttempt,
   OrchestrationV2ThreadProjection,
-  RunAttemptId,
-  RunId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { RunAttemptId, RunId } from "@exodus/contracts/protocol/identity";
 
 import { unsentManualContinuationSource } from "../../../src/orchestration/v2/orchestrationV2ManualContinuation.ts";
 

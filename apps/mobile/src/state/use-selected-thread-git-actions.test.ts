@@ -1,5 +1,8 @@
-import { AuthOrchestrationOperateScope, AuthSourceControlWriteScope } from "@exodus/contracts";
-import type { VcsListRefsResult } from "@exodus/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  AuthSourceControlWriteScope,
+} from "@exodus/contracts/access";
+import type { VcsListRefsResult } from "@exodus/contracts/workspace";
 import { resolveAutoFeatureBranchName } from "@exodus/shared/git";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";

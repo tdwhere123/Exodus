@@ -1,4 +1,4 @@
-import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/host";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 function createLocalStorageStub(): Storage {

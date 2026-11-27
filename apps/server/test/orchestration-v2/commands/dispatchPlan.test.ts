@@ -9,11 +9,13 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  ExecutionSnapshotId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2StoredEvent,
-} from "@exodus/contracts";
-import { ExecutionSnapshotId } from "@exodus/contracts/exodus";
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

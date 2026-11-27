@@ -1,13 +1,13 @@
-import type { ProjectId } from "@exodus/contracts";
 import type {
+  ProjectId,
   BotId,
   BotProjectGrant,
   Conversation,
   ConversationId,
   CurrentExecutionBinding,
   ExecutionBindingProjection,
-  RestartSummaryConfirmationCardL1,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { RestartSummaryConfirmationCardL1 } from "@exodus/contracts/conversation";
 
 import {
   selectMainActiveProjectGrant,

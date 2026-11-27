@@ -2,7 +2,7 @@ import { errorDisplayMessage } from "@exodus/client-runtime/errors";
 import { usePullRequestConnected } from "./usePullRequestConnected";
 import { RegistryContext, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import type { PullRequestDetail } from "@exodus/contracts";
+import type { PullRequestDetail } from "@exodus/contracts/workspace";
 import { msg } from "gt-react-native";
 import { use, useState } from "react";
 import {

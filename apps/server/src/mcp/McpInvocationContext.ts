@@ -1,20 +1,23 @@
+import type { AuthMcpClientAccess, ExecutionCallerContext } from "@exodus/contracts/access";
+import type {
+  EnvironmentId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import {
-  type AuthMcpClientAccess,
-  type EnvironmentId,
   McpCapabilityUnavailableError,
-  OrchestratorMcpFailure,
   PreviewAutomationUnavailableError,
-  type ProviderInstanceId,
-  type ProviderInteractionMode,
-  type OrchestrationV2LinkedSender,
-  type RuntimeMode,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import type {
+  ProviderInteractionMode,
+  OrchestrationV2LinkedSender,
+  RuntimeMode,
+} from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import type { ExecutionCallerContext } from "@exodus/contracts/exodus";
 import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
 import type { McpCapability as ProviderMcpCapability } from "@exodus/provider-core/server/ProviderMcpCredentialPort";
 import { formatThreadLink, hostedThreadLink } from "@exodus/shared/threadLinks";

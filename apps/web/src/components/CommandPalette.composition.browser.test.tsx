@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@exodus/shared/keybindings";
-import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/settings";
-import { AuthOrchestrationOperateScope, AuthSourceControlWriteScope } from "@exodus/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/host/settings";
+import {
+  AuthOrchestrationOperateScope,
+  AuthSourceControlWriteScope,
+} from "@exodus/contracts/access";
 import { act, render } from "../../test/render";
 import { CommandPalette } from "./CommandPalette";
 import { openCommandPalette } from "../commandPaletteBus";

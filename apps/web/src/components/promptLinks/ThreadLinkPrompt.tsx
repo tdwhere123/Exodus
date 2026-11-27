@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@exodus/contracts";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { withoutPromptLinkParams } from "@exodus/shared/promptLinks";
 import { parseThreadLinkPrompt } from "@exodus/shared/promptLinksCopy";
 import { useLocation, useNavigate } from "@tanstack/react-router";

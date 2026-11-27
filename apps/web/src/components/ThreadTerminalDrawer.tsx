@@ -28,12 +28,10 @@ import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
-  type ContextMenuItem,
-  type ProviderInstanceId,
-  type ResolvedKeybindingsConfig,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { ContextMenuItem, ScopedThreadRef } from "@exodus/contracts/host";
+import type { ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import { getTerminalLabel } from "@exodus/shared/terminalLabelsCopy";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";

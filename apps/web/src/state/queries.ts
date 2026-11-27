@@ -17,21 +17,17 @@ import {
 import {
   ProjectSearchContentsError,
   PROJECT_SEARCH_CONTENTS_QUERY_MAX_LENGTH,
-  THREAD_SEARCH_QUERY_MAX_LENGTH,
-} from "@exodus/contracts";
+  type ProjectContentMatch,
+  type ProjectEntry,
+  type ProjectEntryKind,
+  type VcsListRefsResult,
+  type VcsRef,
+} from "@exodus/contracts/workspace";
+import { THREAD_SEARCH_QUERY_MAX_LENGTH } from "@exodus/contracts/legacy-ade";
 import { messageSearchTokens } from "@exodus/shared/paletteSearch";
 import { type VcsRefTarget } from "@exodus/client-runtime/state/vcs";
-import type {
-  EnvironmentId,
-  OrchestrationV2GetTurnItemResult,
-  ProjectContentMatch,
-  ProjectEntry,
-  ProjectEntryKind,
-  ThreadId,
-  TurnItemId,
-  VcsListRefsResult,
-  VcsRef,
-} from "@exodus/contracts";
+import type { EnvironmentId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2GetTurnItemResult } from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";

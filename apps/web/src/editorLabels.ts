@@ -1,4 +1,4 @@
-import { EDITORS, type EditorId } from "@exodus/contracts";
+import { EDITORS, type EditorId } from "@exodus/contracts/workspace";
 
 import { getLocalFileManagerName } from "~/lib/utils";
 import { msg } from "gt-react";

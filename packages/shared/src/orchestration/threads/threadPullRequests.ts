@@ -1,4 +1,4 @@
-import type { ThreadLinkedPullRequest, ThreadPullRequestLink } from "@exodus/contracts";
+import type { ThreadLinkedPullRequest, ThreadPullRequestLink } from "@exodus/contracts/workspace";
 
 /** Tombstones prevent sync from re-adding hidden members. */
 export function visibleThreadPullRequests(

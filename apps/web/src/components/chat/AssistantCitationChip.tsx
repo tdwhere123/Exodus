@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import type { AssistantCitation, ResponseContextRecord } from "@exodus/contracts";
+import type { AssistantCitation, ResponseContextRecord } from "@exodus/contracts/content";
 import {
   assistantCitationLabel,
   serializeAssistantCitation,

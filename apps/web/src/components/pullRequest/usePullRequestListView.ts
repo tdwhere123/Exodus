@@ -1,14 +1,13 @@
 import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import { parsePullRequestQuery } from "@exodus/client-runtime/pull-request-query";
-import {
-  type EnvironmentId,
-  type ProjectId,
-  type PullRequestInvolvement,
-  type PullRequestListFilters,
-  type PullRequestListResult,
-  type PullRequestListState,
-} from "@exodus/contracts";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type {
+  PullRequestInvolvement,
+  PullRequestListFilters,
+  PullRequestListResult,
+  PullRequestListState,
+} from "@exodus/contracts/workspace";
 import { useEffect, useState } from "react";
 
 import { useAllEnvironmentShellsBootstrapped, useProjects } from "~/state/entities";

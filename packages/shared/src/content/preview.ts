@@ -1,4 +1,4 @@
-import type { BrowserSearchEngine } from "@exodus/contracts";
+import type { BrowserSearchEngine } from "@exodus/contracts/host";
 import * as Schema from "effect/Schema";
 
 import { isLocalLoopbackHost } from "../network/hostClassification.ts";

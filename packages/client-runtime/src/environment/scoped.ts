@@ -4,9 +4,8 @@ import {
   ThreadId,
   type EnvironmentId as EnvironmentIdType,
   type ProjectId as ProjectIdType,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ScopedProjectRef, ScopedThreadRef } from "@exodus/contracts/host";
 
 export function scopeProjectRef(
   environmentId: EnvironmentIdType,

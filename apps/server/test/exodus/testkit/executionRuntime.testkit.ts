@@ -1,4 +1,5 @@
-import { EnvironmentId, type ProviderInstanceId, type ServerProvider } from "@exodus/contracts";
+import { EnvironmentId, type ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
 import type { makePiTestHarness } from "./piTestHarness.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";

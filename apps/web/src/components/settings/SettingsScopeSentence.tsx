@@ -1,4 +1,4 @@
-import { resolveEnvironmentMachineKind } from "@exodus/contracts";
+import { resolveEnvironmentMachineKind } from "@exodus/contracts/host";
 import { fileDisplayName } from "@exodus/shared/path";
 import { useLocation } from "@tanstack/react-router";
 import { CheckIcon, ChevronDownIcon, FolderIcon, LayersIcon } from "lucide-react";

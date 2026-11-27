@@ -1,15 +1,14 @@
-import { EventId, type OrchestrationV2DomainEvent } from "@exodus/contracts";
-import {
-  ReceiptId,
-  type CommandEnvelope,
-  type CommandError,
-  type CommandOutcome,
-  type CommandReceipt,
-  type CommandResultFor,
-  type DomainProjectionChange,
-  type ExodusCommandTag,
-  type WorkAttemptId,
-} from "@exodus/contracts/exodus";
+import { EventId, ReceiptId, type WorkAttemptId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type {
+  CommandEnvelope,
+  CommandError,
+  CommandOutcome,
+  CommandReceipt,
+  CommandResultFor,
+  ExodusCommandTag,
+} from "@exodus/contracts/protocol/command";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

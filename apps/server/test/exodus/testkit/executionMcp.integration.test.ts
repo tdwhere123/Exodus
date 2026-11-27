@@ -4,14 +4,14 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   EventId,
-  GitCommandError,
   MessageId,
   CommandId,
   ProviderInstanceId,
   RunId,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { GitCommandError } from "@exodus/contracts/workspace";
 import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";

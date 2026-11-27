@@ -1,15 +1,17 @@
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import {
   CommandId,
-  type OrchestrationV2DomainEvent,
+  ThreadId,
   type ProviderThreadId,
   type RunAttemptId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2DomainEvent,
   type OrchestrationV2RestartCancelledBackgroundWork,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
-  isOrchestrationV2WorkActive,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

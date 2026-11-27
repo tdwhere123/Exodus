@@ -1,4 +1,4 @@
-import type { PreviewViewportSetting } from "@exodus/contracts";
+import type { PreviewViewportSetting } from "@exodus/contracts/workspace";
 
 export async function commitViewportAndAspectRatio(
   setting: PreviewViewportSetting,

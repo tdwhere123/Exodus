@@ -1,13 +1,15 @@
 import { RegistryContext } from "@effect/atom-react";
 import {
   DEFAULT_UNIFIED_SETTINGS,
+  type ServerProvider,
+  type UnifiedSettings,
+} from "@exodus/contracts/host";
+import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ProviderAuthState,
-  type ServerProvider,
-  type UnifiedSettings,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ProviderAuthState } from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import { AsyncResult, type Atom } from "effect/reactivity";

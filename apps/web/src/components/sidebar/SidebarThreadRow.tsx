@@ -29,15 +29,15 @@ import {
 } from "@exodus/client-runtime/state/models";
 import { scopeThreadRef, scopedThreadKey } from "@exodus/client-runtime/environment";
 import { toServerClock } from "@exodus/client-runtime/clock";
-import {
-  AuthOrchestrationOperateScope,
-  type ContextMenuSource,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import type {
+  ContextMenuSource,
+  EnvironmentMachineKind,
+  ScopedThreadRef,
+} from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
-import type { TimestampFormat } from "@exodus/contracts/settings";
+import type { TimestampFormat } from "@exodus/contracts/host/settings";
 import {
   AlarmClockIcon,
   AlarmClockOffIcon,

@@ -1,5 +1,7 @@
-import { PI_DRIVER_KIND, type ServerProvider, type ServerProviderModel } from "@exodus/contracts";
-import type { Bot, BotModelReadiness } from "@exodus/contracts/exodus";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
+import type { Bot } from "@exodus/contracts/protocol/identity";
+import type { BotModelReadiness } from "@exodus/contracts/bot";
 
 import { resolveSelectableModel } from "../usage/model.ts";
 

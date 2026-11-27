@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { ComposerContextId, ScheduledTaskId } from "@exodus/contracts";
+import { ComposerContextId } from "@exodus/contracts/content";
+import { ScheduledTaskId } from "@exodus/contracts/protocol/identity";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@exodus/shared/composerContextReferences";
 
 import {

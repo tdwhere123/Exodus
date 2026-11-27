@@ -1,32 +1,32 @@
 import { assert, expect, it } from "@effect/vitest";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import {
-  DEFAULT_SERVER_SETTINGS,
   MessageId as NativeMessageId,
   ProjectId,
   ProviderInstanceId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
-import {
   BindingId,
-  BotArchiveCommand,
-  BotDeletionJobId,
   BotId,
-  BotRestoreCommand,
-  type CommandEnvelope,
   ConversationId,
   DeliveryId,
   EntityVersion,
-  MessageId,
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
   Revision,
   SourceId,
   WorkItemId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  BotArchiveCommand,
+  BotDeletionJobId,
+  BotRestoreCommand,
   type BotArchiveResult,
   type BotRestoreResult,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import { MessageId } from "@exodus/contracts/conversation";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

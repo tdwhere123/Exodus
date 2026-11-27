@@ -3,7 +3,7 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { LegendList } from "@legendapp/list/react-native";
 import { useNavigation } from "@react-navigation/native";
 import { scheduledTaskWorktreeBaseRef } from "@exodus/client-runtime/scheduled-task-worktree";
-import { isListedThreadLineage } from "@exodus/contracts";
+import { isListedThreadLineage } from "@exodus/contracts/execution";
 import * as Haptics from "expo-haptics";
 import { useMemo, useState } from "react";
 import { Platform } from "react-native";

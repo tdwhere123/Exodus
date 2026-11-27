@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   ServerConfig,
   ServerInstallation,
   ServerSelfUpdateCapability,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import type { ServerUpdateState } from "@exodus/client-runtime/state/server";
 import { compareSemverVersions, parseSemver } from "@exodus/shared/semver";
 import * as Schema from "effect/Schema";

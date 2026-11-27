@@ -1,7 +1,5 @@
 import {
   isOrchestrationV2WorkActive,
-  type EventId,
-  type NodeId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2ProviderThread,
@@ -9,9 +7,8 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
-  type ThreadId,
-  type TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { EventId, NodeId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";

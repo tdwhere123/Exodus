@@ -7,8 +7,8 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ThreadProjection,
-  type RunId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { RunId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
 
 import {

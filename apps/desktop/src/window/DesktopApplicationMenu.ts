@@ -4,7 +4,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import type { DesktopUpdateChannel } from "@exodus/contracts";
+import type { DesktopUpdateChannel } from "@exodus/contracts/host";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 

@@ -1,4 +1,4 @@
-import { IssueTrackerKind } from "@exodus/contracts";
+import { IssueTrackerKind } from "@exodus/contracts/workspace";
 
 export const LINEAR_KIND = IssueTrackerKind.make("linear");
 export const LINEAR_HOST = "linear.app";

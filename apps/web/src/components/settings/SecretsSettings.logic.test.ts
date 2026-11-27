@@ -1,4 +1,4 @@
-import { ServerSettings } from "@exodus/contracts";
+import { ServerSettings } from "@exodus/contracts/host";
 import * as Schema from "effect/Schema";
 import { expect, it } from "vite-plus/test";
 

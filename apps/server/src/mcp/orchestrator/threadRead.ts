@@ -1,17 +1,16 @@
+import type { MessageId, ProjectId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  MessageId,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
+} from "@exodus/contracts/execution";
+import type {
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListInput,
   OrchestratorMcpThreadListResult,
   OrchestratorMcpThreadReadInput,
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadTimelineItem,
-  ProjectId,
-  RunId,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/legacy-ade";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

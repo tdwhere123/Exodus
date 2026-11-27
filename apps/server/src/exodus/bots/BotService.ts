@@ -1,25 +1,28 @@
 import { readBotSkillCatalog, type SkillCatalogFreshness } from "@exodus/shared/exodusSkills";
 import * as Clock from "effect/Clock";
-import { EventId, type ProjectId } from "@exodus/contracts";
 import {
-  type AvailableSkillEntry,
+  EventId,
+  type ProjectId,
   type Bot,
-  type BotBatchCreateItem,
-  type BotBatchCreateResultCard,
   type BotId,
-  type BotModelReadiness,
-  type BotSkillConfig,
-  type BotSkillToggle,
-  type CommandError,
-  type CreateBotResult,
-  type DomainProjectionChange,
   type EntityVersion,
   type PiModelSelection,
   type RequestId,
-  type SetMainBotResult,
-  type SkillId,
   type SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  AvailableSkillEntry,
+  BotBatchCreateItem,
+  BotBatchCreateResultCard,
+  BotModelReadiness,
+  BotSkillConfig,
+  BotSkillToggle,
+  CreateBotResult,
+  SetMainBotResult,
+} from "@exodus/contracts/bot";
+import type { CommandError } from "@exodus/contracts/protocol/command";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import type { SkillId } from "@exodus/contracts/execution";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

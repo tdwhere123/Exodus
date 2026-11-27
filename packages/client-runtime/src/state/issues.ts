@@ -1,18 +1,18 @@
-import {
-  WS_METHODS,
-  type EnvironmentId,
-  type IssueAssigneeCandidate,
-  type IssueCandidates,
-  type IssueComment,
-  type IssueCommentsPage,
-  type IssueDetail,
-  type IssueLabelCandidate,
-  type IssueListEntry,
-  type IssueListInput,
-  type IssueListResult,
-  type IssueRef,
-  type IssueScopeRef,
-} from "@exodus/contracts";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type {
+  IssueAssigneeCandidate,
+  IssueCandidates,
+  IssueComment,
+  IssueCommentsPage,
+  IssueDetail,
+  IssueLabelCandidate,
+  IssueListEntry,
+  IssueListInput,
+  IssueListResult,
+  IssueRef,
+  IssueScopeRef,
+} from "@exodus/contracts/workspace";
 import type * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

@@ -1,4 +1,4 @@
-import type { DesktopUpdateRemoteOutcome, DesktopUpdateState } from "@exodus/contracts";
+import type { DesktopUpdateRemoteOutcome, DesktopUpdateState } from "@exodus/contracts/host";
 
 export type RemoteDesktopUpdateStep =
   | { readonly action: "check" }

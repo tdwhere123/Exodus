@@ -1,12 +1,12 @@
-import { SourceControlProviderKind } from "@exodus/contracts";
-import { describe, expect, it } from "@effect/vitest";
 import {
-  OrchestrationDispatchCommandError,
-  ProjectId,
+  SourceControlProviderKind,
   projectCloneProgressSummary,
-  type SourceControlCloneProtocol,
   SourceControlRepositoryError,
-} from "@exodus/contracts";
+  type SourceControlCloneProtocol,
+} from "@exodus/contracts/workspace";
+import { describe, expect, it } from "@effect/vitest";
+import { OrchestrationDispatchCommandError } from "@exodus/contracts/execution";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

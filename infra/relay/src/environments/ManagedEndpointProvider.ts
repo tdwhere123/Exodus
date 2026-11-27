@@ -18,7 +18,7 @@ import type {
   RelayManagedEndpoint,
   RelayManagedEndpointOrigin,
   RelayManagedEndpointRuntimeConfig,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 
 import * as RelayConfiguration from "../Config.ts";
 import {

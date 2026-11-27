@@ -1,10 +1,7 @@
-import {
-  type DesktopBridge,
-  EnvironmentId,
-  type RelayClientInstallProgressEvent,
-  WS_METHODS,
-} from "@exodus/contracts";
-import { RelayWebClientId } from "@exodus/contracts/relay";
+import type { DesktopBridge, RelayClientInstallProgressEvent } from "@exodus/contracts/host";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import { RelayWebClientId } from "@exodus/contracts/host/relay";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

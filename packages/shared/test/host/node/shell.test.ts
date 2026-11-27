@@ -2,7 +2,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { DesktopHostTelemetryMessage } from "@exodus/contracts";
+import { DesktopHostTelemetryMessage } from "@exodus/contracts/host";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

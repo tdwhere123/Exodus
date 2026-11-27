@@ -1,12 +1,8 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Canonical snapshot and comment digests hash synchronously.
 import * as NodeCrypto from "node:crypto";
-import {
-  IssueStateCategory,
-  NonNegativeInt,
-  TrimmedNonEmptyString,
-  type IssueComment,
-} from "@exodus/contracts";
-import { ObservationInstant } from "@exodus/contracts/exodus";
+import { IssueStateCategory, type IssueComment } from "@exodus/contracts/workspace";
+import { NonNegativeInt, TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
+import { ObservationInstant } from "@exodus/contracts/observation";
 import { copySorted } from "@exodus/shared/Array";
 import { truncate } from "@exodus/shared/String";
 import type {

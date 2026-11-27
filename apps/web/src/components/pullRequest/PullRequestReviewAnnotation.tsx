@@ -1,5 +1,5 @@
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   PullRequestActor,
   PullRequestDiffSide,
   PullRequestRef,
@@ -7,7 +7,7 @@ import type {
   PullRequestReviewThread,
   PullRequestThreadCommentsResult,
   PullRequestThreadComment,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import {
   HammerIcon,
   MessageSquareIcon,

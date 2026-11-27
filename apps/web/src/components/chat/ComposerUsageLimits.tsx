@@ -1,5 +1,6 @@
-import type { EnvironmentId, UsageLimitsReport } from "@exodus/contracts";
-import type { TimestampFormat } from "@exodus/contracts/settings";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { UsageLimitsReport } from "@exodus/contracts/execution";
+import type { TimestampFormat } from "@exodus/contracts/host/settings";
 import { limitsNotice } from "@exodus/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { GaugeIcon } from "lucide-react";

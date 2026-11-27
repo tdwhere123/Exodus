@@ -1,9 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
-import {
-  EnvironmentId,
-  type ResourceTelemetryHistory,
-  type ResourceTelemetrySnapshot,
-} from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ResourceTelemetryHistory, ResourceTelemetrySnapshot } from "@exodus/contracts/host";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";

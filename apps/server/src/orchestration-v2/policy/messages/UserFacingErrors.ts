@@ -1,4 +1,5 @@
-import { PROVIDER_DISPLAY_NAMES, type ProviderDriverKind } from "@exodus/contracts";
+import { PROVIDER_DISPLAY_NAMES } from "@exodus/contracts/execution";
+import type { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 import * as Predicate from "effect/Predicate";
 import * as SqlError from "effect/sql/SqlError";
 

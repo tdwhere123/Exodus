@@ -1,6 +1,6 @@
 import { deriveProjectIdentity } from "../../projectIdentity";
 import { ProjectMonogram } from "../ProjectMonogram";
-import type { ProjectIconColor, ProjectIconOverride } from "@exodus/contracts";
+import type { ProjectIconColor, ProjectIconOverride } from "@exodus/contracts/workspace";
 import { T, useGT, useMessages } from "gt-react";
 import { createElement, useState } from "react";
 import {

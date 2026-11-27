@@ -3,7 +3,7 @@ import {
   type NewProjectPublishTarget,
 } from "@exodus/client-runtime/operations/projects";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
-import type { SourceControlProviderKind } from "@exodus/contracts";
+import type { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import { FolderGit2Icon, LinkIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { T, useGT } from "gt-react";

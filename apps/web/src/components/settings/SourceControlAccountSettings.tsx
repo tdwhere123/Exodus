@@ -1,4 +1,5 @@
-import type { EnvironmentId, SourceControlProviderAuth } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { SourceControlProviderAuth } from "@exodus/contracts/workspace";
 import { EyeIcon, EyeOffIcon } from "lucide-react";
 import { useState } from "react";
 import { T, useGT, Var } from "gt-react";

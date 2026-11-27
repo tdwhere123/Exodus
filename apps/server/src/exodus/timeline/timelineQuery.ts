@@ -1,11 +1,12 @@
-import { PositiveInt, type ThreadId } from "@exodus/contracts";
+import {
+  PositiveInt,
+  type ThreadId,
+  type ConversationId,
+} from "@exodus/contracts/protocol/identity";
 import {
   encodeTimelineWindowCursor,
   decodeTimelineWindowCursor,
-  EXODUS_TIMELINE_QUERY_METHODS,
   type ChapterAnchor,
-  type ConversationId,
-  type InternalFault,
   type TimelineAnchorL1,
   type TimelineQueryError,
   type TimelineRulerRequest,
@@ -15,7 +16,9 @@ import {
   type TimelineWindowAroundRequest,
   type TimelineWindowAroundResponse,
   type TimelineWindowItem,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
+import { EXODUS_TIMELINE_QUERY_METHODS } from "@exodus/contracts/protocol/rpc";
+import type { InternalFault } from "@exodus/contracts/protocol/command";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

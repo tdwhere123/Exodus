@@ -1,4 +1,6 @@
-import { AuthOrchestrationOperateScope, EnvironmentId, type EditorId } from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { EditorId } from "@exodus/contracts/workspace";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@exodus/shared/keybindings";
 import { Cause } from "effect";
 import { AsyncResult } from "effect/reactivity";

@@ -1,5 +1,5 @@
 import { scopedThreadKey, scopeProjectRef } from "@exodus/client-runtime/environment";
-import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const metadata = vi.hoisted(() => ({

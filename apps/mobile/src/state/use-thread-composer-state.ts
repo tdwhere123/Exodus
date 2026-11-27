@@ -2,7 +2,7 @@ import { useComposerAttachmentActions } from "./use-composer-attachment-actions"
 import { errorDisplayMessage } from "@exodus/client-runtime/errors";
 import * as Effect from "effect/Effect";
 import * as Dialog from "../components/ui/Dialog";
-import { AuthOrchestrationOperateScope } from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import { readEnvironmentScope } from "./session";
 import { useAtomValue } from "@effect/atom-react";
 import { compactBeforeSendTokens } from "@exodus/client-runtime/state/context-window";
@@ -29,15 +29,17 @@ import { useEffect, useRef, useState } from "react";
 
 import {
   CommandId,
-  DEFAULT_PROVIDER_INTERACTION_MODE,
   MessageId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type EnvironmentId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  DEFAULT_PROVIDER_INTERACTION_MODE,
   type ModelSelection,
   type RuntimeMode,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@exodus/contracts/content";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 
 import { resolveThreadWorkingStartedAt } from "@exodus/client-runtime/state/models";
 import { deriveThreadTitleSeed } from "@exodus/client-runtime/operations";

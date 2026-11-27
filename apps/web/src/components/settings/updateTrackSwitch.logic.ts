@@ -1,5 +1,9 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import type { DesktopBridge, DesktopUpdateChannel, DesktopUpdateState } from "@exodus/contracts";
+import type {
+  DesktopBridge,
+  DesktopUpdateChannel,
+  DesktopUpdateState,
+} from "@exodus/contracts/host";
 import { acceptsTrackSwitchRelease } from "@exodus/shared/cliRelease";
 import { msg } from "gt-react";
 

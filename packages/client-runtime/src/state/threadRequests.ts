@@ -1,7 +1,10 @@
 import type {
   EnvironmentId,
-  ScopedThreadRef,
   ThreadId,
+  RuntimeRequestId,
+} from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2UserInputQuestion,
@@ -9,8 +12,7 @@ import type {
   ProviderApprovalOption,
   ProviderApprovalDecision,
   ProviderRequestKind,
-  RuntimeRequestId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import { Atom } from "effect/reactivity";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import { getProjectionArrayReplacementIndex } from "./orchestrationV2Projection.ts";

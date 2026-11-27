@@ -1,11 +1,10 @@
-import { SourceControlProviderKind } from "@exodus/contracts";
-import type {
-  EnvironmentId,
-  ProjectId,
-  PullRequestAction,
-  PullRequestListEntry,
-  PullRequestSummary,
-} from "@exodus/contracts";
+import {
+  SourceControlProviderKind,
+  type PullRequestAction,
+  type PullRequestListEntry,
+  type PullRequestSummary,
+} from "@exodus/contracts/workspace";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

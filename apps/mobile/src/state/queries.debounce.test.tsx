@@ -1,4 +1,5 @@
-import { AuthFilesystemReadScope, EnvironmentId } from "@exodus/contracts";
+import { AuthFilesystemReadScope } from "@exodus/contracts/access";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { RegistryContext } from "@effect/atom-react";
 import type { VcsRefTarget } from "@exodus/client-runtime/state/vcs";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";

@@ -1,4 +1,5 @@
-import { EnvironmentId, type WorkflowRunReference } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { WorkflowRunReference } from "@exodus/contracts/workflow";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { FileCode2Icon } from "lucide-react";

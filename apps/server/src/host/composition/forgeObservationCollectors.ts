@@ -20,8 +20,12 @@ import {
   PullRequestSubscriptionConfig,
 } from "@exodus/connector-pull-request/definition";
 import { buildPullRequestObservedSnapshot } from "@exodus/connector-pull-request/snapshot";
-import { issueTrackerBindingScopes, type OrchestrationProjectShell, type ProjectId } from "@exodus/contracts";
-import type { ObservationSubscription } from "@exodus/contracts/exodus";
+import {
+  issueTrackerBindingScopes,
+  type OrchestrationProjectShell,
+} from "@exodus/contracts/workspace";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ObservationSubscription } from "@exodus/contracts/observation";
 import type { ForgeObservationCredential, SourceControlDriverInstance } from "@exodus/source-control-core/server/driver";
 import { IssueTrackerHost } from "@exodus/source-control-core/server/IssueTrackerHost";
 import type { IssueTrackerApi, TrackerIssueSummary } from "@exodus/source-control-core/server/IssueTracker";

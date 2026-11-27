@@ -3,11 +3,11 @@ import {
   BotId,
   Conversation,
   ConversationId,
-  type DomainProjectionChange,
   type EntityVersion,
   type PiModelSelection,
   type Revision,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

@@ -1,11 +1,10 @@
-import {
-  EnvironmentId,
-  ThreadId,
-  type TerminalOpenInput,
-  type TerminalResizeInput,
-  type TerminalWriteInput,
-  type TerminalCloseInput,
-} from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  TerminalOpenInput,
+  TerminalResizeInput,
+  TerminalWriteInput,
+  TerminalCloseInput,
+} from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it } from "vite-plus/test";

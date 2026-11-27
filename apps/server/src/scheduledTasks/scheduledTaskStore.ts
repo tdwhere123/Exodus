@@ -1,9 +1,5 @@
-import {
-  ScheduledTask,
-  ScheduledTaskId,
-  type ThreadId,
-  scheduledTaskThreadMode,
-} from "@exodus/contracts";
+import { ScheduledTask, scheduledTaskThreadMode } from "@exodus/contracts/legacy-ade";
+import { ScheduledTaskId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

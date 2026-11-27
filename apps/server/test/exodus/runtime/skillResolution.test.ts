@@ -1,6 +1,17 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { PI_DRIVER_KIND, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
+import {
+  PI_DRIVER_KIND,
+  ExecutionSnapshot,
+  ExecutionSnapshotId,
+  SkillId,
+} from "@exodus/contracts/execution";
+import {
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -9,7 +20,6 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ExecutionSnapshot, ExecutionSnapshotId, SkillId } from "@exodus/contracts/exodus";
 import { ProviderDriverError } from "@exodus/provider-core/server/errors";
 import { runMigrations } from "../../../src/persistence/Migrations.ts";
 import { ProviderInstanceRegistry } from "../../../src/provider/registry/ProviderInstanceRegistry.ts";

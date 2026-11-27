@@ -2,10 +2,10 @@ import {
   EditAboutMeCommand,
   ResetPersonaDocumentCommand,
   RevertPersonaDocumentCommand,
-  type CommandEnvelope,
   type PersonaDocumentSelector,
-  type Revision,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type { Revision } from "@exodus/contracts/protocol/identity";
 
 import { makeCommandEnvelope } from "../command.ts";
 

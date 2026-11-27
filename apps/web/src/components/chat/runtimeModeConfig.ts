@@ -1,4 +1,4 @@
-import type { RuntimeMode } from "@exodus/contracts";
+import type { RuntimeMode } from "@exodus/contracts/execution";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import {

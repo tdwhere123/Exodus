@@ -10,7 +10,8 @@ import {
   type WorkflowRunNode,
   type WorkflowRunTone,
 } from "@exodus/client-runtime/workflows";
-import type { EnvironmentId, WorkflowRunsSnapshot } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { WorkflowRunsSnapshot } from "@exodus/contracts/workflow";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";

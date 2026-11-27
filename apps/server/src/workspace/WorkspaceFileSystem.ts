@@ -10,7 +10,7 @@ import type {
   ProjectReadFileResult,
   ProjectWriteFileInput,
   ProjectWriteFileResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { isNetworkPath } from "@exodus/shared/path";

@@ -1,4 +1,5 @@
-import { ProviderDriverKind, type OrchestrationV2TurnItem } from "@exodus/contracts";
+import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import { mcpToolPresentation } from "@exodus/provider-core/server/mcpToolPresentation";
 import { isWorkspaceImagePreviewPath } from "@exodus/shared/filePreview";
 import { readToolOutputImage } from "@exodus/shared/toolOutput";

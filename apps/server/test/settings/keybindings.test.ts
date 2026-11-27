@@ -1,4 +1,10 @@
-import { KeybindingCommand, KeybindingRule, KeybindingsConfig } from "@exodus/contracts";
+import {
+  KeybindingCommand,
+  KeybindingRule,
+  KeybindingsConfig,
+  KeybindingsConfigError,
+  MAX_KEYBINDINGS_COUNT,
+} from "@exodus/contracts/content";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { assertFailure } from "@effect/vitest/utils";
@@ -13,7 +19,6 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../../src/config.ts";
 import * as Keybindings from "../../src/settings/keybindings.ts";
 import * as SharedKeybindings from "@exodus/shared/keybindings";
-import { KeybindingsConfigError, MAX_KEYBINDINGS_COUNT } from "@exodus/contracts";
 
 const KeybindingsConfigJson = Schema.fromJsonString(KeybindingsConfig);
 const encodeKeybindingsConfigJson = Schema.encodeEffect(KeybindingsConfigJson);

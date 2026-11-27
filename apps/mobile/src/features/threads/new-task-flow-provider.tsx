@@ -7,20 +7,19 @@ import { m, type MessageResolver } from "../../i18n/messages";
 import * as Dialog from "../../components/ui/Dialog";
 import React, { useRef, useState } from "react";
 
-import type {
-  EnvironmentId,
-  ModelSelection,
-  ProviderOptionSelection,
-  RuntimeMode,
-  ServerProvider,
-} from "@exodus/contracts";
 import {
   CommandId,
-  DEFAULT_PROVIDER_INTERACTION_MODE,
   MessageId,
-  repositoryGroupingKeyOf,
   ThreadId,
-} from "@exodus/contracts";
+  type EnvironmentId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  DEFAULT_PROVIDER_INTERACTION_MODE,
+  type ModelSelection,
+  type ProviderOptionSelection,
+  type RuntimeMode,
+} from "@exodus/contracts/execution";
+import { repositoryGroupingKeyOf, type ServerProvider } from "@exodus/contracts/host";
 import { threadContextsOutsideEnvironment } from "@exodus/shared/composerContextReferences";
 import * as Arr from "effect/Array";
 import { pipe } from "effect/Function";

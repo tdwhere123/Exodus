@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { CommandId, type Project, ProjectId } from "@exodus/contracts";
+import { CommandId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { Project } from "@exodus/contracts/workspace";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

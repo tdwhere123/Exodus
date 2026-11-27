@@ -1,5 +1,5 @@
-import { NonNegativeInt } from "@exodus/contracts";
-import { DomainEvent, DomainProjectionChange } from "@exodus/contracts/exodus";
+import { NonNegativeInt } from "@exodus/contracts/protocol/identity";
+import { DomainEvent, DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

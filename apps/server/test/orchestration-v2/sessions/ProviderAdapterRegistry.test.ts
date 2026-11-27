@@ -4,8 +4,8 @@ import {
   ProviderInstanceId,
   ProviderSessionId,
   ThreadId,
-  ProviderSetupError,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { ProviderSetupError } from "@exodus/contracts/execution";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

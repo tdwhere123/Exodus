@@ -9,23 +9,24 @@ import type { EnvironmentShellStatus } from "@exodus/client-runtime/state/shell"
 import type { ThreadFamilyRead } from "@exodus/client-runtime/state/threads";
 import {
   CommandId,
-  DEFAULT_PROVIDER_INTERACTION_MODE,
   EnvironmentId,
   IsoDateTime,
   MessageId,
-  ModelSelection,
-  OrchestrationMessageContext,
   ProjectId,
+  ThreadId,
+  type ProjectId as ProjectIdType,
+} from "@exodus/contracts/protocol/identity";
+import {
+  DEFAULT_PROVIDER_INTERACTION_MODE,
+  ModelSelection,
   ProviderInteractionMode,
   RuntimeMode,
-  ThreadId,
   type ModelSelection as ModelSelectionType,
-  type ProjectId as ProjectIdType,
   type ProviderInteractionMode as ProviderInteractionModeType,
   type RuntimeMode as RuntimeModeType,
-  type ServerProvider,
-  type ServerProviderModel,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import { OrchestrationMessageContext } from "@exodus/contracts/content";
+import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
 import * as Schema from "effect/Schema";
 
 import { DraftComposerAttachmentSchema } from "../lib/composer-image-schema";

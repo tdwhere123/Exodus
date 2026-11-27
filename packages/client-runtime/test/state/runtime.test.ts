@@ -4,22 +4,22 @@ import * as NodeVM from "node:vm";
 import { vi } from "vite-plus/test";
 import {
   DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
-  EnvironmentId,
   type FilesystemBrowseEntry,
   type IssueListInput,
   type IssueListResult,
-  ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2ArchivedShellSnapshot,
-  ThreadId,
-  ProjectId,
   type ReviewDiffPreviewInput,
   type PreviewEvent,
   type TerminalAttachInput,
   type TerminalAttachStreamEvent,
   type TerminalMetadataStreamEvent,
   type TerminalSummary,
-  WS_METHODS,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { EnvironmentId, ThreadId, ProjectId } from "@exodus/contracts/protocol/identity";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2ArchivedShellSnapshot,
+} from "@exodus/contracts/execution";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

@@ -3,11 +3,10 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import {
   AssetWorkspaceAssetNotFoundError,
-  AuthFilesystemReadScope,
-  EnvironmentId,
   SOURCE_CONTROL_MEDIA_ASSET,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import { AuthFilesystemReadScope } from "@exodus/contracts/access";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { AsyncResult } from "effect/reactivity";
 import { requireNativeModule } from "expo";
 import type {

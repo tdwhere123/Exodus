@@ -1,5 +1,5 @@
 import type { RuntimeSubagent } from "@exodus/client-runtime/state/subagentRuntime";
-import { isOrchestrationV2WorkActive } from "@exodus/contracts";
+import { isOrchestrationV2WorkActive } from "@exodus/contracts/execution";
 import { deriveSubagentElapsedMs } from "@exodus/shared/orchestrationTiming";
 import { msg, useMessages } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";

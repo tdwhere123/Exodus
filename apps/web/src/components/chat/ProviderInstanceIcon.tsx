@@ -6,7 +6,7 @@ import {
   providerInstanceInitials,
 } from "@exodus/client-runtime/state/provider-instance-display";
 
-import { ProviderDriverKind } from "@exodus/contracts";
+import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 import {
   AnthropicIcon,
   AntigravityIcon,

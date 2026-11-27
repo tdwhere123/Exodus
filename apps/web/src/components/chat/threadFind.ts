@@ -1,4 +1,5 @@
-import type { OrchestrationV2SearchThreadInput, RunId } from "@exodus/contracts";
+import type { OrchestrationV2SearchThreadInput } from "@exodus/contracts/execution";
+import type { RunId } from "@exodus/contracts/protocol/identity";
 
 export type ThreadFindStart = NonNullable<OrchestrationV2SearchThreadInput["start"]>;
 export type ThreadFindPositionReader = (query: string) => ThreadFindStart | undefined;

@@ -7,7 +7,8 @@ import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { selectEnvironmentQueryData } from "@exodus/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
-import type { EnvironmentId, ProjectId, PullRequestRef } from "@exodus/contracts";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { PullRequestRef } from "@exodus/contracts/workspace";
 import {
   ArrowUpRightIcon,
   EyeIcon,

@@ -2,12 +2,11 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { LegendList } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import {
-  EnvironmentId,
-  ProjectId,
-  type PullRequestFilterOptionKind,
-  type PullRequestFilterOptionsInput,
-} from "@exodus/contracts";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type {
+  PullRequestFilterOptionKind,
+  PullRequestFilterOptionsInput,
+} from "@exodus/contracts/workspace";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react-native";

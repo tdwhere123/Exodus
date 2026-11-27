@@ -1,5 +1,6 @@
 import { mapAtomCommandResult, type AtomCommandResult } from "@exodus/client-runtime/state/runtime";
-import type { PreviewSessionSnapshot, ScopedThreadRef } from "@exodus/contracts";
+import type { PreviewSessionSnapshot } from "@exodus/contracts/workspace";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 
 import type { BrowserSettingsReadError, OpenPreviewMutation } from "~/browser/openFileInPreview";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";

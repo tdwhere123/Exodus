@@ -4,12 +4,11 @@ import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import {
-  ProjectId,
-  ThreadId,
-  type DesktopAppActivationRequest,
-  type DesktopAppActivationResponse,
-} from "@exodus/contracts";
+import { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  DesktopAppActivationRequest,
+  DesktopAppActivationResponse,
+} from "@exodus/contracts/host";
 import { resolveDesktopAppControlAddress } from "@exodus/shared/desktopAppControl";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { it } from "@effect/vitest";

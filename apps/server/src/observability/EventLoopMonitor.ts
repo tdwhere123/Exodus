@@ -2,7 +2,7 @@
 import * as NodeOS from "node:os";
 import * as NodePerfHooks from "node:perf_hooks";
 
-import type { ServerEventLoopStall } from "@exodus/contracts";
+import type { ServerEventLoopStall } from "@exodus/contracts/host";
 import { RotatingFileSink, RotatingFileSinkError } from "@exodus/shared/logging";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

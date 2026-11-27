@@ -1,4 +1,4 @@
-import { RunId } from "@exodus/contracts";
+import { RunId } from "@exodus/contracts/protocol/identity";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 

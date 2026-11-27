@@ -1,5 +1,5 @@
 import type { EnvironmentShellStatus } from "@exodus/client-runtime/state/shell";
-import type { EnvironmentId, MessageId, ProjectId } from "@exodus/contracts";
+import type { EnvironmentId, MessageId, ProjectId } from "@exodus/contracts/protocol/identity";
 
 import { msg } from "gt-react-native";
 import { m, type MessageResolver } from "../i18n/messages";

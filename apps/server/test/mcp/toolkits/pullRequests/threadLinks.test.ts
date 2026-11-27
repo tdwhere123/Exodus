@@ -1,4 +1,5 @@
-import { ProjectId, ThreadId, SourceControlProviderKind } from "@exodus/contracts";
+import { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";

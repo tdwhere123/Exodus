@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
+import { DEFAULT_SERVER_SETTINGS, type ServerConfig } from "@exodus/contracts/host";
 import {
-  DEFAULT_SERVER_SETTINGS,
-  type ServerConfig,
   ProviderDriverKind,
   ProviderInstanceId,
   ProjectId,
   ScheduledTaskId,
-  type ScheduledTask,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ScheduledTask } from "@exodus/contracts/legacy-ade";
 import {
   createDraft,
   editDraft,

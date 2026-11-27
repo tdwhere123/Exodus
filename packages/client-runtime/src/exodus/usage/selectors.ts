@@ -1,5 +1,9 @@
-import type { ProviderInstanceId, RunId } from "@exodus/contracts";
-import type { BotId, WorkAttemptId } from "@exodus/contracts/exodus";
+import type {
+  ProviderInstanceId,
+  RunId,
+  BotId,
+  WorkAttemptId,
+} from "@exodus/contracts/protocol/identity";
 import {
   aggregateAttributedUsage,
   attributedUsageBucketKey,

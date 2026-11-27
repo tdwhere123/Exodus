@@ -1,4 +1,5 @@
-import type { ComposerContextRecord, EnvironmentId, ThreadId } from "@exodus/contracts";
+import type { ComposerContextRecord } from "@exodus/contracts/content";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   composerChipSizeSuffix,
   contextChipIcon,

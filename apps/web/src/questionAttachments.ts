@@ -9,10 +9,10 @@ import {
 import type {
   EnvironmentId,
   RuntimeRequestId,
-  ScopedThreadRef,
-  ThreadContextRecord,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import type { ThreadContextRecord } from "@exodus/contracts/content";
 import { create } from "zustand";
 import { DraftId, useComposerDraftStore } from "./composerDraftStore";
 import {

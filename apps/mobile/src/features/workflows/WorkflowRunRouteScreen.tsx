@@ -10,7 +10,8 @@ import {
   type WorkflowBeat,
   type WorkflowRunNode,
 } from "@exodus/client-runtime/workflows";
-import { EnvironmentId, ThreadId, type WorkflowQuestion } from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { WorkflowQuestion } from "@exodus/contracts/workflow";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { T, Var, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";

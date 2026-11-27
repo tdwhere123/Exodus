@@ -1,4 +1,4 @@
-import { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   serializeAssistantCitation,
   withAssistantCitationComment,

@@ -1,5 +1,5 @@
-import type { ServerProvider } from "@exodus/contracts";
-import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts";
+import type { ServerProvider } from "@exodus/contracts/host";
+import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { deriveProviderInstanceEntries } from "../../providerInstances";

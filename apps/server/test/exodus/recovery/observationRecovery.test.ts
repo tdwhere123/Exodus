@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { EntityVersion, ObservationSubscriptionId } from "@exodus/contracts/exodus";
+import { EntityVersion, ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS as builtins } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";

@@ -1,9 +1,9 @@
+import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import {
-  ProviderInstanceId,
   ProviderSetupError,
   type OrchestrationV2ProviderCapabilities,
-  type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

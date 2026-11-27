@@ -1,5 +1,5 @@
-import type { ProjectId } from "@exodus/contracts";
-import type { ExecutionCallerContext } from "@exodus/contracts/exodus";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import { isExodusMcpToolAllowed } from "@exodus/provider-core/server/toolCeiling";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

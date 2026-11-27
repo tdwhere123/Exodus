@@ -13,8 +13,6 @@ import {
   PullRequestListResult,
   PullRequestOperationError,
   PullRequestUnavailableError,
-  type EnvironmentId,
-  type ProjectId,
   type PullRequestChecksState,
   type PullRequestFilesViewedResult,
   type PullRequestListInput,
@@ -24,7 +22,8 @@ import {
   type PullRequestRef,
   type PullRequestSummary,
   type ThreadPullRequestLink,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   threadPullRequestKeyOf,
   visibleThreadPullRequests,

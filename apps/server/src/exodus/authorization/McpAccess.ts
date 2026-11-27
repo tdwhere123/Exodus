@@ -1,15 +1,11 @@
 import {
   OrchestratorMcpFailure,
-  type ProjectId,
   type ScheduledTask,
   type ScheduledTaskError,
-  type ThreadId,
-} from "@exodus/contracts";
-import type {
-  ObservationRule,
-  ObservationSubscription,
-  ThreadOrProjectTarget,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/legacy-ade";
+import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ObservationRule, ObservationSubscription } from "@exodus/contracts/observation";
+import type { ThreadOrProjectTarget } from "@exodus/contracts/access";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

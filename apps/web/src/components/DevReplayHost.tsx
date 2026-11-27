@@ -3,7 +3,7 @@ import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import { ProviderInstanceId, type ThreadId } from "@exodus/contracts";
+import { ProviderInstanceId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";
 import { T, useGT, Var } from "gt-react";

@@ -1,18 +1,19 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type { ModelSelection, ProjectId, ProviderInstanceId } from "@exodus/contracts";
+import type { ModelSelection } from "@exodus/contracts/execution";
+import type { ProjectId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import {
   isProviderAvailable,
   isProviderTextGenerationCapable,
   resolveProjectProviderInstanceEnabled,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as DateTime from "effect/DateTime";
 import { exhaustedUsageWindow } from "@exodus/shared/usageLimits";
 import { fallbackTextGenerationModelSelection } from "@exodus/shared/serverSettings";
 import * as ServerSettings from "../settings/serverSettings.ts";
 import type { ProviderTextGeneration } from "@exodus/provider-core/server/textGeneration";
-import { TextGenerationError } from "@exodus/contracts";
+import { TextGenerationError } from "@exodus/contracts/workspace";
 
 import * as ProviderInstallationGate from "../provider/installation/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/registry/ProviderInstanceRegistry.ts";

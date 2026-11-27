@@ -1,4 +1,4 @@
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import { describe, expect, it } from "vite-plus/test";
 
 import { threadAllowsProviderSwitch } from "./thread-provider-switching";

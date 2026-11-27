@@ -1,13 +1,11 @@
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import {
   PULL_REQUEST_LIST_PROJECT_LIMIT,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type ProjectId,
   type PullRequestProviderSummary,
-  type RepositoryIdentity,
   type SourceControlProviderKind,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { EnvironmentMachineKind, RepositoryIdentity } from "@exodus/contracts/host";
 
 export interface AssignableProject {
   readonly id: ProjectId;

@@ -1,4 +1,5 @@
-import { type CommandId, type GitRunStackedActionResult, type ThreadId } from "@exodus/contracts";
+import type { CommandId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { GitRunStackedActionResult } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

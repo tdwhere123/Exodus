@@ -2,8 +2,8 @@ import {
   AuthOrchestrationOperateScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
 import { getTerminalLabel } from "@exodus/shared/terminalLabelsCopy";
 import { agentControlledBrowserCloseConfirmation } from "../components/ChatView.logic";

@@ -3,7 +3,7 @@ import {
   SourceControlSignInError,
   type SourceControlSignInFailure,
   type SourceControlSignInPrompt,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as SourceControlHost from "@exodus/source-control-core/server/SourceControlHost";
 import { readSourceControlHostSettings } from "@exodus/source-control-core/shared/definition";
 import * as Clock from "effect/Clock";

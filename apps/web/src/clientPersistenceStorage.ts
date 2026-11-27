@@ -1,4 +1,4 @@
-import { ClientSettingsSchema, type ClientSettings } from "@exodus/contracts";
+import { ClientSettingsSchema, type ClientSettings } from "@exodus/contracts/host";
 
 import { getLocalStorageItem, setLocalStorageItem } from "./hooks/useLocalStorage";
 

@@ -1,4 +1,4 @@
-import type { ExecutionEnvironmentPlatformOs } from "@exodus/contracts";
+import type { ExecutionEnvironmentPlatformOs } from "@exodus/contracts/host";
 
 export type PendingModifier = "ctrl" | "meta";
 export type HostPlatform = "mac" | "linux" | "windows" | "unknown";

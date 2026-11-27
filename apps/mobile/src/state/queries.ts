@@ -11,14 +11,9 @@ import { resolveFilesystemReadAccess } from "@exodus/client-runtime/state/filesy
 import { environmentSession } from "./session";
 import { useEnvironmentPresentation } from "./presentation";
 import type { VcsRefTarget } from "@exodus/client-runtime/state/vcs";
-import type {
-  EnvironmentId,
-  OrchestrationV2ProjectedTurnItem,
-  ProjectId,
-  ThreadPullRequestLink,
-  VcsListRefsResult,
-  VcsRef,
-} from "@exodus/contracts";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ProjectedTurnItem } from "@exodus/contracts/execution";
+import type { ThreadPullRequestLink, VcsListRefsResult, VcsRef } from "@exodus/contracts/workspace";
 import {
   createThreadSearchResultsAtomFamily,
   makeThreadSearchKey,
@@ -28,7 +23,7 @@ import {
   type ThreadSearchResultsState,
   type ThreadSearchScope,
 } from "@exodus/client-runtime/state/thread-search";
-import { THREAD_SEARCH_QUERY_MAX_LENGTH } from "@exodus/contracts";
+import { THREAD_SEARCH_QUERY_MAX_LENGTH } from "@exodus/contracts/legacy-ade";
 import { messageSearchTokens } from "@exodus/shared/paletteSearch";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";

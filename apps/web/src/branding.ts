@@ -1,4 +1,4 @@
-import type { DesktopAppBranding } from "@exodus/contracts";
+import type { DesktopAppBranding } from "@exodus/contracts/host";
 import {
   formatAppDisplayName,
   resolveHostedAppChannelLabel,

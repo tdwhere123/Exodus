@@ -1,14 +1,15 @@
 import {
   repositoryGroupingKeyOf,
-  type EnvironmentId,
-  type ModelSelection,
-  type PullRequestLinkedThreadsResult,
   type RepositoryIdentity,
   type ServerProvider,
-  type ThreadLinkedPullRequest,
-  type ThreadId,
-  type ThreadPullRequestLink,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ModelSelection } from "@exodus/contracts/execution";
+import type {
+  PullRequestLinkedThreadsResult,
+  ThreadLinkedPullRequest,
+  ThreadPullRequestLink,
+} from "@exodus/contracts/workspace";
 import { resolveSelectableModel, type SelectableModelOption } from "@exodus/shared/model";
 import type { AsyncResult } from "effect/reactivity";
 import type { PromptLinkPullRequest, PromptLinkRepository } from "@exodus/shared/promptLinks";

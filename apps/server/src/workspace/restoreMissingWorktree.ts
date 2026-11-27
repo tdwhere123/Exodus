@@ -1,4 +1,5 @@
-import { ThreadId, type ProjectId, type TerminalCwdNotFoundError } from "@exodus/contracts";
+import { ThreadId, type ProjectId } from "@exodus/contracts/protocol/identity";
+import type { TerminalCwdNotFoundError } from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

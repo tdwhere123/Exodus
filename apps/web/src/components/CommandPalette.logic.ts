@@ -19,17 +19,14 @@ import {
   type AddProjectRemoteSource,
   type AddProjectRemoteSourceReadiness,
 } from "@exodus/client-runtime/operations/projects";
-import {
-  type ScopedThreadRef,
-  type EnvironmentId,
-  type ProjectId,
-  type EnvironmentMachineKind,
-  type FilesystemBrowseEntry,
-  type KeybindingCommand,
-  type SourceControlDiscoveryResult,
-  type SourceControlRepositoryInfo,
-  THREAD_JUMP_KEYBINDING_COMMANDS,
-} from "@exodus/contracts";
+import type { ScopedThreadRef, EnvironmentMachineKind } from "@exodus/contracts/host";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type {
+  FilesystemBrowseEntry,
+  SourceControlDiscoveryResult,
+  SourceControlRepositoryInfo,
+} from "@exodus/contracts/workspace";
+import { THREAD_JUMP_KEYBINDING_COMMANDS, type KeybindingCommand } from "@exodus/contracts/content";
 import { filterFilesystemBrowseEntries } from "@exodus/client-runtime/state/filesystem";
 import { isShownUnderParent } from "@exodus/client-runtime/state/threads";
 import { type ReactNode } from "react";

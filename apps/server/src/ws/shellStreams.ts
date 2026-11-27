@@ -1,10 +1,10 @@
+import type { ApplicationStoredEvent } from "@exodus/contracts/protocol/projection";
+import type { OrchestrationProjectShell } from "@exodus/contracts/workspace";
 import {
-  type ApplicationStoredEvent,
-  type OrchestrationProjectShell,
+  OrchestrationV2GetShellSnapshotError,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ShellStreamItem,
-  OrchestrationV2GetShellSnapshotError,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

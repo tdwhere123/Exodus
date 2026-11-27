@@ -1,14 +1,14 @@
 import { vi } from "vite-plus/test";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { AuthSourceControlWriteScope } from "@exodus/contracts/access";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import {
-  EnvironmentId,
-  AuthSourceControlWriteScope,
-  WS_METHODS,
   VcsProcessExitError,
   type VcsListRefsInput,
   type VcsListRefsResult,
   type VcsStatusResult,
-  type ServerConfig,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ServerConfig } from "@exodus/contracts/host";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

@@ -1,12 +1,11 @@
+import { AuthRelayReadScope, AuthRelayWriteScope } from "@exodus/contracts/access";
 import {
-  AuthRelayReadScope,
-  AuthRelayWriteScope,
-  type EnvironmentConnectReachability,
   formatConnectReachable,
+  type EnvironmentConnectReachability,
   type RelayClientInstallProgressEvent,
   type RelayClientInstallProgressStage,
-} from "@exodus/contracts";
-import { RelayOkResponse } from "@exodus/contracts/relay";
+} from "@exodus/contracts/host";
+import { RelayOkResponse } from "@exodus/contracts/host/relay";
 import * as RelayClient from "@exodus/shared/relayClient";
 import { withRelayClientTracing } from "@exodus/shared/relayTracing";
 import * as Cause from "effect/Cause";

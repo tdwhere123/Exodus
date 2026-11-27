@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import type { EnvironmentId, ProjectEntry } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ProjectEntry } from "@exodus/contracts/workspace";
 import { useAtomMount, useAtomSubscribe } from "@effect/atom-react";
 import { executeAtomQuery } from "@exodus/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";

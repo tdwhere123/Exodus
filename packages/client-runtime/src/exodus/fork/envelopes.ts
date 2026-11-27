@@ -1,10 +1,14 @@
-import type { ChatAttachment, ProjectId, RunId } from "@exodus/contracts";
+import type { ChatAttachment } from "@exodus/contracts/content";
+import type {
+  ProjectId,
+  RunId,
+  BindingId,
+  ConversationId,
+  EntityVersion,
+  PiModelSelection,
+} from "@exodus/contracts/protocol/identity";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
-  type BindingId,
-  type CommandEnvelope,
-  type CompactionId,
-  type ConversationId,
-  type EntityVersion,
   ForkBringBackConclusionCommand,
   ForkBringBackConclusionPayload,
   ForkClearQueueCommand,
@@ -20,10 +24,10 @@ import {
   ForkStopRunPayload,
   ForkUpdateModelOverrideCommand,
   ForkUpdateModelOverridePayload,
+  type CompactionId,
   type MainHeldQueueDisposition,
-  type PiModelSelection,
-  type SourceRevisionRef,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
 import * as Schema from "effect/Schema";
 
 import { makeCommandEnvelope } from "../command.ts";

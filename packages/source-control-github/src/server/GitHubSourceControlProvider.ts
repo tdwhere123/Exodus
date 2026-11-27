@@ -1,4 +1,11 @@
-import { requireSettingsSecretLiteral, SourceControlProviderKind } from "@exodus/contracts";
+import { requireSettingsSecretLiteral } from "@exodus/contracts/host";
+import {
+  SourceControlProviderKind,
+  SourceControlProviderError,
+  type ChangeRequest,
+  type SourceControlProviderDiscoveryItem,
+  type SourceControlRepositoryCloneUrls,
+} from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -13,13 +20,7 @@ import * as Option from "effect/Option";
 import * as RequestResolver from "effect/RequestResolver";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import {
-  SourceControlProviderError,
-  TrimmedNonEmptyString,
-  type ChangeRequest,
-  type SourceControlProviderDiscoveryItem,
-  type SourceControlRepositoryCloneUrls,
-} from "@exodus/contracts";
+import { TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import { normalizeGitRemoteUrl } from "@exodus/shared/git";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { decodeJsonResult } from "@exodus/shared/schemaJson";

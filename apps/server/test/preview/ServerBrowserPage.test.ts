@@ -1,4 +1,4 @@
-import { PreviewAutomationEvaluateInput } from "@exodus/contracts";
+import { PreviewAutomationEvaluateInput } from "@exodus/contracts/workspace";
 import * as Schema from "effect/Schema";
 import {
   chromium,

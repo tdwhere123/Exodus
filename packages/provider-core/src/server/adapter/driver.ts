@@ -1,12 +1,11 @@
 // Context tags are runtime singletons; drivers need multiple instances.
+import type { ProviderConsumeResetCreditOutcome } from "@exodus/contracts/execution";
 import type {
-  ProviderConsumeResetCreditOutcome,
   ProviderDriverKind,
   ResolvedProviderInstanceEnvironment,
   ProviderInstanceId,
-  ServerProvider,
-  ServerProviderWorkspaceSnapshot,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider, ServerProviderWorkspaceSnapshot } from "@exodus/contracts/host";
 import type * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";

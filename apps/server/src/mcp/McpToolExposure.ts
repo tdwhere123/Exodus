@@ -1,4 +1,4 @@
-import { CreateBotsToolName } from "@exodus/contracts/exodus";
+import { CreateBotsToolName } from "@exodus/contracts/bot";
 import { isExodusMcpToolAllowed } from "@exodus/provider-core/server/toolCeiling";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

@@ -55,16 +55,18 @@ import {
   idleCompactionOf,
   isCompactionCommandMessage,
   isOrchestrationV2WorkActive,
-  type MessageId,
   type OrchestrationV2IdleCompaction,
-  type WorktreeSetupSnapshot,
   type OrchestrationV2ProjectedTurnItem,
+} from "@exodus/contracts/execution";
+import {
+  RunId,
+  type MessageId,
   type RunAttemptId,
   type RuntimeRequestId,
-  RunId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { WorktreeSetupSnapshot } from "@exodus/contracts/workspace";
 import type { ThreadRunSummary } from "@exodus/client-runtime/state/shell";
-import type { ToolCallVisibility } from "@exodus/contracts/settings";
+import type { ToolCallVisibility } from "@exodus/contracts/host/settings";
 import { resolveExodusMcpToolDefinition } from "@exodus/shared/exodusMcpToolPresentation";
 import { compactDynamicToolOutput } from "@exodus/shared/toolOutput";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@exodus/shared/htmlRender";

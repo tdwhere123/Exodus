@@ -5,6 +5,8 @@ import {
   AuthOrchestrationOperateScope,
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
+  authScopeResponse,
+  mcpClientScopes,
   type AuthAccessTokenResult,
   type AuthBrowserSessionResult,
   type AuthClientMetadata,
@@ -14,16 +16,16 @@ import {
   type AuthEnvironmentScope,
   type AuthPairingLink,
   type AuthPairingCredentialResult,
-  type AuthSessionId,
   type AuthSessionState,
-  authScopeResponse,
   type ServerAuthDescriptor,
   type ServerAuthSessionMethod,
   type AuthWebSocketTicketResult,
   type AuthWebSocketTicketUse,
-  type DpopFailureReason as DpopFailureReasonType,
-  mcpClientScopes,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type {
+  AuthSessionId,
+  DpopFailureReason as DpopFailureReasonType,
+} from "@exodus/contracts/protocol/identity";
 import { encodeOAuthScope } from "@exodus/shared/oauthScope";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";

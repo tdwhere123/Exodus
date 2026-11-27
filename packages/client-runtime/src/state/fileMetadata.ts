@@ -1,12 +1,11 @@
 import {
   FILESYSTEM_METADATA_BATCH_LIMIT,
-  type EnvironmentId,
   type FilesystemEntryMetadata,
   type ProjectEntry,
-  type ScopedThreadRef,
-  type ThreadId,
-  WS_METHODS,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { normalizeProjectPathForComparison, resolveWorkspaceFilePath } from "@exodus/shared/path";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

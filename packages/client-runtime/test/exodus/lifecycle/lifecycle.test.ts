@@ -1,26 +1,30 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   Bot,
+  BotId,
+  DeliveryId,
+  EntityVersion,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+  RoomId,
+  WorkItemId,
+} from "@exodus/contracts/protocol/identity";
+import {
   BotArchiveCommand,
   BotArchiveImpact,
   BotDeletionJob,
   BotDeletionJobId,
   BotDeletionStep,
   BotDeletionStepKinds,
-  BotId,
   BotPermanentDeleteCommand,
   BotRestoreCommand,
   BotResumeDeletionCleanupCommand,
-  CommandEnvelope,
-  DeliveryId,
+} from "@exodus/contracts/bot";
+import { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import {
   DomainProjectionStreamItem,
-  EntityVersion,
-  ObservationRuleId,
-  ObservationSubscriptionId,
   ProjectionCursor,
-  RoomId,
-  WorkItemId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/projection";
 import * as Schema from "effect/Schema";
 
 import {

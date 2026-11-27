@@ -2,9 +2,8 @@ import * as Dialog from "../../components/ui/Dialog";
 import {
   ComposerContextId,
   COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
-  type EnvironmentId,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { formatComposerContextReference } from "@exodus/shared/composerContextReferences";
 import { msg, T, useGT } from "gt-react-native";
 import { useState } from "react";

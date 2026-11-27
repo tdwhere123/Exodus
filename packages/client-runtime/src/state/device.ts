@@ -1,4 +1,5 @@
-import { type DeviceToolVersions, WS_METHODS } from "@exodus/contracts";
+import type { DeviceToolVersions } from "@exodus/contracts/workspace";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";

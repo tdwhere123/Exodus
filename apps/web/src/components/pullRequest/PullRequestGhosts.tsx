@@ -1,4 +1,5 @@
-import type { PullRequestListEntry, PullRequestSummary, ScopedThreadRef } from "@exodus/contracts";
+import type { PullRequestListEntry, PullRequestSummary } from "@exodus/contracts/workspace";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import {
   ArrowLeftIcon,
   ChevronRightIcon,

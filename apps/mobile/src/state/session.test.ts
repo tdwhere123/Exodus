@@ -1,9 +1,9 @@
 import {
   AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
-  EnvironmentId,
   type AuthSessionState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";

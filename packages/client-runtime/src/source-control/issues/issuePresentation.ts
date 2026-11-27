@@ -1,4 +1,4 @@
-import type { IssueDetail, IssueEvent } from "@exodus/contracts";
+import type { IssueDetail, IssueEvent } from "@exodus/contracts/workspace";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 

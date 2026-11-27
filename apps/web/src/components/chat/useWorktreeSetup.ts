@@ -1,11 +1,7 @@
 import type { ThreadStructure } from "@exodus/client-runtime/state/shell";
-import type {
-  EnvironmentId,
-  RunId,
-  ScopedThreadRef,
-  ThreadId,
-  WorktreeSetupSnapshot,
-} from "@exodus/contracts";
+import type { EnvironmentId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
+import type { WorktreeSetupSnapshot } from "@exodus/contracts/workspace";
 import { workspacePreparationRetryRunIds } from "@exodus/client-runtime/state/turn-item-presentation";
 import { useState } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";

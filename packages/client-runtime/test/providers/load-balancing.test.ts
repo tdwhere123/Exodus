@@ -1,4 +1,4 @@
-import type { HostResourcesSnapshot } from "@exodus/contracts";
+import type { HostResourcesSnapshot } from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 
 import { chooseLoadBalancedEnvironment } from "../../src/providers/load-balancing.ts";

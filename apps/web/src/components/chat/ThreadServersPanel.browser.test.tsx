@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId, type DiscoveredLocalServer } from "@exodus/contracts";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { DiscoveredLocalServer } from "@exodus/contracts/workspace";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 

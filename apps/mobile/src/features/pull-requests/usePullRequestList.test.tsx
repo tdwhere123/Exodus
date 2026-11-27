@@ -1,9 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
-import {
-  EnvironmentId,
-  type PullRequestListInput,
-  type PullRequestListResult,
-} from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { PullRequestListInput, PullRequestListResult } from "@exodus/contracts/workspace";
 import { AtomRegistry } from "effect/reactivity";
 import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";

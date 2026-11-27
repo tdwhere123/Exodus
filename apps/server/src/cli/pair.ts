@@ -1,10 +1,9 @@
+import { AuthStandardClientScopes, type AuthEnvironmentScope } from "@exodus/contracts/access";
 import {
-  type AuthEnvironmentScope,
-  AuthStandardClientScopes,
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_VERSION,
-  PortSchema,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import { PortSchema } from "@exodus/contracts/protocol/identity";
 import { resolveWorktreeT3Home } from "@exodus/shared/devHome";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { formatHostForUrl, isWildcardHost } from "@exodus/shared/hostClassification";

@@ -17,7 +17,7 @@ import {
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
-import type { EnvironmentId, ProjectId } from "@exodus/contracts";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   type NewThreadLink,
   type PromptLinkRepository,

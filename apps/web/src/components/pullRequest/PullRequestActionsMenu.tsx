@@ -6,14 +6,14 @@ import {
 } from "@exodus/client-runtime/pull-request-editing";
 import type { ChangeRequestTerminology } from "@exodus/client-runtime/source-control-clients";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   PullRequestAction,
   PullRequestDetail,
   PullRequestMergeMethod,
   PullRequestRef,
-  ScopedThreadRef,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import {
   ArrowUpRightIcon,
   BookOpenIcon,

@@ -1,4 +1,4 @@
-import type { DevicePlatform, PreviewViewportSetting } from "@exodus/contracts";
+import type { DevicePlatform, PreviewViewportSetting } from "@exodus/contracts/workspace";
 
 import type { BrowserSurfaceContentPresentation } from "~/browser/browserSurfaceStore";
 import {

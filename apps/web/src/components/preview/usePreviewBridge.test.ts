@@ -1,4 +1,5 @@
-import { ThreadId, type DesktopPreviewTabState } from "@exodus/contracts";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
+import type { DesktopPreviewTabState } from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 
 import { useBrowserSurfaceStore } from "~/browser/browserSurfaceStore";

@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@exodus/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@exodus/client-runtime/state/entities";
 import { visibilityParentKey } from "@exodus/client-runtime/state/threads";
-import type { ScopedThreadRef } from "@exodus/contracts";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import * as Option from "effect/Option";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";

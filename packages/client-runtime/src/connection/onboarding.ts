@@ -1,6 +1,7 @@
 import { msg } from "gt-i18n";
 import { detailFromError, translatableDetail } from "../errors/translatable.ts";
-import type { DesktopSshEnvironmentTarget, EnvironmentId } from "@exodus/contracts";
+import type { DesktopSshEnvironmentTarget } from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { resolveRemotePairingTarget } from "@exodus/shared/remote";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

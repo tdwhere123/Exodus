@@ -1,4 +1,5 @@
-import type { AssetResource, OrchestrationV2TurnItem } from "@exodus/contracts";
+import type { AssetResource } from "@exodus/contracts/content";
+import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import { commandItemOutput } from "@exodus/shared/commandOutput";
 import { toolOutputImageBlocks, toolOutputImages } from "@exodus/shared/toolOutput";
 import * as DateTime from "effect/DateTime";

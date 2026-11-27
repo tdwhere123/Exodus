@@ -1,4 +1,4 @@
-import { OrchestrationV2ThreadProjectionJson } from "@exodus/contracts";
+import { OrchestrationV2ThreadProjectionJson } from "@exodus/contracts/execution";
 import {
   omitLocalVisibleTurnItems,
   restoreLocalVisibleTurnItems,

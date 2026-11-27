@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { PI_DRIVER_KIND, ProviderInstanceId, type ModelCapabilities } from "@exodus/contracts";
+import { PI_DRIVER_KIND, type ModelCapabilities } from "@exodus/contracts/execution";
+import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 
 import {
   applyClaudePromptEffortPrefix,

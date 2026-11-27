@@ -8,15 +8,14 @@ import {
   EventId,
   MessageId,
   NodeId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2DomainEvent, OrchestrationV2Run } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -31,7 +30,7 @@ import * as CheckpointStore from "../../../src/checkpointing/CheckpointStore.ts"
 import * as ServerConfig from "../../../src/config.ts";
 import * as VcsDriverRegistry from "../../../src/vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../../../src/vcs/VcsProcess.ts";
-import { VcsProcessTimeoutError } from "@exodus/contracts";
+import { VcsProcessTimeoutError } from "@exodus/contracts/workspace";
 import * as CheckpointService from "../../../src/orchestration-v2/checkpoints/CheckpointService.ts";
 import * as CheckpointCaptureService from "../../../src/orchestration-v2/checkpoints/CheckpointCaptureService.ts";
 import * as EventSink from "../../../src/orchestration-v2/commit/EventSink.ts";

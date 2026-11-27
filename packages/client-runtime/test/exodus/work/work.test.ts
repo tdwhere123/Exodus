@@ -1,33 +1,35 @@
 import { describe, expect, it } from "@effect/vitest";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  AuthOrchestrationOperateScope,
   ProjectId,
   ProviderInstanceId,
   RunId,
   RuntimeRequestId,
   ThreadId,
-} from "@exodus/contracts";
-import {
   BindingId,
   BotId,
-  CommandEnvelope,
   ConversationId,
   DeliveryId,
-  DomainProjectionStreamItem,
   EntityVersion,
-  ProjectionCursor,
-  WorkAnswerRuntimeRequestCommand,
   WorkAttemptId,
+  WorkItemId,
+} from "@exodus/contracts/protocol/identity";
+import { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import {
+  DomainProjectionStreamItem,
+  ProjectionCursor,
+} from "@exodus/contracts/protocol/projection";
+import {
+  WorkAnswerRuntimeRequestCommand,
   WorkAttemptProjection,
   WorkCancelCommand,
   WorkDeliveryProjection,
-  WorkItemId,
   WorkItemProjection,
   WorkMarkUiDeliveredCommand,
   WorkMarkUserViewedCommand,
   WorkRetryCommand,
   WorkStartWorkerCommand,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

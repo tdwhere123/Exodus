@@ -245,7 +245,7 @@ export {
   type ObservationProjectionState,
   type ObservationProjectionStreamItem,
 } from "./observation/state.ts";
-export type { ObservationProjectionSnapshotPage } from "@exodus/contracts/exodus";
+export type { ObservationProjectionSnapshotPage } from "@exodus/contracts/observation";
 export {
   classifyObservationRuleLifecycle,
   classifySuppressedDelivery,

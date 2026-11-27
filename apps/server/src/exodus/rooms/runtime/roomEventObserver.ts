@@ -1,19 +1,19 @@
+import type {
+  ApplicationStoredEvent,
+  DomainProjectionChange,
+} from "@exodus/contracts/protocol/projection";
 import {
-  type ApplicationStoredEvent,
   CommandId,
-  type MessageId as NativeMessageId,
-  type OrchestrationV2DomainEvent,
   PositiveInt,
+  BindingId,
+  type MessageId as NativeMessageId,
   type RunId,
   type ThreadId,
-} from "@exodus/contracts";
-import {
-  BindingId,
   type BotId,
-  type DomainProjectionChange,
-  MessageId,
   type RoomId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import { MessageId } from "@exodus/contracts/conversation";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";

@@ -11,7 +11,7 @@ import {
 const GITHUB = sourceControlClients.get("github").changeRequest;
 const GITLAB = sourceControlClients.get("gitlab").changeRequest;
 
-import type { PullRequestAction } from "@exodus/contracts";
+import type { PullRequestAction } from "@exodus/contracts/workspace";
 
 const ALL_PR_ACTIONS: readonly PullRequestAction[] = [
   "merge",

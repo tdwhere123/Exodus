@@ -1,4 +1,5 @@
-import type { ChatAttachment, EnvironmentId, ThreadId } from "@exodus/contracts";
+import type { ChatAttachment } from "@exodus/contracts/content";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { imageMimeType } from "@exodus/shared/image";
 import type { FilePreviewItem } from "../../components/ui/FilePreviewModal.types";
 import { remoteAttachmentImageSource } from "../../lib/filePreviewGallery";

@@ -1,8 +1,5 @@
-import type {
-  ProviderUsageLimitsUpdate,
-  ServerProvider,
-  ServerSettingsError,
-} from "@exodus/contracts";
+import type { ProviderUsageLimitsUpdate } from "@exodus/contracts/execution";
+import type { ServerProvider, ServerSettingsError } from "@exodus/contracts/host";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 import type { ProviderMaintenanceCapabilities } from "../maintenance/maintenance.ts";

@@ -1,4 +1,4 @@
-import { DEFAULT_UNIFIED_SETTINGS } from "@exodus/contracts";
+import { DEFAULT_UNIFIED_SETTINGS } from "@exodus/contracts/host";
 import * as Duration from "effect/Duration";
 import { describe, expect, it } from "vite-plus/test";
 import {

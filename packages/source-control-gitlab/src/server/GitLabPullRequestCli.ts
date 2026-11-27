@@ -12,32 +12,33 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { resolvePullRequestAuthorFilter, VcsProcessExitError } from "@exodus/contracts";
+import {
+  resolvePullRequestAuthorFilter,
+  VcsProcessExitError,
+  type PullRequestAction,
+  type PullRequestActor,
+  type PullRequestReferenceCandidate,
+  type PullRequestReferenceSigil,
+  type PullRequestCheck,
+  type PullRequestComment,
+  type PullRequestCommit,
+  type PullRequestInvolvement,
+  type PullRequestLabel,
+  type PullRequestLabelCandidateList,
+  type PullRequestListFilters,
+  type PullRequestListState,
+  type PullRequestMergeCapabilities,
+  type PullRequestMergeMethod,
+  type PullRequestOmittedFileStat,
+  type PullRequestReaction,
+  type PullRequestReactionContent,
+  type PullRequestReviewCommentDraft,
+  type PullRequestReviewPosition,
+  type PullRequestConversationThread,
+  type PullRequestReviewVerdict,
+  type PullRequestReviewerCandidateList,
+} from "@exodus/contracts/workspace";
 import { quoteGitPatchPath } from "@exodus/shared/gitPatchPath";
-import type {
-  PullRequestAction,
-  PullRequestActor,
-  PullRequestReferenceCandidate,
-  PullRequestReferenceSigil,
-  PullRequestCheck,
-  PullRequestComment,
-  PullRequestCommit,
-  PullRequestInvolvement,
-  PullRequestLabel,
-  PullRequestLabelCandidateList,
-  PullRequestListFilters,
-  PullRequestListState,
-  PullRequestMergeCapabilities,
-  PullRequestMergeMethod,
-  PullRequestOmittedFileStat,
-  PullRequestReaction,
-  PullRequestReactionContent,
-  PullRequestReviewCommentDraft,
-  PullRequestReviewPosition,
-  PullRequestConversationThread,
-  PullRequestReviewVerdict,
-  PullRequestReviewerCandidateList,
-} from "@exodus/contracts";
 
 import * as GitLabCli from "./GitLabCli.ts";
 import {

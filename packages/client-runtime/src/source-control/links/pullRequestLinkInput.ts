@@ -1,4 +1,4 @@
-import type { RepositoryIdentity } from "@exodus/contracts";
+import type { RepositoryIdentity } from "@exodus/contracts/host";
 
 import { sourceControlClients, type ChangeRequestTerminology } from "../sourceControlClients.ts";
 import { mFallback, msg } from "gt-i18n";

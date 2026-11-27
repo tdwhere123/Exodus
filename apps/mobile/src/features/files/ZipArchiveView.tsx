@@ -7,7 +7,7 @@ import {
 } from "@exodus/client-runtime/zip/bounded-zip";
 import { isZipError } from "@exodus/client-runtime/zip/error";
 import { zipErrorText } from "@exodus/client-runtime/zip/error-messages";
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { filePreviewDelimiter, parseDelimitedPreview } from "@exodus/shared/delimitedPreview";
 import {
   decodeFilePreviewText,

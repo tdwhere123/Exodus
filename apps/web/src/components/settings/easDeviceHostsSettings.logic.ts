@@ -1,7 +1,7 @@
 import {
   EasDeviceHostConfig,
   type EasDeviceHostConfig as EasDeviceHostConfigType,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 

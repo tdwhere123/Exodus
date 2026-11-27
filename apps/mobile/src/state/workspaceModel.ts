@@ -4,7 +4,8 @@ import {
   type EnvironmentShellSummary,
 } from "@exodus/client-runtime/state/shell";
 import type { MarkedText } from "@exodus/client-runtime/errors";
-import type { EnvironmentId, ServerConfig } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ServerConfig } from "@exodus/contracts/host";
 
 import {
   type EnvironmentConnectionPhase,

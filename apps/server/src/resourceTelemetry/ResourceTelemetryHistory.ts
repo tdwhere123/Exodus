@@ -6,7 +6,7 @@ import type {
   ResourceTelemetryHistoryBucket,
   ResourceTelemetryProcess,
   ResourceTelemetryProcessSummary,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 

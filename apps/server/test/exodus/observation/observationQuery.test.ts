@@ -1,26 +1,28 @@
 import { assert, expect, it } from "@effect/vitest";
-import { EventId, ProjectId } from "@exodus/contracts";
 import {
-  AutomationGrant,
+  EventId,
+  ProjectId,
   AutomationGrantId,
   BotId,
+  ObservationDeliveryId,
+  ObservationEventId,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+  RequestId,
+  Revision,
+  SourceDisclosureId,
+  SourceId,
+} from "@exodus/contracts/protocol/identity";
+import { AutomationGrant, SourceDisclosureGrant } from "@exodus/contracts/automation";
+import {
   ObservationCoverageInterval,
   ObservationCursor,
   ObservationDelivery,
-  ObservationDeliveryId,
   ObservationEvent,
-  ObservationEventId,
   ObservationRule,
-  ObservationRuleId,
   ObservationSubscription,
-  ObservationSubscriptionId,
-  ProjectionCursor,
-  RequestId,
-  Revision,
-  SourceDisclosureGrant,
-  SourceDisclosureId,
-  SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/observation";
+import { ProjectionCursor } from "@exodus/contracts/protocol/projection";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

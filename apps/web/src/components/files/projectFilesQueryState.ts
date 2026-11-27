@@ -1,13 +1,13 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { msg } from "gt-react";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  type EnvironmentId,
-  type ProjectListEntriesResult,
   ProjectReadFileError,
-  type ProjectReadFileResult,
   EXODUS_PROJECT_FILE_NAME,
-} from "@exodus/contracts";
+  type ProjectListEntriesResult,
+  type ProjectReadFileResult,
+} from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

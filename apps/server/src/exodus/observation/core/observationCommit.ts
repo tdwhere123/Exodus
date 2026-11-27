@@ -1,10 +1,9 @@
+import { EntityVersion, Revision } from "@exodus/contracts/protocol/identity";
 import {
-  EntityVersion,
-  type ObservationInstant,
-  Revision,
   ObservationEvent,
+  type ObservationInstant,
   type ObservationSubscription,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/observation";
 import type {
   NormalizedObservationFactInput,
   ObservationFactBatch,

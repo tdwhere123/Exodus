@@ -1,8 +1,5 @@
-import {
-  hasLeadingProviderCommand,
-  type ServerProviderSkill,
-  type ServerProviderSlashCommand,
-} from "@exodus/contracts";
+import { hasLeadingProviderCommand } from "@exodus/contracts/execution";
+import type { ServerProviderSkill, ServerProviderSlashCommand } from "@exodus/contracts/host";
 import type { ProviderAdapterV2AssembledContext } from "@exodus/provider-core/server/ProviderAdapter";
 import * as Predicate from "effect/Predicate";
 

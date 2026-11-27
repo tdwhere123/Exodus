@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { CommandEnvelope, GrantBotProjectCommand } from "@exodus/contracts/exodus";
+import { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import { GrantBotProjectCommand } from "@exodus/contracts/access";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

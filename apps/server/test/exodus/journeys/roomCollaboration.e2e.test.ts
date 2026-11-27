@@ -5,21 +5,21 @@ import {
   PositiveInt,
   RunAttemptId,
   RunId,
-} from "@exodus/contracts";
-import {
   BindingId,
   DeliveryId,
-  GrantSourceDisclosureCommand,
   RequestId,
   Revision,
+  SourceId,
+} from "@exodus/contracts/protocol/identity";
+import { GrantSourceDisclosureCommand } from "@exodus/contracts/automation";
+import {
   RoomCancelDeliveryCommand,
   RoomRemoveMemberCommand,
   RoomRetryDeliveryCommand,
   RoomSendMessageCommand,
   RoomStopMemberRunCommand,
-  SourceId,
   type RoomMessage,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

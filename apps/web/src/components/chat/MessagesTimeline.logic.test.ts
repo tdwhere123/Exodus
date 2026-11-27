@@ -1,5 +1,5 @@
-import { ThreadId, type WorktreeSetupSnapshot } from "@exodus/contracts";
 import {
+  ThreadId,
   CheckpointRef,
   NodeId,
   ProviderDriverKind,
@@ -8,9 +8,14 @@ import {
   RunAttemptId,
   TurnItemId,
   RuntimeRequestId,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2TurnItem,
-} from "@exodus/contracts";
+  MessageId,
+  RunId,
+} from "@exodus/contracts/protocol/identity";
+import type { WorktreeSetupSnapshot } from "@exodus/contracts/workspace";
+import type {
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import {
   deriveTimelineEntriesFromVisibleTurnItems,
@@ -25,7 +30,6 @@ import {
 } from "../../test-fixtures";
 import type { TurnDiffSummary } from "../../types";
 import { describe, expect, it } from "vite-plus/test";
-import { MessageId, RunId } from "@exodus/contracts";
 import {
   computeStableMessagesTimelineRows,
   deriveMessagesTimelineRows,

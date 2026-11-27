@@ -1,10 +1,6 @@
-import {
-  SecretReference,
-  type EnvironmentId,
-  type SecretProviderConfig,
-  type SecretProviderId,
-  type SecretProviderKind,
-} from "@exodus/contracts";
+import { SecretReference, type SecretProviderId } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { SecretProviderConfig, SecretProviderKind } from "@exodus/contracts/host";
 import { builtInSecretProviderDefinitions } from "@exodus/secret-provider-definitions/registry";
 import { invalidSecretReferenceText } from "@exodus/client-runtime/secret-request";
 import { hasFeatureFlag } from "@exodus/client-runtime/state/server";

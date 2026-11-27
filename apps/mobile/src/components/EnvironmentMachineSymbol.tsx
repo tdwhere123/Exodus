@@ -1,4 +1,4 @@
-import type { EnvironmentMachineKind } from "@exodus/contracts";
+import type { EnvironmentMachineKind } from "@exodus/contracts/host";
 import { msg, useMessages } from "gt-react-native";
 
 import { SymbolView, type AppSymbolName } from "./ui/AppSymbol";

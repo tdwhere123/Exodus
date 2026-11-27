@@ -13,22 +13,20 @@ import {
 } from "@exodus/client-runtime/voice-input";
 import type { PreparedConnection } from "@exodus/client-runtime/connection";
 import { openRouterIcon } from "@exodus/client-runtime/provider-clients";
+import { AuthFilesystemReadScope, AuthSettingsWriteScope } from "@exodus/contracts/access";
 import {
-  AuthFilesystemReadScope,
-  AuthSettingsWriteScope,
   CLOUD_SPEECH_LABELS,
   CloudSpeechProvider,
   DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
-  type EnvironmentId,
   type EnvironmentSpeechModel,
   type EnvironmentSpeechStatus,
-  type ProjectId,
   type SpeechAcceleration,
   type SpeechBenchmarkTier,
   type SpeechCustomWords,
   type SpeechModelUnloadTimeout,
-  type VoiceShortcutMode,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { VoiceShortcutMode } from "@exodus/contracts/host";
 import { createModelSelection, pickModelSelection } from "@exodus/shared/model";
 import { resolveSpeechPostProcessingModelSelection } from "@exodus/shared/serverSettings";
 import {

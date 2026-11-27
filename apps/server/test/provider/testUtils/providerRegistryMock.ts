@@ -1,5 +1,5 @@
 import * as ProviderRegistry from "../../../src/provider/registry/ProviderRegistry.ts";
-import type { ServerProvider } from "@exodus/contracts";
+import type { ServerProvider } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";

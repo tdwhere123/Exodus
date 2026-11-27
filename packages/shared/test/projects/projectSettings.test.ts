@@ -1,9 +1,9 @@
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import {
-  DEFAULT_SERVER_SETTINGS,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 import { createModelSelection } from "../../src/usage/model.ts";
 import {

@@ -6,7 +6,7 @@ import type {
   HostResourcesSnapshot,
   ResourceMeasurementScope,
   ResourceMetricProvenance,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Clock from "effect/Clock";

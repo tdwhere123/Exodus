@@ -4,17 +4,12 @@ import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { Spinner } from "~/components/ui/spinner";
-import {
-  type AssetResource,
-  AuthPreviewOperateScope,
-  type EditorId,
-  type EnvironmentId,
-  type ProjectId,
-  type ResolvedKeybindingsConfig,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+import type { AssetResource, ResolvedKeybindingsConfig } from "@exodus/contracts/content";
+import { AuthPreviewOperateScope, AuthFilesystemWriteScope } from "@exodus/contracts/access";
+import type { EditorId } from "@exodus/contracts/workspace";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { filePreviewDelimiter } from "@exodus/shared/delimitedPreview";
-import { AuthFilesystemWriteScope } from "@exodus/contracts";
 import {
   isWorkspaceAudioPreviewPath,
   isWorkspaceImagePreviewPath,

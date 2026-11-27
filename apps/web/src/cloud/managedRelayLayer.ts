@@ -1,5 +1,5 @@
 import { DpopProof, ManagedRelay } from "@exodus/client-runtime/relay";
-import { RelayWebClientId } from "@exodus/contracts/relay";
+import { RelayWebClientId } from "@exodus/contracts/host/relay";
 import * as Layer from "effect/Layer";
 
 import { loadOrCreateProofKey } from "./dpop";

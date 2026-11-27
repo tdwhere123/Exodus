@@ -1,30 +1,30 @@
-import {
-  type EnvironmentCloudLinkStateResult,
-  type EnvironmentCloudPreferencesRequest,
-  type EnvironmentCloudRelayConfigResult,
-} from "@exodus/contracts";
+import type {
+  EnvironmentCloudLinkStateResult,
+  EnvironmentCloudPreferencesRequest,
+  EnvironmentCloudRelayConfigResult,
+} from "@exodus/contracts/host";
 import {
   RelayCloudEnvironmentHealthProofPayload,
-  type RelayCloudEnvironmentHealthRequest,
   RelayCloudMintCredentialProofPayload,
+  RelayEnvironmentLinkChallengeResponse,
+  RelayEnvironmentLinkResponse,
+  RelayManagedEndpointRecoveryRegistrationResponse,
+  RelayManagedEndpointRecoveryResponse,
+  RelayOkResponse,
+  type RelayCloudEnvironmentHealthRequest,
   type RelayCloudMintCredentialRequest,
   type RelayEnvironmentConfigRequest,
   type RelayEnvironmentHealthResponse,
   type RelayEnvironmentHealthResponseProofPayload,
   type RelayEnvironmentLinkProof,
   type RelayEnvironmentLinkProofPayload,
-  RelayEnvironmentLinkChallengeResponse,
-  RelayEnvironmentLinkResponse,
   type RelayEnvironmentMintResponse,
   type RelayEnvironmentMintResponseProofPayload,
   type RelayLinkProofRequest,
   type RelayManagedEndpointOrigin,
   type RelayManagedEndpointRecoveryProofPayload,
-  RelayManagedEndpointRecoveryRegistrationResponse,
-  RelayManagedEndpointRecoveryResponse,
   type RelayManagedEndpointRuntimeConfig,
-  RelayOkResponse,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import { withRelayClientTracing } from "@exodus/shared/relayTracing";
 import {
   decodeRelayJwt,

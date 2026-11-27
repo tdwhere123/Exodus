@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import { AuthOrchestrationOperateScope, type ProjectIconOverride } from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import type { ProjectIconOverride } from "@exodus/contracts/workspace";
 import {
   isAtomCommandInterrupted,
   mapAtomCommandResult,

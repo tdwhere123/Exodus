@@ -1,14 +1,14 @@
 import type {
   ChapterAnchor,
   ChapterAnchorProjection,
-  ConversationId,
   ForkAnchorL1,
   TimelineAnchorL1,
   TimelineRulerBucket,
   TimelineRulerResponse,
   TimelineWindowAroundResponse,
   WorkerDispatchAnchorL1,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
+import type { ConversationId } from "@exodus/contracts/protocol/identity";
 
 import { type DomainProjectionState } from "../projectionReducer.ts";
 

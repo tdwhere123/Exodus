@@ -1,8 +1,8 @@
 import {
   AuthOrchestrationOperateScope,
   EnvironmentAuthorizationError,
-  EnvironmentId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { runAttachmentUploadCycle } from "@exodus/client-runtime/state/attachments";
 import * as Cause from "effect/Cause";
 import { AtomRegistry } from "effect/reactivity";

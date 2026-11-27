@@ -11,7 +11,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 
-import { DEFAULT_SERVER_SETTINGS, ServerSettingsError } from "@exodus/contracts";
+import { DEFAULT_SERVER_SETTINGS, ServerSettingsError } from "@exodus/contracts/host";
 import * as SourceControlHost from "@exodus/source-control-core/server/SourceControlHost";
 import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";
 import { readSourceControlHostSettings } from "@exodus/source-control-core/shared/definition";

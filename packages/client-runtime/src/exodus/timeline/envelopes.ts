@@ -1,14 +1,15 @@
-import type { EnvironmentAuthorizationError, TurnItemId } from "@exodus/contracts";
+import type { EnvironmentAuthorizationError } from "@exodus/contracts/access";
+import type {
+  TurnItemId,
+  AnchorId,
+  BindingId,
+  ConversationId,
+  EntityVersion,
+} from "@exodus/contracts/protocol/identity";
 import {
-  type AnchorId,
-  type BindingId,
   ChapterCreateMarkCommand,
   ChapterDeleteMarkCommand,
   ChapterRenameMarkCommand,
-  type ConversationId,
-  type EntityVersion,
-  EXODUS_TIMELINE_QUERY_METHODS,
-  type InternalFault,
   type TimelineQueryError,
   type TimelineRulerRequest,
   type TimelineRulerResponse,
@@ -17,7 +18,9 @@ import {
   type TimelineWindowAroundRequest,
   type TimelineWindowAroundResponse,
   type TimelineWindowCursor,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
+import { EXODUS_TIMELINE_QUERY_METHODS } from "@exodus/contracts/protocol/rpc";
+import type { InternalFault } from "@exodus/contracts/protocol/command";
 import type * as Effect from "effect/Effect";
 
 import { makeCommandEnvelope } from "../command.ts";

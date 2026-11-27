@@ -1,5 +1,6 @@
 import { providerClients } from "@exodus/client-runtime/provider-clients";
-import type { EnvironmentId, UsageLimitsReport } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { UsageLimitsReport } from "@exodus/contracts/execution";
 import { T, useGT } from "gt-react-native";
 import { Pressable, ScrollView, View } from "react-native";
 

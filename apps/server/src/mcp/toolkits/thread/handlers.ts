@@ -1,13 +1,15 @@
 import { isProviderSignOutPrompt } from "../../../orchestration-v2/policy/CommandPolicy.ts";
 import {
+  ThreadId,
   type CommandId,
   type RuntimeRequestId,
-  ThreadId,
-  type OrchestrationV2ThreadProjection,
   type RunId,
-  OrchestratorMcpFailure,
-  type OrchestrationV2Command,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2Command,
+} from "@exodus/contracts/execution";
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
 import * as Effect from "effect/Effect";
 import { modelSelectionCommandType } from "@exodus/shared/model";
 import { topOfPinnedRunOrderKey } from "@exodus/shared/pinOrderKey";

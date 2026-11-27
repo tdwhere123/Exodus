@@ -1,21 +1,27 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ProjectId, ProviderThreadId, RunId, ThreadId, TurnItemId } from "@exodus/contracts";
 import {
+  ProjectId,
+  ProviderThreadId,
+  RunId,
+  ThreadId,
+  TurnItemId,
   AnchorId,
   BindingId,
   BotId,
-  ChapterCreateMarkCommand,
-  ChapterDeleteMarkCommand,
-  ChapterRenameMarkCommand,
-  CommandEnvelope,
-  CompactionId,
   ConversationId,
   EntityVersion,
-  HandoffId,
   RequestId,
   Revision,
   SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import {
+  ChapterCreateMarkCommand,
+  ChapterDeleteMarkCommand,
+  ChapterRenameMarkCommand,
+  CompactionId,
+  HandoffId,
+} from "@exodus/contracts/conversation";
+import { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

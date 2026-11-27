@@ -6,13 +6,12 @@ import {
 import { resolveProjectScripts, settleProjectScript } from "@exodus/shared/projectScripts";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import { visibleThreadPullRequests } from "@exodus/shared/threadPullRequests";
+import { CommandId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  CommandId,
   isOrchestrationV2WorkActive,
-  type ThreadId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadShell,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import { makeDrainableWorker } from "@exodus/shared/DrainableWorker";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -280,7 +279,7 @@ export class ThreadSettlementServiceV2 extends Context.Service<
 >()(
   "@exodus/server/orchestration-v2/reactions/ThreadSettlementService/ThreadSettlementServiceV2",
 ) {}
-function autoSettlementConfigured(settings: import("@exodus/contracts").ServerSettings): boolean {
+function autoSettlementConfigured(settings: import("@exodus/contracts/host").ServerSettings): boolean {
   if (settings.sidebarAutoSettleOnMerge || settings.sidebarAutoSettleAfterDays !== null) {
     return true;
   }
@@ -293,7 +292,7 @@ function autoSettlementConfigured(settings: import("@exodus/contracts").ServerSe
 
 /** @internal Exported for tests. */
 export function autoSettlementSettingsKey(
-  settings: import("@exodus/contracts").ServerSettings,
+  settings: import("@exodus/contracts/host").ServerSettings,
 ): string {
   return JSON.stringify([
     settings.sidebarAutoSettleOnMerge,

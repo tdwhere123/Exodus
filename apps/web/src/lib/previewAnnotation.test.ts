@@ -1,4 +1,4 @@
-import type { PreviewAnnotationPayload } from "@exodus/contracts";
+import type { PreviewAnnotationPayload } from "@exodus/contracts/host";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { capturePreviewAnnotationScreenshot } from "./previewAnnotation";

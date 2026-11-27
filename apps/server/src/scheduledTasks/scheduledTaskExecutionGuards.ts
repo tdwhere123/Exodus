@@ -1,13 +1,11 @@
 import {
   ScheduledTaskError,
   scheduledTaskThreadMode,
-  type ProjectId,
   type ScheduledTask,
-  type ScheduledTaskId,
   type ScheduledTaskThreadMode,
   type ScheduledTaskUpsertInput,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/legacy-ade";
+import type { ProjectId, ScheduledTaskId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";

@@ -6,9 +6,9 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
-  type ServerProvider,
-} from "@exodus/contracts";
-import { DEFAULT_UNIFIED_SETTINGS } from "@exodus/contracts/settings";
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
+import { DEFAULT_UNIFIED_SETTINGS } from "@exodus/contracts/host/settings";
 import { createModelSelection } from "@exodus/shared/model";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";

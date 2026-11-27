@@ -1,4 +1,4 @@
-import type { ObservationSubscriptionId } from "@exodus/contracts/exodus";
+import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import { ObservationTruthQuery } from "@exodus/observation-core/feed";
 import type { ObservationCursor } from "@exodus/observation-core/source";
 import { truncate } from "@exodus/shared/String";

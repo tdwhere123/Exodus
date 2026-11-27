@@ -7,13 +7,14 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadProjection,
-  type ProjectId,
-  type PullRequestWatchUntil,
+} from "@exodus/contracts/execution";
+import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import {
   ThreadLinkedPullRequest,
-  type ThreadId,
+  type PullRequestWatchUntil,
   type ThreadPullRequestLink,
   type ThreadPullRequestWatch,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

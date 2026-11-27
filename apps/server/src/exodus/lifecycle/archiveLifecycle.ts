@@ -1,21 +1,22 @@
-import { PositiveInt } from "@exodus/contracts";
 import {
+  PositiveInt,
   Bot,
+  BotId,
+  type EntityVersion,
+  type ExecutionBindingProjection,
+} from "@exodus/contracts/protocol/identity";
+import {
   BotArchiveBlocker,
   BotArchiveCommand,
   BotArchiveImpact,
   BotArchivePayload,
   BotArchiveResult,
-  BotId,
   BotRestoreCommand,
   BotRestorePayload,
   BotRestoreResult,
-  type CommandEnvelope,
-  type CommandError,
-  type DomainProjectionChange,
-  type EntityVersion,
-  type ExecutionBindingProjection,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import type { CommandEnvelope, CommandError } from "@exodus/contracts/protocol/command";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

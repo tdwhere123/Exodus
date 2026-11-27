@@ -25,13 +25,11 @@ import {
   formatWorkingDurationLabel,
   resolveThreadWorkingStartedAt,
 } from "@exodus/client-runtime/state/models";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-} from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { EnvironmentMachineKind } from "@exodus/contracts/host";
 import { toServerClock } from "@exodus/client-runtime/clock";
-import type { SnoozePresetSetting } from "@exodus/contracts/settings";
+import type { SnoozePresetSetting } from "@exodus/contracts/host/settings";
 import { canSnooze } from "@exodus/client-runtime/state/thread-settled";
 import { threadChipCopyTarget } from "@exodus/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";

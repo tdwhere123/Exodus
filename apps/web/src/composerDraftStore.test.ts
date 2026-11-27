@@ -16,25 +16,29 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@exodus/client-runtime/environment";
-import { DEFAULT_UNIFIED_SETTINGS } from "@exodus/contracts/settings";
+import { DEFAULT_UNIFIED_SETTINGS } from "@exodus/contracts/host/settings";
 import {
   DEFAULT_MODEL,
   DEFAULT_MODEL_BY_PROVIDER,
+  type OrchestrationV2ThreadShell,
+  type OrchestrationV2ShellSnapshot,
+  type ModelSelection,
+  type ProviderOptionSelection,
+} from "@exodus/contracts/execution";
+import {
   EnvironmentId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   RunId,
   ThreadId,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2ShellSnapshot,
-  type ModelSelection,
-  type PreviewAnnotationPayload,
-  type ProviderOptionSelection,
-  type ScopedThreadRef,
-  type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@exodus/contracts/content";
+import type {
+  PreviewAnnotationPayload,
+  ScopedThreadRef,
+  ServerProvider,
+} from "@exodus/contracts/host";
 import { createModelSelection } from "@exodus/shared/model";
 
 const CODEX_INSTANCE = ProviderInstanceId.make("pi");

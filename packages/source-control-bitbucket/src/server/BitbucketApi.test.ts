@@ -1,4 +1,5 @@
-import { SecretProviderId, SourceControlProviderKind } from "@exodus/contracts";
+import { SecretProviderId } from "@exodus/contracts/access";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import { assert, it, vi } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ConfigProvider from "effect/ConfigProvider";

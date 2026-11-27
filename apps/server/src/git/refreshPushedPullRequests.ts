@@ -1,4 +1,7 @@
-import type { GitRunStackedActionInput, GitRunStackedActionResult } from "@exodus/contracts";
+import type {
+  GitRunStackedActionInput,
+  GitRunStackedActionResult,
+} from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 
 import * as OrchestratorV2 from "../orchestration-v2/commands/Orchestrator.ts";

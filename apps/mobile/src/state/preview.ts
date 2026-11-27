@@ -3,13 +3,12 @@ import { parseScopedThreadKey, scopedThreadKey } from "@exodus/client-runtime/en
 import { PREVIEW_STREAM_BASE_PATH } from "@exodus/client-runtime/preview/server-browser-stream";
 import { createPreviewEnvironmentAtoms } from "@exodus/client-runtime/state/preview";
 import { resolveDeviceHubAccess } from "@exodus/client-runtime/state/deviceHubAccess";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   PreviewEvent,
   PreviewListResult,
   PreviewSessionSnapshot,
-  ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";

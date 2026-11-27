@@ -1,9 +1,7 @@
-import { OrchestratorMcpFailure } from "@exodus/contracts";
-import {
-  isPersonaBearingBindingKind,
-  type ExecutionCallerContext,
-  type SourceId,
-} from "@exodus/contracts/exodus";
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { isPersonaBearingBindingKind } from "@exodus/contracts/bot";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import type { SourceId } from "@exodus/contracts/protocol/identity";
 import {
   isExodusMcpToolAllowed,
   resolveToolCeiling,

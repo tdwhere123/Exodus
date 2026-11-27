@@ -1,8 +1,5 @@
-import {
-  type ModelCapabilities,
-  ProviderDriverKind,
-  type ProviderOptionDescriptor,
-} from "@exodus/contracts";
+import type { ModelCapabilities, ProviderOptionDescriptor } from "@exodus/contracts/execution";
+import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 import { type CustomModelDefinition, createModelCapabilities } from "@exodus/shared/model";
 import { msg } from "gt-react";
 

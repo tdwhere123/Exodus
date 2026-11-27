@@ -1,18 +1,20 @@
 import type {
   BackgroundActivityProfile,
   BackgroundActivitySettings,
-  ProviderInstanceConfig,
-  PreviewViewportSetting,
-  ProviderInstanceId,
   ServerSettings,
   SidebarProjectGroupingMode,
   UnifiedSettings,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type {
+  ProviderInstanceConfig,
+  ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
+import type { PreviewViewportSetting } from "@exodus/contracts/workspace";
 import {
   DEFAULT_UNIFIED_SETTINGS,
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
-} from "@exodus/contracts/settings";
+} from "@exodus/contracts/host/settings";
 import {
   getBackgroundActivityBaseProfile,
   normalizeBackgroundActivitySettings,

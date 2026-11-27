@@ -2,7 +2,7 @@ import {
   type DpopVerificationFailureCode as DpopVerificationFailureCodeType,
   verifyDpopProof,
 } from "@exodus/shared/dpop";
-import type { DpopFailureReason } from "@exodus/contracts";
+import type { DpopFailureReason } from "@exodus/contracts/protocol/identity";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

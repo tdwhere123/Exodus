@@ -1,4 +1,5 @@
-import { SecretProviderId, SecretProviderLabel, type SecretProviderConfig } from "@exodus/contracts";
+import { SecretProviderId } from "@exodus/contracts/access";
+import { SecretProviderLabel, type SecretProviderConfig } from "@exodus/contracts/host";
 import {
   ONE_PASSWORD_PROVIDER_KIND,
   makeOnePasswordSecretProviderConfig,

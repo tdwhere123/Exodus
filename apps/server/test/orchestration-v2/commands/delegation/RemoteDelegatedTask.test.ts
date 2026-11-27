@@ -11,7 +11,7 @@ import {
   ProviderThreadId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import { CodexProviderCapabilitiesV2 } from "../../testkit/testProviderCapabilities.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

@@ -7,7 +7,7 @@ import {
   CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS,
   PREVIEW_URL_MAX_LENGTH,
   type DiscoveredLocalServer,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import * as ProcessGroup from "@exodus/provider-core/server/processGroup";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { AGENT_THREAD_ENV } from "@exodus/shared/host/env";

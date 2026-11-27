@@ -1,4 +1,4 @@
-import type { RelayDeviceRegistrationRequest } from "@exodus/contracts/relay";
+import type { RelayDeviceRegistrationRequest } from "@exodus/contracts/host/relay";
 
 import type { Preferences } from "../../persistence/mobile-preferences";
 import { supportsAgentAwarenessPush } from "./capabilities";

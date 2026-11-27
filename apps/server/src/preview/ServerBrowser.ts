@@ -12,11 +12,12 @@ import {
   INCOGNITO_BROWSER_PROFILE_ID,
   isBuiltInBrowserProfileId,
   resolveBrowserProfiles,
-  type PreviewReportProfilesInput,
-  type PreviewReportStatusInput,
   PREVIEW_AUTOMATION_SERVER_OPERATIONS,
   PreviewViewportSetting as PreviewViewportSettingSchema,
-  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+  PreviewClearProfileError,
+  SERVER_BROWSER_AUTOMATION_CLIENT_ID,
+  type PreviewReportProfilesInput,
+  type PreviewReportStatusInput,
   type PreviewAutomationActionEvent,
   type PreviewAutomationClickInput,
   type PreviewAutomationDialogInput,
@@ -39,15 +40,14 @@ import {
   type PreviewAutomationTypeInput,
   type PreviewAutomationUploadInput,
   type PreviewAutomationWaitForInput,
-  PreviewClearProfileError,
   type PreviewEvent,
   type PreviewNavStatus,
   type PreviewSessionSnapshot,
   type PreviewViewportSetting,
-  ThreadId,
-  SERVER_BROWSER_AUTOMATION_CLIENT_ID,
   type PreviewAppearancePreference,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@exodus/contracts/content";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
 import { AgentScope, agentScopeLauncherScript } from "@exodus/shared/AgentScope";
 import { writeFileStringAtomically } from "@exodus/shared/atomicWrite";
 import * as HostProcess from "@exodus/shared/HostProcess";

@@ -4,15 +4,15 @@ import { isTransportConnectionErrorMessage } from "@exodus/client-runtime/errors
 import { EnvironmentRpcUnavailableError } from "@exodus/client-runtime/rpc";
 import {
   CommandId,
-  ComposerContextId,
-  EnvironmentAuthorizationError,
   EnvironmentId,
   MessageId,
-  OrchestrationDispatchCommandError,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { ComposerContextId } from "@exodus/contracts/content";
+import { EnvironmentAuthorizationError } from "@exodus/contracts/access";
+import { OrchestrationDispatchCommandError } from "@exodus/contracts/execution";
 import { AtomRegistry } from "effect/reactivity";
 import * as RpcClientError from "effect/rpc/RpcClientError";
 import * as Socket from "effect/socket/Socket";

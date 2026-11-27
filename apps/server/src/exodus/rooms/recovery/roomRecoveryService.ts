@@ -1,11 +1,12 @@
-import type { RunId, ThreadId } from "@exodus/contracts";
 import type {
+  RunId,
+  ThreadId,
   BindingId,
   BotId,
-  DomainProjectionChange,
-  MessageId,
   RoomId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import type { MessageId } from "@exodus/contracts/conversation";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

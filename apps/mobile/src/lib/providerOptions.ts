@@ -1,11 +1,11 @@
 import type {
   ModelCapabilities,
   ModelSelection,
-  ProviderInstanceId,
   ProviderOptionDescriptor,
   ProviderOptionSelection,
-  ServerProviderModel,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ServerProviderModel } from "@exodus/contracts/host";
 import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionDescriptors,

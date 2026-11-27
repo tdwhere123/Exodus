@@ -1,4 +1,5 @@
-import type { MessageId, ScheduledTask, ScheduledTaskId, ThreadId } from "@exodus/contracts";
+import type { MessageId, ScheduledTaskId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ScheduledTask } from "@exodus/contracts/legacy-ade";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import * as ThreadManagementService from "../orchestration-v2/threads/ThreadManagementService.ts";

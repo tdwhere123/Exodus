@@ -1,4 +1,4 @@
-import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@exodus/contracts";
+import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@exodus/contracts/host";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";

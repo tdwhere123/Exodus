@@ -1,4 +1,4 @@
-import type { VcsListRefsResult } from "@exodus/contracts";
+import type { VcsListRefsResult } from "@exodus/contracts/workspace";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 

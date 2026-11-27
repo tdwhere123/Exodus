@@ -1,11 +1,10 @@
 import {
-  type OrchestrationV2ProjectedTurnItem,
   OrchestrationV2SearchThreadInput,
+  type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2SearchThreadResult,
   type OrchestrationV2TurnItem,
-  ThreadId,
-  TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import { ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import { searchableMessageSegments, searchablePlanSegments } from "@exodus/shared/threadFindText";
 import { countThreadSearchOccurrences } from "@exodus/shared/threadSearch";
 import { htmlRenderFromToolItem } from "@exodus/shared/toolOutput";

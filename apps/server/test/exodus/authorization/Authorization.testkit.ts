@@ -1,10 +1,13 @@
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  GrantBotProjectCommand,
+  RevokeBotProjectCommand,
+  type ExecutionCallerContext,
+} from "@exodus/contracts/access";
+import {
   ProjectId,
   ThreadId,
-} from "@exodus/contracts";
-import {
   BindingId,
   BotId,
   ConversationId,
@@ -12,11 +15,8 @@ import {
   Revision,
   RoomId,
   SourceId,
-  GrantBotProjectCommand,
-  RevokeBotProjectCommand,
-  type CommandEnvelope,
-  type ExecutionCallerContext,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";

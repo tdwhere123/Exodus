@@ -1,4 +1,5 @@
-import { type GitRunStackedActionResult, type RepositoryIdentity } from "@exodus/contracts";
+import type { GitRunStackedActionResult } from "@exodus/contracts/workspace";
+import type { RepositoryIdentity } from "@exodus/contracts/host";
 
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 

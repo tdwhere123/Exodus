@@ -4,19 +4,15 @@ import {
   useComposerDraftModelState,
 } from "../../composerDraftStore";
 import { draftModelSelectionApplies } from "../../lib/chatThreadActions";
-import {
-  type ModelSelection,
-  type ProjectId,
-  ProviderDriverKind,
-  type ScopedThreadRef,
-  type ServerProvider,
-} from "@exodus/contracts";
+import type { ModelSelection } from "@exodus/contracts/execution";
+import { ProviderDriverKind, type ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef, ServerProvider } from "@exodus/contracts/host";
 import {
   NO_PROVIDER_MODEL_SELECTION,
   providerInstanceEntriesFor,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
-import { type UnifiedSettings } from "@exodus/contracts/settings";
+import type { UnifiedSettings } from "@exodus/contracts/host/settings";
 import { filterPiRuntimeProviders } from "../../piRuntime";
 import { getComposerPromptInjectionState, getComposerProviderState } from "./composerProviderState";
 import { resolveComposerProviderSelection } from "../ChatView.logic";

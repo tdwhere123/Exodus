@@ -8,7 +8,8 @@ import {
 } from "@exodus/client-runtime/state/issues";
 import { useAtomValue } from "@effect/atom-react";
 import { selectEnvironmentQueryData } from "@exodus/client-runtime/state/runtime";
-import type { EnvironmentId, IssueState, ThreadIssueLink } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { IssueState, ThreadIssueLink } from "@exodus/contracts/workspace";
 import { Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";

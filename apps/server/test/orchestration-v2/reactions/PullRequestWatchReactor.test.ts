@@ -1,13 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
+import { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  ProjectId,
   PullRequestDetail,
   SourceControlProviderKind,
-  ThreadId,
-  type OrchestrationV2ServerCommand,
   type ThreadPullRequestLink,
   type ThreadPullRequestWatch,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { OrchestrationV2ServerCommand } from "@exodus/contracts/execution";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

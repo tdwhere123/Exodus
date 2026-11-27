@@ -1,8 +1,8 @@
 import {
-  type PullRequestCheck,
   PullRequestComment,
   ThreadPullRequestWatch,
-} from "@exodus/contracts";
+  type PullRequestCheck,
+} from "@exodus/contracts/workspace";
 import { assert, describe, it } from "@effect/vitest";
 
 import {

@@ -2,12 +2,7 @@ import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   MessageId,
-  ModelSelection,
   NodeId,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
   ProjectId,
   ProviderInstanceId,
   ProviderThreadId,
@@ -15,9 +10,16 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
-  type ThreadPullRequestLink,
   TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import {
+  ModelSelection,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2Run,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadShell,
+} from "@exodus/contracts/execution";
+import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
 
 import type { McpInvocationScope } from "../../../src/mcp/McpInvocationContext.ts";

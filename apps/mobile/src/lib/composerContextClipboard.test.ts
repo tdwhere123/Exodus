@@ -1,10 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-  COMPOSER_CONTEXT_MAX_RECORDS,
-  ComposerContextId,
-  EnvironmentId,
-  ThreadId,
-} from "@exodus/contracts";
+import { COMPOSER_CONTEXT_MAX_RECORDS, ComposerContextId } from "@exodus/contracts/content";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { encodeComposerContextFragment } from "@exodus/shared/composerContextClipboard";
 import {
   collectComposerContextReferences,

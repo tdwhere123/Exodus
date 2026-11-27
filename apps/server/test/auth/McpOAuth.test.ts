@@ -3,12 +3,11 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AuthMcpClientAccess,
   AuthStandardClientScopes,
-  type AuthCreatePairingCredentialInput,
-  type EnvironmentCloudLinkStateResult,
-  EnvironmentHttpApi,
   MCP_PEER_LINK_SOFTWARE_ID,
   mcpClientScopes,
-} from "@exodus/contracts";
+  type AuthCreatePairingCredentialInput,
+} from "@exodus/contracts/access";
+import { EnvironmentHttpApi, type EnvironmentCloudLinkStateResult } from "@exodus/contracts/host";
 import { expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";

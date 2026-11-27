@@ -1,12 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
-import { IssueTrackerKind } from "@exodus/contracts";
+import { IssueTrackerKind } from "@exodus/contracts/workspace";
 import {
   EntityVersion,
   ObservationEventId,
-  ObservationInstant,
   Revision,
   SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { ObservationInstant } from "@exodus/contracts/observation";
 import {
   ObservationCollectBudget,
   ObservationFactBatch,

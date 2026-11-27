@@ -1,4 +1,4 @@
-import type { PullRequestReviewPosition } from "@exodus/contracts";
+import type { PullRequestReviewPosition } from "@exodus/contracts/workspace";
 
 import { HUNK_HEADER, headerPath } from "./pullRequestReviewGuideNormalize.ts";
 

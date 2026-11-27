@@ -3,23 +3,25 @@ import { m } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@exodus/client-runtime/environment";
 import { settlePromise } from "@exodus/client-runtime/state/runtime";
-import type { DesktopPreviewAnnotationVoiceConfig } from "@exodus/contracts";
+import type {
+  DesktopPreviewAnnotationVoiceConfig,
+  PreviewAnnotationPayload,
+  ScopedThreadRef,
+} from "@exodus/contracts/host";
 import { previewStreamDownloadUrl } from "@exodus/client-runtime/preview/server-browser-stream";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  AuthOrchestrationOperateScope,
   DEFAULT_BROWSER_PROFILE_ID,
   INCOGNITO_BROWSER_PROFILE_ID,
   FILL_PREVIEW_VIEWPORT,
-  type PreviewAnnotationPayload,
-  type ScopedThreadRef,
   DEFAULT_PREVIEW_ZOOM_FACTOR,
   PREVIEW_ZOOM_LEVELS,
   type PreviewAdjustInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import {
   normalizePreviewUrl,
   isPreviewUrlNormalizationError,

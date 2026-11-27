@@ -1,19 +1,19 @@
 import {
   PROJECT_TRACKED_FOLDERS_MAX,
-  type ProjectId,
+  WorkspaceFoldersError,
+  EXODUS_PROJECT_FILE_NAME,
   type ProjectTrackedFolder,
   type TaskFolder,
   type WorkspaceFolder,
-  WorkspaceFoldersError,
   type WorkspaceListFoldersInput,
   type WorkspaceListFoldersResult,
   type WorkspaceScanFoldersInput,
   type WorkspaceScanFoldersResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { fromLenientJson } from "@exodus/shared/schemaJson";
-import { EXODUS_PROJECT_FILE_NAME } from "@exodus/contracts";
 import { parseExodusProjectFile } from "@exodus/shared/exodusProjectFile";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

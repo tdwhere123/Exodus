@@ -8,12 +8,12 @@ import {
   hasSavedBearerRoute,
   type EnvironmentConnectionPhase,
 } from "@exodus/client-runtime/connection";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  type EnvironmentId,
+  resolveEnvironmentMachineKind,
   type EnvironmentMachineKind,
   type ExecutionEnvironmentDescriptor,
-  resolveEnvironmentMachineKind,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import { Pressable, type TextLayoutEvent, View } from "react-native";

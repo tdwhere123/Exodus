@@ -1,5 +1,6 @@
 import { scopeProjectRef } from "@exodus/client-runtime/environment";
-import type { ThreadContextRecord, ProjectId } from "@exodus/contracts";
+import type { ThreadContextRecord } from "@exodus/contracts/content";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { MessagesSquareIcon } from "lucide-react";
 import { useGT } from "gt-react";

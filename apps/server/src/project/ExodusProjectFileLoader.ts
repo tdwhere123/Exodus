@@ -6,7 +6,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { EXODUS_PROJECT_FILE_NAME, type ExodusProjectFile } from "@exodus/contracts";
+import { EXODUS_PROJECT_FILE_NAME, type ExodusProjectFile } from "@exodus/contracts/workspace";
 import { ExodusProjectFileFromJson } from "@exodus/shared/exodusProjectFile";
 
 const decodeExodusProjectFileJson = Schema.decodeEffect(ExodusProjectFileFromJson);

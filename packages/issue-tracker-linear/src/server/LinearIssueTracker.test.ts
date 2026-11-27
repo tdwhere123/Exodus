@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { IssueTrackerKind } from "@exodus/contracts";
+import { IssueTrackerKind } from "@exodus/contracts/workspace";
 import type { StandaloneIssueTrackerApi } from "@exodus/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@exodus/source-control-core/server/IssueTrackerHost";
 

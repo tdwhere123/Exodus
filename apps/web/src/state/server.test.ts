@@ -1,5 +1,7 @@
 import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
-import { EnvironmentId, type KeybindingRule, type ServerConfig } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { KeybindingRule } from "@exodus/contracts/content";
+import type { ServerConfig } from "@exodus/contracts/host";
 import { compileResolvedKeybindingsConfig } from "@exodus/shared/keybindings";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { afterEach, describe, expect, it } from "vite-plus/test";

@@ -1,4 +1,4 @@
-import type { ResponseStreamingMode } from "@exodus/contracts";
+import type { ResponseStreamingMode } from "@exodus/contracts/host";
 import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 
 // List fences can open at any indentation; closers may be at most three spaces deeper.

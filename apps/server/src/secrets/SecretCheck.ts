@@ -1,4 +1,5 @@
-import type { SecretReference, SecretSourceCheckResult } from "@exodus/contracts";
+import type { SecretReference } from "@exodus/contracts/access";
+import type { SecretSourceCheckResult } from "@exodus/contracts/host";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

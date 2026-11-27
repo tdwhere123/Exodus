@@ -1,12 +1,16 @@
 import { assert, it } from "@effect/vitest";
-import { MessageId, type ProjectId, ProviderThreadId, RunId, ThreadId } from "@exodus/contracts";
 import {
+  MessageId,
+  ProviderThreadId,
+  RunId,
+  ThreadId,
   BindingId,
-  CompactionId,
-  ExecutionSnapshotId,
   Revision,
   SourceId,
-} from "@exodus/contracts/exodus";
+  type ProjectId,
+} from "@exodus/contracts/protocol/identity";
+import { CompactionId } from "@exodus/contracts/conversation";
+import { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

@@ -5,11 +5,8 @@
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import * as NodeWS from "@effect/platform-node/NodeWS";
-import type {
-  DesktopPortForward,
-  DesktopPreviewTunnelAccessRequest,
-  EnvironmentId,
-} from "@exodus/contracts";
+import type { DesktopPortForward, DesktopPreviewTunnelAccessRequest } from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as NetService from "@exodus/shared/Net";
 import type { NonEmptyReadonlyArray } from "effect/Array";

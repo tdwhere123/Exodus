@@ -1,13 +1,15 @@
-import {
-  type ChatAttachment,
-  type ChatFileAttachment,
-  type OrchestrationMessageContext,
-  type OrchestrationV2Actor,
-  type OrchestrationV2CreationSource,
-  type OrchestrationV2IdleCompaction,
-  type OrchestrationV2UserMessageInputIntent,
-  ScheduledTaskId,
-} from "@exodus/contracts";
+import type {
+  ChatAttachment,
+  ChatFileAttachment,
+  OrchestrationMessageContext,
+} from "@exodus/contracts/content";
+import type {
+  OrchestrationV2Actor,
+  OrchestrationV2CreationSource,
+  OrchestrationV2IdleCompaction,
+  OrchestrationV2UserMessageInputIntent,
+} from "@exodus/contracts/execution";
+import { ScheduledTaskId } from "@exodus/contracts/protocol/identity";
 import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,

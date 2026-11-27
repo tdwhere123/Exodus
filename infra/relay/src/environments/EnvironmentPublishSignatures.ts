@@ -2,7 +2,7 @@ import {
   RelayAgentActivityPublishProofPayload,
   RelayAgentActivityPublishProofInvalidReason,
   type RelayAgentActivityPublishRequest,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import {
   decodeRelayJwt,
   normalizeRelayIssuer,

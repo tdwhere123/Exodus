@@ -11,7 +11,8 @@ import {
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
 import { resolveUserMessagePresentation } from "@exodus/client-runtime/user-message";
-import type { ChatAttachment, EnvironmentId, RunId, ThreadId } from "@exodus/contracts";
+import type { ChatAttachment } from "@exodus/contracts/content";
+import type { EnvironmentId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 import { Image } from "expo-image";
 import * as Haptics from "expo-haptics";

@@ -7,8 +7,8 @@ import type {
   VcsListRemotesResult,
   VcsListWorkspaceFilesResult,
   VcsRepositoryIdentity,
-} from "@exodus/contracts";
-import { CheckpointRef } from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { CheckpointRef } from "@exodus/contracts/protocol/identity";
 import * as VcsProcess from "./VcsProcess.ts";
 
 export interface VcsCaptureCheckpointInput {

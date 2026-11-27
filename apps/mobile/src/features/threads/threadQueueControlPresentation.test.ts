@@ -1,4 +1,4 @@
-import { ComposerContextId } from "@exodus/contracts";
+import { ComposerContextId } from "@exodus/contracts/content";
 import { formatAssistantCitationHref } from "@exodus/shared/assistantCitations";
 import { formatComposerContextReference } from "@exodus/shared/composerContextReferences";
 import { describe, expect, it } from "vite-plus/test";

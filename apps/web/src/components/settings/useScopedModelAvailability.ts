@@ -1,8 +1,5 @@
-import {
-  type ProviderInstanceId,
-  textGeneratorForSelection,
-  type UnifiedSettings,
-} from "@exodus/contracts";
+import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import { textGeneratorForSelection, type UnifiedSettings } from "@exodus/contracts/host";
 import { useGT } from "gt-react";
 
 import { mergeEnvironmentSettings } from "../../hooks/useSettings";

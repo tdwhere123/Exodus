@@ -1,5 +1,10 @@
 import type {
   MessageId,
+  ProjectId,
+  ThreadId,
+  TurnItemId,
+} from "@exodus/contracts/protocol/identity";
+import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2DomainEvent,
   OrchestrationV2SearchThreadInput,
@@ -11,10 +16,7 @@ import type {
   OrchestrationV2ThreadShell,
   OrchestrationV2ThreadShellSnapshot,
   OrchestrationV2TurnItem,
-  ProjectId,
-  ThreadId,
-  TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 

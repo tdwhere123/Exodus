@@ -1,6 +1,6 @@
 import { withDeviceHubQuery } from "@exodus/client-runtime/state/deviceHubAccess";
 import type { DeviceHubAccess } from "@exodus/client-runtime/state/deviceHubAccess";
-import type { DevicePlatform } from "@exodus/contracts";
+import type { DevicePlatform } from "@exodus/contracts/workspace";
 
 export interface DeviceAxElement {
   readonly id: string;

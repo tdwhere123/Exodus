@@ -1,5 +1,6 @@
-import { EnvironmentId, type ServerConfig, ThreadId, TurnItemId } from "@exodus/contracts";
-import type { RelayEnvironmentStatusResponse } from "@exodus/contracts/relay";
+import { EnvironmentId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
+import type { ServerConfig } from "@exodus/contracts/host";
+import type { RelayEnvironmentStatusResponse } from "@exodus/contracts/host/relay";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 

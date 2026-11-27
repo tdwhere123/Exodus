@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId, TurnItemId } from "@exodus/contracts";
+import { EnvironmentId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

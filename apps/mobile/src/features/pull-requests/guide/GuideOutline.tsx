@@ -1,5 +1,5 @@
 import { Button } from "../../../components/ui/Button";
-import type { PullRequestReviewGuide } from "@exodus/contracts";
+import type { PullRequestReviewGuide } from "@exodus/contracts/workspace";
 import { stopFilePaths } from "@exodus/client-runtime/review-guide-tour";
 import { useGT } from "gt-react-native";
 import { Pressable, View } from "react-native";

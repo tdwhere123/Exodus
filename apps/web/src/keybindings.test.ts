@@ -5,12 +5,12 @@ import {
   mergeWithDefaultKeybindings,
 } from "@exodus/shared/keybindings";
 
-import {
-  type KeybindingCommand,
-  type KeybindingShortcut,
-  type KeybindingWhenNode,
-  type ResolvedKeybindingsConfig,
-} from "@exodus/contracts";
+import type {
+  KeybindingCommand,
+  KeybindingShortcut,
+  KeybindingWhenNode,
+  ResolvedKeybindingsConfig,
+} from "@exodus/contracts/content";
 import {
   effectiveShortcutsForCommand,
   formatShortcutLabel,

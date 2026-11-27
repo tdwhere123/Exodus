@@ -1,4 +1,4 @@
-import type { UsageProviderKind } from "@exodus/contracts";
+import type { UsageProviderKind } from "@exodus/contracts/execution";
 import type { TranscriptUsageFormat } from "@exodus/provider-core/server/usage";
 import { piUsageFormat } from "@exodus/provider-pi/server/usage";
 

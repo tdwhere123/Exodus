@@ -12,7 +12,7 @@ import type {
   IssueReaction,
   IssueState,
   IssueSummary,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { useContext, useState } from "react";

@@ -1,7 +1,7 @@
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { WorkLogButton, WorkLogList, WorkLogRow } from "./WorkLog";
-import type { WorktreeSetupSnapshot } from "@exodus/contracts";
-import { type ToolActivityIcon } from "@exodus/contracts";
+import type { WorktreeSetupSnapshot } from "@exodus/contracts/workspace";
+import type { ToolActivityIcon } from "@exodus/contracts/execution";
 import {
   liveThoughtLine,
   resolveViewedImageAsset,
@@ -32,7 +32,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { cn } from "~/lib/utils";
-import { type TimestampFormat } from "@exodus/contracts/settings";
+import type { TimestampFormat } from "@exodus/contracts/host/settings";
 import {
   TimelineRowCtx,
   TimelineRowActivityCtx,

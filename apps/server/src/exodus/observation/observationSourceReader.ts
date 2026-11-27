@@ -1,4 +1,5 @@
-import type { ExecutionCallerContext, SourceRef } from "@exodus/contracts/exodus";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import type { SourceRef } from "@exodus/contracts/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

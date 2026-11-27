@@ -1,4 +1,5 @@
-import type { OrchestrationV2RunStatus, RunId } from "@exodus/contracts";
+import type { OrchestrationV2RunStatus } from "@exodus/contracts/execution";
+import type { RunId } from "@exodus/contracts/protocol/identity";
 import {
   backgroundWorkHoldsCompletion,
   monitorHoldsWakeCompletion,

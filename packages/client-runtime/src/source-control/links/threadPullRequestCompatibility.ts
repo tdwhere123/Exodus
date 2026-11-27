@@ -1,8 +1,6 @@
-import type {
-  ExecutionEnvironmentCapabilities,
-  ThreadId,
-  ThreadPullRequestKey,
-} from "@exodus/contracts";
+import type { ExecutionEnvironmentCapabilities } from "@exodus/contracts/host";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ThreadPullRequestKey } from "@exodus/contracts/workspace";
 import type { EnvironmentThreadShell } from "../../state/models.ts";
 import { normalizeThreadPullRequestKey } from "./threadPullRequests.ts";
 

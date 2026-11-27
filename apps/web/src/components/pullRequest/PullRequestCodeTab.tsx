@@ -20,8 +20,8 @@ import type {
   SelectedLineRange,
 } from "@pierre/diffs";
 import type { CodeViewAnnotationArgs, CodeViewDiffItem } from "@pierre/diffs/react";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   PullRequestDetailView,
   PullRequestDiffSide,
   PullRequestDiffResult,
@@ -30,8 +30,8 @@ import type {
   PullRequestReviewPosition,
   PullRequestReviewThread,
   PullRequestThreadCommentsResult,
-} from "@exodus/contracts";
-import { SOURCE_CONTROL_MEDIA_ASSET } from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { SOURCE_CONTROL_MEDIA_ASSET } from "@exodus/contracts/content";
 import {
   ChevronDownIcon,
   ChevronRightIcon,

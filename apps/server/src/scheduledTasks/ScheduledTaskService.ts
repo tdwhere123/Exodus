@@ -1,13 +1,16 @@
 import {
   CommandId,
   MessageId,
-  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-  type ProjectId,
-  ScheduledTask,
-  ScheduledTaskError,
   ScheduledTaskId,
   ThreadId,
+  type ProjectId,
+} from "@exodus/contracts/protocol/identity";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@exodus/contracts/content";
+import {
+  ScheduledTask,
+  ScheduledTaskError,
   ScheduledTaskWebhookDeliveryId,
+  scheduledTaskThreadMode,
   type ScheduledTaskDeleteInput,
   type ScheduledTaskDeleteResult,
   type ScheduledTaskGetWebhookDeliveryInput,
@@ -23,8 +26,7 @@ import {
   type ScheduledTaskRunNowResult,
   type ScheduledTaskSetEnabledInput,
   type ScheduledTaskUpsertInput,
-  scheduledTaskThreadMode,
-} from "@exodus/contracts";
+} from "@exodus/contracts/legacy-ade";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -54,7 +56,7 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as SourceAuthorization from "../exodus/authorization/SourceAuthorization.ts";
-import type { ExecutionCallerContext } from "@exodus/contracts/exodus";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import {
   makeObservationExecution,
   ObservationExecutionAdmission,

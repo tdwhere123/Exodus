@@ -1,4 +1,4 @@
-import type { PullRequestInvolvement, PullRequestListState } from "@exodus/contracts";
+import type { PullRequestInvolvement, PullRequestListState } from "@exodus/contracts/workspace";
 import {
   CalendarArrowDownIcon,
   CalendarArrowUpIcon,

@@ -1,5 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderSessionId, ProviderThreadId, RunId, ThreadId } from "@exodus/contracts";
+import {
+  ProviderSessionId,
+  ProviderThreadId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 
 import {
   DEFAULT_CRITICAL_MEMORY_THRESHOLD_BYTES,

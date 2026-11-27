@@ -1,17 +1,16 @@
-import {
-  CommandId,
-  type PullRequestActivity,
-  type PullRequestRef,
-  type PullRequestReviewCommentDraft,
-  type PullRequestCheck,
-  type PullRequestReviewThread,
-  type OrchestrationProjectShell,
-  type PullRequestState,
-  type PullRequestWatchUntil,
-  type OrchestrationV2ThreadShell,
-  type ThreadId,
-  type ThreadPullRequestLink,
-} from "@exodus/contracts";
+import { CommandId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  PullRequestActivity,
+  PullRequestRef,
+  PullRequestReviewCommentDraft,
+  PullRequestCheck,
+  PullRequestReviewThread,
+  OrchestrationProjectShell,
+  PullRequestState,
+  PullRequestWatchUntil,
+  ThreadPullRequestLink,
+} from "@exodus/contracts/workspace";
+import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

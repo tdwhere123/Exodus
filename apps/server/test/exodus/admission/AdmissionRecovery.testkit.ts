@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { ProviderDriverKind, type OrchestrationV2ProviderCapabilities } from "@exodus/contracts";
+import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ProviderCapabilities } from "@exodus/contracts/execution";
 import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 
 import * as ProviderAdapterRegistry from "../../../src/orchestration-v2/sessions/ProviderAdapterRegistry.ts";

@@ -1,6 +1,7 @@
 import { threadPullRequestKeyOf } from "@exodus/client-runtime/thread-pull-requests";
 import { filterComposerPullRequestMatches } from "@exodus/shared/composerPullRequestMatches";
-import { EnvironmentId, MessageId, ThreadId, type AssistantCitation } from "@exodus/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { AssistantCitation } from "@exodus/contracts/content";
 import {
   collectAssistantCitations,
   expandAssistantCitationsForProvider,

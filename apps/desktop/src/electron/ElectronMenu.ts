@@ -1,4 +1,4 @@
-import type { ContextMenuItem, ContextMenuSource } from "@exodus/contracts";
+import type { ContextMenuItem, ContextMenuSource } from "@exodus/contracts/host";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

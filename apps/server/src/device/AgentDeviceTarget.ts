@@ -1,4 +1,4 @@
-import { DeviceOperationError } from "@exodus/contracts";
+import { DeviceOperationError } from "@exodus/contracts/workspace";
 import * as Digest from "effect/crypto/Digest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

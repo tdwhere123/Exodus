@@ -1,4 +1,8 @@
-import { SourceControlProviderKind } from "@exodus/contracts";
+import {
+  SourceControlProviderKind,
+  VcsProcessSpawnError,
+  VcsProcessTimeoutError,
+} from "@exodus/contracts/workspace";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -12,7 +16,6 @@ import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import { VcsProcessSpawnError, VcsProcessTimeoutError } from "@exodus/contracts";
 import { firstNonEmptyLine } from "@exodus/source-control-core/server/discovery";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as TestSourceControlHost from "@exodus/source-control-testing/TestSourceControlHost";

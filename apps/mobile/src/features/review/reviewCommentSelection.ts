@@ -6,7 +6,7 @@ import {
   type ComposerContextRecord,
   type OrchestrationMessageContext,
   type ReviewCommentContextRecord,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
 import {
   collectComposerContextReferences,
   formatComposerContextReference,

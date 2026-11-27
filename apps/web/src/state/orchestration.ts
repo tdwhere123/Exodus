@@ -1,4 +1,4 @@
-import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts";
+import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
 import { createOrchestrationEnvironmentAtoms } from "@exodus/client-runtime/state/orchestration";
 import { createEnvironmentRpcCommand } from "@exodus/client-runtime/state/runtime";
 

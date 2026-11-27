@@ -1,6 +1,7 @@
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import { AuthProvidersManageScope, PROVIDER_DISPLAY_NAMES } from "@exodus/contracts";
+import { AuthProvidersManageScope } from "@exodus/contracts/access";
+import { PROVIDER_DISPLAY_NAMES } from "@exodus/contracts/execution";
 import {
   isAtomCommandInterrupted,
   settlePromise,

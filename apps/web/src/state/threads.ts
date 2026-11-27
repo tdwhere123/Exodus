@@ -12,7 +12,8 @@ import {
   createThreadEnvironmentAtoms,
   createThreadFamilyAtoms,
 } from "@exodus/client-runtime/state/threads";
-import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@exodus/contracts";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 

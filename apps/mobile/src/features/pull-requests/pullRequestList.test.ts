@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
-  EnvironmentId,
-  ProjectId,
   SourceControlProviderKind,
   type PullRequestListEntry,
   type PullRequestListResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import {
   appendPullRequestListPage,
   DEFAULT_PR_LIST_CONTROLS,

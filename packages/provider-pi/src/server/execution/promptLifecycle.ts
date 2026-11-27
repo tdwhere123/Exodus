@@ -1,9 +1,9 @@
 import {
   ProviderDriverKind,
-  type ChatAttachment,
   type MessageId,
   type ProviderTurnId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ChatAttachment } from "@exodus/contracts/content";
 import type {
   ProviderAdapterV2SteerClear,
   ProviderAdapterV2TurnInput,

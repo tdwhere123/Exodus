@@ -1,18 +1,22 @@
+import type {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
+import type {
+  ModelSelection,
+  UsageLimitsReport,
+  ProviderConsumeResetCreditInput,
+  ServerProviderUsageLimits,
+  ServerProviderUsageWindow,
+} from "@exodus/contracts/execution";
 import {
-  type EnvironmentId,
-  type ModelSelection,
-  type ServerSettings,
-  type ProjectId,
   resolveProjectProviderInstanceEnabled,
-  type UsageLimitsReport,
-  type ProviderInstanceId,
-  type ProviderConsumeResetCreditInput,
-  type ServerProviderSlashCommand,
   isProviderAvailable,
+  type ServerSettings,
+  type ServerProviderSlashCommand,
   type ServerProvider,
-  type ServerProviderUsageLimits,
-  type ServerProviderUsageWindow,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 
 import * as DateTime from "effect/DateTime";
 

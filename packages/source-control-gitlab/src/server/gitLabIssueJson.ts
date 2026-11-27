@@ -20,7 +20,7 @@ import type {
   IssueState,
   IssueTemplate,
   PullRequestState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { decodeJsonResult } from "@exodus/shared/schemaJson";
 import type { TrackerIssueSummary } from "@exodus/source-control-core/server/IssueTracker";
 

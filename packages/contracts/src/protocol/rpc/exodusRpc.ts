@@ -1,0 +1,348 @@
+import * as Rpc from "effect/rpc/Rpc";
+import * as RpcGroup from "effect/rpc/RpcGroup";
+import * as Schema from "effect/Schema";
+
+import {
+  HostResourcesSnapshot,
+  PhysicalResourceOperationProjection,
+  PhysicalResourceOperationalNotice,
+} from "../../host/perception/resourceTelemetry.ts";
+import { EnvironmentAuthorizationError } from "../../access/session/auth.ts";
+import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
+import { CommandEnvelope, CommandError, CommandReceipt, InternalFault } from "../command/command.ts";
+import { EvidenceQueryRequest, EvidenceQueryResponse } from "../../source/reader/evidence.ts";
+import { BotId, ObservationRuleId, ObservationSubscriptionId } from "../identity/ids.ts";
+import {
+  BotArchiveImpact,
+  BotArchiveImpactRequest,
+  BotDeletionJobQueryRequest,
+  BotDeletionJobQueryResponse,
+  LifecycleArchiveImpactError,
+} from "../../bot/lifecycle/lifecycle.ts";
+import { DeepLinkResolution, MilestoneDeepLinkOpenRequest } from "../resource-ref/notifications.ts";
+import { ObservationSourceKind } from "../../observation/truth/grants.ts";
+import {
+  ObservationCursor,
+  ObservationDelivery,
+  ObservationEvent,
+  ObservationProjectionSnapshot,
+  ObservationProjectionStreamItem,
+  ObservationSnapshotRequest,
+  ObservationSubscribeRequest,
+  ObservationRule,
+  ObservationSubscription,
+} from "../../observation/truth/observation.ts";
+import {
+  PersonaCurrentQueryRequest,
+  PersonaCurrentQueryResponse,
+  PersonaHistoryQueryRequest,
+  PersonaHistoryQueryResponse,
+  PersonaIntegrityError,
+} from "../../bot/persona/persona.ts";
+import { DomainProjectionStreamItem, DomainProjectionSubscribeRequest } from "../projection/projection.ts";
+import {
+  RichContentListRequest,
+  RichContentListResponse,
+  RichContentReplayRequest,
+  RichContentReplayResponse,
+} from "../../content/rich/actions.ts";
+import {
+  TimelineQueryError,
+  TimelineRulerRequest,
+  TimelineRulerResponse,
+  TimelineSearchRequest,
+  TimelineSearchResponse,
+  TimelineWindowAroundRequest,
+  TimelineWindowAroundResponse,
+} from "../../conversation/timeline/timeline.ts";
+import { AttributedUsageQueryRequest, AttributedUsageQueryResponse } from "../../execution/usage/exodusUsage.ts";
+
+export const EXODUS_WS_METHODS = {
+  dispatchCommand: "exodus.command.dispatch",
+  subscribeProjection: "exodus.projection.subscribe",
+  queryEvidence: "exodus.evidence.query",
+} as const;
+
+export const EXODUS_PERSONA_QUERY_METHODS = {
+  current: "exodus.persona.current",
+  history: "exodus.persona.history",
+} as const;
+
+export const EXODUS_TIMELINE_QUERY_METHODS = {
+  ruler: "exodus.timeline.ruler",
+  windowAround: "exodus.timeline.windowAround",
+  search: "exodus.timeline.search",
+} as const;
+
+export const EXODUS_RICH_CONTENT_QUERY_METHODS = {
+  list: "exodus.richContent.list",
+  replay: "exodus.richContent.replay",
+} as const;
+
+export const EXODUS_OBSERVATION_QUERY_METHODS = {
+  snapshot: "exodus.observation.snapshot",
+  subscribe: "exodus.observation.subscribe",
+  summary: "exodus.observation.summary",
+  history: "exodus.observation.history",
+  subscriptionGet: "exodus.observation.subscription.get",
+  subscriptionList: "exodus.observation.subscription.list",
+  ruleGet: "exodus.automation.rule.get",
+  ruleList: "exodus.automation.rule.list",
+} as const;
+
+export const EXODUS_USAGE_QUERY_METHODS = {
+  query: "exodus.usage.query",
+} as const;
+
+export const EXODUS_LIFECYCLE_QUERY_METHODS = {
+  archiveImpact: "exodus.lifecycle.archiveImpact",
+  deletionJob: "exodus.lifecycle.deletionJob",
+} as const;
+
+export const EXODUS_MILESTONE_DEEP_LINK_METHODS = {
+  open: "exodus.milestoneDeepLink.open",
+} as const;
+
+export const EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS = {
+  snapshot: "exodus.physicalResource.snapshot",
+  subscribe: "exodus.physicalResource.subscribe",
+} as const;
+
+export const ObservationSnapshotPaginatedRequest = Schema.Struct({
+  ...ObservationSnapshotRequest.fields,
+  cursor: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  limit: Schema.optionalKey(PositiveInt),
+});
+export type ObservationSnapshotPaginatedRequest = typeof ObservationSnapshotPaginatedRequest.Type;
+
+export const ObservationSummaryResponse = Schema.Struct({
+  subscriptionsActive: NonNegativeInt,
+  subscriptionsPaused: NonNegativeInt,
+  rulesActive: NonNegativeInt,
+  rulesPaused: NonNegativeInt,
+  rulesAwaitingApproval: NonNegativeInt,
+  deliveriesPending: NonNegativeInt,
+  deliveriesWithheldRulePaused: NonNegativeInt,
+  deliveriesSuppressedQuota: NonNegativeInt,
+  deliveriesSuppressedOffline: NonNegativeInt,
+  deliveriesDeniedAuth: NonNegativeInt,
+  automationGrantsActive: NonNegativeInt,
+  disclosureGrantsActive: NonNegativeInt,
+});
+export type ObservationSummaryResponse = typeof ObservationSummaryResponse.Type;
+
+export const ObservationSubscriptionGetRequest = Schema.Struct({
+  subscriptionId: ObservationSubscriptionId,
+});
+export const ObservationSubscriptionGetResponse = Schema.Struct({
+  subscription: Schema.NullOr(ObservationSubscription),
+  cursor: Schema.NullOr(ObservationCursor),
+  supported: Schema.Boolean,
+});
+export const ObservationSubscriptionListRequest = Schema.Struct({
+  botId: Schema.optionalKey(BotId),
+  sourceKind: Schema.optionalKey(ObservationSourceKind),
+  status: Schema.optionalKey(ObservationSubscription.fields.status),
+  includeDeleted: Schema.optionalKey(Schema.Boolean),
+});
+export const ObservationSubscriptionListResponse = Schema.Struct({
+  subscriptions: Schema.Array(ObservationSubscription),
+});
+export const AutomationRuleGetRequest = Schema.Struct({
+  ruleId: ObservationRuleId,
+});
+export const AutomationRuleGetResponse = Schema.Struct({
+  rule: Schema.NullOr(ObservationRule),
+});
+export const AutomationRuleListRequest = Schema.Struct({
+  subscriptionId: Schema.optionalKey(ObservationSubscriptionId),
+  botId: Schema.optionalKey(BotId),
+  status: Schema.optionalKey(ObservationRule.fields.status),
+});
+export const AutomationRuleListResponse = Schema.Struct({
+  rules: Schema.Array(ObservationRule),
+});
+
+export const ObservationHistoryRequest = Schema.Struct({
+  kind: Schema.Literals(["events", "deliveries"]),
+  subscriptionId: Schema.optionalKey(ObservationSubscriptionId),
+  botId: Schema.optionalKey(BotId),
+  after: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  limit: Schema.optionalKey(PositiveInt),
+});
+export type ObservationHistoryRequest = typeof ObservationHistoryRequest.Type;
+
+export const ObservationHistoryResponse = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("events"),
+    items: Schema.Array(ObservationEvent),
+    nextCursor: Schema.NullOr(TrimmedNonEmptyString),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("deliveries"),
+    items: Schema.Array(ObservationDelivery),
+    nextCursor: Schema.NullOr(TrimmedNonEmptyString),
+  }),
+]);
+export type ObservationHistoryResponse = typeof ObservationHistoryResponse.Type;
+
+export const PhysicalResourceAdmissionProjectionSnapshotSchema = Schema.Struct({
+  hostResources: HostResourcesSnapshot,
+  epoch: Schema.String,
+  revision: NonNegativeInt,
+  reservedBytes: NonNegativeInt,
+  availableBytes: Schema.NullOr(NonNegativeInt),
+  operations: Schema.Array(PhysicalResourceOperationProjection),
+  notices: Schema.Array(PhysicalResourceOperationalNotice),
+});
+export type PhysicalResourceAdmissionProjectionSnapshotSchema =
+  typeof PhysicalResourceAdmissionProjectionSnapshotSchema.Type;
+
+const PersonaQueryError = Schema.Union([
+  InternalFault,
+  PersonaIntegrityError,
+  EnvironmentAuthorizationError,
+]);
+
+const TimelineQueryRpcError = Schema.Union([
+  InternalFault,
+  TimelineQueryError,
+  EnvironmentAuthorizationError,
+]);
+
+const ExodusReadFaultError = Schema.Union([InternalFault, EnvironmentAuthorizationError]);
+const ExodusCommandFaultError = Schema.Union([CommandError, EnvironmentAuthorizationError]);
+
+export const ExodusTimelineRpcGroup = RpcGroup.make(
+  Rpc.make(EXODUS_TIMELINE_QUERY_METHODS.ruler, {
+    payload: TimelineRulerRequest,
+    success: TimelineRulerResponse,
+    error: TimelineQueryRpcError,
+  }),
+  Rpc.make(EXODUS_TIMELINE_QUERY_METHODS.windowAround, {
+    payload: TimelineWindowAroundRequest,
+    success: TimelineWindowAroundResponse,
+    error: TimelineQueryRpcError,
+  }),
+  Rpc.make(EXODUS_TIMELINE_QUERY_METHODS.search, {
+    payload: TimelineSearchRequest,
+    success: TimelineSearchResponse,
+    error: TimelineQueryRpcError,
+  }),
+);
+
+export const ExodusCommandRpcGroup = RpcGroup.make(
+  Rpc.make(EXODUS_WS_METHODS.dispatchCommand, {
+    payload: CommandEnvelope,
+    success: CommandReceipt,
+    error: ExodusCommandFaultError,
+  }).annotate(Rpc.ParseOptions, { onExcessProperty: "error" }),
+);
+
+export const ExodusQueryRpcGroup = RpcGroup.make(
+  Rpc.make(EXODUS_WS_METHODS.subscribeProjection, {
+    payload: DomainProjectionSubscribeRequest,
+    success: DomainProjectionStreamItem,
+    error: ExodusReadFaultError,
+    stream: true,
+  }),
+  Rpc.make(EXODUS_WS_METHODS.queryEvidence, {
+    payload: EvidenceQueryRequest,
+    success: EvidenceQueryResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_PERSONA_QUERY_METHODS.current, {
+    payload: PersonaCurrentQueryRequest,
+    success: PersonaCurrentQueryResponse,
+    error: PersonaQueryError,
+  }),
+  Rpc.make(EXODUS_PERSONA_QUERY_METHODS.history, {
+    payload: PersonaHistoryQueryRequest,
+    success: PersonaHistoryQueryResponse,
+    error: PersonaQueryError,
+  }),
+  Rpc.make(EXODUS_RICH_CONTENT_QUERY_METHODS.list, {
+    payload: RichContentListRequest,
+    success: RichContentListResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_RICH_CONTENT_QUERY_METHODS.replay, {
+    payload: RichContentReplayRequest,
+    success: RichContentReplayResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_OBSERVATION_QUERY_METHODS.snapshot, {
+    payload: ObservationSnapshotPaginatedRequest,
+    success: ObservationProjectionSnapshot,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_OBSERVATION_QUERY_METHODS.subscribe, {
+    payload: ObservationSubscribeRequest,
+    success: ObservationProjectionStreamItem,
+    error: ExodusReadFaultError,
+    stream: true,
+  }),
+  Rpc.make(EXODUS_OBSERVATION_QUERY_METHODS.summary, {
+    payload: ObservationSnapshotRequest,
+    success: ObservationSummaryResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_OBSERVATION_QUERY_METHODS.history, {
+    payload: ObservationHistoryRequest,
+    success: ObservationHistoryResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_OBSERVATION_QUERY_METHODS.subscriptionGet, {
+    payload: ObservationSubscriptionGetRequest,
+    success: ObservationSubscriptionGetResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_OBSERVATION_QUERY_METHODS.subscriptionList, {
+    payload: ObservationSubscriptionListRequest,
+    success: ObservationSubscriptionListResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_OBSERVATION_QUERY_METHODS.ruleGet, {
+    payload: AutomationRuleGetRequest,
+    success: AutomationRuleGetResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_OBSERVATION_QUERY_METHODS.ruleList, {
+    payload: AutomationRuleListRequest,
+    success: AutomationRuleListResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_USAGE_QUERY_METHODS.query, {
+    payload: AttributedUsageQueryRequest,
+    success: AttributedUsageQueryResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact, {
+    payload: BotArchiveImpactRequest,
+    success: BotArchiveImpact,
+    error: Schema.Union([LifecycleArchiveImpactError, EnvironmentAuthorizationError]),
+  }),
+  Rpc.make(EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob, {
+    payload: BotDeletionJobQueryRequest,
+    success: BotDeletionJobQueryResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_MILESTONE_DEEP_LINK_METHODS.open, {
+    payload: MilestoneDeepLinkOpenRequest,
+    success: DeepLinkResolution,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot, {
+    payload: Schema.Struct({}),
+    success: PhysicalResourceAdmissionProjectionSnapshotSchema,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe, {
+    payload: Schema.Struct({}),
+    success: PhysicalResourceAdmissionProjectionSnapshotSchema,
+    error: ExodusReadFaultError,
+    stream: true,
+  }),
+).merge(ExodusTimelineRpcGroup);
+
+export const ExodusRpcGroup = ExodusCommandRpcGroup.merge(ExodusQueryRpcGroup);

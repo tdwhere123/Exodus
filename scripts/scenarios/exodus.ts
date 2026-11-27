@@ -5,14 +5,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import { test as base } from "@e2e-dev/web";
 import { expect } from "e2e";
-import {
-  CommandId,
-  EnvironmentHttpApi,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  type ProjectMutation,
-  ProjectId,
-  WsRpcGroup,
-} from "@exodus/contracts";
+import { CommandId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { EnvironmentHttpApi, ORCHESTRATION_PROTOCOL_VERSION } from "@exodus/contracts/host";
+import type { ProjectMutation } from "@exodus/contracts/workspace";
+import { WsRpcGroup } from "@exodus/contracts/protocol/rpc";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

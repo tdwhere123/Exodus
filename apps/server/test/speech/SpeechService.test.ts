@@ -12,7 +12,7 @@ import * as Scope from "effect/Scope";
 import * as Exit from "effect/Exit";
 import * as PlatformError from "effect/PlatformError";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS } from "@exodus/contracts";
+import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS } from "@exodus/contracts/content";
 import * as ServerSettings from "../../src/settings/serverSettings.ts";
 import { listNativeSpeechGpuDevices } from "../../src/speech/native.ts";
 import * as SpeechModelStore from "../../src/speech/SpeechModelStore.ts";

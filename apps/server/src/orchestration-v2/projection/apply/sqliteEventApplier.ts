@@ -1,8 +1,7 @@
 import * as Schema from "effect/Schema";
-import { OrchestrationV2QueuePause } from "@exodus/contracts";
 import {
+  OrchestrationV2QueuePause,
   applyOrchestrationV2ThreadVisit,
-  type NodeId,
   type OrchestrationV2AppThread,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2CheckpointScope,
@@ -12,8 +11,8 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2PlanArtifact,
   type OrchestrationV2TurnItem,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { NodeId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";

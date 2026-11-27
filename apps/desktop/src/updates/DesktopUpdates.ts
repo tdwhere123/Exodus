@@ -8,7 +8,7 @@ import {
   type DesktopUpdateChannel,
   type DesktopUpdateCheckResult,
   type DesktopUpdateState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { errorTag } from "@exodus/shared/observability";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

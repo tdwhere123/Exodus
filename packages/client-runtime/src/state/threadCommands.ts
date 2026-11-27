@@ -1,9 +1,9 @@
-import { CommandId, type ModelSelection, type ThreadId } from "@exodus/contracts";
+import { CommandId, type ThreadId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ModelSelection, OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
-import { type EnvironmentId, type OrchestrationV2ShellSnapshot } from "@exodus/contracts";
 
 import { createOptimisticThreadLifecycle } from "./threadLifecycle.ts";
 import * as DateTime from "effect/DateTime";

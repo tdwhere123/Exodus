@@ -1,4 +1,4 @@
-import type { ObservationInstant } from "@exodus/contracts/exodus";
+import type { ObservationInstant } from "@exodus/contracts/observation";
 import type {
   NormalizedObservationFactInput,
   ObservationCorrelationHint,

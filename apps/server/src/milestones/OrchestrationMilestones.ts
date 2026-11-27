@@ -1,12 +1,14 @@
 import {
+  MilestoneId,
   type MilestoneActor,
   type MilestoneEvent,
-  MilestoneId,
   type MilestoneInputKind,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2RuntimeRequest,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workflow";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2RuntimeRequest,
+} from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

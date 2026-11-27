@@ -1,23 +1,25 @@
-import { ProjectId } from "@exodus/contracts";
 import {
+  ProjectId,
   BindingId,
   BotId,
   ConversationId,
   ObservationSubscriptionId,
-  RichViewId,
   RoomId,
   SourceId,
-  SourceOwner,
   WorkItemId,
-  type DeepLinkResolution,
-  type DeepLinkRoute,
-  type ExecutionCallerContext,
-  type InternalFault,
-  type ResourceRef,
-  type ResourceRefOf,
-  type ResourceRefResolution,
-  type ResourceRefRoute,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { RichViewId } from "@exodus/contracts/content";
+import { SourceOwner } from "@exodus/contracts/source";
+import type {
+  DeepLinkResolution,
+  DeepLinkRoute,
+  ResourceRef,
+  ResourceRefOf,
+  ResourceRefResolution,
+  ResourceRefRoute,
+} from "@exodus/contracts/protocol/resource-ref";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import type { InternalFault } from "@exodus/contracts/protocol/command";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

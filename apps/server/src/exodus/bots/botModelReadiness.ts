@@ -1,5 +1,6 @@
-import type { ServerProvider } from "@exodus/contracts";
-import type { Bot, BotModelReadiness } from "@exodus/contracts/exodus";
+import type { ServerProvider } from "@exodus/contracts/host";
+import type { Bot } from "@exodus/contracts/protocol/identity";
+import type { BotModelReadiness } from "@exodus/contracts/bot";
 import { evaluateBotModelReadiness as evaluateSharedBotModelReadiness } from "@exodus/shared/exodusModelReadiness";
 
 export function evaluateBotModelReadiness(

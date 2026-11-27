@@ -1,22 +1,22 @@
 import {
   AuthAccessWriteScope,
-  type AuthMcpApprovalDecision,
-  type AuthMcpAuthorizationRequest,
-  type AuthMcpAuthorizationServerMetadata,
-  type AuthMcpClientRegistration,
-  type AuthMcpProtectedResourceMetadata,
   AuthMcpRegistrationError,
   AuthMcpTokenError,
-  type AuthMcpTokenRequest,
-  type AuthMcpTokenResult,
-  type AuthMcpClientAccess,
-  type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   MCP_PEER_LINK_SOFTWARE_ID,
   mcpClientScopes,
   parseMcpApprovalCode,
-} from "@exodus/contracts";
+  type AuthMcpApprovalDecision,
+  type AuthMcpAuthorizationRequest,
+  type AuthMcpAuthorizationServerMetadata,
+  type AuthMcpClientRegistration,
+  type AuthMcpProtectedResourceMetadata,
+  type AuthMcpTokenRequest,
+  type AuthMcpTokenResult,
+  type AuthMcpClientAccess,
+  type AuthEnvironmentScope,
+} from "@exodus/contracts/access";
 import { encodeOAuthScope } from "@exodus/shared/oauthScope";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

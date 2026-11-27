@@ -1,4 +1,4 @@
-import type { PreviewAnnotationSubmission } from "@exodus/contracts";
+import type { PreviewAnnotationSubmission } from "@exodus/contracts/host";
 
 interface AnnotationKeyboardEvent {
   readonly isTrusted: boolean;

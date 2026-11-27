@@ -1,15 +1,15 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { webhookSourceDefinition } from "@exodus/connector-webhook/definition";
-import { ScheduledTaskId } from "@exodus/contracts";
 import {
+  ScheduledTaskId,
   EntityVersion,
   ObservationCorrelationId,
   ObservationDeliveryId,
   ObservationSubscriptionId,
   SourceId,
-  type ObservationSubscription,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { ObservationSubscription } from "@exodus/contracts/observation";
 import { ObservationChangeFeed, ObservationTruthQuery } from "@exodus/observation-core/feed";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

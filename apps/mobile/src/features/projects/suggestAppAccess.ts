@@ -1,8 +1,8 @@
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   SourceControlAppAccess,
   SourceControlAppAccessInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { appSignInTargetForRemote } from "@exodus/client-runtime/source-control-clients";
 import type { AtomCommandResult } from "@exodus/client-runtime/state/runtime";
 import { msg } from "gt-react-native";

@@ -5,12 +5,9 @@ import {
   resolveDeviceHubAccess,
 } from "@exodus/client-runtime/state/deviceHubAccess";
 import { createEnvironmentRpcQueryAtomFamily } from "@exodus/client-runtime/state/runtime";
-import {
-  type DeviceDetail,
-  type DeviceServiceState,
-  type EnvironmentId,
-  WS_METHODS,
-} from "@exodus/contracts";
+import type { DeviceDetail, DeviceServiceState } from "@exodus/contracts/workspace";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Effect from "effect/Effect";
 import { useMessages } from "gt-react";
 import * as Option from "effect/Option";

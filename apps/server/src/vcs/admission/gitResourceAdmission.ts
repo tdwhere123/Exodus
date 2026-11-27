@@ -1,5 +1,5 @@
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
-import { GitCommandError } from "@exodus/contracts";
+import { GitCommandError } from "@exodus/contracts/workspace";
 import { resolveSpawnCommand, runsGitWithoutConsole } from "@exodus/shared/shell";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

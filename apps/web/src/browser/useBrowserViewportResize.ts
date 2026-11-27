@@ -1,4 +1,4 @@
-import type { PreviewViewportSetting, PreviewViewportSize } from "@exodus/contracts";
+import type { PreviewViewportSetting, PreviewViewportSize } from "@exodus/contracts/workspace";
 import {
   useEffect,
   useRef,

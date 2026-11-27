@@ -1,4 +1,13 @@
-import { PullRequestOperationError, type PullRequestActionInput, type PullRequestDiffResult, type PullRequestSubmitReviewInput, type PullRequestActivity, type PullRequestListInput, type PullRequestDetail, type PullRequestRef } from "@exodus/contracts";
+import {
+  PullRequestOperationError,
+  type PullRequestActionInput,
+  type PullRequestDiffResult,
+  type PullRequestSubmitReviewInput,
+  type PullRequestActivity,
+  type PullRequestListInput,
+  type PullRequestDetail,
+  type PullRequestRef,
+} from "@exodus/contracts/workspace";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";

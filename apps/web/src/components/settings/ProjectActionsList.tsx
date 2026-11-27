@@ -1,4 +1,5 @@
-import type { ProjectScript, ResolvedKeybindingsConfig } from "@exodus/contracts";
+import type { ProjectScript } from "@exodus/contracts/workspace";
+import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import { T, useGT } from "gt-react";
 import { SettingsIcon } from "lucide-react";
 import { shortcutLabelForCommand } from "../../keybindings";

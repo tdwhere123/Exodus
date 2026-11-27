@@ -1,4 +1,4 @@
-import type { ProviderOptionDescriptor } from "@exodus/contracts";
+import type { ProviderOptionDescriptor } from "@exodus/contracts/execution";
 import { ZapIcon } from "lucide-react";
 
 import type { ComposerControlSize } from "./ComposerControl";

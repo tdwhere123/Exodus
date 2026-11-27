@@ -1,4 +1,4 @@
-import type { ProviderDriverKind } from "@exodus/contracts";
+import type { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 
 import type {
   HttpTransferMeasurement,

@@ -5,9 +5,8 @@ import {
   ProviderThreadId,
   RunAttemptId,
   RunId,
-  type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2Run, OrchestrationV2Subagent } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
 import {

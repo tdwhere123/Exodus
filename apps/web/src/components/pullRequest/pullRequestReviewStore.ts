@@ -1,4 +1,4 @@
-import type { PullRequestRef, PullRequestReviewCommentDraft } from "@exodus/contracts";
+import type { PullRequestRef, PullRequestReviewCommentDraft } from "@exodus/contracts/workspace";
 import { create } from "zustand";
 
 export type PendingReviewComment = PullRequestReviewCommentDraft & { readonly id: string };

@@ -1,4 +1,4 @@
-import type { DevicePlatform } from "@exodus/contracts";
+import type { DevicePlatform } from "@exodus/contracts/workspace";
 
 export interface DeviceShapeProfile {
   readonly id: "ios-phone" | "ios-tablet" | "android-phone" | "android-tablet";

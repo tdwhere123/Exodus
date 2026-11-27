@@ -1,14 +1,16 @@
-import type { ProjectId } from "@exodus/contracts";
 import {
   BotProjectGrant,
-  BotProjectGrantPayload,
   ExecutionBindingProjection,
+  type ProjectId,
+  type BotId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  BotProjectGrantPayload,
   GrantBotProjectCommand,
   RevokeBotProjectCommand,
-  type BotId,
-  type CommandEnvelope,
-  type DomainProjectionChange,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/access";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

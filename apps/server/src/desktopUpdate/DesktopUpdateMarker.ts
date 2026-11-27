@@ -1,4 +1,4 @@
-import { DESKTOP_UPDATE_IN_PROGRESS_TTL_MS } from "@exodus/contracts";
+import { DESKTOP_UPDATE_IN_PROGRESS_TTL_MS } from "@exodus/contracts/host";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

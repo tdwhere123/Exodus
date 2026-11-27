@@ -1,4 +1,4 @@
-import type { FilesystemEntryMetadata } from "@exodus/contracts";
+import type { FilesystemEntryMetadata } from "@exodus/contracts/workspace";
 import { filePreviewDelimiter } from "@exodus/shared/delimitedPreview";
 import { joinPath, resolvePathLinkTarget } from "@exodus/shared/fileLinks";
 import {

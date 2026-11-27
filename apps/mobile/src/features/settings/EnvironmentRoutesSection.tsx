@@ -13,7 +13,8 @@ import {
   isLearned,
   pendingRouteOrder,
 } from "@exodus/client-runtime/connection";
-import { type EnvironmentId, sessionGrantsScope } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { sessionGrantsScope } from "@exodus/contracts/access";
 import {
   AUTH_SCOPE_OPTIONS,
   sessionPermissionsUnavailableMessage,

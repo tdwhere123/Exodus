@@ -3,7 +3,7 @@ import {
   DesktopUpdateChannelSchema,
   type DesktopServerExposureMode,
   type DesktopUpdateChannel,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { fromLenientJson } from "@exodus/shared/schemaJson";
 import { resolveSymlinkTarget } from "@exodus/shared/symlink";
 import * as Context from "effect/Context";

@@ -6,7 +6,7 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import { isThreadWorking } from "@exodus/client-runtime/state/thread-inbox";
 import { describe, expect, it } from "vite-plus/test";
 

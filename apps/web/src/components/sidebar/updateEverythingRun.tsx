@@ -4,7 +4,8 @@ import {
   nudgeReconnectDuringUpdateRestart,
   serverUpdateStateAtom,
 } from "@exodus/client-runtime/state/server";
-import { EnvironmentId, type ServerConfig } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ServerConfig } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

@@ -4,7 +4,7 @@ import { sourceControlClients } from "@exodus/client-runtime/source-control-clie
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
-import type { PullRequestComment } from "@exodus/contracts";
+import type { PullRequestComment } from "@exodus/contracts/workspace";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";
 import { useRef, useState } from "react";

@@ -1,28 +1,29 @@
 import { expect, it } from "@effect/vitest";
 import {
   CommandId,
-  IssueTrackerKind,
   MessageId,
   ProjectId,
-  type PullRequestComment,
-  type PullRequestDetail,
-  ScheduledTaskUpsertInput,
-  SourceControlProviderKind,
   ThreadId,
-} from "@exodus/contracts";
-import {
   BindingId,
   BotId,
-  GrantBotProjectCommand,
-  type ObservationEvent,
-  type ObservationRule,
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
   Revision,
-  RevokeBotProjectCommand,
+} from "@exodus/contracts/protocol/identity";
+import {
+  IssueTrackerKind,
+  SourceControlProviderKind,
+  type PullRequestComment,
+  type PullRequestDetail,
+} from "@exodus/contracts/workspace";
+import { ScheduledTaskUpsertInput } from "@exodus/contracts/legacy-ade";
+import { GrantBotProjectCommand, RevokeBotProjectCommand } from "@exodus/contracts/access";
+import {
   ThinObservationWakeHeader,
-} from "@exodus/contracts/exodus";
+  type ObservationEvent,
+  type ObservationRule,
+} from "@exodus/contracts/observation";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

@@ -1,4 +1,4 @@
-import { type OrchestrationV2ProviderThread } from "@exodus/contracts";
+import type { OrchestrationV2ProviderThread } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";

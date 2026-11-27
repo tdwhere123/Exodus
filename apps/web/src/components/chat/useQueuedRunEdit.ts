@@ -6,19 +6,20 @@ import { makeQueuedRunEditStore, makeQueuedRunsAtom } from "@exodus/client-runti
 import type { ComposerDispatchMode } from "@exodus/client-runtime/state/composer-dispatch";
 import type { ThreadStructure } from "@exodus/client-runtime/state/shell";
 import { deriveThreadQueueWorkflowState } from "@exodus/client-runtime/state/thread-workflows";
-import {
-  type ChatAttachment,
-  type EnvironmentContextRecord,
-  type ResponseContextRecord,
-  type EnvironmentId,
-  type MessageId,
-  type OrchestrationMessageContext,
-  type PreviewAnnotationPayload,
-  type RunId,
-  type ScopedThreadRef,
-  type ThreadContextRecord,
-  type ThreadId,
-} from "@exodus/contracts";
+import type {
+  ChatAttachment,
+  EnvironmentContextRecord,
+  ResponseContextRecord,
+  OrchestrationMessageContext,
+  ThreadContextRecord,
+} from "@exodus/contracts/content";
+import type {
+  EnvironmentId,
+  MessageId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import type { PreviewAnnotationPayload, ScopedThreadRef } from "@exodus/contracts/host";
 import { scopedThreadKey } from "@exodus/client-runtime/environment";
 import { stripAttachmentOnlyBootstrapPrompt } from "@exodus/shared/composerContextReferences";
 import { Atom } from "effect/reactivity";

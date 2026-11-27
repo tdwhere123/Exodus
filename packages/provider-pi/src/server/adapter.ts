@@ -1,5 +1,5 @@
 import { AgentScope } from "@exodus/shared/AgentScope";
-import { type OrchestrationV2ProviderCapabilities } from "@exodus/contracts";
+import type { OrchestrationV2ProviderCapabilities } from "@exodus/contracts/execution";
 import { PiSettings } from "../settings.ts";
 import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";

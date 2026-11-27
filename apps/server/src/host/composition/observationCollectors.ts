@@ -1,8 +1,8 @@
 import { issueSourceDefinition, resolveIssuePollIntervalMs } from "@exodus/connector-issue/definition";
 import { pullRequestSourceDefinition, resolvePullRequestPollIntervalMs } from "@exodus/connector-pull-request/definition";
 import { webhookSourceDefinition } from "@exodus/connector-webhook/definition";
-import { PositiveInt } from "@exodus/contracts";
-import type { ObservationSubscription, ObservationSubscriptionId } from "@exodus/contracts/exodus";
+import { PositiveInt, type ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
+import type { ObservationSubscription } from "@exodus/contracts/observation";
 import {
   ObservationSubscriptionOwner,
   ScopedObservationSubscription,

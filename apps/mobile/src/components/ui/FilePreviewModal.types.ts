@@ -1,4 +1,5 @@
-import type { AssetResource, EnvironmentId } from "@exodus/contracts";
+import type { AssetResource } from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
 import type { FileBackedComposerAttachment } from "../../lib/composerImages";
 import type { MediaActionsSource } from "../../lib/mediaActionsSource";

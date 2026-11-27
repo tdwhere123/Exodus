@@ -1,4 +1,4 @@
-import { PositiveInt } from "@exodus/contracts";
+import { PositiveInt } from "@exodus/contracts/protocol/identity";
 import {
   ObservationChangeFeed,
   type ObservationConsumerScope,

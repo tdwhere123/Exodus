@@ -1,4 +1,5 @@
-import type { ExodusCommandTag, ExodusRpcGroup } from "@exodus/contracts/exodus";
+import type { ExodusCommandTag } from "@exodus/contracts/protocol/command";
+import type { ExodusRpcGroup } from "@exodus/contracts/protocol/rpc";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
 
 type ExodusRpc = RpcGroup.Rpcs<typeof ExodusRpcGroup>;

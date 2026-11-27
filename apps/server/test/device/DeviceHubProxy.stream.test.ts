@@ -9,11 +9,9 @@ import * as Layer from "effect/Layer";
 import { HttpRouter, HttpServer } from "effect/http";
 import * as Socket from "effect/socket/Socket";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import {
-  AuthOrchestrationOperateScope,
-  AuthSessionId,
-  LOCAL_DEVICE_HOST_ID,
-} from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import { AuthSessionId } from "@exodus/contracts/protocol/identity";
+import { LOCAL_DEVICE_HOST_ID } from "@exodus/contracts/workspace";
 import * as EnvironmentAuth from "../../src/auth/EnvironmentAuth.ts";
 import * as SessionStore from "../../src/auth/SessionStore.ts";
 import * as DeviceService from "../../src/device/DeviceService.ts";

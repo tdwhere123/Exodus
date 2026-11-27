@@ -4,7 +4,7 @@ import {
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
   AuthOrchestrationReadScope,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionErrorText, connectionStatusTitle } from "@exodus/client-runtime/connection";
@@ -20,18 +20,20 @@ import {
 } from "@exodus/client-runtime/state/runtime";
 import {
   defaultInstanceIdForDriver,
-  type EnvironmentId,
-  PROVIDER_DISPLAY_NAMES,
   ProviderDriverKind,
+  type EnvironmentId,
   type ProjectId,
   type ProviderInstanceConfig,
   type ProviderInstanceId,
-  type ServerProvider,
+} from "@exodus/contracts/protocol/identity";
+import { PROVIDER_DISPLAY_NAMES } from "@exodus/contracts/execution";
+import {
   resolveEnvironmentMachineKind,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
-} from "@exodus/contracts";
-import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@exodus/contracts/settings";
+  type ServerProvider,
+} from "@exodus/contracts/host";
+import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@exodus/contracts/host/settings";
 import {
   getBackgroundActivityPresetSettings,
   resolveServerBackgroundActivitySettings,

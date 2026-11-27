@@ -1,14 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off - suite registration checks the pinned executable.
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
+import { ChatAttachmentId } from "@exodus/contracts/content";
+import { CommandId, EventId, MessageId, Revision } from "@exodus/contracts/protocol/identity";
 import {
-  ChatAttachmentId,
-  CommandId,
-  EventId,
-  MessageId,
+  ExecutionSnapshotId,
   type OrchestrationV2ServerCommand,
-} from "@exodus/contracts";
-import { ExecutionSnapshotId, Revision } from "@exodus/contracts/exodus";
+} from "@exodus/contracts/execution";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

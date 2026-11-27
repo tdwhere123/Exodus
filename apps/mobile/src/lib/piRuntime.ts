@@ -1,4 +1,5 @@
-import { ProviderDriverKind, type ModelSelection } from "@exodus/contracts";
+import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
+import type { ModelSelection } from "@exodus/contracts/execution";
 
 export const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
 

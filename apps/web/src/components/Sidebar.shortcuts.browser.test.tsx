@@ -1,6 +1,6 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
-import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/settings";
+import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/host/settings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

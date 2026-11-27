@@ -1,9 +1,17 @@
-import type { ModelPreferences } from "@exodus/contracts/settings";
+import type { ModelPreferences } from "@exodus/contracts/host/settings";
 import {
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
+  type ModelSelection,
+} from "@exodus/contracts/execution";
+import {
   defaultInstanceIdForDriver,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ProjectId,
+} from "@exodus/contracts/protocol/identity";
+import {
   isProviderAvailable,
   isUnconfiguredDefaultInstanceEnabled,
   resolveProjectProviderInstanceEnabled,
@@ -11,16 +19,12 @@ import {
   resolveTextGenerationSelectionEnabled,
   textGeneratorForSelection,
   isProviderTextGenerationCapable,
-  type ModelSelection,
-  type ProjectId,
-  type ProjectScopedServerSettingKey,
   ProjectSettingsOverrides,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
   ServerSettings,
+  type ProjectScopedServerSettingKey,
+  type ServerProvider,
   type ServerSettingsPatch,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";

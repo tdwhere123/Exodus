@@ -1,4 +1,4 @@
-import type { RelayClientDeviceRecord } from "@exodus/contracts/relay";
+import type { RelayClientDeviceRecord } from "@exodus/contracts/host/relay";
 import { T, useGT, useMessages } from "gt-react";
 import { SmartphoneIcon } from "lucide-react";
 

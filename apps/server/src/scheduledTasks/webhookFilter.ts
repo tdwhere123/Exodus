@@ -1,4 +1,4 @@
-import type { ScheduledTaskWebhookFilter } from "@exodus/contracts";
+import type { ScheduledTaskWebhookFilter } from "@exodus/contracts/legacy-ade";
 
 import { webhookExpressionResolver, type WebhookRequest } from "./webhookTemplate.ts";
 

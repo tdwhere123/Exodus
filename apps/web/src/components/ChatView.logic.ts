@@ -1,7 +1,20 @@
 import { toServerClock } from "@exodus/client-runtime/clock";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
-import { type OrchestrationV2ProviderTurn, type RunAttemptId } from "@exodus/contracts";
+import type { OrchestrationV2ProviderTurn, ModelSelection } from "@exodus/contracts/execution";
+import {
+  isProviderDriverKind,
+  ProjectId,
+  ProviderDriverKind,
+  type RunAttemptId,
+  type CommandId,
+  type EnvironmentId,
+  type MessageId,
+  type ProviderInstanceId,
+  type ProviderThreadId,
+  type ThreadId,
+  type RunId,
+} from "@exodus/contracts/protocol/identity";
 import {
   deriveLatestThreadRun,
   deriveThreadRuntime,
@@ -24,28 +37,18 @@ import {
   type AssetCreateUrlInput,
   type AssetCreateUrlResult,
   type ChatFileAttachment,
-  type CommandId,
-  type EnvironmentId,
-  isProviderDriverKind,
-  ProjectId,
-  type MessageId,
-  type ModelSelection,
   type OrchestrationMessageContext,
-  type PreviewAnnotationPayload,
-  ProviderDriverKind,
-  type ProviderInstanceId,
-  type ProviderThreadId,
-  type ServerProvider,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
   type ThreadContextRecord,
   type EnvironmentContextRecord,
   type ResponseContextRecord,
-  type ThreadId,
-  type ThreadLinkedPullRequest,
-  type RunId,
-  type WorktreeSetupSnapshot,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import type {
+  PreviewAnnotationPayload,
+  ServerProvider,
+  ScopedProjectRef,
+  ScopedThreadRef,
+} from "@exodus/contracts/host";
+import type { ThreadLinkedPullRequest, WorktreeSetupSnapshot } from "@exodus/contracts/workspace";
 import { worktreeSetupAgentStarted } from "@exodus/client-runtime/worktree-setup";
 import * as DateTime from "effect/DateTime";
 import { resolveAssetUrl } from "@exodus/client-runtime/state/assets";

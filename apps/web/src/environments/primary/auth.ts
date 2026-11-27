@@ -5,11 +5,14 @@ import type {
   AuthConnectDeviceRequest,
   AuthEnvironmentScope,
   ServerAuthSessionMethod,
-  AuthSessionId,
   AuthSessionState,
-} from "@exodus/contracts";
-import { EnvironmentHttpCommonError, PRIMARY_LOCAL_ENVIRONMENT_ID } from "@exodus/contracts";
-import type { EnvironmentHttpCommonError as EnvironmentHttpCommonErrorType } from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { AuthSessionId } from "@exodus/contracts/protocol/identity";
+import {
+  EnvironmentHttpCommonError,
+  PRIMARY_LOCAL_ENVIRONMENT_ID,
+  type EnvironmentHttpCommonError as EnvironmentHttpCommonErrorType,
+} from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { HttpClientError } from "effect/http";

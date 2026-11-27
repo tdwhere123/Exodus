@@ -1,12 +1,11 @@
 import * as Schema from "effect/Schema";
 
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
-  EnvironmentId,
-  ProjectId,
   PullRequestInvolvement,
   PullRequestListFilters,
   PullRequestListState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 
 export const PullRequestListSort = Schema.Literals([
   "ready",

@@ -2,7 +2,7 @@ import {
   SourceControlProviderKind,
   type PullRequestReviewCapabilities,
   type PullRequestReviewerCapabilities,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import {
   providerAuth,
   type SourceControlProviderDiscoverySpec,

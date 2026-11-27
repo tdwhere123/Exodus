@@ -1,9 +1,6 @@
 import { useGT } from "gt-react";
-import {
-  AuthPreviewOperateScope,
-  type PreviewAnnotationPayload,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+import { AuthPreviewOperateScope } from "@exodus/contracts/access";
+import type { PreviewAnnotationPayload, ScopedThreadRef } from "@exodus/contracts/host";
 
 import type { ComposerImageAttachment } from "~/composerDraftStore";
 import { usePreviewAvailable } from "~/browser/previewRuntime";

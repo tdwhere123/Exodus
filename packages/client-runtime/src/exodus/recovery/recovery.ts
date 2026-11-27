@@ -1,8 +1,8 @@
-import type { OrchestrationV2RuntimeRequest } from "@exodus/contracts";
+import type { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
 import type {
   DomainProjectionSnapshot,
   DomainProjectionStreamItem,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/projection";
 import {
   applyDomainProjectionStreamItem,
   emptyDomainProjectionState,

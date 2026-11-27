@@ -1,8 +1,6 @@
-import {
-  AuthFilesystemReadScope,
-  type EnvironmentId,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+import { AuthFilesystemReadScope } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import {
   parseFileUrlHref,
   resolvePathLinkTarget,

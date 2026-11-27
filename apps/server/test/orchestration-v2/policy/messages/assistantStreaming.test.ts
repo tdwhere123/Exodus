@@ -1,4 +1,4 @@
-import { MessageId, ProviderDriverKind, ThreadId } from "@exodus/contracts";
+import { MessageId, ProviderDriverKind, ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import { assert, describe, expect, it, vi } from "vite-plus/test";

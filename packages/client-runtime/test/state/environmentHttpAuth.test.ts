@@ -1,17 +1,17 @@
 import { describe, expect, it } from "@effect/vitest";
+import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  EnvironmentId,
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
-  ProjectId,
-  ThreadId,
-  type AuthSessionState,
-  type OrchestrationV2ShellSnapshot,
+} from "@exodus/contracts/host";
+import type { AuthSessionState } from "@exodus/contracts/access";
+import {
   OrchestrationV2ThreadDetailSnapshot,
   OrchestrationV2ThreadBoundedSnapshot,
   OrchestrationV2ThreadTranscript,
+  type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadHistoryPage,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

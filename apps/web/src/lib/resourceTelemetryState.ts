@@ -1,10 +1,9 @@
-import { AuthDiagnosticsReadScope } from "@exodus/contracts";
-import { AuthEnvironmentMaintainScope } from "@exodus/contracts";
+import { AuthDiagnosticsReadScope, AuthEnvironmentMaintainScope } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   ResourceTelemetryHistoryInput,
   ResourceTelemetrySnapshot,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import * as Cause from "effect/Cause";
 import { msg, useMessages } from "gt-react";
 

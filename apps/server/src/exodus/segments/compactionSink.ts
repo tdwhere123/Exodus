@@ -1,23 +1,19 @@
 import {
+  BindingId,
+  BotId,
+  ConversationId,
+  Revision,
+  SourceId,
   type IsoDateTime,
   type MessageId,
   type ProjectId,
   type RunId,
   type ThreadId,
   type TurnItemId,
-} from "@exodus/contracts";
-import {
-  BindingId,
-  BotId,
-  type ChapterAnchor,
-  CompactionId,
-  CompactionRecord,
-  ConversationId,
-  type DomainProjectionChange,
-  Revision,
-  SourceId,
-  type SourceRevisionRef,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { CompactionId, CompactionRecord, type ChapterAnchor } from "@exodus/contracts/conversation";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

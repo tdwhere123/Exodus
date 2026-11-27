@@ -1,10 +1,8 @@
+import { CommandId, type RunId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  CommandId,
   isOrchestrationV2WorkActive,
   type OrchestrationV2StoredEvent,
-  type RunId,
-  type ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import * as Duration from "effect/Duration";

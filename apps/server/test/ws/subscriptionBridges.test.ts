@@ -1,12 +1,11 @@
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  EnvironmentId,
   GitManagerError,
   type GitActionProgressEvent,
   type GitRunStackedActionResult,
-  type ResourceTelemetrySnapshot,
-  type ServerLifecycleStreamEvent,
   type TerminalMetadataStreamEvent,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ResourceTelemetrySnapshot, ServerLifecycleStreamEvent } from "@exodus/contracts/host";
 import * as RelayClient from "@exodus/shared/relayClient";
 import { assert, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";

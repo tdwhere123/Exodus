@@ -1,12 +1,12 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import {
   defaultInstanceIdForDriver,
-  PROVIDER_DISPLAY_NAMES,
   type EnvironmentId,
   type ProviderDriverKind,
   type ProviderInstanceId,
-  type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import { PROVIDER_DISPLAY_NAMES } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

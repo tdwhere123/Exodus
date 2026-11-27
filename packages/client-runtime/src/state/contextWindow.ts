@@ -1,13 +1,15 @@
 import {
   resolveIdleCompaction,
-  type ModelSelection,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2ProviderTurnTokenUsage,
-  type OrchestrationV2ProviderThread,
   type ServerProvider,
   type ServerSettings,
-  type ThreadTokenUsageSnapshot,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type {
+  ModelSelection,
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2ProviderTurnTokenUsage,
+  OrchestrationV2ProviderThread,
+  ThreadTokenUsageSnapshot,
+} from "@exodus/contracts/execution";
 import { isCompactionThresholdMet } from "@exodus/shared/contextCompaction";
 import * as DateTime from "effect/DateTime";
 

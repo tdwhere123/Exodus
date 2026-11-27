@@ -1,4 +1,5 @@
-import { WS_METHODS, WorkflowRequestError } from "@exodus/contracts";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import { WorkflowRequestError } from "@exodus/contracts/workflow";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type { RpcGroup } from "effect/rpc";

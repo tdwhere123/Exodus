@@ -1,12 +1,9 @@
 import {
   AddRoomMemberPayload,
   ChangeRoomCoordinatorPayload,
-  type CommandEnvelope,
-  type CommandError,
   CreateRoomPayload,
   RemoveRoomMemberPayload,
   RenameRoomPayload,
-  type RoomCommand,
   RoomAddMemberCommand,
   RoomChangeCoordinatorCommand,
   RoomCreateCommand,
@@ -14,7 +11,9 @@ import {
   RoomRenameCommand,
   RoomSetProjectCommand,
   SetRoomProjectPayload,
-} from "@exodus/contracts/exodus";
+  type RoomCommand,
+} from "@exodus/contracts/conversation";
+import type { CommandEnvelope, CommandError } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { SqlError } from "effect/sql/SqlError";

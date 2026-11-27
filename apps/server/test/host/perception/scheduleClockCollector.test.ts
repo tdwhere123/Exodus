@@ -1,6 +1,9 @@
 import { assert, it } from "@effect/vitest";
-import { PositiveInt } from "@exodus/contracts";
-import { EntityVersion, ObservationSubscriptionId } from "@exodus/contracts/exodus";
+import {
+  PositiveInt,
+  EntityVersion,
+  ObservationSubscriptionId,
+} from "@exodus/contracts/protocol/identity";
 import {
   ObservationFactBatch,
   type ScopedObservationSubscription,

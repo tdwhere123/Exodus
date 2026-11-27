@@ -1,13 +1,7 @@
-import type { ProjectId } from "@exodus/contracts";
-import {
-  AvailableSkillEntry,
-  BotSkillConfig,
-  type BotId,
-  type BotSkillToggle,
-  type DomainProjectionChange,
-  type EntityVersion,
-  type SkillId,
-} from "@exodus/contracts/exodus";
+import type { ProjectId, BotId, EntityVersion } from "@exodus/contracts/protocol/identity";
+import { AvailableSkillEntry, BotSkillConfig, type BotSkillToggle } from "@exodus/contracts/bot";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import type { SkillId } from "@exodus/contracts/execution";
 import {
   resolveBotSkills as sharedResolveBotSkills,
   type DiscoveredBotSkill,

@@ -3,7 +3,7 @@ import type {
   RelayAgentActivityState,
   RelayAgentAwarenessPreferences,
   RelayManagedEndpointOrigin,
-} from "@exodus/contracts/relay";
+} from "@exodus/contracts/host/relay";
 import {
   bigint,
   boolean,

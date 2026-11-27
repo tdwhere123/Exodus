@@ -6,25 +6,25 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2TurnItem,
-} from "@exodus/contracts";
-import {
   AnchorId,
   BindingId,
   BotId,
+  ConversationId,
+  EntityVersion,
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import {
   ChapterAnchor,
   ChapterAnchorKind,
   ChapterAnchorMetadata,
   CompactionId,
   CompactionRecord,
-  ConversationId,
-  EntityVersion,
   HandoffEvidence,
   HandoffExcludedSource,
   HandoffId,
   HandoffReason,
-  SourceRevisionRef,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
+import { SourceRevisionRef } from "@exodus/contracts/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

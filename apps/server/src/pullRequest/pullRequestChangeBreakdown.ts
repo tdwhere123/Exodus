@@ -1,4 +1,4 @@
-import type { PullRequestChangeBreakdown } from "@exodus/contracts";
+import type { PullRequestChangeBreakdown } from "@exodus/contracts/workspace";
 import { summarizeChangedFiles } from "@exodus/shared/changedFileKind";
 import type { ProviderFileStats } from "@exodus/source-control-core/server/PullRequestProvider";
 

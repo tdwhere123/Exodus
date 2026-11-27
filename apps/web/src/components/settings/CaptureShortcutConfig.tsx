@@ -3,7 +3,7 @@ import {
   type DesktopCaptureConfigApplied,
   type DesktopCaptureConfigPreview,
   type DesktopSnapShotState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { parseKeybindingShortcut } from "@exodus/shared/keybindings";
 import { FileDiff } from "@pierre/diffs/react";
 import { T, useGT, Var } from "gt-react";

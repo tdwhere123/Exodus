@@ -1,8 +1,5 @@
-import type {
-  EnvironmentId,
-  ScopedProjectRef,
-  SidebarProjectGroupingMode,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ScopedProjectRef, SidebarProjectGroupingMode } from "@exodus/contracts/host";
 import {
   buildProjectGroups,
   derivePhysicalProjectKey,

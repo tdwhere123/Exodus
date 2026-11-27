@@ -1,13 +1,11 @@
-import type { ProjectId } from "@exodus/contracts";
+import type { ProjectId, BotId, BotProjectGrant } from "@exodus/contracts/protocol/identity";
+import type { BotModelReadiness } from "@exodus/contracts/bot";
 import {
-  type BotId,
-  type BotModelReadiness,
-  type BotProjectGrant,
-  type MainBindingView,
-  type MainConversation,
   selectMainConversation,
   toMainBindingView,
-} from "@exodus/contracts/exodus";
+  type MainBindingView,
+  type MainConversation,
+} from "@exodus/contracts/conversation";
 
 import { selectBotById, selectBotModelReadiness } from "../bots/selectors.ts";
 import { currentBindingKey, type DomainProjectionState, grantKey } from "../projectionReducer.ts";

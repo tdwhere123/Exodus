@@ -20,19 +20,16 @@ import {
   makeThreadErrorSetter,
 } from "../ChatView.logic";
 import { isUsageLimitsCommand } from "@exodus/shared/usageLimits";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  AuthOrchestrationOperateScope,
   DEFAULT_MODEL,
-  type EnvironmentId,
-  type ModelSelection,
-  type PreviewAnnotationPayload,
-  type ResponseContextRecord,
-  type ScopedThreadRef,
-  type ThreadContextRecord,
-  type ThreadId,
   ProviderInteractionMode,
   RuntimeMode,
-} from "@exodus/contracts";
+  type ModelSelection,
+} from "@exodus/contracts/execution";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { PreviewAnnotationPayload, ScopedThreadRef } from "@exodus/contracts/host";
+import type { ResponseContextRecord, ThreadContextRecord } from "@exodus/contracts/content";
 import { deriveThreadTitleSeed } from "@exodus/client-runtime/operations";
 import { wasBootstrapThreadDeleted } from "@exodus/client-runtime/errors";
 import {

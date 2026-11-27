@@ -6,11 +6,11 @@ import * as SourceControlRateLimit from "@exodus/source-control-core/server/Sour
 import {
   IssueTrackerAccountId,
   IssueTrackerKind,
-  type IssueTrackerProjectBinding,
   SourceControlProviderKind,
+  type IssueTrackerProjectBinding,
   type OrchestrationProjectShell,
-  type ProjectId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   IssueTrackerError,
   type IssueTrackerApi,

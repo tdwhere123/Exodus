@@ -1,6 +1,7 @@
 import { canCreateProjectInEnvironment } from "@exodus/client-runtime/operations/projects";
 import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
-import { AuthSourceControlWriteScope, resolveEnvironmentMachineKind } from "@exodus/contracts";
+import { AuthSourceControlWriteScope } from "@exodus/contracts/access";
+import { resolveEnvironmentMachineKind } from "@exodus/contracts/host";
 
 import type { EnvironmentOption } from "../components/BranchToolbar.logic";
 import { useEnvironments } from "../state/environments";

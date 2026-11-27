@@ -1,12 +1,16 @@
-import { EventId, ProviderInstanceId, type ServerProvider } from "@exodus/contracts";
 import {
+  EventId,
+  ProviderInstanceId,
   BotId,
-  DomainProjectionChange,
-  type BotModelReadiness,
-  type DomainProjectionDelta,
   type PiModelSelection,
+} from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
+import {
+  DomainProjectionChange,
   ProjectionCursor,
-} from "@exodus/contracts/exodus";
+  type DomainProjectionDelta,
+} from "@exodus/contracts/protocol/projection";
+import type { BotModelReadiness } from "@exodus/contracts/bot";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

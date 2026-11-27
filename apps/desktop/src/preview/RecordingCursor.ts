@@ -1,7 +1,7 @@
 import type {
   DesktopPreviewAnnotationTheme,
   DesktopPreviewRecordingInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 
 import {
   DEFAULT_RECORDING_INPUT_OPTIONS,

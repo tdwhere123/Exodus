@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { EnvironmentId, ThreadId } from "@exodus/contracts";
-import type { RelayAgentActivityAggregateState } from "@exodus/contracts/relay";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { RelayAgentActivityAggregateState } from "@exodus/contracts/host/relay";
 
 import {
   AGENT_ACTIVITY_WIDGET_STALE_AFTER_MS,

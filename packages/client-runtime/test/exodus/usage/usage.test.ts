@@ -1,11 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ProviderInstanceId, RunId, ThreadId, type TurnTokenUsage } from "@exodus/contracts";
 import {
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
   BotId,
   ConversationId,
   ObservationSubscriptionId,
   WorkAttemptId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type { TurnTokenUsage } from "@exodus/contracts/execution";
 
 import {
   aggregateAttributedUsage,

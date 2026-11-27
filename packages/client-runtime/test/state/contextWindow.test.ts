@@ -1,12 +1,14 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  type ServerProvider,
+  type ServerSettings,
+} from "@exodus/contracts/host";
+import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
   RunId,
-  type ServerProvider,
-  type ServerSettings,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

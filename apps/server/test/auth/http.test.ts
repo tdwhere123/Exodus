@@ -4,8 +4,8 @@ import {
   AuthTokenExchangeGrantType,
   AuthEnvironmentBootstrapTokenType,
   AuthAccessTokenType,
-  EnvironmentHttpApi,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { EnvironmentHttpApi } from "@exodus/contracts/host";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

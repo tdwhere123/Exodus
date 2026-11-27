@@ -4,6 +4,9 @@ import {
   ChatAttachmentId,
   COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
   ComposerContextId,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+} from "@exodus/contracts/content";
+import {
   CommandId,
   EnvironmentId,
   MessageId,
@@ -14,13 +17,11 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
-  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ScheduledTaskId,
   ThreadId,
   TurnItemId,
-  type ModelSelection,
-  type OrchestrationV2DomainEvent,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ModelSelection, OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
 import { PiProviderCapabilitiesV2 } from "./testkit/testProviderCapabilities.ts";
 import {
   expandAssistantCitationsForProvider,

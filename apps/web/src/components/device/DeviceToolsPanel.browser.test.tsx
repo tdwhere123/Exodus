@@ -1,4 +1,4 @@
-import type { DeviceSummary } from "@exodus/contracts";
+import type { DeviceSummary } from "@exodus/contracts/workspace";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

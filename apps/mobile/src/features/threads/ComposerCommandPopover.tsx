@@ -2,14 +2,14 @@ import {
   resolveProviderSkillSourceKind,
   type ProviderSkillSourceKind,
 } from "@exodus/client-runtime/providerSkills";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   EnvironmentMachineKind,
-  PullRequestContextMetadata,
   ScopedThreadRef,
   ServerProviderSkill,
   ServerProviderSlashCommand,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { PullRequestContextMetadata } from "@exodus/contracts/content";
 import type { ComposerTriggerKind } from "@exodus/shared/composerTrigger";
 import { msg, useMessages } from "gt-react-native";
 import { memo } from "react";

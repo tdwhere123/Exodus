@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import { type DesktopBridge, type DesktopUpdateState } from "@exodus/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@exodus/contracts/host";
 import { TriangleAlertIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, useId, useRef, useState } from "react";

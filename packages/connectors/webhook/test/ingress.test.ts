@@ -4,10 +4,10 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   EntityVersion,
   ObservationEventId,
-  ObservationInstant,
   Revision,
   SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { ObservationInstant } from "@exodus/contracts/observation";
 import {
   ObservationFactBatch,
   ScopedObservationSubscription,

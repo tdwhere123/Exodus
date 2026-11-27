@@ -1,4 +1,4 @@
-import type { UsageProviderKind } from "@exodus/contracts";
+import type { UsageProviderKind } from "@exodus/contracts/execution";
 import type { DailyTotals } from "@exodus/shared/usageMerge";
 
 import { PROVIDER_ORDER } from "./usageProviders";

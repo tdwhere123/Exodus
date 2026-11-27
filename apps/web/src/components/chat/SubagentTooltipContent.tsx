@@ -1,12 +1,11 @@
 import type {
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItemStatus,
-  OrchestrationProjectShell,
-  ServerProvider,
-  ProviderDriverKind,
-  ProviderInstanceId,
   OrchestrationV2Subagent,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { OrchestrationProjectShell } from "@exodus/contracts/workspace";
+import type { ServerProvider } from "@exodus/contracts/host";
+import type { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import {
   resolveSubagentMetadata,
   subagentDetailPreview,

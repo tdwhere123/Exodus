@@ -1,9 +1,9 @@
 import {
   AuthAccessWriteScope,
   AuthRevokePairingLinkInput,
-  AuthSessionId,
   AuthStandardClientScopes,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import { AuthSessionId } from "@exodus/contracts/protocol/identity";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import type { ScopedThreadRef } from "@exodus/contracts";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import {
   pullRequestLinkProject,
   resolveLinkPullRequestInput,

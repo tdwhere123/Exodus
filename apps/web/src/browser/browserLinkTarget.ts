@@ -1,8 +1,5 @@
-import {
-  AuthPreviewOperateScope,
-  type BrowserLinkTarget,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+import { AuthPreviewOperateScope } from "@exodus/contracts/access";
+import type { BrowserLinkTarget, ScopedThreadRef } from "@exodus/contracts/host";
 
 import { ensureClientSettingsHydrated, getClientSettings } from "~/hooks/useSettings";
 import { readEnvironmentScope } from "~/state/session";

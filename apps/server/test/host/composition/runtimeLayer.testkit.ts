@@ -4,13 +4,12 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EventId,
-  type ModelSelection,
   ProjectId,
-  type PullRequestDetail,
   ProviderDriverKind,
   ProviderInstanceId,
-  SourceControlProviderKind,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ModelSelection } from "@exodus/contracts/execution";
+import { SourceControlProviderKind, type PullRequestDetail } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";

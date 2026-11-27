@@ -20,7 +20,7 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcessSpawner } from "effect/process";
 
-import { VcsProcessExitError, VcsProcessSpawnError } from "@exodus/contracts";
+import { VcsProcessExitError, VcsProcessSpawnError } from "@exodus/contracts/workspace";
 import * as ProcessRunner from "../../src/host/process/processRunner.ts";
 import * as VcsProcess from "../../src/vcs/VcsProcess.ts";
 

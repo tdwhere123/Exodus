@@ -8,17 +8,15 @@ import { AsyncResult } from "effect/reactivity";
 import { useAtomValue } from "@effect/atom-react";
 import { clampFileAttachmentUploadBytes } from "@exodus/client-runtime/state/attachments";
 import { pastedTextDisposition, replaceTextSelection } from "@exodus/client-runtime/text-paste";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  AuthOrchestrationOperateScope,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   type ChatAttachment,
-  type EnvironmentId,
-  type MessageId,
-  type ModelSelection,
-  type ServerConfig as T3ServerConfig,
-  type UsageLimitsReport,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import type { EnvironmentId, MessageId } from "@exodus/contracts/protocol/identity";
+import type { ModelSelection, UsageLimitsReport } from "@exodus/contracts/execution";
+import type { ServerConfig as T3ServerConfig } from "@exodus/contracts/host";
 import {
   collectProviderUsageLimits,
   hasProviderUsageLimits,

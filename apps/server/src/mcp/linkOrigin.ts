@@ -1,8 +1,8 @@
-import {
-  OrchestratorMcpFailure,
-  type OrchestrationV2LinkOrigin,
-  type OrchestrationV2ThreadShell,
-} from "@exodus/contracts";
+import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import type {
+  OrchestrationV2LinkOrigin,
+  OrchestrationV2ThreadShell,
+} from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 
 import { fencingLinkOrigin } from "./access/linkOriginPolicy.ts";

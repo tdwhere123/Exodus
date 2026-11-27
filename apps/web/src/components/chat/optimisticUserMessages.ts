@@ -1,4 +1,4 @@
-import type { MessageId, ThreadId } from "@exodus/contracts";
+import type { MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { parseUrl } from "@exodus/shared/url";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

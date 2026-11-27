@@ -1,4 +1,5 @@
-import type { RepositoryIdentity, SourceControlProviderError } from "@exodus/contracts";
+import type { RepositoryIdentity } from "@exodus/contracts/host";
+import type { SourceControlProviderError } from "@exodus/contracts/workspace";
 import { parseGitRemoteHost } from "@exodus/source-control-core/shared/definition";
 import { repositoryPathFromRemoteUrl } from "@exodus/source-control-core/server/SourceControlProvider";
 import { canonicalRepositoryPath, normalizeGitRemoteUrl } from "@exodus/shared/git";

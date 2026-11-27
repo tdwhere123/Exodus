@@ -1,9 +1,6 @@
-import {
-  isSecretReference,
-  type EnvironmentId,
-  type SecretReference,
-  type SettingsSecretValue,
-} from "@exodus/contracts";
+import { isSecretReference, type SettingsSecretValue } from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { SecretReference } from "@exodus/contracts/access";
 import { T, useGT, Var } from "gt-react";
 import { ExternalLinkIcon } from "lucide-react";
 import { useState } from "react";

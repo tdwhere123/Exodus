@@ -2,29 +2,28 @@ import {
   EventId,
   NonNegativeInt,
   PositiveInt,
-  type ProjectId,
-  type RunId,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
-import {
   BindingId,
-  type BotId,
   Conversation,
-  type ConversationId,
-  type DomainProjectionChange,
   EntityVersion,
   ExecutionBindingProjection,
+  type ProjectId,
+  type RunId,
+  type BotId,
+  type ConversationId,
+  type PiModelSelection,
+} from "@exodus/contracts/protocol/identity";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import {
   ForkAnchorL1,
-  type ForkMode,
   ForkProjection,
+  WorkerDispatchAnchorL1,
+  type ForkMode,
   type ForkStatus,
   type HandoffId,
-  type PiModelSelection,
-  type WorkItemStatus,
-  type WorkWaitingReason,
-  WorkerDispatchAnchorL1,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
+import type { WorkItemStatus, WorkWaitingReason } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";

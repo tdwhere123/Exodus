@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ProviderInstanceId, ServerProvider } from "@exodus/contracts";
+import type { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
 import type * as Stream from "effect/Stream";
 import type { ManagedServerProvider } from "@exodus/provider-core/server/snapshot";
 

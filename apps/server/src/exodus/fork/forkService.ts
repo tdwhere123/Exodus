@@ -3,37 +3,39 @@ import * as NodeCrypto from "node:crypto";
 import {
   CommandId,
   ThreadId,
-  type ChatAttachment,
   type ProjectId,
   type RunId,
-} from "@exodus/contracts";
-import {
   type BindingId,
-  type CommandEnvelope,
-  type CommandError,
-  type CommandReceipt,
-  type CommandResultFor,
-  type CompactionId,
   type ConversationId,
   type EntityVersion,
+  type PiModelSelection,
+  type RequestId,
+} from "@exodus/contracts/protocol/identity";
+import type { ChatAttachment } from "@exodus/contracts/content";
+import type {
+  CommandEnvelope,
+  CommandError,
+  CommandReceipt,
+  CommandResultFor,
+} from "@exodus/contracts/protocol/command";
+import {
   ForkBringBackConclusionCommand,
   ForkBringBackConclusionResult,
   ForkClearQueueCommand,
   ForkCreateNativeCommand,
   ForkCreateResult,
   ForkCreateSummaryContinuationCommand,
-  type ForkProjection,
   ForkResumeQueueCommand,
   ForkSendMessageCommand,
   ForkSendMessageResult,
   ForkStopRunCommand,
   ForkUpdateModelOverrideCommand,
   ForkUpdateModelOverrideResult,
+  type CompactionId,
+  type ForkProjection,
   type MainHeldQueueDisposition,
-  type PiModelSelection,
-  type RequestId,
-  type SourceRevisionRef,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

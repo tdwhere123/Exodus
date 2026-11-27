@@ -2,7 +2,8 @@ import {
   getPromptControlledTraits,
   getTraitSelectChange,
 } from "@exodus/client-runtime/model-traits";
-import { ProviderInstanceId, type ProviderOptionDescriptor } from "@exodus/contracts";
+import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ProviderOptionDescriptor } from "@exodus/contracts/execution";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

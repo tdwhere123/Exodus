@@ -2,8 +2,8 @@ import {
   SOURCE_CONTROL_MEDIA_ASSET,
   type AssetResource,
   type ChatFileAttachment,
-  type EnvironmentId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { videoMimeType } from "@exodus/shared/video";
 
 import type { DraftComposerFileAttachment } from "./composerImages";

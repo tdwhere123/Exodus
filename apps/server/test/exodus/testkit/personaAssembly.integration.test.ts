@@ -5,7 +5,7 @@ import {
   PERSONA_DOCUMENT_MAX_BYTES,
   PUBLIC_BASELINE_CONTENT,
   type PersonaDocumentWriteResult,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 

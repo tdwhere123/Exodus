@@ -1,7 +1,7 @@
 import type {
   PullRequestReviewerCandidate,
   PullRequestReviewerCandidateList,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 
 // Loaded rows retain the request state updated by mutations.
 export function mergeReviewerCandidates(

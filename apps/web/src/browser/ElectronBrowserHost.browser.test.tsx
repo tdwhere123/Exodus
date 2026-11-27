@@ -1,12 +1,11 @@
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
 import {
   DEFAULT_CLIENT_SETTINGS,
-  EnvironmentId,
-  ThreadId,
   type ClientSettings,
   type DesktopPreviewBridge,
-  type PreviewSessionSnapshot,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { PreviewSessionSnapshot } from "@exodus/contracts/workspace";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, fakeTimers, render } from "../../test/render";

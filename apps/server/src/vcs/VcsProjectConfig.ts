@@ -6,7 +6,10 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { VcsDriverKind, type VcsDriverKind as VcsDriverKindType } from "@exodus/contracts";
+import {
+  VcsDriverKind,
+  type VcsDriverKind as VcsDriverKindType,
+} from "@exodus/contracts/workspace";
 import { fromLenientJson } from "@exodus/shared/schemaJson";
 
 const ProjectVcsConfig = Schema.Struct({

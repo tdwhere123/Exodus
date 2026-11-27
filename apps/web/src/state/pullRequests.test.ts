@@ -1,14 +1,13 @@
-import { SourceControlProviderKind } from "@exodus/contracts";
 import {
-  EnvironmentId,
-  ProjectId,
-  type PullRequestListEntry,
-  type PullRequestListInput,
+  SourceControlProviderKind,
   PullRequestUnavailableError,
   PullRequestOperationError,
+  type PullRequestListEntry,
+  type PullRequestListInput,
   type PullRequestListResult,
   type PullRequestSummary,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";

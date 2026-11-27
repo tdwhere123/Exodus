@@ -8,14 +8,14 @@ import {
   voiceInputBlocksSubmission,
 } from "@exodus/client-runtime/voice-input";
 import type { PreparedConnection } from "@exodus/client-runtime/connection";
-import { AuthOrchestrationOperateScope, CLOUD_SPEECH_LABELS } from "@exodus/contracts";
-import type {
-  EnvironmentId,
-  EnvironmentSpeechModel,
-  EnvironmentSpeechStatus,
-  ProjectId,
-  SpeechBenchmarkTier,
-} from "@exodus/contracts";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import {
+  CLOUD_SPEECH_LABELS,
+  type EnvironmentSpeechModel,
+  type EnvironmentSpeechStatus,
+  type SpeechBenchmarkTier,
+} from "@exodus/contracts/content";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import { chooseSetupSpeechModel } from "@exodus/shared/speech";
 import { useNavigate } from "@tanstack/react-router";

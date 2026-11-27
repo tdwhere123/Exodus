@@ -2,6 +2,10 @@ import { RegistryContext } from "@effect/atom-react";
 import { scopedThreadKey } from "@exodus/client-runtime/environment";
 import {
   DEFAULT_CLIENT_SETTINGS,
+  type ClientSettings,
+  type ScopedThreadRef,
+} from "@exodus/contracts/host";
+import {
   EnvironmentId,
   CheckpointRef,
   CheckpointScopeId,
@@ -9,15 +13,15 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-  type ClientSettings,
-  type OrchestrationGetTurnDiffResult,
-  type ReviewBranchCommitsResult,
-  type ReviewDiffPreviewResult,
-  type ReviewDiffPreviewSource,
-  type ScopedThreadRef,
-  type VcsListRefsResult,
-  type VcsStatusResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationGetTurnDiffResult,
+  ReviewBranchCommitsResult,
+  ReviewDiffPreviewResult,
+  ReviewDiffPreviewSource,
+  VcsListRefsResult,
+  VcsStatusResult,
+} from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";

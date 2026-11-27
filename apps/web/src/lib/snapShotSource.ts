@@ -1,4 +1,4 @@
-import type { SnapShotAccessibilityNode, SnapShotSource } from "@exodus/contracts";
+import type { SnapShotAccessibilityNode, SnapShotSource } from "@exodus/contracts/content";
 
 export function resizeSnapShotSource(
   source: SnapShotSource,

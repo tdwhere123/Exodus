@@ -1,16 +1,15 @@
 import {
   GitCommandError,
-  type ProjectId,
-  type ProjectTrackedFolder,
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
-  type TaskFolder,
   TaskFolderError,
+  EXODUS_PROJECT_FILE_NAME,
+  type ProjectTrackedFolder,
+  type TaskFolder,
   type TaskFolderRepository,
-  type ThreadId,
   type VcsCreateWorktreeInput,
   type VcsCreateWorktreeResult,
-  EXODUS_PROJECT_FILE_NAME,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import { flattenTemporaryWorktreeBranchName, isTemporaryWorktreeBranch } from "@exodus/shared/git";
 import * as HostProcess from "@exodus/shared/HostProcess";

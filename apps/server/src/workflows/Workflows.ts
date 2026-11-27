@@ -1,11 +1,11 @@
 import {
+  WorkflowQuestion,
   type WorkflowCounts,
   type WorkflowHook,
-  WorkflowQuestion,
   type WorkflowRunReference,
   type WorkflowRunsSnapshot,
   type WorkflowSummary,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workflow";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import type * as Duration from "effect/Duration";

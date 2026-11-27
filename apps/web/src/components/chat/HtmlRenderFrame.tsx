@@ -1,4 +1,5 @@
-import type { EnvironmentId, ScopedThreadRef } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import {
   HTML_RENDER_COLUMN_WIDTH,
   htmlRenderFileName,

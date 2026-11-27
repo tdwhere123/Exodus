@@ -5,13 +5,9 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@exodus/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  ProviderAuthRespondInput,
-  ProviderAuthResponse,
-  ProviderInstanceId,
-  ServerProvider,
-} from "@exodus/contracts";
+import type { EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ProviderAuthRespondInput, ProviderAuthResponse } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { lazy, Suspense, useRef, useState } from "react";
 import { CopyIcon } from "lucide-react";

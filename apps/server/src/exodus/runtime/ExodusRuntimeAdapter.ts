@@ -1,27 +1,31 @@
-import { MessageId as NativeMessageId } from "@exodus/contracts";
-import * as KeyedLock from "@exodus/shared/KeyedLock";
 import {
+  MessageId as NativeMessageId,
   type BotId,
-  type CommandEnvelope,
-  type CommandError,
-  type CommandReceipt,
-  type DomainProjectionChange,
-  ExecutionSnapshotId,
+  type Revision,
+} from "@exodus/contracts/protocol/identity";
+import * as KeyedLock from "@exodus/shared/KeyedLock";
+import type {
+  CommandEnvelope,
+  CommandError,
+  CommandReceipt,
+} from "@exodus/contracts/protocol/command";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import { ExecutionSnapshotId } from "@exodus/contracts/execution";
+import {
   MainCancelQueuedItemCommand,
   MainClearQueueCommand,
-  type MainClearQueueResult,
   MainResumeQueueCommand,
-  type MainResumeQueueResult,
   MainEditQueuedItemCommand,
   MainPromoteQueuedItemToSteerCommand,
-  type MainQueueMutationResult,
   MainSendCommand,
   MainSendPayload,
   MainSendResult,
   MainStopRunCommand,
+  type MainClearQueueResult,
+  type MainResumeQueueResult,
+  type MainQueueMutationResult,
   type MainStopRunResult,
-  type Revision,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

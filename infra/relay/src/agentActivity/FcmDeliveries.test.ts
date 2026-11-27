@@ -1,5 +1,5 @@
-import { EnvironmentId, ThreadId } from "@exodus/contracts";
-import type { RelayAgentActivityState } from "@exodus/contracts/relay";
+import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { RelayAgentActivityState } from "@exodus/contracts/host/relay";
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import * as Effect from "effect/Effect";

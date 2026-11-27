@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { RelayLinkProofRequest } from "@exodus/contracts/relay";
+import type { RelayLinkProofRequest } from "@exodus/contracts/host/relay";
 
 import { linkProofScopes, parseManagedEndpointLocalOrigin } from "../../src/cloud/linkChecks.ts";
 

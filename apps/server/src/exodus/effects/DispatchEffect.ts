@@ -1,17 +1,13 @@
 import {
   CommandId,
   MessageId,
-  OrchestrationV2Command,
   RuntimeRequestId,
-  type ThreadId,
-} from "@exodus/contracts";
-import {
-  ExecutionSnapshotId,
   WorkAttemptId,
-  WorkLaunchMode,
-  WorkRuntimeRequestResponse,
+  type ThreadId,
   type ReceiptId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import { OrchestrationV2Command, ExecutionSnapshotId } from "@exodus/contracts/execution";
+import { WorkLaunchMode, WorkRuntimeRequestResponse } from "@exodus/contracts/work";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

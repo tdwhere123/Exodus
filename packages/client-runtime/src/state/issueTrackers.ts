@@ -1,13 +1,13 @@
 import {
   MAX_ISSUE_TRACKER_ADDITIONAL_SCOPES,
-  WS_METHODS,
   issueTrackerBindingScopes,
   type IssueTrackerBindProjectInput,
   type IssueTrackerConnection,
   type IssueTrackerConnectionList,
   type IssueTrackerProjectBinding,
-  type ProjectId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 import { mFallback, msg } from "gt-i18n";

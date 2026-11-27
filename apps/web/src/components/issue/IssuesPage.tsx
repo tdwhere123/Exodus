@@ -10,16 +10,15 @@ import {
 } from "@exodus/client-runtime/issue-list";
 import { issueTrackerDetailText } from "@exodus/client-runtime/state/issue-trackers";
 import { issueEntryKey } from "@exodus/client-runtime/state/issues";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
-  EnvironmentId,
   IssueInvolvement,
   IssueListInput,
   IssueListSort,
   IssueListState,
   IssueTrackerKind,
   IssueTrackerSummary,
-  ProjectId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
   ArrowDownUpIcon,

@@ -1,20 +1,24 @@
 import {
   CommandId,
-  CommandReceiptResultProofJson,
-  OrchestrationV2Command,
-  type OrchestrationV2Run,
   PositiveInt,
   RunId,
   ThreadId,
-} from "@exodus/contracts";
-import {
   type BotId,
-  BotModelReadiness,
-  type CommandEnvelope,
+} from "@exodus/contracts/protocol/identity";
+import {
+  CommandReceiptResultProofJson,
+  OrchestrationV2Command,
+  type OrchestrationV2Run,
+} from "@exodus/contracts/execution";
+import { BotModelReadiness } from "@exodus/contracts/bot";
+import {
   CommandError,
+  type CommandEnvelope,
   type CommandReceipt,
   type CommandResultFor,
   type ExodusCommandTag,
+} from "@exodus/contracts/protocol/command";
+import {
   MainCancelQueuedItemCommand,
   MainCancelQueuedItemPayload,
   MainEditQueuedItemCommand,
@@ -31,7 +35,7 @@ import {
   MainStopRunCommand,
   MainStopRunPayload,
   MainStopRunResult,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/conversation";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";

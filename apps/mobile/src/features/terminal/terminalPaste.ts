@@ -1,4 +1,4 @@
-import { chunkTerminalWrite } from "@exodus/contracts";
+import { chunkTerminalWrite } from "@exodus/contracts/workspace";
 
 import { encodeTerminalPaste } from "./terminalInput";
 

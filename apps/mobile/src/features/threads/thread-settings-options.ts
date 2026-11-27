@@ -1,4 +1,4 @@
-import type { RuntimeMode } from "@exodus/contracts";
+import type { RuntimeMode } from "@exodus/contracts/execution";
 import { msg } from "gt-react-native";
 
 export const RUNTIME_MODE_CHOICES: ReadonlyArray<{

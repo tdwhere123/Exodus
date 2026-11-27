@@ -4,7 +4,8 @@ import {
   createLinkedPullRequestSummaryAtomFamily,
   pullRequestDetailToVcsStatus,
 } from "@exodus/client-runtime/state/pull-requests";
-import type { EnvironmentId, PullRequestSummary } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { PullRequestSummary } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 import { useMessages } from "gt-react-native";

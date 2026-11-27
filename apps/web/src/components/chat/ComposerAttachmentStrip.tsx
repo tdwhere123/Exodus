@@ -1,10 +1,6 @@
-import type {
-  ChatAttachment,
-  ChatFileAttachment,
-  EnvironmentId,
-  ScopedThreadRef,
-  SnapShotSource,
-} from "@exodus/contracts";
+import type { ChatAttachment, ChatFileAttachment, SnapShotSource } from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { formatAttachmentSize } from "@exodus/client-runtime/state/attachments";
 import { T, useGT, useMessages } from "gt-react";
 import { CircleAlertIcon, ImageIcon, PaperclipIcon, PlayIcon, XIcon } from "lucide-react";

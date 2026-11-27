@@ -1,27 +1,33 @@
-import { CommandId, MessageId as NativeMessageId, PositiveInt } from "@exodus/contracts";
 import {
+  CommandId,
+  MessageId as NativeMessageId,
+  PositiveInt,
   BotId,
-  type CommandEnvelope,
-  type CommandError,
-  type CommandReceipt,
   DeliveryId,
-  type DomainProjectionChange,
   EntityVersion,
-  ExecutionSnapshotId,
-  type ExodusCommandTag,
-  MessageId,
-  type RecipientDelivery,
-  RecipientDeliveryFrozenInput,
   RequestId,
   Revision,
-  type Room,
-  type RoomMessage,
+  SourceId,
+} from "@exodus/contracts/protocol/identity";
+import type {
+  CommandEnvelope,
+  CommandError,
+  CommandReceipt,
+  ExodusCommandTag,
+} from "@exodus/contracts/protocol/command";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import { ExecutionSnapshotId } from "@exodus/contracts/execution";
+import {
+  MessageId,
+  RecipientDeliveryFrozenInput,
   RoomMention as RoomMentionSchema,
-  type RoomMention,
   RoomSendMessageCommand,
   SendRoomMessagePayload,
-  SourceId,
-} from "@exodus/contracts/exodus";
+  type RecipientDelivery,
+  type Room,
+  type RoomMessage,
+  type RoomMention,
+} from "@exodus/contracts/conversation";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";

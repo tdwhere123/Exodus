@@ -1,6 +1,7 @@
 import * as NodeUtil from "node:util";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { DEFAULT_SPEECH_POST_PROCESSING_PROMPT, ProviderInstanceId } from "@exodus/contracts";
+import { DEFAULT_SPEECH_POST_PROCESSING_PROMPT } from "@exodus/contracts/content";
+import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { PiSettings } from "@exodus/provider-pi/settings";
 import { makePiTextGeneration } from "@exodus/provider-pi/server";
 import * as Effect from "effect/Effect";

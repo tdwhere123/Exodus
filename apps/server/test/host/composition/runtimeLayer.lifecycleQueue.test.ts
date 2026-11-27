@@ -6,14 +6,14 @@ import {
   MessageId,
   NodeId,
   TurnItemId,
-  type OrchestrationV2Run,
   ProjectId,
   ProviderSessionId,
   ProviderThreadId,
   RunId,
   ScheduledTaskId,
   ThreadId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2Run } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

@@ -1,6 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Synchronous SHA-256 digest bounds normalized filter keys cleanly.
 import * as NodeCrypto from "node:crypto";
-import { PositiveInt, PullRequestListState, TrimmedNonEmptyString } from "@exodus/contracts";
+import { PositiveInt, TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
+import { PullRequestListState } from "@exodus/contracts/workspace";
 import {
   BUILTIN_OBSERVATION_SOURCE_KINDS,
   defineEnvironmentSource,

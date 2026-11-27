@@ -17,7 +17,7 @@ import * as Tracer from "effect/Tracer";
 import { HttpClient, HttpClientRequest, HttpRouter, HttpServerResponse } from "effect/http";
 import { openMediaFile } from "../../src/assets/MediaFile.ts";
 
-import { ORCHESTRATION_PROTOCOL_HEADER } from "@exodus/contracts";
+import { ORCHESTRATION_PROTOCOL_HEADER } from "@exodus/contracts/host";
 import { FILE_PREVIEW_SCROLL_SCRIPT } from "@exodus/shared/htmlRender";
 
 import * as ServerConfig from "../../src/config.ts";

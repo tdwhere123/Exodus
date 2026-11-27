@@ -1,30 +1,35 @@
-import type { IsoDateTime, ProjectId, RunId, RuntimeRequestId, ThreadId } from "@exodus/contracts";
+import type {
+  IsoDateTime,
+  ProjectId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  BotId,
+  DeliveryId,
+  EntityVersion,
+  PiModelSelection,
+  WorkAttemptId,
+  WorkItemId,
+} from "@exodus/contracts/protocol/identity";
 import {
   AnswerWorkRuntimeRequestPayload,
-  type BotId,
   CancelWorkPayload,
-  type CommandEnvelope,
-  type DeliveryId,
-  type EntityVersion,
   MarkWorkDeliveryUiDeliveredPayload,
   MarkWorkDeliveryUserViewedPayload,
-  type PiModelSelection,
   RetryWorkPayload,
-  type SkillId,
-  type SourceRevisionRef,
   StartWorkerPayload,
-  type ToolId,
   WorkAnswerRuntimeRequestCommand,
-  type WorkAttemptId,
   WorkCancelCommand,
-  type WorkItemId,
   WorkMarkUiDeliveredCommand,
   WorkMarkUserViewedCommand,
-  type WorkOrigin,
   WorkRetryCommand,
-  type WorkRuntimeRequestResponse,
   WorkStartWorkerCommand,
-} from "@exodus/contracts/exodus";
+  type WorkOrigin,
+  type WorkRuntimeRequestResponse,
+} from "@exodus/contracts/work";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type { SkillId, ToolId } from "@exodus/contracts/execution";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
 import * as Schema from "effect/Schema";
 
 import { makeCommandEnvelope } from "../command.ts";

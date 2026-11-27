@@ -1,7 +1,8 @@
 // Reads secrets that settings point at through a configured secret provider. Each read, including
 // a failed one, is held for the server's life so rebuilds never re-prompt an unlock; `invalidate`
 // (the Settings refresh) and a `fresh` read are the only ways to read again.
-import type { SecretReference, ServerSettings } from "@exodus/contracts";
+import type { SecretReference } from "@exodus/contracts/access";
+import type { ServerSettings } from "@exodus/contracts/host";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

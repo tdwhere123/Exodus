@@ -1,12 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createEnvironmentSessionAtoms } from "@exodus/client-runtime/state/session";
 import {
+  AuthRelayConfigureScope,
+  sessionGrantsScope,
   type AuthEnvironmentScope,
   type AuthSessionState,
-  AuthRelayConfigureScope,
-  type EnvironmentId,
-  sessionGrantsScope,
-} from "@exodus/contracts";
+} from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 

@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { errorDisplayMessage } from "@exodus/client-runtime/errors";
 import type { AtomCommandResult } from "@exodus/client-runtime/state/runtime";
 import {

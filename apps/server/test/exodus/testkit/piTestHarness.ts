@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@exodus/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
+import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";

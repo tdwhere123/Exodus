@@ -7,18 +7,18 @@ import {
   withI18nMessage,
 } from "../errors/translatable.ts";
 import {
+  ServerSelfUpdateError,
+  shouldRecommendDatabaseCompaction,
   type DesktopUpdateChannel,
-  type EnvironmentId,
   type ServerConfig,
   type ServerLifecycleWelcomePayload,
   type ServerLifecycleStreamReadyEvent,
-  ServerSelfUpdateError,
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateResult,
-  shouldRecommendDatabaseCompaction,
-  type UsageSummary,
-  WS_METHODS,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { UsageSummary } from "@exodus/contracts/execution";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Deferred from "effect/Deferred";

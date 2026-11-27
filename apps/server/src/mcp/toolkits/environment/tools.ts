@@ -2,11 +2,13 @@ import {
   BackgroundActivityProfile,
   BackgroundActivityProfileSelection,
   ExecutionEnvironmentDescriptor,
-  OrchestratorMcpEnvironmentTarget,
-  OrchestratorMcpFailure,
   ServerSettings,
   ServerSettingsPatch,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import {
+  OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpFailure,
+} from "@exodus/contracts/legacy-ade";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
 import { ExodusToolCategoryTag } from "../../../exodus/tool-policy/toolExposurePolicy.ts";

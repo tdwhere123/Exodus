@@ -1,5 +1,5 @@
-import { EnvironmentId } from "@exodus/contracts";
-import type { RelayClientEnvironmentRecord } from "@exodus/contracts/relay";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { RelayClientEnvironmentRecord } from "@exodus/contracts/host/relay";
 import { describe, expect, it } from "vite-plus/test";
 import type { ConnectedEnvironmentSummary } from "../../state/remote-runtime-types";
 import { splitEnvironmentSections } from "./environmentSections";

@@ -1,10 +1,10 @@
 import {
   SourceControlProviderKind,
-  type VcsError,
   VcsProcessExitError,
   VcsProcessSpawnError,
   VcsProcessTimeoutError,
-} from "@exodus/contracts";
+  type VcsError,
+} from "@exodus/contracts/workspace";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";

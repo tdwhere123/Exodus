@@ -4,7 +4,7 @@ import type {
   ThreadPullRequestKey,
   ThreadPullRequestLink,
   VcsStatusResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import {
   sourceControlClients,
   type ChangeRequestTerminology,

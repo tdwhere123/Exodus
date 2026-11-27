@@ -1,9 +1,5 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  type PullRequestFilesViewedResult,
-  type PullRequestRef,
-} from "@exodus/contracts";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { PullRequestFilesViewedResult, PullRequestRef } from "@exodus/contracts/workspace";
 import { Cause } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";

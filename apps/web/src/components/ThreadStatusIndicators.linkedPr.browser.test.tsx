@@ -1,4 +1,5 @@
-import { EnvironmentId, type ThreadPullRequestLink } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../test/render";

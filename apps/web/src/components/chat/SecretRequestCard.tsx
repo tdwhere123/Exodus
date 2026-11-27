@@ -18,11 +18,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  OrchestrationV2ProjectedTurnItem,
-  SecretProviderId,
-} from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ProjectedTurnItem } from "@exodus/contracts/execution";
+import type { SecretProviderId } from "@exodus/contracts/access";
 import { useAtomValue } from "@effect/atom-react";
 import { hasFeatureFlag } from "@exodus/client-runtime/state/server";
 import { T, useGT, useMessages, Var } from "gt-react";

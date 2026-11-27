@@ -3,11 +3,8 @@ import {
   createPeerPairingCodeCommand,
 } from "@exodus/client-runtime/state/peerPairingCode";
 import { runAtomCommand, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
-import type {
-  AuthMcpClientAccess,
-  AuthPairingCredentialResult,
-  EnvironmentId,
-} from "@exodus/contracts";
+import type { AuthMcpClientAccess, AuthPairingCredentialResult } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Result from "effect/Result";
 
 import { connectionAtomRuntime } from "../connection/runtime";

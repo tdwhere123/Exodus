@@ -1,4 +1,4 @@
-import type { RepositoryIdentity } from "@exodus/contracts";
+import type { RepositoryIdentity } from "@exodus/contracts/host";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

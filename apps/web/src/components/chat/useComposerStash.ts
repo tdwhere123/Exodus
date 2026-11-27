@@ -2,12 +2,12 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import type { ChatComposerProps } from "./ChatComposer";
 import {
-  type ComposerContextRecord,
-  type EnvironmentId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  type PreviewAnnotationPayload,
+  type ComposerContextRecord,
   type ThreadContextRecord,
-} from "@exodus/contracts";
+} from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { PreviewAnnotationPayload } from "@exodus/contracts/host";
 import {
   type ComposerFileAttachment,
   type ComposerThreadDraftState,

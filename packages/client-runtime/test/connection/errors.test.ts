@@ -2,8 +2,8 @@ import {
   RelayAuthInvalidError,
   RelayEnvironmentConnectNotAuthorizedError,
   RelayEnvironmentEndpointTimedOutError,
-} from "@exodus/contracts/relay";
-import { EnvironmentAuthInvalidError } from "@exodus/contracts";
+} from "@exodus/contracts/host/relay";
+import { EnvironmentAuthInvalidError } from "@exodus/contracts/host";
 import { describe, expect, it } from "@effect/vitest";
 
 import {

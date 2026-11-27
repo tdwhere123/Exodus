@@ -1,4 +1,5 @@
-import type { DevicePlatform, EnvironmentId } from "@exodus/contracts";
+import type { DevicePlatform } from "@exodus/contracts/workspace";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";

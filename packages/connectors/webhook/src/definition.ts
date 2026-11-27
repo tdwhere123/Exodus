@@ -3,10 +3,9 @@ import * as NodeCrypto from "node:crypto";
 import {
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   MAX_WEBHOOK_FILTERS,
-  PositiveInt,
-  TrimmedNonEmptyString,
   isWebhookDedupeTemplate,
-} from "@exodus/contracts";
+} from "@exodus/contracts/legacy-ade";
+import { PositiveInt, TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import {
   BUILTIN_OBSERVATION_SOURCE_KINDS,
   defineEnvironmentSource,

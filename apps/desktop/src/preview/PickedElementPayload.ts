@@ -1,4 +1,4 @@
-import type { PickedElementPayload, PreviewAnnotationPayload } from "@exodus/contracts";
+import type { PickedElementPayload, PreviewAnnotationPayload } from "@exodus/contracts/host";
 
 function isStringOrNull(value: unknown): value is string | null {
   return value === null || typeof value === "string";

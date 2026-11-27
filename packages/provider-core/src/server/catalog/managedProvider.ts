@@ -1,8 +1,8 @@
 import {
   DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
-  type ServerProvider,
   ServerSettingsError,
-} from "@exodus/contracts";
+  type ServerProvider,
+} from "@exodus/contracts/host";
 import { resolveServerBackgroundActivitySettings } from "@exodus/shared/backgroundActivitySettings";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";

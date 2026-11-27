@@ -2,7 +2,7 @@ import type {
   PullRequestActor,
   PullRequestMergeability,
   PullRequestState,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";

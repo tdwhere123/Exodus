@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { SecretProviderId, type ServerProviderModel } from "@exodus/contracts";
+import { SecretProviderId } from "@exodus/contracts/access";
+import type { ServerProviderModel } from "@exodus/contracts/host";
 
 import {
   deriveProviderModelsForDisplay,

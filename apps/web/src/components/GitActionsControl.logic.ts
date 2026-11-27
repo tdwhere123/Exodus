@@ -4,7 +4,7 @@ import type {
   PullRequestChangeBreakdown,
   ReviewDiffPreviewSource,
   VcsStatusResult,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
 import { summarizeChangedFiles } from "@exodus/shared/changedFileKind";
 import { isTemporaryWorktreeBranch } from "@exodus/shared/git";
 import { msg } from "gt-react";

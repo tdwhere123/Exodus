@@ -1,10 +1,6 @@
-import {
-  ContextHandoffId,
-  ProviderInstanceId,
-  RunId,
-  type OrchestrationV2ThreadProjection,
-  type ServerProvider,
-} from "@exodus/contracts";
+import { ContextHandoffId, ProviderInstanceId, RunId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 import {
   resolveHandoffEndpoints,

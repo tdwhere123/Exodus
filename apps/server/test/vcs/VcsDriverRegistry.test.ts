@@ -6,7 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { ChildProcessSpawner } from "effect/process";
-import { VcsProcessExitError } from "@exodus/contracts";
+import { VcsProcessExitError } from "@exodus/contracts/workspace";
 
 import * as VcsProcess from "../../src/vcs/VcsProcess.ts";
 import * as VcsProjectConfig from "../../src/vcs/VcsProjectConfig.ts";

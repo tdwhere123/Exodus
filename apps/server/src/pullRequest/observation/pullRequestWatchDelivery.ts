@@ -1,16 +1,20 @@
 import {
+  ObservationSubscriptionId,
   type CommandId,
   type MessageId,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2StoredEvent,
   type ProjectId,
   type ThreadId,
-  type ThreadPullRequestKey,
-  type ThreadPullRequestLink,
-  type ThreadPullRequestWatch,
-} from "@exodus/contracts";
-import { ObservationSubscriptionId } from "@exodus/contracts/exodus";
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2ServerCommand,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2StoredEvent,
+} from "@exodus/contracts/execution";
+import type {
+  ThreadPullRequestKey,
+  ThreadPullRequestLink,
+  ThreadPullRequestWatch,
+} from "@exodus/contracts/workspace";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

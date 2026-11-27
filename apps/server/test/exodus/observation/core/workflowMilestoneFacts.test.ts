@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ObservationSubscriptionId, RequestId } from "@exodus/contracts/exodus";
+import { ObservationSubscriptionId, RequestId } from "@exodus/contracts/protocol/identity";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

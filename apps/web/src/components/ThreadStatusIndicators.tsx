@@ -10,14 +10,13 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 
 import { pullRequestDetailToVcsStatus } from "@exodus/client-runtime/state/pull-requests";
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
-import {
-  resolveEnvironmentMachineKind,
-  type EnvironmentId,
-  type ScopedThreadRef,
-  type ThreadLinkedPullRequest,
-  type ThreadPullRequestLink,
-  type VcsStatusResult,
-} from "@exodus/contracts";
+import { resolveEnvironmentMachineKind, type ScopedThreadRef } from "@exodus/contracts/host";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type {
+  ThreadLinkedPullRequest,
+  ThreadPullRequestLink,
+  VcsStatusResult,
+} from "@exodus/contracts/workspace";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { TerminalIcon } from "lucide-react";
 import { m, type MessageResolver } from "../i18n/messages";

@@ -1,11 +1,7 @@
 import { pullRequestFilterProjects } from "@exodus/client-runtime/pull-request-project-filter";
 import type { EnvironmentProject } from "@exodus/client-runtime/state/models";
-import {
-  ISSUE_LIST_MAX_EXCLUDED_PROJECTS,
-  type EnvironmentId,
-  type IssueListInput,
-  type ProjectId,
-} from "@exodus/contracts";
+import { ISSUE_LIST_MAX_EXCLUDED_PROJECTS, type IssueListInput } from "@exodus/contracts/workspace";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 
 import type { IssueListTarget } from "@exodus/client-runtime/state/issues";
 

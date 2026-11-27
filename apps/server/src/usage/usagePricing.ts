@@ -1,9 +1,9 @@
 import type {
   UsageCategoryCost,
   UsageCostSource,
-  UsageModelPriceOverride,
   UsageTokenTotals,
-} from "@exodus/contracts";
+} from "@exodus/contracts/execution";
+import type { UsageModelPriceOverride } from "@exodus/contracts/host";
 
 import type { UsageRecord, UsageSpeed } from "@exodus/provider-core/server/usage";
 

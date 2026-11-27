@@ -1,18 +1,20 @@
+import type {
+  DiscoveredLocalServerList,
+  GitActionProgressEvent,
+  GitManagerServiceError,
+  GitRunStackedActionInput,
+  GitRunStackedActionResult,
+  TerminalAttachInput,
+  TerminalAttachStreamEvent,
+  TerminalCwdNotFoundError,
+  TerminalError,
+  TerminalMetadataStreamEvent,
+  TerminalObserveInput,
+} from "@exodus/contracts/workspace";
 import {
-  type DiscoveredLocalServerList,
-  type GitActionProgressEvent,
-  type GitManagerServiceError,
-  type GitRunStackedActionInput,
-  type GitRunStackedActionResult,
   RelayClientInstallFailedError,
   type RelayClientInstallProgressEvent,
-  type TerminalAttachInput,
-  type TerminalAttachStreamEvent,
-  type TerminalCwdNotFoundError,
-  type TerminalError,
-  type TerminalMetadataStreamEvent,
-  type TerminalObserveInput,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import type * as RelayClient from "@exodus/shared/relayClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

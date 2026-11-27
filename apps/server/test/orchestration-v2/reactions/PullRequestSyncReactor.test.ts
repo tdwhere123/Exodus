@@ -1,21 +1,9 @@
 import * as NodeV8 from "node:v8";
 
-import { SourceControlProviderKind } from "@exodus/contracts";
-import * as Stream from "effect/Stream";
 import {
-  EventId,
-  MessageId,
-  ProjectId,
-  ProviderInstanceId,
+  SourceControlProviderKind,
   PullRequestOperationError,
   PullRequestUnavailableError,
-  RunId,
-  ThreadId,
-  TurnItemId,
-  type OrchestrationV2Command as OrchestrationCommand,
-  type OrchestrationV2InternalCommand,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
   type OrchestrationProjectShell,
   type PullRequestRef,
   type PullRequestStack,
@@ -23,7 +11,23 @@ import {
   type ThreadPullRequestKey,
   type ThreadPullRequestLink,
   type ThreadPullRequestSnapshot,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import * as Stream from "effect/Stream";
+import {
+  EventId,
+  MessageId,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  TurnItemId,
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2Command as OrchestrationCommand,
+  OrchestrationV2InternalCommand,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
+} from "@exodus/contracts/execution";
 import { assert, describe, it } from "@effect/vitest";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";

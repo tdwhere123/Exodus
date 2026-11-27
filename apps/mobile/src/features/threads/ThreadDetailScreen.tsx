@@ -43,11 +43,14 @@ import type {
   EnvironmentId,
   MessageId,
   RuntimeRequestId,
-  ScopedThreadRef,
-  ServerConfig as T3ServerConfig,
-  UsageLimitsReport,
   RunId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef, ServerConfig as T3ServerConfig } from "@exodus/contracts/host";
+import {
+  isProviderNativeSubagentThread,
+  type UsageLimitsReport,
+  type OrchestrationV2ProviderSession,
+} from "@exodus/contracts/execution";
 import {
   appendCodexArtifactTemplateUsePrompt,
   type CodexArtifactTemplate,
@@ -73,7 +76,6 @@ import {
   type ProviderSubagentStatus,
 } from "@exodus/client-runtime/state/thread-execution";
 import { formatModelSlugName, resolveSelectableModel } from "@exodus/shared/model";
-import { isProviderNativeSubagentThread } from "@exodus/contracts";
 import type { QueuedRunEdit } from "../../state/queued-run-edit";
 import type { FollowUpBehavior } from "../../lib/followUpBehavior";
 import type { ActiveTurnComposerAction } from "@exodus/client-runtime/state/composer-dispatch";
@@ -135,7 +137,7 @@ import {
 } from "../../state/use-composer-drafts";
 import { assistantCitationDraftWithinLimit } from "../../lib/composerContext";
 import { serializeAssistantCitation } from "@exodus/shared/assistantCitations";
-import type { AssistantCitation } from "@exodus/contracts";
+import type { AssistantCitation } from "@exodus/contracts/content";
 import { RenderErrorBoundary, RenderFailureView } from "../../components/RenderErrorBoundary";
 import {
   ANDROID_READING_MAX_WIDTH,
@@ -216,7 +218,6 @@ import type { ThreadContentPresentation } from "./threadContentPresentation";
 import { resolveThreadFeedSubmissionAnchor } from "./thread-feed-scroll-position";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { useGlobalVoiceInput } from "../voice-input/VoiceInputProvider";
-import type { OrchestrationV2ProviderSession } from "@exodus/contracts";
 import { voiceInputBlocksSubmission } from "@exodus/client-runtime/voice-input";
 
 export interface ThreadDetailScreenProps {

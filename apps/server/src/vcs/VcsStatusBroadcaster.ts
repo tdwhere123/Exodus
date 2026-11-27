@@ -27,8 +27,8 @@ import type {
   VcsStatusResult,
   VcsStatusStreamEvent,
   VcsStatusSubscriptionInput,
-} from "@exodus/contracts";
-import { DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL } from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import { DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL } from "@exodus/contracts/host";
 import { mergeGitStatusParts } from "@exodus/shared/git";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";

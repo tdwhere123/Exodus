@@ -1,19 +1,21 @@
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { AuthSessionId } from "@exodus/contracts/protocol/identity";
 import {
-  AuthSessionId,
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
   EnvironmentHttpApi,
   EnvironmentVoiceBodyLimit,
-  type AuthBrowserSessionRequest,
-  type AuthBrowserSessionResult,
-  type AuthCreatePairingCredentialInput,
-  type AuthEnvironmentScope,
-  type AuthPairingCredentialResult,
-  type AuthSessionState,
   type ExecutionEnvironmentDescriptor,
   type EnvironmentAuthInvalidError,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
+import type {
+  AuthBrowserSessionRequest,
+  AuthBrowserSessionResult,
+  AuthCreatePairingCredentialInput,
+  AuthEnvironmentScope,
+  AuthPairingCredentialResult,
+  AuthSessionState,
+} from "@exodus/contracts/access";
 import * as DateTime from "effect/DateTime";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

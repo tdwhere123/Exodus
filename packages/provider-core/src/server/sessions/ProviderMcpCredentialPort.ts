@@ -1,4 +1,4 @@
-import type { ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
+import type { ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 

@@ -1,4 +1,4 @@
-import type { ServerProviderSubProvider } from "@exodus/contracts";
+import type { ServerProviderSubProvider } from "@exodus/contracts/host";
 
 export interface SubProviderGroup<Model> {
   readonly subProvider: ServerProviderSubProvider;

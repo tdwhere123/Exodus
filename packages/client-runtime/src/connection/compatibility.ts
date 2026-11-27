@@ -6,7 +6,7 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   type ExecutionEnvironmentDescriptor,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 
 import { ConnectionBlockedError } from "./model.ts";
 

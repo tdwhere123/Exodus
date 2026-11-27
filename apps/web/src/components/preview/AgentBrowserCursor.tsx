@@ -1,4 +1,4 @@
-import type { DesktopPreviewPointerEvent } from "@exodus/contracts";
+import type { DesktopPreviewPointerEvent } from "@exodus/contracts/host";
 import { MousePointer2 } from "lucide-react";
 import { useEffect, useState } from "react";
 

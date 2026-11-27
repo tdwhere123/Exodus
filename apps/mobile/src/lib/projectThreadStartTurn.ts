@@ -2,13 +2,14 @@ import {
   CommandId,
   MessageId,
   ThreadId,
-  type ChatAttachment,
-  type ModelSelection,
-  type OrchestrationMessageContext,
   type ProjectId,
-  type ProviderInteractionMode,
-  type RuntimeMode,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
+import type { ChatAttachment, OrchestrationMessageContext } from "@exodus/contracts/content";
+import type {
+  ModelSelection,
+  ProviderInteractionMode,
+  RuntimeMode,
+} from "@exodus/contracts/execution";
 import {
   deriveThreadTitleSeed,
   threadTitleTextFromPrompt,

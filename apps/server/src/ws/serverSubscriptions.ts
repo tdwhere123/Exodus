@@ -1,13 +1,15 @@
 import {
   AuthAccessStreamError,
-  type AuthAccessStreamEvent,
-  AuthSessionId,
   authScopeResponse,
+  type AuthAccessStreamEvent,
+} from "@exodus/contracts/access";
+import { AuthSessionId } from "@exodus/contracts/protocol/identity";
+import {
+  serverProviderDeltas,
   type ServerConfig as ClientServerConfig,
   type ServerConfigStreamEvent,
   type ServerProvider,
-  serverProviderDeltas,
-} from "@exodus/contracts";
+} from "@exodus/contracts/host";
 import { withUsageLimitsCommands } from "@exodus/shared/usageLimits";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

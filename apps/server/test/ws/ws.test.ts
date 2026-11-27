@@ -8,38 +8,47 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   AuthAccessReadScope,
-  type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  type WorkflowRun,
-  type WorkflowStep,
-  AuthSessionId,
   AuthSourceControlWriteScope,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  ORCHESTRATION_PROTOCOL_QUERY_PARAM,
+  type AuthEnvironmentScope,
+  type AuthAccessStreamEvent,
+} from "@exodus/contracts/access";
+import type { WorkflowRun, WorkflowStep } from "@exodus/contracts/workflow";
+import {
+  AuthSessionId,
   EnvironmentId,
   EventId,
-  GitManagerError,
-  VcsProcessSpawnError,
   MessageId,
   ProjectId,
   ThreadId,
   TurnItemId,
   ProviderDriverKind,
   ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  ORCHESTRATION_PROTOCOL_VERSION,
+  ORCHESTRATION_PROTOCOL_QUERY_PARAM,
+  type ServerConfig,
+  type ServerConfigStreamEvent,
+  type ServerProvider,
+} from "@exodus/contracts/host";
+import {
+  GitManagerError,
+  VcsProcessSpawnError,
   SourceControlRepositoryError,
+  type OrchestrationProjectShell,
+} from "@exodus/contracts/workspace";
+import {
   WS_METHODS,
   WsRpcGroup,
   WsServerRefreshProvidersRpc,
   WsSubscribeServerConfigRpc,
-  type AuthAccessStreamEvent,
-  type OrchestrationV2StoredEvent,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationProjectShell,
-  type ServerConfig,
-  type ServerConfigStreamEvent,
-  type ServerProvider,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/rpc";
+import type {
+  OrchestrationV2StoredEvent,
+  OrchestrationV2ThreadShell,
+} from "@exodus/contracts/execution";
 import { SOCKET_FRAME_PARTS_QUERY_PARAM } from "@exodus/shared/socketFrameParts";
 import * as Deferred from "effect/Deferred";
 import * as DateTime from "effect/DateTime";

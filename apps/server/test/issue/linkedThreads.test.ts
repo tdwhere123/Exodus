@@ -1,4 +1,4 @@
-import { IssueTrackerKind } from "@exodus/contracts";
+import { IssueTrackerKind } from "@exodus/contracts/workspace";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

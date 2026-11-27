@@ -1,4 +1,5 @@
-import { EnvironmentId, type ServerSelfUpdateCapability } from "@exodus/contracts";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ServerSelfUpdateCapability } from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

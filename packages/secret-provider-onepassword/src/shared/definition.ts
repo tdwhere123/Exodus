@@ -1,4 +1,4 @@
-import { SecretProviderKind } from "@exodus/contracts";
+import { SecretProviderKind } from "@exodus/contracts/host";
 import { defineSecretProvider } from "@exodus/secret-provider-core/shared/definition";
 import * as Schema from "effect/Schema";
 

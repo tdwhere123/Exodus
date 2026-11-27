@@ -1,4 +1,5 @@
-import type { ModelSelection, ProviderDriverKind } from "@exodus/contracts";
+import type { ModelSelection } from "@exodus/contracts/execution";
+import type { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 import { useGT, useMessages } from "gt-react-native";
 import {
   buildTraitsTriggerDisplay,

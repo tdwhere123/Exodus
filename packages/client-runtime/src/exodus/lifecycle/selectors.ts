@@ -1,18 +1,20 @@
 import {
   BotDeletionStepKinds,
-  type Bot,
   type BotArchiveImpact,
   type BotDeletionJob,
   type BotDeletionJobId,
   type BotDeletionStep,
   type BotDeletionStepKind,
-  type BotId,
-  type DeliveryId,
-  type ObservationRuleId,
-  type ObservationSubscriptionId,
-  type RoomId,
-  type WorkItemId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/bot";
+import type {
+  Bot,
+  BotId,
+  DeliveryId,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+  RoomId,
+  WorkItemId,
+} from "@exodus/contracts/protocol/identity";
 
 import { selectAllBots } from "../bots/selectors.ts";
 import type { DomainProjectionState } from "../projectionReducer.ts";

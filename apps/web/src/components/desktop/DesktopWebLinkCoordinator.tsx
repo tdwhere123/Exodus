@@ -5,7 +5,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/state/runtime";
-import type { EnvironmentId, ScopedThreadRef } from "@exodus/contracts";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import { promptLinkAppPath } from "@exodus/shared/promptLinks";
 import { readPairingAppLink, resolveRemotePairingTarget } from "@exodus/shared/remote";

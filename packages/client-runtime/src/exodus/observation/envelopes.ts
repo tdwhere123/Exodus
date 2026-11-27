@@ -1,4 +1,15 @@
-import type { ProjectId } from "@exodus/contracts";
+import type {
+  ProjectId,
+  AutomationGrantId,
+  BotId,
+  EntityVersion,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+  RequestId,
+  Revision,
+  SourceDisclosureId,
+  SourceId,
+} from "@exodus/contracts/protocol/identity";
 import {
   AutomationConfirmProposalCommand,
   AutomationPutGrantCommand,
@@ -8,12 +19,6 @@ import {
   ConfirmAutomationProposalPayload,
   GrantSourceDisclosureCommand,
   GrantSourceDisclosurePayload,
-  ObservationCommandDescriptors,
-  ObservationSubscriptionCreateCommand,
-  ObservationSubscriptionUpdateCommand,
-  ObservationSubscriptionPauseCommand,
-  ObservationSubscriptionResumeCommand,
-  ObservationSubscriptionDeleteCommand,
   AutomationRuleCreateCommand,
   AutomationRuleUpdateCommand,
   AutomationRulePauseCommand,
@@ -26,19 +31,17 @@ import {
   RevokeSourceDisclosurePayload,
   SetAutomationRulePausedPayload,
   type AutomationGrantCeiling,
-  type AutomationGrantId,
-  type BotId,
-  type CommandEnvelope,
-  type CommandPayloadFor,
-  type EntityVersion,
+} from "@exodus/contracts/automation";
+import {
+  ObservationCommandDescriptors,
+  ObservationSubscriptionCreateCommand,
+  ObservationSubscriptionUpdateCommand,
+  ObservationSubscriptionPauseCommand,
+  ObservationSubscriptionResumeCommand,
+  ObservationSubscriptionDeleteCommand,
   type ObservationInstant,
-  type ObservationRuleId,
-  type ObservationSubscriptionId,
-  type RequestId,
-  type Revision,
-  type SourceDisclosureId,
-  type SourceId,
-} from "@exodus/contracts/exodus";
+} from "@exodus/contracts/observation";
+import type { CommandEnvelope, CommandPayloadFor } from "@exodus/contracts/protocol/command";
 import * as Schema from "effect/Schema";
 
 import { makeCommandEnvelope } from "../command.ts";

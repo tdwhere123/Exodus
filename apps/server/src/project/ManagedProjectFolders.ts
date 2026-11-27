@@ -1,11 +1,9 @@
+import { CommandId, ProjectId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  CommandId,
   GitCommandError,
-  type GitManagerServiceError,
-  ProjectId,
-  type ThreadId,
   VcsProcessSpawnError,
-} from "@exodus/contracts";
+  type GitManagerServiceError,
+} from "@exodus/contracts/workspace";
 import { foldLatinDiacritics, newProjectFolderName } from "@exodus/shared/path";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

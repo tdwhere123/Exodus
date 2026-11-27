@@ -1,11 +1,10 @@
+import { ChatAttachmentId, ComposerContextId } from "@exodus/contracts/content";
 import {
-  ChatAttachmentId,
-  ComposerContextId,
   EnvironmentId,
   MessageId,
   ThreadId,
   TurnItemId,
-} from "@exodus/contracts";
+} from "@exodus/contracts/protocol/identity";
 import { scopeThreadRef } from "@exodus/client-runtime/environment";
 import { threadContextRecord } from "@exodus/shared/composerContextReferences";
 import { beforeEach, describe, expect, it } from "vite-plus/test";

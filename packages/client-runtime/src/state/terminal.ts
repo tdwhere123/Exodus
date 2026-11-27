@@ -1,15 +1,14 @@
 import {
   DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
-  type EnvironmentId,
   type TerminalAttachInput,
   type TerminalCloseInput,
   type TerminalOpenInput,
   type TerminalResizeInput,
   type TerminalSummary,
   type TerminalWriteInput,
-  type ThreadId,
-  WS_METHODS,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";

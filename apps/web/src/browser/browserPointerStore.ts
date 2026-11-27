@@ -1,4 +1,4 @@
-import type { DesktopPreviewPointerEvent } from "@exodus/contracts";
+import type { DesktopPreviewPointerEvent } from "@exodus/contracts/host";
 import { create } from "zustand";
 
 interface BrowserPointerStoreState {

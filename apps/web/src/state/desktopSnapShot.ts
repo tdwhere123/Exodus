@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/errors";
-import type { DesktopSnapShotState } from "@exodus/contracts";
+import type { DesktopSnapShotState } from "@exodus/contracts/host";
 import * as Option from "effect/Option";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 import { msg } from "gt-react";

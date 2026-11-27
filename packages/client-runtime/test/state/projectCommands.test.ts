@@ -1,16 +1,13 @@
 import { describe, expect, it } from "@effect/vitest";
+import { AuthFilesystemWriteScope, type AuthSessionState } from "@exodus/contracts/access";
+import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  AuthFilesystemWriteScope,
-  EnvironmentId,
-  ProjectId,
   ProjectReadFileError,
   ProjectReadFileInput,
   ProjectReadFileResult,
-  ThreadId,
-  type AuthSessionState,
-  type ScopedProjectRef,
-  WS_METHODS,
-} from "@exodus/contracts";
+} from "@exodus/contracts/workspace";
+import type { ScopedProjectRef } from "@exodus/contracts/host";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { vi } from "vite-plus/test";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
