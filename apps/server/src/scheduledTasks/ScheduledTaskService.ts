@@ -70,6 +70,7 @@ import {
   retireScheduledTaskObservationInTx,
 } from "../exodus/observation/scheduledTaskObservation.ts";
 import {
+  drainCommittedWebhookObservations,
   ingestFirstClassWebhook,
   recordScheduledObservationInTx,
   recordScheduledWebhookInTx,
@@ -261,6 +262,7 @@ export const layer = Layer.effect(
     } = makeWebhookDeliveryLog(sql);
     const random = yield* SecureRandom.SecureRandom;
     const digest = yield* Digest.Digest;
+    const webhookCrypto = Layer.merge(Layer.succeed(Digest.Digest, digest), Layer.succeed(SecureRandom.SecureRandom, random));
     const mac = yield* Mac.Mac;
     const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -288,8 +290,8 @@ export const layer = Layer.effect(
     const webhookPermits = yield* Ref.make<ReadonlyMap<ScheduledTaskId, Semaphore.Semaphore>>(
       new Map(),
     );
-    const webhookRateWindows = yield* Ref.make<ReadonlyMap<ScheduledTaskId, RateWindow>>(new Map());
-    const webhookRejectedRateWindows = yield* Ref.make<ReadonlyMap<ScheduledTaskId, RateWindow>>(
+    const webhookRateWindows = yield* Ref.make<ReadonlyMap<string, RateWindow>>(new Map());
+    const webhookRejectedRateWindows = yield* Ref.make<ReadonlyMap<string, RateWindow>>(
       new Map(),
     );
     const webhookDedupeLogWindows = yield* Ref.make<
@@ -1398,7 +1400,7 @@ export const layer = Layer.effect(
 
     /** Sliding one-minute window for deliveries that can start work. */
     const takeRateSlot = (
-      id: ScheduledTaskId,
+      id: string,
       nowMs: number,
       rateWindows = webhookRateWindows,
       reservation = { at: nowMs },
@@ -1409,7 +1411,7 @@ export const layer = Layer.effect(
           windows,
         ): readonly [
           "allowed" | "first_rejected" | "rejected",
-          ReadonlyMap<ScheduledTaskId, RateWindow>,
+          ReadonlyMap<string, RateWindow>,
         ] => {
           const current = windows.get(id);
           const recent = (current?.accepted ?? []).filter((entry) => nowMs - entry.at < 60_000);
@@ -1576,10 +1578,9 @@ export const layer = Layer.effect(
       );
 
     const triggerObservationWebhook = (request: WebhookTriggerRequest) =>
-      provideObservation(ingestFirstClassWebhook(request, startupTime).pipe(
-        Effect.provideService(Digest.Digest, digest),
-        Effect.provideService(SecureRandom.SecureRandom, random),
-      )).pipe(
+      provideObservation(ingestFirstClassWebhook(request, startupTime, (nowMs) =>
+        takeRateSlot(request.hookId, nowMs).pipe(Effect.map((slot) => slot === "allowed")),
+      ).pipe(Effect.provide(webhookCrypto))).pipe(
         Effect.tap(({ outcome, receivedAt, now }) => observeDelivery(request, outcome, receivedAt, now)),
         Effect.map(({ result }) => result),
         Effect.mapError(dedupeError),
@@ -1815,8 +1816,8 @@ export const layer = Layer.effect(
               yield* observe("duplicate");
               return { _tag: "accepted" as const, deliveryId, outcome: "duplicate" as const };
             }
-            if (outcome === "accepted" && Option.isSome(observationEvents))
-              yield* observationEvents.value.notifyExodusCommitted;
+            if (outcome === "accepted")
+              yield* sql.afterCommit(provideObservation(drainCommittedWebhookObservations));
             yield* observe(outcome);
             if (outcome === "disabled") return { _tag: "disabled" } as const;
             return { _tag: "accepted" as const, deliveryId, outcome };

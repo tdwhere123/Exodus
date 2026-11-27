@@ -1,7 +1,8 @@
 // Host services for workflow runs, trigger observations, and their steps.
 import { ProjectId } from "@exodus/contracts";
-import { ObservationSubscriptionId } from "@exodus/contracts/exodus";
-import { BUILTIN_OBSERVATION_SOURCE_KINDS as observationKinds } from "@exodus/observation-core/source";
+import { EntityVersion, ObservationSubscriptionId, Revision } from "@exodus/contracts/exodus";
+import { ObservationFactSink } from "@exodus/observation-core/sink";
+import { BUILTIN_OBSERVATION_SOURCE_KINDS as observationKinds, type ObservationSourceKind } from "@exodus/observation-core/source";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -13,13 +14,14 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { recordObservationThroughSinkInTx } from "../exodus/observation/core/observationCommit.ts";
+import * as ObservationFactSinkLive from "../exodus/observation/core/ObservationFactSinkLive.ts";
+import { matchesWorkflowSubscriptionAuthority } from "../exodus/observation/core/workflowMilestoneFacts.ts";
 import {
   createSubscriptionInTx,
   readCursorInTx,
-  notifyObservationCommitted,
   readSubscriptionInTx,
-  upsertCursorInTx,
 } from "../exodus/observation/observationStore.ts";
+import * as EventStore from "../persistence/OrchestrationEventStore.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { nextScheduledRunAt } from "../host/perception/scheduleClockPrimitives.ts";
 import { checkOptions, isProjectPath } from "./options.ts";
@@ -57,6 +59,135 @@ const triggerTarget = (workflow: string, trigger: ObservedTrigger) =>
 const triggerSubscription = (target: string, projectId: ProjectId | null) =>
   ObservationSubscriptionId.make(JSON.stringify([target, projectId]));
 
+const observationCoverage = (coverage: TriggerCursorCoverageInput) => ({
+  coverageMode: coverage.coverageMode === "history_gap" ? "latest_snapshot" as const : coverage.coverageMode,
+  coveredFromAt: coverage.coveredFromAt,
+  coveredThroughAt: coverage.coveredToAt,
+  historyGap: coverage.gapReason === null ? null : {
+    reason: coverage.gapReason,
+    gapFromAt: coverage.gapFromAt,
+    gapThroughAt: coverage.gapToAt,
+    detectedAt: coverage.updatedAt,
+  },
+});
+
+const commitTriggerCoverageInTx = Effect.fn("WorkflowTriggers.commitCoverage")(function* (
+  subscriptionId: ObservationSubscriptionId,
+  sourceKind: ObservationSourceKind,
+  coverage: TriggerCursorCoverageInput,
+) {
+  const current = yield* readCursorInTx(subscriptionId);
+  const version = EntityVersion.make((current?.version ?? 0) + 1);
+  const interval = observationCoverage(coverage);
+  const batch = {
+    subscriptionId, sourceKind, facts: [],
+    nextCursor: {
+      ...interval, subscriptionId, version, cursorToken: coverage.watermarkAt,
+      syncedAt: coverage.updatedAt,
+    },
+    coverageInterval: {
+      ...interval, subscriptionId, cursorVersion: Revision.make(version), intervalOrdinal: 0,
+      recordedAt: coverage.updatedAt,
+    },
+  } as const;
+  const sink = yield* Effect.serviceOption(ObservationFactSink);
+  if (Option.isSome(sink)) return yield* sink.value.commit(batch, current?.version ?? null);
+  const events = yield* Effect.serviceOption(EventStore.OrchestrationEventStore);
+  return yield* Effect.flatMap(ObservationFactSink, (service) =>
+    service.commit(batch, current?.version ?? null),
+  ).pipe(Effect.provide(ObservationFactSinkLive.layer.pipe(Layer.provide(
+    Option.isSome(events)
+      ? Layer.succeed(EventStore.OrchestrationEventStore, events.value)
+      : EventStore.layer,
+  ))));
+});
+
+const recordTriggerObservation = Effect.fn("WorkflowTriggers.recordObservation")(
+  function* (
+    workflow: string,
+    trigger: ObservedTrigger,
+    projectId: ProjectId | null,
+    coverage: TriggerCursorCoverageInput,
+    fact?: TriggerFact,
+  ) {
+    const sql = yield* SqlClient.SqlClient;
+    const targetKey = triggerTarget(workflow, trigger);
+    const subscriptionId = triggerSubscription(targetKey, projectId);
+    const sourceKind =
+      trigger.kind === "issues"
+        ? "issue"
+        : trigger.kind === "pullRequests"
+          ? "pull_request"
+          : trigger.kind;
+    const factSourceKind = sourceKind === "pull_request"
+      ? observationKinds.pullRequest
+      : observationKinds[sourceKind];
+    const authority = {
+      sourceKind,
+      targetKey,
+      credentialScopeKey: projectId === null ? "workflow" : `project:${projectId}`,
+      filterDigest: targetKey,
+      ownerKind: projectId === null ? "user_private" : "project",
+      ownerId: projectId ?? "user",
+      projectId,
+      exclusiveBotId: null,
+    } as const;
+    const receivedAt = coverage.updatedAt;
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const stored = yield* readSubscriptionInTx(subscriptionId);
+          if (stored !== undefined && !matchesWorkflowSubscriptionAuthority(stored, authority)) {
+            return yield* new WorkflowInputError({
+              problem: "The workflow trigger subscription does not match its host authority.",
+            });
+          }
+          if (stored !== undefined && stored.status !== "active") return;
+          const subscription = stored ?? (yield* createSubscriptionInTx({
+            ...authority,
+            subscriptionId,
+            schedule:
+              trigger.kind === "schedule"
+                ? {
+                    ...trigger.schedule,
+                    ...("weekdays" in trigger.schedule && trigger.schedule.weekdays !== undefined
+                      ? { weekdays: [...trigger.schedule.weekdays] }
+                      : {}),
+                  }
+                : null,
+            // The workflow sweep already owns due processing for this subscription.
+            nextDueAt: null,
+            status: "active",
+            createdAt: receivedAt,
+            updatedAt: receivedAt,
+          }));
+          const commitCoverage = commitTriggerCoverageInTx(subscriptionId, factSourceKind, coverage);
+          if (fact === undefined) {
+            yield* commitCoverage;
+            return;
+          }
+          const result = yield* recordObservationThroughSinkInTx({
+            subscription,
+            sourceKind: factSourceKind,
+            now: receivedAt,
+            cursorValue: coverage.watermarkAt,
+            fact: {
+              dedupeKey: fact.key,
+              occurredAt: fact.occurredAt,
+              receivedAt,
+              summary: fact.title.trim().slice(0, 256) || "Workflow trigger",
+              payload: fact.payload,
+            },
+            coverage: observationCoverage(coverage),
+            notificationView: true,
+          });
+          if (result.kind === "duplicate" && trigger.kind !== "webhook") yield* commitCoverage;
+          return result.event;
+        }),
+      );
+  },
+);
+
 export const makeTriggerAccounting = Effect.fn("WorkflowTriggers.makeAccounting")(function* (
   store: WorkflowStore["Service"],
   definitions: ReadonlyMap<
@@ -81,121 +212,25 @@ export const makeTriggerAccounting = Effect.fn("WorkflowTriggers.makeAccounting"
       projects === undefined ? Option.none() : yield* projects.getByWorkspaceRoot(project);
     return Option.isSome(found) && found.value.deletedAt === null ? found.value.id : undefined;
   });
-  const record = Effect.fn("WorkflowTriggers.recordObservation")(function* (
+
+  const record = Effect.fn("WorkflowTriggers.record")(function* (
     workflow: string,
     trigger: ObservedTrigger,
     coverage: TriggerCursorCoverageInput,
     fact?: TriggerFact,
   ) {
-    if (!enabled) return undefined;
+    if (!enabled) return;
     const projectId = "project" in trigger ? yield* projectIdOf(trigger.project) : null;
     if (projectId === undefined) {
       return yield* new WorkflowInputError({
         problem: "The workflow trigger's project could not be resolved.",
       });
     }
-    const targetKey = triggerTarget(workflow, trigger);
-    const subscriptionId = triggerSubscription(targetKey, projectId);
-    const sourceKind =
-      trigger.kind === "issues"
-        ? "issue"
-        : trigger.kind === "pullRequests"
-          ? "pull_request"
-          : trigger.kind;
-    const factSourceKind = sourceKind === "pull_request"
-      ? observationKinds.pullRequest
-      : observationKinds[sourceKind];
-    const receivedAt = coverage.updatedAt;
-    return yield* sql
-      .withTransaction(
-        Effect.gen(function* () {
-          const subscription =
-            (yield* readSubscriptionInTx(subscriptionId)) ??
-            (yield* createSubscriptionInTx({
-              subscriptionId,
-              sourceKind,
-              targetKey,
-              credentialScopeKey: projectId === null ? "workflow" : `project:${projectId}`,
-              filterDigest: targetKey,
-              ownerKind: projectId === null ? "user_private" : "project",
-              ownerId: projectId ?? "user",
-              projectId,
-              exclusiveBotId: null,
-              schedule:
-                trigger.kind === "schedule"
-                  ? {
-                      ...trigger.schedule,
-                      ...("weekdays" in trigger.schedule && trigger.schedule.weekdays !== undefined
-                        ? { weekdays: [...trigger.schedule.weekdays] }
-                        : {}),
-                    }
-                  : null,
-              // The workflow sweep already owns due processing for this subscription.
-              nextDueAt: null,
-              status: "active",
-              createdAt: receivedAt,
-              updatedAt: receivedAt,
-            }));
-          if (subscription.status !== "active") {
-            return yield* new WorkflowInputError({
-              problem: "The workflow observation subscription is inactive.",
-            });
-          }
-          const existing = yield* readCursorInTx(subscriptionId);
-          const cursor = {
-            expectedVersion: existing?.version ?? null,
-            cursorValue: coverage.watermarkAt,
-            coverageMode: coverage.coverageMode,
-            coveredFromAt: coverage.coveredFromAt,
-            coveredThroughAt: coverage.coveredToAt,
-            gapReason: coverage.gapReason,
-            lastSyncAt: receivedAt,
-          };
-          const saveCursor = upsertCursorInTx({
-            ...cursor,
-            subscriptionId,
-            expectedSubscriptionVersion: subscription.version,
-          });
-          if (fact === undefined) {
-            yield* saveCursor;
-            return undefined;
-          }
-          const result = yield* recordObservationThroughSinkInTx({
-            subscription,
-            sourceKind: factSourceKind,
-            now: receivedAt,
-            cursorValue: coverage.watermarkAt,
-            fact: {
-              dedupeKey: fact.key,
-              occurredAt: fact.occurredAt,
-              receivedAt,
-              summary: fact.title.trim().slice(0, 256) || "Workflow trigger",
-              payload: fact.payload,
-            },
-            coverage: {
-              coverageMode: coverage.coverageMode === "history_gap"
-                ? "latest_snapshot"
-                : coverage.coverageMode,
-              coveredFromAt: coverage.coveredFromAt,
-              coveredThroughAt: coverage.coveredToAt,
-              historyGap: coverage.gapReason === null ? null : {
-                reason: coverage.gapReason,
-                gapFromAt: coverage.gapFromAt,
-                gapThroughAt: coverage.gapToAt,
-                detectedAt: receivedAt,
-              },
-            },
-            notificationView: true,
-          });
-          if (result.kind === "duplicate" && trigger.kind !== "webhook") yield* saveCursor;
-          return result.event;
-        }),
-      )
-      .pipe(
-        Effect.tap(() => notifyObservationCommitted),
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.provideService(SqlClient.SafeIntegers, false),
-      );
+    return yield* recordTriggerObservation(workflow, trigger, projectId, coverage, fact).pipe(
+      Effect.provideContext(Context.make(SqlClient.SqlClient, sql).pipe(
+        Context.add(SqlClient.SafeIntegers, false),
+      )),
+    );
   });
 
   const recordPolled = (...args: Parameters<typeof record>) =>

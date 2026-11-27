@@ -296,8 +296,8 @@ const wakeStates = (id: ObservationSubscriptionId) =>
   Effect.flatMap(
     SqlClient.SqlClient,
     (sql) =>
-      sql<{ status: string; executionRef: string | null }>`
-    SELECT status, execution_ref AS executionRef
+      sql<{ status: string; executionRef: string | null; eventIds: string }>`
+    SELECT status, execution_ref AS executionRef, event_ids_json AS eventIds
     FROM exodus_observation_deliveries
     WHERE subscription_id = ${id} AND channel = 'worker_execution' ORDER BY rowid
   `,
@@ -575,6 +575,7 @@ it.live(
         expect(pi.endpoint.requestCount).toBe(1);
 
         yield* hook.send("over-quota", body);
+        expect(yield* factsFor(hook.subscriptionId)).toHaveLength(4);
         yield* waitForWake(hook.subscriptionId, ["admitted", "suppressed_quota"]);
         expect(pi.endpoint.requestCount).toBe(1);
         yield* target.grant(RevokeBotProjectCommand);

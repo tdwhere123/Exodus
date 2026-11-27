@@ -1,9 +1,10 @@
-import { ObservationSubscriptionId } from "@exodus/contracts/exodus";
+import { ObservationSubscriptionId, type ObservationSubscription } from "@exodus/contracts/exodus";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS, defineEnvironmentSource } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
+import { canonicalObservationSourceKind } from "../crud/sourceKindSupport.ts";
 import {
   createSubscriptionInTx,
   readSubscriptionInTx,
@@ -11,6 +12,24 @@ import {
 } from "../observationStore.ts";
 import { recordObservationThroughSinkInTx } from "./observationCommit.ts";
 import { WorkflowMilestoneFactError, WorkflowMilestoneFactParticipant } from "./workflowAdmissionPort.ts";
+
+type WorkflowSubscriptionAuthority = Pick<ObservationSubscription,
+  "sourceKind" | "ownerKind" | "ownerId" | "projectId" | "targetKey" | "filterDigest" |
+  "credentialScopeKey" | "exclusiveBotId"
+>;
+
+export function matchesWorkflowSubscriptionAuthority(
+  stored: WorkflowSubscriptionAuthority,
+  expected: WorkflowSubscriptionAuthority,
+): boolean {
+  return canonicalObservationSourceKind(stored.sourceKind) ===
+      canonicalObservationSourceKind(expected.sourceKind) &&
+    stored.ownerKind === expected.ownerKind && stored.ownerId === expected.ownerId &&
+    stored.projectId === expected.projectId && stored.targetKey === expected.targetKey &&
+    stored.filterDigest === expected.filterDigest &&
+    stored.credentialScopeKey === expected.credentialScopeKey &&
+    stored.exclusiveBotId === expected.exclusiveBotId;
+}
 
 export const workflowSourceDefinition = defineEnvironmentSource({
   kind: BUILTIN_OBSERVATION_SOURCE_KINDS.workflow,
@@ -33,19 +52,18 @@ const recordMilestoneInTx: NonNullable<
   const authority = {
     sourceKind, targetKey: workflow, credentialScopeKey: "host-workflows",
     filterDigest: "workflow-milestones", ownerKind: "user_private", ownerId: "user",
-    projectId: null, exclusiveBotId: null, schedule: null, nextDueAt: null, status: "active",
+    projectId: null, exclusiveBotId: null,
   } as const;
   const stored = yield* readSubscriptionInTx(subscriptionId);
-  if (
-    stored !== undefined &&
-    Object.entries(authority).some(([key, value]) => stored[key as keyof typeof authority] !== value)
-  ) {
+  if (stored !== undefined && !matchesWorkflowSubscriptionAuthority(stored, authority)) {
     return yield* new WorkflowMilestoneFactError({
       message: "The workflow milestone subscription does not match its host authority",
     });
   }
+  if (stored !== undefined && stored.status !== "active") return;
   const subscription = stored ?? (yield* createSubscriptionInTx({
-    ...authority, subscriptionId, createdAt: occurredAt, updatedAt: occurredAt,
+    ...authority, subscriptionId, schedule: null, nextDueAt: null, status: "active",
+    createdAt: occurredAt, updatedAt: occurredAt,
   }));
   yield* recordObservationThroughSinkInTx({
     subscription, sourceKind, now: occurredAt, cursorValue: milestoneId,

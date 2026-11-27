@@ -10,7 +10,7 @@ import {
   SourceId,
   type ObservationSubscription,
 } from "@exodus/contracts/exodus";
-import { ObservationChangeFeed } from "@exodus/observation-core/feed";
+import { ObservationChangeFeed, ObservationTruthQuery } from "@exodus/observation-core/feed";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -21,6 +21,14 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlitePersistence from "../../../src/persistence/Sqlite.ts";
 import { traceSqlRouting } from "../../persistence/testkit/SqliteRouting.ts";
 import * as Scheduler from "../../../src/scheduling/Scheduler.ts";
+import * as ManagedProjectFolders from "../../../src/project/ManagedProjectFolders.ts";
+import * as SecretRequests from "../../../src/secrets/SecretRequests.ts";
+import * as ThreadLaunchService from "../../../src/orchestration-v2/threads/ThreadLaunchService.ts";
+import * as ThreadManagementService from "../../../src/orchestration-v2/threads/ThreadManagementService.ts";
+import { ScheduledTaskService } from "../../../src/scheduledTasks/ScheduledTaskService.ts";
+import { makeTriggerAccounting } from "../../../src/workflows/stepServices.ts";
+import * as WorkflowStore from "../../../src/workflows/WorkflowStore.ts";
+import * as ScheduledTasksTestkit from "../../scheduledTasks/ScheduledTaskService.testkit.ts";
 import {
   grantProject,
   layer as authorizationLayer,
@@ -58,6 +66,7 @@ import {
   scheduledTaskSubscriptionId,
   webhookCredentialScopeKey,
 } from "../../../src/exodus/observation/webhookObservation.ts";
+import { memoryLedger } from "./core/observationLedger.testkit.ts";
 
 const createdAt = "2026-11-26T00:00:00.000Z";
 const firstDue = "2026-11-26T00:01:00.000Z";
@@ -371,9 +380,9 @@ const webhookInput = {
   },
 } as const;
 
-const seedWebhook = Effect.fn("ObservationFixture.seedWebhook")(function* () {
-  const config = { hookId: webhookInput.hookId };
-  return yield* createSubscriptionInTx(subscription("first-class-webhook", {
+const seedWebhook = Effect.fn("ObservationFixture.seedWebhook")(function* (hookId: string = webhookInput.hookId) {
+  const config = { hookId };
+  return yield* createSubscriptionInTx(subscription(`first-class-webhook:${hookId}`, {
     sourceKind: "builtin.webhook",
     targetKey: webhookSourceDefinition.normalizeTarget(config),
     filterDigest: webhookSourceDefinition.normalizeFilter(config),
@@ -383,6 +392,92 @@ const seedWebhook = Effect.fn("ObservationFixture.seedWebhook")(function* () {
   }));
 });
 const webhookLayer = Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layer);
+const webhookIngressLayer = ScheduledTasksTestkit.layer.pipe(
+  Layer.provide(Layer.mergeAll(
+    Scheduler.layer,
+    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/tmp/projects" }),
+    Layer.mock(SecretRequests.SecretRequests)({}),
+    Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+    Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+  )),
+  Layer.provideMerge(webhookLayer),
+);
+const workflowAccountingLayer = WorkflowStore.layer.pipe(Layer.provideMerge(memoryLedger));
+
+it.effect("rate limits first-class webhook facts per hook before committing to SQLite", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const service = yield* ScheduledTaskService;
+    const first = yield* seedWebhook();
+    const secondHookId = "other-issue-events";
+    const second = yield* seedWebhook(secondHookId);
+    const send = (relayDeliveryId: string, hookId: string = webhookInput.hookId) =>
+      service.triggerWebhook({
+        ...webhookInput.request,
+        hookId,
+        token: webhookInput.token,
+        body: webhookInput.rawBody,
+        relayDeliveryId,
+      });
+    for (let delivery = 0; delivery < 60; delivery++) {
+      const result = yield* send(`accepted-${delivery}`);
+      assert.equal(result._tag === "accepted" && result.outcome, "accepted");
+    }
+    assert.deepEqual(yield* send("excess"), { _tag: "rate_limited", outcome: "rate_limited" });
+    assert.equal((yield* send("different-hook", secondHookId))._tag, "accepted");
+    const factCount = (id: ObservationSubscriptionId) => sql<{ count: number }>`
+      SELECT count(*) AS count FROM exodus_observation_events WHERE subscription_id = ${id}
+    `;
+    assert.deepEqual(yield* factCount(first.subscriptionId), [{ count: 60 }]);
+    assert.deepEqual(yield* factCount(second.subscriptionId), [{ count: 1 }]);
+    assert.equal((yield* readCursorInTx(first.subscriptionId))?.cursorValue, "delivery:relay:accepted-59");
+
+    yield* TestClock.adjust("61 seconds");
+    assert.equal((yield* send("excess"))._tag, "accepted");
+    assert.deepEqual(yield* factCount(first.subscriptionId), [{ count: 61 }]);
+  }).pipe(Effect.provide(webhookIngressLayer)),
+);
+
+const workflowPollSubscriptionId = ObservationSubscriptionId.make(JSON.stringify([
+  JSON.stringify(["coverage", "schedule", "poll"]), null,
+]));
+
+it.effect("keeps original gap bounds on empty and duplicate workflow polls", () =>
+  Effect.gen(function* () {
+    const store = yield* WorkflowStore.WorkflowStore;
+    const accounting = yield* makeTriggerAccounting(store, new Map());
+    const truth = yield* ObservationTruthQuery;
+    const trigger = { kind: "schedule", id: "poll", schedule: { type: "interval", everyMs: 60_000 } } as const;
+    const coverage = {
+      watermarkAt: thirdDue, coverageMode: "history_gap", coveredFromAt: secondDue,
+      coveredToAt: thirdDue, gapReason: "History expired",
+      gapFromAt: createdAt, gapToAt: firstDue, updatedAt: thirdDue, observedCount: 0,
+    } as const;
+    const id = workflowPollSubscriptionId;
+    yield* accounting.record("coverage", trigger, coverage);
+    const empty = yield* truth.readCoverage(id);
+    assert.deepEqual(empty.cursor?.historyGap, {
+      reason: coverage.gapReason, gapFromAt: createdAt, gapThroughAt: firstDue, detectedAt: thirdDue,
+    });
+    const occurrence = { key: "seen-once", occurredAt: thirdDue, title: "Seen once", payload: {} };
+    yield* accounting.record("coverage", trigger, {
+      ...coverage, watermarkAt: fourthDue,
+      coveredToAt: fourthDue, updatedAt: fourthDue, observedCount: 1,
+    }, occurrence);
+    yield* accounting.record("coverage", trigger, {
+      ...coverage, watermarkAt: fifthDue, coveredFromAt: fourthDue, coveredToAt: fifthDue,
+      gapFromAt: firstDue, gapToAt: secondDue, updatedAt: fifthDue, observedCount: 1,
+    }, occurrence);
+    const duplicate = yield* truth.readTruthSnapshot({ subscriptionId: id });
+    assert.lengthOf(duplicate.recentFacts, 1);
+    assert.deepEqual(duplicate.cursor?.historyGap, {
+      reason: coverage.gapReason, gapFromAt: firstDue, gapThroughAt: secondDue, detectedAt: fifthDue,
+    });
+    assert.deepInclude(duplicate.coverage.intervals.at(-1), {
+      coveredFromAt: fourthDue, coveredThroughAt: fifthDue, historyGap: duplicate.cursor?.historyGap ?? null,
+    });
+  }).pipe(Effect.provide(workflowAccountingLayer)),
+);
 
 it.effect("admits an active webhook directly through the fact sink without a scheduled task", () =>
   Effect.gen(function* () {

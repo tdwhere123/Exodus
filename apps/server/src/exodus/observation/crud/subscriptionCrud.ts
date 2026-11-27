@@ -13,9 +13,10 @@ import {
   type ObservationSubscriptionResumeCommand,
   type ObservationSubscriptionUpdateCommand,
 } from "@exodus/contracts/exodus";
-import type { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
+import { BUILTIN_OBSERVATION_SOURCE_KINDS, type EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -30,7 +31,11 @@ import {
   workflowMilestoneSubscriptionPrefix,
 } from "../observationStore.ts";
 import { denyPendingRuleDeliveriesInTx } from "./automationRuleCrud.ts";
-import { isSupportedObservationSourceKind, unsupportedSourceKindError } from "./sourceKindSupport.ts";
+import {
+  canonicalObservationSourceKind,
+  isSupportedObservationSourceKind,
+  unsupportedSourceKindError,
+} from "./sourceKindSupport.ts";
 
 type Registry = EnvironmentSourceRegistry["Service"] | undefined;
 const invalidated = { _tag: "target_invalidated" } as const;
@@ -38,7 +43,33 @@ const unavailable = { _tag: "configuration_unavailable" } as const;
 const resetReason = "Subscription identity or credential scope changed; new baseline required";
 const decodeSubscription = Schema.decodeUnknownEffect(ObservationSubscription);
 const encodeSchedule = Schema.encodeEffect(Schema.fromJsonString(ScheduledTaskSchedule));
+const decodeWebhookTarget = Schema.decodeUnknownOption(Schema.fromJsonString(
+  Schema.Struct({ hookId: Schema.String }),
+));
 const localNow = DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
+
+const hostSubscriptionPrefixes = [
+  workflowMilestoneSubscriptionPrefix,
+  "workflow-milestone:",
+  "workflow-trigger:",
+  "workflow-pull-request:",
+  // Workflow trigger accounting serializes [serializedTriggerTarget, projectId].
+  String.raw`["[\"`,
+  '["scheduled-task",',
+  "pull-request-watches:",
+];
+
+const isHostSubscription = (id: ObservationSubscriptionId) =>
+  hostSubscriptionPrefixes.some((prefix) => id.startsWith(prefix));
+
+function isWorkflowHook(sourceKind: string, targetKey: string): boolean {
+  if (canonicalObservationSourceKind(sourceKind) !== BUILTIN_OBSERVATION_SOURCE_KINDS.webhook) {
+    return false;
+  }
+  const config = Option.getOrUndefined(decodeWebhookTarget(targetKey));
+  const hookId = config?.hookId ?? targetKey.replace(/^webhook:/, "");
+  return hookId.startsWith("wf-");
+}
 
 const validateOwnerInTx = Effect.fn("ObservationCrud.validateSubscriptionOwner")(function* (
   sub: Pick<ObservationSubscription, "projectId" | "exclusiveBotId" | "ownerKind" | "ownerId">,
@@ -82,7 +113,7 @@ export const createSubscription = Effect.fn("ObservationCrud.createSubscription"
   registry: Registry,
 ) {
   const subscriptionId = payload.subscriptionId ?? ObservationSubscriptionId.make(uuidV4Unsafe());
-  if (subscriptionId.startsWith(workflowMilestoneSubscriptionPrefix)) {
+  if (isHostSubscription(subscriptionId) || isWorkflowHook(payload.sourceKind, payload.targetKey)) {
     return yield* Effect.fail(invalidated);
   }
   if (!isSupportedObservationSourceKind(payload.sourceKind, registry)) {
@@ -235,10 +266,17 @@ export const updateSubscription = Effect.fn("ObservationCrud.updateSubscription"
   registry: Registry,
 ) {
   const current = yield* readForMutation(envelope);
+  const { payload } = envelope;
+  if (
+    isHostSubscription(current.subscriptionId) ||
+    isWorkflowHook(current.sourceKind, current.targetKey) ||
+    isWorkflowHook(current.sourceKind, payload.targetKey ?? current.targetKey)
+  ) {
+    return yield* Effect.fail(invalidated);
+  }
   if (!isSupportedObservationSourceKind(current.sourceKind, registry)) {
     return yield* Effect.fail(unsupportedSourceKindError(current.sourceKind));
   }
-  const { payload } = envelope;
   const schedule = payload.schedule === undefined ? current.schedule : payload.schedule;
   const nextDueAt =
     payload.nextDueAt !== undefined

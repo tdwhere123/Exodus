@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { recordObservationThroughSinkInTx } from "../../exodus/observation/core/observationCommit.ts";
+import { matchesWorkflowSubscriptionAuthority } from "../../exodus/observation/core/workflowMilestoneFacts.ts";
 import {
   createSubscriptionInTx,
   readCursorInTx,
@@ -11,6 +12,7 @@ import {
 } from "../../exodus/observation/observationStore.ts";
 import { standingOf, type WorkflowForge } from "../../workflows/WorkflowForge.ts";
 import { StepReferences } from "../../workflows/runReferences.ts";
+import { WorkflowInputError } from "../../workflows/Workflows.ts";
 import type { ReferenceInput } from "../../workflows/WorkflowStore.ts";
 import {
   parsePullRequestWait,
@@ -56,14 +58,22 @@ export function makeWorkflowWaitCollector(forge: WorkflowForge["Service"]) {
           AND r.status = 'waiting' AND r.ended_at IS NULL
       `;
       if (active === undefined) return;
-      const sub = (yield* readSubscriptionInTx(subscriptionId)) ??
-        (yield* createSubscriptionInTx({
-          subscriptionId, sourceKind, targetKey: detail.url, credentialScopeKey: projectId,
-          filterDigest: "workflow-wait", ownerKind: "project", ownerId: projectId,
-          projectId, exclusiveBotId: null, schedule: null, nextDueAt: null,
-          status: "active", createdAt: at, updatedAt: at,
-        }));
-      if (sub.projectId !== projectId) return;
+      const authority = {
+        sourceKind, targetKey: detail.url, credentialScopeKey: projectId,
+        filterDigest: "workflow-wait", ownerKind: "project", ownerId: projectId,
+        projectId, exclusiveBotId: null,
+      } as const;
+      const stored = yield* readSubscriptionInTx(subscriptionId);
+      if (stored !== undefined && !matchesWorkflowSubscriptionAuthority(stored, authority)) {
+        return yield* new WorkflowInputError({
+          problem: "The pull request wait subscription does not match its host authority.",
+        });
+      }
+      if (stored !== undefined && stored.status !== "active") return;
+      const sub = stored ?? (yield* createSubscriptionInTx({
+        ...authority, subscriptionId, schedule: null, nextDueAt: null,
+        status: "active", createdAt: at, updatedAt: at,
+      }));
       yield* recordObservationThroughSinkInTx({
         subscription: sub, sourceKind, now: at, cursorValue: at,
         fact: {

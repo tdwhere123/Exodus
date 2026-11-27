@@ -42,7 +42,7 @@ export const webhookCredentialScopeKey = Effect.fn("WebhookObservation.credentia
   },
 );
 
-const drainAfterCommit = drainAutomationFeed().pipe(
+export const drainCommittedWebhookObservations = drainAutomationFeed().pipe(
   Effect.catchCause((cause) => Effect.logWarning("Automation feed consumption failed", { cause })),
 );
 
@@ -55,6 +55,7 @@ const webhookHistoryGap = (now: string) => ({
 
 type WebhookObservationOutcome =
   | "not_found"
+  | "rate_limited"
   | "accepted"
   | "duplicate"
   | "rejected_signature"
@@ -63,6 +64,7 @@ type WebhookObservationOutcome =
 
 const rejectedWebhookResults = {
   not_found: { _tag: "not_found" },
+  rate_limited: { _tag: "rate_limited", outcome: "rate_limited" },
   rejected_signature: { _tag: "rejected_signature" },
   expired: { _tag: "expired" },
 } as const;
@@ -76,6 +78,7 @@ export const recordWebhookObservation = Effect.fn("WebhookObservation.admit")(fu
   readonly now: string;
   readonly relayReceivedAt: string | null;
   readonly offlineBatch?: string | undefined;
+  readonly admit?: Effect.Effect<boolean>;
 }) {
   const { hookId, token, now } = input;
   if (token.length < 32) return "not_found" as const;
@@ -92,6 +95,7 @@ export const recordWebhookObservation = Effect.fn("WebhookObservation.admit")(fu
       ORDER BY subscription_id
     `;
     let outcome: WebhookObservationOutcome = "not_found";
+    let admitted = false;
     for (const { subscriptionId } of matches) {
       const subscription = yield* readSubscriptionInTx(subscriptionId);
       if (subscription === undefined) continue;
@@ -136,6 +140,10 @@ export const recordWebhookObservation = Effect.fn("WebhookObservation.admit")(fu
         }
         continue;
       }
+      if (!admitted) {
+        if (input.admit !== undefined && !(yield* input.admit)) return "rate_limited" as const;
+        admitted = true;
+      }
       const fact = yield* recordObservationThroughSinkInTx({
         subscription,
         sourceKind: webhookKind,
@@ -157,7 +165,7 @@ export const recordWebhookObservation = Effect.fn("WebhookObservation.admit")(fu
       if (fact.kind === "recorded") outcome = "accepted";
       else if (outcome !== "accepted") outcome = "duplicate";
     }
-    if (outcome === "accepted") yield* sql.afterCommit(drainAfterCommit);
+    if (outcome === "accepted") yield* sql.afterCommit(drainCommittedWebhookObservations);
     return outcome;
   })).pipe(Effect.map((outcome): WebhookObservationOutcome => outcome));
 });
@@ -171,6 +179,7 @@ export const ingestFirstClassWebhook = Effect.fn("WebhookObservation.ingest")(fu
     readonly receivedAt?: string;
   },
   startupAt: DateTime.DateTime,
+  admit: (nowMs: number) => Effect.Effect<boolean>,
 ) {
   const now = yield* DateTime.now;
   const receivedAt = request.receivedAt === undefined
@@ -188,6 +197,7 @@ export const ingestFirstClassWebhook = Effect.fn("WebhookObservation.ingest")(fu
     request,
     rawBody: request.body,
     deliveryId,
+    admit: admit(DateTime.toEpochMillis(now)),
     now: DateTime.formatIso(now),
     relayReceivedAt: receivedAt === undefined ? null : DateTime.formatIso(DateTime.toUtc(receivedAt)),
     offlineBatch: receivedAt !== undefined &&
@@ -283,7 +293,7 @@ export const recordScheduledWebhookInTx = Effect.fn("WebhookObservation.record")
   });
   const [fact] = batch.facts;
   if (fact === undefined) return yield* Effect.die("Accepted webhook has no observation fact");
-  const result = yield* recordObservationThroughSinkInTx({
+  return yield* recordObservationThroughSinkInTx({
     subscription,
     sourceKind,
     fact,
@@ -298,8 +308,6 @@ export const recordScheduledWebhookInTx = Effect.fn("WebhookObservation.record")
     },
     notificationView: true,
   });
-  if (result.kind === "recorded") yield* sql.afterCommit(drainAfterCommit);
-  return result;
 });
 
 export const recordScheduledObservationInTx = Effect.fn("ScheduledObservation.record")(
@@ -358,7 +366,7 @@ export const recordScheduledObservationInTx = Effect.fn("ScheduledObservation.re
     });
     if (fact.kind === "recorded") {
       const sql = yield* SqlClient.SqlClient;
-      yield* sql.afterCommit(drainAfterCommit);
+      yield* sql.afterCommit(drainCommittedWebhookObservations);
     }
     return fact;
   },
