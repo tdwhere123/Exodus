@@ -17,6 +17,7 @@ import type {
 import type { BotModelReadiness, BotSkillConfig } from "@exodus/contracts/bot";
 import type {
   ChapterAnchorProjection,
+  ConversationReadState,
   ForkProjection,
   RecipientDelivery,
   Room,
@@ -58,6 +59,7 @@ export interface DomainProjectionState {
   readonly workDeliveries: Readonly<Record<string, WorkDeliveryProjection>>;
   readonly chapterAnchors: Readonly<Record<string, ChapterAnchorProjection>>;
   readonly forks: Readonly<Record<string, ForkProjection>>;
+  readonly conversationReadStates: Readonly<Record<string, ConversationReadState>>;
   readonly rooms: Readonly<Record<string, Room>>;
   readonly roomMembers: Readonly<Record<string, RoomMember>>;
   readonly roomMessages: Readonly<Record<string, RoomMessage>>;
@@ -82,6 +84,7 @@ export const emptyDomainProjectionState: DomainProjectionState = {
   workDeliveries: {},
   chapterAnchors: {},
   forks: {},
+  conversationReadStates: {},
   rooms: {},
   roomMembers: {},
   roomMessages: {},
@@ -204,6 +207,7 @@ function applySnapshotPage(
       workDeliveries: pages.flatMap((snapshot) => snapshot.workDeliveries ?? []),
       chapterAnchors: pages.flatMap((snapshot) => snapshot.chapterAnchors ?? []),
       forks: pages.flatMap((snapshot) => snapshot.forks ?? []),
+      conversationReadStates: pages.flatMap((snapshot) => snapshot.conversationReadStates ?? []),
       rooms: pages.flatMap((snapshot) => snapshot.rooms ?? []),
       roomMembers: pages.flatMap((snapshot) => snapshot.roomMembers ?? []),
       roomMessages: pages.flatMap((snapshot) => snapshot.roomMessages ?? []),
@@ -255,6 +259,11 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
     versionOf,
   );
   const forks = indexBy(snapshot.forks ?? [], (fork) => fork.forkConversationId, versionOf);
+  const conversationReadStates = indexBy(
+    snapshot.conversationReadStates ?? [],
+    (readState) => readState.conversationId,
+    versionOf,
+  );
   const rooms = indexBy(snapshot.rooms ?? [], (room) => room.roomId, revisionOf);
   const roomMembers = indexBy(
     snapshot.roomMembers ?? [],
@@ -304,6 +313,7 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
     workDeliveries,
     chapterAnchors,
     forks,
+    conversationReadStates,
     rooms,
     roomMembers,
     roomMessages,
@@ -320,6 +330,7 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
       ...watermarkMap("work_delivery", workDeliveries, versionOf),
       ...watermarkMap("chapter_anchor", chapterAnchors, versionOf),
       ...watermarkMap("fork", forks, versionOf),
+      ...watermarkMap("conversation_read_state", conversationReadStates, versionOf),
       ...watermarkMap("room", rooms, revisionOf),
       ...watermarkMap("room_member", roomMembers, revisionOf),
       ...watermarkMap("room_message", roomMessages, revisionOf),
@@ -590,6 +601,7 @@ const projectionTables = {
   work_delivery: "workDeliveries",
   chapter_anchor: "chapterAnchors",
   fork: "forks",
+  conversation_read_state: "conversationReadStates",
   room: "rooms",
   room_member: "roomMembers",
   room_message: "roomMessages",
@@ -625,6 +637,8 @@ function entityKey(entity: DomainProjectionUpsert | DomainProjectionKey): string
       return ("value" in entity ? entity.value : entity).anchorId;
     case "fork":
       return ("value" in entity ? entity.value : entity).forkConversationId;
+    case "conversation_read_state":
+      return ("value" in entity ? entity.value : entity).conversationId;
     case "room":
       return ("value" in entity ? entity.value : entity).roomId;
     case "room_member": {

@@ -17,6 +17,7 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import {
+  BUILD_MIGRATION_HEAD,
   hasPendingMigrations,
   migrationManifest,
   runMigrations,
@@ -67,14 +68,15 @@ const unchangedSchema = (rows: ReadonlyArray<SchemaEntry>) =>
   normalizeSchema(
     rows.filter(
       ({ type, name, tbl_name }) =>
-        !revisedObservationTables.has(tbl_name) ||
-        (type !== "table" &&
-          tbl_name !== "exodus_observation_changes" &&
-          tbl_name !== "exodus_observation_baselines" &&
-          tbl_name !== "exodus_observation_consumer_cursors" &&
-          tbl_name !== "exodus_observation_entities" &&
-          name !== "exodus_observation_events_append_change" &&
-          name !== "exodus_observation_coverage_append_change"),
+        tbl_name !== "exodus_conversation_read_cursors" &&
+        (!revisedObservationTables.has(tbl_name) ||
+          (type !== "table" &&
+            tbl_name !== "exodus_observation_changes" &&
+            tbl_name !== "exodus_observation_baselines" &&
+            tbl_name !== "exodus_observation_consumer_cursors" &&
+            tbl_name !== "exodus_observation_entities" &&
+            name !== "exodus_observation_events_append_change" &&
+            name !== "exodus_observation_coverage_append_change")),
     ),
   );
 
@@ -382,6 +384,7 @@ describe("runMigrations", () => {
         [15, "ObservationTruthLedger"],
         [16, "ObservationLedgerHardening"],
         [17, "ObservationLedgerGenerationRepair"],
+        [18, "ConversationReadCursors"],
       ]);
       assert.isFalse(yield* hasPendingMigrations);
     }).pipe(Effect.provide(sqlite)),
@@ -935,7 +938,7 @@ describe("runMigrations", () => {
         yield* seedStaleBaselineEntity();
         assert.deepStrictEqual((yield* readHistory).at(-1), [16, "ObservationLedgerHardening"]);
 
-        assert.deepStrictEqual(yield* runMigrations(), [[17, "ObservationLedgerGenerationRepair"]]);
+        assert.deepStrictEqual(yield* runMigrations(), migrationManifest.filter(([id]) => id > 16));
         assert.deepStrictEqual(yield* readHistory, migrationManifest);
         assert.deepStrictEqual(
           yield* sql`
@@ -1037,7 +1040,7 @@ describe("runMigrations", () => {
       assert.deepStrictEqual(refilled?.state, delayed.stateSnapshot);
       assert.deepStrictEqual(refilled?.sourceRef, delayedReceipt.recordedFacts[0]!.sourceRef);
 
-      assert.deepStrictEqual(yield* runMigrations(), [[17, "ObservationLedgerGenerationRepair"]]);
+      assert.deepStrictEqual(yield* runMigrations(), migrationManifest.filter(([id]) => id > 16));
       const repaired = yield* query.readTruthSnapshot(observationScope);
       assert.deepStrictEqual(repaired.entities, originalEntities);
       assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
@@ -1114,7 +1117,7 @@ describe("runMigrations", () => {
       assert.deepStrictEqual(removed!.sourceRef, receipt.recordedFacts[0]!.sourceRef);
       assert.deepStrictEqual(kept!.sourceRef, receipt.recordedFacts[1]!.sourceRef);
 
-      assert.deepStrictEqual(yield* runMigrations(), [[17, "ObservationLedgerGenerationRepair"]]);
+      assert.deepStrictEqual(yield* runMigrations(), migrationManifest.filter(([id]) => id > 16));
       const repaired = yield* query.readTruthSnapshot(observationScope);
       assert.deepStrictEqual(repaired.baseline, replacement);
       assert.deepStrictEqual(repaired.entities, [...original.entities, kept!]);
@@ -1176,7 +1179,7 @@ describe("runMigrations", () => {
       ]);
       assert.deepStrictEqual((yield* readHistory).at(-1), [16, "ObservationLedgerHardening"]);
 
-      assert.deepStrictEqual(yield* runMigrations(), [[17, "ObservationLedgerGenerationRepair"]]);
+      assert.deepStrictEqual(yield* runMigrations(), migrationManifest.filter(([id]) => id > 16));
       assert.deepStrictEqual(yield* readEvents, [
         { eventId: firstFact.eventId, dedupeKey, generation: 2 },
         {
@@ -1570,3 +1573,191 @@ it.effect("uses the retained indexes for scheduled task reads", () =>
     }
   }).pipe(Effect.provide(sqlite)),
 );
+
+describe("migration 018 conversation read cursors", () => {
+  it.effect(
+    "registers migration 018 and enforces read cursor integrity and monotonicity",
+    () =>
+      Effect.gen(function* () {
+        assert.strictEqual(BUILD_MIGRATION_HEAD, 18);
+        assert.deepStrictEqual(migrationManifest.at(-1)?.slice(0, 2), [
+          18,
+          "ConversationReadCursors",
+        ]);
+
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations();
+        yield* sql`PRAGMA foreign_keys = ON`;
+
+        yield* sql`
+          INSERT INTO exodus_bots (
+            bot_id, name, identity_color, lifecycle, deletion_barrier_at, version, created_at, updated_at
+          ) VALUES ('bot-1', 'Bot One', 'green', 'active', NULL, 1, ${now}, ${now})
+        `;
+        yield* sql`
+          INSERT INTO exodus_conversations (
+            conversation_id, kind, bot_id, room_id, version, created_at, updated_at
+          ) VALUES
+            ('conv-main', 'main', 'bot-1', NULL, 1, ${now}, ${now}),
+            ('conv-room', 'room', NULL, 'room-1', 1, ${now}, ${now}),
+            ('conv-fork', 'fork', 'bot-1', NULL, 1, ${now}, ${now})
+        `;
+        yield* sql`
+          INSERT INTO exodus_execution_bindings (
+            binding_id, conversation_id, bot_id, kind, generation, project_id, cwd,
+            thread_id, status, version, created_at, updated_at
+          ) VALUES (
+            'bind-1', 'conv-main', 'bot-1', 'bot_main', 1, NULL, '/workspace',
+            'th-main-1', 'valid', 1, ${now}, ${now}
+          )
+        `;
+        yield* sql`
+          INSERT INTO exodus_rooms (
+            room_id, conversation_id, name, coordinator_bot_id, project_id, next_seq, revision, created_at, updated_at
+          ) VALUES ('room-1', 'conv-room', 'Room One', 'bot-1', NULL, 3, 1, ${now}, ${now})
+        `;
+        yield* sql`
+          INSERT INTO exodus_source_refs (
+            source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+            author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
+          ) VALUES (
+            'src-rmsg-2', 'room', 'room-1', 'room_message', 'room-1', 'rmsg-2',
+            'bot', 'bot-1', 1, 'digest-2', 'committed', ${now}, NULL
+          )
+        `;
+        yield* sql`
+          INSERT INTO exodus_room_messages (
+            message_id, room_id, seq, author_kind, author_bot_id, source_id, revision,
+            publication_status, mentions_json, body_text, created_at, updated_at
+          ) VALUES (
+            'rmsg-2', 'room-1', 2, 'bot', 'bot-1', 'src-rmsg-2', 1,
+            'committed', '[]', 'Hello room', ${now}, ${now}
+          )
+        `;
+
+        // Valid Main row with timeline anchor and read-ahead JSON
+        yield* sql`
+          INSERT INTO exodus_conversation_read_cursors (
+            conversation_id, conversation_kind, anchor_binding_id, anchor_turn_item_id,
+            anchor_message_id, anchor_effective_time_ms, read_ahead_anchors_json,
+            room_id, room_committed_seq, room_message_id, room_read_ahead_seqs_json,
+            last_device_source, cursor_version, marked_at, updated_at
+          ) VALUES (
+            'conv-main', 'main', 'bind-1', 'item-1',
+            'msg-1', 1000, '[{"bindingId":"bind-1","turnItemId":"item-2","messageId":"msg-2"}]',
+            NULL, NULL, NULL, '[]',
+            'web-1', 1, ${now}, ${now}
+          )
+        `;
+
+        // Valid Room row starting at watermark 0 (pre-commit watermark + read-ahead)
+        yield* sql`
+          INSERT INTO exodus_conversation_read_cursors (
+            conversation_id, conversation_kind, anchor_binding_id, anchor_turn_item_id,
+            anchor_message_id, anchor_effective_time_ms, read_ahead_anchors_json,
+            room_id, room_committed_seq, room_message_id, room_read_ahead_seqs_json,
+            last_device_source, cursor_version, marked_at, updated_at
+          ) VALUES (
+            'conv-room', 'room', NULL, NULL,
+            NULL, NULL, '[]',
+            'room-1', 0, NULL, '[2]',
+            'desktop-1', 1, ${now}, ${now}
+          )
+        `;
+
+        // Reject cross-kind field mixing (CHECK constraint)
+        const mixedInsertError = yield* sql`
+          INSERT INTO exodus_conversation_read_cursors (
+            conversation_id, conversation_kind, anchor_binding_id, anchor_turn_item_id,
+            anchor_message_id, anchor_effective_time_ms, read_ahead_anchors_json,
+            room_id, room_committed_seq, room_message_id, room_read_ahead_seqs_json,
+            last_device_source, cursor_version, marked_at, updated_at
+          ) VALUES (
+            'conv-fork', 'fork', 'bind-1', 'item-3',
+            NULL, 2000, '[]',
+            'room-1', 1, NULL, '[]',
+            NULL, 1, ${now}, ${now}
+          )
+        `.pipe(Effect.flip);
+        assert.isDefined(mixedInsertError);
+
+        // Reject unknown conversation target (FOREIGN KEY / trigger)
+        const missingTargetError = yield* sql`
+          INSERT INTO exodus_conversation_read_cursors (
+            conversation_id, conversation_kind, anchor_binding_id, anchor_turn_item_id,
+            anchor_message_id, anchor_effective_time_ms, read_ahead_anchors_json,
+            room_id, room_committed_seq, room_message_id, room_read_ahead_seqs_json,
+            last_device_source, cursor_version, marked_at, updated_at
+          ) VALUES (
+            'conv-missing', 'main', NULL, NULL,
+            NULL, NULL, '[]',
+            NULL, NULL, NULL, '[]',
+            NULL, 1, ${now}, ${now}
+          )
+        `.pipe(Effect.flip);
+        assert.isDefined(missingTargetError);
+
+        // Reject binding belonging to another conversation (BEFORE INSERT trigger)
+        const foreignBindingError = yield* sql`
+          INSERT INTO exodus_conversation_read_cursors (
+            conversation_id, conversation_kind, anchor_binding_id, anchor_turn_item_id,
+            anchor_message_id, anchor_effective_time_ms, read_ahead_anchors_json,
+            room_id, room_committed_seq, room_message_id, room_read_ahead_seqs_json,
+            last_device_source, cursor_version, marked_at, updated_at
+          ) VALUES (
+            'conv-fork', 'fork', 'bind-1', 'item-1',
+            NULL, 1000, '[]',
+            NULL, NULL, NULL, '[]',
+            NULL, 1, ${now}, ${now}
+          )
+        `.pipe(Effect.flip);
+        assert.isDefined(foreignBindingError);
+
+        // Reject mismatched conversation kind (FOREIGN KEY on (conversation_id, conversation_kind))
+        const wrongKindError = yield* sql`
+          INSERT INTO exodus_conversation_read_cursors (
+            conversation_id, conversation_kind, anchor_binding_id, anchor_turn_item_id,
+            anchor_message_id, anchor_effective_time_ms, read_ahead_anchors_json,
+            room_id, room_committed_seq, room_message_id, room_read_ahead_seqs_json,
+            last_device_source, cursor_version, marked_at, updated_at
+          ) VALUES (
+            'conv-fork', 'main', NULL, NULL,
+            NULL, NULL, '[]',
+            NULL, NULL, NULL, '[]',
+            NULL, 1, ${now}, ${now}
+          )
+        `.pipe(Effect.flip);
+        assert.isDefined(wrongKindError);
+
+        // Reject immutable column update and version / room_committed_seq regression (BEFORE UPDATE trigger)
+        const immutableKindError = yield* sql`
+          UPDATE exodus_conversation_read_cursors
+          SET conversation_kind = 'fork', cursor_version = 2
+          WHERE conversation_id = 'conv-main'
+        `.pipe(Effect.flip);
+        assert.isDefined(immutableKindError);
+
+        const versionRegressionError = yield* sql`
+          UPDATE exodus_conversation_read_cursors
+          SET cursor_version = 1
+          WHERE conversation_id = 'conv-main'
+        `.pipe(Effect.flip);
+        assert.isDefined(versionRegressionError);
+
+        yield* sql`
+          UPDATE exodus_conversation_read_cursors
+          SET room_committed_seq = 2, room_message_id = 'rmsg-2', room_read_ahead_seqs_json = '[]',
+              cursor_version = 2, updated_at = ${now}
+          WHERE conversation_id = 'conv-room'
+        `;
+
+        const roomSeqRegressionError = yield* sql`
+          UPDATE exodus_conversation_read_cursors
+          SET room_committed_seq = 1, cursor_version = 3, updated_at = ${now}
+          WHERE conversation_id = 'conv-room'
+        `.pipe(Effect.flip);
+        assert.isDefined(roomSeqRegressionError);
+        assert.deepEqual(yield* sql`PRAGMA foreign_key_check`, []);
+      }).pipe(Effect.provide(sqlite)),
+  );
+});

@@ -31,6 +31,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { OrchestrationEventStore } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import * as DomainEvents from "../../../platform/sqlite/DomainEvents.ts";
+import { readRoomReadStateChangeInTx } from "../../read-cursor/readCursorStore.ts";
 
 type PositiveIntValue = typeof PositiveInt.Type;
 
@@ -487,7 +488,15 @@ export const commitRoomReplyInTx = Effect.fn("RoomReplyPublisher.commitInTx")(fu
     RETURNING ${sql.unsafe(ROOM_MESSAGE_COLUMNS)}
   `;
   const message = yield* decodeRoomMessageRow(row!);
-  return { kind: "committed", message, changes: [roomMessageChange(message)] };
+  const readStateChange = yield* readRoomReadStateChangeInTx(sql, input.roomId);
+  return {
+    kind: "committed",
+    message,
+    changes: [
+      roomMessageChange(message),
+      ...(readStateChange === undefined ? [] : [readStateChange]),
+    ],
+  };
 });
 
 export const beginRoomReply = Effect.fn("RoomReplyPublisher.begin")(function* (

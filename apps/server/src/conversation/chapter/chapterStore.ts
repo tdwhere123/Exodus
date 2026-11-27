@@ -172,6 +172,8 @@ export interface ConversationTimelineEntry {
   readonly runId: RunId | null;
   readonly messageId: MessageId | null;
   readonly itemType: OrchestrationV2TurnItem["type"];
+  readonly itemStatus: OrchestrationV2TurnItem["status"];
+  readonly messageStreaming: boolean;
   readonly ordinal: number;
   readonly updatedAt: string;
   readonly createdAt: string;
@@ -431,6 +433,8 @@ function buildCrossBindingTimelineEntries(
         runId: entry.runId,
         messageId: entry.messageId,
         itemType: entry.itemType,
+        itemStatus: entry.itemStatus,
+        messageStreaming: entry.messageStreaming,
         ordinal: entry.ordinal,
         updatedAt: entry.updatedAt,
         createdAt: IsoDateTime.make(entry.rawTimestamp),
@@ -458,6 +462,8 @@ function buildCrossBindingTimelineEntries(
     runId: entry.runId,
     messageId: entry.messageId,
     itemType: entry.itemType,
+    itemStatus: entry.itemStatus,
+    messageStreaming: entry.messageStreaming,
     ordinal: entry.ordinal,
     updatedAt: entry.updatedAt,
     createdAt: entry.createdAt,

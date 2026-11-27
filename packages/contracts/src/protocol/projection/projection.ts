@@ -32,6 +32,7 @@ import {
   WorkItemId,
 } from "../identity/ids.ts";
 import { RecipientDelivery, Room, RoomMember, RoomMessage } from "../../conversation/room/room.ts";
+import { ConversationReadState } from "../../conversation/read-cursor/readCursor.ts";
 import { ChapterAnchorProjection } from "../../conversation/timeline/timeline.ts";
 import { WorkAttemptProjection, WorkDeliveryProjection, WorkItemProjection } from "../../work/item/work.ts";
 
@@ -60,6 +61,7 @@ export const DomainProjectionSnapshot = Schema.Struct({
   workDeliveries: Schema.optionalKey(Schema.Array(WorkDeliveryProjection)),
   chapterAnchors: Schema.optionalKey(Schema.Array(ChapterAnchorProjection)),
   forks: Schema.optionalKey(Schema.Array(ForkProjection)),
+  conversationReadStates: Schema.optionalKey(Schema.Array(ConversationReadState)),
 });
 export type DomainProjectionSnapshot = typeof DomainProjectionSnapshot.Type;
 
@@ -80,6 +82,10 @@ export const DomainProjectionKey = Schema.Union([
   Schema.Struct({ entity: Schema.Literal("work_delivery"), deliveryId: DeliveryId }),
   Schema.Struct({ entity: Schema.Literal("chapter_anchor"), anchorId: AnchorId }),
   Schema.Struct({ entity: Schema.Literal("fork"), forkConversationId: ConversationId }),
+  Schema.Struct({
+    entity: Schema.Literal("conversation_read_state"),
+    conversationId: ConversationId,
+  }),
 ]);
 export type DomainProjectionKey = typeof DomainProjectionKey.Type;
 
@@ -104,6 +110,10 @@ export const DomainProjectionEntity = Schema.Union([
   Schema.Struct({ entity: Schema.Literal("work_delivery"), value: WorkDeliveryProjection }),
   Schema.Struct({ entity: Schema.Literal("chapter_anchor"), value: ChapterAnchorProjection }),
   Schema.Struct({ entity: Schema.Literal("fork"), value: ForkProjection }),
+  Schema.Struct({
+    entity: Schema.Literal("conversation_read_state"),
+    value: ConversationReadState,
+  }),
 ]);
 export type DomainProjectionEntity = typeof DomainProjectionEntity.Type;
 

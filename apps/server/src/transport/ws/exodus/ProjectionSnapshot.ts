@@ -25,6 +25,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import * as ProviderRegistry from "../../../execution/provider/registry/ProviderRegistry.ts";
 import { evaluateBotModelReadiness } from "../../../bot/readiness/botModelReadiness.ts";
 import { readForkSnapshotBatchInTx } from "../../../conversation/fork/forkStore.ts";
+import { readConversationReadStatesPageInTx } from "../../../conversation/read-cursor/readCursorQuery.ts";
 
 type SnapshotItem = Extract<DomainProjectionStreamItem, { kind: "snapshot" }>;
 type SnapshotRows = Partial<
@@ -499,6 +500,27 @@ const readForkSnapshotPages = Effect.fn("ExodusProjection.readForkPages")(functi
   }
 });
 
+const readConversationReadStateSnapshotPages = Effect.fn(
+  "ExodusProjection.readConversationReadStatePages",
+)(function* (
+  sql: SqlClient.SqlClient,
+  pageSize: number,
+  stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
+) {
+  let afterConversationId: string | undefined;
+  while (true) {
+    const conversationReadStates = yield* readConversationReadStatesPageInTx(
+      sql,
+      afterConversationId,
+      pageSize,
+    );
+    if (conversationReadStates.length === 0) return;
+    yield* stage({ conversationReadStates });
+    if (conversationReadStates.length < pageSize) return;
+    afterConversationId = conversationReadStates.at(-1)?.conversationId;
+  }
+});
+
 const readRoomEntityPages = Effect.fn("ExodusProjection.readRoomEntityPages")(function* (
   sql: SqlClient.SqlClient,
   pageSize: number,
@@ -665,6 +687,7 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
     workDeliveries: [],
     chapterAnchors: [],
     forks: [],
+    conversationReadStates: [],
   };
   let page = 0;
   let pending: DomainProjectionSnapshot | undefined;
@@ -705,6 +728,7 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
   yield* readWorkSnapshotPages(sql, pageSize, stage);
   yield* readChapterAnchorSnapshotPages(sql, pageSize, stage);
   yield* readForkSnapshotPages(sql, pageSize, stage);
+  yield* readConversationReadStateSnapshotPages(sql, pageSize, stage);
   return {
     kind: "snapshot",
     page,

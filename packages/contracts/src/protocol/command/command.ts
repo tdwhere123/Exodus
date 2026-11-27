@@ -133,6 +133,12 @@ import {
   ChapterRenameMarkCommand,
 } from "../../conversation/timeline/timeline.ts";
 import {
+  ConversationMarkAllReadCommand,
+  ConversationMarkReadCommand,
+  ConversationReadCursorCommand,
+  ConversationReadCursorCommandDescriptors,
+} from "../../conversation/read-cursor/readCursor.ts";
+import {
   WorkAnswerRuntimeRequestCommand,
   WorkCancelCommand,
   WorkCommand,
@@ -210,6 +216,10 @@ const ExodusCommandCatalog = {
     [ChapterRenameMarkCommand]: commandPolicy(TargetInvalidated, PermissionDenied, VersionConflict),
     [ChapterDeleteMarkCommand]: commandPolicy(TargetInvalidated, PermissionDenied, VersionConflict),
   }),
+  ...completeCommandDescriptors(ConversationReadCursorCommandDescriptors, {
+    [ConversationMarkReadCommand]: humanCommandPolicy(TargetInvalidated),
+    [ConversationMarkAllReadCommand]: humanCommandPolicy(TargetInvalidated),
+  }),
   ...RoomCommandDescriptors,
   ...completeCommandDescriptors(ForkCommandDescriptors, {
     [ForkCreateNativeCommand]: commandPolicy(TargetInvalidated, PermissionDenied),
@@ -260,6 +270,7 @@ export const CommandEnvelope = Schema.Union([
   MainCommand,
   SegmentCommand,
   ChapterCommand,
+  ConversationReadCursorCommand,
   RoomCommand,
   ForkCommand,
   WorkCommand,
@@ -318,6 +329,10 @@ const ChapterCommandReceipt = Schema.Union([
   makeCommandReceiptSchema(ExodusCommandCatalog[ChapterCreateMarkCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[ChapterRenameMarkCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[ChapterDeleteMarkCommand]),
+]);
+const ConversationReadCursorCommandReceipt = Schema.Union([
+  makeCommandReceiptSchema(ExodusCommandCatalog[ConversationMarkReadCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[ConversationMarkAllReadCommand]),
 ]);
 const RoomCommandReceipt = Schema.Union([
   makeCommandReceiptSchema(ExodusCommandCatalog[RoomCreateCommand]),
@@ -385,6 +400,7 @@ export const CommandReceipt = Schema.Union([
   MainCommandReceipt,
   SegmentCommandReceipt,
   ChapterCommandReceipt,
+  ConversationReadCursorCommandReceipt,
   RoomCommandReceipt,
   ForkCommandReceipt,
   WorkCommandReceipt,

@@ -20,6 +20,7 @@ import { fingerprintRequest, insertInternalReceipt } from "../../../protocol/com
 import { readWorkItemInTx } from "../../../work/item/workStore.ts";
 import type { WorkerActor } from "../../../work/attempt/workAdmission.ts";
 import { WorkService } from "../../../work/item/workService.ts";
+import { readRoomReadStateChangeInTx } from "../../read-cursor/readCursorStore.ts";
 import {
   ROOM_MESSAGE_COLUMNS,
   type RoomMessageRow,
@@ -251,6 +252,7 @@ const insertDisclosedWorkerMessageInTx = Effect.fn("RoomWorkerDisclosure.insertM
     RETURNING ${sql.unsafe(ROOM_MESSAGE_COLUMNS)}
   `;
   const message = yield* decodeRoomMessageRow(row!);
+  const readStateChange = yield* readRoomReadStateChangeInTx(sql, roomId);
   return {
     value: {
       kind: "disclosed",
@@ -260,7 +262,10 @@ const insertDisclosedWorkerMessageInTx = Effect.fn("RoomWorkerDisclosure.insertM
       roomId,
       workItemId: workItem.workItemId,
     } satisfies RoomWorkerDisclosureResult,
-    changes: [roomMessageChange(message)],
+    changes: [
+      roomMessageChange(message),
+      ...(readStateChange === undefined ? [] : [readStateChange]),
+    ],
   };
 });
 

@@ -407,6 +407,8 @@ export interface VisibleThreadTurnEntry {
   readonly runId: RunId | null;
   readonly messageId: MessageId | null;
   readonly itemType: OrchestrationV2TurnItem["type"];
+  readonly itemStatus: OrchestrationV2TurnItem["status"];
+  readonly messageStreaming: boolean;
   readonly ordinal: number;
   readonly updatedAt: string;
   readonly rawTimestamp: string;
@@ -431,10 +433,12 @@ type MultiThreadTurnItemRow = {
   readonly run_id: string | null;
   readonly node_id: string | null;
   readonly type: OrchestrationV2TurnItem["type"];
+  readonly status: OrchestrationV2TurnItem["status"];
   readonly ordinal: number;
   readonly updated_at: string;
   readonly input_intent: OrchestrationV2UserMessageInputIntent | null;
   readonly message_id: string | null;
+  readonly message_streaming: number | null;
   readonly raw_timestamp: string;
 };
 
@@ -501,6 +505,8 @@ function filterVisibleEntriesByThread(
         runId: row.run_id === null ? null : RunId.make(row.run_id),
         messageId: row.message_id === null ? null : MessageId.make(row.message_id),
         itemType: row.type,
+        itemStatus: row.status,
+        messageStreaming: row.message_streaming === 1,
         ordinal: row.ordinal,
         updatedAt: row.updated_at,
         rawTimestamp: row.raw_timestamp,
@@ -537,10 +543,12 @@ export const readVisibleThreadTurnItemsInTx = Effect.fn(
       item.run_id,
       item.node_id,
       item.type,
+      item.status,
       item.ordinal,
       item.updated_at,
       CASE WHEN item.type = 'user_message' THEN json_extract(item.payload_json, '$.inputIntent') END AS input_intent,
       CASE WHEN item.type IN ('user_message', 'assistant_message') THEN json_extract(item.payload_json, '$.messageId') END AS message_id,
+      msg.streaming AS message_streaming,
       COALESCE(
         json_extract(item.payload_json, '$.startedAt'),
         msg.created_at,

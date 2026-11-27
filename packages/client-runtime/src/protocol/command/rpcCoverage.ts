@@ -151,6 +151,14 @@ export const EXODUS_COMMAND_BINDING_MATRIX = {
   "chapter.createMark": { kind: "client_runtime", binding: "makeChapterCreateMarkEnvelope" },
   "chapter.renameMark": { kind: "client_runtime", binding: "makeChapterRenameMarkEnvelope" },
   "chapter.deleteMark": { kind: "client_runtime", binding: "makeChapterDeleteMarkEnvelope" },
+  "conversation.markRead": {
+    kind: "server_only",
+    reason: "Client-runtime selectors and command envelopes for conversation read cursors follow in the client slice.",
+  },
+  "conversation.markAllRead": {
+    kind: "server_only",
+    reason: "Client-runtime selectors and command envelopes for conversation read cursors follow in the client slice.",
+  },
   "room.create": { kind: "client_runtime", binding: "makeCreateRoomEnvelope" },
   "room.rename": { kind: "client_runtime", binding: "makeRenameRoomEnvelope" },
   "room.addMember": { kind: "client_runtime", binding: "makeAddRoomMemberEnvelope" },

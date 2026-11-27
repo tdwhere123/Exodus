@@ -10,6 +10,7 @@ import {
   ChapterCreateMarkCommand,
   ChapterDeleteMarkCommand,
   ChapterRenameMarkCommand,
+  ConversationReadCursorUserCommands,
   ForkUserCommands,
   RemoveRoomMemberResult,
   RoomCancelDeliveryCommand,
@@ -65,6 +66,10 @@ import {
 import { dispatchDisclosureCommand } from "../../access/disclosure/sourceDisclosureStore.ts";
 import { buildBotCommandWrite, prepareBotCommand, type BotCommandTag } from "../../bot/identity/botCommands.ts";
 import { buildChapterCommandWrite, type ChapterCommandTag } from "../../conversation/chapter/chapterService.ts";
+import {
+  buildReadCursorCommandWrite,
+  type ReadCursorCommandTag,
+} from "../../conversation/read-cursor/readCursorCommands.ts";
 import { ForkService, type ForkCommandTag } from "../../conversation/fork/forkService.ts";
 import { LifecycleService, type LifecycleCommandTag } from "../../bot/lifecycle/lifecycleService.ts";
 import {
@@ -108,6 +113,7 @@ import { WorkService, type WorkCommandTag } from "../../work/item/workService.ts
 import { CommandAdmission, type CommandWrite } from "../../execution/binding/CommandAdmission.ts";
 
 const forkCommands = new Set<string>(ForkUserCommands);
+const readCursorCommands = new Set<string>(ConversationReadCursorUserCommands);
 const lifecycleCommands = new Set<string>(LifecycleUserCommands);
 const workCommands = new Set<string>(WorkUserCommands);
 type ObservationHumanCommandTag = (typeof ObservationHumanCommands)[number];
@@ -126,6 +132,8 @@ const roomDeliveryCommands = new Set<string>([
 
 const isForkCommand = (command: ExodusCommandTag): command is ForkCommandTag =>
   forkCommands.has(command);
+const isReadCursorCommand = (command: ExodusCommandTag): command is ReadCursorCommandTag =>
+  readCursorCommands.has(command);
 const isLifecycleCommand = (command: ExodusCommandTag): command is LifecycleCommandTag =>
   lifecycleCommands.has(command);
 const isWorkCommand = (command: ExodusCommandTag): command is WorkCommandTag =>
@@ -349,6 +357,9 @@ export const layerCommandHandlers = Layer.effect(
       ...(RoomCrudCommands as ReadonlyArray<RoomCrudCommandTag>).map((command) =>
         bindCommandHandler(command, (envelope) => buildRoomCrudCommandWrite(envelope)),
       ),
+      ...(ConversationReadCursorUserCommands as ReadonlyArray<ReadCursorCommandTag>).map((command) =>
+        bindCommandHandler(command, (envelope) => buildReadCursorCommandWrite(envelope)),
+      ),
     ]);
   }),
 );
@@ -520,6 +531,14 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
       return yield* roomDelivery === undefined
         ? Effect.fail({ _tag: "configuration_unavailable" } as const)
         : roomDelivery.dispatch(envelope as CommandEnvelope<RoomDeliveryCommandTag>);
+    }
+    if (isReadCursorCommand(envelope.command)) {
+      return yield* admission.admit(
+        envelope,
+        buildReadCursorCommandWrite(envelope as CommandEnvelope<ReadCursorCommandTag>, {
+          fallbackDeviceSource: effectivePrincipal?.sessionId,
+        }),
+      );
     }
     const handler = handlers.get(envelope.command);
     if (handler !== undefined) {
