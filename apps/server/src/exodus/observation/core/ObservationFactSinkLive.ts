@@ -427,7 +427,8 @@ const commitBatch = Effect.fn("ObservationFactSink.commitBatch")(function* (
   };
   const interval = {
     ...coverageInterval,
-    historyGap: coverageInterval.historyGap ?? historyGap ?? cursor.historyGap,
+    // Keep carried-forward gaps on `cursor`, never duplicate them onto a clean coverage interval.
+    historyGap: coverageInterval.historyGap ?? historyGap ?? null,
   };
   const advanced = yield* writeCursor(cursor, expectedCursorVersion, version);
   if (!advanced) return yield* Effect.fail(conflict);
@@ -440,7 +441,7 @@ const commitBatch = Effect.fn("ObservationFactSink.commitBatch")(function* (
   const recordedFacts = yield* Effect.forEach(batch.facts, (fact) =>
     recordFact(subscriptionId, fact, owner, committedAt, replacementCapturedAt),
   );
-  yield* writeBatchCoverage(interval, [historyGap ?? null, cursor.historyGap]);
+  yield* writeBatchCoverage(interval, [historyGap ?? null]);
   const recordedCount = recordedFacts.filter(({ status }) => status === "recorded").length;
   return {
     subscriptionId,
