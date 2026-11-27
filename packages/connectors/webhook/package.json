@@ -1,0 +1,46 @@
+{
+  "name": "@exodus/connector-webhook",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./definition": {
+      "types": "./src/definition.ts",
+      "import": "./src/definition.ts"
+    },
+    "./verification": {
+      "types": "./src/verification.ts",
+      "import": "./src/verification.ts"
+    },
+    "./filter": {
+      "types": "./src/filter.ts",
+      "import": "./src/filter.ts"
+    },
+    "./redaction": {
+      "types": "./src/redaction.ts",
+      "import": "./src/redaction.ts"
+    },
+    "./dedupe": {
+      "types": "./src/dedupe.ts",
+      "import": "./src/dedupe.ts"
+    },
+    "./ingress": {
+      "types": "./src/ingress.ts",
+      "import": "./src/ingress.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run --config ../../../vite.config.ts --dir ."
+  },
+  "dependencies": {
+    "@exodus/contracts": "workspace:*",
+    "@exodus/observation-core": "workspace:*",
+    "@exodus/shared": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}
