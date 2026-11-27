@@ -29,7 +29,7 @@ import {
   deriveWorkspaceMutationId,
   sameThreadStructure,
 } from "../../../../src/execution/engine/runtime/threadDetail.ts";
-import { mergeOlderHistoryIntoProjection } from "../../../../src/execution/engine/projection/threadHistoryMerge.ts";
+import { mergeOlderHistoryIntoProjection } from "../../../../src/execution/engine/projection/thread/threadHistoryMerge.ts";
 import { EMPTY_ENVIRONMENT_THREAD_STATE } from "../../../../src/execution/engine/projection/threadState.ts";
 
 const later = DateTime.makeUnsafe("2026-06-20T00:00:01.000Z");

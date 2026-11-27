@@ -12,7 +12,10 @@ import { environmentSession } from "./session";
 import { useEnvironmentPresentation } from "./presentation";
 import type { VcsRefTarget } from "@exodus/client-runtime/workspace/source-control";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ProjectedTurnItem } from "@exodus/contracts/execution";
+import {
+  THREAD_SEARCH_QUERY_MAX_LENGTH,
+  type OrchestrationV2ProjectedTurnItem,
+} from "@exodus/contracts/execution";
 import type { ThreadPullRequestLink, VcsListRefsResult, VcsRef } from "@exodus/contracts/workspace";
 import {
   createThreadSearchResultsAtomFamily,
@@ -23,7 +26,6 @@ import {
   type ThreadSearchResultsState,
   type ThreadSearchScope,
 } from "@exodus/client-runtime/legacy-ade/thread-shell";
-import { THREAD_SEARCH_QUERY_MAX_LENGTH } from "@exodus/contracts/legacy-ade";
 import { messageSearchTokens } from "@exodus/shared/paletteSearch";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";

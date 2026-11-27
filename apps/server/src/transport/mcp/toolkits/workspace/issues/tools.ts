@@ -8,7 +8,7 @@ import {
   McpCapabilityUnavailableError,
   ThreadIssueLinkSource,
 } from "@exodus/contracts/workspace";
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import { ProjectId, ThreadId, TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";

@@ -18,7 +18,7 @@ import {
   type OrchestratorMcpThreadSendInput,
   type OrchestratorMcpThreadSendResult,
   type OrchestratorMcpThreadTimelineItem,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
 import type {
   OrchestrationV2RemoteTaskChild,
   OrchestrationV2StoredEvent,

@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import { TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import { WorkflowHook } from "@exodus/contracts/workflow";
 import * as Schema from "effect/Schema";

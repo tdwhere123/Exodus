@@ -6,7 +6,7 @@ import {
 } from "@exodus/contracts/content";
 import { MessageId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { OrchestrationV2RunStatus } from "@exodus/contracts/execution";
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";

@@ -7,6 +7,17 @@ export {
 } from "./subscription/commands.ts";
 
 export {
+  MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
+  MAX_WEBHOOK_FILTERS,
+  MIN_SCHEDULED_TASK_INTERVAL_MS,
+  ScheduledTaskSchedule,
+  ScheduledTaskThreadMode,
+  ScheduledTaskUpsertSchedule,
+  ScheduledTaskWebhookSignature,
+  isWebhookDedupeTemplate,
+} from "./subscription/scheduleTrigger.ts";
+
+export {
   LEGACY_OBSERVATION_SOURCE_KINDS,
   ObservationInstant,
   ObservationSourceKind,

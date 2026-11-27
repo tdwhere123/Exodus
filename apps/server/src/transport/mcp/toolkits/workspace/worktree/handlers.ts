@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import * as Option from "effect/Option";
 import * as Project from "../../../../../workspace/project/store/ProjectService.ts";
 import { readThread, unavailable } from "../../../access/threadAccess.ts";

@@ -1,5 +1,5 @@
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import {
-  OrchestratorMcpFailure,
   type ScheduledTask,
   type ScheduledTaskError,
 } from "@exodus/contracts/legacy-ade";

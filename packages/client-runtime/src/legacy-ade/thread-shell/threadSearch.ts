@@ -2,11 +2,9 @@ import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   OrchestrationSearchThreadsInput,
   type OrchestrationThreadSearchMatch,
-} from "@exodus/contracts/legacy-ade";
-import type {
-  OrchestrationV2SearchThreadsInput,
-  OrchestrationV2SearchThreadsResult,
-  OrchestrationV2ThreadFamily,
+  type OrchestrationV2SearchThreadsInput,
+  type OrchestrationV2SearchThreadsResult,
+  type OrchestrationV2ThreadFamily,
 } from "@exodus/contracts/execution";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

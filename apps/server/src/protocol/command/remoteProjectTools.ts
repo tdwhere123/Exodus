@@ -13,7 +13,7 @@ import {
   OrchestratorMcpClientRequestId,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
 import {
   NonNegativeInt,
   ProjectId,

@@ -12,7 +12,7 @@ import type {
   OrchestratorMcpTarget,
   OrchestratorMcpTaskCancelInput,
   OrchestratorMcpTaskCancelResult,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
 import type { Project } from "@exodus/contracts/workspace";
 import type { ServerProvider } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";

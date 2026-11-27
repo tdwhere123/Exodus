@@ -1,6 +1,6 @@
 /* oxlint-disable exodus/no-raw-mcp-registration -- MCP HTTP transport owns Effect's McpServer registration; McpToolAccess still wraps every handler layer. */
 import { DeviceToolError } from "@exodus/contracts/workspace";
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

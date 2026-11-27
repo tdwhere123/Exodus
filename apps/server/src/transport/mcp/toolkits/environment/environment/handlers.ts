@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import type { ServerSettings } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Environment from "../../../../../host/connection/endpoints/ServerEnvironment.ts";

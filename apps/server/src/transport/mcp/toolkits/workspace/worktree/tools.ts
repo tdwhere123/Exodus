@@ -9,7 +9,7 @@ import {
 import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
 import { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import * as ProjectService from "../../../../../workspace/project/store/ProjectService.ts";

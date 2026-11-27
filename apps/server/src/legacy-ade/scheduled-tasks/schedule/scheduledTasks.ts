@@ -1,12 +1,14 @@
 import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import {
-  scheduledTaskThreadMode,
   type OrchestratorMcpDeleteScheduledTaskInput,
   type OrchestratorMcpFailure,
   type OrchestratorMcpListScheduledTasksInput,
   type OrchestratorMcpScheduledTask,
   type OrchestratorMcpScheduleTaskInput,
   type OrchestratorMcpUpdateScheduledTaskInput,
+} from "@exodus/contracts/protocol/mcp";
+import {
+  scheduledTaskThreadMode,
   type ScheduledTask,
   type ScheduledTaskUpsertInput,
 } from "@exodus/contracts/legacy-ade";

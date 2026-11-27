@@ -11,7 +11,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestratorMcpThreadReadResult } from "@exodus/contracts/legacy-ade";
+import type { OrchestratorMcpThreadReadResult } from "@exodus/contracts/protocol/mcp";
 import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,

@@ -8,7 +8,7 @@ import {
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpInteractionMode,
   type OrchestratorMcpRuntimeMode,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
 import * as Effect from "effect/Effect";
 
 /** How much a runtime mode allows, narrowest first. */

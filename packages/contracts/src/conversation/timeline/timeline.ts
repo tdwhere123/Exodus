@@ -11,7 +11,7 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "../../protocol/identity/baseSchemas.ts";
-import { OrchestrationV2TurnItem } from "../../execution/engine/v2TurnItems.ts";
+import { OrchestrationV2TurnItem } from "../../execution/engine/v2/v2TurnItems.ts";
 import {
   defineCommandDescriptor,
   makeCommandEnvelopeSchema,

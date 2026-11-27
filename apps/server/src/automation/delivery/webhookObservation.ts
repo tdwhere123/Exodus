@@ -1,5 +1,8 @@
 import { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
-import { ScheduledTaskWebhookDeliveryId, type ScheduledTask } from "@exodus/contracts/legacy-ade";
+import {
+  ScheduledTaskWebhookDeliveryId,
+  type ScheduledTask,
+} from "@exodus/contracts/legacy-ade";
 import type { ObservationSubscription } from "@exodus/contracts/observation";
 import type { NormalizedObservationFactInput } from "@exodus/observation-core/collector";
 import { ObservationSubscriptionOwner } from "@exodus/observation-core/collector";

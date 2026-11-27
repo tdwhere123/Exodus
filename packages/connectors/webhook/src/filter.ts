@@ -1,4 +1,4 @@
-import { MAX_WEBHOOK_FILTERS } from "@exodus/contracts/legacy-ade";
+import { MAX_WEBHOOK_FILTERS } from "@exodus/contracts/observation";
 
 import type { WebhookFilterRule } from "./definition.ts";
 import { createWebhookExpressionResolver, type WebhookDeliveryRequest } from "./redaction.ts";

@@ -37,7 +37,7 @@ import {
 import * as EnvironmentSupervisor from "../../../src/host/connection/supervisor/supervisor.ts";
 import type { RpcSession } from "../../../src/transport/rpc/session.ts";
 import { createThreadEnvironmentAtoms } from "../../../src/legacy-ade/thread-controls/threadCommands.ts";
-import * as ThreadHistoryController from "../../../src/execution/engine/projection/threadHistoryController.ts";
+import * as ThreadHistoryController from "../../../src/execution/engine/projection/thread/threadHistoryController.ts";
 
 const ENVIRONMENT_ID = EnvironmentId.make("remote");
 const THREAD_ID = ThreadId.make("thread");

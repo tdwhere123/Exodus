@@ -9,7 +9,7 @@ import {
   type ProjectId,
   type ProviderInstanceId,
 } from "@exodus/contracts/protocol/identity";
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
 import {
   hasThreadLinks,

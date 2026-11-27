@@ -21,7 +21,7 @@ import {
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadReadResult,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
 import type { ServerProvider } from "@exodus/contracts/host";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

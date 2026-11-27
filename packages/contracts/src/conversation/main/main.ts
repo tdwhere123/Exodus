@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { ChatAttachment } from "../../content/attachment/chatAttachment.ts";
 import { OrchestrationMessageContext } from "../../content/attachment/composerContext.ts";
-import { OrchestrationV2HeldQueueDisposition } from "../../execution/engine/v2ThreadRecords.ts";
+import { OrchestrationV2HeldQueueDisposition } from "../../execution/engine/v2/v2ThreadRecords.ts";
 import {
   MessageId as NativeMessageId,
   NonNegativeInt,

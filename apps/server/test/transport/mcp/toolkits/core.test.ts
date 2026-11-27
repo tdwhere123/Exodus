@@ -17,8 +17,8 @@ import {
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
+import { OrchestratorMcpThreadReadResult } from "@exodus/contracts/protocol/mcp";
 import {
-  OrchestratorMcpThreadReadResult,
   ScheduledTaskError,
   ScheduledTask,
 } from "@exodus/contracts/legacy-ade";

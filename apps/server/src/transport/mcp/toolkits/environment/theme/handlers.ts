@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import { THEME_GUIDE } from "@exodus/shared/themeCss";
 import { MOBILE_THEME_IDS } from "@exodus/shared/themePalettes";
 import * as Effect from "effect/Effect";

@@ -8,7 +8,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { ThreadTitleRegenerationOutcome } from "@exodus/contracts/legacy-ade";
+import type { ThreadTitleRegenerationOutcome } from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";

@@ -15,7 +15,7 @@ import {
 import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
 import { ProviderInteractionMode, RuntimeMode } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";

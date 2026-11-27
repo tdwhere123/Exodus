@@ -60,7 +60,7 @@ import {
 import { connectionProjectionPhase } from "../../host/connection/model/model.ts";
 import type { EnvironmentRegistry } from "../../host/connection/supervisor/registry.ts";
 import * as EnvironmentSupervisor from "../../host/connection/supervisor/supervisor.ts";
-import * as ThreadHistoryController from "../../execution/engine/projection/threadHistoryController.ts";
+import * as ThreadHistoryController from "../../execution/engine/projection/thread/threadHistoryController.ts";
 
 export type LoadEarlierThreadHistoryInput = {
   readonly threadId: ThreadId;

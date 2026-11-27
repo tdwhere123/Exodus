@@ -7,8 +7,8 @@ import {
   type OrchestratorMcpScheduleTaskInput,
   type OrchestratorMcpScheduleTaskResult,
   type OrchestratorMcpUpdateScheduledTaskInput,
-  type ScheduledTask,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
+import { type ScheduledTask } from "@exodus/contracts/legacy-ade";
 import type { ScheduledTaskId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   PullRequestChecksState,

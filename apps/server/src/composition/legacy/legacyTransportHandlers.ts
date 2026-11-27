@@ -1,5 +1,5 @@
 import { OrchestrationDispatchCommandError } from "@exodus/contracts/execution";
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Effect from "effect/Effect";

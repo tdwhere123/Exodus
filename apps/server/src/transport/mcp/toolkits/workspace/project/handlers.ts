@@ -1,5 +1,5 @@
 import { CommandId, MessageId, ThreadId, ProjectId } from "@exodus/contracts/protocol/identity";
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import type { OrchestrationV2ThreadLaunchWorkspaceStrategy } from "@exodus/contracts/execution";
 import {
   EXODUS_PROJECT_FILE_NAME,

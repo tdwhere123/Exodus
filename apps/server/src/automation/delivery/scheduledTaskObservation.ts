@@ -1,6 +1,6 @@
+import { ScheduledTaskSchedule } from "@exodus/contracts/observation";
 import {
   ScheduledTaskError,
-  ScheduledTaskSchedule,
   type ScheduledTask,
 } from "@exodus/contracts/legacy-ade";
 import {

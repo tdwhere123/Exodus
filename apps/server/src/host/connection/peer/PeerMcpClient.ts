@@ -1,5 +1,5 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import type { PeerLinkError } from "@exodus/contracts/host";
 import type {
   ProviderInteractionMode,

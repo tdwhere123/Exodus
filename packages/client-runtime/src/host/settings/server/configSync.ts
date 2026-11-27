@@ -17,7 +17,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as EnvironmentSupervisor from "../../connection/supervisor/supervisor.ts";
 import { safeErrorLogAttributes } from "../../diagnostics/safeLog.ts";
 import * as Persistence from "../../connection/storage/persistence.ts";
-import { runCachePersistence } from "../../../execution/engine/shell/cachePersistence.ts";
+import { runCachePersistence } from "../../../execution/engine/shell/cache/cachePersistence.ts";
 import { subscribe } from "../../../transport/rpc/client.ts";
 import { followStreamInEnvironment } from "../../../transport/rpc/runtime.ts";
 import {

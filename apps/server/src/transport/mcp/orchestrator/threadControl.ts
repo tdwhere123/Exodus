@@ -17,7 +17,7 @@ import {
   type OrchestratorMcpThreadSendResult,
   type OrchestratorMcpThreadWaitInput,
   type OrchestratorMcpThreadWaitResult,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
 import * as Effect from "effect/Effect";
 
 import { runOutcome } from "../../../execution/engine/policy/messages/RestartBackgroundNote.ts";

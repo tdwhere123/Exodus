@@ -1,12 +1,10 @@
 import { IsoDateTime, MessageId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   OrchestrationThreadSearchSource,
-  type OrchestrationSearchThreadsInput,
-  type OrchestrationSearchThreadsResult,
-} from "@exodus/contracts/legacy-ade";
-import {
   OrchestrationV2AppThreadJson,
   OrchestrationV2ThreadOpens,
+  type OrchestrationSearchThreadsInput,
+  type OrchestrationSearchThreadsResult,
   type OrchestrationV2SearchThreadsInput,
   type OrchestrationV2SearchThreadsResult,
   type OrchestrationV2ThreadShellSnapshot,

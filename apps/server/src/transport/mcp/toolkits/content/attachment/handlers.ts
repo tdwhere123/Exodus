@@ -1,6 +1,6 @@
 import { ATTACHMENT_UPLOAD_URL_TTL_MS, type ChatAttachment } from "@exodus/contracts/content";
 import { MessageId } from "@exodus/contracts/protocol/identity";
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as AssetSigner from "../../../../../content/media/AssetSigner.ts";

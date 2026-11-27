@@ -9,7 +9,7 @@ import { applyOrchestrationV2ProjectionEvent } from "./orchestrationV2Projection
 import {
   mergeOlderHistoryIntoProjection,
   mergeOlderSubagentsIntoProjection,
-} from "./threadHistoryMerge.ts";
+} from "./thread/threadHistoryMerge.ts";
 
 /**
  * A thread built from its stream alone, for a view with no environment connection of its own to

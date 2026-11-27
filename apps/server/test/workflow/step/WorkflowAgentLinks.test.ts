@@ -1,5 +1,5 @@
 import { EnvironmentId, BotId } from "@exodus/contracts/protocol/identity";
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import type { PeerLink } from "@exodus/contracts/host";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";

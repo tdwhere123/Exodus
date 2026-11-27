@@ -1,6 +1,7 @@
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationSearchThreadsError,
   OrchestrationV2DispatchCommandError,
   OrchestrationV2GetShellSnapshotError,
   OrchestrationV2GetThreadProjectionError,
@@ -11,7 +12,6 @@ import {
   OrchestrationGetFullThreadDiffError,
   OrchestrationGetTurnDiffError,
 } from "@exodus/contracts/workspace";
-import { OrchestrationSearchThreadsError } from "@exodus/contracts/legacy-ade";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { WS_METHODS, EXODUS_WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import {

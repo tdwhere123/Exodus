@@ -23,18 +23,18 @@ import { ModelSelection } from "../provider/modelSelection.ts";
 import {
   OrchestrationV2DelegationCommandMembers,
   OrchestrationV2DelegationInternalCommandMembers,
-} from "./v2Delegation.ts";
+} from "./v2/v2Delegation.ts";
 import {
   OrchestrationV2DispatchCommandResult,
   OrchestrationV2ExecutionCommandMembers,
   OrchestrationV2ExecutionInternalCommandMembers,
   OrchestrationV2ForceStopThreadInput,
   OrchestrationV2ForceStopThreadResult,
-} from "./v2ExecutionCommands.ts";
+} from "./v2/v2ExecutionCommands.ts";
 import {
   OrchestrationV2CreationSource,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
-} from "./v2Primitives.ts";
+} from "./v2/v2Primitives.ts";
 import {
   OrchestrationV2ArchivedShellSnapshot,
   OrchestrationV2OlderSettledCursor,
@@ -47,14 +47,14 @@ import {
   OrchestrationV2ThreadStreamItem,
   OrchestrationV2ThreadTitles,
   OrchestrationV2WorktreeThreadIds,
-} from "./v2Projection.ts";
+} from "./v2/v2Projection.ts";
 import {
   OrchestrationV2ThreadCommandMembers,
   OrchestrationV2ThreadInternalCommandMembers,
-} from "./v2ThreadCommands.ts";
-import { OrchestrationV2TurnItem } from "./v2TurnItems.ts";
+} from "./v2/v2ThreadCommands.ts";
+import { OrchestrationV2TurnItem } from "./v2/v2TurnItems.ts";
 import { ProviderInteractionMode, RuntimeMode } from "../provider/providerPolicy.ts";
-import { OrchestrationSearchThreadsInput } from "../../legacy-ade/threadSearch.ts";
+import { OrchestrationSearchThreadsInput } from "./threads/threadSearch.ts";
 
 export {
   OrchestrationV2Actor,
@@ -93,7 +93,7 @@ export {
   OrchestrationV2ToolCapabilities,
   OrchestrationV2TurnCapabilities,
   OrchestrationV2WorkflowOrigin,
-} from "./v2Primitives.ts";
+} from "./v2/v2Primitives.ts";
 
 export {
   OrchestrationV2DelegatedCompletionCohort,
@@ -110,10 +110,10 @@ export {
   OrchestrationV2WorkflowAgent,
   OrchestrationV2WorkflowPhase,
   OrchestrationV2WorkflowRunHandles,
-} from "./v2Delegation.ts";
+} from "./v2/v2Delegation.ts";
 
-export * from "./v2ThreadRecords.ts";
-export * from "./v2RunRecords.ts";
+export * from "./v2/v2ThreadRecords.ts";
+export * from "./v2/v2RunRecords.ts";
 
 export {
   OrchestrationV2FileChangeDetail,
@@ -128,7 +128,7 @@ export {
   OrchestrationV2TurnItemJson,
   OrchestrationV2TurnItemStatus,
   OrchestrationV2WebSearchResult,
-} from "./v2TurnItems.ts";
+} from "./v2/v2TurnItems.ts";
 
 export {
   OrchestrationV2AppThreadJson,
@@ -151,7 +151,7 @@ export {
   OrchestrationV2StoredEvent,
   OrchestrationV2SubagentJson,
   OrchestrationV2ThreadVisitJson,
-} from "./v2Events.ts";
+} from "./v2/v2Events.ts";
 
 export {
   CommandReceiptProofTarget,
@@ -164,7 +164,7 @@ export {
   OrchestrationV2ForceStopThreadError,
   OrchestrationV2ForceStopThreadInput,
   OrchestrationV2ForceStopThreadResult,
-} from "./v2ExecutionCommands.ts";
+} from "./v2/v2ExecutionCommands.ts";
 
 export {
   OrchestrationV2ArchivedShellSnapshot,
@@ -198,7 +198,7 @@ export {
   OrchestrationV2ThreadTitles,
   OrchestrationV2ThreadTranscript,
   OrchestrationV2WorktreeThreadIds,
-} from "./v2Projection.ts";
+} from "./v2/v2Projection.ts";
 
 export const OrchestrationV2Command = Schema.Union([
   ...OrchestrationV2ThreadCommandMembers,

@@ -28,7 +28,7 @@ import * as EnvironmentSupervisor from "../../../host/connection/supervisor/supe
 import * as ConnectionWakeups from "../../../host/connection/supervisor/wakeups.ts";
 import { safeErrorLogAttributes } from "../../../host/diagnostics/safeLog.ts";
 import * as Persistence from "../../../host/connection/storage/persistence.ts";
-import { runCachePersistence } from "./cachePersistence.ts";
+import { runCachePersistence } from "./cache/cachePersistence.ts";
 import { subscribeDynamicWithSession, subscriptionRetryDelay } from "../../../transport/rpc/client.ts";
 import type { RpcSession } from "../../../transport/rpc/session.ts";
 import * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";

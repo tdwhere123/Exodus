@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import * as Effect from "effect/Effect";
 
 import * as HtmlRender from "../../../../../content/artifact/HtmlRender.ts";

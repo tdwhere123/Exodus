@@ -23,11 +23,13 @@ import {
   type VcsListRefsResult,
   type VcsRef,
 } from "@exodus/contracts/workspace";
-import { THREAD_SEARCH_QUERY_MAX_LENGTH } from "@exodus/contracts/legacy-ade";
+import {
+  THREAD_SEARCH_QUERY_MAX_LENGTH,
+  type OrchestrationV2GetTurnItemResult,
+} from "@exodus/contracts/execution";
 import { messageSearchTokens } from "@exodus/shared/paletteSearch";
 import type { VcsRefTarget } from "@exodus/client-runtime/workspace/source-control";
 import type { EnvironmentId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2GetTurnItemResult } from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";

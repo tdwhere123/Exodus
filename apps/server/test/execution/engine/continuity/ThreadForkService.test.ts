@@ -13,13 +13,13 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  ModelSelection,
-  OrchestrationV2AppThread,
-  OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
+import {
+  PI_DRIVER_KIND,
+  type ModelSelection,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2Run,
+  type OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
-import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import * as StrictForkCut from "../../../../src/execution/engine/continuity/StrictForkCutProvider.ts";
 import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";

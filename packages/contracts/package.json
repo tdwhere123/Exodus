@@ -91,6 +91,10 @@
       "types": "./src/protocol/rpc/index.ts",
       "import": "./src/protocol/rpc/index.ts"
     },
+    "./protocol/mcp": {
+      "types": "./src/protocol/mcp/index.ts",
+      "import": "./src/protocol/mcp/index.ts"
+    },
     "./legacy-ade": {
       "types": "./src/legacy-ade/index.ts",
       "import": "./src/legacy-ade/index.ts"

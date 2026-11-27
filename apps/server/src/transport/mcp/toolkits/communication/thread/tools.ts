@@ -1,11 +1,20 @@
 import {
   OrchestratorMcpEnvironmentTarget,
-  ScheduledTask,
-  OrchestrationSearchThreadsInput,
-  OrchestrationThreadSearchMatch,
   OrchestratorMcpFailure,
   clampedPositiveInt,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
+import {
+  ModelSelection,
+  OrchestrationSearchThreadsInput,
+  OrchestrationThreadSearchMatch,
+  OrchestrationV2ContextTransfer,
+  OrchestrationV2DispatchCommandResult,
+  OrchestrationV2ThreadForkSourcePoint,
+  ProviderInteractionMode,
+  ProviderUserInputAnswers,
+  RuntimeMode,
+} from "@exodus/contracts/execution";
+import { ScheduledTask } from "@exodus/contracts/legacy-ade";
 import {
   ScheduledTaskId,
   TrimmedNonEmptyString,
@@ -16,15 +25,6 @@ import {
   NonNegativeInt,
   ProjectId,
 } from "@exodus/contracts/protocol/identity";
-import {
-  OrchestrationV2ThreadForkSourcePoint,
-  OrchestrationV2ContextTransfer,
-  ModelSelection,
-  RuntimeMode,
-  ProviderInteractionMode,
-  ProviderUserInputAnswers,
-  OrchestrationV2DispatchCommandResult,
-} from "@exodus/contracts/execution";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";

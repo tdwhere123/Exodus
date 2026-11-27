@@ -12,7 +12,7 @@ import type {
   OrchestratorMcpCreatedThread,
   OrchestratorMcpFailure,
   OrchestratorMcpTarget,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
 import type { ServerProvider } from "@exodus/contracts/host";
 import { formatThreadLink } from "@exodus/shared/threadLinks";
 import * as Effect from "effect/Effect";

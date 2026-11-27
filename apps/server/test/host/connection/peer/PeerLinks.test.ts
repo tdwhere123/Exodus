@@ -4,7 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodeHttps from "node:https";
 import { NodeHttpServer } from "@effect/platform-node";
 import type { ExecutionEnvironmentDescriptor } from "@exodus/contracts/host";
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

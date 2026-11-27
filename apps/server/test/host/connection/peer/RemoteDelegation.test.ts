@@ -17,7 +17,7 @@ import {
   BindingId,
 } from "@exodus/contracts/protocol/identity";
 import type { ModelSelection, OrchestrationV2Run } from "@exodus/contracts/execution";
-import type { OrchestratorMcpThreadReadInput } from "@exodus/contracts/legacy-ade";
+import type { OrchestratorMcpThreadReadInput } from "@exodus/contracts/protocol/mcp";
 import type { Project } from "@exodus/contracts/workspace";
 import type { RepositoryIdentity, ServerProvider } from "@exodus/contracts/host";
 import { CodexProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";

@@ -19,7 +19,7 @@ import {
   PreviewAutomationTabTargetInput,
   PreviewAutomationWaitForInput,
 } from "@exodus/contracts/workspace";
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import { ToolActivityIcon } from "@exodus/contracts/execution";
 import * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";

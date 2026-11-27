@@ -33,6 +33,8 @@ import {
   OrchestratorMcpTarget,
   type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpListScheduledTasksInput,
+} from "@exodus/contracts/protocol/mcp";
+import {
   type ScheduledTask,
   type ScheduledTaskUpsertInput,
 } from "@exodus/contracts/legacy-ade";

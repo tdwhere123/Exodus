@@ -9,7 +9,7 @@ import {
   McpCapabilityUnavailableError,
   PreviewAutomationUnavailableError,
 } from "@exodus/contracts/workspace";
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import type {
   ProviderInteractionMode,
   OrchestrationV2LinkedSender,

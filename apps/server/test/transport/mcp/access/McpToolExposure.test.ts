@@ -9,7 +9,7 @@ import {
   BotId,
   ConversationId,
 } from "@exodus/contracts/protocol/identity";
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import { CreateBotsToolName } from "@exodus/contracts/bot";
 import { ToolId } from "@exodus/contracts/execution";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";

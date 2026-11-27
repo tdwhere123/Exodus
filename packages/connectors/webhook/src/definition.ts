@@ -4,7 +4,7 @@ import {
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   MAX_WEBHOOK_FILTERS,
   isWebhookDedupeTemplate,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/observation";
 import { PositiveInt, TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import {
   BUILTIN_OBSERVATION_SOURCE_KINDS,

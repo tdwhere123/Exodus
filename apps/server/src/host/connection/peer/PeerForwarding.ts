@@ -8,7 +8,7 @@ import {
   OrchestratorMcpThreadWaitInput,
   OrchestratorMcpThreadWaitResult,
   type OrchestratorMcpEnvironmentLinksResult,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
 import type { PeerLinkError } from "@exodus/contracts/host";
 import { RuntimeMode } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";

@@ -9,7 +9,7 @@ import {
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   type OrchestratorMcpDelegateTaskResult,
   type OrchestratorMcpThreadTimelineItem,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
 import {
   subagentResultForRun,
   subagentStopNotice,

@@ -3,7 +3,7 @@ import { EnvironmentId, ProviderInstanceId, ThreadId } from "@exodus/contracts/p
 import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
 import { ProviderInteractionMode, RuntimeMode } from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";

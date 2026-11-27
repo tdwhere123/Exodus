@@ -39,7 +39,7 @@ import {
   OrchestrationV2TurnItemJson,
   withMessageSenderNote,
 } from "../../../src/execution/engine/orchestrationV2.ts";
-import { OrchestrationV2DelegationInternalCommandMembers } from "../../../src/execution/engine/v2Delegation.ts";
+import { OrchestrationV2DelegationInternalCommandMembers } from "../../../src/execution/engine/v2/v2Delegation.ts";
 
 const now = DateTime.makeUnsafe("2026-04-20T00:00:00.000Z");
 

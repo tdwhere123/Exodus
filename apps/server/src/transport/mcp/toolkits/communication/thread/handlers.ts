@@ -9,7 +9,7 @@ import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2Command,
 } from "@exodus/contracts/execution";
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import * as Effect from "effect/Effect";
 import { modelSelectionCommandType } from "@exodus/shared/model";
 import { topOfPinnedRunOrderKey } from "@exodus/shared/pinOrderKey";

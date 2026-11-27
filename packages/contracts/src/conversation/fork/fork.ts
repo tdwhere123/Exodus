@@ -13,7 +13,7 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "../../protocol/identity/baseSchemas.ts";
-import { OrchestrationV2HeldQueueDisposition } from "../../execution/engine/v2ThreadRecords.ts";
+import { OrchestrationV2HeldQueueDisposition } from "../../execution/engine/v2/v2ThreadRecords.ts";
 import {
   defineCommandDescriptor,
   makeCommandEnvelopeSchema,

@@ -19,7 +19,7 @@ import {
   type PreviewAutomationStatus,
   type PreviewTabId,
 } from "@exodus/contracts/workspace";
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import type { ToolActivityIcon } from "@exodus/contracts/execution";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 

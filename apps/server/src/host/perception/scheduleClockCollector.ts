@@ -1,7 +1,7 @@
 import {
   MIN_SCHEDULED_TASK_INTERVAL_MS,
   ScheduledTaskSchedule,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/observation";
 import { PositiveInt, EntityVersion, Revision } from "@exodus/contracts/protocol/identity";
 import { ObservationInstant } from "@exodus/contracts/observation";
 import {

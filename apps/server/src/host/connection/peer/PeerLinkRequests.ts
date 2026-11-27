@@ -21,7 +21,7 @@ import {
   OrchestratorMcpFailure,
   type OrchestratorMcpEnvironmentLinkInput,
   type OrchestratorMcpEnvironmentLinkResult,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
 import {
   PeerLinkError,
   PeerLinkRequestError,

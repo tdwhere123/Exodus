@@ -7,7 +7,7 @@ import type {
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadTimelineItem,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
 import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
   delegatedTaskProgress,

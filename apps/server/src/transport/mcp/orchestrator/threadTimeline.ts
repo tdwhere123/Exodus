@@ -12,7 +12,7 @@ import type {
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadRun,
   OrchestratorMcpThreadTimelineItem,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestUpdatedAtMs } from "@exodus/shared/threadPullRequests";

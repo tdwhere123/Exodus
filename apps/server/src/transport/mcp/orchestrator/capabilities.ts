@@ -16,7 +16,7 @@ import type {
   OrchestratorMcpFailure,
   OrchestratorMcpModelOption,
   OrchestratorMcpTarget,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@exodus/shared/model";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

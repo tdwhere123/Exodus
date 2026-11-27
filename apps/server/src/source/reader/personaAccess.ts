@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import { isPersonaBearingBindingKind } from "@exodus/contracts/bot";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import type { SourceId } from "@exodus/contracts/protocol/identity";

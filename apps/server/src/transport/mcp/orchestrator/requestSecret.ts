@@ -3,7 +3,7 @@ import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/executio
 import type {
   OrchestratorMcpFailure,
   OrchestratorMcpRequestSecretInput,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
 import { TurnItemId, type RunId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

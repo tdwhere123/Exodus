@@ -2,7 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { OrchestratorMcpRequestSecretInput } from "@exodus/contracts/legacy-ade";
+import { OrchestratorMcpRequestSecretInput } from "@exodus/contracts/protocol/mcp";
 import { ProjectId, SecretRef, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ServerCommand } from "@exodus/contracts/execution";
 import { SecretProviderId } from "@exodus/contracts/access";

@@ -1,6 +1,8 @@
 import type { CommandId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
-import type { ThreadTitleRegenerationOutcome } from "@exodus/contracts/legacy-ade";
+import type {
+  OrchestrationV2ShellSnapshot,
+  ThreadTitleRegenerationOutcome,
+} from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import type { Atom, AtomRegistry } from "effect/reactivity";
 

@@ -7,11 +7,13 @@ import {
 import {
   isWebhookDedupeTemplate,
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
-  scheduledTaskThreadMode,
-  type ScheduledTask,
   type ScheduledTaskSchedule,
   type ScheduledTaskThreadMode,
   type ScheduledTaskUpsertSchedule,
+} from "@exodus/contracts/observation";
+import {
+  scheduledTaskThreadMode,
+  type ScheduledTask,
 } from "@exodus/contracts/legacy-ade";
 import {
   EnvironmentId,

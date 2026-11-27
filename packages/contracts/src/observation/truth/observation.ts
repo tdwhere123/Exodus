@@ -5,7 +5,7 @@ import {
   ProjectId,
   TrimmedNonEmptyString,
 } from "../../protocol/identity/baseSchemas.ts";
-import { ScheduledTaskSchedule } from "../../legacy-ade/scheduledTask.ts";
+import { ScheduledTaskSchedule } from "../subscription/scheduleTrigger.ts";
 import {
   BotId,
   EntityVersion,

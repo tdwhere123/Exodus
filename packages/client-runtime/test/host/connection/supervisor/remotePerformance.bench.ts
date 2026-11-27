@@ -12,7 +12,7 @@ import { issueRemoteWebSocketTicket } from "../../../../src/access/session/remot
 import { PrimaryConnectionTarget } from "../../../../src/host/connection/model/model.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../../../../src/host/connection/descriptor.ts";
 import type { RemoteEnvironmentRequestError } from "../../../../src/transport/rpc/http.ts";
-import { fetchEnvironmentBoundedThreadSnapshot } from "../../../../src/execution/engine/projection/boundedThreadSnapshotHttp.ts";
+import { fetchEnvironmentBoundedThreadSnapshot } from "../../../../src/execution/engine/projection/thread/boundedThreadSnapshotHttp.ts";
 import { applyOrchestrationV2ProjectionEvent } from "../../../../src/execution/engine/projection/orchestrationV2Projection.ts";
 import { v2Projection, v2Now } from "../../../testkit/orchestrationV2TestFixtures.ts";
 

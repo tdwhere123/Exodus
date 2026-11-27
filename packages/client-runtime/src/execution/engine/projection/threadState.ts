@@ -1,7 +1,7 @@
 import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import * as Option from "effect/Option";
 
-import { EMPTY_THREAD_HISTORY_META, type ThreadHistoryMeta } from "./threadHistoryMerge.ts";
+import { EMPTY_THREAD_HISTORY_META, type ThreadHistoryMeta } from "./thread/threadHistoryMerge.ts";
 
 export type EnvironmentThreadStatus = "empty" | "cached" | "synchronizing" | "live" | "deleted";
 

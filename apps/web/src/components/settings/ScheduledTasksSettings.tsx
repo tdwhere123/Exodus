@@ -30,9 +30,11 @@ import {
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   MAX_WEBHOOK_FILTERS,
   MIN_SCHEDULED_TASK_INTERVAL_MS,
+  type ScheduledTaskThreadMode,
+} from "@exodus/contracts/observation";
+import {
   scheduledTaskThreadMode,
   type ScheduledTask,
-  type ScheduledTaskThreadMode,
   type ScheduledTaskUpsertInput,
   type ScheduledTaskWebhookDeliverySummary,
 } from "@exodus/contracts/legacy-ade";

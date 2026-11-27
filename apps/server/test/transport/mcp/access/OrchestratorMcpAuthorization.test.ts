@@ -10,7 +10,10 @@ import {
   AutomationGrantId,
   RequestId,
 } from "@exodus/contracts/protocol/identity";
-import { ScheduledTask, ScheduledTaskError } from "@exodus/contracts/legacy-ade";
+import {
+  ScheduledTask,
+  ScheduledTaskError,
+} from "@exodus/contracts/legacy-ade";
 import { ToolId } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

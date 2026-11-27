@@ -1,6 +1,6 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationSearchThreadsResult } from "@exodus/contracts/legacy-ade";
 import type {
+  OrchestrationSearchThreadsResult,
   OrchestrationV2SearchThreadsInput,
   OrchestrationV2ThreadShell,
 } from "@exodus/contracts/execution";

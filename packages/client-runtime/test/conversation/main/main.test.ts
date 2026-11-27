@@ -437,13 +437,13 @@ describe("main display selectors", () => {
       updatedAt: timestamp,
     });
     const masked = toMainBindingView(
-      scratchBinding,
+      { ...scratchBinding, conversationId },
       (candidate) => candidate === internalScratchProjectId,
     );
     expect(masked.projectId).toBeNull();
 
     const projectBound = toMainBindingView(
-      { ...scratchBinding, projectId: realProjectId },
+      { ...scratchBinding, conversationId, projectId: realProjectId },
       (candidate) => candidate === internalScratchProjectId,
     );
     expect(projectBound.projectId).toBe(realProjectId);

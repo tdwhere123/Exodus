@@ -11,9 +11,11 @@ import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identi
 import {
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   MAX_WEBHOOK_FILTERS,
+  type ScheduledTaskThreadMode,
+} from "@exodus/contracts/observation";
+import {
   scheduledTaskThreadMode,
   type ScheduledTask,
-  type ScheduledTaskThreadMode,
   type ScheduledTaskUpsertInput,
 } from "@exodus/contracts/legacy-ade";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";

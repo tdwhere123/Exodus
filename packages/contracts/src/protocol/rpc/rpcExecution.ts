@@ -17,7 +17,7 @@ import {
   OrchestrationV2SearchThreadsResult,
   OrchestrationV2ThreadLaunchError,
 } from "../../execution/engine/orchestrationV2.ts";
-import { OrchestrationSearchThreadsError } from "../../legacy-ade/threadSearch.ts";
+import { OrchestrationSearchThreadsError } from "../../execution/engine/threads/threadSearch.ts";
 import {
   OrchestrationGetFullThreadDiffError,
   OrchestrationGetTurnDiffError,

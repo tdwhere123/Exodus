@@ -5,7 +5,7 @@ import {
   Revision,
   type ObservationRuleId,
 } from "@exodus/contracts/protocol/identity";
-import { ScheduledTaskSchedule } from "@exodus/contracts/legacy-ade";
+import { ScheduledTaskSchedule } from "@exodus/contracts/observation";
 import {
   ObservationSubscription,
   type ObservationInstant,

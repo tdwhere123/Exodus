@@ -1,6 +1,6 @@
 import { CommandId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import {
-  OrchestratorMcpFailure,
   type ThreadMetadataMcpAction,
   type ThreadMetadataMcpUpdateInput,
   type ThreadMetadataMcpUpdateResult,

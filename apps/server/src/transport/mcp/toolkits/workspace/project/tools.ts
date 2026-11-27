@@ -1,7 +1,7 @@
 import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
 import { ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   Project,
