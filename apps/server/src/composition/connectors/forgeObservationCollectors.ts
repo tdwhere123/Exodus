@@ -191,10 +191,12 @@ const readPaginatedIssues = Effect.fnUntraced(function* (
   address: { readonly host: string; readonly cwd: string; readonly scope: string },
   filters: IssueTarget["filters"],
   maxFacts: number,
+  initialCursor: string | null,
 ) {
   const selected: TrackerIssueSummary[] = [];
-  const seenCursors = new Set<string>();
-  let cursor: string | undefined = undefined;
+  const startCursor = initialCursor === null || initialCursor === "" ? undefined : initialCursor;
+  const seenCursors = new Set<string>(startCursor === undefined ? [] : [startCursor]);
+  let cursor: string | undefined = startCursor;
   let nextCursor: string | null = null;
 
   for (let pageIndex = 0; pageIndex < MAX_ISSUE_LIST_PAGES; pageIndex += 1) {
@@ -217,6 +219,7 @@ const readPaginatedIssues = Effect.fnUntraced(function* (
       selected.length >= maxFacts ||
       seenCursors.has(nextCursor)
     ) {
+      if (nextCursor !== null && seenCursors.has(nextCursor)) nextCursor = null;
       break;
     }
     seenCursors.add(nextCursor);
@@ -230,7 +233,7 @@ function issueReader(
   resolve: (target: IssueTarget) => Effect.Effect<IssueScope, typeof issueAuthError>,
 ): IssueObservationReadPort {
   return {
-    readIssueSnapshot: Effect.fn("IssueObservation.readSnapshot")(function* (target, _cursor, budget) {
+    readIssueSnapshot: Effect.fn("IssueObservation.readSnapshot")(function* (target, cursor, budget) {
       const { projectId, issueKey, filters } = target;
       const { api, host, cwd, scope, credential } = yield* resolve(target);
       if (target.credentialScopeKey !== pullRequestReadScopeKey({
@@ -241,7 +244,7 @@ function issueReader(
       const address = { host, cwd, scope };
       const { selected, nextCursor, truncated } = yield* credential.use(
         issueKey === null
-          ? readPaginatedIssues(api, address, filters, budget.maxFacts)
+          ? readPaginatedIssues(api, address, filters, budget.maxFacts, cursor?.cursorToken ?? null)
           : api.getIssue({ ...address, key: issueKey }).pipe(
               Effect.map((issue) => ({
                 selected: matchesIssueFilters(issue, issueKey, filters) ? [issue] : [],

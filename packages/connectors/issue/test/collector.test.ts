@@ -476,6 +476,91 @@ describe("makeIssueCollectorDriver", () => {
   );
 
   it.effect(
+    "resumes multi-page issue scans from saved continuation cursors while preserving earlier-page baselines",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(EPOCH_T1);
+        const subscription = makeSubscription();
+        const budget = decodeBudget({ maxFacts: 10, timeoutMs: 5_000 });
+        const issue43 = decodeIssueObservedSnapshot({
+          issueKey: "43",
+          displayKey: "#43",
+          title: "Page 6 match",
+          state: "Open",
+          stateCategory: "open",
+          labels: ["bug"],
+          assignees: ["alice"],
+          commentCount: 0,
+          latestCommentId: null,
+          latestCommentFingerprint: null,
+          updatedAt: T2,
+        });
+        const seenCursors: Array<string | null> = [];
+        let pageOneHasMatch = false;
+        const driver = makeIssueCollectorDriver({
+          readIssueSnapshot: (_target, cursor) => {
+            const token = cursor?.cursorToken ?? null;
+            seenCursors.push(token);
+            if (token === null) {
+              return Effect.succeed({
+                snapshots: pageOneHasMatch ? [issue42Initial] : [],
+                coverageMode: "latest_snapshot",
+                nextCursorToken: "page-6",
+                truncated: true,
+                truncationReason: "Issue listing exceeded pagination budget before reading all pages",
+              });
+            }
+            if (token === "page-6") {
+              return Effect.succeed({
+                snapshots: [issue43],
+                coverageMode: "latest_snapshot",
+                nextCursorToken: null,
+                truncated: false,
+              });
+            }
+            return Effect.die(`Unexpected cursor token: ${token}`);
+          },
+        });
+
+        // Poll 1: 5 empty pages -> truncated at page 5 with continuation cursor "page-6" and gap.
+        const poll1 = decodeFactBatch(yield* driver.collect(subscription, null, budget));
+        assert.deepEqual(poll1.facts, []);
+        assert.isDefined(poll1.historyGap);
+        assert.include(poll1.nextCursor.cursorToken ?? "", "page-6");
+
+        // Poll 2: resumes at "page-6", discovers page-6 match, resets provider cursor to null.
+        yield* TestClock.setTime(EPOCH_T2);
+        const poll2 = decodeFactBatch(yield* driver.collect(subscription, poll1.nextCursor, budget));
+        assert.strictEqual(poll2.facts.length, 1);
+        assert.include(poll2.facts[0]!.dedupeKey, "issue:issue_opened:");
+        assert.strictEqual(poll2.facts[0]!.entityKey, "issue:github:github.com:acme/exodus#43");
+        assert.isUndefined(poll2.historyGap);
+        assert.isNull(poll2.coverageInterval.historyGap);
+        assert.isFalse(poll2.baselineSnapshot?.replacesPriorBaseline);
+
+        // Poll 3: wraps back to page 1 (cursor null), discovers issue42, preserves issue43 baseline.
+        pageOneHasMatch = true;
+        yield* TestClock.setTime(EPOCH_T3);
+        const poll3 = decodeFactBatch(yield* driver.collect(subscription, poll2.nextCursor, budget));
+        assert.strictEqual(poll3.facts.length, 1);
+        assert.strictEqual(poll3.facts[0]!.entityKey, "issue:github:github.com:acme/exodus#42");
+        assert.isFalse(poll3.baselineSnapshot?.replacesPriorBaseline);
+
+        // Poll 4: resumes at "page-6", sees issue43 unchanged -> zero facts, preserves issue42 baseline.
+        yield* TestClock.setTime(EPOCH_T4);
+        const poll4 = decodeFactBatch(yield* driver.collect(subscription, poll3.nextCursor, budget));
+        assert.deepEqual(poll4.facts, []);
+        assert.isFalse(poll4.baselineSnapshot?.replacesPriorBaseline);
+
+        // Poll 5: wraps back to page 1 with issue42 unchanged -> zero duplicate facts!
+        yield* TestClock.setTime(EPOCH_T4 + 60_000);
+        const poll5 = decodeFactBatch(yield* driver.collect(subscription, poll4.nextCursor, budget));
+        assert.deepEqual(poll5.facts, []);
+        assert.deepEqual(seenCursors, [null, "page-6", null, "page-6", null]);
+      }),
+  );
+
+  it.effect(
     "defers excess multi-issue transitions under maxFacts without losing baselines across polls",
     () =>
       Effect.gen(function* () {

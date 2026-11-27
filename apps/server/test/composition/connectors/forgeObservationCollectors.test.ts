@@ -35,6 +35,8 @@ import { ServerSecretStore } from "../../../src/access/secrets/ServerSecretStore
 import { makeForgeObservationCollectors } from "../../../src/composition/connectors/forgeObservationCollectors.ts";
 import { layerSqliteMigrator } from "../../../src/composition/startup/migrations/Migrations.ts";
 import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
+import * as ObservationFeedLive from "../../../src/observation/feed/ObservationFeedLive.ts";
+import { ObservationTruthQuery } from "@exodus/observation-core/feed";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStore.ts";
@@ -256,15 +258,15 @@ function collectors(options?: {
       readonly drivers: Effect.Success<ReturnType<typeof makeForgeObservationCollectors>>;
       readonly sql: SqlClient.SqlClient;
       readonly sink: ObservationFactSink["Service"];
+      readonly truth: ObservationTruthQuery["Service"];
     }) => Effect.Effect<A, E, R>,
   ) => {
-    const sinkLayer = ObservationFactSinkLive.layer.pipe(
-      Layer.provideMerge(
-        Layer.mergeAll(
-          OrchestrationEventStore.layer,
-          layerFromDefinitions([pullRequestSourceDefinition, issueSourceDefinition]).pipe(Layer.orDie),
-        ),
-      ),
+    const ledgerDeps = Layer.mergeAll(
+      OrchestrationEventStore.layer,
+      layerFromDefinitions([pullRequestSourceDefinition, issueSourceDefinition]).pipe(Layer.orDie),
+    );
+    const sinkLayer = Layer.merge(ObservationFactSinkLive.layer, ObservationFeedLive.layer).pipe(
+      Layer.provideMerge(ledgerDeps),
     );
     const ledgerLayer = Layer.mergeAll(baseDeps, IssueTrackerBindings.layer, sinkLayer).pipe(
       Layer.provideMerge(dbLayer),
@@ -273,7 +275,8 @@ function collectors(options?: {
       const drivers = yield* makeForgeObservationCollectors();
       const sql = yield* SqlClient.SqlClient;
       const sink = yield* ObservationFactSink;
-      return yield* use({ drivers, sql, sink });
+      const truth = yield* ObservationTruthQuery;
+      return yield* use({ drivers, sql, sink, truth });
     }).pipe(Effect.provide(ledgerLayer));
   };
   return { make, withLedger, calls };
@@ -587,6 +590,137 @@ it.effect("recovers overflowed PR checkpoints from SQLite exodus_observation_bas
         assert.equal(batch2.facts.length, 1);
         assert.include(batch2.facts[0]!.dedupeKey, "#7:pull_request_merged:");
         assert.isUndefined(batch2.historyGap);
+      }),
+    );
+  }),
+);
+
+it.effect("resumes issue pagination across 5 non-matching pages to find page 6 and preserves earlier-page SQLite baselines", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:00:00.000Z")));
+    const listCursors: Array<string | undefined> = [];
+    let includePageOneMatch = false;
+
+    const fixture = collectors({
+      issues: {
+        listIssues: (input) =>
+          Effect.sync(() => {
+            listCursors.push(input.cursor);
+            if (input.cursor === undefined) {
+              return {
+                items: [
+                  {
+                    ...issue,
+                    key: "10",
+                    displayKey: "#10",
+                    state: { name: includePageOneMatch ? "In Progress" : "Backlog", category: "open" },
+                  },
+                ],
+                nextCursor: "page-2",
+              };
+            }
+            if (input.cursor === "page-6") {
+              return {
+                items: [
+                  {
+                    ...issue,
+                    key: "88",
+                    displayKey: "#88",
+                    state: { name: "In Progress", category: "open" },
+                  },
+                ],
+                nextCursor: null,
+              };
+            }
+            const pageNum = Number(input.cursor.replace("page-", ""));
+            return {
+              items: [
+                {
+                  ...issue,
+                  key: String(pageNum * 10),
+                  displayKey: `#${pageNum * 10}`,
+                  state: { name: "Backlog", category: "open" },
+                },
+              ],
+              nextCursor: `page-${pageNum + 1}`,
+            };
+          }),
+      },
+    });
+
+    const listConfig = {
+      tracker: issueConfig.tracker,
+      scope: "acme/exodus",
+      filters: { state: "open" as const, stateNames: ["In Progress"] },
+    };
+    const pollBudget = { maxFacts: PositiveInt.make(10), timeoutMs: PositiveInt.make(5_000) };
+
+    const drivers = yield* fixture.make;
+    const sub = subscription(issueSourceDefinition, listConfig, activeScope);
+
+    // 5 non-matching pages stop at page 5 with continuation cursor "page-6" and record a gap.
+    const poll1 = yield* drivers.issue.collect(sub, null, pollBudget);
+    assert.deepEqual(listCursors, [undefined, "page-2", "page-3", "page-4", "page-5"]);
+    assert.deepEqual(poll1.baselineSnapshot?.entities, []);
+    assert.isDefined(poll1.historyGap);
+    assert.include(poll1.nextCursor.cursorToken ?? "", '"trackerCursor":"page-6"');
+
+    // Poll 2 resumes at "page-6", discovers #88, and resets trackerCursor back to null.
+    yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:05:00.000Z")));
+    const poll2 = yield* drivers.issue.collect(sub, poll1.nextCursor, pollBudget);
+    assert.deepEqual(listCursors.slice(5), ["page-6"]);
+    assert.equal(poll2.facts.length, 1);
+    assert.include(poll2.facts[0]!.dedupeKey, "issue:issue_opened:");
+    assert.equal((yield* decodeIssueState(poll2.baselineSnapshot?.entities[0]?.state)).issueKey, "88");
+    assert.isUndefined(poll2.historyGap);
+    assert.isNull(poll2.coverageInterval.historyGap);
+    assert.include(poll2.nextCursor.cursorToken ?? "", '"trackerCursor":null');
+
+    // Poll 3 wraps back to page 1.
+    yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:10:00.000Z")));
+    yield* drivers.issue.collect(sub, poll2.nextCursor, pollBudget);
+    assert.equal(listCursors[6], undefined);
+
+    // With SQLite ledger: page 1 match (#10) survives partial page-6 scan (#88) without re-opening.
+    includePageOneMatch = true;
+    listCursors.length = 0;
+    yield* fixture.withLedger(({ drivers: ledgerDrivers, sql, sink, truth }) =>
+      Effect.gen(function* () {
+        yield* sql`
+          INSERT INTO exodus_observation_subscriptions (
+            subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+            owner_kind, owner_id, project_id, status, version, created_at, updated_at
+          ) VALUES (
+            ${sub.subscriptionId}, ${sub.sourceKind}, ${sub.normalizedTarget}, ${activeScope},
+            ${sub.normalizedFilter}, 'project', ${project.id}, ${project.id}, 'active', 1, ${at}, ${at}
+          )
+        `;
+
+        yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:15:00.000Z")));
+        const ledgerPoll1 = yield* ledgerDrivers.issue.collect(sub, null, pollBudget);
+        assert.isFalse(ledgerPoll1.baselineSnapshot?.replacesPriorBaseline);
+        assert.equal(ledgerPoll1.baselineSnapshot?.entities.length, 1);
+        yield* sink.commit(ledgerPoll1, null);
+
+        yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:20:00.000Z")));
+        const ledgerPoll2 = yield* ledgerDrivers.issue.collect(sub, ledgerPoll1.nextCursor, pollBudget);
+        assert.equal(ledgerPoll2.facts.length, 1);
+        assert.equal(ledgerPoll2.facts[0]!.entityKey, "issue:github:github.com:acme/exodus#88");
+        assert.isFalse(ledgerPoll2.baselineSnapshot?.replacesPriorBaseline);
+        yield* sink.commit(ledgerPoll2, ledgerPoll1.nextCursor.version);
+
+        const snapshot = yield* truth.readTruthSnapshot({ subscriptionId: sub.subscriptionId });
+        assert.deepEqual(
+          snapshot.entities.map(({ entityKey }) => entityKey),
+          [
+            "issue:github:github.com:acme/exodus#10",
+            "issue:github:github.com:acme/exodus#88",
+          ],
+        );
+
+        yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:25:00.000Z")));
+        const ledgerPoll3 = yield* ledgerDrivers.issue.collect(sub, ledgerPoll2.nextCursor, pollBudget);
+        assert.deepEqual(ledgerPoll3.facts, []);
       }),
     );
   }),

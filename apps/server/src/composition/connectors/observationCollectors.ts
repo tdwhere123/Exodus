@@ -14,6 +14,7 @@ import {
   layerFromDefinitions,
   type ObservationCursor,
 } from "@exodus/observation-core/source";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -26,7 +27,11 @@ import { readObservationLedgerCursor } from "../../observation/feed/ObservationF
 import { sourceOwnerInput } from "../../observation/truth/observationLedgerCodec.ts";
 import { workflowSourceDefinition } from "../../observation/fact-sink/workflowMilestoneFacts.ts";
 import { canonicalObservationSourceKind, sourceKindAliases } from "../../observation/subscription/sourceKindSupport.ts";
-import { readSubscriptionInTx } from "../../observation/truth/observationStore.ts";
+import {
+  activeOwningBotsFilter,
+  hasActiveOwningBotInTx,
+  readSubscriptionInTx,
+} from "../../observation/truth/observationStore.ts";
 import { awaitStartupRecovery } from "../../execution/recovery/startupBarriers.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { Scheduler } from "../../platform/clock/Scheduler.ts";
@@ -80,8 +85,13 @@ const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <
   const batch = yield* driver.collect(scope, cursor, budget).pipe(Effect.timeout(budget.timeoutMs));
   yield* sql.withTransaction(Effect.gen(function* () {
     const live = yield* readSubscriptionInTx(sub.subscriptionId);
-    if (live?.status === "active" && live.version === sub.version)
+    if (
+      live?.status === "active" &&
+      live.version === sub.version &&
+      (yield* hasActiveOwningBotInTx(live))
+    ) {
       yield* sink.commit(batch, cursor?.version ?? null);
+    }
   }));
 });
 
@@ -94,7 +104,13 @@ const collectHost = Effect.fn("ObservationCollectors.collectHost")(function* (
   const snapshot = yield* host.readSnapshot();
   yield* sql.withTransaction(Effect.gen(function* () {
     const live = yield* readSubscriptionInTx(sub.subscriptionId);
-    if (live?.status !== "active" || live.version !== sub.version) return;
+    if (
+      live?.status !== "active" ||
+      live.version !== sub.version ||
+      !(yield* hasActiveOwningBotInTx(live))
+    ) {
+      return;
+    }
     const noticeIds = snapshot.notices.map(({ noticeId }) => noticeId);
     const known = noticeIds.length === 0 ? [] : yield* sql<{ dedupeKey: string }>`
       SELECT e.dedupe_key AS dedupeKey FROM exodus_observation_events e
@@ -166,13 +182,19 @@ export const layerObservationCollectors = Layer.effectDiscard(Effect.gen(functio
     const active = yield* sql<{ subscriptionId: ObservationSubscriptionId }>`
       SELECT subscription_id AS subscriptionId FROM exodus_observation_subscriptions
       WHERE status = 'active' AND source_kind IN ${sql.in(polledKinds)}
+        AND ${activeOwningBotsFilter(sql)}
       ORDER BY subscription_id
     `;
     const ids = new Set(active.map(({ subscriptionId }) => subscriptionId));
     for (const id of attempted.keys()) if (!ids.has(id)) attempted.delete(id);
     yield* Effect.forEach(active, ({ subscriptionId }) => Effect.gen(function* () {
-      const sub = yield* readSubscriptionInTx(subscriptionId);
-      if (sub?.status === "active") yield* collect(sub);
+      const sub = yield* sql.withTransaction(Effect.gen(function* () {
+        const live = yield* readSubscriptionInTx(subscriptionId);
+        return live?.status === "active" && (yield* hasActiveOwningBotInTx(live))
+          ? live
+          : undefined;
+      })).pipe(NodeSqliteClient.readOnly);
+      if (sub !== undefined) yield* collect(sub);
     }).pipe(
       Effect.catch((error) => Effect.logWarning("Observation subscription collection failed", {
         subscriptionId, error,

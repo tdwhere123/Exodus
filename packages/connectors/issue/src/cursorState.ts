@@ -1,6 +1,9 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Baseline summary identifiers hash committed snapshot digests synchronously.
+import * as NodeCrypto from "node:crypto";
 import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import { ObservationTruthQuery } from "@exodus/observation-core/feed";
 import type { ObservationCursor } from "@exodus/observation-core/source";
+import { copySorted } from "@exodus/shared/Array";
 import { truncate } from "@exodus/shared/String";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -10,6 +13,7 @@ import { buildIssueEntityKey, type IssueEntityScopeContext } from "./planner.ts"
 import {
   IssueObservedSnapshot,
   canonicalizeIssueSnapshot,
+  computeIssueSnapshotDigest,
   decodeIssueObservedSnapshotOption,
 } from "./snapshot.ts";
 
@@ -142,6 +146,38 @@ const loadPriorBaselineFromTruthQuery = Effect.fnUntraced(function* (
     byEntityKey.size > 0;
   return { available: true, baselineEstablished, byEntityKey };
 });
+
+export function computeIssueBaselineId(
+  version: number,
+  snapshots: ReadonlyArray<IssueObservedSnapshot>,
+): string {
+  const digests = snapshots.map(computeIssueSnapshotDigest);
+  const hash = NodeCrypto.createHash("sha256")
+    .update(JSON.stringify(digests), "utf8")
+    .digest("hex")
+    .slice(0, 24);
+  return `issue-baseline:v${version}:${hash}`;
+}
+
+export function mergeIssueBaselineSnapshots(input: {
+  readonly committedSnapshots: ReadonlyArray<IssueObservedSnapshot>;
+  readonly seenInSliceKeys: ReadonlySet<string>;
+  readonly priorMap: ReadonlyMap<string, IssueObservedSnapshot>;
+  readonly scope: IssueEntityScopeContext;
+}): ReadonlyArray<IssueObservedSnapshot> {
+  const merged = new Map<string, IssueObservedSnapshot>();
+  for (const [entityKey, snapshot] of input.priorMap) {
+    if (!input.seenInSliceKeys.has(entityKey)) {
+      merged.set(entityKey, snapshot);
+    }
+  }
+  for (const snapshot of input.committedSnapshots) {
+    merged.set(buildIssueEntityKey(snapshot.issueKey, input.scope), snapshot);
+  }
+  return copySorted([...merged.entries()], ([left], [right]) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  ).map(([, snapshot]) => snapshot);
+}
 
 // Untraced helper: resolves baseline within IssueCollectorDriver.collect's trace span.
 export const resolveIssueBaselineMap = Effect.fnUntraced(function* (

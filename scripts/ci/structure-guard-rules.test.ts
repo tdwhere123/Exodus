@@ -815,6 +815,94 @@ describe("Merge-base guard ratchets", () => {
       }).findings,
     ).toEqual([]);
   });
+
+  it("enforces provable inclusion and fail-closed checks on finite and unbounded regex ratchets", async () => {
+    const { runStructureCheck } = await loadChecker();
+    const policyWith = (rules: Array<Record<string, unknown>>, bannedNamePatterns: string[]) => ({
+      ...base,
+      forbiddenIds: { rules },
+      bannedDirectories: {
+        roots: ["apps", "packages"],
+        bannedExactNames: [],
+        bannedNamePatterns,
+        allowedDirectories: [],
+      },
+    });
+
+    const baseRules = [
+      { id: "decision-id", codeOnly: true, pattern: "\\bD(?:0[1-9]|1\\d|2[0-8])\\b" },
+      { id: "backend-card-id", codeOnly: true, pattern: "\\bB(?:0|1[0-4]|[1-9])\\b" },
+    ];
+    const baseBanned = ["^wave\\d+$", "^rollout-.*$"];
+    const basePolicy = policyWith(baseRules, baseBanned);
+
+    const rejectedCases: ReadonlyArray<{ label: string; policy: Policy }> = [
+      {
+        label: "forbiddenIds.rules.decision-id.pattern",
+        policy: policyWith(
+          [
+            { id: "decision-id", codeOnly: true, pattern: "\\bD(?:0[1-9]|1[013-9]|2\\d)\\b" },
+            baseRules[1]!,
+          ],
+          baseBanned,
+        ),
+      },
+      {
+        label: "forbiddenIds.rules.backend-card-id.pattern",
+        policy: policyWith(
+          [
+            baseRules[0]!,
+            { id: "backend-card-id", codeOnly: true, pattern: "\\bB(?:0|1[0-3]|[1-9])\\b" },
+          ],
+          baseBanned,
+        ),
+      },
+      {
+        label: "bannedDirectories.bannedNamePatterns",
+        policy: policyWith(baseRules, ["^wave[059]+$", "^rollout-.*$"]),
+      },
+      {
+        label: "bannedDirectories.bannedNamePatterns",
+        policy: policyWith(baseRules, ["^wave\\d{1,5}$", "^rollout-.*$"]),
+      },
+    ];
+
+    for (const { label, policy } of rejectedCases) {
+      using fixture = createFixture({});
+      const basePolicyPath = fixture.writePolicy(basePolicy, "baseline.json");
+      const policyPath = fixture.writePolicy(policy);
+      const report = runStructureCheck({
+        rootDir: fixture.rootDir,
+        policyPath,
+        basePolicyPath,
+        env: {},
+      });
+      expect(report.ok, label).toBe(false);
+      expect(report.findings, label).toEqual([
+        expect.objectContaining({ rule: "ratchet-expansion", details: { label } }),
+      ]);
+    }
+
+    using extendedFixture = createFixture({});
+    const basePolicyPath = extendedFixture.writePolicy(basePolicy, "baseline.json");
+    const acceptedPolicyPath = extendedFixture.writePolicy(
+      policyWith(
+        [
+          { id: "decision-id", codeOnly: true, pattern: "\\bD(?:0[1-9]|[12]\\d)\\b" },
+          { id: "backend-card-id", codeOnly: true, pattern: "\\bB(?:0|1[0-9]|[1-9])\\b" },
+        ],
+        ["^(?:wave\\d+|phase-.*)$", "^rollout-.*$|^temp-.*$"],
+      ),
+    );
+    expect(
+      runStructureCheck({
+        rootDir: extendedFixture.rootDir,
+        policyPath: acceptedPolicyPath,
+        basePolicyPath,
+        env: {},
+      }).findings,
+    ).toEqual([]);
+  });
 });
 
 describe("Connector, shared legacy, and live naming coverage", () => {

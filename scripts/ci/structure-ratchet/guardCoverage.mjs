@@ -102,7 +102,13 @@ const checkBannedDirectories = (report, before, after) => {
     return;
   }
   try {
-    for (const pattern of afterPatterns) RegExp(pattern, "i");
+    for (const pattern of afterPatterns) {
+      if (typeof pattern !== "string" || pattern.length === 0) {
+        report("bannedDirectories.bannedNamePatterns");
+        return;
+      }
+      RegExp(pattern, "i");
+    }
   } catch {
     report("bannedDirectories.bannedNamePatterns");
     return;

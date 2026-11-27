@@ -1,5 +1,3 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Baseline summary identifiers hash committed snapshot digests synchronously.
-import * as NodeCrypto from "node:crypto";
 import {
   NonNegativeInt,
   PositiveInt,
@@ -36,7 +34,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import {
+  computeIssueBaselineId,
   encodeIssueCursorToken,
+  mergeIssueBaselineSnapshots,
   parseIssueCursorEnvelope,
   resolveIssueBaselineMap,
 } from "./cursorState.ts";
@@ -47,11 +47,7 @@ import {
   type IssueSubscriptionConfig,
 } from "./definition.ts";
 import { buildIssueEntityKey, planIssueObservationFacts } from "./planner.ts";
-import {
-  canonicalizeIssueSnapshot,
-  computeIssueSnapshotDigest,
-  type IssueObservedSnapshot,
-} from "./snapshot.ts";
+import { canonicalizeIssueSnapshot, type IssueObservedSnapshot } from "./snapshot.ts";
 
 const strictTaggedStruct = <const Tag extends string, Fields extends Schema.Struct.Fields>(
   tag: Tag,
@@ -381,18 +377,6 @@ function resolveCoverageAndGap(input: {
   };
 }
 
-function computeBaselineId(
-  version: number,
-  snapshots: ReadonlyArray<IssueObservedSnapshot>,
-): string {
-  const digests = snapshots.map(computeIssueSnapshotDigest);
-  const hash = NodeCrypto.createHash("sha256")
-    .update(JSON.stringify(digests), "utf8")
-    .digest("hex")
-    .slice(0, 24);
-  return `issue-baseline:v${version}:${hash}`;
-}
-
 export function makeIssueCollectorDriver(
   readPort: IssueObservationReadPort,
 ): ObservationCollectorDriver<IssueSubscriptionConfig> {
@@ -454,9 +438,22 @@ export function makeIssueCollectorDriver(
         budgetGap: planned.budgetGap,
       });
       const nextVersion = (cursor?.version ?? 0) + 1;
+      const rawTrackerCursor = readResult.nextCursorToken ?? null;
+      const nextTrackerCursor = rawTrackerCursor === "" ? null : rawTrackerCursor;
+      const resumedFromCursor = envelope.trackerCursor !== null;
+      const isTruncated = readResult.truncated === true || nextTrackerCursor !== null;
+      const preserveUnseenBaselines = resumedFromCursor || isTruncated;
+      const nextBaselineSnapshots = preserveUnseenBaselines
+        ? mergeIssueBaselineSnapshots({
+            committedSnapshots: planned.committedSnapshots,
+            seenInSliceKeys: new Set(orderedSnapshots.map(({ entityKey }) => entityKey)),
+            priorMap: priorBaseline.byEntityKey,
+            scope: target,
+          })
+        : planned.committedSnapshots;
       const nextCursorToken = encodeIssueCursorToken({
-        trackerCursor: readResult.nextCursorToken ?? null,
-        snapshots: planned.committedSnapshots,
+        trackerCursor: nextTrackerCursor,
+        snapshots: nextBaselineSnapshots,
       });
       return decodeFactBatch({
         subscriptionId: subscription.subscriptionId,
@@ -484,9 +481,9 @@ export function makeIssueCollectorDriver(
         },
         ...(coverage.newGap === null ? {} : { historyGap: coverage.newGap }),
         baselineSnapshot: {
-          baselineId: computeBaselineId(nextVersion, planned.committedSnapshots),
+          baselineId: computeIssueBaselineId(nextVersion, nextBaselineSnapshots),
           capturedAt: observedAt,
-          replacesPriorBaseline: true,
+          replacesPriorBaseline: !preserveUnseenBaselines,
           entities: planned.entities,
         },
       });
