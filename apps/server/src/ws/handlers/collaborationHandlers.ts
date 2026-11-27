@@ -1,7 +1,7 @@
 import { WS_METHODS, WorkflowRequestError } from "@exodus/contracts";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import type { Rpc, RpcGroup } from "effect/rpc";
+import type { RpcGroup } from "effect/rpc";
 
 import type * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import * as IssueService from "../../issue/IssueService.ts";
@@ -18,19 +18,7 @@ import * as SourceControlRepositoryService from "../../sourceControl/SourceContr
 import * as SourceControlSignIn from "../../sourceControl/SourceControlSignIn.ts";
 import * as WorkflowRuntime from "../../workflows/WorkflowRuntime.ts";
 import * as Workflows from "../../workflows/Workflows.ts";
-import { type CoreWsRpcGroup, withVisibleWebhookUrls } from "../rpcSessionSetup.ts";
-
-type CoreWsRpc = RpcGroup.Rpcs<typeof CoreWsRpcGroup>;
-type CollaborationRpcTag = Extract<
-  CoreWsRpc["_tag"],
-  | `issues.${string}`
-  | `issueTrackers.${string}`
-  | `workflows.${string}`
-  | `scheduledTasks.${string}`
-  | `peerLinks.${string}`
-  | `pullRequests.${string}`
-  | `sourceControl.${string}`
->;
+import { type ServerCollaborationRpcGroup, withVisibleWebhookUrls } from "../rpcSessionSetup.ts";
 
 export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(function* (deps: {
   readonly currentSession: EnvironmentAuth.AuthenticatedSession;
@@ -204,7 +192,7 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
             .pipe(Effect.andThen(deps.refreshGitStatus(input.cwd))),
         ),
       ),
-  } satisfies RpcGroup.HandlersFrom<Rpc.ExtractTag<CoreWsRpc, CollaborationRpcTag>>;
+  } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerCollaborationRpcGroup>>;
 
   return handlers;
 });

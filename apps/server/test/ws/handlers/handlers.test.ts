@@ -8,15 +8,23 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   ProjectId,
   ProviderInstanceId,
+  RpcScopeAuthorization,
   ScheduledTaskId,
   type ScheduledTaskListResult,
   TaskFolderError,
   ThreadId,
   TurnItemId,
+  WS_DOMAIN_RPC_GROUPS,
   WS_METHODS,
   WsRpcGroup,
 } from "@exodus/contracts";
-import { EXODUS_PERSONA_QUERY_METHODS } from "@exodus/contracts/exodus";
+import {
+  EXODUS_PERSONA_QUERY_METHODS,
+  EXODUS_WS_METHODS,
+  ExodusCommandRpcGroup,
+  ExodusQueryRpcGroup,
+  ExodusRpcGroup,
+} from "@exodus/contracts/exodus";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as FeatureFlags from "@exodus/shared/FeatureFlags";
 import * as HostProcess from "@exodus/shared/HostProcess";
@@ -24,10 +32,11 @@ import * as RelayClient from "@exodus/shared/relayClient";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Metric from "effect/Metric";
+import { Rpc, RpcGroup } from "effect/rpc";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as Stream from "effect/Stream";
 
@@ -67,7 +76,11 @@ import * as IssueTrackerConnections from "../../../src/issue/IssueTrackerConnect
 import * as Keybindings from "../../../src/settings/keybindings.ts";
 import * as EventLoopMonitor from "../../../src/observability/EventLoopMonitor.ts";
 import * as OtlpEndpointCheck from "../../../src/observability/OtlpEndpointCheck.ts";
-import { rpcInstrumentationLayer } from "../../../src/observability/RpcInstrumentation.ts";
+import { rpcRequestsTotal } from "../../../src/observability/Metrics.ts";
+import {
+  RpcInstrumentation,
+  rpcInstrumentationLayer,
+} from "../../../src/observability/RpcInstrumentation.ts";
 import * as CommandOutputHub from "../../../src/orchestration-v2/sessions/CommandOutputHub.ts";
 import * as Orchestrator from "../../../src/orchestration-v2/commands/Orchestrator.ts";
 import * as ProjectStore from "../../../src/orchestration-v2/projects/ProjectStore.ts";
@@ -129,17 +142,14 @@ import * as WorkspacePaths from "../../../src/workspace/WorkspacePaths.ts";
 import * as Workflows from "../../../src/workflows/Workflows.ts";
 import * as WorkflowRuntime from "../../../src/workflows/WorkflowRuntime.ts";
 import {
-  CoreWsRpcGroup,
-  OtherWsRpcGroup,
-  SplitWsRpcGroup,
-  type OtherWsRpc,
-  type SplitWsRpc,
+  SERVER_WS_DOMAIN_RPC_GROUPS,
+  ServerWsRpcGroup,
+  assembleServerWsRpcGroup,
+  assembleWsRpcHandlers,
+  bindWsRpcHandlers,
 } from "../../../src/ws/rpcSessionSetup.ts";
-import { makeCollaborationHandlers } from "../../../src/ws/handlers/collaborationHandlers.ts";
 import { makeGitTerminalHandlers } from "../../../src/ws/handlers/gitTerminalHandlers.ts";
-import { makeOrchestrationHandlers } from "../../../src/ws/handlers/orchestrationHandlers.ts";
-import { makeProjectWorkspaceHandlers } from "../../../src/ws/handlers/projectWorkspaceHandlers.ts";
-import { makeSystemDevicePreviewHandlers } from "../../../src/ws/handlers/systemDevicePreviewHandlers.ts";
+import { layerWsRpc } from "../../../src/ws/ws.ts";
 
 const layerBaseMocks = Layer.mergeAll(
   Layer.mock(CommandAdmission)({}),
@@ -266,69 +276,86 @@ const omitAllExcept = <
 >(
   keep: Tags,
 ) =>
-  WsRpcGroup.omit(
+  ServerWsRpcGroup.omit(
     ...[...WsRpcGroup.requests.keys()].filter(
       (tag): tag is Exclude<keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES, Tags[number]> =>
         !(keep as ReadonlyArray<string>).includes(tag),
     ),
   );
 
-const buildHandlerGroups = Effect.fn("test.buildHandlerGroups")(function* (
-  session: EnvironmentAuth.AuthenticatedSession,
-) {
-  const refreshGitStatus = (_cwd: string) => Effect.void;
-  return [
-    yield* makeOrchestrationHandlers({ currentSession: session }),
-    yield* makeProjectWorkspaceHandlers({ refreshGitStatus }),
-    yield* makeGitTerminalHandlers({ refreshGitStatus }),
-    yield* makeCollaborationHandlers({ currentSession: session, refreshGitStatus }),
-    yield* makeSystemDevicePreviewHandlers({
-      currentSession: session,
-      serverBrowser: {} as ServerBrowser.ServerBrowser["Service"],
-      reportProfiles: () => Effect.void,
-      settingsClient: { secretReferences: true },
-    }),
-  ] as const;
-});
-
 const makeComposedHandlersLayer = (session: EnvironmentAuth.AuthenticatedSession) =>
-  Layer.effectContext(
-    Effect.gen(function* () {
-      const [orchestration, projectWorkspace, gitTerminal, collaboration, systemDevicePreview] =
-        yield* buildHandlerGroups(session);
-      const handlers = CoreWsRpcGroup.of({
-        ...orchestration,
-        ...projectWorkspace,
-        ...gitTerminal,
-        ...collaboration,
-        ...systemDevicePreview,
-      });
-      const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
-      const otherHandlers: Pick<typeof handlers, OtherWsRpc["_tag"]> = handlers;
-      return Context.merge(
-        yield* SplitWsRpcGroup.toHandlers(splitHandlers),
-        yield* OtherWsRpcGroup.toHandlers(otherHandlers),
-      );
-    }),
+  layerWsRpc(
+    session,
+    {} as ServerBrowser.ServerBrowser["Service"],
+    () => Effect.void,
+    { secretReferences: true },
   );
 
-it.effect("handler modules partition CoreWsRpcGroup without overlap or gaps", () =>
-  Effect.gen(function* () {
-    const groups = yield* buildHandlerGroups(testSession);
+it("partitions WebSocket RPCs and applies both middleware services per domain", () => {
+  const contractTags = WS_DOMAIN_RPC_GROUPS.flatMap((group) => [...group.requests.keys()]);
+  const serverTags = SERVER_WS_DOMAIN_RPC_GROUPS.flatMap((group) => [...group.requests.keys()]);
+  const expected = new Set(Object.keys(RpcAuthorization.RPC_REQUIRED_SCOPES));
 
-    const allKeys = groups.flatMap((group) => Object.keys(group));
-    const uniqueKeys = new Set(allKeys);
-    const expectedKeys = new Set(CoreWsRpcGroup.requests.keys());
-    const splitAndOtherKeys = new Set([
-      ...SplitWsRpcGroup.requests.keys(),
-      ...OtherWsRpcGroup.requests.keys(),
-    ]);
+  assert.lengthOf(contractTags, expected.size);
+  assert.lengthOf(serverTags, expected.size);
+  assert.deepEqual(new Set(contractTags), expected);
+  assert.deepEqual(new Set(serverTags), expected);
+  assert.deepEqual(new Set(ServerWsRpcGroup.requests.keys()), new Set(WsRpcGroup.requests.keys()));
+  assert.deepEqual([...ExodusCommandRpcGroup.requests.keys()], [EXODUS_WS_METHODS.dispatchCommand]);
+  assert.deepEqual(
+    new Set(ExodusQueryRpcGroup.requests.keys()),
+    new Set(
+      [...ExodusRpcGroup.requests.keys()].filter((tag) => tag !== EXODUS_WS_METHODS.dispatchCommand),
+    ),
+  );
 
-    assert.equal(allKeys.length, uniqueKeys.size, "handler groups must not define duplicate keys");
-    assert.deepEqual(uniqueKeys, expectedKeys);
-    assert.deepEqual(splitAndOtherKeys, expectedKeys);
-  }).pipe(Effect.provide(Layer.mergeAll(layerBaseMocks, layerRuntimeInfra)), Effect.scoped),
-);
+  for (const group of WS_DOMAIN_RPC_GROUPS) {
+    for (const rpc of group.requests.values()) {
+      assert.deepEqual([...rpc.middlewares], [RpcScopeAuthorization]);
+    }
+  }
+  for (const group of SERVER_WS_DOMAIN_RPC_GROUPS) {
+    for (const rpc of group.requests.values()) {
+      assert.deepEqual([...rpc.middlewares], [RpcScopeAuthorization, RpcInstrumentation]);
+    }
+  }
+});
+
+it("rejects duplicate method and handler tags during WebSocket assembly", () => {
+  const rpc = Rpc.make("test.ping");
+  const group = RpcGroup.make(rpc);
+  const binding = bindWsRpcHandlers(group, { "test.ping": () => Effect.void });
+
+  assert.throws(
+    () => assembleServerWsRpcGroup([group, RpcGroup.make(rpc)]),
+    /Duplicate WebSocket RPC methods: test\.ping/,
+  );
+  assert.throws(
+    () => assembleWsRpcHandlers(group, [binding, binding]),
+    /Duplicate WebSocket RPC handlers: test\.ping/,
+  );
+});
+
+it("rejects missing, unbound, and unexpected handlers during WebSocket assembly", () => {
+  const group = RpcGroup.make(Rpc.make("test.ping"));
+  const binding = bindWsRpcHandlers(group, {
+    "test.ping": () => Effect.void,
+    "test.extra": () => Effect.void,
+  });
+
+  assert.throws(
+    () => assembleWsRpcHandlers(group, []),
+    /Missing WebSocket RPC handlers: test\.ping/,
+  );
+  assert.throws(
+    () => assembleWsRpcHandlers(group, [{ ...binding, handlers: { "test.ping": undefined } }]),
+    /Unbound WebSocket RPC handlers: test\.ping/,
+  );
+  assert.throws(
+    () => assembleWsRpcHandlers(group, [binding]),
+    /Unexpected WebSocket RPC handlers: test\.extra/,
+  );
+});
 
 it.effect("projectWorkspaceHandlers maps workspace entry, file, and browse errors", () =>
   Effect.gen(function* () {
@@ -544,13 +571,32 @@ it.effect(
       assert.equal(deniedRetryHost._tag, "EnvironmentAuthorizationError");
       assert.deepEqual(deviceCalls, ["inspect", "list"]);
 
-      const operator = yield* connect([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]);
-      yield* operator[WS_METHODS.secretsAnswerRequest]({
+      const secretAnswer = {
         threadId: ThreadId.make("thread-1"),
         turnItemId: TurnItemId.make("item-1"),
         answer: { type: "decline" },
-      });
+      } as const;
+      const countSecretAnswers = (outcome: "failure" | "success") =>
+        Metric.value(
+          Metric.withAttributes(rpcRequestsTotal, {
+            method: WS_METHODS.secretsAnswerRequest,
+            outcome,
+          }),
+        ).pipe(Effect.map((state) => state.count));
+
+      const failuresBefore = yield* countSecretAnswers("failure");
+      const deniedAnswer = yield* reader[WS_METHODS.secretsAnswerRequest](secretAnswer).pipe(
+        Effect.flip,
+      );
+      assert.equal(deniedAnswer._tag, "EnvironmentAuthorizationError");
+      assert.deepEqual(answeredSecrets, []);
+      assert.equal(yield* countSecretAnswers("failure"), failuresBefore + 1);
+
+      const operator = yield* connect([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]);
+      const successesBefore = yield* countSecretAnswers("success");
+      yield* operator[WS_METHODS.secretsAnswerRequest](secretAnswer);
       assert.deepEqual(answeredSecrets, ["item-1"]);
+      assert.equal(yield* countSecretAnswers("success"), successesBefore + 1);
 
       const visibleTasks = yield* Stream.runCollect(
         operator[WS_METHODS.scheduledTasksSubscribe]({}),

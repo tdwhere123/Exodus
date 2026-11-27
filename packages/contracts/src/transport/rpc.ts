@@ -2,13 +2,13 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 
 import { EnvironmentAuthorizationError } from "../identity/auth.ts";
-import { ExodusRpcGroup } from "../exodus/rpc.ts";
+import { ExodusCommandRpcGroup, ExodusQueryRpcGroup } from "../exodus/rpc.ts";
 import { collaborationRpcs } from "./rpc/rpcCollaboration.ts";
-import { delegationRpcs } from "./rpc/rpcDelegation.ts";
-import { environmentSurfaceRpcs } from "./rpc/rpcEnvironmentSurfaces.ts";
+import { WsSecretsAnswerRequestRpc, workflowAndScheduledTaskRpcs } from "./rpc/rpcDelegation.ts";
+import { previewAndDeviceRpcs, terminalRpcs } from "./rpc/rpcEnvironmentSurfaces.ts";
 import { executionRpcs } from "./rpc/rpcExecution.ts";
 import { WS_METHODS } from "./rpc/rpcMethods.ts";
-import { projectAndVcsRpcs } from "./rpc/rpcProjectAndVcs.ts";
+import { gitAndReviewRpcs, projectWorkspaceRpcs, sourceControlRpcs } from "./rpc/rpcProjectAndVcs.ts";
 import {
   WsServerRefreshProvidersRpc,
   WsSubscribeServerConfigRpc,
@@ -22,13 +22,42 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
   { error: EnvironmentAuthorizationError },
 ) {}
 
-export const WsRpcGroup = RpcGroup.make(
+export const CollaborationRpcGroup = RpcGroup.make(
   ...collaborationRpcs,
+  ...workflowAndScheduledTaskRpcs,
+  ...sourceControlRpcs,
+).middleware(RpcScopeAuthorization);
+
+export const ProjectWorkspaceRpcGroup = RpcGroup.make(...projectWorkspaceRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
+export const GitTerminalRpcGroup = RpcGroup.make(...gitAndReviewRpcs, ...terminalRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
+export const SystemDevicePreviewRpcGroup = RpcGroup.make(
   ...serverRpcs,
-  ...projectAndVcsRpcs,
-  ...environmentSurfaceRpcs,
+  ...previewAndDeviceRpcs,
+).middleware(RpcScopeAuthorization);
+
+export const OrchestrationRpcGroup = RpcGroup.make(
   ...executionRpcs,
-  ...delegationRpcs,
-)
-  .merge(ExodusRpcGroup)
-  .middleware(RpcScopeAuthorization);
+  WsSecretsAnswerRequestRpc,
+).middleware(RpcScopeAuthorization);
+
+export const AuthorizedExodusCommandRpcGroup =
+  ExodusCommandRpcGroup.middleware(RpcScopeAuthorization);
+export const AuthorizedExodusQueryRpcGroup = ExodusQueryRpcGroup.middleware(RpcScopeAuthorization);
+
+export const WS_DOMAIN_RPC_GROUPS = [
+  CollaborationRpcGroup,
+  ProjectWorkspaceRpcGroup,
+  GitTerminalRpcGroup,
+  SystemDevicePreviewRpcGroup,
+  OrchestrationRpcGroup,
+  AuthorizedExodusCommandRpcGroup,
+  AuthorizedExodusQueryRpcGroup,
+] as const;
+
+export const WsRpcGroup = RpcGroup.make().merge(...WS_DOMAIN_RPC_GROUPS);

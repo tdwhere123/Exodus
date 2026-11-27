@@ -27,10 +27,8 @@ import {
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
-  EXODUS_PERSONA_QUERY_METHODS,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_RICH_CONTENT_QUERY_METHODS,
-  EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
   EXODUS_WS_METHODS,
   EntityVersion,
@@ -109,11 +107,10 @@ import {
   VerifiedHostWsSession,
   makeExodusQueryHandlers,
 } from "../../../src/ws/handlers/exodusQueryHandlers.ts";
-import { makeExodusDispatchCommandHandler } from "../../../src/ws/handlers/orchestrationHandlers.ts";
+import { makeExodusCommandHandlers } from "../../../src/ws/handlers/orchestrationHandlers.ts";
 
 const now = "2026-11-26T00:00:00.000Z";
 const later = "2026-11-26T00:01:00.000Z";
-const unavailable = () => Effect.fail({ _tag: "internal_fault" as const });
 
 const makeRichViewActionCommandEnvelope = (input: {
   readonly requestId: string;
@@ -207,18 +204,11 @@ const serviceLayer = Layer.mergeAll(
 ).pipe(Layer.provideMerge(personaRuntimeLayer));
 
 const buildRpcClients = Effect.fn("ExodusQueryHandlersTest.clients")(function* () {
-  const dispatch = yield* makeExodusDispatchCommandHandler();
+  const commandHandlers = yield* makeExodusCommandHandlers();
   const queryHandlers = yield* makeExodusQueryHandlers();
   const group = ExodusRpcGroup.middleware(RpcScopeAuthorization);
   const handlers = group.toLayer({
-    [EXODUS_WS_METHODS.subscribeProjection]: () => Stream.fail({ _tag: "internal_fault" as const }),
-    [EXODUS_WS_METHODS.dispatchCommand]: dispatch,
-    [EXODUS_WS_METHODS.queryEvidence]: unavailable,
-    [EXODUS_PERSONA_QUERY_METHODS.current]: unavailable,
-    [EXODUS_PERSONA_QUERY_METHODS.history]: unavailable,
-    [EXODUS_TIMELINE_QUERY_METHODS.ruler]: unavailable,
-    [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: unavailable,
-    [EXODUS_TIMELINE_QUERY_METHODS.search]: unavailable,
+    ...commandHandlers,
     ...queryHandlers,
   });
 

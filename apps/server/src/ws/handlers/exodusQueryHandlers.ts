@@ -2,12 +2,14 @@ import {
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
+  EXODUS_PERSONA_QUERY_METHODS,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_RICH_CONTENT_QUERY_METHODS,
+  EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
+  EXODUS_WS_METHODS,
   ObservationHistoryResponse,
   ObservationSummaryResponse,
-  type ExodusQueryRpcGroup,
   type InternalFault,
   type LifecycleArchiveImpactError,
 } from "@exodus/contracts/exodus";
@@ -20,15 +22,21 @@ import * as Stream from "effect/Stream";
 
 import type * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import { verifyHumanReadPrincipal } from "../../exodus/authorization/HumanPrincipal.ts";
+import { makeEvidenceQuery } from "../../exodus/evidence/EvidenceQuery.ts";
 import { LifecycleService } from "../../exodus/lifecycle/lifecycleService.ts";
 import { MilestoneDeepLink } from "../../exodus/notifications/milestoneDeepLink.ts";
 import { ObservationQuery } from "../../exodus/observation/observationQuery.ts";
+import { PersonaDocuments } from "../../exodus/persona/PersonaDocuments.ts";
+import { makePersonaQuery } from "../../exodus/persona/PersonaQuery.ts";
+import { makeProjectionSubscription } from "../../exodus/projections/ProjectionStream.ts";
 import { RichContentService } from "../../exodus/rich-content/richContentService.ts";
+import * as TimelineQuery from "../../exodus/timeline/timelineQuery.ts";
 import {
   UsageAttribution,
   type AttributedUsageFilter,
 } from "../../exodus/usage/UsageAttribution.ts";
 import { PhysicalResourceProjection } from "../../host/process/PhysicalResourceProjection.ts";
+import type { ServerExodusQueryRpcGroup } from "../rpcSessionSetup.ts";
 
 export class VerifiedHostWsSession extends Context.Service<
   VerifiedHostWsSession,
@@ -72,9 +80,30 @@ export const resolveVerifiedHostWsSession = (deps?: {
     (contextSession) => deps?.currentSession ?? Option.getOrUndefined(contextSession),
   );
 
+const resolveTimelineHandlers = Effect.fn("ws.handlers.timeline")(function* () {
+  const timelineQuery = Option.getOrUndefined(
+    yield* Effect.serviceOption(TimelineQuery.TimelineQuery),
+  );
+  return timelineQuery === undefined
+    ? {
+        [EXODUS_TIMELINE_QUERY_METHODS.ruler]: asInternalFault,
+        [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: asInternalFault,
+        [EXODUS_TIMELINE_QUERY_METHODS.search]: asInternalFault,
+      }
+    : TimelineQuery.makeTimelineRpcHandlers(timelineQuery);
+});
+
 export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(function* (deps?: {
   readonly currentSession?: EnvironmentAuth.AuthenticatedSession;
 }) {
+  const subscribeExodusProjection = yield* makeProjectionSubscription();
+  const evidenceQuery = yield* makeEvidenceQuery();
+  const personaDocuments = Option.getOrUndefined(yield* Effect.serviceOption(PersonaDocuments));
+  const personaQuery =
+    personaDocuments === undefined
+      ? { current: asInternalFault, history: asInternalFault }
+      : yield* makePersonaQuery(personaDocuments);
+  const timelineHandlers = yield* resolveTimelineHandlers();
   const richContent = yield* RichContentService;
   const observationQuery = yield* ObservationQuery;
   const usageAttribution = yield* UsageAttribution;
@@ -83,6 +112,11 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
   const physicalResourceProjection = yield* PhysicalResourceProjection;
 
   return {
+    [EXODUS_WS_METHODS.subscribeProjection]: subscribeExodusProjection,
+    [EXODUS_WS_METHODS.queryEvidence]: evidenceQuery,
+    [EXODUS_PERSONA_QUERY_METHODS.current]: personaQuery.current,
+    [EXODUS_PERSONA_QUERY_METHODS.history]: personaQuery.history,
+    ...timelineHandlers,
     [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: Effect.fn("ws.handlers.exodusQuery.richContentList")(
       function* (input) {
         const principal = verifyHumanReadPrincipal(yield* resolveVerifiedHostWsSession(deps));
@@ -171,5 +205,5 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
       physicalResourceProjection
         .subscribeSnapshot()
         .pipe(Stream.catch(() => Stream.fail(internalFault))),
-  } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ExodusQueryRpcGroup>>;
+  } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerExodusQueryRpcGroup>>;
 });

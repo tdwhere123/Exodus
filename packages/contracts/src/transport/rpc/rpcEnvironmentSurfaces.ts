@@ -234,7 +234,7 @@ const WsSubscribeDeviceStateRpc = Rpc.make(WS_METHODS.subscribeDeviceState, {
   stream: true,
 });
 
-export const environmentSurfaceRpcs = [
+export const terminalRpcs = [
   WsTerminalOpenRpc,
   WsTerminalAttachRpc,
   WsTerminalObserveRpc,
@@ -243,6 +243,9 @@ export const environmentSurfaceRpcs = [
   WsTerminalClearRpc,
   WsTerminalCloseRpc,
   WsSubscribeTerminalMetadataRpc,
+] as const;
+
+export const previewAndDeviceRpcs = [
   WsPreviewOpenRpc,
   WsPreviewResizeRpc,
   WsPreviewAdjustRpc,

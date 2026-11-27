@@ -28,7 +28,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Base64 from "effect/encoding/Base64";
-import type { Rpc, RpcGroup } from "effect/rpc";
+import type { RpcGroup } from "effect/rpc";
 
 import { issueAssetUrl } from "../../assets/AssetAccess.ts";
 import {
@@ -60,20 +60,7 @@ import * as WorkspaceEntries from "../../workspace/WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "../../workspace/WorkspaceFileSystem.ts";
 import * as WorkspaceFolders from "../../workspace/WorkspaceFolders.ts";
 import type * as WorkspacePaths from "../../workspace/WorkspacePaths.ts";
-import type { CoreWsRpcGroup } from "../rpcSessionSetup.ts";
-
-type CoreWsRpc = RpcGroup.Rpcs<typeof CoreWsRpcGroup>;
-type ProjectWorkspaceRpcTag = Extract<
-  CoreWsRpc["_tag"],
-  | `projects.${string}`
-  | `projectClone.${string}`
-  | typeof WS_METHODS.subscribeProjectClones
-  | typeof WS_METHODS.shellOpenInEditor
-  | `filesystem.${string}`
-  | `workspace.${string}`
-  | `attachments.${string}`
-  | `assets.${string}`
->;
+import type { ServerProjectWorkspaceRpcGroup } from "../rpcSessionSetup.ts";
 
 function unexpectedCompatibilityError(error: never): never {
   throw new Error(`Unhandled compatibility error: ${String(error)}`);
@@ -541,7 +528,7 @@ export const makeProjectWorkspaceHandlers = Effect.fn("ws.handlers.projectWorksp
         }),
       [WS_METHODS.assetsPersistChatAttachments]: (input) =>
         persistChatAttachments(input).pipe(Effect.map((attachments) => ({ attachments }))),
-    } satisfies RpcGroup.HandlersFrom<Rpc.ExtractTag<CoreWsRpc, ProjectWorkspaceRpcTag>>;
+    } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerProjectWorkspaceRpcGroup>>;
 
     return handlers;
   },

@@ -1,7 +1,7 @@
 import { CommandId, GitCommandError, WS_METHODS } from "@exodus/contracts";
 import * as Effect from "effect/Effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import type { Rpc, RpcGroup } from "effect/rpc";
+import type { RpcGroup } from "effect/rpc";
 
 import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
 import { linkCreatedPullRequest } from "../../git/linkCreatedPullRequest.ts";
@@ -20,27 +20,13 @@ import * as VcsProvisioningService from "../../vcs/VcsProvisioningService.ts";
 import * as VcsStatusBroadcaster from "../../vcs/VcsStatusBroadcaster.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import { makePrepareTerminalLaunch } from "../../workspace/restoreMissingWorktree.ts";
-import type { CoreWsRpcGroup } from "../rpcSessionSetup.ts";
+import type { ServerGitTerminalRpcGroup } from "../rpcSessionSetup.ts";
 import {
   attachTerminalStream,
   observeTerminalStream,
   streamGitStackedAction,
   subscribeTerminalMetadataStream,
 } from "../subscriptionBridges.ts";
-
-type CoreWsRpc = RpcGroup.Rpcs<typeof CoreWsRpcGroup>;
-type GitTerminalRpcTag = Extract<
-  CoreWsRpc["_tag"],
-  | `vcs.${string}`
-  | typeof WS_METHODS.subscribeVcsStatus
-  | typeof WS_METHODS.subscribeVcsBranch
-  | typeof WS_METHODS.subscribeWorktreeSetup
-  | `worktreeSetup.${string}`
-  | `git.${string}`
-  | `review.${string}`
-  | `terminal.${string}`
-  | typeof WS_METHODS.subscribeTerminalMetadata
->;
 
 export const makeGitTerminalHandlers = Effect.fn("ws.handlers.gitTerminal")(function* (deps: {
   readonly refreshGitStatus: (cwd: string) => Effect.Effect<void>;
@@ -214,7 +200,7 @@ export const makeGitTerminalHandlers = Effect.fn("ws.handlers.gitTerminal")(func
     [WS_METHODS.terminalObserve]: (input) => observeTerminalStream(input, terminalManager),
     [WS_METHODS.subscribeTerminalMetadata]: (_input) =>
       subscribeTerminalMetadataStream(terminalManager),
-  } satisfies RpcGroup.HandlersFrom<Rpc.ExtractTag<CoreWsRpc, GitTerminalRpcTag>>;
+  } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerGitTerminalRpcGroup>>;
 
   return handlers;
 });

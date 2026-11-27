@@ -14,15 +14,12 @@ import {
 } from "@exodus/contracts";
 import {
   type CommandEnvelope,
-  EXODUS_PERSONA_QUERY_METHODS,
-  EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_WS_METHODS,
   ObservationHumanCommands,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import type { Rpc, RpcGroup } from "effect/rpc";
+import type { RpcGroup } from "effect/rpc";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -35,11 +32,6 @@ import {
   verifyHumanOperatePrincipal,
   verifyHumanReadPrincipal,
 } from "../../exodus/authorization/HumanPrincipal.ts";
-import { makeEvidenceQuery } from "../../exodus/evidence/EvidenceQuery.ts";
-import { PersonaDocuments } from "../../exodus/persona/PersonaDocuments.ts";
-import { makePersonaQuery } from "../../exodus/persona/PersonaQuery.ts";
-import { makeProjectionSubscription } from "../../exodus/projections/ProjectionStream.ts";
-import * as TimelineQuery from "../../exodus/timeline/timelineQuery.ts";
 import * as CommandOutputHub from "../../orchestration-v2/sessions/CommandOutputHub.ts";
 import * as ProjectStore from "../../orchestration-v2/projects/ProjectStore.ts";
 import * as ProviderSessionManager from "../../orchestration-v2/sessions/ProviderSessionManager.ts";
@@ -63,17 +55,17 @@ import * as DocumentText from "../../attachments/DocumentText.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
 import * as ServerRuntimeStartup from "../../host/startup/serverRuntimeStartup.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
-import type { CoreWsRpcGroup } from "../rpcSessionSetup.ts";
+import type { ServerExodusCommandRpcGroup, ServerOrchestrationRpcGroup } from "../rpcSessionSetup.ts";
 import { enrichProjectShells, subscribeOrchestrationV2Shell } from "../shellStreams.ts";
 import { subscribeOrchestrationV2Thread } from "../threadStreams.ts";
-import { makeExodusQueryHandlers, resolveVerifiedHostWsSession } from "./exodusQueryHandlers.ts";
+import { resolveVerifiedHostWsSession } from "./exodusQueryHandlers.ts";
 
 const observationHumanCommands = new Set<string>(ObservationHumanCommands);
 
-export const makeExodusDispatchCommandHandler = Effect.fn("ws.handlers.exodusCommandDispatch")(
+export const makeExodusCommandHandlers = Effect.fn("ws.handlers.exodusCommandDispatch")(
   function* (options?: { readonly currentSession?: EnvironmentAuth.AuthenticatedSession }) {
     const dispatchExodusCommand = yield* makeCommandDispatch();
-    return Effect.fn("ws.handlers.orchestration.dispatchCommand")(function* (
+    const dispatch = Effect.fn("ws.handlers.orchestration.dispatchCommand")(function* (
       envelope: CommandEnvelope,
     ) {
       const session = yield* resolveVerifiedHostWsSession(options);
@@ -90,46 +82,14 @@ export const makeExodusDispatchCommandHandler = Effect.fn("ws.handlers.exodusCom
         readPrincipal === undefined ? undefined : { principal: readPrincipal },
       );
     });
+    return {
+      [EXODUS_WS_METHODS.dispatchCommand]: dispatch,
+    } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerExodusCommandRpcGroup>>;
   },
 );
 
-type CoreWsRpc = RpcGroup.Rpcs<typeof CoreWsRpcGroup>;
-type OrchestrationRpcTag = Extract<
-  CoreWsRpc["_tag"],
-  `exodus.${string}` | `orchestration.${string}` | typeof WS_METHODS.secretsAnswerRequest
->;
-
-const resolveTimelineHandlers = Effect.fn("ws.handlers.timeline")(function* () {
-  const timelineQuery = Option.getOrUndefined(
-    yield* Effect.serviceOption(TimelineQuery.TimelineQuery),
-  );
-  if (timelineQuery !== undefined) {
-    return TimelineQuery.makeTimelineRpcHandlers(timelineQuery);
-  }
-  const unavailable = () => Effect.fail({ _tag: "internal_fault" as const });
-  return {
-    [EXODUS_TIMELINE_QUERY_METHODS.ruler]: unavailable,
-    [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: unavailable,
-    [EXODUS_TIMELINE_QUERY_METHODS.search]: unavailable,
-  };
-});
-
-export const makeOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(
-  function* (options?: { readonly currentSession?: EnvironmentAuth.AuthenticatedSession }) {
-    const subscribeExodusProjection = yield* makeProjectionSubscription();
-    const dispatchExodusCommand = yield* makeExodusDispatchCommandHandler(options);
-    const evidenceQuery = yield* makeEvidenceQuery();
-    const personaDocuments = Option.getOrUndefined(yield* Effect.serviceOption(PersonaDocuments));
-    const personaQuery =
-      personaDocuments === undefined
-        ? {
-            current: () => Effect.fail({ _tag: "internal_fault" as const }),
-            history: () => Effect.fail({ _tag: "internal_fault" as const }),
-          }
-        : yield* makePersonaQuery(personaDocuments);
-    const timelineHandlers = yield* resolveTimelineHandlers();
-    const exodusQueryHandlers = yield* makeExodusQueryHandlers(options);
-
+export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(
+  function* () {
     const sql = yield* SqlClient.SqlClient;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const intakeContext = yield* Effect.context<
@@ -197,14 +157,7 @@ export const makeOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(
       },
     );
 
-    const handlers = {
-      [EXODUS_WS_METHODS.subscribeProjection]: subscribeExodusProjection,
-      [EXODUS_WS_METHODS.dispatchCommand]: dispatchExodusCommand,
-      [EXODUS_WS_METHODS.queryEvidence]: evidenceQuery,
-      [EXODUS_PERSONA_QUERY_METHODS.current]: personaQuery.current,
-      [EXODUS_PERSONA_QUERY_METHODS.history]: personaQuery.history,
-      ...timelineHandlers,
-      ...exodusQueryHandlers,
+    return {
       [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command) =>
         Effect.annotateCurrentSpan({
           "orchestration_v2.command_id": command.commandId,
@@ -529,8 +482,6 @@ export const makeOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(
         Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
           Effect.andThen(secretRequests.answer(input)),
         ),
-    } satisfies RpcGroup.HandlersFrom<Rpc.ExtractTag<CoreWsRpc, OrchestrationRpcTag>>;
-
-    return handlers;
+    } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerOrchestrationRpcGroup>>;
   },
 );

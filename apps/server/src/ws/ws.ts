@@ -49,18 +49,27 @@ import * as VcsProjectConfig from "../vcs/VcsProjectConfig.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import { resolveOpenDiscoveryForConfig, withLateConfigDiscovery } from "./environmentDiscovery.ts";
 import { makeCollaborationHandlers } from "./handlers/collaborationHandlers.ts";
+import { makeExodusQueryHandlers } from "./handlers/exodusQueryHandlers.ts";
 import { makeGitTerminalHandlers } from "./handlers/gitTerminalHandlers.ts";
-import { makeOrchestrationHandlers } from "./handlers/orchestrationHandlers.ts";
+import {
+  makeExodusCommandHandlers,
+  makeLegacyOrchestrationHandlers,
+} from "./handlers/orchestrationHandlers.ts";
 import { makeProjectWorkspaceHandlers } from "./handlers/projectWorkspaceHandlers.ts";
 import { makeSystemDevicePreviewHandlers } from "./handlers/systemDevicePreviewHandlers.ts";
 import {
-  CoreWsRpcGroup,
-  OtherWsRpcGroup,
-  SplitWsRpcGroup,
+  ServerCollaborationRpcGroup,
+  ServerExodusCommandRpcGroup,
+  ServerExodusQueryRpcGroup,
+  ServerGitTerminalRpcGroup,
+  ServerOrchestrationRpcGroup,
+  ServerProjectWorkspaceRpcGroup,
+  ServerSystemDevicePreviewRpcGroup,
+  ServerWsRpcGroup,
+  assembleWsRpcHandlers,
+  bindWsRpcHandlers,
   hasCompatibleOrchestrationProtocol,
   readSettingsClient,
-  type OtherWsRpc,
-  type SplitWsRpc,
 } from "./rpcSessionSetup.ts";
 import { subscribeOrchestrationV2Shell } from "./shellStreams.ts";
 import { subscribeOrchestrationV2Thread } from "./threadStreams.ts";
@@ -86,7 +95,9 @@ export const layerWsRpc = (
           .refreshStatus(cwd)
           .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid);
 
-      const orchestrationHandlers = yield* makeOrchestrationHandlers({ currentSession });
+      const exodusCommandHandlers = yield* makeExodusCommandHandlers({ currentSession });
+      const exodusQueryHandlers = yield* makeExodusQueryHandlers({ currentSession });
+      const orchestrationHandlers = yield* makeLegacyOrchestrationHandlers();
       const projectWorkspaceHandlers = yield* makeProjectWorkspaceHandlers({ refreshGitStatus });
       const gitTerminalHandlers = yield* makeGitTerminalHandlers({ refreshGitStatus });
       const collaborationHandlers = yield* makeCollaborationHandlers({
@@ -100,19 +111,15 @@ export const layerWsRpc = (
         settingsClient,
       });
 
-      const handlers = CoreWsRpcGroup.of({
-        ...orchestrationHandlers,
-        ...projectWorkspaceHandlers,
-        ...gitTerminalHandlers,
-        ...collaborationHandlers,
-        ...systemDevicePreviewHandlers,
-      });
-      const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
-      const otherHandlers: Pick<typeof handlers, OtherWsRpc["_tag"]> = handlers;
-      return Context.merge(
-        yield* SplitWsRpcGroup.toHandlers(splitHandlers),
-        yield* OtherWsRpcGroup.toHandlers(otherHandlers),
-      );
+      return yield* assembleWsRpcHandlers(ServerWsRpcGroup, [
+        bindWsRpcHandlers(ServerCollaborationRpcGroup, collaborationHandlers),
+        bindWsRpcHandlers(ServerProjectWorkspaceRpcGroup, projectWorkspaceHandlers),
+        bindWsRpcHandlers(ServerGitTerminalRpcGroup, gitTerminalHandlers),
+        bindWsRpcHandlers(ServerSystemDevicePreviewRpcGroup, systemDevicePreviewHandlers),
+        bindWsRpcHandlers(ServerOrchestrationRpcGroup, orchestrationHandlers),
+        bindWsRpcHandlers(ServerExodusCommandRpcGroup, exodusCommandHandlers),
+        bindWsRpcHandlers(ServerExodusQueryRpcGroup, exodusQueryHandlers),
+      ]);
     }),
   );
 
@@ -178,7 +185,7 @@ export const layer = Layer.unwrap(
         const reportProfiles = yield* serverBrowser.profileReporter;
         const rpcWebSocketHttpEffect = yield* Effect.gen(function* () {
           const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
-          yield* RpcServer.make(CoreWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
+          yield* RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
             Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol)),
             Effect.provide(
               Layer.merge(RpcAuthorization.layer(session.scopes), rpcInstrumentationLayer),

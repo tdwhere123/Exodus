@@ -191,7 +191,36 @@ export const ExodusTimelineRpcGroup = RpcGroup.make(
   }),
 );
 
+export const ExodusCommandRpcGroup = RpcGroup.make(
+  Rpc.make(EXODUS_WS_METHODS.dispatchCommand, {
+    payload: CommandEnvelope,
+    success: CommandReceipt,
+    error: ExodusCommandFaultError,
+  }).annotate(Rpc.ParseOptions, { onExcessProperty: "error" }),
+);
+
 export const ExodusQueryRpcGroup = RpcGroup.make(
+  Rpc.make(EXODUS_WS_METHODS.subscribeProjection, {
+    payload: DomainProjectionSubscribeRequest,
+    success: DomainProjectionStreamItem,
+    error: ExodusReadFaultError,
+    stream: true,
+  }),
+  Rpc.make(EXODUS_WS_METHODS.queryEvidence, {
+    payload: EvidenceQueryRequest,
+    success: EvidenceQueryResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_PERSONA_QUERY_METHODS.current, {
+    payload: PersonaCurrentQueryRequest,
+    success: PersonaCurrentQueryResponse,
+    error: PersonaQueryError,
+  }),
+  Rpc.make(EXODUS_PERSONA_QUERY_METHODS.history, {
+    payload: PersonaHistoryQueryRequest,
+    success: PersonaHistoryQueryResponse,
+    error: PersonaQueryError,
+  }),
   Rpc.make(EXODUS_RICH_CONTENT_QUERY_METHODS.list, {
     payload: RichContentListRequest,
     success: RichContentListResponse,
@@ -254,35 +283,6 @@ export const ExodusQueryRpcGroup = RpcGroup.make(
     error: ExodusReadFaultError,
     stream: true,
   }),
-);
+).merge(ExodusTimelineRpcGroup);
 
-export const ExodusRpcGroup = RpcGroup.make(
-  Rpc.make(EXODUS_WS_METHODS.dispatchCommand, {
-    payload: CommandEnvelope,
-    success: CommandReceipt,
-    error: ExodusCommandFaultError,
-  }).annotate(Rpc.ParseOptions, { onExcessProperty: "error" }),
-  Rpc.make(EXODUS_WS_METHODS.subscribeProjection, {
-    payload: DomainProjectionSubscribeRequest,
-    success: DomainProjectionStreamItem,
-    error: ExodusReadFaultError,
-    stream: true,
-  }),
-  Rpc.make(EXODUS_WS_METHODS.queryEvidence, {
-    payload: EvidenceQueryRequest,
-    success: EvidenceQueryResponse,
-    error: ExodusReadFaultError,
-  }),
-  Rpc.make(EXODUS_PERSONA_QUERY_METHODS.current, {
-    payload: PersonaCurrentQueryRequest,
-    success: PersonaCurrentQueryResponse,
-    error: PersonaQueryError,
-  }),
-  Rpc.make(EXODUS_PERSONA_QUERY_METHODS.history, {
-    payload: PersonaHistoryQueryRequest,
-    success: PersonaHistoryQueryResponse,
-    error: PersonaQueryError,
-  }),
-)
-  .merge(ExodusTimelineRpcGroup)
-  .merge(ExodusQueryRpcGroup);
+export const ExodusRpcGroup = ExodusCommandRpcGroup.merge(ExodusQueryRpcGroup);

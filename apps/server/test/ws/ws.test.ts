@@ -2482,9 +2482,10 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );
 
-it.live("Ws.layer composes PullRequestMutationCoordinator and routes PR RPCs through it", () =>
+it.live("Ws.layer routes PR RPCs and cancels a stream while keeping its socket usable", () =>
   Effect.gen(function* () {
     const events: Array<unknown> = [];
+    const refreshesClosed = yield* Deferred.make<void>();
     const projectId = ProjectId.make("pr-ws-project");
     const threadId = ThreadId.make("pr-ws-linked-thread");
     const now = "2026-11-01T00:00:00.000Z";
@@ -2545,6 +2546,9 @@ it.live("Ws.layer composes PullRequestMutationCoordinator and routes PR RPCs thr
           }),
       }),
       Layer.mock(PullRequestService.PullRequestService)({
+        subscribeRefreshes: Stream.concat(Stream.make(1), Stream.never).pipe(
+          Stream.ensuring(Deferred.succeed(refreshesClosed, undefined)),
+        ),
         withRoutingCredential: (input, effect) =>
           Effect.flatMap(SourceControlRateLimit.Interactive, (interactive) => {
             events.push(["viewer", input.number, interactive]);
@@ -2610,6 +2614,16 @@ it.live("Ws.layer composes PullRequestMutationCoordinator and routes PR RPCs thr
       ),
     );
     const client = yield* RpcClient.make(WsRpcGroup).pipe(Effect.provide(clientProtocol));
+
+    const revisions = yield* client[WS_METHODS.pullRequestsSubscribeRefreshes]({}).pipe(
+      Stream.take(1),
+      Stream.runCollect,
+      Effect.timeout("5 seconds"),
+    );
+    assert.deepEqual(Array.from(revisions), [1]);
+    yield* Deferred.await(refreshesClosed).pipe(Effect.timeout("5 seconds"));
+    const probe = yield* client[WS_METHODS.serverProbe]({});
+    assert.isString(probe.serverTime);
 
     const activity = yield* client[WS_METHODS.pullRequestsActivity](ref);
     assert.equal(activity.commentCount, 0);

@@ -4,12 +4,13 @@ import { assert, expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthorizedExodusCommandRpcGroup,
+  AuthorizedExodusQueryRpcGroup,
   CommandId,
   type MessageId,
   PI_DRIVER_KIND,
   ProjectId,
   ProviderThreadId,
-  RpcScopeAuthorization,
   RunId,
   ThreadId,
   type ServerProvider,
@@ -19,7 +20,6 @@ import {
   type CommandEnvelope,
   EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_WS_METHODS,
-  ExodusRpcGroup,
   GrantBotProjectCommand,
   RequestId,
   RestartSummaryConfirmationCardL1,
@@ -34,7 +34,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
-import type * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -52,7 +51,8 @@ import * as ThreadSearch from "../../../src/orchestration-v2/streams/ThreadSearc
 import { ProjectService } from "../../../src/project/ProjectService.ts";
 import { HostResources } from "../../../src/resourceTelemetry/HostResources.ts";
 import * as ServerSettings from "../../../src/settings/serverSettings.ts";
-import { makeOrchestrationHandlers } from "../../../src/ws/handlers/orchestrationHandlers.ts";
+import { makeExodusQueryHandlers } from "../../../src/ws/handlers/exodusQueryHandlers.ts";
+import { makeExodusCommandHandlers } from "../../../src/ws/handlers/orchestrationHandlers.ts";
 import * as BotService from "../../../src/exodus/bots/BotService.ts";
 import { ChapterService } from "../../../src/exodus/chapters/chapterService.ts";
 import {
@@ -117,10 +117,13 @@ const waitForCompletedRun = Effect.fn("SegmentsCompactionE2e.waitForCompletedRun
 });
 
 const makeRpcClient = Effect.fn("SegmentsCompactionE2e.makeRpcClient")(function* () {
-  const handlers = yield* makeOrchestrationHandlers();
-  const group = ExodusRpcGroup.middleware(RpcScopeAuthorization);
-  const exodusHandlers: Pick<typeof handlers, RpcGroup.Rpcs<typeof group>["_tag"]> = handlers;
-  const layer = group.toLayer(exodusHandlers);
+  const commandHandlers = yield* makeExodusCommandHandlers();
+  const queryHandlers = yield* makeExodusQueryHandlers();
+  const group = AuthorizedExodusCommandRpcGroup.merge(AuthorizedExodusQueryRpcGroup);
+  const layer = Layer.merge(
+    AuthorizedExodusCommandRpcGroup.toLayer(commandHandlers),
+    AuthorizedExodusQueryRpcGroup.toLayer(queryHandlers),
+  );
   return yield* RpcTest.makeClient(group).pipe(
     Effect.provide(
       Layer.merge(

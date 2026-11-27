@@ -5,7 +5,7 @@ import * as RelayClient from "@exodus/shared/relayClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
-import type { Rpc, RpcGroup } from "effect/rpc";
+import type { RpcGroup } from "effect/rpc";
 
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import * as PairingGrantStore from "../../auth/PairingGrantStore.ts";
@@ -49,7 +49,7 @@ import * as StorageCleanup from "../../persistence/maintenance/storageCleanup.ts
 import * as TextGenerators from "../../textGeneration/TextGenerators.ts";
 import * as UsageService from "../../usage/UsageService.ts";
 import { withLateConfigDiscovery } from "../environmentDiscovery.ts";
-import { authorizeScopedEffect, type CoreWsRpcGroup } from "../rpcSessionSetup.ts";
+import { authorizeScopedEffect, type ServerSystemDevicePreviewRpcGroup } from "../rpcSessionSetup.ts";
 import {
   makeServerConfigLoader,
   refreshServerProviders,
@@ -65,23 +65,6 @@ import {
   streamRelayClientInstall,
   subscribeDiscoveredLocalServersStream,
 } from "../subscriptionBridges.ts";
-
-type CoreWsRpc = RpcGroup.Rpcs<typeof CoreWsRpcGroup>;
-type SystemDevicePreviewRpcTag = Extract<
-  CoreWsRpc["_tag"],
-  | `server.${string}`
-  | `provider.${string}`
-  | `cloud.${string}`
-  | `preview.${string}`
-  | typeof WS_METHODS.subscribePreviewEvents
-  | typeof WS_METHODS.subscribeDiscoveredLocalServers
-  | `device.${string}`
-  | typeof WS_METHODS.subscribeDeviceState
-  | typeof WS_METHODS.subscribeServerConfig
-  | typeof WS_METHODS.subscribeServerLifecycle
-  | typeof WS_METHODS.subscribeAuthAccess
-  | typeof WS_METHODS.subscribeResourceTelemetry
->;
 
 export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevicePreview")(
   function* (deps: {
@@ -357,7 +340,7 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
         }),
       [WS_METHODS.subscribeResourceTelemetry]: (_input) =>
         subscribeResourceTelemetryStream(resourceTelemetry),
-    } satisfies RpcGroup.HandlersFrom<Rpc.ExtractTag<CoreWsRpc, SystemDevicePreviewRpcTag>>;
+    } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerSystemDevicePreviewRpcGroup>>;
 
     return handlers;
   },
