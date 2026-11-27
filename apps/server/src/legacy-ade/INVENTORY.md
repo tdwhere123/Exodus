@@ -47,21 +47,28 @@ Next-run computation uses the shared [schedule clock primitives](../host/percept
 - **`execution/engine/`** (legacy ADE thread/reaction runtime adapters):
   - `Orchestrator.ts`, `commandRouter.ts`, `threadStop.ts`, `pullRequestLinks.ts` (`PullRequestWatchPort`)
   - `ResourceCleanupService.ts` (`ScheduledTaskService` optional cleanup extension)
+- **`workflow/` & `automation/` (live webhook ingress & contract bridge — pre-`B17` split prerequisite):**
+  - [`webhookRoute.ts`](./scheduled-tasks/webhook/webhookRoute.ts) and [`RelayDeliveryProof.ts`](./scheduled-tasks/webhook/RelayDeliveryProof.ts) implement `EnvironmentHttpApi` group `"webhooks"` (`/api/hooks/:hookId/:token`, `/webhooks/:hookId` ingress), which currently routes **both** live `Workflows.deliver` (`hookId` starting with `Workflows.HOOK_PREFIX`) and `ScheduledTaskService.triggerWebhook` -> [`webhookIngress.ts`](./scheduled-tasks/webhook/webhookIngress.ts) (where non-task `hookId`s dispatch first-class Observation webhooks via `ingestFirstClassWebhook` in [`apps/server/src/automation/delivery/webhookObservation.ts`](../automation/delivery/webhookObservation.ts)).
+  - [`apps/server/src/automation/delivery/webhookObservation.ts`](../automation/delivery/webhookObservation.ts) imports `ScheduledTaskWebhookDeliveryId` (and `type ScheduledTask`) from `@exodus/contracts/legacy-ade` (ratcheted in `no-target-imports-legacy`).
 - **Pre-`F1i` `apps/web` & `packages/client-runtime`**:
   - `apps/web/src/components/settings/ScheduledTasksSettings.tsx`, `scheduledTasksSettings.logic.ts`
   - `apps/web/src/components/chat/ThreadAutomationsPanel.tsx`, `threadFindStore.ts`, `threadTitleRegenerationToast.ts`
   - `packages/client-runtime/src/legacy-ade/scheduled-tasks/{scheduledTaskWebhook.ts,webhookAddress.ts}`, `packages/client-runtime/src/legacy-ade/thread-shell/threadSearch.ts`, `packages/client-runtime/src/legacy-ade/thread-controls/threadTitleRegeneration.ts`
   - Wire contracts in `@exodus/contracts/legacy-ade`
-- **`apps/mobile`**:
-  - `apps/mobile/src/features/settings/SettingsScheduledTasksRouteScreen.tsx`, `scheduledTaskDraft.ts`, `apps/mobile/src/state/queries.ts`
+- **`apps/mobile`** (live consumer alongside pre-`F1i` `apps/web`):
+  - `apps/mobile/src/features/settings/SettingsScheduledTasksRouteScreen.tsx`, `ScheduledTaskPickerScreens.tsx`, `scheduledTaskDraft.ts`, `apps/mobile/src/features/threads/{ThreadFeed.tsx,ThreadQueueControl.tsx}`, `apps/mobile/src/state/queries.ts`
+  - Active imports across all five `@exodus/client-runtime/legacy-ade/*` subpaths and `@exodus/contracts/legacy-ade`
 
 ## Native Exodus Isolation (Zero Binding Overlap)
 - Legacy scheduled tasks, PR watches, and scratch-thread promotion never own or mutate native Exodus conversation bindings (`bot_main`, `room_member`, `bot_fork`, `ephemeral_worker`).
 - `scheduledTaskExecutionGuards.ts` (`requireUnprotectedDestinationThread`), `McpAccess.ts` (`authorizeScheduledTask`, `fenceScheduledTaskTools`), and `PullRequestWakeAuthorization.ts` enforce isolation against native `Bot` bindings: legacy scheduled tasks target legacy standalone/unprotected threads or observation-mediated automations and refuse protected `Bot` conversation bindings.
 
 ## Exit Gates (`F1i` and `B17`)
-1. **`F1i` gate (client migration):** Replace remaining pre-`F1i` web components (`ScheduledTasksSettings`, `ThreadAutomationsPanel`, legacy thread-search/promotion RPCs), `apps/mobile` scheduled-task routes, and `@exodus/contracts/legacy-ade` client hooks with native Exodus observation/automation and workspace workflows.
-2. **`B17` gate (server deletion):** Once `F1i` and mobile clients no longer call `webhooks`, `scheduledTasks.*`, `projects.createFromThread`, or legacy MCP tools (`schedule_task`, `list_scheduled_tasks`, `delete_scheduled_task`, `run_scheduled_task_now`, `watch_pull_request`, `unwatch_pull_request`), remove:
+1. **`F1i` gate (`apps/web` client migration):** Replace remaining pre-`F1i` web components (`ScheduledTasksSettings`, `ThreadAutomationsPanel`, legacy thread-search/promotion RPCs) and web `@exodus/contracts/legacy-ade` client hooks with native Exodus observation/automation and workspace workflows. (`F1i` covers `apps/web` only; `apps/mobile` remains a live consumer until mobile scheduled-task/legacy-ADE migration finishes.)
+2. **Pre-`B17` webhook & contract split prerequisite:** Before deleting `legacy-ade/**` or `@exodus/contracts/legacy-ade`:
+   - Extract live `/webhooks/:hookId` (`/api/hooks/:hookId/:token`) HTTP ingress and relay proof (`legacy-ade/scheduled-tasks/webhook/{webhookRoute.ts,RelayDeliveryProof.ts}`) out of `legacy-ade/` into core `transport/http/` + `automation/delivery/` so live Workflow webhooks and first-class Observation webhooks (`ingestFirstClassWebhook`) remain intact after legacy scheduled-task removal.
+   - Move `ScheduledTaskWebhookDeliveryId` (or replace it with a canonical `protocol/identity` / `automation` delivery ID) and drop `ScheduledTask` type imports from [`apps/server/src/automation/delivery/webhookObservation.ts`](../automation/delivery/webhookObservation.ts).
+3. **`B17` gate (server deletion):** Once **both** `F1i` (`apps/web`) and `apps/mobile` clients no longer call `webhooks` (legacy scheduled-task routes), `scheduledTasks.*`, `projects.createFromThread`, or legacy MCP tools (`schedule_task`, `list_scheduled_tasks`, `delete_scheduled_task`, `run_scheduled_task_now`, `watch_pull_request`, `unwatch_pull_request`), and the pre-`B17` webhook/contract split above is complete, remove:
    - `apps/server/src/composition/legacy/**`
    - `apps/server/src/legacy-ade/**`
    - Optional legacy extension ports in `apps/server/src/transport/{ws,mcp}/` (`LegacyCollaborationRpcExtension`, `LegacyScratchThreadPromotionExtension`, `transport/mcp/access/legacyExtensions.ts`)

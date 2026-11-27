@@ -27,6 +27,8 @@ type StructureChecker = {
   runStructureCheck: (options: CheckOptions) => { ok: boolean; findings: Finding[] };
 };
 
+const livePolicyPath = NodePath.join(import.meta.dirname, "repository-structure-policy.json");
+
 const loadChecker = async () => {
   const cli = NodeURL.pathToFileURL(
     NodePath.join(import.meta.dirname, "check-repository-structure.mjs"),
@@ -520,5 +522,444 @@ describe("Merge-base guard ratchets", () => {
         details: expect.objectContaining({ oldPath, baseCeiling: 9, actual: 8, checked: false }),
       }),
     ]);
+  });
+
+  it("rejects merge-base weakening in forbiddenIds, retiredPaths, bannedDirectories, and siblingBudgets", async () => {
+    const { runStructureCheck } = await loadChecker();
+    const baseForbiddenRule = {
+      id: "legacy-tokens",
+      codeOnly: false,
+      pattern: "\\b(?:TOKEN_ALPHA|TOKEN_BETA)_[0-4]\\b",
+      flags: "gi",
+      paths: ["apps/**", "packages/**"],
+      excludePaths: ["apps/server/src/allowed.ts"],
+      ignoreLinePatterns: ["allowed-pattern"],
+    };
+    const baseGlobalRule = {
+      id: "global-token",
+      pattern: "\\bGLOBAL_KEY\\b",
+    };
+    const baseFull = {
+      ...base,
+      forbiddenIds: {
+        codeIdExtensions: [".md", ".json"],
+        binaryExtensions: [".png"],
+        excludePaths: ["LICENSE"],
+        maskFileLinePatterns: { "docs/a.md": ["mask-a"] },
+        ignoreMarkdownSections: { "docs/b.md": ["## History"] },
+        ignoreMarkdownSectionLinePatterns: {
+          "docs/c.md": { headings: ["## Log"], patterns: ["^entry-a$"] },
+        },
+        ignoreFileLinePatterns: { "docs/d.md": ["^line-a$"] },
+        rules: [baseForbiddenRule, baseGlobalRule],
+      },
+      retiredPaths: ["apps/marketing", "packages/retired-pkg"],
+      bannedDirectories: {
+        roots: ["apps", "packages"],
+        bannedExactNames: ["utils", "helpers"],
+        bannedNamePatterns: ["^wave\\d+$", "^rollout-.*$"],
+        excludeDirectories: ["apps/legacy/utils"],
+        allowedDirectories: [],
+      },
+      siblingBudgets: {
+        roots: ["apps/*/src", "packages/*/src"],
+        excludePaths: ["**/*.gen.ts"],
+        excludeDirectories: ["apps/web/src/legacy"],
+        softWarningSiblings: 10,
+        hardMaxSiblings: 12,
+        staleDropThreshold: 3,
+        maxSiblings: {},
+      },
+    };
+    const replaceForbidden = (patch: Record<string, unknown>) => ({
+      forbiddenIds: { ...baseFull.forbiddenIds, ...patch },
+    });
+    const replaceRule = (id: string, patch: Record<string, unknown>) =>
+      replaceForbidden({
+        rules: baseFull.forbiddenIds.rules.map((r) => (r.id === id ? { ...r, ...patch } : r)),
+      });
+
+    const cases: ReadonlyArray<{ label: string; changes: Policy }> = [
+      { label: "forbiddenIds", changes: { forbiddenIds: undefined } },
+      {
+        label: "forbiddenIds.codeIdExtensions",
+        changes: replaceForbidden({ codeIdExtensions: [".md"] }),
+      },
+      {
+        label: "forbiddenIds.binaryExtensions",
+        changes: replaceForbidden({ binaryExtensions: [".png", ".txt"] }),
+      },
+      {
+        label: "forbiddenIds.excludePaths",
+        changes: replaceForbidden({ excludePaths: ["LICENSE", "apps/**"] }),
+      },
+      {
+        label: "forbiddenIds.maskFileLinePatterns",
+        changes: replaceForbidden({
+          maskFileLinePatterns: { "docs/a.md": ["mask-a", "mask-b"] },
+        }),
+      },
+      {
+        label: "forbiddenIds.ignoreMarkdownSections",
+        changes: replaceForbidden({
+          ignoreMarkdownSections: { "docs/b.md": ["## History", "## Current"] },
+        }),
+      },
+      {
+        label: "forbiddenIds.ignoreMarkdownSectionLinePatterns",
+        changes: replaceForbidden({
+          ignoreMarkdownSectionLinePatterns: {
+            "docs/c.md": { headings: ["## Log"], patterns: undefined },
+          },
+        }),
+      },
+      {
+        label: "forbiddenIds.ignoreFileLinePatterns",
+        changes: replaceForbidden({
+          ignoreFileLinePatterns: { "docs/d.md": ["^line-a$", "^line-b$"] },
+        }),
+      },
+      {
+        label: "forbiddenIds.rules.global-token",
+        changes: replaceForbidden({ rules: [baseForbiddenRule] }),
+      },
+      {
+        label: "forbiddenIds.rules.legacy-tokens.pattern",
+        changes: replaceRule("legacy-tokens", { pattern: "\\b(?:TOKEN_ALPHA)_[0-4]\\b" }),
+      },
+      {
+        label: "forbiddenIds.rules.legacy-tokens.pattern",
+        changes: replaceRule("legacy-tokens", {
+          pattern: "\\b(?:TOKEN_ALPHA|TOKEN_BETA)_[0-3]\\b",
+        }),
+      },
+      {
+        label: "forbiddenIds.rules.global-token.pattern",
+        changes: replaceRule("global-token", { pattern: "^\\bGLOBAL_KEY\\b$" }),
+      },
+      {
+        label: "forbiddenIds.rules.legacy-tokens.flags",
+        changes: replaceRule("legacy-tokens", { flags: "g" }),
+      },
+      {
+        label: "forbiddenIds.rules.global-token.flags",
+        changes: replaceRule("global-token", { flags: "" }),
+      },
+      {
+        label: "forbiddenIds.rules.legacy-tokens.codeOnly",
+        changes: replaceRule("legacy-tokens", { codeOnly: true }),
+      },
+      {
+        label: "forbiddenIds.rules.legacy-tokens.includeTests",
+        changes: replaceRule("legacy-tokens", { includeTests: false }),
+      },
+      {
+        label: "forbiddenIds.rules.legacy-tokens.paths",
+        changes: replaceRule("legacy-tokens", { paths: ["apps/**"] }),
+      },
+      {
+        label: "forbiddenIds.rules.global-token.paths",
+        changes: replaceRule("global-token", { paths: ["apps/**"] }),
+      },
+      {
+        label: "forbiddenIds.rules.legacy-tokens.excludePaths",
+        changes: replaceRule("legacy-tokens", {
+          excludePaths: ["apps/server/src/allowed.ts", "apps/server/src/other.ts"],
+        }),
+      },
+      {
+        label: "forbiddenIds.rules.legacy-tokens.ignoreLinePatterns",
+        changes: replaceRule("legacy-tokens", {
+          ignoreLinePatterns: ["allowed-pattern", "extra-ignore"],
+        }),
+      },
+      { label: "retiredPaths", changes: { retiredPaths: undefined } },
+      { label: "retiredPaths", changes: { retiredPaths: ["apps/marketing"] } },
+      {
+        label: "retiredPaths",
+        changes: {
+          retiredPaths: {
+            paths: ["apps/marketing", "packages/retired-pkg"],
+            excludePaths: ["apps/marketing"],
+          },
+        },
+      },
+      { label: "bannedDirectories", changes: { bannedDirectories: undefined } },
+      {
+        label: "bannedDirectories.roots",
+        changes: { bannedDirectories: { ...baseFull.bannedDirectories, roots: ["apps"] } },
+      },
+      {
+        label: "bannedDirectories.bannedExactNames",
+        changes: {
+          bannedDirectories: { ...baseFull.bannedDirectories, bannedExactNames: ["utils"] },
+        },
+      },
+      {
+        label: "bannedDirectories.bannedNamePatterns",
+        changes: {
+          bannedDirectories: {
+            ...baseFull.bannedDirectories,
+            bannedNamePatterns: ["^wave99$", "^rollout-.*$"],
+          },
+        },
+      },
+      {
+        label: "bannedDirectories.excludeDirectories",
+        changes: {
+          bannedDirectories: {
+            ...baseFull.bannedDirectories,
+            excludeDirectories: ["apps/legacy/utils", "apps/new/utils"],
+          },
+        },
+      },
+      { label: "siblingBudgets", changes: { siblingBudgets: undefined } },
+      {
+        label: "siblingBudgets.roots",
+        changes: { siblingBudgets: { ...baseFull.siblingBudgets, roots: ["apps/*/src"] } },
+      },
+      {
+        label: "siblingBudgets.excludePaths",
+        changes: {
+          siblingBudgets: {
+            ...baseFull.siblingBudgets,
+            excludePaths: ["**/*.gen.ts", "**/*.custom.ts"],
+          },
+        },
+      },
+      {
+        label: "siblingBudgets.excludeDirectories",
+        changes: {
+          siblingBudgets: {
+            ...baseFull.siblingBudgets,
+            excludeDirectories: ["apps/web/src/legacy", "apps/web/src/extra"],
+          },
+        },
+      },
+      {
+        label: "siblingBudgets.hardMaxSiblings",
+        changes: { siblingBudgets: { ...baseFull.siblingBudgets, hardMaxSiblings: 13 } },
+      },
+      {
+        label: "siblingBudgets.softWarningSiblings",
+        changes: { siblingBudgets: { ...baseFull.siblingBudgets, softWarningSiblings: 11 } },
+      },
+      {
+        label: "siblingBudgets.staleDropThreshold",
+        changes: { siblingBudgets: { ...baseFull.siblingBudgets, staleDropThreshold: 4 } },
+      },
+    ];
+
+    for (const { label, changes } of cases) {
+      using fixture = createFixture({});
+      const basePolicyPath = fixture.writePolicy(baseFull, "baseline.json");
+      const policyPath = fixture.writePolicy({ ...baseFull, ...changes });
+      const report = runStructureCheck({
+        rootDir: fixture.rootDir,
+        policyPath,
+        basePolicyPath,
+        env: {},
+      });
+      expect(report.ok, label).toBe(false);
+      expect(report.findings, label).toEqual([
+        expect.objectContaining({ rule: "ratchet-expansion", details: { label } }),
+      ]);
+    }
+
+    using extendedFixture = createFixture({});
+    const basePolicyPath = extendedFixture.writePolicy(baseFull, "baseline.json");
+    const strongerPolicyPath = extendedFixture.writePolicy({
+      ...baseFull,
+      forbiddenIds: {
+        ...baseFull.forbiddenIds,
+        rules: [
+          {
+            ...baseForbiddenRule,
+            pattern: "\\b(?:TOKEN_ALPHA|TOKEN_BETA|TOKEN_GAMMA)_[0-9]\\b",
+          },
+          baseGlobalRule,
+        ],
+      },
+      retiredPaths: [...baseFull.retiredPaths, "apps/extra-retired"],
+      bannedDirectories: {
+        ...baseFull.bannedDirectories,
+        roots: [...baseFull.bannedDirectories.roots, "scripts"],
+        bannedExactNames: ["UTILS", "HELPERS", "temp"],
+        bannedNamePatterns: ["^wave\\d+$", "^rollout-.*$", "^phase-.*$"],
+      },
+      siblingBudgets: {
+        ...baseFull.siblingBudgets,
+        roots: [...baseFull.siblingBudgets.roots, "packages/connectors/*/src"],
+        softWarningSiblings: 9,
+        hardMaxSiblings: 11,
+        staleDropThreshold: 2,
+      },
+    });
+    expect(
+      runStructureCheck({
+        rootDir: extendedFixture.rootDir,
+        policyPath: strongerPolicyPath,
+        basePolicyPath,
+        env: {},
+      }).findings,
+    ).toEqual([]);
+  });
+});
+
+describe("Connector, shared legacy, and live naming coverage", () => {
+  it("enforces sizeBudgets, siblingBudgets, privateBarrels, testkitIsolation, and no-do-it on packages/connectors/*/src and legacy isolation on packages/shared/src", async () => {
+    const { runStructureCheck } = await loadChecker();
+    const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
+      testkitIsolation: Record<string, unknown>;
+      disallowedImports: Array<{ id: string } & Record<string, unknown>>;
+      sizeBudgets: Record<string, unknown>;
+      siblingBudgets: Record<string, unknown>;
+      privateBarrels: Record<string, unknown>;
+      forbiddenIds: Record<string, unknown>;
+    };
+    const noDoIt = livePolicy.disallowedImports.find(
+      (rule) => rule.id === "no-do-it-or-generated-imports",
+    )!;
+    const noLegacy = livePolicy.disallowedImports.find(
+      (rule) => rule.id === "no-target-imports-legacy",
+    )!;
+    expect(noDoIt).toBeDefined();
+    expect(noLegacy).toBeDefined();
+
+    const tooManyLines = Array.from({ length: 801 }, (_, idx) => `export const n${idx} = ${idx};`).join("\n") + "\n";
+    const cardIds = ["15", "16", "17", "18", "19"].map((n) => ["B", n].join(""));
+    const decisionId = ["D", "2", "9"].join("");
+    const invCardId = ["B", "1", "7"].join("");
+    const legacyPkg = ["@", "t3tools", "/shared"].join("");
+    const siblingFiles = Object.fromEntries(
+      Array.from({ length: 13 }, (_, idx) => [
+        `packages/connectors/webhook/src/m${idx}.ts`,
+        `export const m${idx} = ${idx};\n`,
+      ]),
+    );
+
+    using fixture = createFixture({
+      ...siblingFiles,
+      "pnpm-workspace.yaml": "packages:\n  - packages/*\n  - packages/connectors/*\n",
+      "packages/contracts/package.json": JSON.stringify({
+        name: "@exodus/contracts",
+        exports: { "./legacy-ade": "./src/legacy-ade/model.ts" },
+      }),
+      "packages/contracts/src/legacy-ade/model.ts": "export const model = 1;\n",
+      "packages/connectors/webhook/package.json": JSON.stringify({
+        name: "@exodus/connector-webhook",
+        exports: { "./m0": "./src/m0.ts" },
+      }),
+      "packages/connectors/webhook/src/m0.ts": 'import { x } from "./m1.ts"; export { x };\n',
+      "packages/connectors/webhook/src/huge.ts": tooManyLines,
+      "packages/connectors/webhook/src/index.ts": 'export * from "./m0.ts";\n',
+      "packages/connectors/webhook/src/testkit.ts": "export const helper = 1;\n",
+      "packages/connectors/webhook/src/usesTestkit.ts":
+        'import { helper } from "./testkit.ts"; export const u = helper;\n',
+      "packages/connectors/webhook/src/usesDoIt.ts":
+        'import { spec } from "../../../../.do-it/specs/product.md"; export const d = spec;\n',
+      "packages/connectors/webhook/src/badTokens.ts": [
+        ...cardIds.map((tok, i) => `export const c${i} = "${tok}";`),
+        `export const d = "${decisionId}";`,
+      ].join("\n"),
+      "packages/shared/src/leakLegacy.ts": 'import "@exodus/contracts/legacy-ade";\n',
+      "packages/shared/src/leakRelative.ts": 'import "../../contracts/src/legacy-ade/model.ts";\n',
+      "apps/server/src/legacy-ade/INVENTORY.md": `# Inventory\n\nTarget removal: ${invCardId}.\n`,
+      "packages/client-runtime/src/legacy-ade/INVENTORY.md": `# Inventory\n\nGate: ${invCardId}.\nimport "${legacyPkg}";\n`,
+    });
+
+    const policyPath = fixture.writePolicy({
+      testkitIsolation: { ...livePolicy.testkitIsolation, allowedImports: [] },
+      disallowedImports: [
+        { ...noDoIt, allowedEdges: [] },
+        { ...noLegacy, allowedEdges: [] },
+      ],
+      sizeBudgets: { ...livePolicy.sizeBudgets, maxLines: {} },
+      siblingBudgets: { ...livePolicy.siblingBudgets, maxSiblings: {} },
+      privateBarrels: { ...livePolicy.privateBarrels, allowedBarrels: [] },
+      forbiddenIds: livePolicy.forbiddenIds,
+    });
+
+    const report = runStructureCheck({ rootDir: fixture.root, policyPath, env: {} });
+    expect(report.ok).toBe(false);
+    expect(report.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          rule: "size-budgets",
+          severity: "error",
+          file: "packages/connectors/webhook/src/huge.ts",
+        }),
+        expect.objectContaining({
+          rule: "sibling-budgets",
+          severity: "error",
+          file: "packages/connectors/webhook/src",
+        }),
+        expect.objectContaining({
+          rule: "private-barrels",
+          severity: "error",
+          file: "packages/connectors/webhook/src/index.ts",
+        }),
+        expect.objectContaining({
+          rule: "testkit-isolation",
+          severity: "error",
+          file: "packages/connectors/webhook/src/usesTestkit.ts",
+        }),
+        expect.objectContaining({
+          rule: "disallowed-imports",
+          ruleId: "no-do-it-or-generated-imports",
+          severity: "error",
+          file: "packages/connectors/webhook/src/usesDoIt.ts",
+        }),
+        expect.objectContaining({
+          rule: "disallowed-imports",
+          ruleId: "no-target-imports-legacy",
+          severity: "error",
+          file: "packages/shared/src/leakLegacy.ts",
+        }),
+        expect.objectContaining({
+          rule: "disallowed-imports",
+          ruleId: "no-target-imports-legacy",
+          severity: "error",
+          file: "packages/shared/src/leakRelative.ts",
+        }),
+        expect.objectContaining({
+          rule: "forbidden-ids",
+          ruleId: "backend-card-id",
+          severity: "error",
+          file: "packages/connectors/webhook/src/badTokens.ts",
+        }),
+        expect.objectContaining({
+          rule: "forbidden-ids",
+          ruleId: "decision-id",
+          severity: "error",
+          file: "packages/connectors/webhook/src/badTokens.ts",
+        }),
+        expect.objectContaining({
+          rule: "forbidden-ids",
+          ruleId: "legacy-t3tools-scope",
+          severity: "error",
+          file: "packages/client-runtime/src/legacy-ade/INVENTORY.md",
+        }),
+      ]),
+    );
+    expect(
+      report.findings.filter(
+        (f) =>
+          f.file === "packages/connectors/webhook/src/badTokens.ts" &&
+          f.ruleId === "backend-card-id",
+      ),
+    ).toHaveLength(cardIds.length);
+    expect(
+      report.findings.some(
+        (f) => f.file === "apps/server/src/legacy-ade/INVENTORY.md",
+      ),
+    ).toBe(false);
+    expect(
+      report.findings.some(
+        (f) =>
+          f.file === "packages/client-runtime/src/legacy-ade/INVENTORY.md" &&
+          f.ruleId === "backend-card-id",
+      ),
+    ).toBe(false);
   });
 });

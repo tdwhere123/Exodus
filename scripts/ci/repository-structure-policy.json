@@ -342,7 +342,7 @@
     }
   ],
   "testkitIsolation": {
-    "productionRoots": ["apps/*/src", "packages/*/src"],
+    "productionRoots": ["apps/*/src", "packages/*/src", "packages/connectors/*/src"],
     "testkitMatchers": [
       "**/testkit/**",
       "**/testkit.*",
@@ -372,7 +372,7 @@
     {
       "id": "no-do-it-or-generated-imports",
       "description": "Product code must not import .do-it docs or generated/workspace-internal directories",
-      "from": ["apps/*/src/**", "packages/*/src/**"],
+      "from": ["apps/*/src/**", "packages/*/src/**", "packages/connectors/*/src/**"],
       "includeTests": true,
       "forbidSpecifiers": ["(?:^|/)\\.do-it(?:/|$)"],
       "forbidTargetPaths": [
@@ -666,8 +666,13 @@
     },
     {
       "id": "no-target-imports-legacy",
-      "description": "Target contracts, client-runtime, and server modules must not import legacy-ade modules (only explicit ScheduledTask contract wire bridges are ratcheted)",
-      "from": ["packages/contracts/src/**", "packages/client-runtime/src/**", "apps/server/src/**"],
+      "description": "Target contracts, shared, client-runtime, and server modules must not import legacy-ade modules (only explicit ScheduledTask contract wire bridges are ratcheted)",
+      "from": [
+        "packages/contracts/src/**",
+        "packages/shared/src/**",
+        "packages/client-runtime/src/**",
+        "apps/server/src/**"
+      ],
       "excludeFrom": ["**/legacy-ade/**", "apps/server/src/composition/legacy/**"],
       "includeTests": false,
       "checkTypeEdges": true,
@@ -762,7 +767,7 @@
     "packages/client-runtime/src/operations"
   ],
   "sizeBudgets": {
-    "roots": ["apps/*/src", "packages/*/src", "scripts"],
+    "roots": ["apps/*/src", "packages/*/src", "packages/connectors/*/src", "scripts"],
     "excludePaths": ["**/*.graphql.ts", "**/*.gen.ts", "**/*.gen.tsx"],
     "softWarningLines": 500,
     "hardMaxLines": 800,
@@ -982,7 +987,7 @@
     }
   },
   "siblingBudgets": {
-    "roots": ["apps/*/src", "packages/*/src", "scripts"],
+    "roots": ["apps/*/src", "packages/*/src", "packages/connectors/*/src", "scripts"],
     "excludePaths": ["**/*.graphql.ts", "**/*.gen.ts", "**/*.gen.tsx"],
     "softWarningSiblings": 10,
     "hardMaxSiblings": 12,
@@ -1042,7 +1047,7 @@
     }
   },
   "privateBarrels": {
-    "roots": ["apps/*/src", "packages/*/src", "scripts"],
+    "roots": ["apps/*/src", "packages/*/src", "packages/connectors/*/src", "scripts"],
     "allowedBarrels": ["apps/web/src/environments/primary/index.ts"]
   },
   "functionBudgets": {
@@ -1585,7 +1590,7 @@
         "id": "backend-card-id",
         "codeOnly": true,
         "description": "Backend card identifiers must stay out of code and tests",
-        "pattern": "\\bB(?:0|1[0-4]|[1-9])\\b",
+        "pattern": "\\bB(?:0|1[0-9]|[1-9])\\b",
         "ignoreLinePatterns": [
           "request\\(\"B1[1]\"\\)",
           "\"B1[1]\"",
@@ -1600,7 +1605,7 @@
         "id": "decision-id",
         "codeOnly": true,
         "description": "Product decision identifiers must stay out of code and tests",
-        "pattern": "\\bD(?:0[1-9]|1\\d|2[0-8])\\b"
+        "pattern": "\\bD(?:0[1-9]|[12]\\d)\\b"
       },
       {
         "id": "scenario-id",

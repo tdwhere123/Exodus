@@ -28,3 +28,36 @@ are `@exodus/contracts/legacy-ade` inside these modules.
   thread-controls symbols. Consumers import those from the subpaths above.
 - Project create/update/delete dispatch lives in `workspace/project/` and is
   exported from `@exodus/client-runtime/workspace`.
+
+## Pre-`B17` Blockers Outside `legacy-ade/`
+
+- **`host/settings/server/server.ts` (`packages/client-runtime/src/host/settings/server/server.ts`, lines 1118–1336):**
+  Hosts the eight `scheduledTask*` RPC atoms wired through `WS_METHODS.scheduledTasks*`
+  (`@exodus/contracts/protocol/rpc`) rather than `@exodus/contracts/legacy-ade`
+  directly, so `B17` must audit and remove/replace this block alongside
+  `legacy-ade/`:
+  - `scheduledTaskWebhookDeliveries` (line 1118)
+  - `scheduledTaskWebhookDelivery` (line 1122)
+  - `scheduledTasksLive` (line 1146)
+  - `upsertScheduledTask` (line 1306)
+  - `setScheduledTaskEnabled` (line 1312)
+  - `deleteScheduledTask` (line 1318)
+  - `runScheduledTaskNow` (line 1327)
+  - `rotateScheduledTaskWebhookToken` (line 1331)
+  Live consumers: pre-`F1i` `apps/web` (`ScheduledTasksSettings.tsx`,
+  `ThreadAutomationsPanel.tsx`, `TimelineUserMessageRow.tsx`) and `apps/mobile`
+  (`SettingsScheduledTasksRouteScreen.tsx`, `ThreadFeed.tsx`,
+  `ThreadQueueControl.tsx`).
+- **`apps/mobile` live `@exodus/client-runtime/legacy-ade/*` & `@exodus/contracts/legacy-ade` imports:**
+  `F1i` retires `apps/web` only; `apps/mobile` remains an active consumer of
+  all five `./legacy-ade/*` subpaths (`pr-watch`, `scheduled-tasks`,
+  `thread-controls`, `thread-shell`, `thread-ui`) across `features/settings/`,
+  `features/pull-requests/`, `features/issues/`, `features/archive/`,
+  `features/home/`, `features/keyboard/`, `features/prompt-links/`,
+  `features/threads/`, `lib/{copyThreadReference.ts,projectThreadStartTurn.ts}`,
+  and `state/` (`environments.ts`, `orchestration.ts`,
+  `pending-thread-creation.ts`, `olderSettledShelf.ts`, `queries.ts`,
+  `thread-outbox-model.ts`, `threadOutboxDelivery.ts`, `threads.ts`,
+  `use-thread-composer-state.ts`). `B17` cannot drop these subpaths, the
+  `server.ts` `scheduledTask*` atoms, or `@exodus/contracts/legacy-ade` until
+  both `apps/web` (`F1i`) and `apps/mobile` are migrated.
