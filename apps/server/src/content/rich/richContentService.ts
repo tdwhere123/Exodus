@@ -13,10 +13,6 @@ import {
   RichViewCreateError,
   RichViewId,
   RichViewServerActionEnvelope,
-  extractDegradedRichComponentIds,
-  extractReferencedSourcesFromComponents,
-  validateRichViewActionContinuation,
-  validateRichViewWriteInput,
   type RichComponentId,
   type RichReplayedView,
   type RichViewActionReceipt,
@@ -57,6 +53,12 @@ import {
   updateViewRevision,
   updateViewStatus,
 } from "./richContentStore.ts";
+import {
+  extractDegradedRichComponentIds,
+  extractReferencedSourcesFromComponents,
+  validateRichViewActionContinuation,
+  validateRichViewWriteInput,
+} from "./richContentValidation.ts";
 import {
   checkLiveBotAuthorStatus,
   evaluateLiveView,

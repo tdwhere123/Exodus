@@ -1,13 +1,7 @@
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
-import type { SourceRevisionRef } from "../../source/catalog/sources.ts";
-import type {
-  RichActionContinuation,
-  RichFormFieldValue,
-  RichViewCreateError,
-  RichViewServerActionEnvelope,
-} from "./actions.ts";
+import type { RichFormFieldValue } from "./actions.ts";
 import {
   RICH_UI_VIEW_LIMITS,
   RichUiInputComponent,
@@ -25,22 +19,6 @@ import {
   type RichComponentDegradeReason,
   type RichUiDegradedComponent,
 } from "./schemas.ts";
-import {
-  extractDegradedRichComponentIds,
-  extractReferencedSourcesFromComponents,
-  toRichViewInvalidationReason,
-  validateRichViewActionContinuationWithValidators,
-  validateRichViewWriteInputWithParser,
-} from "./serverValidationCompat.ts";
-
-// Temporary compatibility re-exports for server callers pending relocation of
-// server-side rich-view persistence, safety/reference extraction, write checks,
-// and action continuation helpers into `apps/server/src/content/rich/`.
-export {
-  extractDegradedRichComponentIds,
-  extractReferencedSourcesFromComponents,
-  toRichViewInvalidationReason,
-};
 
 const decodeInputComponentResult = Schema.decodeUnknownResult(RichUiInputComponent, {
   onExcessProperty: "error",
@@ -149,7 +127,6 @@ export type RichViewComponentsParseResult =
       readonly components: ReadonlyArray<RichUiPersistedComponent>;
       readonly validCount: number;
       readonly degradedCount: number;
-      readonly referencedSources: ReadonlyArray<SourceRevisionRef>;
       readonly serializedByteLength: number;
     }
   | {
@@ -228,7 +205,6 @@ export function parseRichViewComponents(rawComponents: unknown): RichViewCompone
     components,
     validCount,
     degradedCount,
-    referencedSources: extractReferencedSourcesFromComponents(components),
     serializedByteLength,
   };
 }
@@ -312,38 +288,4 @@ export function validateRichFormSubmission(
     }
   }
   return true;
-}
-
-/** Compatibility export pending server-side relocation. */
-export function validateRichViewActionContinuation(
-  envelope: RichViewServerActionEnvelope,
-  components: ReadonlyArray<RichUiPersistedComponent>,
-):
-  | { readonly ok: true; readonly continuation: RichActionContinuation | null }
-  | {
-      readonly ok: false;
-      readonly reason:
-        | "component_not_found"
-        | "component_not_interactive"
-        | "invalid_selection"
-        | "invalid_form_values";
-    } {
-  return validateRichViewActionContinuationWithValidators(envelope, components, {
-    validateChoiceSelection: validateRichChoiceSelection,
-    validateFormSubmission: validateRichFormSubmission,
-  });
-}
-
-/** Compatibility export pending server-side relocation. */
-export function validateRichViewWriteInput(input: {
-  readonly components: unknown;
-  readonly title?: string | null;
-}):
-  | {
-      readonly ok: true;
-      readonly components: ReadonlyArray<RichUiPersistedComponent>;
-      readonly title: string | null;
-    }
-  | { readonly ok: false; readonly error: RichViewCreateError } {
-  return validateRichViewWriteInputWithParser(input, parseRichViewComponents);
 }

@@ -1,24 +1,23 @@
+import {
+  parseRichViewComponents,
+  SafeRichNonEmptyText,
+  validateRichChoiceSelection,
+  validateRichFormSubmission,
+  type RichActionContinuation,
+  type RichChoiceChecklistComponent,
+  type RichComponentId,
+  type RichFormComponent,
+  type RichFormFieldValue,
+  type RichUiPersistedComponent,
+  type RichViewCreateError,
+  type RichViewInvalidationReason,
+  type RichViewPermissionDenyReason,
+  type RichViewServerActionEnvelope,
+} from "@exodus/contracts/content";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
+import { formatRichSelectionContinuationSummary } from "@exodus/shared/content/richContentParsing";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-
-import type { SourceRevisionRef } from "../../source/catalog/sources.ts";
-import type {
-  RichActionContinuation,
-  RichFormFieldValue,
-  RichViewCreateError,
-  RichViewInvalidationReason,
-  RichViewPermissionDenyReason,
-  RichViewServerActionEnvelope,
-} from "./actions.ts";
-import type { RichUiPersistedComponent } from "./componentSpecs.ts";
-import type { RichChoiceChecklistComponent, RichComponentId, RichFormComponent } from "./schemas.ts";
-import { SafeRichNonEmptyText } from "./schemas.ts";
-
-/**
- * Compatibility helpers temporarily retained in contracts while server-side rich-view
- * reference extraction, write validation, action continuation, and invalidation mapping
- * are relocated to `apps/server/src/content/rich/` once server domain migration completes.
- */
 
 export function extractReferencedSourcesFromComponents(
   components: ReadonlyArray<RichUiPersistedComponent>,
@@ -35,7 +34,7 @@ export function extractReferencedSourcesFromComponents(
   return refs;
 }
 
-export function validateRichViewActionContinuationWithValidators(
+function validateRichViewActionContinuationWithValidators(
   envelope: RichViewServerActionEnvelope,
   components: ReadonlyArray<RichUiPersistedComponent>,
   validators: {
@@ -70,10 +69,7 @@ export function validateRichViewActionContinuationWithValidators(
     matching[0];
   if (component === undefined) return { ok: false, reason: "component_not_found" };
 
-  if (
-    envelope.actionKind === "choice_submit" ||
-    envelope.actionKind === "continue_with_selection"
-  ) {
+  if (envelope.actionKind === "choice_submit" || envelope.actionKind === "continue_with_selection") {
     if (component.kind !== "choice_checklist") {
       return { ok: false, reason: "component_not_interactive" };
     }
@@ -83,12 +79,6 @@ export function validateRichViewActionContinuationWithValidators(
     const checked = validators.validateChoiceSelection(component, envelope.payload.selectedOptionIds);
     if (!checked.ok) return { ok: false, reason: "invalid_selection" };
     if (envelope.actionKind === "choice_submit") return { ok: true, continuation: null };
-    const baseSummary = checked.selectedLabels.join(", ") || "none";
-    const note = envelope.payload.note?.trim();
-    const summaryText =
-      note !== undefined && note.length > 0
-        ? `${baseSummary} (${note})`.slice(0, 2_000)
-        : baseSummary.slice(0, 2_000);
     return {
       ok: true,
       continuation: {
@@ -97,7 +87,10 @@ export function validateRichViewActionContinuationWithValidators(
         componentId: envelope.componentId,
         selectedOptionIds: checked.selectedOptionIds,
         selectedLabels: checked.selectedLabels,
-        summaryText,
+        summaryText: formatRichSelectionContinuationSummary(
+          checked.selectedLabels,
+          envelope.payload.note,
+        ),
       },
     };
   }
@@ -108,9 +101,19 @@ export function validateRichViewActionContinuationWithValidators(
     : { ok: false, reason: "invalid_form_values" };
 }
 
+export function validateRichViewActionContinuation(
+  envelope: RichViewServerActionEnvelope,
+  components: ReadonlyArray<RichUiPersistedComponent>,
+) {
+  return validateRichViewActionContinuationWithValidators(envelope, components, {
+    validateChoiceSelection: validateRichChoiceSelection,
+    validateFormSubmission: validateRichFormSubmission,
+  });
+}
+
 const decodeSafeRichTitle = Schema.decodeUnknownResult(SafeRichNonEmptyText(160));
 
-export function validateRichViewWriteInputWithParser(
+function validateRichViewWriteInputWithParser(
   input: {
     readonly components: unknown;
     readonly title?: string | null;
@@ -145,6 +148,13 @@ export function validateRichViewWriteInputWithParser(
     return { ok: false, error: { _tag: "invalid_view", reason: "invalid_title" } };
   }
   return { ok: true, components: parsed.components, title: decoded.success };
+}
+
+export function validateRichViewWriteInput(input: {
+  readonly components: unknown;
+  readonly title?: string | null;
+}) {
+  return validateRichViewWriteInputWithParser(input, parseRichViewComponents);
 }
 
 /** Collect componentIds that degraded or invalidated during validation or live source checks. */

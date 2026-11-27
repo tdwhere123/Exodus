@@ -4,7 +4,6 @@ import type {
   ChapterAnchor,
   TimelineSearchHit,
   TimelineSearchResponse,
-  TimelineWindowCursorPayload,
 } from "@exodus/contracts/conversation";
 import { searchableMessageSegments, searchablePlanSegments } from "@exodus/shared/threadFindText";
 import { findThreadSearchOccurrences } from "@exodus/shared/threadSearch";
@@ -13,6 +12,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 
 import { decodeTurnItemPayload, encodeIdList } from "../../execution/engine/projection/codecs.ts";
 import type { ConversationTimelineEntry } from "../chapter/chapterStore.ts";
+import type { TimelineWindowCursorPayload } from "./timelineCursor.ts";
 
 const SNIPPET_HALF_WINDOW = 60;
 

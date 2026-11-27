@@ -27,7 +27,6 @@ import {
   RichViewActionError,
   RichViewId,
   exceedsRichUiComponentLimit,
-  extractReferencedSourcesFromComponents,
   getRichUiComponentSpec,
   isRichUiComponentKind,
   parseRichViewComponents,
@@ -200,8 +199,6 @@ describe("Rich content fixed component schemas", () => {
     if (parsed.ok) {
       expect(parsed.validCount).toBe(6);
       expect(parsed.degradedCount).toBe(0);
-      expect(parsed.referencedSources).toEqual([sourceRef]);
-      expect(extractReferencedSourcesFromComponents(parsed.components)).toEqual([sourceRef]);
     }
   });
 

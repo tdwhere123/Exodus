@@ -277,14 +277,9 @@ export {
 } from "./rich/schemas.ts";
 
 export {
-  extractDegradedRichComponentIds,
-  extractReferencedSourcesFromComponents,
   parseRichViewComponents,
-  toRichViewInvalidationReason,
   validateRichChoiceSelection,
   validateRichFormSubmission,
-  validateRichViewActionContinuation,
-  validateRichViewWriteInput,
 } from "./rich/validation.ts";
 
 export type {

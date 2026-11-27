@@ -3,7 +3,7 @@ import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
   PositiveInt, ProjectId, ThreadId, TurnItemId, AnchorId, BindingId, ConversationId, EntityVersion, } from "@exodus/contracts/protocol/identity";
 import {
-  ChapterAnchor, ChapterCreateMarkCommand, ChapterDeleteMarkCommand, ChapterRenameMarkCommand, CompactionId, encodeTimelineWindowCursor, ForkAnchorL1, WorkerDispatchAnchorL1, type TimelineRulerResponse, type TimelineWindowAroundResponse, } from "@exodus/contracts/conversation";
+  ChapterAnchor, ChapterCreateMarkCommand, ChapterDeleteMarkCommand, ChapterRenameMarkCommand, CompactionId, ForkAnchorL1, TimelineWindowCursor, WorkerDispatchAnchorL1, type TimelineRulerResponse, type TimelineWindowAroundResponse, } from "@exodus/contracts/conversation";
 import {
   DomainProjectionStreamItem, ProjectionCursor, } from "@exodus/contracts/protocol/projection";
 import { EXODUS_TIMELINE_QUERY_METHODS } from "@exodus/contracts/protocol/rpc";
@@ -70,14 +70,7 @@ describe("Exodus client-runtime timeline", () => {
       });
       expect(deleteEnv.command).toBe(ChapterDeleteMarkCommand);
 
-      const cursor = encodeTimelineWindowCursor({
-        conversationId: CONV_1,
-        snapshotVersion: 9,
-        displayOrder: 12,
-        bindingId: BIND_1,
-        threadId: THREAD_1,
-        turnItemId: TurnItemId.make("item-12"),
-      });
+      const cursor = TimelineWindowCursor.make("opaque-cursor-1");
 
       const recordedCalls: Array<{ method: string; payload: unknown }> = [];
       const invoker = createTimelineQueryInvoker<TimelineQueryRpcFailure>((method, payload) => {

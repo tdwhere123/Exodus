@@ -2,7 +2,6 @@ import type { ProjectId, BotId } from "@exodus/contracts/protocol/identity";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import {
   RichReplayedView as RichReplayedViewSchema,
-  toRichViewInvalidationReason,
   type RichReplayedView,
   type RichUiComponent,
   type RichUiInvalidatedComponent,
@@ -35,6 +34,7 @@ import {
   readProjectGrantStatus,
   readRoomExists,
 } from "./richContentStore.ts";
+import { toRichViewInvalidationReason } from "./richContentValidation.ts";
 
 const decodeReplayedView = Schema.decodeUnknownSync(RichReplayedViewSchema);
 

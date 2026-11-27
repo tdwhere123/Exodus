@@ -4,8 +4,6 @@ import {
   type ConversationId,
 } from "@exodus/contracts/protocol/identity";
 import {
-  encodeTimelineWindowCursor,
-  decodeTimelineWindowCursor,
   type ChapterAnchor,
   type TimelineAnchorL1,
   type TimelineQueryError,
@@ -41,6 +39,7 @@ import {
 } from "../fork/forkStore.ts";
 import { searchConversationHistoryInTx, summarizeTurnItemPreview } from "./earlyHistorySearch.ts";
 import { computeRulerBuckets } from "./rulerBuckets.ts";
+import { decodeTimelineWindowCursor, encodeTimelineWindowCursor } from "./timelineCursor.ts";
 
 const DEFAULT_RULER_BUCKETS = 64;
 const DEFAULT_BEFORE_COUNT = 20;

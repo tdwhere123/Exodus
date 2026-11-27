@@ -41,7 +41,7 @@ import {
   makeFilterTableEnvelope,
   makeOpenArtifactPreviewEnvelope,
   makeSortTableEnvelope,
-} from "../../../../../packages/client-runtime/src/exodus/rich-content/envelopes.ts";
+} from "../../../../../packages/client-runtime/src/content/rich/envelopes.ts";
 import {
   applyRichViewLocalAction,
   INITIAL_RICH_CONTENT_LOCAL_UI_STATE,
@@ -49,7 +49,7 @@ import {
   selectComponentLocalState,
   selectTableDisplayRows,
   upsertRichViewInLocalState,
-} from "../../../../../packages/client-runtime/src/exodus/rich-content/selectors.ts";
+} from "../../../../../packages/client-runtime/src/content/rich/selectors.ts";
 import { issueAssetUrl, resolveAsset } from "../../../src/content/media/AssetAccess.ts";
 import * as NativeAppIconResolver from "../../../src/content/media/NativeAppIconResolver.ts";
 import * as AssetSignerLive from "../../../src/content/media/AssetSigner.ts";

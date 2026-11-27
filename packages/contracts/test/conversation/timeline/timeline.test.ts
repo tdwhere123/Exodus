@@ -1,8 +1,6 @@
+import { describe, expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
-import { describe, expect, it } from "vite-plus/test";
 
-import { ThreadId, TurnItemId } from "../../../src/protocol/identity/baseSchemas.ts";
-import { BindingId, ConversationId } from "@exodus/contracts/protocol/identity";
 import {
   ChapterAnchor,
   ChapterCommand,
@@ -20,9 +18,8 @@ import {
   TimelineSearchResponse,
   TimelineWindowAroundRequest,
   TimelineWindowAroundResponse,
+  TimelineWindowCursor,
   WorkerDispatchAnchorL1,
-  decodeTimelineWindowCursor,
-  encodeTimelineWindowCursor,
 } from "@exodus/contracts/conversation";
 import { DomainProjectionStreamItem } from "@exodus/contracts/protocol/projection";
 import {
@@ -147,26 +144,8 @@ describe("Exodus timeline and chapter contracts", () => {
     });
   });
 
-  it("round-trips timeline cursors, ruler buckets, windowAround, search, and RPC definitions", () => {
-    const cursor = encodeTimelineWindowCursor({
-      conversationId: ConversationId.make("conv-main"),
-      snapshotVersion: 42,
-      displayOrder: 5,
-      bindingId: BindingId.make("bind-1"),
-      threadId: ThreadId.make("thread-1"),
-      turnItemId: TurnItemId.make("item-5"),
-    });
-    expect(decodeTimelineWindowCursor(cursor)).toEqual({
-      v: 1,
-      conversationId: "conv-main",
-      snapshotVersion: 42,
-      displayOrder: 5,
-      bindingId: "bind-1",
-      threadId: "thread-1",
-      turnItemId: "item-5",
-    });
-    expect(decodeTimelineWindowCursor("not-valid-base64")).toBeNull();
-    expect(decodeTimelineWindowCursor("")).toBeNull();
+  it("round-trips ruler buckets, windowAround with opaque cursors, search, and RPC definitions", () => {
+    const cursor = TimelineWindowCursor.make("opaque-cursor-1");
 
     expectRoundTrip(TimelineRulerRequest, { conversationId: "conv-main", bucketCount: 32 });
     expectRoundTrip(TimelineRulerBucket, {

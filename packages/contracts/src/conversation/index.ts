@@ -195,12 +195,6 @@ export {
   TimelineWindowCursor,
   TimelineWindowItem,
   WorkerDispatchAnchorL1,
-  decodeTimelineWindowCursor,
-  encodeTimelineWindowCursor,
-} from "./timeline/timeline.ts";
-
-export type {
-  TimelineWindowCursorPayload,
 } from "./timeline/timeline.ts";
 
 export {
