@@ -3,6 +3,7 @@ import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
+import * as Result from "effect/Result";
 import * as HostProcess from "@exodus/shared/HostProcess";
 
 import { makePiRpcConnection } from "../../../src/server/protocol/rpc.ts";
@@ -28,7 +29,7 @@ it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
         cwd: undefined,
         env: {},
       });
-      const request = yield* connection.request({ type: "prompt" }).pipe(Effect.flip, Effect.forkChild);
+      const request = yield* connection.request({ type: "prompt" }).pipe(Effect.result, Effect.forkChild);
       expect(yield* Queue.take(connection.events)).toEqual({ type: "buffered" });
       expect(yield* connection.exited).toBe(0);
 
@@ -38,6 +39,7 @@ it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
         operation: "read",
         detail: "pi process exited with code 0",
       });
-      expect(yield* Fiber.join(request)).toBe(eventError);
+      const requestResult = yield* Fiber.join(request);
+      expect(Result.isFailure(requestResult) ? requestResult.failure : undefined).toBe(eventError);
     }).pipe(Effect.timeout("2 seconds"), Effect.scoped, Effect.provide(NodeServices.layer)),
 );
