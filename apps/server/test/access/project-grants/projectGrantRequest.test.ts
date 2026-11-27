@@ -487,7 +487,9 @@ it.effect("keeps Attempt 1 behind the pending Worker grant decision after an ind
     const receipt = yield* startUngrantedWorker(work, "pending-worker", parentRunId);
     if (receipt.outcome.kind !== "success") return yield* Effect.die(receipt.outcome);
     const pending = decodeStartResult(receipt.outcome.value);
-    if (!("kind" in pending)) return yield* Effect.die("Expected a pending Worker grant request.");
+    if (!("kind" in pending) || pending.kind !== "project_grant_pending") {
+      return yield* Effect.die("expected project_grant_pending");
+    }
 
     expect((yield* grantProject("independent-project-grant", { projectId: projectB })).outcome.kind)
       .toBe("success");
@@ -495,7 +497,6 @@ it.effect("keeps Attempt 1 behind the pending Worker grant decision after an ind
     const retry = yield* Effect.result(dispatch({
       requestId: RequestId.make("retry-before-grant-decision"),
       command: WorkRetryCommand,
-      expectedVersion: null,
       payload: { workItemId: pending.workItem.workItemId, expectedVersion: pending.workItem.version },
     }));
     expect(retry).toMatchObject({ _tag: "Failure", failure: { _tag: "target_invalidated" } });

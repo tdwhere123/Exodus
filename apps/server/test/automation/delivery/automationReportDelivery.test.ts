@@ -809,7 +809,7 @@ it.effect("withholds restricted_work evidence targeting another Bot Main even wi
         origin: {
           conversationId: mainCaller.conversationId,
           bindingId: mainCaller.bindingId,
-          messageId: MessageId.make("msg:origin:bota"),
+          messageId: null,
           initiator: { kind: "bot", botId },
           audience: { kind: "bot_private", botId },
         },
