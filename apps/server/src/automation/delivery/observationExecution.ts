@@ -524,11 +524,8 @@ export class ObservationExecutionAdmission extends Context.Reference<{
   defaultValue: () => ({}),
 }) {}
 
-export function makeObservationExecution(dependencies: typeof ObservationExecutionAdmission.Service) {
-  const reconcileCompletedWorkflowReports = Effect.fn(
-    "ObservationExecution.reconcileWorkflowReports",
-  )(function* () {
-    if (dependencies.workflows === undefined) return;
+const reconcileWorkflowReports = Effect.fn("ObservationExecution.reconcileWorkflowReports")(
+  function* () {
     const sql = yield* SqlClient.SqlClient;
     const emitted = yield* sql.withTransaction(
       Effect.gen(function* () {
@@ -548,8 +545,43 @@ export function makeObservationExecution(dependencies: typeof ObservationExecuti
       }),
     );
     if (emitted) yield* notifyObservationCommitted;
-  });
+  },
+);
 
+const dispatchWorkflow = Effect.fn("ObservationExecution.dispatchWorkflow")(function* (
+  workflows: WorkflowStartPort,
+  deliveryId: string,
+  prepared: Claim,
+) {
+  const { rule } = prepared;
+  const version = rule.action.workflowVersion;
+  if (rule.workflowName === null || version === undefined) return;
+  const sql = yield* SqlClient.SqlClient;
+  const key = `observation:${deliveryId}`;
+  yield* workflows.start(rule.workflowName, rule.action.params, {
+    version,
+    idempotencyKey: key,
+  }).pipe(
+    Effect.provideService(AuthorizedObservationWorkflow, {
+      name: rule.workflowName,
+      version,
+      key,
+      claimInTx: (runId) => claimInTx(prepared, runId).pipe(Effect.asVoid),
+    }),
+    Effect.tap(() => notifyObservationCommitted),
+    Effect.tap(() => reconcileWorkflowReports()),
+    Effect.catch((error) => Effect.gen(function* () {
+      const current = yield* sql.withTransaction(readClaim(deliveryId));
+      if (current?.kind === "refused")
+        yield* settleDelivery(deliveryId, current.status, current.reason);
+      else if (current?.kind === "ready")
+        yield* settleDelivery(deliveryId, "failed", "The configured workflow did not accept the occurrence");
+      yield* Effect.logWarning("Observation workflow start was not confirmed", error);
+    })),
+  );
+});
+
+export function makeObservationExecution(dependencies: typeof ObservationExecutionAdmission.Service) {
   const dispatch = Effect.fn("ObservationExecution.dispatch")(function* (deliveryId: string) {
     const sql = yield* SqlClient.SqlClient;
     const prepared = yield* sql.withTransaction(readClaim(deliveryId));
@@ -560,30 +592,9 @@ export function makeObservationExecution(dependencies: typeof ObservationExecuti
     }
     const { rule, target, prompt, delivery } = prepared;
     if (rule.executorKind === "deterministic_workflow") {
-      const version = rule.action.workflowVersion;
-      if (dependencies.workflows === undefined || rule.workflowName === null || version === undefined) return;
-      const key = `observation:${deliveryId}`;
-      yield* dependencies.workflows.start(rule.workflowName, rule.action.params, {
-        version,
-        idempotencyKey: key,
-      }).pipe(
-        Effect.provideService(AuthorizedObservationWorkflow, {
-          name: rule.workflowName,
-          version,
-          key,
-          claimInTx: (runId) => claimInTx(prepared, runId).pipe(Effect.asVoid),
-        }),
-        Effect.tap(() => notifyObservationCommitted),
-        Effect.tap(() => reconcileCompletedWorkflowReports()),
-        Effect.catch((error) => Effect.gen(function* () {
-          const current = yield* sql.withTransaction(readClaim(deliveryId));
-          if (current?.kind === "refused")
-            yield* settleDelivery(deliveryId, current.status, current.reason);
-          else if (current?.kind === "ready")
-            yield* settleDelivery(deliveryId, "failed", "The configured workflow did not accept the occurrence");
-          yield* Effect.logWarning("Observation workflow start was not confirmed", error);
-        })),
-      );
+      if (dependencies.workflows !== undefined) {
+        yield* dispatchWorkflow(dependencies.workflows, deliveryId, prepared);
+      }
       return;
     }
     if (dependencies.work === undefined || rule.action.audience.kind === "restricted_work") return;
@@ -652,13 +663,15 @@ export function makeObservationExecution(dependencies: typeof ObservationExecuti
         deliveryId, error,
       })),
     ), { discard: true });
-    yield* reconcileCompletedWorkflowReports().pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("Completed deterministic workflow reports could not be reconciled", {
-          error,
-        }),
-      ),
-    );
+    if (dependencies.workflows !== undefined) {
+      yield* reconcileWorkflowReports().pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Completed deterministic workflow reports could not be reconciled", {
+            error,
+          }),
+        ),
+      );
+    }
   });
   return { dispatch, drain };
 }

@@ -104,10 +104,13 @@ const confirmProposalInTx = Effect.fn("AutomationGrants.confirmProposal")(functi
   ) {
     return yield* Effect.fail(invalidated);
   }
-  const candidate = {
-    ...rule,
+  const { reportTargetConversationId: _ignoredReportTarget, ...ruleWithoutReportTarget } = rule;
+  const proposedReportTarget = proposal.proposedAction.reportTargetConversationId ?? null;
+  const candidate: ObservationRule = {
+    ...ruleWithoutReportTarget,
     action: proposal.proposedAction,
     ...proposal.proposedPolicy,
+    ...(proposedReportTarget === null ? {} : { reportTargetConversationId: proposedReportTarget }),
   };
   const { grant, authorized } = yield* checkRuleActivationInTx(candidate, input.grantId, registry).pipe(
     Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }),
@@ -116,8 +119,10 @@ const confirmProposalInTx = Effect.fn("AutomationGrants.confirmProposal")(functi
     return yield* Effect.fail(invalidated);
   }
   if (!authorized) return yield* Effect.fail(denied);
-  const updated: ObservationRule = {
-    ...candidate,
+  const { reportTargetConversationId: _ignoredCandidateTarget, ...candidateWithoutTarget } = candidate;
+  const nextRule: ObservationRule = {
+    ...candidateWithoutTarget,
+    ...(proposedReportTarget === null ? {} : { reportTargetConversationId: proposedReportTarget }),
     grantId: grant.grantId,
     grantRevision: grant.revision,
     pendingProposal: null,
@@ -125,10 +130,10 @@ const confirmProposalInTx = Effect.fn("AutomationGrants.confirmProposal")(functi
     version: EntityVersion.make(rule.version + 1),
     updatedAt: now,
   };
-  yield* writeRuleInTx(updated, envelope.requestId).pipe(
+  yield* writeRuleInTx(nextRule, envelope.requestId).pipe(
     Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }),
   );
-  return { value: { ruleId: rule.ruleId, version: updated.version }, changes: [], effects: [] };
+  return { value: { ruleId: rule.ruleId, version: nextRule.version }, changes: [], effects: [] };
 });
 
 const rejectProposalInTx = Effect.fn("AutomationGrants.rejectProposal")(function* (

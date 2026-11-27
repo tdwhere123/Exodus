@@ -183,10 +183,12 @@ const seedWebhookRuleAndEvent = Effect.fn("ReportDeliveryFixture.seedRuleEvent")
   const grantId = AutomationGrantId.make(`grant:${input.suffix}`);
   yield* putReportGrant({
     grantId,
-    ownerKind: input.ownerKind,
-    executorKind: input.executorKind,
-    workflowName: input.workflowName,
-    allowedReportConversationIds: input.allowedReportConversationIds,
+    ...(input.ownerKind === undefined ? {} : { ownerKind: input.ownerKind }),
+    ...(input.executorKind === undefined ? {} : { executorKind: input.executorKind }),
+    ...(input.workflowName === undefined ? {} : { workflowName: input.workflowName }),
+    ...(input.allowedReportConversationIds === undefined
+      ? {}
+      : { allowedReportConversationIds: input.allowedReportConversationIds }),
   });
   const sub = yield* createSubscriptionInTx({
     subscriptionId: ObservationSubscriptionId.make(`sub:${input.suffix}`),
@@ -329,7 +331,7 @@ it.effect("rejects invalid report targets and fails closed when allowedReportCon
     const dispatch = yield* makeCommandDispatch(operatorPrincipal);
     const subId = ObservationSubscriptionId.make("gov-sub-1");
     expect(
-      (yield* dispatch({
+      (yield* dispatch<"observation.subscription.create">({
         command: "observation.subscription.create",
         requestId: RequestId.make("gov:sub:1"),
         payload: { subscriptionId: subId, sourceKind: "webhook", targetKey: "repo", credentialScopeKey: projectA, filterDigest: "all", ownerKind: "project", ownerId: projectA, projectId: projectA },
@@ -340,18 +342,18 @@ it.effect("rejects invalid report targets and fails closed when allowedReportCon
     yield* putReportGrant({ grantId });
     const baseAction = { schemaVersion: 1 as const, executorKind: "bot_worker" as const, subject: "Watch builds", params: {}, toolIds: [], audience: { kind: "bot_private" as const, botId } };
     for (const badTarget of [ConversationId.make("conversation:missing"), forkId, archivedMainId]) {
-      const res = yield* dispatch({
+      const res = yield* dispatch<"automation.rule.create">({
         command: "automation.rule.create",
         requestId: RequestId.make(`gov:bad:${badTarget}`),
-        payload: { ruleId: ObservationRuleId.make(`bad-${badTarget}`), subscriptionId: subId, grantId, executorKind: "bot_worker", responsibleBotId: botId, targetProjectId: projectA, workflowName: null, action: baseAction, reportTargetConversationId: badTarget },
+        payload: { ruleId: ObservationRuleId.make(`bad-${badTarget}`), subscriptionId: subId, grantId, executorKind: "bot_worker", responsibleBotId: botId, targetProjectId: projectA, workflowName: null, action: baseAction, reportTargetConversationId: badTarget, maxWakesPerWindow: PositiveInt.make(5) },
       });
       expect(res.outcome).toEqual({ kind: "error", error: { _tag: "target_invalidated" } });
     }
 
-    const ungrantedCreate = yield* dispatch({
+    const ungrantedCreate = yield* dispatch<"automation.rule.create">({
       command: "automation.rule.create",
       requestId: RequestId.make("gov:ungranted"),
-      payload: { ruleId: ObservationRuleId.make("gov-ungranted"), subscriptionId: subId, grantId, executorKind: "bot_worker", responsibleBotId: botId, targetProjectId: projectA, workflowName: null, action: baseAction, reportTargetConversationId: mainCaller.conversationId },
+      payload: { ruleId: ObservationRuleId.make("gov-ungranted"), subscriptionId: subId, grantId, executorKind: "bot_worker", responsibleBotId: botId, targetProjectId: projectA, workflowName: null, action: baseAction, reportTargetConversationId: mainCaller.conversationId, maxWakesPerWindow: PositiveInt.make(5) },
     });
     expect(ungrantedCreate.outcome.kind).toBe("success");
     if (ungrantedCreate.outcome.kind === "success") expect(ungrantedCreate.outcome.value.approvalRequired).toBe(true);
@@ -376,7 +378,7 @@ it.effect("treats setting or switching reportTargetConversationId as widening re
     const dispatch = yield* makeCommandDispatch(operatorPrincipal);
     const subId = ObservationSubscriptionId.make("gov-sub-2");
     expect(
-      (yield* dispatch({
+      (yield* dispatch<"observation.subscription.create">({
         command: "observation.subscription.create",
         requestId: RequestId.make("gov:sub:2"),
         payload: { subscriptionId: subId, sourceKind: "webhook", targetKey: "repo-2", credentialScopeKey: projectA, filterDigest: "all", ownerKind: "project", ownerId: projectA, projectId: projectA },
@@ -386,15 +388,16 @@ it.effect("treats setting or switching reportTargetConversationId as widening re
     const grantId = AutomationGrantId.make("gov-grant-2");
     yield* putReportGrant({ grantId, allowedReportConversationIds: [mainCaller.conversationId, roomCaller.conversationId] });
     const ruleId = ObservationRuleId.make("gov-rule-widen");
-    const created = yield* dispatch({
+    const created = yield* dispatch<"automation.rule.create">({
       command: "automation.rule.create",
       requestId: RequestId.make("gov:create:2"),
-      payload: { ruleId, subscriptionId: subId, grantId, executorKind: "bot_worker", responsibleBotId: botId, targetProjectId: projectA, workflowName: null, action: { schemaVersion: 1, executorKind: "bot_worker", subject: "Watch builds", params: {}, toolIds: [], audience: { kind: "bot_private", botId } } },
+      payload: { ruleId, subscriptionId: subId, grantId, executorKind: "bot_worker", responsibleBotId: botId, targetProjectId: projectA, workflowName: null, action: { schemaVersion: 1, executorKind: "bot_worker", subject: "Watch builds", params: {}, toolIds: [], audience: { kind: "bot_private", botId } }, maxWakesPerWindow: PositiveInt.make(5) },
     });
     expect(created.outcome.kind).toBe("success");
     if (created.outcome.kind !== "success") return;
+    expect(created.outcome.value.approvalRequired).toBe(false);
 
-    const widenedMain = yield* dispatch({
+    const widenedMain = yield* dispatch<"automation.rule.update">({
       command: "automation.rule.update",
       requestId: RequestId.make("gov:widen-main"),
       expectedVersion: created.outcome.value.rule.version,
@@ -408,7 +411,7 @@ it.effect("treats setting or switching reportTargetConversationId as widening re
     expect((yield* readObservationRuleInTx(ruleId))?.reportTargetConversationId).toBeUndefined();
 
     expect(
-      (yield* dispatch({
+      (yield* dispatch<"automation.confirmProposal">({
         command: "automation.confirmProposal",
         requestId: RequestId.make("gov:confirm-main"),
         expectedVersion: widenedMain.outcome.value.rule.version,
@@ -418,7 +421,7 @@ it.effect("treats setting or switching reportTargetConversationId as widening re
     const afterMain = yield* readObservationRuleInTx(ruleId);
     expect(afterMain?.reportTargetConversationId).toBe(mainCaller.conversationId);
 
-    const switchRoom = yield* dispatch({
+    const switchRoom = yield* dispatch<"automation.rule.update">({
       command: "automation.rule.update",
       requestId: RequestId.make("gov:switch-room"),
       expectedVersion: afterMain!.version,
@@ -431,7 +434,7 @@ it.effect("treats setting or switching reportTargetConversationId as widening re
     expect(propRoom.proposalDigest).not.toBe(propMain.proposalDigest);
 
     expect(
-      (yield* dispatch({
+      (yield* dispatch<"automation.confirmProposal">({
         command: "automation.confirmProposal",
         requestId: RequestId.make("gov:confirm-room"),
         expectedVersion: switchRoom.outcome.value.rule.version,
@@ -441,7 +444,7 @@ it.effect("treats setting or switching reportTargetConversationId as widening re
     const afterRoom = yield* readObservationRuleInTx(ruleId);
     expect(afterRoom?.reportTargetConversationId).toBe(roomCaller.conversationId);
 
-    const cleared = yield* dispatch({
+    const cleared = yield* dispatch<"automation.rule.update">({
       command: "automation.rule.update",
       requestId: RequestId.make("gov:clear"),
       expectedVersion: afterRoom!.version,
@@ -606,7 +609,10 @@ it.effect("reconciles completed deterministic_workflow runs into L1 automation r
               }),
             );
             return { runId };
-          }),
+          }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError((error) => new Error(String(error))),
+          ),
       },
     });
     yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE rule_id = ${rule.ruleId}`;
