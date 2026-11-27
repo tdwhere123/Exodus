@@ -8,12 +8,12 @@ Exodus 与底层执行底座共用服务端：UI → `client-runtime` → RPC �
 
 | 落点 | 内容 |
 | --- | --- |
-| `packages/contracts` 独立子路径 | Exodus 与宿主环境/资源身份、Schema、命令与投影合同，仅依赖 `effect/Schema`。 |
-| `apps/server/src/host/` | 生产装配根（`host/composition/runtimeLayer.ts`）、宿主生命周期与物理资源感知/准入边界。 |
-| `apps/server/src/exodus/` | Bot/Main/Room/Fork/Work/Observation/Automation/人格/来源授权/披露/上下文装配/Alaya 关闭接口与 Exodus MCP。 |
-| `packages/client-runtime/src/` | 领域化客户端状态与 `exodus/` 共享订阅/投影/命令组合；复用统一连接监管，不另建第二套状态库。 |
-| `apps/web/src/exodus/` | 开发期检查条与 personal agent 前端（F0 设计后）。 |
-| 测试与核心执行模块 | 六大核心工作区生产 `src/` 与测试 `test/` 镜像分离；核心改动登记于 `docs/handbook/fork-baseline.md`。 |
+| `packages/contracts/src/` | 按 12+2 统一领域子路径（`host`, `access`, `source`, `bot`, `conversation`, `execution`, `work`, `observation`, `automation`, `workflow`, `workspace`, `content`, `protocol`, `legacy-ade`）显式导出 wire schema 与命令/投影合同（零根总桶、零 `./exodus` 总壳、零私有 barrel），仅依赖 `effect/Schema`。 |
+| `packages/observation-core/` 与 `packages/connectors/*` | 前者为纯观察端口细腰包（`EnvironmentSourceDefinition`、`ObservationCollectorDriver`、`ObservationFactSink`、`ObservationTruthQuery`、`ObservationChangeFeed`），零服务端依赖；后者收拢外部不可信连接器（`webhook`、`pull-request`、`issue` 等），经 `ObservationFactSink` 单向写入 `observation/`。 |
+| `apps/server/src/` | 按 12+2 统一领域分域，辅以 `platform/{process,filesystem,clock,sqlite}`、`transport/{ws,http,mcp,cli}` 与 `composition/{runtime,startup,drivers,connectors,legacy}`（含生产装配根、连接器挂接、宿主生命周期与物理资源感知/准入；受 11 级无环 DAG 守卫，不再设 `exodus/` 产品壳）。 |
+| `packages/client-runtime/src/` | 同构 12+2 领域（命令、查询、follower、selector）+ `transport/rpc`，显式领域子路径导出；复用统一连接监管，不另建第二套状态库。 |
+| `apps/web/src/exodus/` | 开发期检查条与 personal agent 前端（F0/F0R 空间与能力域架构）。 |
+| `test/<domain>/<subdomain>/` | 与 `src/` 按统一领域镜像分离（跨域旅程归 `test/integration/`，共享夹具归 `test/testkit/`）；核心改动登记于 `docs/handbook/fork-baseline.md`。 |
 
 **工程简洁与演进准则（Pi/Alaya 风格 · 面向 Agent 维护）**
 
@@ -65,9 +65,18 @@ Worker 结果 → 受限结果 + 受权静默目标；Bot 派发的回报派发 
 | 原生编排引擎与 Pi | 编排拥有 binding FIFO、D22、Run 顺序、自包含回执与 Outbox；Pi 拥有 session 生命周期与实际采纳证据 | 业务控制先预约再执行原生动作；Outbox 恢复与 GC 读机器码 |
 | Client-runtime 与记忆 | 每环境/作用域共享唯一 follower、版本化投影与命令；一期保留关闭态 `DisabledExperiencePort` | 客户端不建竞争业务状态机；关闭视图释放订阅但服务端采集不停 |
 
-**两组严格正交边界（禁止合并）**：
-1. **个体、感知、策略与执行正交**：`Bot` ≠ `Conversation` ≠ `EnvironmentSubscription`（采集与事实） ≠ `Automation`（受控自动策略） ≠ `ExecutionBinding`（单段/独立执行轨道） ≠ `WorkItem / WorkAttempt`（单次目标与尝试） ≠ `HostResourceAdmission`（物理资源协调）。
-2. **人格四文档、长期记忆与运行时上下文正交**：`public_baseline`、`about_me`、`self_agreement`、`self_habits` 各自保有独立写权限与版本链，与二期只读 `Alaya` 经验记忆及单轮 `ContextAssembler` 严格分离，绝不合并为笼统 `MemoryStore`。
+**七条基本架构边界与两条设计原则（严禁跨越或合并）**：
+
+1. **`Bot ≠ Runtime`**：Bot 身份、人格与模型就绪独立于底层执行引擎与 Pi session 生命周期（`bot/` vs `execution/`）。
+2. **`Bot ≠ Conversation`**：Bot 不拥有或锁死对话，同一 Bot 可跨越 `Main`、多个 `Room` 与同身份 `Fork`（`bot/` vs `conversation/`）。
+3. **`Observation ≠ Automation`**：环境采集、游标覆盖与去重事实层（`observation/`，零连接器依赖、不观察内部对话）严格独立于自动策略、提案、授权与触发执行（`automation/`）。
+4. **`Persona ≠ Alaya`**：人格四文档（`bot/persona/`：`public_baseline`、`about_me`、`self_agreement`、`self_habits`，各自保有独立写权限与版本链）与二期只读 `Alaya` 经验记忆（`source/experience/`）及单轮 `ContextAssembler`（`execution/context/`）严格分离，绝不合并为笼统 `MemoryStore`。
+5. **`Work ≠ Orchestration`**：单次工作目标、Attempt 与受限结果（`work/`：`WorkItem` / `WorkAttempt`）独立于底层排队、binding FIFO 与原生执行编排（`execution/engine/`）。
+6. **`Orchestration ≠ Host`**：编排与会话执行不拥有宿主机进程、连接配对、本机传感与物理资源准入协调（`execution/` vs `host/`：`HostResourceAdmission`）。
+7. **`Resource ≠ Presentation`**：代码、PR、Issue、文件、终端与环境等真实资源及操作权威独立于前端 Space/容器/视图呈现（`workspace/`、`content/`、`source/` vs `protocol/resource-ref` 与 `apps/web/src/exodus/`）。
+
+- **「环境统一、经验独立」**：外部不可信连接器（`packages/connectors/*`）与宿主机本机高频传感/关键跃迁（`apps/server/src/host/perception/`）均实现 `@exodus/observation-core` 细腰端口，经 `ObservationFactSink` 单向写入统一事实层 `observation/`，再由 `observation/feed/` 与 `automation/` 按独立游标消费；二期 Alaya 经验记忆（`source/experience/`，一期仅保留关闭态 `DisabledExperiencePort`）作为独立只读消费侧按 `sourceId + revision` 与受众重验接入，绝不把环境采集与经验召回混为一谈。
+- **「统一执行原语而非业务状态机」**：底层 `execution/engine/` 提供统一的 binding FIFO、Run 顺序、自包含回执与 `EffectOutbox` 原子原语；`conversation/`、`work/`、`automation/` 与 `workflow/` 只组合并引用这些执行原语，各自维护正交领域真相，不在外围或 `client-runtime` 重造第二套执行队列、重入锁或全局业务状态机。
 
 Room 共享正文是唯一正式记录，成员收到的是带引用的执行输入，不得从成员线程重复导入同一条 Room 消息。
 

@@ -27,7 +27,7 @@
 
 ## 写入范围
 
-`apps/server/src/mcp/orchestrator/scheduledTasks.ts`、`apps/server/src/scheduledTasks/ScheduledTaskService.ts`、PR 看护投递（`pullRequestWatchDelivery.ts`）及相关合同与测试、`.do-it/reviews/B13-architecture-decisions.md` §3.4。
+`apps/server/src/legacy-ade/`（原 `ScheduledTaskService.ts` 与 `pullRequestWatchDelivery.ts` 中的原生线程定时任务/PR 看护遗留路径）、`apps/server/src/transport/mcp/`（原生定时任务控制入口，原 `mcp/orchestrator/scheduledTasks.ts`）、`packages/contracts/src/legacy-ade/` 与 `packages/client-runtime/src/legacy-ade/` 相关遗留合同/出口及对应 `test/legacy-ade/` 测试、`.do-it/reviews/B13-architecture-decisions.md` §3.4。
 
 ## 分片与并行计划
 
@@ -35,7 +35,7 @@
 
 ## 关键事实与落点
 
-- 登记的使用方：`mcp/orchestrator/scheduledTasks.ts:449`、`ScheduledTasksSettings.tsx`、`ScheduledTaskService.ts:1303`；`pullRequestWatchDelivery.ts:295`、`ThreadPullRequestsPanel.tsx`、`useLinkedPullRequestActions.ts`（前端两项由 `F1i` 删除）。
+- 登记的使用方：`apps/server/src/transport/mcp/`（原 `mcp/orchestrator/scheduledTasks.ts:449`）、`ScheduledTasksSettings.tsx`、`apps/server/src/legacy-ade/`（原 `ScheduledTaskService.ts:1303` 与 `pullRequestWatchDelivery.ts:295` 对应原生遗留路径）、`ThreadPullRequestsPanel.tsx`、`useLinkedPullRequestActions.ts`（前端两项由 `F1i` 删除）。
 - 开工前确认已无已登记的原生配置；如有，先报告，不直接改动。
 
 ## 验收

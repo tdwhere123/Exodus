@@ -29,7 +29,7 @@
 
 ## 写入范围
 
-`packages/contracts/src/exodus/`（新增阅读游标合同，置于会话相关子路径）、`apps/server/src/exodus/` 新增阅读游标模块、`packages/client-runtime/src/exodus/` 对应选择器与命令信封；单写者：SQLite 迁移 `apps/server/src/persistence/Migrations/exodus/conversations.ts`、投影根与 WS 挂载入口。
+`packages/contracts/src/conversation/`（新增阅读游标合同，经显式子路径 `@exodus/contracts/conversation` 导出）、`apps/server/src/conversation/read-cursor/` 新增阅读游标模块、`packages/client-runtime/src/conversation/` 对应选择器与命令信封（经 `@exodus/client-runtime/conversation` 导出）；单写者：SQLite 迁移（`apps/server/src/platform/sqlite/` 及 `apps/server/src/composition/` DDL 注册，对应会话表）、`protocol/projection` 投影根与 `apps/server/src/transport/ws/` 挂载入口。
 
 ## 分片与并行计划
 
@@ -41,7 +41,7 @@
 ## 关键事实与落点
 
 - 现状：Exodus 合同中没有任何会话已读字段；T3 前端只在本地记 `threadLastVisitedAt`（`uiStateStore`，随 `F1i` 删除）。
-- 迁移按域分文件，位于 `apps/server/src/persistence/Migrations/exodus/`。
+- 迁移与领域 SQL 随会话写入权威及 `apps/server/src/platform/sqlite/`、`apps/server/src/composition/` 注册落库。
 
 ## 验收
 

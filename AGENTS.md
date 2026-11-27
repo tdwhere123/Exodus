@@ -108,17 +108,31 @@ Required references before making changes:
   At roughly **10–12** sibling modules, review the directory and create a
   subfolder only for a real domain or phase boundary, not to lower a file count.
   Never create new `utils`, `helpers`, `misc`, or `common` ownership directories
-  or card/wave/rollout directories. Place Exodus domains under
-  `apps/server/src/exodus/`, `packages/contracts` Exodus subpaths,
-  `packages/client-runtime/src/exodus/`, and `apps/web/src/exodus/` instead of
-  growing inherited monoliths.
-- **Exports & structure ratchet:** package entrypoints expose intended public
-  contracts only (`packages/shared` uses subpath exports with no root barrel;
-  `packages/contracts` holds Effect/Schema contracts without heavy runtime
-  logic). Avoid internal barrel chains that hide ownership or cycles; temporary
-  re-exports require a named consumer and removal gate. Automated repository
-  structure policy (`B4R2` / `F0R`) enforces these boundaries with a shrinking
-  legacy allowlist — exceptions only ratchet down, never grow.
+  or card/wave/rollout directories. Organize `packages/contracts/src/`,
+  `packages/client-runtime/src/`, and `apps/server/src/` (plus
+  `test/<domain>/<subdomain>` mirrors, `test/integration`, and `test/testkit`)
+  directly under the unified **12+2 cross-layer domains** (`host`, `access`,
+  `source`, `bot`, `conversation`, `execution`, `work`, `observation`,
+  `automation`, `workflow`, `workspace`, `content`, `protocol`, `legacy-ade`)
+  instead of `exodus/` shells or inherited monoliths:
+  - `packages/contracts/src/`: the 12+2 domains (wire schemas only);
+  - `packages/client-runtime/src/`: the 12+2 domains plus `transport/rpc`;
+  - `apps/server/src/`: the 12+2 domains plus
+    `platform/{process,filesystem,clock,sqlite}`, `transport/{ws,http,mcp,cli}`,
+    and `composition/{runtime,startup,drivers,connectors,legacy}`;
+  - `packages/observation-core/` holds pure observation ports,
+    `packages/connectors/*` holds external untrusted connectors, and
+    `apps/web/src/exodus/` holds F0R frontend capability domains.
+- **Exports & structure ratchet:** `packages/shared`, `packages/contracts`, and
+  `packages/client-runtime` expose explicit domain subpath exports only (no root
+  barrel, no `./exodus` shell, no wildcard passthrough, and zero private
+  barrels; `packages/contracts` holds Effect/Schema contracts without heavy
+  runtime logic). Temporary `./legacy-ade/*` exports or adapters require a named
+  consumer and removal gate. Automated repository structure policy (`B13R2`
+  11-rank server DAG, `no-target-imports-legacy`,
+  `no-direct-concrete-driver-imports`, recursive directory prefixes, and `F0R`
+  web boundaries) enforces these rules via a merge-base ratchet — exceptions
+  only ratchet down, never grow.
 
 ## Backend and runtime conventions
 

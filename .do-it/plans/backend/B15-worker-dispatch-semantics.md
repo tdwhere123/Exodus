@@ -51,30 +51,30 @@
 
 ## 写入范围
 
-- 派发与回报：`apps/server/src/exodus/work/`、`apps/server/src/exodus/runtime/executionDispatch.ts`、`apps/server/src/mcp/orchestrator/{delegation,threadControl}.ts`、`apps/server/src/orchestration-v2/commands/execution/messageAdmission.ts`（回报接纳）。
-- Automation 送达：`apps/server/src/exodus/observation/`、`apps/server/src/exodus/rooms/worker/roomWorkerDisclosure.ts`（Room 回报的披露复核）。
-- 合同与客户端：`packages/contracts/src/exodus/{work,observation,rich-content}/`、`packages/client-runtime/src/exodus/{work,observation}/`、`apps/web/src/exodus/debug/`（删除用户派发入口）。
-- 单写者：SQLite 迁移 `apps/server/src/persistence/Migrations/exodus/{work,observation}.ts`、`.do-it/plans/acceptance.md`。
+- 派发与回报：`apps/server/src/work/`、`apps/server/src/execution/`（委派派发模块，原 `executionDispatch.ts`；及 `execution/engine/` 回报接纳，原 `messageAdmission.ts`）、`apps/server/src/transport/mcp/`（委派与控制工具，原 `delegation.ts` / `threadControl.ts`）。
+- Automation 送达：`apps/server/src/automation/delivery/` 与 `apps/server/src/observation/`（报告事实写入与送达）、`apps/server/src/conversation/room/`（Room 回报的披露复核，原 `roomWorkerDisclosure.ts`）。
+- 合同与客户端：`packages/contracts/src/{work,observation,automation,content}/`（显式导出 `@exodus/contracts/{work,observation,automation,content}`）、`packages/client-runtime/src/{work,observation,automation}/`（显式导出 `@exodus/client-runtime/{work,observation,automation}`）、`apps/web/src/exodus/debug/`（删除用户派发入口）。
+- 单写者：SQLite 迁移（`apps/server/src/platform/sqlite/` 及 `apps/server/src/composition/` DDL 注册，对应 `work` 与 `observation`/`automation` 表变更）、`.do-it/plans/acceptance.md`。
 
 ## 分片与并行计划
 
 | 波次 | 切片 | 模型 | 独占写入范围 | 内容与自绿检查 |
 | --- | --- | --- | --- | --- |
 | Wave 1（基座） | `B15a` | AGY2 Hydrogen | 合同、迁移、用户派发删除 | 第 1 项与第 2、4、5 项所需的合同与表；旧用户派发测试删除 |
-| Wave 2（并行） | `B15b` | Sol | `exodus/work/`（回报）、`executionDispatch.ts`、`mcp/orchestrator/`、`messageAdmission.ts` | 第 2 项；真实 Pi 回报只出现一次，暂停时不启动 |
-| Wave 2（并行） | `B15c` | Sol | `exodus/work/`（请求路由）、`workService.ts` 回答路径 | 第 3 项；审批通道由 Bot 回答被拒 |
-| Wave 2（并行） | `B15d` | AGY2 Hydrogen | `workAdmission.ts` 准入段、主会话切项目的准入路径 | 第 4 项 |
-| Wave 2（并行） | `B15e` | AGY1 Hydrogen | `exodus/observation/` 送达、报告 L1 合同的服务端 | 第 5 项；送达零模型请求、披露拒绝留在受限视图 |
+| Wave 2（并行） | `B15b` | Sol | `apps/server/src/work/`（回报）、`apps/server/src/execution/`（派发与 `engine/` 回报接纳）、`apps/server/src/transport/mcp/` | 第 2 项；真实 Pi 回报只出现一次，暂停时不启动 |
+| Wave 2（并行） | `B15c` | Sol | `apps/server/src/work/`（请求路由与回答路径） | 第 3 项；审批通道由 Bot 回答被拒 |
+| Wave 2（并行） | `B15d` | AGY2 Hydrogen | `apps/server/src/work/` 准入段、主会话切项目的准入路径（`apps/server/src/conversation/main/`） | 第 4 项 |
+| Wave 2（并行） | `B15e` | AGY1 Hydrogen | `apps/server/src/automation/` 送达、`apps/server/src/observation/` 与 `content/` 报告 L1 合同的服务端 | 第 5 项；送达零模型请求、披露拒绝留在受限视图 |
 | Wave 3 | `B15f` | Grok | `acceptance.md`、受影响测试 | 第 6 项与分层快门禁 |
 
-`B15b` 与 `B15c` 都改 `exodus/work/`：开工前按文件切分独占范围，或改为顺序执行。
+`B15b` 与 `B15c` 都改 `apps/server/src/work/`：开工前按文件切分独占范围，或改为顺序执行。
 
 ## 关键事实与落点
 
-- 原生委派支持 `completionWake` 取 `always`、`settled_only`、`never`（`packages/contracts/src/orchestration/v2/v2Delegation.ts:30`）。
-- Exodus 目前在以下位置强制 `never`：`apps/server/src/exodus/work/workReconciler.ts:153,375,502`、`apps/server/src/exodus/runtime/executionDispatch.ts:158,166`、`apps/server/src/mcp/orchestrator/delegation.ts:46,53,271`、`apps/server/src/mcp/orchestrator/threadControl.ts:260`。
-- 用户派发与一步授予：`apps/server/src/exodus/work/workAdmission.ts:69,525,592,648`、`workService.ts:85,95,152`；回答入口为 `workService.ts:175`（`WorkService.answerRuntimeRequest`）。
-- 模型类 Automation 必须有 `responsibleBotId`（`packages/contracts/src/exodus/observation/observation.ts:223`）；投递渠道 `notification_view / worker_execution / deterministic_execution` 位于 `observationExecution.ts` 与 `observationStore.ts`。
+- 原生委派支持 `completionWake` 取 `always`、`settled_only`、`never`（`packages/contracts/src/execution/`，原 `orchestration/v2/v2Delegation.ts:30`）。
+- Exodus 目前在以下位置强制 `never`：`apps/server/src/work/`（原 `workReconciler.ts:153,375,502`）、`apps/server/src/execution/`（原 `executionDispatch.ts:158,166`）、`apps/server/src/transport/mcp/`（原 `delegation.ts:46,53,271` 与 `threadControl.ts:260`）。
+- 用户派发与一步授予：`apps/server/src/work/`（原 `workAdmission.ts:69,525,592,648` 与 `workService.ts:85,95,152`）；回答入口为 `WorkService.answerRuntimeRequest`（原 `workService.ts:175`）。
+- 模型类 Automation 必须有 `responsibleBotId`（`packages/contracts/src/automation/`，原 `observation/observation.ts:223`）；投递渠道 `notification_view / worker_execution / deterministic_execution` 位于 `apps/server/src/automation/`（原 `observationExecution.ts` 与 `observationStore.ts`）。
 - 开工前出 1 页核心算法拆解，交用户确认：说明回报项如何进入原生 FIFO 而不另建队列，如何合并，如何与 `queuePause` 版本交互。
 
 ## 验收
