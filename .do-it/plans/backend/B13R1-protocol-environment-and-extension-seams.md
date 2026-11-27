@@ -1,8 +1,8 @@
 # B13R1 — 规范协议重整、环境感知吸收与可扩展接缝
 
-| 状态    | 依赖 | 实现                                                     | 评审                                           |
-| ------- | ---- | -------------------------------------------------------- | ---------------------------------------------- |
-| planned | B13  | Sol + AGY2/AGY1 Hydrogen（按波次顺序推进、先语义后搬迁） | Astra 单评审一轮（协议、事务、权限与恢复红线） |
+| 状态        | 依赖 | 实现                                                       | 评审                                           |
+| ----------- | ---- | ---------------------------------------------------------- | ---------------------------------------------- |
+| in_progress | B13  | AGY2 Hydrogen（优先）+ Sol（按波次顺序推进、先语义后搬迁） | Astra 单评审一轮（协议、事务、权限与恢复红线） |
 
 **规范**：[product](../../specs/product.md) §1–§2、§6、D22、D24–D28、D31；[architecture](../../specs/architecture.md) §1–§12（含七项正交原则、正式事实与执行见证、Alaya 二期合同）；[conversations](../../specs/conversations.md) §2–§10；[rich-content](../../specs/rich-content.md)；[space-architecture](../../ui-ux/space-architecture.md) §5（18 种 `ResourceRef`）。
 
@@ -37,21 +37,25 @@
   - 修复 `ObservationProjectionSnapshot` 全字段可选与双 stream union 重复问题：完整快照要求显式 cursor 与非可选集合，分页帧使用独立 `snapshotPage`（同 cursor 末页提交完整视图），统一 stream item 类型并保留 gap/resync；
   - 建立「方法 → client-runtime 绑定或明确 server-only」清单，补齐当前缺失的 Exodus RPC 绑定与 Presence/Attention 选择器（未读维度预留扩展位给 `B16`，**绝不以假 `0` 填充未知值**）。
 
-### 3. 环境感知吸收与一等订阅/自动化协议（W3）
+### 3. 三段式环境真相架构与一等订阅/自动化协议（W3）
 
-- **开放可扩展的环境来源契约**：
-  - 引入纯声明式 `EnvironmentSourceDefinition`（带命名空间的开放品牌 `kind`、配置版本/schema、目标与筛选规范化、支持的覆盖模式）与服务端 `ObservationCollectorDriver.collect(scopedSubscription, cursor, budget)`；
-  - Push（如 Webhook）与 Poll（如定时、PR、Issue）统一写入单一可信入口 `ObservationFactSink.commit(batch, expectedCursorVersion)`（连接器零直接 SQL 访问权限；宿主统一绑定 scope/凭据、校验订阅版本、生成来源与去重键并同事务提交事实、修订、覆盖与基线）；
+- **细腰端口包 `@exodus/observation-core`（新增，零 `apps/server` 依赖）**：
+  - 定义 `EnvironmentSourceDefinition`（带命名空间的开放品牌 `ObservationSourceKind`、配置版本/schema、目标与筛选规范化、支持的覆盖模式）、`ObservationCollectorDriver.collect(scopedSubscription, cursor, budget)`、`ObservationFactSink.commit(batch, expectedCursorVersion)`、`ObservationTruthQuery` 与 `ObservationChangeFeed`（独立持久游标订阅口）；
+  - 确立三段正交链路：**外部连接器（`packages/connectors/*`） + 内部/本机传感（`host/perception/`）** →（仅通过 `ObservationFactSink` 单向写入，连接器零 SQL 访问权限）→ **纯净环境事实层 `observation/`**（状态快照/基线 + 不可变正式事件 + 游标 CAS/覆盖/缺口/关联 + `Awareness` 收件箱投影，零连接器/Automation/Bot/Conversation 依赖，不观察内部对话）→ **独立下游消费者**（`automation/`、`workflow/`、`bot/` 按权主动查询、`awareness` 投影、二期 `@exodus/alaya`）；
   - 未知 `kind` 允许只读查看历史事实，执行时显式返回 `unsupported`；
   - SQLite DDL（单写者）移除 `source_kind` 封闭枚举 `CHECK` 约束，保留外键、唯一性、版本与作用域约束，并验证现有库/新库一致性。
 - **一等 CRUD 协议**：
-  - 新增 `environment.subscription.{create,update,pause,resume,delete}` 与 `get`/`list` 查询；
+  - 新增 `observation.subscription.{create,update,pause,resume,delete}` 与 `get`/`list` 查询；
   - 新增 `automation.rule.{create,update,pause,resume,revoke}` 与 `get`/`list` 查询（`revoke` 为终态）；
-  - 严格区分持久采集订阅（`environment.subscription.*`）与 RPC 视图流订阅（`projection.subscribe`）；更换采集身份或凭据作用域强制建新基线并显式标注覆盖边界；删订阅停止采集并使依附规则失效但保留历史事实与墓碑；删规则不删订阅；扩大动作或受众强制走提案与披露流程。
-- **吸收定时、Webhook、PR 与 Workflow 感知生产链**：
-  - **Schedule & Webhook**：抽出纯时间计算、Webhook 验签/过滤/模板脱敏/去重原语，使环境观察独立拥有订阅创建与到期推进，彻底切断正式订阅对 `ScheduledTaskService`、native 线程目标与旧表生命周期的依赖（B17 临时 native 适配器仅调用纯原语）；
-  - **PR 采集**：保留共享只读读取、短期缓存与可丢失唤醒提示，将正式 PR 事实与基线统一经单一事务提交，切断 `Orchestrator.ts` 对 `pullRequestWatchDelivery.ts` 的直接导入（改为由装配根注入的窄事务参与接口，提交后发通知）；
-  - **Workflow 交互**：Automation 在接纳事务内生成带稳定 ID 的受控效果，Workflow 幂等接纳并自主恢复；等待步骤消费带游标的正式事实，Workflow 状态变化经提交参与接口或同事务 outbox 发布，彻底切断 `observationExecution.ts ↔ WorkflowEngine.ts` 双向依赖。
+  - 严格区分持久采集订阅（`observation.subscription.*`）与 RPC 视图流订阅（`projection.subscribe`）；更换采集身份或凭据作用域强制建新基线并显式标注覆盖边界；删订阅停止采集并使依附规则失效但保留历史事实与墓碑；删规则不删订阅；扩大动作或受众强制走提案与披露流程。
+- **外部连接器 vs 内部/本机传感按维护逻辑彻底分离**：
+  - **外部连接器（准备迁入 `packages/connectors/*`，不可信外部载荷/验签/限流/远端游标）**：
+    - **Webhook**：抽出纯验签/过滤/模板脱敏/去重与入站采集器，推入 `ObservationFactSink`，切断对 `ScheduledTaskService` 与 native 线程表的依赖；
+    - **PR / Issue**：保留共享只读读取、短期缓存与可丢失唤醒提示，正式事实与基线同事务经窄参与口写入，切断 `Orchestrator.ts` 对 `pullRequestWatchDelivery.ts` 的直接导入；只读采集接口绝不隐含 PR 合并或写文件权限；
+  - **内部/本机传感（归 `host/perception/`，受信任本机源/紧耦合 OS 与单调时钟）**：
+    - **Schedule（本地时钟）**：抽出纯时间计算与到期判定原语，经 `ObservationFactSink` 写入定时到期事实，独立于 `ScheduledTaskService`（B17 临时 native 适配器仅调用纯原语）；
+    - **Host Perception（本机物理状态）**：高频 OS/cgroup 采样与原子资源准入留在内存快车道（不灌 SQLite），仅压力阈值/OOM 确认/长时间等待等关键跃迁经同一 `ObservationFactSink` 写入有界运维事实；
+  - **Workflow 交互**：Automation 在接纳事务内生成带稳定 ID 的受控效果，Workflow 幂等接纳并自主恢复；等待步骤消费带游标的 `ObservationChangeFeed`，Workflow 显式发布的外部可订阅里程碑经提交参与口或同事务 outbox 写入，彻底切断 `observationExecution.ts ↔ WorkflowEngine.ts` 双向依赖。
 
 ### 4. 核心依赖反置切断、扩展接缝与隔离脚本修复（W4）
 
@@ -71,7 +75,7 @@
 
 ## 写入范围
 
-- 契约层：`packages/contracts/src/exodus/`、`packages/contracts/src/transport/`、`packages/contracts/src/orchestration/`。
+- 契约与细腰端口：`packages/contracts/src/exodus/`、`packages/contracts/src/transport/`、`packages/contracts/src/orchestration/`、新增 `packages/observation-core/`（及 `pnpm-workspace.yaml` 纳管 `packages/connectors/*`）。
 - 驱动与扩展内核：`packages/provider-core/src/`、`packages/provider-pi/src/server/execution/`。
 - 服务端：`apps/server/src/exodus/`、`apps/server/src/ws/`、`apps/server/src/mcp/`、`apps/server/src/orchestration-v2/{commands,execution,sessions,reactions}/`、`apps/server/src/scheduledTasks/`、`apps/server/src/scheduling/`、`apps/server/src/pullRequest/observation/`、`apps/server/src/workflows/`、`apps/server/src/host/{process,composition}/`、`apps/server/src/resourceTelemetry/`。
 - 客户端运行时：`packages/client-runtime/src/exodus/`、`packages/client-runtime/src/rpc/` 及受协议类型变更影响的活调用方最小同步（`apps/web`、`apps/mobile`、`apps/desktop` 仅做编译与协议适配，不做视觉重设计）。
@@ -80,12 +84,12 @@
 
 ## 分片与执行计划（顺序波次为主，每波可独立自绿）
 
-| 波次   | 目标与交付                                                                                                                                                                                                                                                                              | 建议模型                                                                                           | 独占写域 / 单写者注意                                                                   | 自绿与验收焦点                                                                                              |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| **W1** | 固定现有方法/scope/receipt/事务清单；按领域引入类型化 `Command`/`Result`/`Precondition` 并同片迁真实调用方；收口六条人类操作到 `exodus.command.dispatch`；移除客户端 `actor`/`caller`；下沉 `exodusQueryHandlers` 内联 SQL 并修复 L629-636 版本冲突/提案失效缺陷                        | Sol（事务/接纳/WS 下沉）+ AGY2 Hydrogen（领域命令契约与调用方同步）                                | 单写者：命令根联合体、`exodusQueryHandlers.ts`                                          | 真实 WS → SQLite 覆盖版本冲突、提案失效（规则不变）、越权拒绝、重放幂等与 `unknown_outcome`                 |
-| **W2** | 领域 `RpcGroup` 分组与授权装配（删除 `CoreWsRpcGroup.of` 与 `rpcSessionSetup.ts` 前缀切割）；§5 `ResourceRef` 替换 `DeepLinkTarget`；`botReadiness` delta、Observation `snapshotPage`/统一流；补齐 Main/Room/Fork 队列/停止控制与 client-runtime 绑定矩阵                               | Sol（WS 分组装配/流取消）+ AGY2/AGY1 Hydrogen（Contracts + Client-Runtime 绑定）                   | 单写者：`contracts/transport/rpc.ts`、`ws.ts`、`client-runtime/exodus/subscriptions.ts` | 实际序列化边界测试、重名/未绑定启动拒载、单 socket 取消语义、D22 Fork/Room/Main 停止/恢复/清空真实边界      |
-| **W3** | `EnvironmentSourceDefinition` + 开放品牌 `ObservationSourceKind` + SQLite DDL 移除源种类 `CHECK`；`ObservationFactSink.commit`；一等 `environment.subscription.*` 与 `automation.rule.*` CRUD；逐一迁移 schedule、webhook、PR、Workflow 生产与消费链                                    | Sol（DDL/FactSink/CAS/PR & Workflow 事务参与）+ AGY2 Hydrogen（CRUD 与 schedule/webhook 原语抽离） | 单写者：`Migrations/exodus/observation.ts`、观察存储                                    | 五类现有源 + 未知源只读/`unsupported`、重复投递、并发 CAS、撤权、基线提交前后崩溃恢复、后台事件零 Main 启动 |
-| **W4** | `ProviderMcpCredentialPort` 清零 3 条 `orchestration-v2 → mcp` 例外；`toolCeiling` 下沉 `provider-core`；MCP 工具必填 `ExodusToolCategory` 声明；`ContextAssembler` 接入 disabled `ExperiencePort` + `FormalSourceCatalogPort`；修复 `verify-isolated-coexistence.ts:393`；跨层纵向验证 | Sol（MCP 凭据口/toolCeiling/Alaya 接缝）+ AGY1 Hydrogen（MCP toolkit 分类标注与隔离脚本修复）      | 单写者：`runtimeLayer.ts`、`repository-structure-policy.json`                           | 缺分类/重复 ID 拒载、会话替换与凭据撤销、Worker 零经验继承、可重启/可拒绝/可重放纵向用例 + 隔离脚本复核     |
+| 波次   | 目标与交付                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | 建议模型                                                                                                   | 独占写域 / 单写者注意                                                                   | 自绿与验收焦点                                                                                                                         |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| **W1** | W1a：下沉 `exodusQueryHandlers` 内联 SQL、修复 L629-636 版本冲突/提案失效缺陷、收口六条人类写 RPC 至 `exodus.command.dispatch` 并清理函数命名；W1b：按领域引入类型化 `Command`/`Result`/`Precondition` 判别联合并同片迁真实调用方、彻底移除客户端 `actor`/`caller`                                                                                                                                                                                                                                   | AGY2 Hydrogen（优先）+ Sol（复杂事务/接纳护航）                                                            | 单写者：命令根联合体、`exodusQueryHandlers.ts`                                          | 真实 WS → SQLite 覆盖版本冲突、提案失效（规则不变）、越权拒绝、重放幂等与 `unknown_outcome`                                            |
+| **W2** | 领域 `RpcGroup` 分组与授权装配（删除 `CoreWsRpcGroup.of` 与 `rpcSessionSetup.ts` 前缀切割）；§5 `ResourceRef` 替换 `DeepLinkTarget`；`botReadiness` delta、Observation `snapshotPage`/统一流；补齐 Main/Room/Fork 队列/停止控制与 client-runtime 绑定矩阵                                                                                                                                                                                                                                            | AGY2 Hydrogen（Contracts + Client-Runtime）+ Sol（WS 分组装配/流取消）                                     | 单写者：`contracts/transport/rpc.ts`、`ws.ts`、`client-runtime/exodus/subscriptions.ts` | 实际序列化边界测试、重名/未绑定启动拒载、单 socket 取消语义、D22 Fork/Room/Main 停止/恢复/清空真实边界                                 |
+| **W3** | 新建细腰端口包 `packages/observation-core`（`EnvironmentSourceDefinition` / `ObservationCollectorDriver` / `ObservationFactSink` / `ObservationTruthQuery` / `ObservationChangeFeed`）；SQLite DDL 移除源种类 `CHECK`；一等 `observation.subscription.*` 与 `automation.rule.*` CRUD；分离外部连接器（webhook/PR/Issue → `packages/connectors/*` 方向）与内部本机传感（schedule/host perception → `host/perception/`），切断 `Orchestrator` / `ScheduledTaskService` / `WorkflowEngine` 三条反向依赖 | Sol（DDL/FactSink/CAS/PR & Workflow 事务参与）+ AGY2 Hydrogen（`observation-core`、CRUD 与连接器原语抽离） | 单写者：`Migrations/exodus/observation.ts`、`pnpm-workspace.yaml`、观察存储             | 五类现有源 + 未知源只读/`unsupported`、重复投递、并发 CAS、撤权、基线提交前后崩溃恢复、本机高频快车道不灌 SQLite、后台事件零 Main 启动 |
+| **W4** | `ProviderMcpCredentialPort` 清零 3 条 `orchestration-v2 → mcp` 例外；`toolCeiling` 下沉 `provider-core`；MCP 工具必填 `ExodusToolCategory` 声明；`ContextAssembler` 接入 disabled `ExperiencePort` + `FormalSourceCatalogPort`；修复 `verify-isolated-coexistence.ts:393`；跨层纵向验证                                                                                                                                                                                                              | Sol（MCP 凭据口/toolCeiling/Alaya 接缝）+ AGY1 Hydrogen（MCP toolkit 分类标注与隔离脚本修复）              | 单写者：`runtimeLayer.ts`、`repository-structure-policy.json`                           | 缺分类/重复 ID 拒载、会话替换与凭据撤销、Worker 零经验继承、可重启/可拒绝/可重放纵向用例 + 隔离脚本复核                                |
 
 ## 关键事实与落点
 

@@ -18,32 +18,36 @@
 
 ### 1. 跨层统一领域拓扑与纯机械搬迁（W1，纯机械提交与语义改动严格隔离）
 
-- **同步规范与写域文档**：在搬迁启动同批次同步更新 `AGENTS.md`、`.do-it/specs/architecture.md` 与后续卡（`B15`、`B16`、`B17`、`F0R`）的目录路径约定，消除两套路径规范冲突。
+- **同步规范与写域文档**：在搬迁启动同批次同步更新 `AGENTS.md`、`.do-it/specs/architecture.md`（纳入七条基本架构边界：Bot≠Runtime、Bot≠Conversation、Observation≠Automation、Persona≠Alaya、Work≠Orchestration、Orchestration≠Host、Resource≠Presentation，以及「环境统一、经验独立」「统一执行原语而非业务状态机」原则）与后续卡（`B15`、`B16`、`B17`、`F0R`）的目录路径约定，消除两套路径规范冲突。
+- **Monorepo 扩展包分组（选项 A + 外部连接器逻辑分组）**：
+  - `packages/observation-core/`：纯端口细腰包（`EnvironmentSourceDefinition`、`ObservationCollectorDriver`、`ObservationFactSink`、`ObservationTruthQuery`、`ObservationChangeFeed`），零 `apps/server` 依赖；
+  - `packages/connectors/*`（在 `pnpm-workspace.yaml` 纳入，避免顶层 `packages/` 平铺爆炸）：放**外部连接器**（`webhook`、`pull-request`、`issue`，未来平级扩展 `email`/`news`/`calendar`/`rss`/`iot`），专管不可信外部世界监听、验签、限流与远端游标；
+  - **内部/本机传感**保留在 `apps/server/src/host/perception/`（OS/cgroup 实时采样内存快车道、物理资源关键跃迁、本地单调时钟 Schedule、未来本地文件变化），与外部连接器维护逻辑彻底分离，但通过同一 `@exodus/observation-core` `ObservationFactSink` 端口单向写入。
 - **三层统一领域目录树**（只在有真实实现时建子目录，禁止空目录壳；`test/<domain>/<subdomain>` 镜像 `src`，跨域旅程归 `test/integration`，共享夹具归 `test/testkit`）：
 
-| 三层共用领域前缀 | 稳定子域（按需创建）                                                                                                                |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `host/`          | `identity`、`connection`（原 `environment/`、配对/Relay/云链路/Peer 连接监管）、`settings`、`resources`、`admission`、`diagnostics` |
-| `access/`        | `session`、`project-grants`、`disclosure`、`secrets`、`tool-policy`                                                                 |
-| `source/`        | `catalog`、`reader`、`experience`                                                                                                   |
-| `bot/`           | `identity`、`persona`、`readiness`、`lifecycle`（通过注入的生命周期参与口解耦高层停机）、`presence`                                 |
-| `conversation/`  | `main`、`room`、`fork`、`segment`、`timeline`、`handoff`（`B16` 将在此增 `read-cursor`）                                            |
-| `execution/`     | `binding`、`engine`（保留内部 12 级无环 DAG）、`provider`、`context`、`recovery`、`usage`                                           |
-| `work/`          | `item`、`attempt`、`result`                                                                                                         |
-| `environment/`   | `observation`、`collectors/{schedule,webhook,pull-request,issue,workflow}`                                                          |
-| `automation/`    | `rule`、`grant`、`proposal`、`delivery`                                                                                             |
-| `workflow/`      | `definition`、`run`、`step`、`signal`                                                                                               |
-| `workspace/`     | `project`、`files`、`source-control/{git,forge,pull-request,issue}`、`terminal`、`preview`、`device`                                |
-| `content/`       | `rich`、`artifact`、`attachment`、`media`（含语音）                                                                                 |
-| `protocol/`      | `identity`、`command`、`projection`、`resource-ref`（仅放跨域线协议与投影组合，禁放业务实现）                                       |
-| `legacy-ade/`    | 仍有登记活消费者的原生线程配置/控制/投递/专属投影（以 `F1i`/`B17` 为退出条件）                                                      |
+| 三层共用领域前缀 | 稳定子域（按需创建）                                                                                                                                                                   |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `host/`          | `identity`、`connection`（原 `environment/`、配对/Relay/云链路/Peer 连接监管）、`settings`、`perception`（本机高频采样/关键跃迁/本地时钟 Schedule）、`admission`、`diagnostics`        |
+| `access/`        | `session`、`project-grants`、`disclosure`、`secrets`、`tool-policy`                                                                                                                    |
+| `source/`        | `catalog`、`reader`、`experience`                                                                                                                                                      |
+| `bot/`           | `identity`、`persona`、`readiness`、`lifecycle`（通过注入的生命周期参与口解耦高层停机）、`presence`                                                                                    |
+| `conversation/`  | `main`、`room`、`fork`、`segment`、`chapter`、`timeline`、`handoff`（`B16` 将在此增 `read-cursor`）                                                                                    |
+| `execution/`     | `binding`、`engine`（保留内部 12 级无环 DAG）、`provider`、`context`、`recovery`、`usage`                                                                                              |
+| `work/`          | `item`、`attempt`、`result`（单次工作目标与独立 Worker，被 `conversation/` 与 `automation/` 共用）                                                                                     |
+| `observation/`   | `subscription`、`fact-sink`、`truth`（状态快照/基线/正式事件/游标 CAS/覆盖/缺口/关联）、`feed`（持久游标 `ChangeFeed`）、`awareness`（收件箱与动态）；**零连接器依赖、不观察内部对话** |
+| `automation/`    | `rule`、`grant`、`proposal`、`delivery`（持独立游标消费 `observation/feed`，派发 `work/` 或 `workflow/`）                                                                              |
+| `workflow/`      | `definition`、`run`、`step`、`signal`（核心确定性多步引擎）                                                                                                                            |
+| `workspace/`     | `project`、`files`、`source-control/{git,forge,pull-request,issue}`、`terminal`、`preview`、`device`（主动操作与写入协调）                                                             |
+| `content/`       | `rich`、`artifact`、`attachment`、`media`（含语音，独立于编程项目）                                                                                                                    |
+| `protocol/`      | `identity`、`command`、`projection`、`resource-ref`（仅放跨域线协议与投影组合，禁放业务实现）                                                                                          |
+| `legacy-ade/`    | 仍有登记活消费者的原生线程配置/控制/投递/专属投影（以 `F1i`/`B17` 为退出条件）                                                                                                         |
 
 - **各包精确根差异**：
   - `packages/contracts/src/`：上表 12+2 领域，专职 wire schema；
   - `packages/client-runtime/src/`：上表 12+2 领域 + `transport/rpc`，领域内放命令、查询、follower、selector；
-  - `apps/server/src/`：上表 12+2 领域 + `platform/{process,filesystem,clock,sqlite}` + `transport/{ws,http,mcp,cli}` + `composition/{runtime,startup,drivers,legacy}`（SQLite 连接与事务原语归 `platform/sqlite`，领域 SQL 随写入权威，DDL 注册与总装配归 `composition/`；启动入口可迁入 `composition/` 并同步 package manifest）。
+  - `apps/server/src/`：上表 12+2 领域 + `platform/{process,filesystem,clock,sqlite}` + `transport/{ws,http,mcp,cli}` + `composition/{runtime,startup,drivers,connectors,legacy}`（SQLite 连接与事务原语归 `platform/sqlite`，领域 SQL 随写入权威，DDL 注册与总装配归 `composition/`；`composition/connectors` 分别把外部 `packages/connectors/*` 与内部 `host/perception` 挂接到 `observation/fact-sink`；启动入口可迁入 `composition/` 并同步 package manifest）。
 - **显式领域包出口（零私建 barrel、零 wildcard 透传）**：
-  - `packages/contracts` 与 `packages/client-runtime` 显式导出 12 个领域 subpath（`./{host,access,source,bot,conversation,execution,work,environment,automation,workflow,workspace,content}`）、`./protocol/{command,projection,resource-ref,identity}` 与必要的显式二级公开子路径（如 `./workspace/source-control`、`./conversation/timeline`、`@exodus/client-runtime/host/connection`）；
+  - `packages/contracts` 与 `packages/client-runtime` 显式导出 12 个领域 subpath（`./{host,access,source,bot,conversation,execution,work,observation,automation,workflow,workspace,content}`）、`./protocol/{command,projection,resource-ref,identity}` 与必要的显式二级公开子路径（如 `./workspace/source-control`、`./conversation/timeline`、`@exodus/client-runtime/host/connection`）；
   - 为 `apps/mobile`（当前静态引用 142 个 `client-runtime` 子路径）及尚未切换 `F1i` 的 `apps/web` 登记最小 `./legacy-ade/<capability>` 清单；逐域迁移 `apps/web`、`apps/mobile`、`apps/desktop` 活调用方后，删除 `contracts` 根总桶、`./exodus` 总桶与 0 消费者死导出。
 
 ### 2. 多权威单体拆解、平铺目录收敛与扩展归属清理（W2）
@@ -66,7 +70,7 @@
      - Rank 1：`protocol/`
      - Rank 2：`host/`、`access/`
      - Rank 3：`workspace/`、`source/`、`content/`
-     - Rank 4：`execution/`、`environment/`
+     - Rank 4：`execution/`、`observation/`（纯真相层，零连接器/workspace/automation/bot/conversation 依赖）
      - Rank 5：`bot/`、`work/`
      - Rank 6：`conversation/`、`workflow/`
      - Rank 7：`automation/`
@@ -87,7 +91,7 @@
 
 ## 写入范围
 
-- `packages/contracts/{src,test,package.json}`、`packages/client-runtime/{src,test,package.json}`、`packages/shared/{src,test,package.json}`、`packages/secret-provider-definitions/`、`apps/server/{src,test,package.json}`。
+- `packages/contracts/{src,test,package.json}`、`packages/client-runtime/{src,test,package.json}`、`packages/shared/{src,test,package.json}`、`packages/observation-core/`、`packages/connectors/*`、`packages/secret-provider-definitions/`、`apps/server/{src,test,package.json}`、`pnpm-workspace.yaml`。
 - 活消费者导入同步：`apps/web/src/`、`apps/mobile/src/`、`apps/desktop/src/`（机械导入迁徙与最小适配）。
 - 结构检查器与策略：`scripts/ci/check-repository-structure.mjs`、`scripts/ci/structureRules.mjs`、`scripts/ci/repository-structure-policy.json` 及对应测试夹具。
 - 文档同步：`AGENTS.md`、`.do-it/specs/architecture.md`、`docs/handbook/fork-baseline.md`、`.do-it/plans/backend/{B15,B16,B17}-*.md`、`.do-it/plans/frontend/F0R-*.md`。
@@ -109,7 +113,7 @@
 
 ## 验收
 
-- **结构铁律**：`pnpm check:structure` 零错误、零 upward/same-rank 边、零 `orchestration-v2 → mcp` 例外、三目标包零 private barrels、全部新增反例夹具验证通过；`rg --files | rg '/environment/observation/'` 等领域前缀在三层源码及 `test/` 镜像一致可检索。
+- **结构铁律**：`pnpm check:structure` 零错误、零 upward/same-rank 边、零 `orchestration-v2 → mcp` 例外、三目标包零 private barrels、全部新增反例夹具验证通过；`rg --files | rg '/observation/'` 等领域前缀在三层源码及 `test/` 镜像一致可检索。
 - **同一最终集成 SHA 串行终验**：依次跑通 `pnpm check:structure`、`pnpm typecheck`、`pnpm lint`、`pnpm build`、`pnpm run knip:check:files && pnpm run knip:check:exports`、`pnpm run test:resource-monitor`、跨层 SQLite/WS/Pi 本地端点旅程测试与隔离启动脚本，并如实分项报告实测项与未测平台（如移动端原生运行时）。
 - **双评审收口**：Astra（依赖方向、DAG、事务/隔离边界与结构检查器防绕过）+ Neon（简洁度、无多余抽象、无假占位、旧壳/死导出清零）。完成后解锁 `B15`、`B16`（及满足 F0 前置的 `F0R`）。
 
