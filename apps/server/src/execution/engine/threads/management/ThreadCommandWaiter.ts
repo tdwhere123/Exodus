@@ -94,7 +94,8 @@ export const makeThreadCommandWaiter = ({
       }
       const run = latestRestartContinuation(runs, current);
       const pending =
-        isTerminalRunStatus(run.status) && (yield* orchestrator.restartContinuationPending(run));
+        isTerminalRunStatus(run.status) &&
+        (yield* orchestrator.restartContinuationPending(run).pipe(Effect.mapError(loadError)));
       const owesOutput =
         input.untilOutput === true &&
         run.status === "completed" &&
@@ -141,7 +142,6 @@ export const makeThreadCommandWaiter = ({
     });
     const initial = yield* evaluate(target.runs);
     if (initial.settled) return settledResult(initial);
-
     // A declined continuation records no event, so its effect settling wakes
     // the wait too.
     const wait = Stream.merge(

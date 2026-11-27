@@ -74,20 +74,28 @@ function parseRecord(parsed: unknown, state: typeof PiScanState.Type): readonly 
         : source.model
       : undefined;
   const model = "provider" in source ? `${source.provider}/${rateModel}` : "Tools/summaries";
-  const outputTokens = tokenCount(usage.output);
+  const isReported = (count: unknown) =>
+    typeof count === "number" && Number.isFinite(count) && count >= 0;
+  const outputReported = isReported(usage.output);
+  const incomplete = !isReported(usage.input) || !outputReported;
+  const reasoningTokens = tokenCount(usage.reasoning);
+  const outputTokens = outputReported ? tokenCount(usage.output) : reasoningTokens;
   const totals = {
     // Pi's input/cache counters are already disjoint.
     uncachedInputTokens: tokenCount(usage.input),
     cachedInputTokens: tokenCount(usage.cacheRead),
     cacheCreationTokens: tokenCount(usage.cacheWrite),
     outputTokens,
-    reasoningTokens: Math.min(outputTokens, tokenCount(usage.reasoning)),
+    reasoningTokens: Math.min(outputTokens, reasoningTokens),
   };
   const cost = usage.cost?.total;
   // Omitted Pi rates default to zero; use shared estimates without positive transcript cost.
   const reportedCostUsd =
     typeof cost === "number" && Number.isFinite(cost) && cost > 0 ? cost : null;
-  if (totalTokens(totals) === 0 && reportedCostUsd === null) return [];
+  const hasPartialCounters =
+    incomplete &&
+    [usage.input, usage.output, usage.cacheRead, usage.cacheWrite, usage.reasoning].some(isReported);
+  if (totalTokens(totals) === 0 && reportedCostUsd === null && !hasPartialCounters) return [];
   return [
     {
       provider: "pi",
@@ -96,6 +104,7 @@ function parseRecord(parsed: unknown, state: typeof PiScanState.Type): readonly 
       ...(rateModel === undefined ? {} : { rateModel }),
       sessionId: state.sessionId,
       totals,
+      ...(incomplete ? { incomplete: true } : {}),
       reportedCostUsd,
       speed: "standard",
       // Forks preserve IDs/timestamps; short random IDs need timestamp/model to avoid cross-session collisions.

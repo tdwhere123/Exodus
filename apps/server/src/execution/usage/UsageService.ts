@@ -903,6 +903,7 @@ const make = Effect.gen(function* () {
       let scannedFiles = 0;
       let skippedFiles = 0;
       let malformedRecords = 0;
+      let incompleteRecords = 0;
       // Distinct per directory. Buckets carry per-cell session counts, but a
       // session spans days and models, so clients total this figure instead.
       const sessionIds = new Set<string>();
@@ -916,6 +917,7 @@ const make = Effect.gen(function* () {
         }
         scannedFiles += 1;
         for (const record of file.records) {
+          if (record.incomplete) incompleteRecords += 1;
           if (aggregator.add(record, dir)) {
             counted = true;
             if (record.sessionId.length > 0) sessionIds.add(record.sessionId);
@@ -923,8 +925,13 @@ const make = Effect.gen(function* () {
         }
       }
 
-      const sourceMessage =
-        message ?? (files === null ? "No transcript directory on this environment." : null);
+      const warnings = [
+        message ?? (files === null ? "No transcript directory on this environment." : null),
+        malformedRecords > 0 ? formatMalformedUsageWarning(malformedRecords) : null,
+        incompleteRecords > 0
+          ? "Some transcript records omit token counts. Totals include the reported counts."
+          : null,
+      ].filter(Boolean);
       sources.push({
         fingerprint: {
           hostId: sourceHostId ?? hostId,
@@ -936,21 +943,14 @@ const make = Effect.gen(function* () {
         status:
           files === null && scannedFiles === 0
             ? "missing"
-            : malformedRecords > 0
-              ? status === undefined || status === "ok"
-                ? "partial"
-                : status
+            : (malformedRecords > 0 || incompleteRecords > 0) && (status ?? "ok") === "ok"
+              ? "partial"
               : (status ?? "ok"),
         scannedFiles,
         skippedFiles,
         malformedRecords,
         distinctSessions: sessionIds.size,
-        message:
-          malformedRecords > 0
-            ? [sourceMessage, formatMalformedUsageWarning(malformedRecords)]
-                .filter(Boolean)
-                .join(" ")
-            : sourceMessage,
+        message: warnings.length > 0 ? warnings.join(" ") : null,
         // A saved answer misses what changed since its scan, so the client must ask again. An
         // empty source stays unmarked: it would only flash a loading row.
         ...(refreshing || (fromMemory && counted && transcriptFormats.has(provider))

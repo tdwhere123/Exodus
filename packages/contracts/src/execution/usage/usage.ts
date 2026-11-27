@@ -60,6 +60,8 @@ export const UsageBucket = Schema.Struct({
   speedPremiumUsd: Schema.optional(Schema.Number),
   costSource: UsageCostSource,
   records: NonNegativeInt,
+  /** These records contribute only their known token counts. */
+  incompleteRecords: Schema.optionalKey(NonNegativeInt),
   unpricedRecords: NonNegativeInt,
   /** Absent from older servers; merges then estimate it from the unpriced record share. */
   unpricedTokens: Schema.optional(NonNegativeInt),

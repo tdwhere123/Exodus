@@ -9,7 +9,7 @@ import * as Schema from "effect/Schema";
 import { mergeUsageCopies } from "./usageAggregation.ts";
 import { GUARD_LENGTH, type TranscriptParsePosition } from "./usageTranscriptReader.ts";
 
-const USAGE_SCAN_CACHE_VERSION = 17 as const;
+const USAGE_SCAN_CACHE_VERSION = 18 as const;
 const SPEED_COMPATIBLE_SINCE_VERSION = 4;
 
 /**
@@ -17,8 +17,9 @@ const SPEED_COMPATIBLE_SINCE_VERSION = 4;
  * replace it, dropping saved usage for deleted transcripts. Separate files keep
  * the newer one; older files are removed once it is saved.
  */
-export const SCAN_CACHE_FILE_NAME = "usage-scan-cache-v17.json";
+export const SCAN_CACHE_FILE_NAME = "usage-scan-cache-v18.json";
 export const LEGACY_SCAN_CACHE_FILE_NAMES = [
+  "usage-scan-cache-v17.json",
   "usage-scan-cache-v16.json",
   "usage-scan-cache-v15.json",
   "usage-scan-cache-v14.json",
@@ -65,6 +66,7 @@ type SerializedRecord = readonly [
   rateModelIndex?: number | null,
   unresolvedServiceTierTurnId?: string | null,
   cacheCreation1hTokens?: number,
+  incomplete?: true,
 ];
 
 interface SerializedFile {
@@ -124,11 +126,13 @@ function serializeFile(entry: CachedFile, tables: InternTables): SerializedFile 
     record.rateModel === undefined
       ? null
       : intern(tables.models, tables.modelIndex, record.rateModel),
-    ...(record.cacheCreation1hTokens !== undefined
-      ? ([record.unresolvedServiceTierTurnId ?? null, record.cacheCreation1hTokens] as const)
-      : record.unresolvedServiceTierTurnId !== undefined
-        ? ([record.unresolvedServiceTierTurnId] as const)
-        : ([] as const)),
+    ...(record.incomplete
+      ? ([record.unresolvedServiceTierTurnId ?? null, record.cacheCreation1hTokens ?? 0, true] as const)
+      : record.cacheCreation1hTokens !== undefined
+        ? ([record.unresolvedServiceTierTurnId ?? null, record.cacheCreation1hTokens] as const)
+        : record.unresolvedServiceTierTurnId !== undefined
+          ? ([record.unresolvedServiceTierTurnId] as const)
+          : ([] as const)),
   ];
   return {
     s: entry.size,
@@ -173,6 +177,23 @@ function isRecordArray(value: unknown): value is readonly unknown[] {
   return Array.isArray(value);
 }
 
+// The reader uses these bounds for file offsets and a buffer allocation.
+function decodeCachedPosition(entry: Partial<SerializedFile>): TranscriptParsePosition | null {
+  if (
+    typeof entry.o !== "number" ||
+    !Number.isSafeInteger(entry.o) ||
+    entry.o < 0 ||
+    typeof entry.gl !== "number" ||
+    !Number.isSafeInteger(entry.gl) ||
+    entry.gl < 0 ||
+    entry.gl > GUARD_LENGTH ||
+    entry.gl > entry.o ||
+    typeof entry.gh !== "number" ||
+    !Number.isFinite(entry.gh)
+  ) return null;
+  return { resumeOffset: entry.o, guardLength: entry.gl, guardHash: entry.gh, state: entry.cs };
+}
+
 export function decodeScanCache(
   document: unknown,
   formats: ReadonlyMap<UsageProviderKind, TranscriptUsageFormat<unknown>>,
@@ -203,6 +224,7 @@ export function decodeScanCache(
     rows: readonly unknown[],
     provider: UsageProviderKind,
   ): UsageRecord[] | null => {
+    const legacyPiCounters = version < 18 && provider === "pi";
     const records: UsageRecord[] = [];
     for (const row of rows) {
       if (!isRecordArray(row) || row.length < 11) return null;
@@ -221,6 +243,7 @@ export function decodeScanCache(
         rateModelIndex,
         unresolvedServiceTierTurnId,
         cacheCreation1h = 0,
+        incomplete,
       ] = row as SerializedRecord;
       const speed = typeof speedIndex === "number" ? SPEEDS[speedIndex] : undefined;
 
@@ -232,6 +255,7 @@ export function decodeScanCache(
         model === undefined ||
         (unresolvedServiceTierTurnId != null && typeof unresolvedServiceTierTurnId !== "string") ||
         !Number.isFinite(cacheCreation1h) ||
+        (incomplete !== undefined && incomplete !== true) ||
         (rateModelIndex != null && rateModel === undefined) ||
         !Number.isFinite(uncached) ||
         !Number.isFinite(cached) ||
@@ -257,6 +281,9 @@ export function decodeScanCache(
           reasoningTokens: reasoning,
         },
         ...(cacheCreation1h > 0 ? { cacheCreation1hTokens: cacheCreation1h } : {}),
+        ...(incomplete === true || (legacyPiCounters && (uncached === 0 || output === 0))
+          ? { incomplete: true }
+          : {}),
         reportedCostUsd: typeof reportedCostUsd === "number" ? reportedCostUsd : null,
         speed,
         // Older caches may still store this field; Pi transcripts never emit it.
@@ -289,30 +316,15 @@ export function decodeScanCache(
       continue;
     // A count saved without dates cannot be limited to a window, so the file re-parses whole.
     const undated = malformedRecords === undefined;
-    // Position fields feed byte offsets and a Buffer allocation in the reader,
-    // so anything outside their real ranges must reject the entry: a bogus
-    // guard length would otherwise fail every parse of the file, silently
-    // dropping its usage instead of costing the documented cold re-parse.
-    if (
-      typeof entry.o !== "number" ||
-      !Number.isSafeInteger(entry.o) ||
-      entry.o < 0 ||
-      typeof entry.gl !== "number" ||
-      !Number.isSafeInteger(entry.gl) ||
-      entry.gl < 0 ||
-      entry.gl > GUARD_LENGTH ||
-      entry.gl > entry.o ||
-      typeof entry.gh !== "number" ||
-      !Number.isFinite(entry.gh)
-    ) {
-      continue;
-    }
+    const position = decodeCachedPosition(entry);
+    if (position === null) continue;
     // Keep history for deleted transcripts, but re-parse incompatible reducer state.
     const legacy = format.state !== undefined && version < 6;
     // A corrupt state disqualifies the entry: resuming with it would attach
     // appended usage to the wrong model or replay fork-copied history.
-    if (!legacy && !isValidState.get(entry.p)?.(entry.cs)) continue;
-    const resumable = !legacy && !undated;
+    if (!legacy && position.resumeOffset > 0 && !isValidState.get(entry.p)?.(position.state)) continue;
+    // Older Pi cache positions cannot be resumed with the new counter semantics.
+    const resumable = !legacy && !undated && (entry.p !== "pi" || version >= 18);
 
     const provider = entry.p;
     const records = decodeRecords(entry.r, provider);
@@ -320,19 +332,14 @@ export function decodeScanCache(
     if (records === null || tailRecords === null) continue;
 
     cache.set(path, {
-      size: legacy || undated ? -1 : entry.s,
+      size: resumable ? entry.s : -1,
       mtimeMs: entry.m,
       provider,
       records,
       tailRecords,
       malformedRecords: malformedRecords ?? [],
       position: resumable
-        ? {
-            resumeOffset: entry.o,
-            guardLength: entry.gl,
-            guardHash: entry.gh,
-            state: entry.cs,
-          }
+        ? position
         : { resumeOffset: 0, guardLength: 0, guardHash: 0, state: null },
     });
   }

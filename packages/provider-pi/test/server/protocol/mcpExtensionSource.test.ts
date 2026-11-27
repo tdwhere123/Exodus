@@ -987,22 +987,12 @@ describe("Pi server-driven progressive exposure sync", () => {
     }
   });
 
-  it("managed bash extension scrubs host/model secrets and masks protected host state directories", () => {
+  it("managed bash extension scrubs host and model secrets", () => {
     for (const expected of [
       "OPENAI_API_KEY",
       "ANTHROPIC_API_KEY",
       ...SUBPROCESS_HOST_ENV_PREFIXES,
-      ".t3",
-      ".pi",
-      ".codex",
-      ".claude",
-      "--perms",
-      "0000",
-      "--tmpfs",
-      "--ro-bind",
-      "/dev/null",
       "scrubManagedBashEnv",
-      "buildProtectedHomeMaskArgs",
     ]) {
       assert.include(MANAGED_BASH_EXTENSION_SOURCE, expected);
     }
@@ -1013,32 +1003,14 @@ describe("Pi server-driven progressive exposure sync", () => {
       MANAGED_BASH_EXTENSION_SOURCE.indexOf("const MANAGED_BASH_SCRUB_PREFIXES"),
       helperEnd,
     );
-    const helpers = new Function(
-      "NodeFS",
-      "NodeOS",
-      "NodePath",
+    const scrubManagedBashEnv = new Function(
       `return ${NodeModule.stripTypeScriptTypes(
-        `(() => {\n${body}\nreturn { scrubManagedBashEnv, buildProtectedHomeMaskArgs };\n})()`,
+        `(() => {\n${body}\nreturn scrubManagedBashEnv;\n})()`,
       )};`,
-    )(
-      {
-        statSync: () => ({ isDirectory: () => true }),
-        lstatSync: () => {
-          const err = new Error("missing") as NodeJS.ErrnoException;
-          err.code = "ENOENT";
-          throw err;
-        },
-        realpathSync: (value: string) => value,
-      },
-      { homedir: () => "/fake/home" },
-      NodePath,
-    ) as {
-      scrubManagedBashEnv: (env: Record<string, string | undefined>) => Record<string, string>;
-      buildProtectedHomeMaskArgs: (childHome: string | undefined) => ReadonlyArray<string>;
-    };
+    )() as (env: Record<string, string | undefined>) => Record<string, string>;
 
     const legacyHostTokenKey = `${SUBPROCESS_HOST_ENV_PREFIXES[1]}_TOKEN`;
-    const scrubbed = helpers.scrubManagedBashEnv({
+    const scrubbed = scrubManagedBashEnv({
       PATH: "/usr/bin",
       HOME: "/fake/home",
       OPENAI_API_KEY: "sk-secret",
@@ -1049,13 +1021,5 @@ describe("Pi server-driven progressive exposure sync", () => {
       SAFE_VAR: "ok",
     });
     assert.deepEqual(scrubbed, { PATH: "/usr/bin", HOME: "/fake/home", SAFE_VAR: "ok" });
-
-    const maskArgs = helpers.buildProtectedHomeMaskArgs("/fake/home");
-    for (const name of [".t3", ".pi", ".codex", ".claude"]) {
-      const target = NodePath.resolve("/fake/home", name);
-      const idx = maskArgs.indexOf(target);
-      assert.isAtLeast(idx, 3, `expected mask for ${target}`);
-      assert.deepEqual(maskArgs.slice(idx - 3, idx + 1), ["--perms", "0000", "--tmpfs", target]);
-    }
   });
 });

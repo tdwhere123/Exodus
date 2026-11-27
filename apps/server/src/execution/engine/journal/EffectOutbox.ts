@@ -182,8 +182,11 @@ const rowToEffect = Effect.fn("EffectOutbox.rowToEffect")(function* (
   if (!allowInvalidTimestamps && Option.isNone(DateTime.make(row.created_at))) {
     return yield* Effect.fail(`Invalid created_at timestamp: ${row.created_at}`);
   }
-  if (!allowInvalidTimestamps && Option.isNone(DateTime.make(row.available_at))) {
-    return yield* Effect.fail(`Invalid available_at timestamp: ${row.available_at}`);
+  if (!allowInvalidTimestamps) {
+    const availableAt = DateTime.make(row.available_at);
+    if (Option.isNone(availableAt) || DateTime.formatIso(availableAt.value) !== row.available_at) {
+      return yield* Effect.fail(`Invalid available_at timestamp: ${row.available_at}`);
+    }
   }
   const outcomeCode = yield* decodeOutcomeCode(row.outcome_code);
   const request = yield* decodeRequest(row.payload_json);
@@ -227,6 +230,10 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         available,
         Array.from({ length: Math.min(64, Math.max(0, Math.floor(count))) }, () => undefined),
       ).pipe(Effect.asVoid);
+    // Enqueue and retry write canonical UTC ISO timestamps. Unreadable schedules are due now.
+    const invalidCandidateSchedule = sql`
+      strftime('%Y-%m-%dT%H:%M:%fZ', candidate.available_at, '+0 days') IS NOT candidate.available_at
+    `;
     // Retry backoff must block later effects so turns cannot race a pending rollback.
     const claimableCandidatePredicate = (
       availableBefore?: string,
@@ -237,7 +244,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         ${
           availableBefore === undefined
             ? sql`1 = 1`
-            : sql`candidate.available_at <= ${availableBefore}`
+            : sql`(candidate.available_at <= ${availableBefore} OR ${invalidCandidateSchedule})`
         }
         AND candidate.status = 'pending'
         AND NOT EXISTS (
@@ -501,8 +508,10 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         function* ({
           maxRunningTitleGenerations,
         }: { readonly maxRunningTitleGenerations?: number } = {}) {
+          const nowIso = DateTime.formatIso(yield* DateTime.now);
           const rows = yield* sql<{ readonly available_at: string | null }>`
-            SELECT MIN(candidate.available_at) AS available_at
+            SELECT MIN(CASE WHEN ${invalidCandidateSchedule} THEN ${nowIso}
+                            ELSE candidate.available_at END) AS available_at
             FROM orchestration_v2_effect_outbox AS candidate
             WHERE ${claimableCandidatePredicate(undefined, false, maxRunningTitleGenerations)}
           `.pipe(NodeSqliteClient.readOnly, Effect.withTracerEnabled(false));

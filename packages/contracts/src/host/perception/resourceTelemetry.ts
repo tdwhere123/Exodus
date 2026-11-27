@@ -340,6 +340,7 @@ export const ResourceMonitorErrorEvent = Schema.Struct({
   code: TrimmedNonEmptyString,
   message: TrimmedNonEmptyString,
   recoverable: Schema.Boolean,
+  requestId: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type ResourceMonitorErrorEvent = typeof ResourceMonitorErrorEvent.Type;
 

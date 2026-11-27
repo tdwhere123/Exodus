@@ -199,6 +199,18 @@ it.effect("reports Pi's turn error when the reply is empty", () =>
   }),
 );
 
+it.effect("rejects a terminal assistant error even when Pi retained valid reply text", () =>
+  Effect.gen(function* () {
+    const error = yield* generateCommitMessage(
+      [failedTurn],
+      JSON.stringify({ subject: "Partial reply", body: "" }),
+    ).pipe(Effect.flip);
+
+    assert.equal(error._tag, "TextGenerationError");
+    assert.equal(error.detail, "Pi could not generate text: the model provider returned HTTP 401.");
+  }),
+);
+
 it.effect("keeps Pi's raw error text out of the error", () =>
   Effect.gen(function* () {
     const error = yield* generateCommitMessage([

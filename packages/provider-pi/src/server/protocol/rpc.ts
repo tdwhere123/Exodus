@@ -189,6 +189,36 @@ function parsePiRecord(line: string): PiRpcRecord | undefined {
   }
 }
 
+const drainPiStdout = Effect.fn("PiRpc.drainStdout")(function* (
+  stdout: ChildProcessSpawner.ChildProcessHandle["stdout"],
+  routeRecord: (record: PiRpcRecord) => Effect.Effect<void>,
+) {
+  const frame = makeJsonlFramer();
+  yield* stdout.pipe(
+    Stream.decodeText(),
+    Stream.runForEach((chunk) =>
+      Effect.gen(function* () {
+        const { lines, droppedLengths } = frame(chunk);
+        yield* logDroppedPiRecords(droppedLengths);
+        for (const line of lines) {
+          const record = parsePiRecord(line);
+          if (record === undefined) {
+            yield* Effect.logDebug("Dropping non-JSON pi stdout line.", { lineLength: line.length });
+            continue;
+          }
+          yield* routeRecord(record);
+        }
+      }),
+    ),
+  );
+  const flushed = frame("\n");
+  yield* logDroppedPiRecords(flushed.droppedLengths);
+  for (const line of flushed.lines) {
+    const trailing = parsePiRecord(line);
+    if (trailing !== undefined) yield* routeRecord(trailing);
+  }
+});
+
 /**
  * `hasExited` is consulted before each signal. Once the original child is
  * gone its pid/pgid can be recycled by the OS, so escalating blindly could
@@ -290,6 +320,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
   const outgoing = yield* Queue.unbounded<Uint8Array, PiRpcError>();
   const transportDown = yield* Deferred.make<never, PiRpcError>();
   const exitDeferred = yield* Deferred.make<number, PiRpcError>();
+  const stdoutDrained = yield* Deferred.make<void>();
   let nextRequestId = 0;
 
   const failTransport = Effect.fn("PiRpc.failTransport")(function* (error: PiRpcError) {
@@ -332,50 +363,42 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
   yield* child.exitCode.pipe(
     Effect.matchEffect({
       onFailure: (cause) =>
-        Deferred.fail(exitDeferred, new PiRpcError({ operation: "exit", cause })),
+        Deferred.fail(exitDeferred, new PiRpcError({ operation: "exit", cause })).pipe(
+          Effect.as(undefined),
+        ),
       onSuccess: (code) =>
         Effect.suspend(() => {
           childExited = true;
-          return Deferred.succeed(exitDeferred, Number(code));
+          return Deferred.succeed(exitDeferred, Number(code)).pipe(Effect.as(Number(code)));
         }),
     }),
+    // A descendant can keep the pipe open after the leader exits. Give buffered records
+    // time to reach the reader, including when the caller uses a TestClock.
+    Effect.flatMap(
+      Effect.fnUntraced(function* (code) {
+        diagnosingStdoutClose = true;
+        const drained = yield* Deferred.await(stdoutDrained).pipe(
+          Effect.timeoutOption(Duration.millis(500)),
+          Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
+        );
+        if (Option.isNone(drained)) {
+          yield* failTransport(
+            new PiRpcError({ operation: "read", detail: describePiStdoutClosure(code) }),
+          );
+        }
+      }),
+    ),
     Effect.forkIn(scope),
   );
 
-  yield* Effect.gen(function* () {
-    const frame = makeJsonlFramer();
-    yield* child.stdout.pipe(
-      Stream.decodeText(),
-      Stream.runForEach((chunk) =>
-        Effect.gen(function* () {
-          const { lines, droppedLengths } = frame(chunk);
-          yield* logDroppedPiRecords(droppedLengths);
-          for (const line of lines) {
-            const record = parsePiRecord(line);
-            if (record === undefined) {
-              yield* Effect.logDebug("Dropping non-JSON pi stdout line.", {
-                lineLength: line.length,
-              });
-              continue;
-            }
-            yield* routeRecord(record);
-          }
-        }),
-      ),
-    );
-    const flushed = frame("\n");
-    yield* logDroppedPiRecords(flushed.droppedLengths);
-    for (const line of flushed.lines) {
-      const trailing = parsePiRecord(line);
-      if (trailing !== undefined) yield* routeRecord(trailing);
-    }
-  }).pipe(
+  yield* drainPiStdout(child.stdout, routeRecord).pipe(
     Effect.matchCauseEffect({
       onFailure: (cause) => failTransport(new PiRpcError({ operation: "read", cause })),
       // The enclosing operation owns the span for this inline handler.
       onSuccess: Effect.fnUntraced(function* () {
         // Claim stdout-close diagnosis before waiting so broken stdin cannot replace the exit error.
         diagnosingStdoutClose = true;
+        yield* Deferred.succeed(stdoutDrained, undefined);
         const polled = yield* Deferred.poll(exitDeferred);
         const maybeExitCode = Option.isSome(polled)
           ? yield* polled.value.pipe(

@@ -452,6 +452,15 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       ),
     );
 
+  const takePendingProcessTable = (requestId: string) =>
+    Ref.modify(pendingProcessTables, (pending) => {
+      const deferred = pending.get(requestId);
+      if (deferred === undefined) return [undefined, pending] as const;
+      const next = new Map(pending);
+      next.delete(requestId);
+      return [deferred, next] as const;
+    });
+
   const processEvent = (
     event: ResourceMonitorEvent,
     helloDeferred: Deferred.Deferred<ResourceMonitorHelloEvent>,
@@ -497,17 +506,9 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
           }
         });
       case "processTable":
-        return Ref.modify(pendingProcessTables, (pending) => {
-          const next = new Map(pending);
-          const deferred = next.get(event.requestId);
-          next.delete(event.requestId);
-          return [Option.fromUndefinedOr(deferred), next] as const;
-        }).pipe(
-          Effect.flatMap(
-            Option.match({
-              onNone: () => Effect.void,
-              onSome: (deferred) => Deferred.succeed(deferred, event.processes),
-            }),
+        return takePendingProcessTable(event.requestId).pipe(
+          Effect.flatMap((deferred) =>
+            deferred === undefined ? Effect.void : Deferred.succeed(deferred, event.processes),
           ),
           Effect.asVoid,
         );
@@ -543,6 +544,15 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
           }
         });
       case "error":
+        if (event.recoverable && event.requestId !== undefined) {
+          const error = new NativeTelemetryCommandFailed({ operation: "processTable", cause: event.message });
+          return takePendingProcessTable(event.requestId).pipe(
+            Effect.flatMap((deferred) =>
+              deferred === undefined ? Effect.void : Deferred.fail(deferred, error),
+            ),
+            Effect.asVoid,
+          );
+        }
         return Ref.update(state, (current) => ({
           ...current,
           status: "degraded" as const,
@@ -976,13 +986,9 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       });
     }
 
-    const requestId = yield* random
-      .uuidV4()
-      .pipe(
-        Effect.mapError(
-          (cause) => new NativeTelemetryCommandFailed({ operation: "createRequestId", cause }),
-        ),
-      );
+    const requestId = yield* random.uuidV4().pipe(
+      Effect.mapError((cause) => new NativeTelemetryCommandFailed({ operation: "createRequestId", cause })),
+    );
     const deferred = yield* Deferred.make<
       ReadonlyArray<ResourceMonitorProcessTableEntry>,
       NativeTelemetryClientError
@@ -999,28 +1005,17 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     }).pipe(
       Effect.andThen(
         Deferred.await(deferred).pipe(
-          Effect.timeoutOption(PROCESS_TABLE_REQUEST_TIMEOUT),
-          Effect.flatMap(
-            Option.match({
-              onNone: () =>
-                Effect.fail(
-                  new NativeTelemetryRequestTimedOut({
-                    operation: "processTable",
-                    timeoutMs: Duration.toMillis(PROCESS_TABLE_REQUEST_TIMEOUT),
-                  }),
-                ),
-              onSome: Effect.succeed,
-            }),
-          ),
+          Effect.timeoutOrElse({
+            duration: PROCESS_TABLE_REQUEST_TIMEOUT,
+            orElse: () =>
+              Effect.fail(new NativeTelemetryRequestTimedOut({
+                operation: "processTable",
+                timeoutMs: Duration.toMillis(PROCESS_TABLE_REQUEST_TIMEOUT),
+              })),
+          }),
         ),
       ),
-      Effect.ensuring(
-        Ref.update(pendingProcessTables, (pending) => {
-          const next = new Map(pending);
-          next.delete(requestId);
-          return next;
-        }),
-      ),
+      Effect.ensuring(Effect.asVoid(takePendingProcessTable(requestId))),
     );
   });
 

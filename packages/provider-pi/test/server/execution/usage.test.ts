@@ -1,12 +1,44 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { foreignSubprocessEnvironment } from "@exodus/shared/testing/subprocessEnvironment";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 
-import { resolveInstanceTerminalEnvironment } from "../../../src/server/execution/usage.ts";
+import {
+  piUsageFormat,
+  resolveInstanceTerminalEnvironment,
+} from "../../../src/server/execution/usage.ts";
+
+it("keeps reported transcript tokens and marks missing input or output incomplete", () => {
+  const parse = (usage: Record<string, number>) =>
+    piUsageFormat.parseLine(
+      JSON.stringify({
+        type: "usage",
+        id: "usage-record",
+        timestamp: "2026-11-26T00:00:00Z",
+        provider: "fixture",
+        model: "model",
+        usage,
+      }),
+      { sessionId: "fixture-session" },
+    );
+  expect(parse({ output: 12 })[0]).toMatchObject({
+    incomplete: true,
+    totals: { outputTokens: 12 },
+  });
+  expect(parse({ input: 9, reasoning: 2 })[0]).toMatchObject({
+    incomplete: true,
+    totals: { uncachedInputTokens: 9, outputTokens: 2, reasoningTokens: 2 },
+  });
+  expect(parse({ input: 0 })[0]).toMatchObject({
+    incomplete: true,
+    totals: { uncachedInputTokens: 0 },
+  });
+  expect(parse({ input: 0, output: 12 })[0]).not.toHaveProperty("incomplete");
+  expect(parse({})).toEqual([]);
+});
 
 it.layer(NodeServices.layer)("Pi terminal environment", (it) => {
   it.effect(

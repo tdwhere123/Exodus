@@ -21,6 +21,8 @@ export interface UsageRecord {
   readonly rateModel?: string;
   readonly sessionId: string;
   readonly totals: UsageTokenTotals;
+  /** Token totals contain only the known contribution when a required counter is missing. */
+  readonly incomplete?: true;
   /** The part of `totals.cacheCreationTokens` written with a 1-hour TTL. */
   readonly cacheCreation1hTokens?: number;
   readonly reportedCostUsd: number | null;

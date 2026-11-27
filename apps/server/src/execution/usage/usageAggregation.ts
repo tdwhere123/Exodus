@@ -57,6 +57,7 @@ interface MutableBucket {
   ultrafastCostUsd: number;
   speedPremiumUsd: number;
   records: number;
+  incompleteRecords: number;
   unpricedRecords: number;
   unpricedTokens: number;
   providerReportedRecords: number;
@@ -165,6 +166,7 @@ export interface AggregateResult {
 export function mergeUsageCopies(held: UsageRecord, copy: UsageRecord): UsageRecord {
   const a = held.totals;
   const b = copy.totals;
+  const incomplete = held.incomplete === true && copy.incomplete === true;
   const reportedCostUsd =
     held.reportedCostUsd === null || copy.reportedCostUsd === null
       ? (held.reportedCostUsd ?? copy.reportedCostUsd)
@@ -176,7 +178,8 @@ export function mergeUsageCopies(held: UsageRecord, copy: UsageRecord): UsageRec
     b.outputTokens <= a.outputTokens &&
     b.reasoningTokens <= a.reasoningTokens &&
     (copy.cacheCreation1hTokens ?? 0) <= (held.cacheCreation1hTokens ?? 0) &&
-    reportedCostUsd === held.reportedCostUsd
+    reportedCostUsd === held.reportedCostUsd &&
+    incomplete === (held.incomplete === true)
   ) {
     return held;
   }
@@ -184,8 +187,10 @@ export function mergeUsageCopies(held: UsageRecord, copy: UsageRecord): UsageRec
     held.cacheCreation1hTokens ?? 0,
     copy.cacheCreation1hTokens ?? 0,
   );
+  const { incomplete: _incomplete, ...record } = held;
   return {
-    ...held,
+    ...record,
+    ...(incomplete ? { incomplete: true } : {}),
     ...(cacheCreation1hTokens > 0 ? { cacheCreation1hTokens } : {}),
     totals: {
       uncachedInputTokens: Math.max(a.uncachedInputTokens, b.uncachedInputTokens),
@@ -320,6 +325,7 @@ export class UsageAggregator {
       this.#options.priceOverrides,
     );
     bucket.records += 1;
+    if (record.incomplete) bucket.incompleteRecords += 1;
     if (priced.costSource === "unpriced") {
       bucket.unpricedRecords += 1;
       bucket.unpricedTokens +=
@@ -377,6 +383,7 @@ export class UsageAggregator {
         ultrafastCostUsd: 0,
         speedPremiumUsd: 0,
         records: 0,
+        incompleteRecords: 0,
         unpricedRecords: 0,
         unpricedTokens: 0,
         providerReportedRecords: 0,
@@ -425,6 +432,7 @@ export class UsageAggregator {
         ...(speedPremiumUsd === 0 ? {} : { speedPremiumUsd }),
         costSource: resolveCostSource(bucket),
         records: bucket.records,
+        ...(bucket.incompleteRecords === 0 ? {} : { incompleteRecords: bucket.incompleteRecords }),
         unpricedRecords: bucket.unpricedRecords,
         unpricedTokens: bucket.unpricedTokens,
         sessions: bucket.sessions.size,

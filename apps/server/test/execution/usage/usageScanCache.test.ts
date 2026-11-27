@@ -93,7 +93,7 @@ describe("scan cache round trip", () => {
     ]);
     original.set("/a.jsonl", {
       ...original.get("/a.jsonl")!,
-      tailRecords: [record({ dedupeKey: "msg_tail:" })],
+      tailRecords: [record({ dedupeKey: "msg_tail:", incomplete: true })],
     });
 
     const restored = decodeScanCache(parse(makeScanCacheWriter()(original, {})), TEST_FORMAT_MAP);
@@ -119,10 +119,12 @@ describe("scan cache round trip", () => {
     expect(reparsed.malformedRecords).toEqual([]);
   });
 
-  it.each([5, 6, 13])(
-    "retains v%s Pi history and compatible positions but invalidates obsolete state",
+  it.each([5, 6, 13, 17])(
+    "retains v%s Pi history across saves and reparses live transcripts",
     (version) => {
-      const original = cacheWith([["/gone-pi.jsonl", 100, [record()]]]);
+      const measured = record();
+      const uncertain = record({ totals: { ...measured.totals, outputTokens: 0 } });
+      const original = cacheWith([["/gone-pi.jsonl", 100, [measured, uncertain]]]);
       original.set("/gone-pi.jsonl", {
         ...original.get("/gone-pi.jsonl")!,
         size: 256,
@@ -131,15 +133,14 @@ describe("scan cache round trip", () => {
       });
       const encoded = parse(makeScanCacheWriter()(original, {}));
       const restored = decodeScanCache({ ...encoded, version }, TEST_FORMAT_MAP);
-      expect(restored.get("/gone-pi.jsonl")).toEqual(
-        version >= 6
-          ? original.get("/gone-pi.jsonl")
-          : {
-              ...original.get("/gone-pi.jsonl"),
-              size: -1,
-              position: { resumeOffset: 0, guardLength: 0, guardHash: 0, state: null },
-            },
-      );
+      expect(restored.get("/gone-pi.jsonl")).toEqual({
+        ...original.get("/gone-pi.jsonl"),
+        records: [measured, { ...uncertain, incomplete: true }],
+        size: -1,
+        position: { resumeOffset: 0, guardLength: 0, guardHash: 0, state: null },
+      });
+      const saved = parse(makeScanCacheWriter()(restored, {}));
+      expect(decodeScanCache(saved, TEST_FORMAT_MAP)).toEqual(restored);
     },
   );
 

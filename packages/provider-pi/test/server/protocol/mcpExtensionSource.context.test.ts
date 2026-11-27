@@ -1,10 +1,13 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Pi extensions run outside Effect; these tests exercise their native filesystem boundary.
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeModule from "node:module";
 import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeVM from "node:vm";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { assert, describe, expect, it } from "@effect/vitest";
 
 import {
@@ -16,6 +19,7 @@ import {
   EXODUS_PI_RUNTIME_MODE_ENV,
   EXODUS_PI_TOOL_CEILING_ENV,
 } from "../../../src/server/protocol/mcpExtensionSource.ts";
+import { PROTECTED_HOME_EXTENSION_SOURCE } from "../../../src/server/protocol/protectedHomeExtensionSource.ts";
 
 type CommandHandler = (args: string) => Promise<void>;
 
@@ -32,7 +36,7 @@ type AgentStartHook = (
 
 type ToolCallHook = (
   event: { toolName: string; input: object },
-  ctx: { ui: { confirm: (title: string, detail?: string) => Promise<boolean> } },
+  ctx: { cwd?: string; ui: { confirm: (title: string, detail?: string) => Promise<boolean> } },
 ) => Promise<{ block: true; reason: string } | undefined>;
 
 type BashExecutor = (
@@ -47,6 +51,8 @@ async function loadExtension(
     mcp?: boolean;
     tools?: ReadonlyArray<string>;
     installedPath?: string;
+    cwd?: string;
+    home?: string;
     context?: (route: string, body: string | undefined) => Response;
     resource?: (request: { action: string }, signal?: AbortSignal) => Promise<unknown>;
   } = {},
@@ -69,7 +75,7 @@ async function loadExtension(
       }
     : env;
   await NodeVM.runInNewContext(`${source}\nexodusMcpExtension(pi)`, {
-    process: { env: processEnv, cwd: () => "/fixture" },
+    process: { env: processEnv, platform: process.platform, cwd: () => options.cwd ?? "/fixture" },
     createBashToolDefinition: (_cwd: string, options: { operations: { exec: BashExecutor } }) => {
       bash = options.operations.exec;
       return { name: "bash" };
@@ -88,8 +94,11 @@ async function loadExtension(
           },
         }),
     NodeCrypto,
+    NodeFS,
     NodeFSP,
+    NodeOS: { homedir: () => options.home ?? "/fixture/home" },
     NodePath,
+    fileURLToPath,
     Type: { Unsafe: (schema: unknown) => schema, Object: () => ({ type: "object" }) },
     stripFrontmatter: (content: string) => content,
     fetch: async (
@@ -126,6 +135,109 @@ async function loadExtension(
   });
   return { handlers, commands, bash };
 }
+
+describe("protected Pi filesystem paths", () => {
+  it.skipIf(process.platform === "win32")(
+    "guards native tool paths and builds Bash masks against the isolated home filesystem",
+    async () => {
+      const temporary = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-protected-home-"));
+      try {
+        const root = await NodeFSP.realpath(temporary);
+        const home = NodePath.join(root, "home");
+        const homeAlias = NodePath.join(root, "home-alias");
+        const cwd = NodePath.join(home, "workspace");
+        await NodeFSP.mkdir(cwd, { recursive: true });
+        await NodeFSP.symlink(home, homeAlias);
+        const envTarget = NodePath.join(root, "env-target");
+        await NodeFSP.writeFile(envTarget, "fixture");
+        await NodeFSP.symlink(envTarget, NodePath.join(home, ".env.local"));
+        await NodeFSP.writeFile(NodePath.join(home, ".env"), "fixture");
+        await NodeFSP.writeFile(NodePath.join(cwd, ".env"), "workspace");
+
+        const dirs = [".t3", ".pi", ".codex", ".claude"];
+        for (const [index, name] of dirs.entries()) {
+          const target = NodePath.join(home, name);
+          await NodeFSP.mkdir(target);
+          await NodeFSP.writeFile(NodePath.join(target, "sentinel"), "fixture");
+          await NodeFSP.symlink(target, NodePath.join(cwd, "state-" + index));
+        }
+        await NodeFSP.symlink(NodePath.join(homeAlias, ".env"), NodePath.join(cwd, "host-env"));
+        await NodeFSP.symlink(NodePath.join(home, "missing"), NodePath.join(cwd, "unresolved"));
+
+        const env = {
+          HOME: homeAlias,
+          [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+          [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access",
+        };
+        const { handlers } = await loadExtension(env, {
+          home,
+          cwd,
+          mcp: true,
+          context: () => new Response(null, { status: 204 }),
+        });
+        const hook = handlers.get("tool_call") as ToolCallHook;
+        const ctx = {
+          ui: {
+            confirm: async () => {
+              throw new Error("Unexpected approval");
+            },
+          },
+        };
+        for (const [index, name] of dirs.entries()) {
+          for (const toolName of ["read", "write", "edit", "grep", "find", "ls"]) {
+            const suffix = ["find", "ls"].includes(toolName) ? "" : "/sentinel";
+            for (const path of ["~/" + name + suffix, "state-" + index + suffix]) {
+              expect(await hook({ toolName, input: { path } }, ctx)).toMatchObject({ block: true });
+            }
+          }
+          for (const toolName of ["grep", "find", "ls"]) {
+            expect(
+              await hook({ toolName, input: {} }, { ...ctx, cwd: NodePath.join(home, name) }),
+            ).toMatchObject({ block: true });
+          }
+        }
+        for (const toolName of ["read", "write", "edit", "grep", "find", "ls"]) {
+          for (const path of ["~/.env", "~/.env.local", "host-env", envTarget]) {
+            expect(await hook({ toolName, input: { path } }, ctx)).toMatchObject({
+              block: true,
+            });
+          }
+        }
+        const hostEnvUrl = pathToFileURL(NodePath.join(home, ".env")).href;
+        expect(await hook({ toolName: "read", input: { file_path: hostEnvUrl } }, ctx)).toMatchObject({
+          block: true,
+        });
+        for (const path of ["state-0/nested/new", "unresolved/new"]) {
+          expect(await hook({ toolName: "write", input: { path } }, ctx)).toMatchObject({
+            block: true,
+          });
+        }
+        expect(await hook({ toolName: "write", input: { path: "new/normal" } }, ctx)).toBeUndefined();
+        expect(await hook({ toolName: "read", input: { path: ".env" } }, ctx)).toBeUndefined();
+        expect(await hook({ toolName: "grep", input: {} }, ctx)).toBeUndefined();
+
+        const maskArgs = NodeVM.runInNewContext(
+          NodeModule.stripTypeScriptTypes(PROTECTED_HOME_EXTENSION_SOURCE) +
+            "\nbuildProtectedHomeMaskArgs()",
+          {
+            process: { env, platform: process.platform },
+            NodeFS,
+            NodeOS: { homedir: () => home },
+            NodePath,
+          },
+        ) as string[];
+        expect(maskArgs).toEqual([
+          ...dirs.flatMap((name) => ["--perms", "0000", "--tmpfs", NodePath.join(home, name)]),
+          ...[NodePath.join(home, ".env"), envTarget].flatMap((path) => ["--ro-bind", "/dev/null", path]),
+        ]);
+        expect(await NodeFSP.readFile(NodePath.join(home, ".env"), "utf8")).toBe("fixture");
+        expect(await NodeFSP.readFile(NodePath.join(cwd, ".env"), "utf8")).toBe("workspace");
+      } finally {
+        await NodeFSP.rm(temporary, { recursive: true, force: true });
+      }
+    },
+  );
+});
 
 describe("Pi Run context", () => {
   it("requests capacity in the authorized executor and cancels a waiting operation", async () => {

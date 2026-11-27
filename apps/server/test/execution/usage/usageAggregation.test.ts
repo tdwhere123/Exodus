@@ -71,6 +71,22 @@ function aggregate(
 }
 
 describe("UsageAggregator", () => {
+  it("keeps known totals visible with an incomplete record count", () => {
+    const complete = record({ dedupeKey: "same-usage" });
+    const partial = record({
+      dedupeKey: complete.dedupeKey,
+      incomplete: true,
+      totals: { ...complete.totals, outputTokens: 0 },
+    });
+    expect(aggregate([partial]).buckets[0]).toMatchObject({
+      incompleteRecords: 1,
+      totals: { uncachedInputTokens: 100, outputTokens: 0 },
+    });
+    const [recovered] = aggregate([partial, complete]).buckets;
+    expect(recovered).toMatchObject({ records: 1, totals: complete.totals });
+    expect(recovered).not.toHaveProperty("incompleteRecords");
+  });
+
   it("splits a bucket's cost by category and speed", () => {
     const [bucket] = aggregate([record(), record({ speed: "fast" })]).buckets;
 

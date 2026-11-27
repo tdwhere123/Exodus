@@ -1,4 +1,3 @@
-import { PROTECTED_STATE_DIR_NAMES } from "@exodus/shared/devHome";
 import {
   SUBPROCESS_HOST_ENV_PREFIXES,
   SUBPROCESS_LEGACY_EXACT_KEYS,
@@ -11,7 +10,6 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
     const MANAGED_BASH_SCRUB_PREFIXES = ${JSON.stringify(SUBPROCESS_HOST_ENV_PREFIXES)};
     const MANAGED_BASH_SCRUB_EXACT = new Set(${JSON.stringify(SUBPROCESS_LEGACY_EXACT_KEYS)});
     const MANAGED_BASH_MODEL_KEYS = new Set(${JSON.stringify([...SUBPROCESS_MODEL_ENV_KEYS])});
-    const MANAGED_BASH_PROTECTED_HOMES = ${JSON.stringify(PROTECTED_STATE_DIR_NAMES)};
     const scrubManagedBashEnv = (sourceEnv: Record<string, string | undefined>) => {
       const next: Record<string, string> = {};
       for (const [key, value] of Object.entries(sourceEnv)) {
@@ -29,76 +27,6 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
         next[key] = value;
       }
       return next;
-    };
-    const buildProtectedHomeMaskArgs = (childHome: string | undefined) => {
-      const roots = new Set<string>();
-      for (const raw of [NodeOS.homedir(), process.env.HOME, childHome]) {
-        if (typeof raw === "string" && raw.trim().length > 0 && NodePath.isAbsolute(raw)) {
-          roots.add(NodePath.resolve(raw));
-        }
-      }
-      const masked = new Set<string>();
-      const args: string[] = [];
-      const addDirMask = (target: string) => {
-        if (target === "/" || masked.has(target)) return;
-        masked.add(target);
-        args.push("--perms", "0000", "--tmpfs", target);
-      };
-      const addFileMask = (target: string) => {
-        if (target === "/" || masked.has(target)) return;
-        masked.add(target);
-        args.push("--ro-bind", "/dev/null", target);
-      };
-      for (const homeRoot of roots) {
-        let homeExists = false;
-        try {
-          homeExists = NodeFS.statSync(homeRoot).isDirectory();
-        } catch {
-          homeExists = false;
-        }
-        if (!homeExists) continue;
-        for (const dirName of MANAGED_BASH_PROTECTED_HOMES) {
-          const candidate = NodePath.resolve(homeRoot, dirName);
-          let stat: ReturnType<typeof NodeFS.lstatSync> | undefined;
-          try {
-            stat = NodeFS.lstatSync(candidate);
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
-              throw new Error("Could not inspect protected host path: " + candidate);
-            }
-          }
-          if (stat === undefined) {
-            addDirMask(candidate);
-            continue;
-          }
-          if (stat.isSymbolicLink()) {
-            let realTarget: string | undefined;
-            try {
-              realTarget = NodeFS.realpathSync(candidate);
-            } catch {
-              realTarget = undefined;
-            }
-            if (realTarget !== undefined) {
-              const targetStat = NodeFS.statSync(realTarget);
-              if (targetStat.isDirectory()) addDirMask(realTarget);
-              else addFileMask(realTarget);
-            }
-            continue;
-          }
-          if (stat.isDirectory()) {
-            addDirMask(candidate);
-            try {
-              const realTarget = NodeFS.realpathSync(candidate);
-              if (realTarget !== candidate) addDirMask(realTarget);
-            } catch {
-              // Candidate itself is already masked above.
-            }
-          } else {
-            addFileMask(candidate);
-          }
-        }
-      }
-      return args;
     };
 ` +
   String.raw`    pi.on("user_bash", () => ({
