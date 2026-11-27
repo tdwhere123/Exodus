@@ -1,8 +1,8 @@
 # B13R2 — 三层统一领域拓扑、核心单体拆解与全仓结构守卫锁死
 
-| 状态    | 依赖  | 实现                                                                         | 评审                                                           |
-| ------- | ----- | ---------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| planned | B13R1 | Grok（纯机械搬迁与导出迁移）+ Sol + AGY2/AGY1 Hydrogen（核心拆解与守卫升级） | 双评审（Astra 拓扑与依赖红线 + Neon 简洁度与去旧壳）+ 串行终验 |
+| 状态 | 依赖  | 实现                                                                         | 评审                                                           |
+| ---- | ----- | ---------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| done | B13R1 | Grok（纯机械搬迁与导出迁移）+ Sol + AGY2/AGY1 Hydrogen（核心拆解与守卫升级） | 双评审（Astra 拓扑与依赖红线 + Neon 简洁度与去旧壳）+ 串行终验 |
 
 **规范**：[product](../../specs/product.md) §1–§2、D24–D28；[architecture](../../specs/architecture.md) §1–§12；[`AGENTS.md`](../../../AGENTS.md)（结构、导出与大小预算）；[`B13R1`](B13R1-protocol-environment-and-extension-seams.md)（前置完成协议、环境吸收与依赖反置）。
 
@@ -119,4 +119,14 @@
 
 ## 完成记录
 
-（待填写）
+- **提交范围与基线**：`1e73c1b7..ce75cef9` + 本收口提交（基于 `B13R1` 收口基线 `5a27c50a` / `22460ddb` 在本地 `main` 完成，零远程推送）。
+- **统一拓扑与架构锁死**：
+  - 全仓三层统一为 **12+2 跨层领域前缀**（`host`、`access`、`source`、`bot`、`conversation`、`execution`、`work`、`observation`、`automation`、`workflow`、`workspace`、`content`、`protocol`、`legacy-ade`）+ 服务端 `platform/`、`transport/`、`composition/` 及对应 `test/<domain>/` 镜像；彻底撤除 `exodus/` 产品壳与 `packages/client-runtime/src/state/`（113 文件）残余，消除根总桶与私有 barrel，全部改为显式子路径导出（`packages/contracts` 23 项、`packages/client-runtime` 30 项，`forbidWildcardExports: true`）。
+  - 核心单体拆解均收口至 `<800L`：`server.ts`（141L）、`runtimeLayer.ts`（761L）、`serverDependencies.ts`（727L）、`workAdmission.ts`（779L）、`workStore.ts`（724L）、`ScheduledTaskService`（按 `schedule/` 与 `webhook/` 拆出 8 份子模块）、`execution/engine/` 分阶段拆解、`contracts` 大文件拆分与声明式 `RICH_UI_COMPONENT_SPECS` / cursor / selector 归属整理，以及 `client-runtime` 残留 type cycles 清零（`0` 条）。
+  - 零例外结构硬锁（`policyBaseline: "domain-topology-v2"`）：11 级 `server-domain-dag`（`0` 例外）、内部 11 级 `execution-engine-dag`（`0` 例外——注：原 `orchestration-v2-dag` Rank 11 `transport/` 提升为外层 `server-domain-dag` Rank 9，语义严格等价且更强）、`no-direct-concrete-driver-imports`（`0` 例外，`allowSamePackageSelfImport: true`）、`no-browser-server-subpaths`（`0` 例外）、`no-target-imports-legacy`（服务端内部零跨边，仅余 8 条归属 `B17` 的 `ScheduledTask` 契约桥接）、6 作用域 `cycles`（runtime + type 均 `0` 环）、6 处目标树递归 `rootFileAllowlists`，以及在 `structureRatchet.mjs` 中代码锁死的一次性 `v1 -> domain-topology-v2` merge-base 迁移校验（含规范秩分配、目标根前缀、`testkitIsolation` 覆盖与 `v2 -> v2` 防空置守卫）。
+- **双评审与修复闭环**：
+  - Round 1（Astra + Neon 双评审）定位并修复：`ProviderInstanceRegistryHydration` 中 `SecretResolver` 延迟求值/memoization 顺序、`SettingsDriverMetadataRef` 在 `serverSettings`/`settingsSecrets`/WS 配置脱敏中的完整接线、5 处残留纯重导出垫片与死壳 `ProviderUsageLimitsIngestion.ts` 删除、`WebhookObservationConnector` 生产运行时挂载与测试夹具补齐（`53f963c2`），以及 `structureRatchet.mjs` / `structureRules.mjs` 守卫加固（`3f18328a`、`ce75cef9`）。
+  - Round 2 复审：Neon 对 `ce75cef9` 给出 **`APPROVE`**；Astra 核验全部运行时/驱动/环/manifest 修复后指出最后 2 项 `structureRatchet.mjs` 收口加固（`v1 -> v2` 规范秩/允许前缀钉死、`testkitIsolation` 生产根与匹配器棘轮覆盖），均在本收口提交关闭并附定向反例单测。
+- **验证记录（`ce75cef9` 同 SHA 验证，本收口提交后于本地 `main` 复核）**：
+  - `check:structure`（默认、`--base-ref 5a27c50a`、`--base-ref 70db87b7`）：PASS（`errors=0 staleRatchets=0`），`check-repository-structure.test.ts`：PASS，`pnpm lint`：PASS（0 errors），`typecheck`：PASS（32/32 workspaces），`knip:check:files` 与 `knip:check:exports`：PASS（26 workspaces 0 issues），`@exodus/web` + `@exodus/server` `build`：PASS，`verify-isolated-coexistence.ts`：PASS，`test:perf:v2-wire`：PASS（16/16 文件、310/310 用例），`test:resource-monitor`：PASS（20/20），以及实边界运行时/legacy/hydration/settings/observation 定向回归全绿。
+  - **`NOT_VERIFIED`**：Playwright Web 浏览器 E2E、原生 iOS/Android 运行时、Electron/SEA 桌面打包、Windows/macOS 宿主，以及真实第三方 Forge OAuth 线上端点。

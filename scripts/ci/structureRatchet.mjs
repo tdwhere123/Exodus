@@ -213,6 +213,7 @@ const rankAssignments = (rule) =>
 const edgeDirections = (rule) =>
   (rule.forbiddenEdges ?? []).map(({ from, to }) => `${from} -> ${to}`);
 const trimDirectory = (path = "") => path.replace(/\/+$/, "");
+const DEFAULT_TESTKIT_PRODUCTION_ROOTS = ["apps/*/src", "packages/*/src"];
 
 const checkGuardCoverage = (add, basePolicy, candidatePolicy) => {
   const report = (label, file = ".", ruleId) =>
@@ -310,6 +311,28 @@ const checkGuardCoverage = (add, basePolicy, candidatePolicy) => {
         report(`${section}.hardMaxLines`);
     }
   }
+  const beforeTestkit = basePolicy.testkitIsolation;
+  if (beforeTestkit) {
+    const afterTestkit = candidatePolicy.testkitIsolation;
+    if (!isPlainObject(afterTestkit)) {
+      report("testkitIsolation");
+    } else {
+      const beforeProdRoots = beforeTestkit.productionRoots;
+      const prodRootsPreserved =
+        beforeProdRoots === undefined
+          ? containsAll(
+              afterTestkit.productionRoots ?? DEFAULT_TESTKIT_PRODUCTION_ROOTS,
+              DEFAULT_TESTKIT_PRODUCTION_ROOTS,
+            )
+          : !beforeProdRoots.length ||
+            (Array.isArray(afterTestkit.productionRoots) &&
+              containsAll(afterTestkit.productionRoots, beforeProdRoots));
+      if (!prodRootsPreserved) report("testkitIsolation.productionRoots");
+      if (!containsAll(afterTestkit.testkitMatchers, beforeTestkit.testkitMatchers)) {
+        report("testkitIsolation.testkitMatchers");
+      }
+    }
+  }
 };
 
 const checkMonotonicRatchets = (add, addExp, basePolicy, candidatePolicy, renamedFiles) => {
@@ -370,6 +393,85 @@ const checkMonotonicRatchets = (add, addExp, basePolicy, candidatePolicy, rename
 
 const DOMAIN_TOPOLOGY_V2_BASELINE = "domain-topology-v2";
 
+const TARGET_DOMAIN_PREFIXES = [
+  "access/",
+  "automation/",
+  "bot/",
+  "content/",
+  "conversation/",
+  "execution/",
+  "host/",
+  "legacy-ade/",
+  "observation/",
+  "protocol/",
+  "source/",
+  "work/",
+  "workflow/",
+  "workspace/",
+];
+
+const CANONICAL_TOPOLOGY_RANKS = {
+  "server-domain-dag": [
+    [0, ["platform/"]],
+    [1, ["protocol/"]],
+    [2, ["host/", "access/"]],
+    [3, ["workspace/", "source/", "content/"]],
+    [4, ["execution/", "observation/"]],
+    [5, ["bot/", "work/"]],
+    [6, ["conversation/", "workflow/"]],
+    [7, ["automation/"]],
+    [8, ["legacy-ade/"]],
+    [9, ["transport/"]],
+    [10, ["composition/"]],
+  ],
+  "execution-engine-dag": [
+    [0, ["policy/", "history/", "checkpoint-diff/Errors.ts", "checkpoint-diff/Diffs.ts"]],
+    [1, ["journal/", "projects/", "live/", "checkpoint-diff/CheckpointStore.ts"]],
+    [2, ["projection/"]],
+    [3, ["commit/", "streams/"]],
+    [4, ["sessions/"]],
+    [5, ["checkpoints/", "continuity/"]],
+    [6, ["execution/"]],
+    [7, ["commands/"]],
+    [8, ["threads/"]],
+    [9, ["reactions/", "milestones/", "checkpoint-diff/CheckpointDiffQuery.ts"]],
+    [10, ["effects/"]],
+  ],
+};
+
+const TARGET_ROOT_ALLOWLIST_PREFIXES = {
+  "packages/contracts/src": TARGET_DOMAIN_PREFIXES,
+  "packages/contracts/test": TARGET_DOMAIN_PREFIXES,
+  "packages/client-runtime/src": [...TARGET_DOMAIN_PREFIXES, "transport/"],
+  "packages/client-runtime/test": [...TARGET_DOMAIN_PREFIXES, "transport/", "testkit/"],
+  "apps/server/src": [...TARGET_DOMAIN_PREFIXES, "platform/", "transport/", "composition/"],
+  "apps/server/test": [
+    ...TARGET_DOMAIN_PREFIXES,
+    "platform/",
+    "transport/",
+    "composition/",
+    "integration/",
+    "testkit/",
+  ],
+};
+
+const hasExactRankAssignments = (ranks, expectedEntries) => {
+  if (
+    !Array.isArray(ranks) ||
+    !ranks.every((entry) => Number.isInteger(entry?.rank) && Array.isArray(entry.buckets))
+  )
+    return false;
+  const expected = expectedEntries.flatMap(([rank, buckets]) =>
+    buckets.map((bucket) => JSON.stringify([rank, bucket])),
+  );
+  const actual = rankAssignments({ ranks });
+  return (
+    actual.length === expected.length &&
+    containsAll(actual, expected) &&
+    containsAll(expected, actual)
+  );
+};
+
 export const validatePolicyBaseline = (baseline) => {
   if (baseline !== undefined && baseline !== DOMAIN_TOPOLOGY_V2_BASELINE)
     return `Unknown policyBaseline: ${JSON.stringify(baseline)}`;
@@ -415,6 +517,7 @@ const checkTopologyTransition = (add, basePolicy, candidatePolicy) => {
       requireAllFilesAssigned: isTrue,
       checkTypeEdges: isTrue,
       forbidSameRankCrossBucket: isTrue,
+      ranks: (value) => hasExactRankAssignments(value, CANONICAL_TOPOLOGY_RANKS[id]),
       allowedUpwardEdges: isEmptyList,
       allowedSameRankEdges: isEmptyList,
       allowedExternalImports: isEmptyList,
@@ -502,15 +605,46 @@ const checkTopologyTransition = (add, basePolicy, candidatePolicy) => {
     forbidWildcardExports: isTrue,
   });
 
-  for (const root of ["packages/contracts", "packages/client-runtime", "apps/server"]) {
-    for (const kind of ["src", "test"]) {
-      const directory = `${root}/${kind}`;
-      const rule = candidatePolicy.rootFileAllowlists?.find((rule) => rule.directory === directory);
+  for (const [directory, expectedPrefixes] of Object.entries(TARGET_ROOT_ALLOWLIST_PREFIXES)) {
+    const isTestDir = directory.endsWith("/test");
+    const rules = (candidatePolicy.rootFileAllowlists ?? []).filter(
+      (entry) => trimDirectory(entry?.directory) === directory,
+    );
+    const rule = rules.length === 1 ? rules[0] : null;
+    const validPrefixes =
+      rule !== null &&
+      Array.isArray(rule.allowedPrefixes) &&
+      rule.allowedPrefixes.length > 0 &&
+      rule.allowedPrefixes.every(
+        (prefix) => typeof prefix === "string" && expectedPrefixes.includes(prefix),
+      ) &&
+      (!isTestDir || rule.includeTests === true);
+    require(validPrefixes, `rootFileAllowlists.${directory}.allowedPrefixes`);
+    if (rule) {
+      require(isEmptyList(rule.allowedFiles), `rootFileAllowlists.${directory}.allowedFiles`);
       require(
-        Array.isArray(rule?.allowedPrefixes) && (kind === "src" || rule.includeTests === true),
-        `rootFileAllowlists.${directory}.allowedPrefixes`,
+        hasNoEntries(rule.legacyAllowedFiles),
+        `rootFileAllowlists.${directory}.legacyAllowedFiles`,
       );
     }
+  }
+
+  const testkit = candidatePolicy.testkitIsolation;
+  require(isPlainObject(testkit), "testkitIsolation");
+  if (isPlainObject(testkit)) {
+    require(
+      includes("apps/*/src", "packages/*/src")(testkit.productionRoots),
+      "testkitIsolation.productionRoots",
+    );
+    require(
+      Array.isArray(testkit.testkitMatchers) &&
+        testkit.testkitMatchers.length > 0 &&
+        testkit.testkitMatchers.every(
+          (entry) => typeof entry === "string" && entry.trim().length > 0,
+        ),
+      "testkitIsolation.testkitMatchers",
+    );
+    require(isEmptyList(testkit.allowedImports), "testkitIsolation.allowedImports");
   }
 
   for (const [section, defaultLimit] of [

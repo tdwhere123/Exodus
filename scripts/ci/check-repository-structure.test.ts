@@ -1750,11 +1750,167 @@ describe("Monotonic merge-base ratchet enforcement", () => {
     );
   });
 
+  it("rejects topology transition when target rootFileAllowlists allow unapproved prefixes or root files", async () => {
+    const { cli } = await loadModules();
+    const candidatePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    const basePolicy = { directoryRanks: [{ id: "orchestration-v2-dag" }] };
+    const allowlists = candidatePolicy.rootFileAllowlists as Array<Record<string, unknown>>;
+    const targetDirs = [
+      "packages/contracts/src",
+      "packages/contracts/test",
+      "packages/client-runtime/src",
+      "packages/client-runtime/test",
+      "apps/server/src",
+      "apps/server/test",
+    ];
+    for (const directory of targetDirs) {
+      const withUnownedPrefix = {
+        ...candidatePolicy,
+        rootFileAllowlists: allowlists.map((rule) =>
+          rule.directory === directory
+            ? { ...rule, allowedPrefixes: [...(rule.allowedPrefixes as string[]), "unowned/"] }
+            : rule,
+        ),
+      };
+      expect(
+        cli.evaluateRatchetExpansion({ basePolicy, candidatePolicy: withUnownedPrefix }),
+        `${directory} unowned/`,
+      ).toContainEqual(
+        expect.objectContaining({
+          details: { label: `rootFileAllowlists.${directory}.allowedPrefixes` },
+          severity: "error",
+        }),
+      );
+      for (const field of ["allowedFiles", "legacyAllowedFiles"] as const) {
+        const withRootFile = {
+          ...candidatePolicy,
+          rootFileAllowlists: allowlists.map((rule) =>
+            rule.directory === directory ? { ...rule, [field]: ["stray.ts"] } : rule,
+          ),
+        };
+        expect(
+          cli.evaluateRatchetExpansion({ basePolicy, candidatePolicy: withRootFile }),
+          `${directory}.${field}`,
+        ).toContainEqual(
+          expect.objectContaining({
+            details: { label: `rootFileAllowlists.${directory}.${field}` },
+            severity: "error",
+          }),
+        );
+      }
+    }
+  });
+
+  it("rejects topology transition when canonical rank buckets are altered or testkitIsolation is weakened", async () => {
+    const { cli } = await loadModules();
+    const candidatePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    const basePolicy = { directoryRanks: [{ id: "orchestration-v2-dag" }] };
+    const ranksRules = candidatePolicy.directoryRanks as Array<{
+      id: string;
+      ranks: Array<{ rank: number; buckets: string[] }>;
+    }>;
+    const mutateRanks = (
+      id: string,
+      transform: (ranks: Array<{ rank: number; buckets: string[] }>) => unknown[],
+    ) => ({
+      ...candidatePolicy,
+      directoryRanks: ranksRules.map((rule) =>
+        rule.id === id ? { ...rule, ranks: transform(rule.ranks) } : rule,
+      ),
+    });
+
+    const rankMutations = [
+      [
+        "server-domain-dag",
+        "removed bucket",
+        mutateRanks("server-domain-dag", (ranks) =>
+          ranks.map((entry) =>
+            entry.rank === 5
+              ? { ...entry, buckets: entry.buckets.filter((b) => b !== "bot/") }
+              : entry,
+          ),
+        ),
+      ],
+      [
+        "server-domain-dag",
+        "moved bucket",
+        mutateRanks("server-domain-dag", (ranks) =>
+          ranks.map((entry) =>
+            entry.rank === 5
+              ? { ...entry, buckets: entry.buckets.filter((b) => b !== "bot/") }
+              : entry.rank === 6
+                ? { ...entry, buckets: [...entry.buckets, "bot/"] }
+                : entry,
+          ),
+        ),
+      ],
+      [
+        "execution-engine-dag",
+        "removed bucket",
+        mutateRanks("execution-engine-dag", (ranks) =>
+          ranks.map((entry) =>
+            entry.rank === 7
+              ? { ...entry, buckets: entry.buckets.filter((b) => b !== "commands/") }
+              : entry,
+          ),
+        ),
+      ],
+      [
+        "execution-engine-dag",
+        "moved bucket",
+        mutateRanks("execution-engine-dag", (ranks) =>
+          ranks.map((entry) =>
+            entry.rank === 7
+              ? { ...entry, buckets: entry.buckets.filter((b) => b !== "commands/") }
+              : entry.rank === 8
+                ? { ...entry, buckets: [...entry.buckets, "commands/"] }
+                : entry,
+          ),
+        ),
+      ],
+    ] as const;
+
+    for (const [id, scenario, mutated] of rankMutations) {
+      expect(
+        cli.evaluateRatchetExpansion({ basePolicy, candidatePolicy: mutated }),
+        `${id}: ${scenario}`,
+      ).toContainEqual(
+        expect.objectContaining({
+          details: { label: `directoryRanks.${id}.ranks` },
+          severity: "error",
+        }),
+      );
+    }
+
+    const kit = candidatePolicy.testkitIsolation as Record<string, unknown>;
+    for (const [label, nextKit] of [
+      ["testkitIsolation", undefined],
+      ["testkitIsolation.productionRoots", { ...kit, productionRoots: ["apps/*/src"] }],
+      ["testkitIsolation.testkitMatchers", { ...kit, testkitMatchers: [] }],
+      ["testkitIsolation.allowedImports", { ...kit, allowedImports: ["prod -> testkit"] }],
+    ] as const) {
+      expect(
+        cli.evaluateRatchetExpansion({
+          basePolicy,
+          candidatePolicy: { ...candidatePolicy, testkitIsolation: nextKit },
+        }),
+        label,
+      ).toContainEqual(expect.objectContaining({ details: { label }, severity: "error" }));
+    }
+  });
+
   it("skips the renamed file ceiling only during the verified topology transition", async () => {
     const { cli } = await loadModules();
     const live = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
       policyBaseline: string;
       directoryRanks: unknown[];
+      testkitIsolation: Record<string, unknown>;
       disallowedImports: Array<{ id: string; allowedEdges?: string[] }>;
       cycles: Array<{ allowedRuntimeCycles?: string[]; allowedTypeCycles?: string[] }>;
       packageManifestRules: Array<{ allowedPackages?: string[] }>;
@@ -1766,6 +1922,7 @@ describe("Monotonic merge-base ratchet enforcement", () => {
     const candidatePolicy = {
       policyBaseline: live.policyBaseline,
       directoryRanks: live.directoryRanks,
+      testkitIsolation: { ...live.testkitIsolation, allowedImports: [] },
       disallowedImports: live.disallowedImports.map((rule) => ({ ...rule, allowedEdges: [] })),
       cycles: live.cycles.map((rule) => ({
         ...rule,
@@ -1952,6 +2109,67 @@ describe("Monotonic merge-base ratchet enforcement", () => {
       ]),
     );
     expect(failures).toHaveLength(14);
+  });
+
+  it("rejects domain-topology-v2 ratchet weakening when testkitIsolation coverage is removed or narrowed", async () => {
+    const { cli } = await loadModules();
+    const basePolicy = {
+      policyBaseline: "domain-topology-v2",
+      testkitIsolation: {
+        productionRoots: ["apps/*/src", "packages/*/src"],
+        testkitMatchers: ["**/testkit/**", "**/testkit.*"],
+        allowedImports: [],
+      },
+    };
+    const baseKit = basePolicy.testkitIsolation;
+    for (const [label, nextKit] of [
+      ["testkitIsolation", undefined],
+      ["testkitIsolation.productionRoots", { ...baseKit, productionRoots: [] }],
+      ["testkitIsolation.productionRoots", { ...baseKit, productionRoots: ["apps/*/src"] }],
+      ["testkitIsolation.productionRoots", { ...baseKit, productionRoots: undefined }],
+      ["testkitIsolation.testkitMatchers", { ...baseKit, testkitMatchers: ["**/testkit/**"] }],
+      ["testkitIsolation.testkitMatchers", { ...baseKit, testkitMatchers: [] }],
+    ] as const) {
+      expect(
+        cli.evaluateRatchetExpansion({
+          basePolicy,
+          candidatePolicy: { ...basePolicy, testkitIsolation: nextKit },
+        }),
+        label,
+      ).toContainEqual(
+        expect.objectContaining({ rule: "ratchet-expansion", severity: "error", details: { label } }),
+      );
+    }
+
+    expect(
+      cli.evaluateRatchetExpansion({
+        basePolicy: { policyBaseline: "domain-topology-v2", testkitIsolation: { allowedImports: [] } },
+        candidatePolicy: {
+          policyBaseline: "domain-topology-v2",
+          testkitIsolation: { productionRoots: [], allowedImports: [] },
+        },
+      }),
+    ).toContainEqual(
+      expect.objectContaining({
+        rule: "ratchet-expansion",
+        severity: "error",
+        details: { label: "testkitIsolation.productionRoots" },
+      }),
+    );
+
+    expect(
+      cli.evaluateRatchetExpansion({
+        basePolicy,
+        candidatePolicy: {
+          policyBaseline: "domain-topology-v2",
+          testkitIsolation: {
+            productionRoots: [...baseKit.productionRoots, "packages/connectors/*/src"],
+            testkitMatchers: [...baseKit.testkitMatchers, "**/*.testkit.*"],
+            allowedImports: [],
+          },
+        },
+      }),
+    ).toEqual([]);
   });
 
   it("enforces git merge-base ratchet check via CLI (--base-ref, --base-policy, --no-check-merge-base, renames, and missing base policy)", () => {
