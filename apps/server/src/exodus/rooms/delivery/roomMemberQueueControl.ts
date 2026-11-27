@@ -1,7 +1,6 @@
 import {
   type BotId,
   type CommandEnvelope,
-  type ExecutionBindingProjection,
   RoomClearMemberQueueCommand,
   RoomClearMemberQueueResult,
   type RoomId,
@@ -16,8 +15,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ThreadManagementService } from "../../../orchestration-v2/threads/ThreadManagementService.ts";
 import { CommandAdmission } from "../../admission/CommandAdmission.ts";
 import { admitNativeBindingControl } from "../../admission/nativeBindingControl.ts";
-import { hasActiveProjectGrantInTx } from "../../main/mainStore.ts";
-import { invalidRoomTarget, readActiveRoomBotIds } from "../admission/roomMemberBindings.ts";
+import {
+  invalidRoomTarget,
+  readActiveRoomBotIds,
+  readCurrentRoomMemberBinding,
+  resolveRoomMemberProjectScope,
+} from "../admission/roomMemberBindings.ts";
 import { readRoomByIdInTx } from "../crud/roomStore.ts";
 
 export type RoomMemberQueueCommandTag =
@@ -38,29 +41,23 @@ const resolveRoomMemberQueueTarget = Effect.fn("RoomMemberQueueControl.resolveTa
   if (room === undefined || !(yield* readActiveRoomBotIds(room)).has(botId)) {
     return yield* Effect.fail(invalidRoomTarget);
   }
-  if (room.projectId !== null && !(yield* hasActiveProjectGrantInTx(botId, room.projectId))) {
-    return yield* Effect.fail({ _tag: "permission_denied" } as const);
-  }
-  const sql = yield* SqlClient.SqlClient;
-  const bindings = yield* sql<
-    Pick<ExecutionBindingProjection, "bindingId" | "threadId" | "projectId" | "status">
-  >`
-    SELECT b.binding_id AS bindingId, b.thread_id AS threadId, b.project_id AS projectId, b.status
-    FROM exodus_current_bindings AS pointer
-    JOIN exodus_execution_bindings AS b ON b.binding_id = pointer.binding_id
-    WHERE pointer.conversation_id = ${room.conversationId} AND pointer.bot_id = ${botId}
-      AND pointer.binding_kind = 'room_member'
-  `;
-  const target =
-    bindings.find((binding) => binding.projectId === room.projectId) ??
-    (bindings.length === 1 ? bindings[0] : undefined);
-  if (target === undefined) return yield* Effect.fail(invalidRoomTarget);
-  if (
-    target.projectId !== null &&
-    target.projectId !== room.projectId &&
-    !(yield* hasActiveProjectGrantInTx(botId, target.projectId))
-  ) {
-    return yield* Effect.fail({ _tag: "permission_denied" } as const);
+  const scopeProjectId = yield* resolveRoomMemberProjectScope(botId, room.projectId);
+  const target = yield* readCurrentRoomMemberBinding(room.conversationId, botId, scopeProjectId);
+  if (target === undefined) {
+    if (room.projectId !== null && scopeProjectId === null) {
+      const revokedBinding = yield* readCurrentRoomMemberBinding(
+        room.conversationId,
+        botId,
+        room.projectId,
+      );
+      if (
+        revokedBinding?.status === "invalidated" &&
+        revokedBinding.invalidationReason === "grant_revoked"
+      ) {
+        return yield* Effect.fail({ _tag: "permission_denied" } as const);
+      }
+    }
+    return yield* Effect.fail(invalidRoomTarget);
   }
   if (target.status !== "valid") {
     return yield* Effect.fail(invalidRoomTarget);

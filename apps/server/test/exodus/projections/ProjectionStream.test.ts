@@ -32,6 +32,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -728,43 +729,73 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
   }).pipe(Effect.provide(testLayer)),
 );
 
+const readinessFixtureTime = "2026-11-26T00:00:00.000Z";
+
+function makeReadinessTestProvider(status: ServerProvider["status"]): ServerProvider {
+  return {
+    instanceId: ProviderInstanceId.make("pi"),
+    driver: PI_DRIVER_KIND,
+    enabled: true,
+    installed: true,
+    version: "1.6.0",
+    status,
+    auth: { status: "authenticated", type: "pi" },
+    checkedAt: readinessFixtureTime,
+    models: [
+      {
+        slug: "anthropic/claude-sonnet",
+        name: "Claude Sonnet",
+        isCustom: false,
+        capabilities: null,
+      },
+    ],
+    slashCommands: [],
+    skills: [],
+  };
+}
+
+function makeLiveProviderRegistryLayer(
+  providersRef: Ref.Ref<ReadonlyArray<ServerProvider>>,
+  changesPubSub: PubSub.PubSub<ReadonlyArray<ServerProvider>>,
+  liveStream?: {
+    readonly activeQueueRef: Ref.Ref<Queue.Queue<ReadonlyArray<ServerProvider>> | undefined>;
+    readonly subscribedRef: Ref.Ref<Deferred.Deferred<void> | undefined>;
+  },
+) {
+  const streamChanges =
+    liveStream === undefined
+      ? Stream.fromPubSub(changesPubSub)
+      : Stream.unwrap(
+          Effect.gen(function* () {
+            const queue = yield* Queue.unbounded<ReadonlyArray<ServerProvider>>();
+            yield* Ref.set(liveStream.activeQueueRef, queue);
+            const ready = yield* Ref.getAndSet(liveStream.subscribedRef, undefined);
+            if (ready !== undefined) yield* Deferred.succeed(ready, undefined);
+            return Stream.fromQueue(queue);
+          }),
+        );
+  return Layer.merge(
+    testLayer,
+    Layer.mock(ProviderRegistry.ProviderRegistry)({
+      getProviders: Ref.get(providersRef),
+      streamChanges,
+    }),
+  );
+}
+
 it.effect(
   "streams versioned bot_readiness upsert and remove deltas across SQLite bot updates, removals, and live ProviderRegistry changes",
   () =>
     Effect.gen(function* () {
       const piInstance = ProviderInstanceId.make("pi");
       const targetBotId = BotId.make("bot:readiness-live");
-      const now = "2026-11-26T00:00:00.000Z";
-      const makeProvider = (status: ServerProvider["status"]): ServerProvider => ({
-        instanceId: piInstance,
-        driver: PI_DRIVER_KIND,
-        enabled: true,
-        installed: true,
-        version: "1.6.0",
-        status,
-        auth: { status: "authenticated", type: "pi" },
-        checkedAt: now,
-        models: [
-          {
-            slug: "anthropic/claude-sonnet",
-            name: "Claude Sonnet",
-            isCustom: false,
-            capabilities: null,
-          },
-        ],
-        slashCommands: [],
-        skills: [],
-      });
+      const now = readinessFixtureTime;
 
-      const providersRef = yield* Ref.make<ReadonlyArray<ServerProvider>>([makeProvider("error")]);
+      const providersRef = yield* Ref.make<ReadonlyArray<ServerProvider>>([
+        makeReadinessTestProvider("error"),
+      ]);
       const changesPubSub = yield* PubSub.unbounded<ReadonlyArray<ServerProvider>>();
-      const liveTestLayer = Layer.merge(
-        testLayer,
-        Layer.mock(ProviderRegistry.ProviderRegistry)({
-          getProviders: Ref.get(providersRef),
-          streamChanges: Stream.fromPubSub(changesPubSub),
-        }),
-      );
+      const liveTestLayer = makeLiveProviderRegistryLayer(providersRef, changesPubSub);
 
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -829,7 +860,7 @@ it.effect(
         yield* Deferred.await(initialReadySeen);
 
         // Same readiness emitted twice via ProviderRegistry -> only first produces a delta.
-        const readyProviders = [makeProvider("ready")];
+        const readyProviders = [makeReadinessTestProvider("ready")];
         yield* Ref.set(providersRef, readyProviders);
         yield* PubSub.publish(changesPubSub, readyProviders);
         yield* PubSub.publish(changesPubSub, readyProviders);
@@ -904,6 +935,384 @@ it.effect(
               },
             },
           },
+        });
+      }).pipe(Effect.provide(liveTestLayer));
+    }),
+);
+
+it.effect(
+  "updates bot_readiness on reconnect at the same SQLite sequence after a disconnected provider change and delivers subsequent live changes",
+  () =>
+    Effect.gen(function* () {
+      const piInstance = ProviderInstanceId.make("pi");
+      const targetBotId = BotId.make("bot:readiness-reconnect");
+      const now = readinessFixtureTime;
+      const providersRef = yield* Ref.make<ReadonlyArray<ServerProvider>>([
+        makeReadinessTestProvider("error"),
+      ]);
+      const changesPubSub = yield* PubSub.unbounded<ReadonlyArray<ServerProvider>>();
+      const activeQueueRef = yield* Ref.make<Queue.Queue<ReadonlyArray<ServerProvider>> | undefined>(
+        undefined,
+      );
+      const subscribedRef = yield* Ref.make<Deferred.Deferred<void> | undefined>(undefined);
+      const liveTestLayer = makeLiveProviderRegistryLayer(providersRef, changesPubSub, {
+        activeQueueRef,
+        subscribedRef,
+      });
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const events = yield* OrchestrationEventStore;
+
+        const botCreated = {
+          botId: targetBotId,
+          name: "Reconnect Bot",
+          avatar: null,
+          identityColor: "blue",
+          lifecycle: "active" as const,
+          deletionBarrierAt: null,
+          isMain: true,
+          defaultModel: { instanceId: piInstance, model: "anthropic/claude-sonnet", effort: null },
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        };
+        yield* sql`
+          INSERT INTO exodus_bots (
+            bot_id, name, avatar, identity_color, lifecycle, deletion_barrier_at, is_main,
+            default_provider_instance_id, default_model, default_effort, version, created_at, updated_at
+          ) VALUES (
+            ${targetBotId}, 'Reconnect Bot', NULL, 'blue', 'active', NULL, 1,
+            ${piInstance}, 'anthropic/claude-sonnet', NULL, 1, ${now}, ${now}
+          )
+        `;
+        yield* events.appendExodusEvents([
+          {
+            eventId: EventId.make("evt-readiness-reconnect-create"),
+            requestId: null,
+            occurredAt: now,
+            change: { kind: "upsert", entity: { entity: "bot", value: botCreated } },
+          },
+        ]);
+
+        const subscribeInitial = yield* makeProjectionSubscription();
+        const initialSynced = yield* Deferred.make<void>();
+        const initialListenerReady = yield* Deferred.make<void>();
+        yield* Ref.set(subscribedRef, initialListenerReady);
+        const initialFiber = yield* subscribeInitial({ after: null }).pipe(
+          Stream.tap((item) =>
+            item.kind === "synchronized" ? Deferred.succeed(initialSynced, undefined) : Effect.void,
+          ),
+          Stream.take(3),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(initialSynced);
+        yield* Deferred.await(initialListenerReady);
+
+        const readyProviders = [makeReadinessTestProvider("ready")];
+        yield* Ref.set(providersRef, readyProviders);
+        const initialQueue = yield* Ref.get(activeQueueRef);
+        if (initialQueue === undefined) return yield* Effect.die("Expected initial provider queue");
+        yield* Queue.offer(initialQueue, readyProviders);
+        const initialItems = Array.from(yield* Fiber.join(initialFiber));
+        const liveDelta = initialItems[2];
+        if (liveDelta?.kind !== "delta") {
+          return yield* Effect.die("Expected initial live bot_readiness delta");
+        }
+        expect(liveDelta.delta.event.change).toMatchObject({
+          kind: "upsert",
+          entity: {
+            entity: "bot_readiness",
+            version: 1,
+            value: { botId: targetBotId, status: "ready", reason: null },
+          },
+        });
+        const disconnectCursor = liveDelta.delta.cursor;
+
+        // Provider turns unready while zero subscriptions are active and SQLite sequence stays unchanged.
+        yield* Ref.set(providersRef, [makeReadinessTestProvider("error")]);
+
+        const subscribeReconnect = yield* makeProjectionSubscription();
+        const reconnectSynced = yield* Deferred.make<void>();
+        const reconnectListenerReady = yield* Deferred.make<void>();
+        yield* Ref.set(subscribedRef, reconnectListenerReady);
+        const reconnectFiber = yield* subscribeReconnect({ after: disconnectCursor }).pipe(
+          Stream.tap((item) =>
+            item.kind === "synchronized"
+              ? Deferred.succeed(reconnectSynced, undefined)
+              : Effect.void,
+          ),
+          Stream.take(3),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(reconnectSynced);
+        yield* Deferred.await(reconnectListenerReady);
+
+        yield* Ref.set(providersRef, readyProviders);
+        const reconnectQueue = yield* Ref.get(activeQueueRef);
+        if (reconnectQueue === undefined) {
+          return yield* Effect.die("Expected reconnect provider queue");
+        }
+        yield* Queue.offer(reconnectQueue, readyProviders);
+
+        const [resumeDelta, synchronized, subsequentLiveDelta] = Array.from(
+          yield* Fiber.join(reconnectFiber),
+        );
+        expect(resumeDelta).toMatchObject({
+          kind: "delta",
+          delta: {
+            cursor: disconnectCursor,
+            event: {
+              change: {
+                kind: "upsert",
+                entity: {
+                  entity: "bot_readiness",
+                  version: 2,
+                  value: { botId: targetBotId, status: "unready", reason: "provider_unavailable" },
+                },
+              },
+            },
+          },
+        });
+        expect(synchronized).toEqual({ kind: "synchronized", cursor: disconnectCursor });
+        expect(subsequentLiveDelta).toMatchObject({
+          kind: "delta",
+          delta: {
+            cursor: disconnectCursor,
+            event: {
+              change: {
+                kind: "upsert",
+                entity: {
+                  entity: "bot_readiness",
+                  version: 3,
+                  value: { botId: targetBotId, status: "ready", reason: null },
+                },
+              },
+            },
+          },
+        });
+      }).pipe(Effect.provide(liveTestLayer));
+    }),
+);
+
+it.effect(
+  "emits authoritative bot_readiness on same-sequence reconnect when another subscriber observed the provider change while disconnected",
+  () =>
+    Effect.gen(function* () {
+      const piInstance = ProviderInstanceId.make("pi");
+      const targetBotId = BotId.make("bot:readiness-concurrent");
+      const now = readinessFixtureTime;
+      const providersRef = yield* Ref.make<ReadonlyArray<ServerProvider>>([
+        makeReadinessTestProvider("error"),
+      ]);
+      const changesPubSub = yield* PubSub.unbounded<ReadonlyArray<ServerProvider>>();
+      const activeQueueRef = yield* Ref.make<Queue.Queue<ReadonlyArray<ServerProvider>> | undefined>(
+        undefined,
+      );
+      const subscribedRef = yield* Ref.make<Deferred.Deferred<void> | undefined>(undefined);
+      const liveTestLayer = makeLiveProviderRegistryLayer(providersRef, changesPubSub, {
+        activeQueueRef,
+        subscribedRef,
+      });
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
+          INSERT INTO exodus_bots (
+            bot_id, name, avatar, identity_color, lifecycle, deletion_barrier_at, is_main,
+            default_provider_instance_id, default_model, default_effort, version, created_at, updated_at
+          ) VALUES (
+            ${targetBotId}, 'Concurrent Bot', NULL, 'sage', 'active', NULL, 1,
+            ${piInstance}, 'anthropic/claude-sonnet', NULL, 1, ${now}, ${now}
+          )
+        `;
+
+        const subscribeFirst = yield* makeProjectionSubscription();
+        const firstItems = Array.from(
+          yield* subscribeFirst({ after: null }).pipe(Stream.take(2), Stream.runCollect),
+        );
+        const firstSnapshot = firstItems[0];
+        if (firstSnapshot?.kind !== "snapshot") {
+          return yield* Effect.die("Expected baseline snapshot");
+        }
+        const disconnectCursor = firstSnapshot.snapshot.cursor;
+
+        // Second subscriber stays connected and observes the provider turning ready while the first client is offline.
+        const subscribeSecond = yield* makeProjectionSubscription();
+        const secondSynced = yield* Deferred.make<void>();
+        const secondListenerReady = yield* Deferred.make<void>();
+        yield* Ref.set(subscribedRef, secondListenerReady);
+        const secondFiber = yield* subscribeSecond({ after: null }).pipe(
+          Stream.tap((item) =>
+            item.kind === "synchronized" ? Deferred.succeed(secondSynced, undefined) : Effect.void,
+          ),
+          Stream.take(3),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(secondSynced);
+        yield* Deferred.await(secondListenerReady);
+
+        const readyProviders = [makeReadinessTestProvider("ready")];
+        yield* Ref.set(providersRef, readyProviders);
+        const secondQueue = yield* Ref.get(activeQueueRef);
+        if (secondQueue === undefined) return yield* Effect.die("Expected second provider queue");
+        yield* Queue.offer(secondQueue, readyProviders);
+        const secondItems = Array.from(yield* Fiber.join(secondFiber));
+        expect(secondItems[2]).toMatchObject({
+          kind: "delta",
+          delta: {
+            cursor: disconnectCursor,
+            event: {
+              change: {
+                kind: "upsert",
+                entity: {
+                  entity: "bot_readiness",
+                  version: 1,
+                  value: { botId: targetBotId, status: "ready", reason: null },
+                },
+              },
+            },
+          },
+        });
+
+        // Disconnected first client reconnects at the same SQLite sequence and receives the authoritative ready state.
+        const subscribeReconnect = yield* makeProjectionSubscription();
+        const [resumeDelta, synchronized] = Array.from(
+          yield* subscribeReconnect({ after: disconnectCursor }).pipe(
+            Stream.take(2),
+            Stream.runCollect,
+          ),
+        );
+        expect(resumeDelta).toMatchObject({
+          kind: "delta",
+          delta: {
+            cursor: disconnectCursor,
+            event: {
+              change: {
+                kind: "upsert",
+                entity: {
+                  entity: "bot_readiness",
+                  version: 1,
+                  value: { botId: targetBotId, status: "ready", reason: null },
+                },
+              },
+            },
+          },
+        });
+        expect(synchronized).toEqual({ kind: "synchronized", cursor: disconnectCursor });
+      }).pipe(Effect.provide(liveTestLayer));
+    }),
+);
+
+it.effect(
+  "reconciles bot_readiness on reconnect when a disconnected provider change coincides with bot metadata SQLite events",
+  () =>
+    Effect.gen(function* () {
+      const piInstance = ProviderInstanceId.make("pi");
+      const targetBotId = BotId.make("bot:readiness-replay-sync");
+      const now = readinessFixtureTime;
+      const providersRef = yield* Ref.make<ReadonlyArray<ServerProvider>>([
+        makeReadinessTestProvider("error"),
+      ]);
+      const changesPubSub = yield* PubSub.unbounded<ReadonlyArray<ServerProvider>>();
+      const liveTestLayer = makeLiveProviderRegistryLayer(providersRef, changesPubSub);
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const events = yield* OrchestrationEventStore;
+
+        const botV1 = {
+          botId: targetBotId,
+          name: "Replay Sync Bot",
+          avatar: null,
+          identityColor: "amber",
+          lifecycle: "active" as const,
+          deletionBarrierAt: null,
+          isMain: true,
+          defaultModel: { instanceId: piInstance, model: "anthropic/claude-sonnet", effort: null },
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        };
+        yield* sql`
+          INSERT INTO exodus_bots (
+            bot_id, name, avatar, identity_color, lifecycle, deletion_barrier_at, is_main,
+            default_provider_instance_id, default_model, default_effort, version, created_at, updated_at
+          ) VALUES (
+            ${targetBotId}, 'Replay Sync Bot', NULL, 'amber', 'active', NULL, 1,
+            ${piInstance}, 'anthropic/claude-sonnet', NULL, 1, ${now}, ${now}
+          )
+        `;
+        yield* events.appendExodusEvents([
+          {
+            eventId: EventId.make("evt-replay-sync-create"),
+            requestId: null,
+            occurredAt: now,
+            change: { kind: "upsert", entity: { entity: "bot", value: botV1 } },
+          },
+        ]);
+
+        const subscribeFirst = yield* makeProjectionSubscription();
+        const [snapshot] = Array.from(
+          yield* subscribeFirst({ after: null }).pipe(Stream.take(2), Stream.runCollect),
+        );
+        if (snapshot?.kind !== "snapshot") return yield* Effect.die("Expected snapshot");
+        const disconnectCursor = snapshot.snapshot.cursor;
+
+        // While offline: provider becomes ready AND bot name changes (defaultModel stays unchanged).
+        yield* Ref.set(providersRef, [makeReadinessTestProvider("ready")]);
+        yield* sql`UPDATE exodus_bots SET name = 'Replay Sync Renamed', version = 2 WHERE bot_id = ${targetBotId}`;
+        yield* events.appendExodusEvents([
+          {
+            eventId: EventId.make("evt-replay-sync-rename"),
+            requestId: null,
+            occurredAt: now,
+            change: {
+              kind: "upsert",
+              entity: {
+                entity: "bot",
+                value: { ...botV1, name: "Replay Sync Renamed", version: EntityVersion.make(2) },
+              },
+            },
+          },
+        ]);
+
+        const subscribeReconnect = yield* makeProjectionSubscription();
+        const [botDelta, readinessDelta, synchronized] = Array.from(
+          yield* subscribeReconnect({ after: disconnectCursor }).pipe(
+            Stream.take(3),
+            Stream.runCollect,
+          ),
+        );
+        expect(botDelta).toMatchObject({
+          kind: "delta",
+          delta: {
+            cursor: { sequence: 2 },
+            event: { change: { kind: "upsert", entity: { entity: "bot" } } },
+          },
+        });
+        expect(readinessDelta).toMatchObject({
+          kind: "delta",
+          delta: {
+            cursor: { sequence: 2 },
+            event: {
+              change: {
+                kind: "upsert",
+                entity: {
+                  entity: "bot_readiness",
+                  version: 1,
+                  value: { botId: targetBotId, status: "ready", reason: null },
+                },
+              },
+            },
+          },
+        });
+        expect(synchronized).toEqual({
+          kind: "synchronized",
+          cursor: ProjectionCursor.make({ ...disconnectCursor, sequence: 2 }),
         });
       }).pipe(Effect.provide(liveTestLayer));
     }),

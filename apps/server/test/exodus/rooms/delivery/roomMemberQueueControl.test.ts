@@ -4,6 +4,7 @@ import {
   CommandId,
   MessageId,
   PI_DRIVER_KIND,
+  type ProjectId,
   ProviderInstanceId,
   ThreadId,
 } from "@exodus/contracts";
@@ -67,7 +68,9 @@ const layer = Layer.mergeAll(
   Layer.mock(ProviderRegistry)({}),
 ).pipe(Layer.provideMerge(database), Layer.provideMerge(NodeServices.layer));
 
-const seedRoom = Effect.fn("RoomQueueControlTest.seedRoom")(function* () {
+const seedRoom = Effect.fn("RoomQueueControlTest.seedRoom")(function* (
+  options: { readonly projectId?: ProjectId | null } = {},
+) {
   const sql = yield* SqlClient.SqlClient;
   const now = "2026-11-26T00:00:00.000Z";
   yield* Fixture.insertBot(Fixture.botId);
@@ -75,15 +78,15 @@ const seedRoom = Effect.fn("RoomQueueControlTest.seedRoom")(function* () {
   yield* sql`
     INSERT INTO projection_projects (
       project_id, title, workspace_root, scripts_json, created_at, updated_at
-    ) VALUES (
-      ${Fixture.projectA}, 'Room test project', '/tmp', '[]', ${now}, ${now}
-    )
+    ) VALUES
+      (${Fixture.projectA}, 'Room test project A', '/tmp', '[]', ${now}, ${now}),
+      (${Fixture.projectB}, 'Room test project B', '/tmp', '[]', ${now}, ${now})
   `;
   const { result: { room } } = yield* sql.withTransaction(createRoomInTx({
     name: "Queue control Room",
     coordinatorBotId: Fixture.otherBotId,
     memberBotIds: [Fixture.botId],
-    projectId: Fixture.projectA,
+    projectId: options.projectId === undefined ? Fixture.projectA : options.projectId,
   }));
   return room;
 });
@@ -91,20 +94,29 @@ const seedRoom = Effect.fn("RoomQueueControlTest.seedRoom")(function* () {
 const seedHeldQueue = Effect.fn("RoomQueueControlTest.seedHeldQueue")(function* (
   room: Effect.Success<ReturnType<typeof seedRoom>>,
   botId: BotId,
+  options: { readonly projectId?: ProjectId | null; readonly grant?: boolean } = {},
 ) {
   const sql = yield* SqlClient.SqlClient;
   const orchestrator = yield* OrchestratorV2;
-  const threadId = ThreadId.make(`room-thread:${botId}`);
-  const bindingId = BindingId.make(`room-binding:${botId}`);
-  yield* Fixture.grantProject(`room-project-grant:${botId}`, { botId });
+  const scopeProjectId = options.projectId === undefined ? room.projectId : options.projectId;
+  const shouldGrant = options.grant ?? (scopeProjectId !== null);
+  const scopeKey = scopeProjectId ?? "projectless";
+  const threadId = ThreadId.make(`room-thread:${room.roomId}:${botId}:${scopeKey}`);
+  const bindingId = BindingId.make(`room-binding:${room.roomId}:${botId}:${scopeKey}`);
+  if (shouldGrant && scopeProjectId !== null) {
+    yield* Fixture.grantProject(`room-project-grant:${room.roomId}:${botId}:${scopeProjectId}`, {
+      botId,
+      projectId: scopeProjectId,
+    });
+  }
   yield* Fixture.insertBinding({
     bindingId, threadId, botId, conversationId: room.conversationId,
-    kind: "room_member", projectId: room.projectId,
+    kind: "room_member", projectId: scopeProjectId,
   });
   yield* sql`
     INSERT INTO exodus_current_bindings
       (binding_id, conversation_id, bot_id, binding_kind, scope_project_id, version, updated_at)
-    VALUES (${bindingId}, ${room.conversationId}, ${botId}, 'room_member', ${room.projectId},
+    VALUES (${bindingId}, ${room.conversationId}, ${botId}, 'room_member', ${scopeProjectId},
       1, ${room.updatedAt})
   `;
   yield* orchestrator.dispatch({
@@ -112,7 +124,7 @@ const seedHeldQueue = Effect.fn("RoomQueueControlTest.seedHeldQueue")(function* 
     commandId: CommandId.make(`create:${threadId}`),
     threadId,
     title: "Room member",
-    projectId: Fixture.projectA,
+    projectId: scopeProjectId ?? Fixture.projectA,
     modelSelection,
     runtimeMode: "full-access",
     interactionMode: "default",
@@ -211,5 +223,134 @@ it.effect("rejects Room queue controls after project revocation or member remova
     }));
     const removed = yield* dispatchRoomDeliveryCommand(request("removed")).pipe(Effect.flip);
     expect(removed).toEqual({ _tag: "target_invalidated" });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  { command: RoomResumeMemberQueueCommand, resultKey: "resumedRunIds" },
+  { command: RoomClearMemberQueueCommand, resultKey: "cancelledRunIds" },
+] as const)(
+  "controls a valid projectless member queue ($command) when the Room has an ungranted mounted project",
+  ({ command, resultKey }) =>
+    Effect.gen(function* () {
+      const room = yield* seedRoom({ projectId: Fixture.projectA });
+      const { queuedRunId, ...target } = yield* seedHeldQueue(room, Fixture.botId, {
+        projectId: null,
+      });
+      const accepted = yield* dispatchRoomDeliveryCommand(
+        envelope(command, `projectless-mounted:${command}`, room.roomId, target.botId, 1),
+      );
+      expect(accepted.outcome).toEqual({
+        kind: "success",
+        value: { ...target, roomId: room.roomId, pauseVersion: 2, [resultKey]: [queuedRunId] },
+      });
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("never selects a binding from a different project scope via fallback", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const orchestrator = yield* OrchestratorV2;
+    const mountedRoom = yield* seedRoom({ projectId: Fixture.projectA });
+
+    // Ungranted mounted project resolves effective scope to null and must ignore a different project's binding.
+    const otherProjectTarget = yield* seedHeldQueue(mountedRoom, Fixture.botId, {
+      projectId: Fixture.projectB,
+      grant: true,
+    });
+    const untouchedOtherProject = yield* orchestrator.getThreadProjection(
+      otherProjectTarget.threadId,
+    );
+    const ungrantedWrongScope = yield* dispatchRoomDeliveryCommand(
+      envelope(
+        RoomResumeMemberQueueCommand,
+        "wrong-scope-project-b",
+        mountedRoom.roomId,
+        Fixture.botId,
+        1,
+      ),
+    ).pipe(Effect.flip);
+    expect(ungrantedWrongScope).toEqual({ _tag: "target_invalidated" });
+    expect(yield* orchestrator.getThreadProjection(otherProjectTarget.threadId)).toEqual(
+      untouchedOtherProject,
+    );
+
+    // Granted mounted project resolves effective scope to projectA and must ignore a projectless binding.
+    yield* seedHeldQueue(mountedRoom, Fixture.otherBotId, { projectId: null });
+    yield* Fixture.grantProject("grant-other-project-a", {
+      botId: Fixture.otherBotId,
+      projectId: Fixture.projectA,
+    });
+    const grantedMissingProjectBinding = yield* dispatchRoomDeliveryCommand(
+      envelope(
+        RoomClearMemberQueueCommand,
+        "wrong-scope-projectless",
+        mountedRoom.roomId,
+        Fixture.otherBotId,
+        1,
+      ),
+    ).pipe(Effect.flip);
+    expect(grantedMissingProjectBinding).toEqual({ _tag: "target_invalidated" });
+
+    // Projectless room must ignore a project-scoped binding.
+    const {
+      result: { room: projectlessRoom },
+    } = yield* sql.withTransaction(
+      createRoomInTx({
+        name: "Projectless Room",
+        coordinatorBotId: Fixture.otherBotId,
+        memberBotIds: [Fixture.botId],
+        projectId: null,
+      }),
+    );
+    yield* seedHeldQueue(projectlessRoom, Fixture.botId, {
+      projectId: Fixture.projectA,
+      grant: true,
+    });
+    const projectlessWrongScope = yield* dispatchRoomDeliveryCommand(
+      envelope(
+        RoomResumeMemberQueueCommand,
+        "projectless-room-wrong-scope",
+        projectlessRoom.roomId,
+        Fixture.botId,
+        1,
+      ),
+    ).pipe(Effect.flip);
+    expect(projectlessWrongScope).toEqual({ _tag: "target_invalidated" });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("explicitly rejects when no matching Room member binding exists or it is invalidated", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const room = yield* seedRoom({ projectId: Fixture.projectA });
+
+    const missingBinding = yield* dispatchRoomDeliveryCommand(
+      envelope(RoomResumeMemberQueueCommand, "missing-binding", room.roomId, Fixture.botId, 1),
+    ).pipe(Effect.flip);
+    expect(missingBinding).toEqual({ _tag: "target_invalidated" });
+
+    const invalidBindingId = BindingId.make("room-binding:invalidated");
+    const invalidThreadId = ThreadId.make("room-thread:invalidated");
+    yield* sql`
+      INSERT INTO exodus_execution_bindings (
+        binding_id, conversation_id, bot_id, kind, generation, project_id, cwd,
+        thread_id, status, invalidation_reason, version, created_at, updated_at
+      ) VALUES (
+        ${invalidBindingId}, ${room.conversationId}, ${Fixture.botId}, 'room_member', 1, NULL,
+        '/workspace', ${invalidThreadId}, 'invalidated', 'binding_reset', 1, ${room.updatedAt}, ${room.updatedAt}
+      )
+    `;
+    yield* sql`
+      INSERT INTO exodus_current_bindings
+        (binding_id, conversation_id, bot_id, binding_kind, scope_project_id, version, updated_at)
+      VALUES (${invalidBindingId}, ${room.conversationId}, ${Fixture.botId}, 'room_member', NULL,
+        1, ${room.updatedAt})
+    `;
+
+    const invalidated = yield* dispatchRoomDeliveryCommand(
+      envelope(RoomClearMemberQueueCommand, "invalidated-binding", room.roomId, Fixture.botId, 1),
+    ).pipe(Effect.flip);
+    expect(invalidated).toEqual({ _tag: "target_invalidated" });
   }).pipe(Effect.provide(layer)),
 );

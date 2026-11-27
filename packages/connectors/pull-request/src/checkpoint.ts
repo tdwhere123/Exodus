@@ -14,7 +14,7 @@ import {
   pullRequestEntityKey,
 } from "./snapshot.ts";
 
-export const MAX_CURSOR_TOKEN_LENGTH = 4096;
+const MAX_CURSOR_TOKEN_LENGTH = 4096;
 
 const PullRequestCursorCheckpoint = Schema.Struct({
   v: Schema.Literal(1),

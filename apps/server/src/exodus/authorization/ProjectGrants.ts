@@ -142,7 +142,7 @@ export const grantBotProject = Effect.fn("ExodusProjectGrants.grant")(function* 
   return { value: grant, changes: [grantChange(grant)], effects: [] as const };
 });
 
-export const revokeBotProject = Effect.fn("ExodusProjectGrants.revoke")(function* (
+const revokeBotProject = Effect.fn("ExodusProjectGrants.revoke")(function* (
   envelope: CommandEnvelope<typeof RevokeBotProjectCommand>,
 ) {
   const payload = yield* decodeProjectGrantPayload(envelope.payload);

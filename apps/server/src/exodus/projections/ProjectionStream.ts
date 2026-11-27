@@ -120,15 +120,16 @@ const createReplayTailStream = (deps: {
   const advanceTailStep = Effect.fnUntraced(function* (state: ReplayCursorState) {
     const { sequence, replayHead } = state;
     if (replayHead === sequence) {
-      yield* deps.sql
+      const readinessDeltas = yield* deps.sql
         .withTransaction(
-          deps.readinessTracker.ensureMissingBotsFromDatabaseInTx(deps.sql, currentProviders),
+          deps.readinessTracker.reconcileOnResumeInTx(deps.sql, sequence, currentProviders),
         )
         .pipe(NodeSqliteClient.readOnly);
-      return [
-        [{ kind: "synchronized", cursor: deps.makeCursor(sequence) }],
-        Option.some({ sequence, replayHead: null }),
-      ] as const;
+      const resumeItems: Array<DomainProjectionStreamItem> = [
+        ...readinessDeltas.map((delta): DomainProjectionStreamItem => ({ kind: "delta", delta })),
+        { kind: "synchronized", cursor: deps.makeCursor(sequence) },
+      ];
+      return [resumeItems, Option.some({ sequence, replayHead: null })] as const;
     }
 
     const step = yield* deps.sql
@@ -147,6 +148,7 @@ const createReplayTailStream = (deps: {
               rowSequence,
               event,
               currentProviders,
+              replayHead !== null,
             );
             for (const delta of readinessDeltas) items.push({ kind: "delta", delta });
           }
@@ -205,7 +207,7 @@ const createInitialSnapshotStream = (deps: {
           .withTransaction(
             Effect.gen(function* () {
               const { head } = yield* readStreamBoundsInTx(deps.events);
-              yield* deps.readinessTracker.seedFromDatabaseInTx(deps.sql, deps.providers);
+              yield* deps.readinessTracker.seedFromDatabaseInTx(deps.sql, head, deps.providers);
               return yield* readSnapshotPages(
                 deps.sql,
                 deps.makeCursor(head),
@@ -236,7 +238,7 @@ export const makeProjectionSubscription = Effect.fn("ExodusProjection.makeSubscr
           );
           const wakeups = yield* openStreamWakeups(commits, readProviderChangesStream(registry));
           const initialProviders = yield* readInitialProviders(registry);
-          const readinessTracker = createBotReadinessDeltaTracker(streamId);
+          const readinessTracker = createBotReadinessDeltaTracker(streamId, events);
           const makeCursor = (sequence: number) => ProjectionCursor.make({ streamId, sequence });
           const tailEventStream = createReplayTailStream({
             sql,

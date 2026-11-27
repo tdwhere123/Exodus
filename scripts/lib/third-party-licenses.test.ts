@@ -551,6 +551,34 @@ describe("third-party license generation", () => {
     expect(manifest.entries.some((entry) => entry.name === localFilePackage)).toBe(false);
     expect(manifest.entries.some((entry) => entry.name === "demo-dependency")).toBe(true);
   });
+
+  it("treats workspace packages under packages/connectors/* as first-party", async () => {
+    const fixture = await createFixture();
+    const connectorDirs = ["issue", "pull-request", "webhook"] as const;
+    const bundledModuleIds: string[] = [];
+
+    for (const dir of connectorDirs) {
+      const workspaceRoot = NodePath.join(REPOSITORY_ROOT, "packages/connectors", dir);
+      const linkPath = NodePath.join(fixture.root, "node_modules", "@exodus", `connector-${dir}`);
+      await NodeFSP.mkdir(NodePath.dirname(linkPath), { recursive: true });
+      await NodeFSP.symlink(workspaceRoot, linkPath);
+      bundledModuleIds.push(NodePath.join(linkPath, "package.json"));
+    }
+
+    const manifest = await generateThirdPartyLicenseManifest({
+      configFile: fixture.configFile,
+      packageManifests: [{ bundle: "web", path: fixture.appManifest }],
+      bundledModuleIds,
+      bundleName: "web",
+    });
+
+    for (const dir of connectorDirs) {
+      expect(manifest.entries.some((entry) => entry.name === `@exodus/connector-${dir}`)).toBe(
+        false,
+      );
+    }
+    expect(manifest.entries.some((entry) => entry.name === "demo-dependency")).toBe(true);
+  });
 });
 
 async function findInstalledPackageRoot(name: string): Promise<string> {

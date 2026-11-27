@@ -7,7 +7,6 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import type { CommandWrite } from "../admission/CommandAdmission.ts";
 import { updateBotDefaultModelInTx } from "../bots/botStore.ts";
 
 const decodeUpdateModel = Schema.decodeUnknownEffect(MainUpdateModelPayload);
@@ -37,9 +36,3 @@ export const applyUpdateMainModelCommand = Effect.fn("ExodusMainCommands.updateM
     effects: [] as const,
   };
 });
-
-export function buildMainModelCommandWrite(
-  envelope: CommandEnvelope<typeof MainUpdateModelCommand>,
-): CommandWrite<typeof MainUpdateModelCommand> {
-  return applyUpdateMainModelCommand(envelope);
-}

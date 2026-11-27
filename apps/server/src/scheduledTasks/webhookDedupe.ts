@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { renderWebhookPrompt, type WebhookRequest } from "./webhookTemplate.ts";
 
-export function webhookDedupeKey(template: string | undefined, request: WebhookRequest): string {
+function webhookDedupeKey(template: string | undefined, request: WebhookRequest): string {
   if (template === undefined) return "";
   const rendered = renderWebhookPrompt(template, request, "", true);
   return rendered.missing.length > 0 || rendered.prompt === ""

@@ -15,7 +15,7 @@ import * as Schema from "effect/Schema";
 const strictStruct = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
   Schema.Struct(fields).annotate({ parseOptions: { onExcessProperty: "error" } });
 
-export const OBSERVATION_SOURCE_KIND_PATTERN =
+const OBSERVATION_SOURCE_KIND_PATTERN =
   /^[a-z](?:[a-z0-9-]*[a-z0-9])?\.[a-z](?:[a-z0-9-]*[a-z0-9])?$/;
 
 export const ObservationSourceKind = Schema.String.check(
@@ -233,7 +233,7 @@ function toRegistryService(
   });
 }
 
-export const makeEnvironmentSourceRegistryService = (
+const makeEnvironmentSourceRegistryService = (
   definitions: ReadonlyArray<AnyEnvironmentSourceDefinition>,
 ): Effect.Effect<EnvironmentSourceRegistry["Service"], DuplicateObservationSourceKindError> => {
   const built = buildDefinitionMap(definitions);

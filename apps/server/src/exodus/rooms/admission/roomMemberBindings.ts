@@ -64,6 +64,33 @@ export const readActiveRoomBotIds = Effect.fn("RoomMemberBindings.activeBots")(f
   return new Set(rows.map(({ botId }) => botId));
 });
 
+export const resolveRoomMemberProjectScope = Effect.fn("RoomMemberBindings.resolveScope")(
+  function* (botId: BotId, scope: ProjectId | null) {
+    return scope !== null && (yield* hasActiveProjectGrantInTx(botId, scope)) ? scope : null;
+  },
+);
+
+export const readCurrentRoomMemberBinding = Effect.fn("RoomMemberBindings.readCurrentBinding")(
+  function* (
+    conversationId: Room["conversationId"],
+    botId: BotId,
+    scopeProjectId: ProjectId | null,
+  ) {
+    const sql = yield* SqlClient.SqlClient;
+    const [pointer] = yield* sql<RoomMemberBinding & { pointerVersion: number }>`
+      SELECT b.binding_id AS bindingId, b.conversation_id AS conversationId, b.bot_id AS botId,
+             b.kind, b.generation, b.project_id AS projectId, b.cwd, b.thread_id AS threadId,
+             b.status, b.invalidation_reason AS invalidationReason, b.version,
+             b.created_at AS createdAt, b.updated_at AS updatedAt, pointer.version AS pointerVersion
+      FROM exodus_current_bindings AS pointer
+      JOIN exodus_execution_bindings AS b ON b.binding_id = pointer.binding_id
+      WHERE pointer.conversation_id = ${conversationId} AND pointer.bot_id = ${botId}
+        AND pointer.binding_kind = 'room_member' AND pointer.scope_project_id IS ${scopeProjectId}
+    `;
+    return pointer;
+  },
+);
+
 export const readRoomMemberTarget = Effect.fn("RoomMemberBindings.readTarget")(function* (
   room: Room,
   botId: BotId,
@@ -79,18 +106,8 @@ export const readRoomMemberTarget = Effect.fn("RoomMemberBindings.readTarget")(f
     WHERE room_id = ${room.roomId} AND bot_id = ${botId} AND status = 'active'
   `;
   if (member === undefined) return yield* Effect.fail(invalidRoomTarget);
-  const projectId =
-    scope !== null && (yield* hasActiveProjectGrantInTx(botId, scope)) ? scope : null;
-  const [pointer] = yield* sql<RoomMemberBinding & { pointerVersion: number }>`
-    SELECT b.binding_id AS bindingId, b.conversation_id AS conversationId, b.bot_id AS botId,
-           b.kind, b.generation, b.project_id AS projectId, b.cwd, b.thread_id AS threadId,
-           b.status, b.invalidation_reason AS invalidationReason, b.version,
-           b.created_at AS createdAt, b.updated_at AS updatedAt, pointer.version AS pointerVersion
-    FROM exodus_current_bindings AS pointer
-    JOIN exodus_execution_bindings AS b ON b.binding_id = pointer.binding_id
-    WHERE pointer.conversation_id = ${room.conversationId} AND pointer.bot_id = ${botId}
-      AND pointer.binding_kind = 'room_member' AND pointer.scope_project_id IS ${projectId}
-  `;
+  const projectId = yield* resolveRoomMemberProjectScope(botId, scope);
+  const pointer = yield* readCurrentRoomMemberBinding(room.conversationId, botId, projectId);
   if (pointer?.status === "valid") {
     return {
       bot,

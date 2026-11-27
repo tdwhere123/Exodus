@@ -1164,3 +1164,90 @@ it("applies versioned bot_readiness upserts and removals monotonically across sa
   );
   expect(removed.botReadiness["bot-1"]).toBeUndefined();
 });
+
+it("applies bot_readiness updates across same-sequence reconnects and subsequent live changes", () => {
+  const ready = decodeReadiness({
+    botId: "bot-1",
+    status: "ready",
+    model: { instanceId: "pi", model: "local/model", effort: "medium" },
+    reason: null,
+  });
+  const unready = decodeReadiness({
+    botId: "bot-1",
+    status: "unready",
+    model: { instanceId: "pi", model: "local/model", effort: "medium" },
+    reason: "provider_unavailable",
+  });
+
+  const beforeDisconnect = foldDomainProjectionStream([
+    snapshot(5, { bots: [bot(1)], botReadiness: [unready] }),
+    delta(5, { kind: "upsert", entity: { entity: "bot_readiness", value: ready, version: 1 } }),
+    delta(5, { kind: "upsert", entity: { entity: "bot_readiness", value: unready, version: 2 } }),
+  ]);
+  expect(beforeDisconnect.botReadiness["bot-1"]).toEqual(unready);
+  expect(beforeDisconnect.watermarks["bot_readiness:bot-1"]).toBe(2);
+
+  // Reconnect at the same SQLite sequence receives server-monotonic version 3 and then live version 4.
+  const reconnected = foldDomainProjectionStream(
+    [
+      delta(5, { kind: "upsert", entity: { entity: "bot_readiness", value: ready, version: 3 } }),
+      decodeItem({ kind: "synchronized", cursor: cursor(5) }),
+      delta(5, { kind: "upsert", entity: { entity: "bot_readiness", value: unready, version: 4 } }),
+    ],
+    beforeDisconnect,
+  );
+  expect(reconnected.cursor).toEqual(cursor(5));
+  expect(reconnected.botReadiness["bot-1"]).toEqual(unready);
+  expect(reconnected.watermarks["bot_readiness:bot-1"]).toBe(4);
+});
+
+it("resets bot_readiness watermarks across snapshot recovery so fresh stream versions apply", () => {
+  const ready = decodeReadiness({
+    botId: "bot-1",
+    status: "ready",
+    model: { instanceId: "pi", model: "local/model", effort: "medium" },
+    reason: null,
+  });
+  const unready = decodeReadiness({
+    botId: "bot-1",
+    status: "unready",
+    model: { instanceId: "pi", model: "local/model", effort: "medium" },
+    reason: "provider_unavailable",
+  });
+
+  const priorStream = foldDomainProjectionStream([
+    snapshot(5, { bots: [bot(1)], botReadiness: [ready] }),
+    delta(5, { kind: "upsert", entity: { entity: "bot_readiness", value: unready, version: 5 } }),
+    decodeItem({ kind: "snapshot_required", reason: "stream_changed" }),
+  ]);
+  expect(domainProjectionSubscribeRequest(priorStream)).toEqual({ after: null });
+  expect(priorStream.watermarks["bot_readiness:bot-1"]).toBe(5);
+
+  const recovered = foldDomainProjectionStream(
+    [
+      decodeItem({
+        kind: "snapshot",
+        page: 0,
+        last: true,
+        snapshot: {
+          cursor: cursor(1, "stream-2"),
+          bots: [bot(1)],
+          grants: [],
+          conversations: [],
+          bindings: [],
+          currentBindings: [],
+          botReadiness: [ready],
+        },
+      }),
+      delta(
+        1,
+        { kind: "upsert", entity: { entity: "bot_readiness", value: unready, version: 1 } },
+        "stream-2",
+      ),
+    ],
+    priorStream,
+  );
+  expect(recovered.cursor).toEqual(cursor(1, "stream-2"));
+  expect(recovered.botReadiness["bot-1"]).toEqual(unready);
+  expect(recovered.watermarks["bot_readiness:bot-1"]).toBe(1);
+});

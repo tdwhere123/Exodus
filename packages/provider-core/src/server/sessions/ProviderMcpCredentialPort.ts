@@ -52,4 +52,4 @@ export class ProviderMcpCredentialPort extends Context.Service<
       operationId: string,
     ) => Effect.Effect<void>;
   }
->()("@exodus/provider-core/server/ProviderMcpCredentialPort") {}
+>()("@exodus/provider-core/server/sessions/ProviderMcpCredentialPort") {}

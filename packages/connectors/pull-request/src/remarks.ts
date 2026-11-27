@@ -13,7 +13,7 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-export const MAX_REMARK_SNIPPET_LENGTH = 200;
+const MAX_REMARK_SNIPPET_LENGTH = 200;
 export const MAX_LATEST_REMARKS = 25;
 
 const strictStruct = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
@@ -76,7 +76,7 @@ export function normalizeIsoTimestamp(value: string | null | undefined): string 
   return trimmed.length === 0 ? null : toIsoUtc(trimmed);
 }
 
-export function parseTimestampEpochMs(value: string | null | undefined): number | null {
+function parseTimestampEpochMs(value: string | null | undefined): number | null {
   if (value === null || value === undefined) return null;
   return Option.match(DateTime.make(value), {
     onNone: () => null,
