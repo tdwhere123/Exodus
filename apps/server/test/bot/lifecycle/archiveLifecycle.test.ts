@@ -43,10 +43,8 @@ import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import * as ManagedProjectFolders from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
-import {
-  SourceAuthorization,
-  layer as authorizationLayer,
-} from "../../../src/access/disclosure/SourceAuthorization.ts";
+import { layerSourceAuthorizationWithFolders } from "../../access/session/Authorization.testkit.ts";
+import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { createBotInTx, readBotById } from "../../../src/bot/identity/botStore.ts";
 import {
   createRuleInTx,
@@ -95,7 +93,7 @@ const makeTestLayer = () =>
       } as unknown as ServerConfig.ServerConfig["Service"]);
       const dbLayer = Sqlite.layerFromPath(path.join(stateDir, "state.sqlite"));
       return Layer.mergeAll(
-        authorizationLayer.pipe(Layer.provide(foldersLayer)),
+        layerSourceAuthorizationWithFolders(foldersLayer),
         admissionLayer,
         PersonaDocuments.layer,
         layerBotLifecycleParticipants,

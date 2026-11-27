@@ -52,11 +52,13 @@ import { ProviderInstanceRegistry } from "../../../src/execution/provider/regist
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as CommandAdmission from "../../../src/execution/binding/CommandAdmission.ts";
 import { layerCommandHandlers, makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
+import { layerSnapshotPersonaVersions } from "../../../src/composition/runtime/runtimeLayer.ts";
 import {
   botId,
   grantProject,
   insertBot,
   insertConversation,
+  layerAccessPorts,
   layerNoScratchProjects,
   mainCaller,
   projectA,
@@ -116,11 +118,14 @@ const personaLayer = Layer.unwrap(
   }),
 ).pipe(Layer.provide(NodeServices.layer));
 
-const forkAdmissionLayer = Layer.merge(
+const forkSnapshotPersonas = layerSnapshotPersonaVersions.pipe(Layer.provide(personaLayer));
+
+const forkAdmissionLayer = Layer.mergeAll(
   CommandAdmission.layer.pipe(
-    Layer.provide(personaLayer),
+    Layer.provide(forkSnapshotPersonas),
     Layer.provide(Layer.merge(EventStore.layer, EffectOutbox.layer)),
   ),
+  forkSnapshotPersonas,
   EventStore.layer,
 );
 
@@ -148,8 +153,13 @@ const skillCatalogLayer = Layer.succeed(ExecutionSkillCatalog, [
   },
 ]);
 
+const forkAccessPorts = layerAccessPorts.pipe(
+  Layer.provide(Layer.merge(forkAdmissionLayer, layerNoScratchProjects)),
+);
+
 const forkServicesLayer = Layer.mergeAll(
-  SourceAuthorization.layer.pipe(Layer.provide(layerNoScratchProjects)),
+  SourceAuthorization.layer.pipe(Layer.provide(forkAccessPorts)),
+  forkAccessPorts,
   forkAdmissionLayer,
   personaLayer,
   skillCatalogLayer,

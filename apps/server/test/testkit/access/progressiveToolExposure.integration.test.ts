@@ -52,6 +52,12 @@ import { RemoteDelegation } from "../../../src/host/connection/peer/RemoteDelega
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import { PreviewManager } from "../../../src/workspace/preview/session/Manager.ts";
 import { ManagedProjectFolders } from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
+import { SourceAccessLookupPort } from "../../../src/access/disclosure/sourceAccessPorts.ts";
+import { McpObservationRuleAuthorizer } from "../../../src/access/session/McpAccess.ts";
+import {
+  layerMcpObservationRuleAuthorizer,
+  layerSourceAccessLookupPort,
+} from "../../../src/composition/runtime/accessHostPorts.ts";
 import { ProjectCloneTracker } from "../../../src/workspace/project/clone/ProjectCloneTracker.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { ProjectSetupScriptRunner } from "../../../src/workspace/project/worktrees/ProjectSetupScriptRunner.ts";
@@ -68,6 +74,7 @@ import { Workflows } from "../../../src/workflow/run/Workflows.ts";
 import { TaskFolders } from "../../../src/workspace/files/fs/TaskFolders.ts";
 import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
 import { layerCommandHandlers } from "../../../src/composition/runtime/CommandDispatch.ts";
+import { layerWorkerSnapshotAccess } from "../../../src/composition/runtime/runtimeLayer.ts";
 import {
   grantProject,
   mainCaller,
@@ -119,11 +126,18 @@ const progressiveRuntimeLayer = Layer.unwrap(
       namedProjectsRoot: "/fixture",
       isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
     });
-    const sourceAuthorization = SourceAuthorization.layer.pipe(Layer.provide(managedLayer));
     const documents = PersonaDocuments.layer;
     const commands = layerCommandHandlers.pipe(
       Layer.provideMerge(documents),
       Layer.provideMerge(admissionLayer),
+    );
+    const accessPorts = Layer.mergeAll(
+      layerSourceAccessLookupPort,
+      layerMcpObservationRuleAuthorizer,
+    ).pipe(Layer.provide(Layer.merge(commands, managedLayer)));
+    const sourceAuthorization = Layer.merge(
+      SourceAuthorization.layer.pipe(Layer.provide(accessPorts)),
+      accessPorts,
     );
     const contextLayer = ContextAssembler.layer.pipe(
       Layer.provide(PersonaLoader.layer),
@@ -131,7 +145,7 @@ const progressiveRuntimeLayer = Layer.unwrap(
       Layer.provideMerge(sourceAuthorization),
       Layer.provideMerge(documents),
     );
-    return Layer.mergeAll(commands, contextLayer).pipe(
+    return Layer.mergeAll(commands, contextLayer, layerWorkerSnapshotAccess).pipe(
       Layer.provideMerge(piTestServices),
       Layer.provideMerge(Sqlite.layerFromPath(path.join(stateDir, "state.sqlite"))),
       Layer.provideMerge(configLayer),
@@ -260,6 +274,8 @@ const startRealPiScenario = Effect.fn("ProgressiveExposure.start")(function* (in
   const sql = yield* SqlClient.SqlClient;
   const documents = yield* PersonaDocuments.PersonaDocuments;
   const sourceAuth = yield* SourceAuthorization.SourceAuthorization;
+  const sourceAccess = yield* SourceAccessLookupPort;
+  const mcpObservationRuleAuthorizer = yield* McpObservationRuleAuthorizer;
   const providerSessions = yield* McpProviderSessions.McpProviderSessions;
   const registrations = makeFullMcpRegistrations(() => projectA, input.onPullRequestList).pipe(
     Layer.provide(
@@ -268,6 +284,8 @@ const startRealPiScenario = Effect.fn("ProgressiveExposure.start")(function* (in
         Layer.succeed(SqlClient.SqlClient, sql),
         Layer.succeed(PersonaDocuments.PersonaDocuments, documents),
         Layer.succeed(SourceAuthorization.SourceAuthorization, sourceAuth),
+        Layer.succeed(SourceAccessLookupPort, sourceAccess),
+        Layer.succeed(McpObservationRuleAuthorizer, mcpObservationRuleAuthorizer),
         Layer.succeed(McpProviderSessions.McpProviderSessions, providerSessions),
       ),
     ),

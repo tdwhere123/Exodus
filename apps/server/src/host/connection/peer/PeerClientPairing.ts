@@ -20,7 +20,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
-import * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
+import * as EnvironmentAuth from "../../../protocol/auth/EnvironmentAuthTag.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 

@@ -39,7 +39,7 @@ import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import { isLocalLoopbackHost, isTailnetHost } from "@exodus/shared/hostClassification";
 
-import * as ServerSecretStore from "../../../access/secrets/ServerSecretStore.ts";
+import * as ServerSecretStore from "../../../platform/secrets/ServerSecretStoreTag.ts";
 import * as ServerEnvironment from "../endpoints/ServerEnvironment.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
 

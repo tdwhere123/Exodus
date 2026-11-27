@@ -22,12 +22,16 @@ import * as Schema from "effect/Schema";
 import type * as Tool from "effect/ai/Tool";
 
 import { runtimeModeRank } from "../../../protocol/command/delegatedTaskModes.ts";
-import { assertNotLinked } from "../../../transport/mcp/access/linkOrigin.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
-import { readCaller, unavailable } from "../../../transport/mcp/access/threadAccess.ts";
-import * as ThreadManagement from "../../../execution/engine/threads/ThreadManagementService.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
+import { PeerForwardingCallerPort } from "./peerRuntimePorts.ts";
+
+const unavailable = () =>
+  new OrchestratorMcpFailure({
+    code: "orchestration_error",
+    message: "The operation could not be completed.",
+  });
 
 // Match local waits: return before MCP client timeouts and T3 Connect's ~100 s idle drop.
 const DEFAULT_WAIT_TIMEOUT_MS = 30_000;
@@ -127,7 +131,7 @@ const make = Effect.gen(function* () {
   const peers = yield* PeerMcpClient.PeerMcpClient;
   const links = yield* PeerLinks.PeerLinks;
   const crypto = yield* Digest.Digest;
-  const threads = yield* ThreadManagement.ThreadManagementService;
+  const callerPort = yield* PeerForwardingCallerPort;
 
   /**
    * The caller's own limits and thread, which travel with every forwarded call: the peer sees only the
@@ -135,12 +139,7 @@ const make = Effect.gen(function* () {
    * link started never uses this environment's links, since the peer would see this
    * environment's session instead of that link, and its fence could not hold.
    */
-  const forwardingCaller = (scope: Scope) =>
-    readCaller().pipe(
-      Effect.tap((caller) => assertNotLinked(caller, "use this environment's links")),
-      Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
-      Effect.provideService(ThreadManagement.ThreadManagementService, threads),
-    );
+  const forwardingCaller = (scope: Scope) => callerPort.resolveForwardingCaller(scope);
 
   /**
    * Every caller here reaches the peer as the one link session, so a retry

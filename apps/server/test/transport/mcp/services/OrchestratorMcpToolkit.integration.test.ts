@@ -52,6 +52,10 @@ import {
 import * as ProviderRegistryMock from "../../../testkit/provider/providerRegistryMock.ts";
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
 import * as ScheduledTaskService from "../../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
+import {
+  layerMcpObservationRuleAuthorizer,
+  layerSecretRequestThreadPort,
+} from "../../../../src/composition/runtime/accessHostPorts.ts";
 import * as SecretRequests from "../../../../src/access/secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../../../../src/host/connection/peer/RemoteDelegation.ts";
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
@@ -283,11 +287,12 @@ describe("orchestrator MCP toolkit", () => {
         Layer.provide(
           Layer.mock(ProjectService.ProjectService)({ workspaceScanDirectory: Effect.succeed }),
         ),
+        Layer.provideMerge(layerMcpObservationRuleAuthorizer),
         Layer.provideMerge(
           SecretRequests.layer.pipe(
             Layer.provide(layerMemorySecretStore),
             Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
-            Layer.provide(layerOrchestration),
+            Layer.provide(layerSecretRequestThreadPort.pipe(Layer.provide(layerOrchestration))),
           ),
         ),
         Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),

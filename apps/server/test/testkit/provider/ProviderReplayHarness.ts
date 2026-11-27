@@ -30,8 +30,10 @@ import * as ContextAssembler from "../../../src/execution/context/ContextAssembl
 import * as PersonaLoader from "../../../src/bot/persona/service/personaLoader.ts";
 import * as PersonaDocuments from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as SourceAuthorization from "../../../src/access/disclosure/SourceAuthorization.ts";
-import { layerNoScratchProjects } from "../../access/session/Authorization.testkit.ts";
+import {
+  layerNoScratchProjects,
+  layerSourceAuthorizationWithFolders,
+} from "../../access/session/Authorization.testkit.ts";
 import * as VcsDriverRegistry from "../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
 import * as GitVcsDriver from "../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as VcsProcess from "../../../src/workspace/source-control/git/driver/VcsProcess.ts";
@@ -324,9 +326,9 @@ export function layerWithRegistry<Error>(
     makeReplayServerConfig(scenario.name).pipe(Effect.orDie),
   ).pipe(Layer.provide(NodeServices.layer));
   const layerDatabase = options.databaseLayer ?? SqlitePersistence.layerMemory;
-  const layerBoundAuthorization = SourceAuthorization.layer.pipe(
-    Layer.provide(Layer.merge(layerDatabase, layerNoScratchProjects)),
-  );
+  const layerBoundAuthorization = layerSourceAuthorizationWithFolders(
+    layerNoScratchProjects,
+  ).pipe(Layer.provide(layerDatabase));
   const layerAuthorization = options.executionMcp === undefined ? Layer.empty : layerBoundAuthorization;
   const layerTurnBoundPorts = options.executionMcp === undefined
     ? Layer.empty

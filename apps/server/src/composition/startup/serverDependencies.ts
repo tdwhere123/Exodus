@@ -167,6 +167,7 @@ import * as SourceControlBuiltInDrivers from "../drivers/sourceControlBuiltInDri
 import { BUILT_IN_SOURCE_CONTROL_DRIVER_LIST } from "../drivers/sourceControlDefinitions.ts";
 import type * as LegacyLayers from "../legacy/legacyLayers.ts";
 import type * as LegacyRoutes from "../legacy/legacyRoutes.ts";
+import * as AccessHostPorts from "../runtime/accessHostPorts.ts";
 import * as DatabaseStorage from "../runtime/maintenance/DatabaseStorage.ts";
 import * as StorageCleanup from "../runtime/maintenance/storageCleanup.ts";
 import * as RuntimeLayer from "../runtime/runtimeLayer.ts";
@@ -579,7 +580,9 @@ export const makeRuntimeDependencies = (input: {
   );
 
   const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
-    AgentAwarenessRelay.layer,
+    AgentAwarenessRelay.layer.pipe(
+      Layer.provide(AccessHostPorts.layerAgentAwarenessRuntimePort),
+    ),
     HeldHooksWaker.layer,
     layerThreadSettlementWorker,
     layerIdleCompactionWorker,
@@ -628,7 +631,9 @@ export const makeRuntimeDependencies = (input: {
     Layer.provideMerge(layerTaskFolders),
     Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
     Layer.provideMerge(Layer.merge(ProjectStore.layer, ThreadSearch.layer)),
-    Layer.provideMerge(SecretCheck.layer),
+    Layer.provideMerge(
+      SecretCheck.layer.pipe(Layer.provide(AccessHostPorts.layerSecretCheckProviderPort)),
+    ),
     Layer.provideMerge(layerSecretResolverProvided),
     // Above the settings it writes when a theme is applied.
     Layer.provideMerge(EnvironmentTheme.layer),
@@ -736,6 +741,7 @@ export const makeServerRoutes = (input: {
     McpHttpServer.layer.pipe(
       Layer.provide(RuntimeLayer.layerPersonaDocuments),
       Layer.provide(RuntimeLayer.layerSourceAuthorization),
+      Layer.provide(AccessHostPorts.layerMcpObservationRuleAuthorizer),
       Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
       Layer.provide(McpOAuth.layerMcpClientAuthenticator),
       Layer.provide(ProjectionStoreV2.layer),
@@ -749,9 +755,19 @@ export const makeServerRoutes = (input: {
       PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
     ),
     // delegate_task to a linked environment, from /mcp and the follower above.
-    Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+    Layer.provide(
+      RemoteDelegation.layer.pipe(
+        Layer.provide(
+          AccessHostPorts.layerRemoteDelegationRuntimePort.pipe(
+            Layer.provide(ProjectionStoreV2.layer),
+          ),
+        ),
+      ),
+    ),
     // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
-    Layer.provide(PeerLinkRequests.layer),
+    Layer.provide(
+      PeerLinkRequests.layer.pipe(Layer.provide(AccessHostPorts.layerPeerLinkThreadPort)),
+    ),
     // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.
     Layer.provide(layerPullRequestService),
     Layer.provide(ThreadIssueService.layer),
@@ -771,7 +787,11 @@ export const makeServerRoutes = (input: {
     Layer.provide(Layer.effect(PullRequestMutationSync, PullRequestSyncReactor.PullRequestSyncReactor)),
     // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
     Layer.provide(
-      Layer.mergeAll(PeerForwarding.layer, PeerThreadRelay.layer, PeerClientPairing.layer).pipe(
+      Layer.mergeAll(
+        PeerForwarding.layer.pipe(Layer.provide(AccessHostPorts.layerPeerForwardingCallerPort)),
+        PeerThreadRelay.layer,
+        PeerClientPairing.layer,
+      ).pipe(
         Layer.provideMerge(PeerMcpClient.layer),
         Layer.provideMerge(PeerLinks.layer),
       ),

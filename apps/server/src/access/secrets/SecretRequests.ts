@@ -13,7 +13,11 @@ import {
   type SecretReference,
   type SecretRequestAnswerInput,
 } from "@exodus/contracts/access";
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2ServerCommand,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 
 import * as Clock from "effect/Clock";
@@ -31,7 +35,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as Metrics from "../../platform/observability/Metrics.ts";
-import * as ThreadManagementService from "../../execution/engine/threads/ThreadManagementService.ts";
+import { isTerminalRunStatus } from "../../protocol/command/rpcCommandPolicy.ts";
 
 const SECRET_REF_PREFIX = "secret-ref:";
 const storeName = (ref: SecretRef) => `secret-request-${ref.slice(SECRET_REF_PREFIX.length)}`;
@@ -71,6 +75,53 @@ function answerValues(
   return entries;
 }
 
+export class SecretRequestThreadPortError extends Schema.TaggedError<SecretRequestThreadPortError>()(
+  "SecretRequestThreadPortError",
+  {
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return "Secret request thread runtime lookup failed.";
+  }
+}
+
+export interface SecretRequestThreadPortShape {
+  readonly getSecretRequestThreadState: (threadId: ThreadId) => Effect.Effect<
+    {
+      readonly projectId: ProjectId;
+      readonly runs: ReadonlyArray<OrchestrationV2Run>;
+      readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+    },
+    SecretRequestThreadPortError
+  >;
+  readonly recordSecretRequest: (
+    command: Extract<OrchestrationV2ServerCommand, { readonly type: "secret_request.record" }>,
+  ) => Effect.Effect<void, SecretRequestThreadPortError>;
+}
+
+const defaultSecretRequestThreadPort: SecretRequestThreadPortShape = {
+  getSecretRequestThreadState: () =>
+    Effect.fail(
+      new SecretRequestThreadPortError({
+        cause: "SecretRequestThreadPort is not configured.",
+      }),
+    ),
+  recordSecretRequest: () =>
+    Effect.fail(
+      new SecretRequestThreadPortError({
+        cause: "SecretRequestThreadPort is not configured.",
+      }),
+    ),
+};
+
+export const SecretRequestThreadPort = Context.Reference<SecretRequestThreadPortShape>(
+  "@exodus/server/access/secrets/SecretRequests/SecretRequestThreadPort",
+  {
+    defaultValue: () => defaultSecretRequestThreadPort,
+  },
+);
+
 export class SecretRequests extends Context.Service<
   SecretRequests,
   {
@@ -106,7 +157,11 @@ const make = Effect.gen(function* () {
   const store = yield* ServerSecretStore.ServerSecretStore;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+  const buildThreadPort = yield* SecretRequestThreadPort;
+  const resolveThreadPort = Effect.gen(function* () {
+    const callPort = yield* SecretRequestThreadPort;
+    return callPort !== defaultSecretRequestThreadPort ? callPort : buildThreadPort;
+  });
   const resolver = yield* SecretResolver.SecretResolver;
   // Beside the store's own files so the same owner-only directory and cleanup rules apply.
   const filesDir = store.directory === undefined ? undefined : path.join(store.directory, "files");
@@ -163,11 +218,9 @@ const make = Effect.gen(function* () {
       "orchestration_v2.thread_id": input.threadId,
       "secret_request.answer": input.answer.type,
     });
-    const records = yield* threadManagement
-      .getThreadRecords(input.threadId, ["runs", "turnItems"], {
-        turnItemTypes: ["secret_request"],
-        messageRoles: [],
-      })
+    const threadPort = yield* resolveThreadPort;
+    const records = yield* threadPort
+      .getSecretRequestThreadState(input.threadId)
       .pipe(Effect.mapError((cause) => new SecretRequestError({ reason: "load_failed", cause })));
     const item = records.turnItems.find((candidate) => candidate.id === input.turnItemId);
     if (item?.type !== "secret_request" || item.runId === null || item.nodeId === null) {
@@ -177,7 +230,7 @@ const make = Effect.gen(function* () {
       return yield* new SecretRequestError({ reason: "already_answered" });
     }
     const run = records.runs.find((candidate) => candidate.id === item.runId);
-    if (run === undefined || ThreadManagementService.isTerminalRunStatus(run.status)) {
+    if (run === undefined || isTerminalRunStatus(run.status)) {
       return yield* new SecretRequestError({ reason: "agent_stopped" });
     }
     // Create before recording so racing answers cannot overwrite values or show saved before storage.
@@ -195,7 +248,7 @@ const make = Effect.gen(function* () {
       yield* Effect.forEach(values, ([field, value]) =>
         Effect.gen(function* () {
           const encoded = yield* encodeStored({
-            projectId: records.thread.projectId,
+            projectId: records.projectId,
             value,
             savedAt,
           }).pipe(Effect.orDie);
@@ -214,8 +267,8 @@ const make = Effect.gen(function* () {
       ).pipe(Effect.onError(() => removeAnswered(input.threadId, item)));
     }
     const secretStatus = values === undefined ? "declined" : "saved";
-    yield* threadManagement
-      .dispatch({
+    yield* threadPort
+      .recordSecretRequest({
         type: "secret_request.record",
         commandId: CommandId.make(`secret-request:${item.id}:${secretStatus}`),
         threadId: input.threadId,
@@ -239,11 +292,8 @@ const make = Effect.gen(function* () {
       );
     if (values === undefined) return;
     // The wait may have closed the card; delete unrecorded answers because no one receives their refs.
-    const recorded = yield* threadManagement
-      .getThreadRecords(input.threadId, ["turnItems"], {
-        turnItemTypes: ["secret_request"],
-        messageRoles: [],
-      })
+    const recorded = yield* threadPort
+      .getSecretRequestThreadState(input.threadId)
       .pipe(Effect.mapError((cause) => new SecretRequestError({ reason: "record_failed", cause })));
     const card = recorded.turnItems.find((candidate) => candidate.id === item.id);
     if (card?.type === "secret_request" && card.secretStatus !== "saved") {
@@ -338,11 +388,9 @@ const make = Effect.gen(function* () {
   const saveToFile: SecretRequests["Service"]["saveToFile"] = Effect.fn(
     "SecretRequests.saveToFile",
   )(function* (input) {
-    const records = yield* threadManagement
-      .getThreadRecords(input.threadId, ["turnItems"], {
-        turnItemTypes: ["secret_request"],
-        messageRoles: [],
-      })
+    const threadPort = yield* resolveThreadPort;
+    const records = yield* threadPort
+      .getSecretRequestThreadState(input.threadId)
       .pipe(Effect.mapError((cause) => new SecretRequestError({ reason: "load_failed", cause })));
     const item = records.turnItems.find((candidate) => candidate.id === input.turnItemId);
     // Only a card that told the user the agent's commands can read the value may write it out.
@@ -354,7 +402,7 @@ const make = Effect.gen(function* () {
       return yield* new SecretRequestError({ reason: "not_a_file_request" });
     }
     if (filesDir === undefined) return yield* new SecretRequestError({ reason: "store_failed" });
-    const projectId = records.thread.projectId;
+    const projectId = records.projectId;
     const deliver = Effect.fn("SecretRequests.deliverFile")(function* (field: FieldName) {
       const ref = yield* refFor(input.threadId, item.id, field);
       const file = path.join(filesDir, ref.slice(SECRET_REF_PREFIX.length));

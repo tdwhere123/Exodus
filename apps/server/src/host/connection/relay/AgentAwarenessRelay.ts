@@ -1,4 +1,3 @@
-import type { AgentAwarenessThread } from "../../../execution/engine/projection/ProjectionStore.ts";
 import {
   isListedThreadLineage,
   type OrchestrationV2DomainEvent,
@@ -42,7 +41,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
-import * as ServerSecretStore from "../../../access/secrets/ServerSecretStore.ts";
+import * as ServerSecretStore from "../../../platform/secrets/ServerSecretStoreTag.ts";
 import {
   isAgentActivityPublishingEnabledValue,
   PUBLISH_AGENT_ACTIVITY_SECRET,
@@ -51,10 +50,12 @@ import {
   RELAY_URL_SECRET,
 } from "./config/config.ts";
 import { EnvironmentSigningKey } from "../auth/environmentKeys.ts";
-import * as ServerEnvironment from "../endpoints/ServerEnvironment.ts";
-import * as ThreadManagement from "../../../execution/engine/threads/ThreadManagementService.ts";
-import { isSnoozed } from "../../../execution/engine/reactions/ThreadSettlementService.ts";
-import * as ProjectService from "../../../workspace/project/store/ProjectService.ts";
+import * as ServerEnvironment from "../../../platform/identity/ServerEnvironmentTag.ts";
+import {
+  AgentAwarenessRuntimePort,
+  isSnoozed,
+  type AgentAwarenessThread,
+} from "../../diagnostics/awarenessRuntimePorts.ts";
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
 
 export class AgentAwarenessRelay extends Context.Service<
@@ -420,8 +421,7 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
 export const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
-  const threads = yield* ThreadManagement.ThreadManagementService;
-  const projects = yield* ProjectService.ProjectService;
+  const runtime = yield* AgentAwarenessRuntimePort;
   const random = yield* SecureRandom.SecureRandom;
   const signingKey = yield* EnvironmentSigningKey;
   const scope = yield* Effect.scope;
@@ -588,7 +588,7 @@ export const make = Effect.gen(function* () {
         ? Option.none<AgentAwarenessThread>()
         : Option.some(threadShell);
     const project = Option.isSome(thread)
-      ? yield* projects.getById(thread.value.projectId)
+      ? yield* runtime.getProject(thread.value.projectId)
       : Option.none<Project>();
     const snapshot = resolveAgentAwarenessRelayPublishSnapshot({
       environmentId,
@@ -720,10 +720,7 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  const readAwarenessThread = (threadId: ThreadId) =>
-    threads
-      .getAgentAwarenessSnapshot(threadId)
-      .pipe(Effect.map((snapshot) => snapshot.threads[0] ?? null));
+  const readAwarenessThread = (threadId: ThreadId) => runtime.getThreadAwareness(threadId);
 
   // The subagent helpers below are untraced: they run per event inside
   // publishThreadUnsafe, whose span already covers them.
@@ -869,14 +866,12 @@ export const make = Effect.gen(function* () {
       return "unlinked" as const;
     }
     const environmentId = yield* serverEnvironment.getEnvironmentId;
-    const projectSnapshot = yield* projects.snapshot;
-    const activitySnapshot = yield* threads.getAgentAwarenessSnapshot();
+    const projectSnapshot = yield* runtime.listProjects();
+    const activitySnapshot = yield* runtime.listAwarenessSnapshot();
     // Live children aren't listed, but a waiting one makes its top-level thread wait.
     const liveChildren = yield* Effect.forEach(
-      (yield* threads.listActiveShellIndex()).filter(
-        (thread) => thread.lineage.relationshipToParent === "subagent" && thread.mayBeLive,
-      ),
-      (thread) => readAwarenessThread(thread.id),
+      yield* runtime.listLiveSubagentThreadIds(),
+      (threadId) => readAwarenessThread(threadId),
     );
     const activeThreadIds = resolveAgentAwarenessRelayActiveThreadIds({
       environmentId,
@@ -973,7 +968,7 @@ export const make = Effect.gen(function* () {
         ),
       );
       yield* forkParked(
-        Stream.runForEach(threads.streamDomainEvents, (event) => {
+        Stream.runForEach(runtime.streamDomainEvents, (event) => {
           const threadId = eventThreadId(event);
           if (!shouldPublishAgentAwarenessEvent(event)) {
             return Effect.void;

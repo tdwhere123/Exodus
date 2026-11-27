@@ -42,6 +42,7 @@ import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServ
 import * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";
 import { liveThreadShell } from "../../../transport/mcp/access/McpToolAccess.testkit.ts";
 import * as PeerForwarding from "../../../../src/host/connection/peer/PeerForwarding.ts";
+import { layerPeerForwardingCallerPort } from "../../../../src/composition/runtime/accessHostPorts.ts";
 import * as PeerLinks from "../../../../src/host/connection/peer/PeerLinks.ts";
 import * as PeerLinkRequests from "../../../../src/host/connection/peer/PeerLinkRequests.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
@@ -312,7 +313,7 @@ const makeLaptop = Effect.gen(function* () {
       ),
     ),
     Layer.provide(NodeServices.layer),
-    Layer.provide(PeerForwarding.layer),
+    Layer.provide(PeerForwarding.layer.pipe(Layer.provide(layerPeerForwardingCallerPort))),
     Layer.provide(Layer.succeedContext(linking)),
     Layer.provide(NodeCrypto.layer),
     Layer.provideMerge(

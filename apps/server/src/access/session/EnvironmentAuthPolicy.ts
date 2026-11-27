@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../../platform/config/ServerConfig.ts";
-import * as ServerEnvironment from "../../host/connection/endpoints/ServerEnvironment.ts";
+import * as ServerEnvironment from "../../platform/identity/ServerEnvironmentTag.ts";
 import { isRemoteReachableHost, resolveSessionCookieName } from "./sessionCookie.ts";
 
 export class EnvironmentAuthPolicy extends Context.Service<

@@ -38,7 +38,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
-import { isProviderSignOutPrompt } from "../../execution/engine/policy/CommandPolicy.ts";
+import { isProviderSignOutPrompt } from "../../protocol/command/rpcCommandPolicy.ts";
 
 type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 

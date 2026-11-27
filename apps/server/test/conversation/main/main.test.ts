@@ -51,6 +51,7 @@ import { ProviderRegistry } from "../../../src/execution/provider/registry/Provi
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
+import { layerAccessPorts } from "../../access/session/Authorization.testkit.ts";
 import {
   layerCommandDispatcher,
   layerCommandHandlers,
@@ -120,15 +121,18 @@ const makeUnitLayer = (options: {
       }).pipe(Effect.provide(NodeServices.layer), Effect.asSome, Effect.orDie),
     namedProjectsRoot: options.scratchDir,
   });
-  const authLayer = SourceAuthorization.layer.pipe(
-    Layer.provide(managedFoldersLayer),
-    Layer.provide(dbLayer),
-  );
   const admitLayer = Layer.mergeAll(
     admissionLayer,
     EventStore.layer,
     layerCommandHandlers.pipe(Layer.provide(docsLayer)),
   ).pipe(Layer.provideMerge(Layer.merge(docsLayer, dbLayer)));
+  const accessPorts = layerAccessPorts.pipe(
+    Layer.provide(Layer.merge(admitLayer, managedFoldersLayer)),
+  );
+  const authLayer = Layer.merge(
+    SourceAuthorization.layer.pipe(Layer.provide(accessPorts)),
+    accessPorts,
+  ).pipe(Layer.provide(dbLayer));
   const threadMgmtLayer = Layer.mock(ThreadManagement.ThreadManagementService)({
     getThreadProjection: () => {
       const projection = options.threadProjection();
@@ -479,15 +483,18 @@ describe("main runtime unit and control contracts", () => {
             }).pipe(Effect.asSome, Effect.orDie),
           namedProjectsRoot: scratchDir,
         });
-        const authLayer = SourceAuthorization.layer.pipe(
-          Layer.provide(managedFoldersLayer),
-          Layer.provide(dbLayer),
-        );
         const admitLayer = Layer.mergeAll(
           admissionLayer,
           EventStore.layer,
           layerCommandHandlers.pipe(Layer.provide(docsLayer)),
         ).pipe(Layer.provideMerge(Layer.merge(docsLayer, dbLayer)));
+        const accessPorts = layerAccessPorts.pipe(
+          Layer.provide(Layer.merge(admitLayer, managedFoldersLayer)),
+        );
+        const authLayer = Layer.merge(
+          SourceAuthorization.layer.pipe(Layer.provide(accessPorts)),
+          accessPorts,
+        ).pipe(Layer.provide(dbLayer));
         const threadMgmtLayer = Layer.mock(ThreadManagement.ThreadManagementService)({
           getThreadProjection: () =>
             liveThreadProjection === undefined

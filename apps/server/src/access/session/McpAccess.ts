@@ -7,13 +7,27 @@ import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ObservationRule, ObservationSubscription } from "@exodus/contracts/observation";
 import type { ThreadOrProjectTarget } from "@exodus/contracts/access";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import type { McpInvocationScope } from "../../protocol/command/McpInvocationContext.ts";
-import { authorizeObservationRuleTarget } from "../../automation/delivery/observationExecution.ts";
 import * as SourceAuthorization from "../disclosure/SourceAuthorization.ts";
+
+export type McpObservationRuleAuthorizerFn = (
+  subscription: ObservationSubscription,
+  rule: ObservationRule,
+) => Effect.Effect<boolean, SqlError | Schema.SchemaError, SqlClient.SqlClient>;
+
+export const McpObservationRuleAuthorizer = Context.Reference<McpObservationRuleAuthorizerFn>(
+  "@exodus/server/access/session/McpAccess/McpObservationRuleAuthorizer",
+  {
+    defaultValue: () => () => Effect.succeed(false),
+  },
+);
 
 const denied = (reason: string) =>
   new OrchestratorMcpFailure({
@@ -169,13 +183,14 @@ export const authorizeScheduledTask = Effect.fn("ExodusMcpAccess.authorizeSchedu
             observation.subscription.exclusiveBotId !== caller.botId
           )
             return false;
+          const authorizeRuleTarget = yield* McpObservationRuleAuthorizer;
           for (const rule of observation.rules) {
             if (
               rule.status === "active" &&
               rule.executorKind === "bot_worker" &&
               rule.responsibleBotId === caller.botId &&
               rule.targetProjectId === task.projectId &&
-              (yield* authorizeObservationRuleTarget(observation.subscription, rule)) !== undefined
+              (yield* authorizeRuleTarget(observation.subscription, rule))
             )
               return true;
           }

@@ -68,7 +68,7 @@ import {
   makeCommandDispatch,
 } from "../../src/composition/runtime/CommandDispatch.ts";
 import * as HumanPrincipal from "../../src/access/session/HumanPrincipal.ts";
-import { operatorPrincipal } from "../access/session/Authorization.testkit.ts";
+import { layerAccessPorts, operatorPrincipal } from "../access/session/Authorization.testkit.ts";
 import * as SourceAuthorization from "../../src/access/disclosure/SourceAuthorization.ts";
 import * as BotService from "../../src/bot/identity/BotService.ts";
 import * as ChapterService from "../../src/conversation/chapter/chapterService.ts";
@@ -521,7 +521,12 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
         Layer.provideMerge(stores),
       );
       const personas = PersonaDocuments.initializedLayer.pipe(Layer.provideMerge(baseEnv));
-      const authorization = SourceAuthorization.layer.pipe(Layer.provideMerge(baseEnv));
+      const personaVersions = layerSnapshotPersonaVersions.pipe(Layer.provideMerge(personas));
+      const admission = CommandAdmission.layer.pipe(
+        Layer.provideMerge(Layer.mergeAll(eventSinkLayer, personaVersions)),
+      );
+      const accessPorts = layerAccessPorts.pipe(Layer.provideMerge(admission));
+      const authorization = SourceAuthorization.layer.pipe(Layer.provideMerge(accessPorts));
       const mocks = Layer.mergeAll(
         providerRegistryLayer,
         providerInstancesLayer,
@@ -552,9 +557,8 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
         Layer.provideMerge(workspace),
         Layer.provideMerge(providerInstancesLayer),
       );
-      const personaVersions = layerSnapshotPersonaVersions.pipe(Layer.provideMerge(personas));
-      const foundation = Layer.merge(CommandAdmission.layer, ChapterService.layer).pipe(
-        Layer.provideMerge(Layer.mergeAll(policy, mocks, personaVersions, authorization, eventSinkLayer)),
+      const foundation = ChapterService.layer.pipe(
+        Layer.provideMerge(Layer.mergeAll(policy, mocks, authorization)),
       );
       const domain = Layer.mergeAll(
         PersonaLoader.layer,

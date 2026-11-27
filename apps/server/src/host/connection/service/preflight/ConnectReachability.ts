@@ -21,7 +21,7 @@ import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 
-import * as ServerSecretStore from "../../../../access/secrets/ServerSecretStore.ts";
+import * as ServerSecretStore from "../../../../platform/secrets/ServerSecretStoreTag.ts";
 import { CLOUD_ENDPOINT_RUNTIME_CONFIG } from "../../relay/config/config.ts";
 import * as ManagedEndpointRuntime from "../../relay/ManagedEndpointRuntime.ts";
 

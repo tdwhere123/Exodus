@@ -18,7 +18,7 @@ import { HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
-import * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
+import * as EnvironmentAuth from "../../../protocol/auth/EnvironmentAuthTag.ts";
 
 export interface HeadlessServeAccessInfo {
   readonly connectionString: string;

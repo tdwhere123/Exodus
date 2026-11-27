@@ -8,7 +8,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
-import * as ServerSecretStore from "../../../access/secrets/ServerSecretStore.ts";
+import * as ServerSecretStore from "../../../platform/secrets/ServerSecretStoreTag.ts";
 
 const CLOUD_LINK_KEY_PAIR = "cloud-link-ed25519-key-pair";
 const CLOUD_LINK_PRIVATE_KEY = "cloud-link-ed25519-private-key";

@@ -23,7 +23,7 @@ import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
-import * as ServerEnvironment from "../../../host/connection/endpoints/ServerEnvironment.ts";
+import * as ServerEnvironment from "../../../platform/identity/ServerEnvironmentTag.ts";
 import * as AuthSessions from "./AuthSessions.ts";
 import * as PayloadSigner from "../crypto/PayloadSigner.ts";
 import * as ServerSecretStore from "../../secrets/ServerSecretStore.ts";

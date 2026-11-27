@@ -14,13 +14,16 @@ import { SkillId } from "@exodus/contracts/execution";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EffectOutbox from "../../../src/execution/engine/journal/EffectOutbox.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import type { ExodusDispatchEffect } from "../../../src/protocol/command/DispatchEffect.ts";
+import { PersonaDocuments } from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import { CommandAdmission, layer } from "../../../src/execution/binding/CommandAdmission.ts";
+import { SnapshotPersonaVersions } from "../../../src/execution/binding/executionSnapshots.ts";
 
 export const botId = BotId.make("bot:admission");
 export const threadId = ThreadId.make("thread:admission");
@@ -134,7 +137,23 @@ export const admitFixture = Effect.fn("AdmissionFixture.admit")(function* (
 export const databaseLayer = (dbPath: string) =>
   Sqlite.layerFromPath(dbPath).pipe(Layer.provide(NodeServices.layer));
 
-export const admissionLayer = Layer.merge(
-  layer.pipe(Layer.provide(Layer.merge(EventStore.layer, EffectOutbox.layer))),
+const layerOptionalSnapshotPersonaVersions = Layer.unwrap(
+  Effect.serviceOption(PersonaDocuments).pipe(
+    Effect.map(
+      Option.match({
+        onNone: (): Layer.Layer<never> => Layer.empty,
+        onSome: (documents): Layer.Layer<never> => Layer.succeed(SnapshotPersonaVersions, documents),
+      }),
+    ),
+  ),
+);
+
+export const admissionLayer = Layer.mergeAll(
+  layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(EventStore.layer, EffectOutbox.layer, layerOptionalSnapshotPersonaVersions),
+    ),
+  ),
   EventStore.layer,
+  layerOptionalSnapshotPersonaVersions,
 );

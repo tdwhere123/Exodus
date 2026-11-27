@@ -25,6 +25,7 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerSecretStore from "../../../src/access/secrets/ServerSecretStore.ts";
+import { layerSecretRequestThreadPort } from "../../../src/composition/runtime/accessHostPorts.ts";
 import * as ThreadManagementService from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as SecretRequests from "../../../src/access/secrets/SecretRequests.ts";
 
@@ -178,7 +179,14 @@ const withService = <A, E>(
     return yield* Effect.gen(function* () {
       const service = yield* SecretRequests.SecretRequests;
       return yield* body({ service, stored, dispatched });
-    }).pipe(Effect.provide(SecretRequests.layer.pipe(Layer.provide(layerDependencies))));
+    }).pipe(
+      Effect.provide(
+        SecretRequests.layer.pipe(
+          Layer.provide(layerSecretRequestThreadPort),
+          Layer.provide(layerDependencies),
+        ),
+      ),
+    );
   });
 
 const singleFile = (saved: { readonly file: string } | { readonly files: unknown }) =>

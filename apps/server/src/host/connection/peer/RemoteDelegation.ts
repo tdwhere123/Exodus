@@ -48,15 +48,12 @@ import {
   resolveRuntimeMode,
   taskPrompt,
 } from "../../../protocol/command/delegatedTaskModes.ts";
-import { followUpOwnerRun } from "../../../execution/engine/policy/CommandPolicy.ts";
-import * as ProjectionStore from "../../../execution/engine/projection/ProjectionStore.ts";
-import * as ThreadManagement from "../../../execution/engine/threads/ThreadManagementService.ts";
-import * as ServerEnvironment from "../endpoints/ServerEnvironment.ts";
-import * as ProjectService from "../../../workspace/project/store/ProjectService.ts";
-import * as RepositoryIdentityResolver from "../../../workspace/project/store/RepositoryIdentityResolver.ts";
+import { followUpOwnerRun, isActiveRun } from "../../../protocol/command/rpcCommandPolicy.ts";
+import * as ServerEnvironment from "../../../platform/identity/ServerEnvironmentTag.ts";
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerLinks from "./PeerLinks.ts";
+import { RemoteDelegationRuntimePort } from "./peerRuntimePorts.ts";
 
 /** How long one follow of a remote task waits on its thread there before checking again. */
 const FOLLOW_WAIT_MS = 10 * 60 * 1_000;
@@ -164,10 +161,7 @@ const make = Effect.gen(function* () {
   const followRetry = yield* FollowRetrySchedule;
   const forwarding = yield* PeerForwarding.PeerForwarding;
   const links = yield* PeerLinks.PeerLinks;
-  const threads = yield* ThreadManagement.ThreadManagementService;
-  const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const projects = yield* ProjectService.ProjectService;
-  const repositoryIdentities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
+  const runtime = yield* RemoteDelegationRuntimePort;
   const random = yield* SecureRandom.SecureRandom;
   const hereId = yield* ServerEnvironment.ServerEnvironment.pipe(
     Effect.flatMap((environment) => environment.getEnvironmentId),
@@ -180,9 +174,7 @@ const make = Effect.gen(function* () {
   // task list: a parent with thousands of tasks made every restart decode
   // that list once per open task at the same time and ran out of heap.
   const readTask = (parentThreadId: ThreadId, taskId: NodeId) =>
-    threads
-      .getThreadRecords(parentThreadId, ["subagents"], { subagentIds: [taskId] })
-      .pipe(Effect.map(({ thread, subagents }) => ({ thread, task: subagents[0] })));
+    runtime.getTask(parentThreadId, taskId);
 
   /** The peer's project with this thread's repository, or the one the caller named. */
   const resolveRemoteProject = Effect.fn("RemoteDelegation.resolveRemoteProject")(function* (
@@ -192,16 +184,13 @@ const make = Effect.gen(function* () {
     requested: ProjectId | undefined,
   ) {
     if (requested !== undefined) return requested;
-    const here = yield* projects.getById(parentProjectId).pipe(
-      Effect.map(Option.getOrUndefined),
-      Effect.orElseSucceed(() => undefined),
-    );
+    const workspaceRoot = yield* runtime.getProjectWorkspaceRoot(parentProjectId);
     // The project's own identity is a one-minute cache that reads blank when
     // cold, so resolve it here, as the other side's exodus_project_list does.
     const key =
-      here === undefined
+      workspaceRoot === undefined
         ? undefined
-        : (yield* repositoryIdentities.resolve(here.workspaceRoot))?.canonicalKey;
+        : yield* runtime.resolveRepositoryCanonicalKey(workspaceRoot);
     if (key === undefined) {
       return yield* new OrchestratorMcpFailure({
         code: "target_required",
@@ -288,8 +277,8 @@ const make = Effect.gen(function* () {
       return Effect.succeed(taskEvent.event.payload.id);
     }
     // A replayed request recorded the task the first time.
-    return threads.getThreadRecords(parentThreadId, ["subagents"]).pipe(
-      Effect.map(({ subagents }) => subagents.find(matchTask)?.id),
+    return runtime.listTasks(parentThreadId).pipe(
+      Effect.map((subagents) => subagents.find(matchTask)?.id),
       Effect.orElseSucceed(() => undefined),
     );
   };
@@ -312,7 +301,7 @@ const make = Effect.gen(function* () {
         (input as { readonly completionWake?: string }).completionWake === "never",
       );
       yield* PeerForwarding.assertForwardable(scope);
-      const parent = yield* threads.getThreadRecords(scope.thread.threadId, ["runs"]).pipe(
+      const parent = yield* runtime.getThreadAndRuns(scope.thread.threadId).pipe(
         Effect.mapError(
           () =>
             new OrchestratorMcpFailure({
@@ -322,7 +311,7 @@ const make = Effect.gen(function* () {
         ),
       );
       const parentRun = parent.runs
-        .filter(ThreadManagement.isActiveRun)
+        .filter(isActiveRun)
         .toSorted((left, right) => right.ordinal - left.ordinal)[0];
       if (
         !parentRun ||
@@ -424,8 +413,8 @@ const make = Effect.gen(function* () {
         title,
         ...(launched.runId === null ? {} : { runId: launched.runId }),
       };
-      const recorded = yield* threads
-        .dispatch({
+      const recorded = yield* runtime
+        .dispatchRemoteCommand({
           type: "delegated_task.remote.request",
           commandId,
           parentThreadId: scope.thread.threadId,
@@ -477,9 +466,16 @@ const make = Effect.gen(function* () {
       if (scope.thread === undefined || (sent.delivery !== "started" && sent.delivery !== "queued"))
         return sent;
       const parentThreadId = scope.thread.threadId;
-      const parent = yield* threads
-        .getThreadRecords(parentThreadId, ["runs", "subagents"])
-        .pipe(Effect.orElseSucceed(() => undefined));
+      const parent = yield* Effect.all({
+        threadAndRuns: runtime.getThreadAndRuns(parentThreadId),
+        subagents: runtime.listTasks(parentThreadId),
+      }).pipe(
+        Effect.map(({ threadAndRuns, subagents }) => ({
+          runs: threadAndRuns.runs,
+          subagents,
+        })),
+        Effect.orElseSucceed(() => undefined),
+      );
       const isThere = (task: OrchestrationV2Subagent) =>
         task.remoteChild?.environmentId === environmentId &&
         task.remoteChild.threadId === sent.threadId;
@@ -501,8 +497,8 @@ const make = Effect.gen(function* () {
       const commandId = CommandId.make(
         `command:remote-followup:${encodeURIComponent(parentThreadId)}:${encodeURIComponent(environmentId)}:${encodeURIComponent(sent.messageId)}`,
       );
-      const recorded = yield* threads
-        .dispatch({
+      const recorded = yield* runtime
+        .dispatchRemoteCommand({
           type: "delegated_task.remote.request",
           commandId,
           parentThreadId,
@@ -557,8 +553,8 @@ const make = Effect.gen(function* () {
     executedModel?: string,
   ) {
     const attempt = yield* random.uuidV4();
-    yield* threads
-      .dispatch({
+    yield* runtime
+      .dispatchRemoteCommand({
         type: "delegated_task.remote.complete",
         commandId: CommandId.make(`command:remote-task-complete:${taskId}:${attempt}`),
         parentThreadId,
@@ -780,7 +776,7 @@ const make = Effect.gen(function* () {
     parentThreadId: ThreadId,
     taskId: NodeId,
   ) {
-    const sequence = yield* threads.getThreadEventSequence(parentThreadId);
+    const sequence = yield* runtime.getThreadEventSequence(parentThreadId);
     const { thread, task } = yield* readTask(parentThreadId, taskId);
     if (task?.remoteChild === undefined) return true;
     const remote = task.remoteChild;
@@ -822,12 +818,8 @@ const make = Effect.gen(function* () {
       }
       return true;
     }
-    const endedHere = threads
-      .streamStoredEventsFrom({
-        threadId: parentThreadId,
-        afterSequence: sequence,
-        eventType: "subagent.updated",
-      })
+    const endedHere = runtime
+      .streamSubagentUpdatesFrom(parentThreadId, sequence)
       .pipe(
         Stream.filter(
           (stored) =>
@@ -874,8 +866,8 @@ const make = Effect.gen(function* () {
     const sharedThread =
       waited.resultRun !== undefined &&
       waited.resultRun.runId !== waited.runId &&
-      (yield* threads.getThreadRecords(parentThreadId, ["subagents"]).pipe(
-        Effect.map(({ subagents }) => {
+      (yield* runtime.listTasks(parentThreadId).pipe(
+        Effect.map((subagents) => {
           const recordedAt = subagents.find((task) => task.id === taskId)?.startedAt ?? null;
           return subagents.some(
             (other) =>
@@ -1050,7 +1042,7 @@ const make = Effect.gen(function* () {
         // A finished task's follower has ended, so a Stop here that owes its
         // thread there a stop starts it again. Started before the scan below;
         // a Stop that slips between the two stays owed for the next start.
-        yield* Stream.runForEach(threads.streamDomainEvents, (event) =>
+        yield* Stream.runForEach(runtime.streamDomainEvents, (event) =>
           event.type === "subagent.updated" && event.payload.remoteChild?.stoppedThere === false
             ? followOne(event.threadId, event.payload.id).pipe(Effect.forkIn(followers))
             : Effect.void,
@@ -1058,7 +1050,7 @@ const make = Effect.gen(function* () {
           Effect.ignoreCause({ log: true }),
           Effect.forkIn(followers, { startImmediately: true }),
         );
-        const open = yield* projections.getOpenRemoteDelegatedTasks;
+        const open = yield* runtime.getOpenRemoteDelegatedTasks;
         yield* Effect.forEach(
           open,
           ({ parentThreadId, taskId }) => followOne(parentThreadId, taskId),

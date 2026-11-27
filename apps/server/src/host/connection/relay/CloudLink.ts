@@ -60,8 +60,8 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import type * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpServer from "effect/http/HttpServer";
 
-import * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
-import * as ServerSecretStore from "../../../access/secrets/ServerSecretStore.ts";
+import * as EnvironmentAuth from "../../../protocol/auth/EnvironmentAuthTag.ts";
+import * as ServerSecretStore from "../../../platform/secrets/ServerSecretStoreTag.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as ServerEnvironment from "../endpoints/ServerEnvironment.ts";
 import * as AgentAwarenessRelay from "./AgentAwarenessRelay.ts";

@@ -53,7 +53,7 @@ import {
   fallbackTextGenerationModelSelection,
   isModelSelectionProviderEnabled,
 } from "@exodus/shared/serverSettings";
-import * as ServerSecretStore from "../../access/secrets/ServerSecretStore.ts";
+import * as ServerSecretStore from "../../platform/secrets/ServerSecretStoreTag.ts";
 import { watchDirectoryReplacements } from "../../platform/filesystem/watchDirectoryReplacements.ts";
 import {
   getDefaultSettingsDriverMetadata,

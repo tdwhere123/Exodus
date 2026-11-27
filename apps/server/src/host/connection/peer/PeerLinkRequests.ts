@@ -37,8 +37,9 @@ import * as Option from "effect/Option";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
-import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
+import { latestActiveRun } from "../../../protocol/command/rpcCommandPolicy.ts";
 import * as PeerLinks from "./PeerLinks.ts";
+import { PeerLinkThreadPort } from "./peerRuntimePorts.ts";
 
 type LinkRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "link_request" }>;
 
@@ -88,25 +89,18 @@ export class PeerLinkRequests extends Context.Service<
 >()("@exodus/server/host/connection/peer/PeerLinkRequests") {}
 
 const make = Effect.gen(function* () {
-  const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+  const threadPort = yield* PeerLinkThreadPort;
   const peerLinks = yield* PeerLinks.PeerLinks;
   const random = yield* SecureRandom.SecureRandom;
 
   const readCard = (threadId: ThreadId, turnItemId: TurnItemId) =>
-    threadManagement
-      .getThreadRecords(threadId, ["turnItems"], {
-        turnItemTypes: ["link_request"],
-        messageRoles: [],
-      })
-      .pipe(
-        Effect.map((records) => {
-          const item = records.turnItems.find((candidate) => candidate.id === turnItemId);
-          // A deleted thread's cards went with it.
-          return item?.type === "link_request" && records.thread.deletedAt === null
-            ? item
-            : undefined;
-        }),
-      );
+    threadPort.readLinkRequestCards(threadId).pipe(
+      Effect.map((records) => {
+        const item = records.items.find((candidate) => candidate.id === turnItemId);
+        // A deleted thread's cards went with it.
+        return records.deletedAt === null ? item : undefined;
+      }),
+    );
 
   /**
    * The stored link to `environmentId`, or nothing once it has expired: an
@@ -126,7 +120,7 @@ const make = Effect.gen(function* () {
     wake?: LinkRequestWake,
     answeringTurnItemIds?: ReadonlyArray<TurnItemId>,
   ) =>
-    threadManagement.dispatch({
+    threadPort.recordLinkRequest({
       type: "link_request.record",
       commandId,
       threadId: card.threadId,
@@ -254,10 +248,8 @@ const make = Effect.gen(function* () {
         const existing = yield* readCard(threadId, turnItemId).pipe(Effect.mapError(unreadable));
         if (existing !== undefined) return resultOf(existing);
       }
-      const parent = yield* threadManagement
-        .getThreadRecords(threadId, ["runs"], { messageRoles: [] })
-        .pipe(Effect.mapError(unreadable));
-      const run = ThreadManagementService.latestActiveRun(parent);
+      const runs = yield* threadPort.getThreadRuns(threadId).pipe(Effect.mapError(unreadable));
+      const run = latestActiveRun({ runs });
       if (
         run === undefined ||
         run.rootNodeId === null ||

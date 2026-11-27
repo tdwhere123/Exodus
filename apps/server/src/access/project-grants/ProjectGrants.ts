@@ -16,7 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import type { CommandWrite } from "../../execution/binding/CommandAdmission.ts";
+import type { PureCommandWrite } from "../../protocol/command/rpcCommandPolicy.ts";
 import { requireActiveBot, requireExpectedVersion } from "../../protocol/command/CommandPreconditions.ts";
 
 export type ProjectGrantCommandTag = typeof GrantBotProjectCommand | typeof RevokeBotProjectCommand;
@@ -183,10 +183,10 @@ export const hasActiveProjectGrantInTx = Effect.fn("ExodusProjectGrants.hasActiv
 
 export function buildProjectGrantCommandWrite<K extends ProjectGrantCommandTag>(
   envelope: CommandEnvelope<K>,
-): CommandWrite<K>;
+): PureCommandWrite<K>;
 export function buildProjectGrantCommandWrite(
   envelope: CommandEnvelope<ProjectGrantCommandTag>,
-): CommandWrite<ProjectGrantCommandTag> {
+): PureCommandWrite<ProjectGrantCommandTag> {
   switch (envelope.command) {
     case GrantBotProjectCommand:
       return grantBotProject(envelope);

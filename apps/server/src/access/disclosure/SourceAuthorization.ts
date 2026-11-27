@@ -30,9 +30,10 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
-import { readWorkAttemptByChildThreadInTx, readWorkItemInTx } from "../../work/item/workStore.ts";
-import * as ManagedProjectFolders from "../../workspace/project/store/ManagedProjectFolders.ts";
+import {
+  SourceAccessLookupPort,
+  defaultSourceAccessLookupPort,
+} from "./sourceAccessPorts.ts";
 import {
   verifyCallerUserPrivateDisclosureInTx,
   verifyWorkItemDisclosuresLiveInTx,
@@ -270,11 +271,12 @@ const authorizeRestrictedWorkSource = Effect.fn(
   const live = requireLiveCaller(yield* loadLiveCallerByBinding(identity.bindingId), identity);
   if (!live.ok) return denied;
 
-  const work = yield* readWorkItemInTx(workItemId);
+  const lookup = yield* SourceAccessLookupPort;
+  const work = yield* lookup.readWorkItem(workItemId);
   if (work === undefined) return denied;
   const { caller } = live;
   if (caller.kind === "ephemeral_worker") {
-    const attempt = yield* readWorkAttemptByChildThreadInTx(caller.threadId);
+    const attempt = yield* lookup.readWorkAttemptByChildThread(caller.threadId);
     if (attempt?.workItemId !== workItemId || attempt.bindingId !== caller.bindingId) return denied;
   } else {
     if (!live.hasConversation) return denied;
@@ -320,7 +322,7 @@ const authorizeRestrictedWorkSource = Effect.fn(
       if (locator.workItemId !== workItemId) return denied;
       break;
     case "thread_message": {
-      const resultAttempt = yield* readWorkAttemptByChildThreadInTx(locator.threadId);
+      const resultAttempt = yield* lookup.readWorkAttemptByChildThread(locator.threadId);
       if (resultAttempt?.workItemId !== workItemId) return denied;
       break;
     }
@@ -419,8 +421,7 @@ const authorizePrincipalSourceRead = Effect.fn(
   return yield* authorizeSourceRead(principal, source, options);
 });
 
-type ScratchProjectCheck =
-  ManagedProjectFolders.ManagedProjectFolders["Service"]["isScratchProject"];
+type ScratchProjectCheck = (projectId: ProjectId) => Effect.Effect<boolean>;
 
 const authorizeScratchBinding = Effect.fn("ExodusSourceAuthorization.authorizeScratchBinding")(
   function* (
@@ -660,16 +661,31 @@ export class SourceAuthorization extends Context.Service<
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const { isScratchProject } = yield* ManagedProjectFolders.ManagedProjectFolders;
+  const buildLookup = yield* SourceAccessLookupPort;
+  const resolveLookup = Effect.gen(function* () {
+    const callLookup = yield* SourceAccessLookupPort;
+    return callLookup !== defaultSourceAccessLookupPort ? callLookup : buildLookup;
+  });
+  const isScratchProject: ScratchProjectCheck = Effect.fn("SourceAuthorization.isScratchProject")(
+    function* (projectId) {
+      const lookup = yield* SourceAccessLookupPort;
+      return yield* lookup.isScratchProject(projectId);
+    },
+  );
   const run = <A>(
     effect: Effect.Effect<A, SqlError | Schema.SchemaError | InternalFault, SqlClient.SqlClient>,
   ) =>
-    sql
-      .withTransaction(effect)
-      .pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.catchTags({ SqlError: asFault, SchemaError: asFault }),
-      );
+    resolveLookup.pipe(
+      Effect.flatMap((lookup) =>
+        sql
+          .withTransaction(effect)
+          .pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(SourceAccessLookupPort, lookup),
+            Effect.catchTags({ SqlError: asFault, SchemaError: asFault }),
+          ),
+      ),
+    );
   return SourceAuthorization.of({
     isWorkerThread: Effect.fn("SourceAuthorization.isWorkerThread")((threadId) =>
       run(
@@ -715,10 +731,10 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const decision = yield* authorizeExecution(credential, isScratchProject);
           if (decision.decision === "deny") return undefined;
-          const snapshot = yield* readExecutionSnapshot({ runId: credential.execution.runId }).pipe(
-            Effect.catchTags({ SchemaError: asFault }),
-          );
-          const tools = snapshot?.allowedToolIds;
+          const lookup = yield* SourceAccessLookupPort;
+          const tools = yield* lookup
+            .readSnapshotToolCeiling(credential.execution.runId)
+            .pipe(Effect.catchTags({ SchemaError: asFault }));
           const createBotsId = canonicalizeToolId(CreateBotsToolName);
           if (tools === undefined || !tools.some((id) => canonicalizeToolId(id) === createBotsId)) {
             return tools;

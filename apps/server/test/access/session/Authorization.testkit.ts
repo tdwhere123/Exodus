@@ -21,6 +21,10 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import {
+  layerMcpObservationRuleAuthorizer,
+  layerSourceAccessLookupPort,
+} from "../../../src/composition/runtime/accessHostPorts.ts";
 import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
@@ -54,10 +58,38 @@ export const layerNoScratchProjects = Layer.mock(ManagedProjectFolders.ManagedPr
   isScratchProject: () => Effect.succeed(false),
 });
 
+export const layerAccessPorts = Layer.mergeAll(
+  layerSourceAccessLookupPort,
+  layerMcpObservationRuleAuthorizer,
+);
+
+export const layerSourceAuthorizationFromContext = (() => {
+  const accessPorts = layerAccessPorts.pipe(Layer.provide(admissionLayer));
+  return Layer.mergeAll(
+    SourceAuthorization.layer.pipe(Layer.provide(accessPorts)),
+    accessPorts,
+  );
+})();
+
+export const layerSourceAuthorizationWithFolders = <E, R>(
+  folders: Layer.Layer<ManagedProjectFolders.ManagedProjectFolders, E, R>,
+) => {
+  const accessPorts = layerAccessPorts.pipe(Layer.provide(Layer.merge(admissionLayer, folders)));
+  return Layer.mergeAll(
+    SourceAuthorization.layer.pipe(Layer.provide(accessPorts)),
+    accessPorts,
+  );
+};
+
 export const layerWithManagedFolders = (
   folders: Layer.Layer<ManagedProjectFolders.ManagedProjectFolders>,
 ) =>
-  Layer.mergeAll(SourceAuthorization.layer.pipe(Layer.provide(folders)), admissionLayer).pipe(
+  Layer.mergeAll(
+    SourceAuthorization.layer.pipe(Layer.provide(layerAccessPorts)),
+    layerAccessPorts,
+  ).pipe(
+    Layer.provideMerge(admissionLayer),
+    Layer.provideMerge(folders),
     Layer.provideMerge(layerReaderDatabase),
   );
 

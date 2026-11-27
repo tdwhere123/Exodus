@@ -110,13 +110,17 @@ import { TaskFolders } from "../../../src/workspace/files/fs/TaskFolders.ts";
 import * as WorkspacePaths from "../../../src/workspace/files/fs/WorkspacePaths.ts";
 import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
 import { layerCommandHandlers } from "../../../src/composition/runtime/CommandDispatch.ts";
+import { SourceAccessLookupPort } from "../../../src/access/disclosure/sourceAccessPorts.ts";
+import { McpObservationRuleAuthorizer } from "../../../src/access/session/McpAccess.ts";
 import {
   botId,
   grantProject,
   insertBot,
   insertConversation,
   layer as authorizationLayer,
+  layerAccessPorts,
   layerNoScratchProjects,
+  layerSourceAuthorizationWithFolders,
   mainCaller,
   otherBotId,
   projectA,
@@ -286,13 +290,19 @@ const richRuntimeLayer = Layer.unwrap(
       namedProjectsRoot: "/fixture",
       isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
     });
-    const sourceAuthorization = SourceAuthorization.layer.pipe(Layer.provide(managedLayer));
     const documents = PersonaDocuments.layer;
     const snapshotPersonas = layerSnapshotPersonaVersions.pipe(Layer.provide(documents));
     const commands = layerCommandHandlers.pipe(
       Layer.provideMerge(documents),
       Layer.provideMerge(admissionLayer),
       Layer.provideMerge(snapshotPersonas),
+    );
+    const accessPorts = layerAccessPorts.pipe(
+      Layer.provide(Layer.merge(commands, managedLayer)),
+    );
+    const sourceAuthorization = Layer.merge(
+      SourceAuthorization.layer.pipe(Layer.provide(accessPorts)),
+      accessPorts,
     );
     const contextLayer = ContextAssembler.layer.pipe(
       Layer.provide(PersonaLoader.layer),
@@ -398,6 +408,8 @@ const startRealPiScenario = Effect.fn("RichContent.start")(function* (input: {
   const sql = yield* SqlClient.SqlClient;
   const documents = yield* PersonaDocuments.PersonaDocuments;
   const sourceAuth = yield* SourceAuthorization.SourceAuthorization;
+  const sourceAccess = yield* SourceAccessLookupPort;
+  const mcpObservationRuleAuthorizer = yield* McpObservationRuleAuthorizer;
   const providerSessions = yield* McpProviderSessions.McpProviderSessions;
   const richContent = yield* RichContentService;
   const registrationServices = Layer.mergeAll(
@@ -405,6 +417,8 @@ const startRealPiScenario = Effect.fn("RichContent.start")(function* (input: {
     Layer.succeed(SqlClient.SqlClient, sql),
     Layer.succeed(PersonaDocuments.PersonaDocuments, documents),
     Layer.succeed(SourceAuthorization.SourceAuthorization, sourceAuth),
+    Layer.succeed(SourceAccessLookupPort, sourceAccess),
+    Layer.succeed(McpObservationRuleAuthorizer, mcpObservationRuleAuthorizer),
     Layer.succeed(McpProviderSessions.McpProviderSessions, providerSessions),
     Layer.succeed(RichContentService, richContent),
   );
@@ -539,10 +553,7 @@ const layerHtmlRender = HtmlRender.layer.pipe(
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "exodus-html-render-" })),
   Layer.provideMerge(NodeServices.layer),
   Layer.provideMerge(
-    Layer.mergeAll(SourceAuthorization.layer, ProjectStore.layer).pipe(
-      Layer.provideMerge(layerNoScratchProjects),
-      Layer.provideMerge(layerReaderDatabase),
-    ),
+    ProjectStore.layer.pipe(Layer.provideMerge(authorizationLayer)),
   ),
 );
 
@@ -680,7 +691,7 @@ it.live(
       const dbPath = path.join(config.cwd, "state.sqlite");
       const restartLayer = RichContentService.layer.pipe(
         Layer.provide(layerRichContentSources),
-        Layer.provide(SourceAuthorization.layer.pipe(Layer.provide(layerNoScratchProjects))),
+        Layer.provide(layerSourceAuthorizationWithFolders(layerNoScratchProjects)),
         Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath })),
       );
       yield* Effect.gen(function* () {

@@ -24,7 +24,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import * as ServerSecretStore from "../../../access/secrets/ServerSecretStore.ts";
+import * as ServerSecretStore from "../../../platform/secrets/ServerSecretStoreTag.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as RelayClientLedger from "./RelayClientLedger.ts";
 

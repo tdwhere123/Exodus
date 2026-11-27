@@ -10,7 +10,7 @@ import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
 import { layerCommandHandlers } from "../../../src/composition/runtime/CommandDispatch.ts";
-import { layerNoScratchProjects } from "../../access/session/Authorization.testkit.ts";
+import { layerAccessPorts, layerNoScratchProjects } from "../../access/session/Authorization.testkit.ts";
 import * as SourceAuthorization from "../../../src/access/disclosure/SourceAuthorization.ts";
 import * as ContextAssembler from "../../../src/execution/context/ContextAssembler.ts";
 import * as PersonaLoader from "../../../src/bot/persona/service/personaLoader.ts";
@@ -25,12 +25,18 @@ export const layer = Layer.unwrap(
       stateDir,
     } as ServerConfig.ServerConfig["Service"]);
     const documents = PersonaDocuments.layer;
-    const sourceAuthorization = SourceAuthorization.layer.pipe(
-      Layer.provide(layerNoScratchProjects),
+    const snapshotPersonas = layerSnapshotPersonaVersions.pipe(Layer.provide(documents));
+    const admission = admissionLayer.pipe(Layer.provideMerge(snapshotPersonas));
+    const accessPorts = layerAccessPorts.pipe(
+      Layer.provide(Layer.merge(admission, layerNoScratchProjects)),
+    );
+    const sourceAuthorization = Layer.merge(
+      SourceAuthorization.layer.pipe(Layer.provide(accessPorts)),
+      accessPorts,
     );
     return Layer.mergeAll(
       documents,
-      layerSnapshotPersonaVersions.pipe(Layer.provide(documents)),
+      snapshotPersonas,
       layerCommandHandlers.pipe(Layer.provide(documents)),
       ContextAssembler.layer.pipe(
         Layer.provide(PersonaLoader.layer),
@@ -39,7 +45,7 @@ export const layer = Layer.unwrap(
         Layer.provide(documents),
       ),
       sourceAuthorization,
-      admissionLayer.pipe(Layer.provide(layerSnapshotPersonaVersions.pipe(Layer.provide(documents)))),
+      admission,
     ).pipe(
       Layer.provideMerge(Sqlite.layerFromPath(path.join(stateDir, "state.sqlite"))),
       Layer.provideMerge(configLayer),

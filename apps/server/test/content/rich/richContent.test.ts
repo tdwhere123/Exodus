@@ -42,6 +42,7 @@ import {
   insertBot,
   insertConversation,
   layerNoScratchProjects,
+  layerSourceAuthorizationWithFolders,
   layerWithManagedFolders,
   mainCaller,
   otherBotId,
@@ -219,7 +220,7 @@ it.effect(
       const sqliteFileLayer = NodeSqliteClient.layer({ filename: dbPath });
       const instanceOneLayer = RichContentService.layer.pipe(
         Layer.provide(layerRichContentSources),
-        Layer.provide(SourceAuthorization.layer.pipe(Layer.provide(layerNoScratchProjects))),
+        Layer.provide(layerSourceAuthorizationWithFolders(layerNoScratchProjects)),
         Layer.provideMerge(sqliteFileLayer),
       );
 
@@ -261,7 +262,7 @@ it.effect(
       const sqliteReloadLayer = NodeSqliteClient.layer({ filename: dbPath });
       const instanceTwoLayer = RichContentService.layer.pipe(
         Layer.provide(layerRichContentSources),
-        Layer.provide(SourceAuthorization.layer.pipe(Layer.provide(layerNoScratchProjects))),
+        Layer.provide(layerSourceAuthorizationWithFolders(layerNoScratchProjects)),
         Layer.provideMerge(sqliteReloadLayer),
       );
       yield* Effect.gen(function* () {

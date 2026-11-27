@@ -27,7 +27,7 @@ import * as Stream from "effect/Stream";
 import { runMigrations } from "../../../../src/composition/startup/migrations/Migrations.ts";
 import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ManagedProjectFolders from "../../../../src/workspace/project/store/ManagedProjectFolders.ts";
-import * as SourceAuthorization from "../../../../src/access/disclosure/SourceAuthorization.ts";
+import { layerSourceAuthorizationWithFolders } from "../../../access/session/Authorization.testkit.ts";
 import * as ContextAssembler from "../../../../src/execution/context/ContextAssembler.ts";
 import { persona } from "../../../execution/context/ContextAssembler.testkit.ts";
 import { makeProjectionSubscription } from "../../../../src/transport/ws/exodus/ProjectionStream.ts";
@@ -72,12 +72,14 @@ const noScratchFolders = Layer.mock(ManagedProjectFolders.ManagedProjectFolders)
   isScratchProject: () => Effect.succeed(false),
 });
 
+const authLayer = layerSourceAuthorizationWithFolders(noScratchFolders);
+
 const testLayer = Layer.mergeAll(
   RoomCrudService.layer.pipe(Layer.provide(EventStore.layer)),
   EventStore.layer,
-  SourceAuthorization.layer.pipe(Layer.provide(noScratchFolders)),
+  authLayer,
   ContextAssembler.layer.pipe(
-    Layer.provide(SourceAuthorization.layer.pipe(Layer.provide(noScratchFolders))),
+    Layer.provide(authLayer),
     Layer.provide(
       Layer.succeed(ContextAssembler.PersonaContextLoader, {
         load: () => Effect.succeed(persona),

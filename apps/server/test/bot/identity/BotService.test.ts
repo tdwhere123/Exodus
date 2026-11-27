@@ -68,6 +68,7 @@ import {
   insertBinding,
   insertConversation,
   insertSource,
+  layerAccessPorts,
   operatorPrincipal,
   projectA,
   projectB,
@@ -168,7 +169,13 @@ const makeTestLayer = (initialProviders: ReadonlyArray<ServerProvider> = [makePi
         isScratchProject: () => Effect.succeed(false),
       });
       const documentsLayer = PersonaDocuments.layer;
-      const authLayer = SourceAuthorization.layer.pipe(Layer.provide(foldersLayer));
+      const accessPorts = layerAccessPorts.pipe(
+        Layer.provide(Layer.merge(admissionLayer, foldersLayer)),
+      );
+      const authLayer = Layer.merge(
+        SourceAuthorization.layer.pipe(Layer.provide(accessPorts)),
+        accessPorts,
+      );
       const configLayer = Layer.mock(ServerConfig.ServerConfig)({
         stateDir,
         settings: DEFAULT_SERVER_SETTINGS,

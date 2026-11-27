@@ -44,6 +44,7 @@ import * as ProjectionStore from "../../../../src/execution/engine/projection/Pr
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
+import { layerAgentAwarenessRuntimePort } from "../../../../src/composition/runtime/accessHostPorts.ts";
 import * as AgentAwarenessRelay from "../../../../src/host/connection/relay/AgentAwarenessRelay.ts";
 
 const THREAD_ID = ThreadId.make("relay-thread");
@@ -313,15 +314,15 @@ const makeTestRelay = Effect.fnUntraced(function* (
     updatedAt: NOW,
     deletedAt: null,
   };
-  const relay = yield* AgentAwarenessRelay.make.pipe(
-    Effect.provide(EnvironmentKeys.layer),
-    Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
-    Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
-    Effect.provideService(ServerEnvironment.ServerEnvironment, {
+  const baseLayer = Layer.mergeAll(
+    NodeCrypto.layer,
+    Layer.succeed(ServerSecretStore.ServerSecretStore, secrets),
+    Layer.succeed(ThreadManagementService.ThreadManagementService, threads),
+    Layer.succeed(ServerEnvironment.ServerEnvironment, {
       getEnvironmentId: Effect.succeed(EnvironmentId.make("relay-environment")),
       getDescriptor: unused(),
     }),
-    Effect.provideService(ProjectService.ProjectService, {
+    Layer.succeed(ProjectService.ProjectService, {
       create: unused,
       bootstrap: unused,
       update: unused,
@@ -334,9 +335,13 @@ const makeTestRelay = Effect.fnUntraced(function* (
       listShells: unused,
       getById: () => Effect.succeedSome(project),
     }),
-    Effect.provideService(FetchHttpClient.Fetch, fetch),
-    Effect.provide(NodeCrypto.layer),
+    Layer.succeed(FetchHttpClient.Fetch, fetch),
   );
+  const testLayer = Layer.mergeAll(
+    layerAgentAwarenessRuntimePort,
+    EnvironmentKeys.layer,
+  ).pipe(Layer.provideMerge(baseLayer));
+  const relay = yield* AgentAwarenessRelay.make.pipe(Effect.provide(testLayer));
   return { relay, secrets, secretReads, currentShell, shellReads, publications, catchUp };
 });
 

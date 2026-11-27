@@ -26,7 +26,7 @@ import { startEffectWorkerWithRelay } from "../../../../src/composition/startup/
 import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { EffectOutboxV2 } from "../../../../src/execution/engine/journal/EffectOutbox.ts";
 import { OrchestrationEventStore } from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
-import * as SourceAuthorization from "../../../../src/access/disclosure/SourceAuthorization.ts";
+import { layerSourceAuthorizationFromContext } from "../../../access/session/Authorization.testkit.ts";
 import { ExodusDispatchEffect } from "../../../../src/execution/binding/DispatchEffect.ts";
 import { LifecycleService } from "../../../../src/bot/lifecycle/lifecycleService.ts";
 import * as ExodusRecovery from "../../../../src/composition/startup/exodusRecoveryService.ts";
@@ -348,7 +348,7 @@ it.live("runtime startup reconciles a durable native acceptance before the worke
         Layer.provideMerge(StartupBarriers.layer),
         Layer.provide(
           Layer.merge(
-            SourceAuthorization.layer,
+            layerSourceAuthorizationFromContext,
             Layer.mock(LifecycleService)({
               resumeIncompleteDeletionJobs: () => Effect.succeed([]),
             }),

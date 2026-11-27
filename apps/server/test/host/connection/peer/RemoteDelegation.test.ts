@@ -67,6 +67,10 @@ import * as CommandReceiptStore from "../../../../src/execution/engine/journal/C
 import * as SourceControlRepositoryService from "../../../../src/workspace/source-control/forge/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as PeerForwarding from "../../../../src/host/connection/peer/PeerForwarding.ts";
+import {
+  layerPeerForwardingCallerPort,
+  layerRemoteDelegationRuntimePort,
+} from "../../../../src/composition/runtime/accessHostPorts.ts";
 import * as PeerLinks from "../../../../src/host/connection/peer/PeerLinks.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
 import * as RemoteDelegation from "../../../../src/host/connection/peer/RemoteDelegation.ts";
@@ -702,6 +706,7 @@ const makeLaptop = (
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provideMerge(
         RemoteDelegation.layer.pipe(
+          Layer.provide(layerRemoteDelegationRuntimePort),
           Layer.provide(
             Layer.effect(
               ThreadManagement.ThreadManagementService,
@@ -715,7 +720,9 @@ const makeLaptop = (
               }),
             ),
           ),
-          Layer.provideMerge(PeerForwarding.layer),
+          Layer.provideMerge(
+            PeerForwarding.layer.pipe(Layer.provide(layerPeerForwardingCallerPort)),
+          ),
           Layer.provide(
             Layer.mock(ProjectService.ProjectService)({
               // A cold enrichment cache: the project itself reports no identity yet.

@@ -27,6 +27,7 @@ import * as PhysicalResourceAdmission from "../../host/admission/resourceAdmissi
 import * as PhysicalResourceProjection from "../../host/admission/PhysicalResourceProjection.ts";
 import * as WorktreeBranchSync from "../../execution/engine/threads/WorktreeBranchSync.ts";
 import * as CommandAdmission from "../../execution/binding/CommandAdmission.ts";
+import * as AccessHostPorts from "./accessHostPorts.ts";
 import * as CommandDispatch from "./CommandDispatch.ts";
 import * as WorkerReconciler from "../../work/attempt/workReconciler.ts";
 import * as WorkerService from "../../work/item/workService.ts";
@@ -250,6 +251,23 @@ export const layerProjectService = ProjectService.layer.pipe(
 export const layerManagedProjectFoldersProvided = ManagedProjectFolders.layer.pipe(
   Layer.provide(layerProjectService),
 );
+export const layerPersonaDocuments = PersonaDocuments.initializedLayer;
+
+export const layerSnapshotPersonaVersions = Layer.effect(
+  SnapshotPersonaVersions,
+  PersonaDocuments.PersonaDocuments,
+);
+
+const layerCommandAdmission = CommandAdmission.layer.pipe(
+  Layer.provide(layerStores),
+  Layer.provide(layerSnapshotPersonaVersions.pipe(Layer.provide(layerPersonaDocuments))),
+);
+
+export const layerSourceAccessLookupPortProvided =
+  AccessHostPorts.layerSourceAccessLookupPort.pipe(
+    Layer.provide(Layer.merge(layerCommandAdmission, layerManagedProjectFoldersProvided)),
+  );
+
 export const layerSourceAuthorization = Layer.effect(
   SourceAuthorization.SourceAuthorization,
   Effect.gen(function* () {
@@ -261,13 +279,10 @@ export const layerSourceAuthorization = Layer.effect(
       ),
     });
   }),
-).pipe(Layer.provide(SourceAuthorization.layer), Layer.provide(layerManagedProjectFoldersProvided));
-
-export const layerPersonaDocuments = PersonaDocuments.initializedLayer;
-
-export const layerSnapshotPersonaVersions = Layer.effect(
-  SnapshotPersonaVersions,
-  PersonaDocuments.PersonaDocuments,
+).pipe(
+  Layer.provide(
+    SourceAuthorization.layer.pipe(Layer.provide(layerSourceAccessLookupPortProvided)),
+  ),
 );
 
 export const layerRichContentSources = Layer.succeed(RichContentSources, {
@@ -560,7 +575,11 @@ export const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
   ),
 );
 export const layerSecretRequestsProvided = SecretRequests.layer.pipe(
-  Layer.provide(layerThreadManagementProvided),
+  Layer.provide(
+    AccessHostPorts.layerSecretRequestThreadPort.pipe(
+      Layer.provide(layerThreadManagementProvided),
+    ),
+  ),
 );
 const layerProviderContinuationWorkerProvided = ProviderContinuationService.layer.pipe(
   Layer.provide(
@@ -644,10 +663,6 @@ export const layer = Layer.mergeAll(
   layerProjectionMaintenanceProvided,
 );
 
-const layerCommandAdmission = CommandAdmission.layer.pipe(
-  Layer.provide(layerStores),
-  Layer.provide(layerSnapshotPersonaVersions.pipe(Layer.provide(layerPersonaDocuments))),
-);
 const layerCommandHandlers = CommandDispatch.layerCommandHandlers.pipe(
   Layer.provide(layerPersonaDocuments),
 );
@@ -799,6 +814,8 @@ export const withRuntimeInfrastructure = <A, E, R>(target: Layer.Layer<A, E, R>)
     Layer.provideMerge(layerContextHandoffPort),
     Layer.provideMerge(layerRoomContextProvider),
     Layer.provideMerge(layerSourceAuthorization),
+    Layer.provideMerge(layerSourceAccessLookupPortProvided),
+    Layer.provideMerge(AccessHostPorts.layerMcpObservationRuleAuthorizer),
     Layer.provideMerge(layerContextAssembler),
     Layer.provideMerge(layerSnapshotPersonaVersions.pipe(Layer.provide(layerPersonaDocuments))),
     Layer.provideMerge(layerRichContentSources),

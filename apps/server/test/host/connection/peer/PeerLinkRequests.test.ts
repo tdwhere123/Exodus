@@ -59,6 +59,7 @@ import * as ThreadLaunch from "../../../../src/execution/engine/threads/ThreadLa
 import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as PeerForwarding from "../../../../src/host/connection/peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../../src/host/connection/peer/PeerLinkRequests.ts";
+import { layerPeerLinkThreadPort } from "../../../../src/composition/runtime/accessHostPorts.ts";
 import * as PeerLinks from "../../../../src/host/connection/peer/PeerLinks.ts";
 import {
   descriptorOf,
@@ -170,7 +171,7 @@ const makeLaptopWith = (
     );
     const layerHere = McpHttpServer.layerOrchestratorToolkit.pipe(
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-      Layer.provideMerge(PeerLinkRequests.layer),
+      Layer.provideMerge(PeerLinkRequests.layer.pipe(Layer.provide(layerPeerLinkThreadPort))),
       Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
       Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
       Layer.provide(Layer.succeedContext(answering)),

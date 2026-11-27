@@ -32,13 +32,8 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
-import {
-  appendObservationChangeInTx,
-  notifyObservationCommitted,
-} from "../../observation/truth/observationStore.ts";
-import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
-import { readWorkItemInTx } from "../../work/item/workStore.ts";
+import type { PureCommandWrite } from "../../protocol/command/rpcCommandPolicy.ts";
+import { SourceAccessLookupPort } from "./sourceAccessPorts.ts";
 
 export const decodeSnapshotDisclosurePins = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
@@ -305,11 +300,10 @@ export const createSourceDisclosureInTx = Effect.fn("SourceDisclosureStore.creat
     )
   `;
 
-    yield* appendObservationChangeInTx(
-      { kind: "upsert", entity: { entity: "disclosure_grant", value: candidate } },
-      now,
-      input.commandRequestId,
-    ).pipe(Effect.mapError(() => ({ _tag: "internal_fault" }) as const));
+    const sourceAccess = yield* SourceAccessLookupPort;
+    yield* sourceAccess
+      .appendDisclosureObservationChange(candidate, now, input.commandRequestId)
+      .pipe(Effect.mapError(() => ({ _tag: "internal_fault" }) as const));
 
     return { disclosure: candidate, changes: [] };
   },
@@ -363,11 +357,10 @@ export const revokeSourceDisclosureInTx = Effect.fn("SourceDisclosureStore.revok
       return yield* Effect.fail(invalidated);
     }
     const disclosure = yield* decodeDisclosureGrant(row).pipe(Effect.orDie);
-    yield* appendObservationChangeInTx(
-      { kind: "upsert", entity: { entity: "disclosure_grant", value: disclosure } },
-      now,
-      input.commandRequestId,
-    ).pipe(Effect.mapError(() => ({ _tag: "internal_fault" }) as const));
+    const sourceAccess = yield* SourceAccessLookupPort;
+    yield* sourceAccess
+      .appendDisclosureObservationChange(disclosure, now, input.commandRequestId)
+      .pipe(Effect.mapError(() => ({ _tag: "internal_fault" }) as const));
 
     return { disclosure, changed: true, changes: [] };
   },
@@ -378,6 +371,7 @@ export const revokeBotSourceDisclosuresInTx = Effect.fn("SourceDisclosureStore.r
     const sql = yield* SqlClient.SqlClient;
     const at = yield* resolveNowIso(now);
     const active = yield* listActiveSourceDisclosuresInTx({ targetBotId, asOf: at });
+    const sourceAccess = yield* SourceAccessLookupPort;
     const revoked: SourceDisclosureGrant[] = [];
     for (const grant of active) {
       const [row] = yield* sql`
@@ -394,11 +388,9 @@ export const revokeBotSourceDisclosuresInTx = Effect.fn("SourceDisclosureStore.r
       if (row === undefined) continue;
       const updated = yield* decodeDisclosureGrant(row).pipe(Effect.orDie);
       revoked.push(updated);
-      yield* appendObservationChangeInTx(
-        { kind: "upsert", entity: { entity: "disclosure_grant", value: updated } },
-        at,
-        commandRequestId,
-      ).pipe(Effect.mapError(() => ({ _tag: "internal_fault" }) as const));
+      yield* sourceAccess
+        .appendDisclosureObservationChange(updated, at, commandRequestId)
+        .pipe(Effect.mapError(() => ({ _tag: "internal_fault" }) as const));
     }
     return revoked;
   },
@@ -528,10 +520,8 @@ const unavailable = { _tag: "configuration_unavailable" } as const;
 
 const prepareDisclosureCommandWrite = Effect.fn("SourceDisclosureStore.prepareCommand")(
   function* (
-    envelope: CommandEnvelope<
-      typeof GrantSourceDisclosureCommand | typeof RevokeSourceDisclosureCommand
-    >,
-  ) {
+    envelope: CommandEnvelope<DisclosureCommandTag>,
+  ): Effect.fn.Return<PureCommandWrite<DisclosureCommandTag>, Schema.SchemaError> {
     if (envelope.command === GrantSourceDisclosureCommand) {
       const input = yield* decodeGrantPayload(envelope.payload);
       return Effect.gen(function* () {
@@ -583,30 +573,22 @@ export type DisclosureCommandTag =
 
 export function dispatchDisclosureCommand<K extends DisclosureCommandTag>(
   envelope: CommandEnvelope<K>,
-): Effect.Effect<CommandReceipt<K>, CommandError, CommandAdmission | SqlClient.SqlClient>;
+): Effect.Effect<CommandReceipt<K>, CommandError, SqlClient.SqlClient>;
 export function dispatchDisclosureCommand(
   envelope: CommandEnvelope<DisclosureCommandTag>,
-): Effect.Effect<
-  CommandReceipt<DisclosureCommandTag>,
-  CommandError,
-  CommandAdmission | SqlClient.SqlClient
-> {
+): Effect.Effect<CommandReceipt<DisclosureCommandTag>, CommandError, SqlClient.SqlClient> {
   return dispatchDisclosureCommandImpl(envelope);
 }
 
 const dispatchDisclosureCommandImpl = Effect.fn("SourceDisclosureStore.dispatchCommand")(
   function* (
     envelope: CommandEnvelope<DisclosureCommandTag>,
-  ): Effect.fn.Return<
-    CommandReceipt<DisclosureCommandTag>,
-    CommandError,
-    CommandAdmission | SqlClient.SqlClient
-  > {
-    const admission = yield* CommandAdmission;
+  ): Effect.fn.Return<CommandReceipt<DisclosureCommandTag>, CommandError, SqlClient.SqlClient> {
+    const sourceAccess = yield* SourceAccessLookupPort;
     const write = yield* prepareDisclosureCommandWrite(envelope);
-    const receipt = yield* admission.admit(envelope, write);
+    const receipt = yield* sourceAccess.admitDisclosureCommand(envelope, write);
     if (receipt.outcome.kind === "success") {
-      yield* notifyObservationCommitted;
+      yield* sourceAccess.notifyDisclosureObservationCommitted;
     }
     return receipt;
   },
@@ -615,6 +597,7 @@ const dispatchDisclosureCommandImpl = Effect.fn("SourceDisclosureStore.dispatchC
 const readWorkerPinnedDisclosuresInTx = Effect.fn("SourceDisclosureStore.readWorkerDisclosures")(
   function* (bindingId: BindingId) {
     const sql = yield* SqlClient.SqlClient;
+    const sourceAccess = yield* SourceAccessLookupPort;
     const [row] = yield* sql<{ readonly snapshotId: string | null }>`
       SELECT COALESCE(
         (SELECT attempt.execution_snapshot_id FROM exodus_work_attempts AS attempt
@@ -626,9 +609,9 @@ const readWorkerPinnedDisclosuresInTx = Effect.fn("SourceDisclosureStore.readWor
       ) AS snapshotId
     `;
     if (row === undefined || row.snapshotId === null) return undefined;
-    return yield* readExecutionSnapshot({ snapshotId: row.snapshotId as never }).pipe(
-      Effect.catchTags({ SchemaError: () => Effect.undefined }),
-    );
+    return yield* sourceAccess
+      .readSnapshotDisclosures(row.snapshotId)
+      .pipe(Effect.catchTags({ SchemaError: () => Effect.undefined }));
   },
 );
 
@@ -656,15 +639,11 @@ export const verifyCallerUserPrivateDisclosureInTx = Effect.fn(
     return false;
   }
   if (input.caller.kind === "ephemeral_worker") {
-    const snapshot = yield* readWorkerPinnedDisclosuresInTx(input.caller.bindingId);
-    if (
-      snapshot === undefined ||
-      snapshot.disclosures === undefined ||
-      snapshot.disclosures.length === 0
-    ) {
+    const disclosures = yield* readWorkerPinnedDisclosuresInTx(input.caller.bindingId);
+    if (disclosures === undefined || disclosures.length === 0) {
       return false;
     }
-    const pinned = findMatchingPinnedDisclosure(snapshot.disclosures, input.source);
+    const pinned = findMatchingPinnedDisclosure(disclosures, input.source);
     if (pinned === undefined) return false;
     if (input.disclosureId !== undefined && input.disclosureId !== pinned.disclosureId) {
       return false;
@@ -692,17 +671,17 @@ export const verifyWorkItemDisclosuresLiveInTx = Effect.fn(
   "SourceDisclosureStore.verifyWorkItemDisclosuresLive",
 )(function* (workItemId: WorkItemId, targetBotId: BotId) {
   const sql = yield* SqlClient.SqlClient;
-  const work = yield* readWorkItemInTx(workItemId);
+  const sourceAccess = yield* SourceAccessLookupPort;
+  const work = yield* sourceAccess.readWorkItem(workItemId);
   if (work === undefined || work.currentAttemptId === null) return true;
   const [attempt] = yield* sql<{ readonly executionSnapshotId: string | null }>`
     SELECT execution_snapshot_id AS executionSnapshotId
     FROM exodus_work_attempts WHERE attempt_id = ${work.currentAttemptId} LIMIT 1
   `;
   if (attempt?.executionSnapshotId == null) return true;
-  const snapshot = yield* readExecutionSnapshot({
-    snapshotId: attempt.executionSnapshotId as never,
-  }).pipe(Effect.catchTags({ SchemaError: () => Effect.undefined }));
-  const disclosures = snapshot?.disclosures;
+  const disclosures = yield* sourceAccess
+    .readSnapshotDisclosures(attempt.executionSnapshotId)
+    .pipe(Effect.catchTags({ SchemaError: () => Effect.undefined }));
   if (disclosures === undefined || disclosures.length === 0) return true;
 
   if (work.origin.audience.kind === "room" || work.origin.audience.kind === "project") {

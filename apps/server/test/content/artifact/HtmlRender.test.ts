@@ -24,14 +24,12 @@ import { resolveAttachmentPathById } from "../../../src/content/attachment/attac
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import {
   botId,
-  layerNoScratchProjects,
+  layer as authorizationLayer,
   projectA,
   seedMainBot,
   threadId as projectThreadId,
 } from "../../access/session/Authorization.testkit.ts";
-import * as SourceAuthorization from "../../../src/access/disclosure/SourceAuthorization.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
-import { layerReaderDatabase } from "../../testkit/sqlite/SqliteRouting.ts";
 import * as HtmlRender from "../../../src/content/artifact/HtmlRender.ts";
 import { HtmlRenderImagesNotFoundError, HtmlRenderPageTooLargeError } from "../../../src/content/artifact/inlineLocalImages.ts";
 import { HtmlRenderPathDeniedError } from "../../../src/content/artifact/projectFiles.ts";
@@ -42,10 +40,9 @@ import { scratchFolderRoot } from "../../../src/workspace/project/store/ManagedP
 
 const TEST_BROWSER_ENV = "EXODUS_TEST_HEADLESS_SHELL";
 
-const layerProjectAuthorization = Layer.mergeAll(
-  SourceAuthorization.layer,
-  ProjectStore.layer,
-).pipe(Layer.provideMerge(layerNoScratchProjects), Layer.provideMerge(layerReaderDatabase));
+const layerProjectAuthorization = ProjectStore.layer.pipe(
+  Layer.provideMerge(authorizationLayer),
+);
 
 const projectCaller = { threadId: projectThreadId, fullAccess: true };
 const seedProjectRoot = Effect.fn("HtmlRenderFixture.seedProjectRoot")(function* (root: string) {

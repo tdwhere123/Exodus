@@ -28,6 +28,7 @@ import * as ModelManifest from "../../../src/execution/provider/catalog/ModelMan
 import * as ProviderInstanceRegistry from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "../../../src/execution/provider/registry/ProviderInstanceRegistryMutator.ts";
 import * as ProviderRegistry from "../../../src/execution/provider/registry/ProviderRegistry.ts";
+import { layerSecretCheckProviderPort } from "../../../src/composition/runtime/accessHostPorts.ts";
 import * as SecretCheck from "../../../src/access/secrets/SecretCheck.ts";
 
 const FAKE_KIND = SecretProviderKind.make("fake");
@@ -170,6 +171,7 @@ const setup = Effect.fn("SecretCheckTest.setup")(function* (
 
   const services = yield* Layer.build(
     SecretCheck.layer.pipe(
+      Layer.provide(layerSecretCheckProviderPort),
       Layer.provideMerge(ProviderRegistry.layer),
       Layer.provide(
         Layer.mergeAll(

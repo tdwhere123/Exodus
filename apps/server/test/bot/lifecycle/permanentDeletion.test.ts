@@ -45,10 +45,8 @@ import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStor
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import { ManagedProjectFolders } from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
-import {
-  SourceAuthorization,
-  layer as authorizationLayer,
-} from "../../../src/access/disclosure/SourceAuthorization.ts";
+import { layerSourceAuthorizationWithFolders } from "../../access/session/Authorization.testkit.ts";
+import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { createBotInTx, readBotById } from "../../../src/bot/identity/botStore.ts";
 import {
   createRuleInTx,
@@ -82,7 +80,7 @@ const testLayer = Layer.unwrap(
       namedProjectsRoot: "/fixture",
       isScratchProject: () => Effect.succeed(true),
     });
-    const authorization = authorizationLayer.pipe(Layer.provide(folders));
+    const authorization = layerSourceAuthorizationWithFolders(folders);
     const native = EventSink.layer.pipe(
       Layer.provideMerge(Layer.merge(NativeEvents.layer, ProjectionStore.layer)),
     );

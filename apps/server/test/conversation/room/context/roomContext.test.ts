@@ -23,7 +23,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { runMigrations } from "../../../../src/composition/startup/migrations/Migrations.ts";
 import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ManagedProjectFolders from "../../../../src/workspace/project/store/ManagedProjectFolders.ts";
-import * as SourceAuthorization from "../../../../src/access/disclosure/SourceAuthorization.ts";
+import { layerSourceAuthorizationWithFolders } from "../../../access/session/Authorization.testkit.ts";
 import * as ContextAssembler from "../../../../src/execution/context/ContextAssembler.ts";
 import { persona } from "../../../execution/context/ContextAssembler.testkit.ts";
 import * as RoomCrudService from "../../../../src/conversation/room/crud/roomCrudService.ts";
@@ -42,7 +42,7 @@ const noScratchFolders = Layer.mock(ManagedProjectFolders.ManagedProjectFolders)
   isScratchProject: () => Effect.succeed(false),
 });
 
-const authLayer = SourceAuthorization.layer.pipe(Layer.provide(noScratchFolders));
+const authLayer = layerSourceAuthorizationWithFolders(noScratchFolders);
 
 const testLayer = Layer.mergeAll(
   RoomContextProvider.layer.pipe(Layer.provide(authLayer)),
