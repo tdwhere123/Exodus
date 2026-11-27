@@ -15,7 +15,22 @@ import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/re
 import { createExodusDispatchCommand } from "../../../src/protocol/command/command.ts";
 import { applyDomainProjectionStreamItem, emptyDomainProjectionState, grantKey } from "../../../src/protocol/projection/projectionReducer.ts";
 import { makeMainCancelQueuedItemEnvelope, makeMainClearQueueEnvelope, makeMainEditQueuedItemEnvelope, makeMainPromoteQueuedItemToSteerEnvelope, makeMainResumeQueueEnvelope, makeMainSendEnvelope, makeMainStopRunEnvelope, makeMainUpdateModelEnvelope } from "../../../src/conversation/main/envelopes.ts";
-import { selectMainActiveProjectGrant, selectMainBindingForBot, selectMainConversationForBot, selectMainSendEligibility } from "../../../src/conversation/main/selectors.ts";
+import {
+  findCurrentMainBinding,
+  selectMainActiveProjectGrant,
+  selectMainBindingForBot,
+  selectMainBindingFromSnapshot,
+  selectMainConversation,
+  selectMainConversationForBot,
+  selectMainSendEligibility,
+  toMainBindingView,
+} from "../../../src/conversation/main/selectors.ts";
+import {
+  findCurrentMainBinding as findCurrentMainBindingFromEntrypoint,
+  selectMainBindingFromSnapshot as selectMainBindingFromSnapshotFromEntrypoint,
+  selectMainConversation as selectMainConversationFromEntrypoint,
+  toMainBindingView as toMainBindingViewFromEntrypoint,
+} from "@exodus/client-runtime/conversation";
 
 const decodeItem = Schema.decodeUnknownSync(DomainProjectionStreamItem);
 const decodeBot = Schema.decodeUnknownSync(Bot);
@@ -387,5 +402,134 @@ describe("main client-runtime envelopes and selectors", () => {
     );
 
     expect(selectMainBindingForBot(state, botId)?.version).toBe(3);
+  });
+});
+
+describe("main display selectors", () => {
+  const timestamp = "2026-06-21T00:00:00.000Z";
+  const botId = BotId.make("bot-main-1");
+  const conversationId = ConversationId.make("conv-main-1");
+  const bindingId = BindingId.make("binding-main-1");
+  const threadId = ThreadId.make("thread-main-1");
+  const internalScratchProjectId = ProjectId.make("managed-scratch-internal");
+  const realProjectId = ProjectId.make("proj-real");
+
+  it("exposes the same selector bindings from the conversation entrypoint", () => {
+    expect(selectMainConversationFromEntrypoint).toBe(selectMainConversation);
+    expect(toMainBindingViewFromEntrypoint).toBe(toMainBindingView);
+    expect(findCurrentMainBindingFromEntrypoint).toBe(findCurrentMainBinding);
+    expect(selectMainBindingFromSnapshotFromEntrypoint).toBe(selectMainBindingFromSnapshot);
+  });
+
+  it("projects main binding with business projectId = null even when internal scratch id is flagged", () => {
+    const scratchBinding = decodeBinding({
+      bindingId,
+      conversationId,
+      botId,
+      kind: "bot_main",
+      generation: 1,
+      projectId: internalScratchProjectId,
+      threadId,
+      status: "valid",
+      invalidationReason: null,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+    const masked = toMainBindingView(
+      scratchBinding,
+      (candidate) => candidate === internalScratchProjectId,
+    );
+    expect(masked.projectId).toBeNull();
+
+    const projectBound = toMainBindingView(
+      { ...scratchBinding, projectId: realProjectId },
+      (candidate) => candidate === internalScratchProjectId,
+    );
+    expect(projectBound.projectId).toBe(realProjectId);
+
+    const snapshot = {
+      conversations: [
+        decodeConversation({
+          conversationId,
+          kind: "main",
+          botId,
+          version: 1,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        }),
+      ],
+      bindings: [scratchBinding],
+      currentBindings: [
+        decodeCurrentBinding({
+          scope: { kind: "conversation", conversationId },
+          bindingId,
+          version: 1,
+          updatedAt: timestamp,
+        }),
+      ],
+    };
+
+    expect(selectMainConversation(snapshot.conversations, botId)?.conversationId).toBe(
+      conversationId,
+    );
+    expect(
+      selectMainBindingFromSnapshot(
+        snapshot,
+        botId,
+        (candidate) => candidate === internalScratchProjectId,
+      ),
+    ).toEqual(masked);
+    expect(
+      findCurrentMainBinding(
+        snapshot.currentBindings,
+        snapshot.bindings,
+        conversationId,
+        () => false,
+      )?.projectId,
+    ).toBe(internalScratchProjectId);
+  });
+
+  it("projects the current binding pointer version instead of a stale binding row version", () => {
+    const staleBinding = decodeBinding({
+      bindingId,
+      conversationId,
+      botId,
+      kind: "bot_main",
+      generation: 1,
+      projectId: null,
+      threadId,
+      status: "valid",
+      invalidationReason: null,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+    const snapshot = {
+      conversations: [
+        decodeConversation({
+          conversationId,
+          kind: "main",
+          botId,
+          version: 1,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        }),
+      ],
+      bindings: [staleBinding],
+      currentBindings: [
+        decodeCurrentBinding({
+          scope: { kind: "conversation", conversationId },
+          bindingId,
+          version: 4,
+          updatedAt: timestamp,
+        }),
+      ],
+    };
+
+    expect(
+      findCurrentMainBinding(snapshot.currentBindings, snapshot.bindings, conversationId)?.version,
+    ).toBe(4);
+    expect(selectMainBindingFromSnapshot(snapshot, botId)?.version).toBe(4);
   });
 });

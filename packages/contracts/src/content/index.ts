@@ -177,7 +177,6 @@ export {
   RichActionContinuation,
   RichChoiceSubmitPayload,
   RichContentCommand,
-  RichContentCommandDescriptors,
   RichContentListRequest,
   RichContentListResponse,
   RichContentReplayRequest,
@@ -213,7 +212,6 @@ export {
 
 export {
   RICH_UI_COMPONENT_KINDS,
-  RICH_UI_COMPONENT_MAX_INSPECTION_DEPTH,
   RICH_UI_COMPONENT_SPECS,
   RICH_UI_VIEW_LIMITS,
   RichUiComponent,
@@ -239,8 +237,6 @@ export {
   RICH_UI_TABLE_MAX_CELL_CHARS,
   RICH_UI_TABLE_MAX_COLUMNS,
   RICH_UI_TABLE_MAX_ROWS,
-  RICH_UI_VIEW_MAX_BYTES,
-  RICH_UI_VIEW_MAX_COMPONENTS,
   RichArtifactPreviewComponent,
   RichArtifactPreviewMode,
   RichChoiceChecklistComponent,
@@ -270,10 +266,7 @@ export {
   RichUiInvalidatedComponent,
   SafeRichComponentId,
   SafeRichNonEmptyText,
-  SafeRichString,
   isSafeRichUiText,
-  strictRichStruct,
-  utf8ByteLength,
 } from "./rich/schemas.ts";
 
 export {

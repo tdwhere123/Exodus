@@ -79,17 +79,11 @@ export type {
 } from "./engine/orchestrationV2.ts";
 
 export {
-  withRecordIdTable,
-} from "./engine/orchestrationV2IdTable.ts";
-
-export {
   OrchestrationV2DelegatedCompletionCohort,
   OrchestrationV2DelegatedCompletionDelivery,
   OrchestrationV2DelegatedCompletionTaskDelivery,
   OrchestrationV2DelegatedCompletionTaskDeliveryState,
   OrchestrationV2DelegatedCompletionWake,
-  OrchestrationV2DelegationCommandMembers,
-  OrchestrationV2DelegationInternalCommandMembers,
   OrchestrationV2PendingBackgroundTask,
   OrchestrationV2RemoteTaskChild,
   OrchestrationV2RestartCancelledBackgroundWork,
@@ -123,7 +117,6 @@ export {
   OrchestrationV2SubagentJson,
   OrchestrationV2ThreadVisitJson,
   isKnownOrchestrationV2EventType,
-  knownDomainEventTypes,
 } from "./engine/v2Events.ts";
 
 export {
@@ -134,8 +127,6 @@ export {
   EffectOutboxOutcomeCode,
   OrchestrationV2DispatchCommandError,
   OrchestrationV2DispatchCommandResult,
-  OrchestrationV2ExecutionCommandMembers,
-  OrchestrationV2ExecutionInternalCommandMembers,
   OrchestrationV2ForceStopThreadError,
   OrchestrationV2ForceStopThreadInput,
   OrchestrationV2ForceStopThreadResult,
@@ -154,7 +145,6 @@ export {
   OrchestrationV2ContextTransfer,
   OrchestrationV2ContextTransferResolution,
   OrchestrationV2ContextTransferType,
-  OrchestrationV2CreationFields,
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
   OrchestrationV2IdentityCapabilities,
@@ -185,7 +175,6 @@ export {
   OrchestrationV2WorkflowOrigin,
   PullRequestWakeSection,
   isListedThreadLineage,
-  kindUnionWithFallback,
   linkOriginIsFenced,
 } from "./engine/v2Primitives.ts";
 
@@ -254,11 +243,6 @@ export {
 } from "./engine/v2RunRecords.ts";
 
 export {
-  OrchestrationV2ThreadCommandMembers,
-  OrchestrationV2ThreadInternalCommandMembers,
-} from "./engine/v2ThreadCommands.ts";
-
-export {
   IDLE_COMPACTION_TEXT,
   OrchestrationV2AppThread,
   OrchestrationV2Checkpoint,
@@ -303,9 +287,6 @@ export {
   OrchestrationV2TurnItemJson,
   OrchestrationV2TurnItemStatus,
   OrchestrationV2WebSearchResult,
-  isUnknownTurnItem,
-  projectedTurnItemArray,
-  turnItemArray,
 } from "./engine/v2TurnItems.ts";
 
 export {
@@ -316,7 +297,6 @@ export {
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
-  DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
   MODEL_SLUG_ALIASES_BY_PROVIDER,
   ModelCapabilities,
   PI_DRIVER_KIND,

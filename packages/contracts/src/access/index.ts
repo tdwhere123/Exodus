@@ -1,6 +1,5 @@
 export {
   AuthorizationCommand,
-  AuthorizationCommandDescriptors,
   AuthorizationDecision,
   AuthorizationDenyReason,
   AuthorizationSubject,

@@ -29,11 +29,7 @@ import {
 } from "../../workspace/preview/preview.ts";
 import { PullRequestMergeMethod } from "../../workspace/source-control/pull-request/pullRequestModel.ts";
 
-export {
-  BROWSER_RECORDING_FRAME_RATES,
-  BrowserRecordingFrameRate,
-  DEFAULT_BROWSER_RECORDING_FRAME_RATE,
-} from "../../workspace/preview/preview.ts";
+export { BrowserRecordingFrameRate } from "../../workspace/preview/preview.ts";
 
 export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
 export type TimestampFormat = typeof TimestampFormat.Type;

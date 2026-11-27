@@ -42,31 +42,3 @@ export {
   WsServerRefreshProvidersRpc,
   WsSubscribeServerConfigRpc,
 } from "./rpc.ts";
-
-export {
-  collaborationRpcs,
-} from "./rpcCollaboration.ts";
-
-export {
-  WsSecretsAnswerRequestRpc,
-  workflowAndScheduledTaskRpcs,
-} from "./rpcDelegation.ts";
-
-export {
-  previewAndDeviceRpcs,
-  terminalRpcs,
-} from "./rpcEnvironmentSurfaces.ts";
-
-export {
-  executionRpcs,
-} from "./rpcExecution.ts";
-
-export {
-  gitAndReviewRpcs,
-  projectWorkspaceRpcs,
-  sourceControlRpcs,
-} from "./rpcProjectAndVcs.ts";
-
-export {
-  serverRpcs,
-} from "./rpcServer.ts";

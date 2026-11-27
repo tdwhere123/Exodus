@@ -226,7 +226,7 @@ export const EnvironmentHttpCommonError = Schema.Union([
 ]);
 export type EnvironmentHttpCommonError = typeof EnvironmentHttpCommonError.Type;
 
-export const EnvironmentAuthenticationErrors = [
+const EnvironmentAuthenticationErrors = [
   EnvironmentAuthInvalidError,
   EnvironmentInternalError,
 ] as const;

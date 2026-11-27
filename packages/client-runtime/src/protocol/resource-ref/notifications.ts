@@ -25,7 +25,7 @@ export interface ResourceRefQueryTransport<E = ResourceRefQueryFailure> {
   ) => Effect.Effect<ResourceRefResolution, E>;
 }
 
-export const CLIENT_LOCAL_RESOURCE_KINDS: ReadonlySet<ResourceRefKind> = new Set<ResourceRefKind>([
+const CLIENT_LOCAL_RESOURCE_KINDS: ReadonlySet<ResourceRefKind> = new Set<ResourceRefKind>([
   "contacts",
   "attention",
   "activity-feed",

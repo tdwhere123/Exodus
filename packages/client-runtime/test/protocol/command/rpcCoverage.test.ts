@@ -35,7 +35,34 @@ const domainEntrypoints = [
   ResourceRef,
 ] as const;
 
+const EXPLICIT_CLIENT_RUNTIME_BINDINGS = {
+  createExodusEvidenceQueryCommand: Command.createExodusEvidenceQueryCommand,
+  createExodusRichContentListCommand: Command.createExodusRichContentListCommand,
+  createExodusRichContentReplayCommand: Command.createExodusRichContentReplayCommand,
+  createExodusObservationSnapshotCommand: Command.createExodusObservationSnapshotCommand,
+  createExodusObservationSummaryCommand: Command.createExodusObservationSummaryCommand,
+  createExodusObservationHistoryCommand: Command.createExodusObservationHistoryCommand,
+  createExodusUsageQueryCommand: Command.createExodusUsageQueryCommand,
+  createExodusArchiveImpactQueryCommand: Command.createExodusArchiveImpactQueryCommand,
+  createExodusDeletionJobQueryCommand: Command.createExodusDeletionJobQueryCommand,
+  createExodusPhysicalResourceSnapshotCommand: Command.createExodusPhysicalResourceSnapshotCommand,
+  createExodusObservationSubscriptionGetCommand: Command.createExodusObservationSubscriptionGetCommand,
+  createExodusObservationSubscriptionListCommand: Command.createExodusObservationSubscriptionListCommand,
+  createExodusAutomationRuleGetCommand: Command.createExodusAutomationRuleGetCommand,
+  createExodusAutomationRuleListCommand: Command.createExodusAutomationRuleListCommand,
+  makeSetAutomationRulePausedEnvelope: Automation.makeSetAutomationRulePausedEnvelope,
+} as const;
+
+type ExplicitBindingName = keyof typeof EXPLICIT_CLIENT_RUNTIME_BINDINGS;
+
+function isExplicitBinding(name: string): name is ExplicitBindingName {
+  return Object.hasOwn(EXPLICIT_CLIENT_RUNTIME_BINDINGS, name);
+}
+
 function resolveDomainBinding(name: string): unknown {
+  if (isExplicitBinding(name)) {
+    return EXPLICIT_CLIENT_RUNTIME_BINDINGS[name];
+  }
   for (const entrypoint of domainEntrypoints) {
     const value = Reflect.get(entrypoint, name);
     if (value !== undefined) return value;

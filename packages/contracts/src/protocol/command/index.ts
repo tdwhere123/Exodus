@@ -18,15 +18,8 @@ export {
   TargetInvalidated,
   UnknownOutcome,
   VersionConflict,
-  commandPolicy,
-  humanCommandPolicy,
 } from "./errors.ts";
 
 export {
   InternalFault,
-  completeCommandDescriptors,
-  defineCommandDescriptor,
-  makeCommandEnvelopeSchema,
-  makeCommandReceiptSchema,
-  strictCommandStruct,
 } from "./primitives.ts";

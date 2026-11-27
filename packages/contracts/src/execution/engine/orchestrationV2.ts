@@ -57,7 +57,6 @@ import { ProviderInteractionMode, RuntimeMode } from "../provider/providerPolicy
 import { OrchestrationSearchThreadsInput } from "../../legacy-ade/threadSearch.ts";
 
 export {
-  ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   OrchestrationV2Actor,
   OrchestrationV2AppThreadLineage,
   OrchestrationV2ApprovalCapabilities,
@@ -94,8 +93,6 @@ export {
   OrchestrationV2ToolCapabilities,
   OrchestrationV2TurnCapabilities,
   OrchestrationV2WorkflowOrigin,
-  isListedThreadLineage,
-  linkOriginIsFenced,
 } from "./v2Primitives.ts";
 
 export {
@@ -154,7 +151,6 @@ export {
   OrchestrationV2StoredEvent,
   OrchestrationV2SubagentJson,
   OrchestrationV2ThreadVisitJson,
-  isKnownOrchestrationV2EventType,
 } from "./v2Events.ts";
 
 export {
@@ -202,8 +198,6 @@ export {
   OrchestrationV2ThreadTitles,
   OrchestrationV2ThreadTranscript,
   OrchestrationV2WorktreeThreadIds,
-  isLiveSubagentShell,
-  isOlderSettledThreadShell,
 } from "./v2Projection.ts";
 
 export const OrchestrationV2Command = Schema.Union([

@@ -46,7 +46,6 @@ export {
 } from "./forge/sourceControl.ts";
 
 export {
-  CHECKPOINT_DIFF_TRUNCATED_MARKER,
   OrchestrationGetFullThreadDiffError,
   OrchestrationGetFullThreadDiffInput,
   OrchestrationGetFullThreadDiffResult,
@@ -137,7 +136,6 @@ export type {
 } from "./git/vcs.ts";
 
 export {
-  ISSUE_LIST_MAX_EXCLUDED_PROJECTS,
   IssueActor,
   IssueAssigneeCandidate,
   IssueCandidates,
@@ -191,14 +189,10 @@ export {
   IssueUnavailableReason,
   IssueUpdateInput,
   IssueViewerPermissions,
-  MAX_ISSUE_TRACKER_ADDITIONAL_SCOPES,
   StandaloneIssueTrackerDescriptor,
   ThreadIssueKey,
   ThreadIssueLink,
   ThreadIssueLinkSource,
-  issueTrackerBindingScopes,
-  threadIssueKeyOf,
-  threadIssueKeysEqual,
 } from "./issue/issue.ts";
 
 export type {
@@ -224,7 +218,6 @@ export {
   PullRequestThreadComment,
   PullRequestThreadCommentsInput,
   PullRequestThreadCommentsResult,
-  pullRequestConversationThreads,
 } from "./pull-request/pullRequestChecksAndReview.ts";
 
 export type {
@@ -265,11 +258,9 @@ export {
   PullRequestViewedFilesStore,
   PullRequestViewerPermissions,
   PullRequestVisibility,
-  resolvePullRequestAuthorFilter,
 } from "./pull-request/pullRequestModel.ts";
 
 export {
-  PULL_REQUEST_CHANGE_BATCH_LIMIT,
   PullRequestActionInput,
   PullRequestCommentInput,
   PullRequestCommentUpdateInput,
@@ -289,7 +280,6 @@ export {
 } from "./pull-request/pullRequestMutations.ts";
 
 export {
-  PULL_REQUEST_LIST_PROJECT_LIMIT,
   PullRequestChangeBreakdown,
   PullRequestDetail,
   PullRequestDetailView,

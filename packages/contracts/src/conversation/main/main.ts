@@ -20,13 +20,11 @@ import {
 } from "../../protocol/command/primitives.ts";
 import {
   type Conversation,
-  type CurrentExecutionBinding,
   type ExecutionBindingProjection,
   PiModelSelection,
 } from "../../protocol/identity/domain.ts";
 import { ExecutionSnapshotId } from "../../execution/binding/execution.ts";
 import { BindingId, BotId, ConversationId, EntityVersion } from "../../protocol/identity/ids.ts";
-import type { DomainProjectionSnapshot } from "../../protocol/projection/projection.ts";
 
 export const MainSendCommand = "main.send";
 export const MainStopRunCommand = "main.stopRun";
@@ -250,22 +248,6 @@ export type MainConversation = Extract<Conversation, { readonly botId: BotId }> 
   readonly kind: "main";
 };
 
-function isMainConversation(conversation: Conversation): conversation is MainConversation {
-  return conversation.kind === "main";
-}
-
-export function selectMainConversation(
-  conversations: ReadonlyArray<Conversation>,
-  botId: BotId,
-): MainConversation | null {
-  for (const conversation of conversations) {
-    if (isMainConversation(conversation) && conversation.botId === botId) {
-      return conversation;
-    }
-  }
-  return null;
-}
-
 export function toMainBindingView(
   binding: Omit<
     Pick<
@@ -299,43 +281,4 @@ export function toMainBindingView(
     invalidationReason: binding.invalidationReason,
     version: binding.version,
   };
-}
-
-export function findCurrentMainBinding(
-  currentBindings: ReadonlyArray<CurrentExecutionBinding>,
-  bindings: ReadonlyArray<ExecutionBindingProjection>,
-  conversationId: ConversationId,
-  isInternalScratchProject?: (projectId: ProjectId) => boolean,
-): MainBindingView | null {
-  const pointer = currentBindings.find(
-    (entry) => entry.scope.kind === "conversation" && entry.scope.conversationId === conversationId,
-  );
-  if (pointer === undefined) return null;
-  const binding = bindings.find(
-    (entry) =>
-      entry.bindingId === pointer.bindingId &&
-      entry.kind === "bot_main" &&
-      entry.conversationId === conversationId,
-  );
-  return binding === undefined
-    ? null
-    : toMainBindingView(
-        { ...binding, conversationId, version: pointer.version },
-        isInternalScratchProject,
-      );
-}
-
-export function selectMainBindingFromSnapshot(
-  snapshot: Pick<DomainProjectionSnapshot, "conversations" | "currentBindings" | "bindings">,
-  botId: BotId,
-  isInternalScratchProject?: (projectId: ProjectId) => boolean,
-): MainBindingView | null {
-  const conversation = selectMainConversation(snapshot.conversations, botId);
-  if (conversation === null) return null;
-  return findCurrentMainBinding(
-    snapshot.currentBindings,
-    snapshot.bindings,
-    conversation.conversationId,
-    isInternalScratchProject,
-  );
 }

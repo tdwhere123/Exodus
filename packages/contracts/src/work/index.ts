@@ -18,7 +18,6 @@ export {
   WorkAttemptTerminalOutcome,
   WorkCancelCommand,
   WorkCommand,
-  WorkCommandDescriptors,
   WorkDelegationRowL1,
   WorkDelivery,
   WorkDeliveryKind,

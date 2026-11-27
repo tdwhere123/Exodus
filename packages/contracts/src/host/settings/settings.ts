@@ -1,7 +1,5 @@
 export {
   AppearanceContrast,
-  BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH,
-  BROWSER_RECORDING_FRAME_RATES,
   BrowserCustomSearchUrl,
   BrowserLinkTarget,
   BrowserRecordingFrameRate,
@@ -9,17 +7,8 @@ export {
   ChatWidth,
   ClientSettingsSchema,
   CodeFontSize,
-  DEFAULT_BROWSER_AUTO_SHOW_FLOATING_PREVIEW,
-  DEFAULT_BROWSER_LINK_TARGET,
-  DEFAULT_BROWSER_RECORDING_FRAME_RATE,
-  DEFAULT_BROWSER_SEARCH_ENGINE,
-  DEFAULT_BROWSER_VIEWPORT,
   DEFAULT_CLIENT_SETTINGS,
-  DEFAULT_CODE_FONT_SIZE,
   DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
-  DEFAULT_INTERFACE_FONT_SIZE,
-  DEFAULT_PROMPT_FONT_SIZE,
-  DEFAULT_SIDEBAR_PROJECT_SORT_ORDER,
   DEFAULT_SNOOZE_PRESETS,
   DefaultAppearancePreference,
   DefaultThemePreference,
@@ -56,7 +45,6 @@ export {
   PromptFontSize,
   ProviderModelPreferences,
   QuitConfirmationMode,
-  SNAP_SHOT_MODIFIERS,
   ScreenReaderAnnouncements,
   SideThreadOpenTarget,
   SidebarAutoSettleAfterDays,
@@ -76,14 +64,10 @@ export {
   VoiceMicrophoneEntry,
   VoiceShortcutMode,
   VoiceTranscriptionDestination,
-  isModifierPairShortcut,
-  snapShotModifierPairLabel,
-  snapShotShortcutModifierPair,
 } from "./clientSettings.ts";
 export type { ClientSettings, ModelPreferences, SnapShotModifierPairShortcut } from "./clientSettings.ts";
 
 export {
-  IDLE_COMPACTION_MODES,
   IdleCompactionMode,
   ListTextGeneratorModelsInput,
   ListTextGeneratorModelsResult,
@@ -95,10 +79,6 @@ export {
   TextGeneratorKind,
   TextGeneratorModel,
   UsageModelPriceOverride,
-  isSecretSetting,
-  makeBinaryPathSetting,
-  makeProviderSettingsSchema,
-  secretSetting,
   secretSettingsFields,
 } from "./providerSettings.ts";
 export type {
@@ -115,10 +95,6 @@ export {
   BackgroundActivityProfileSelection,
   BackgroundActivitySettings,
   BranchNamingMode,
-  DATABASE_COMPACTION_RECOMMENDED_BYTES,
-  DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL,
-  DEFAULT_BACKGROUND_ACTIVITY_PROFILE,
-  DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
   DatabaseReclaimError,
   DatabaseStorageStatus,
   ObservabilitySettings,
@@ -137,10 +113,6 @@ export {
   WorktreeCleanup,
   WorktreeCleanupRules,
   WorktreeKeepWhen,
-  databaseReclaimMinutes,
-  isNullableProjectSettingsOverride,
-  keepUnknownOverrideKeys,
-  shouldRecommendDatabaseCompaction,
 } from "./serverPolicySettings.ts";
 export type {
   BranchNamingOptions,
@@ -152,13 +124,9 @@ export {
   DEFAULT_SERVER_SETTINGS,
   DEFAULT_UNIFIED_SETTINGS,
   ServerSettings,
-  isUnconfiguredDefaultInstanceEnabled,
-  providerInstanceConfigEnabledFlag,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
-  resolveTextGenerationSelectionEnabled,
-  textGeneratorForSelection,
 } from "./serverSettings.ts";
 export type { UnifiedSettings } from "./serverSettings.ts";
 
@@ -167,5 +135,4 @@ export {
   ClientSettingsPatch,
   ServerSettingsPatch,
   requiredScopesForProjectMutation,
-  requiredScopesForServerSettingsPatch,
 } from "./settingsPatches.ts";

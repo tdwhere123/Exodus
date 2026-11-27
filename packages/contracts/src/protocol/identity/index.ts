@@ -16,15 +16,10 @@ export {
   EnvironmentId,
   EventId,
   ForwardCompatibleArray,
-  ForwardCompatibleNullable,
-  ForwardCompatibleOptional,
-  ForwardCompatibleUnion,
-  ForwardCompatibleUnionArray,
   IsoDateTime,
   MessageId,
   NodeId,
   NonNegativeInt,
-  OmittedWhenNull,
   PlanId,
   PortSchema,
   PositiveInt,
@@ -45,9 +40,6 @@ export {
   TrimmedString,
   TurnId,
   TurnItemId,
-  UnknownUnionMember,
-  hasUnknownUnionTag,
-  isUnknownUnionMember,
 } from "./baseSchemas.ts";
 
 export {

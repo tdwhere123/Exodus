@@ -22,7 +22,7 @@ import {
   utf8ByteLength,
 } from "./schemas.ts";
 
-export const RICH_UI_COMPONENT_MAX_INSPECTION_DEPTH = 8;
+const RICH_UI_COMPONENT_MAX_INSPECTION_DEPTH = 8;
 
 export const RICH_UI_VIEW_LIMITS = {
   maxComponents: RICH_UI_VIEW_MAX_COMPONENTS,

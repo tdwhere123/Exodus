@@ -110,7 +110,6 @@ export {
   ThreadMetadataMcpAction,
   ThreadMetadataMcpUpdateInput,
   ThreadMetadataMcpUpdateResult,
-  hasOnlyPairedSurrogates,
 } from "./threadMetadataMcp.ts";
 
 export {
