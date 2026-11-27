@@ -36,6 +36,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -49,9 +50,12 @@ import { createBotInTx, readBotById } from "../../../src/bot/identity/botStore.t
 import {
   createRuleInTx,
   createSubscriptionInTx,
+  listDueSubscriptionsInTx,
   listObservationRulesInTx,
+  nextBotlessScheduleDueAt,
   readSubscriptionInTx,
 } from "../../../src/observation/truth/observationStore.ts";
+import { makeScheduledObservation } from "../../../src/automation/delivery/scheduledObservation.ts";
 import { makeProjectionSubscription } from "../../../src/transport/ws/exodus/ProjectionStream.ts";
 import * as PersonaDocuments from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import { createRoomInTx } from "../../../src/conversation/room/crud/roomStore.ts";
@@ -1017,5 +1021,105 @@ it.effect(
       assert.equal(steps.length, 1);
       assert.deepStrictEqual(steps[0]?.detail, { stopped: 0 });
       assert.equal(EntityVersion.make(1), incompleteJobs[0]?.version);
+    }).pipe(Effect.provide(makeTestLayer())),
+);
+
+it.effect(
+  "counts, pauses, and unschedules bot_private scheduled subscriptions with NULL exclusiveBotId on archive",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const now = DateTime.toEpochMillis(DateTime.unsafeMake("2026-11-26T00:01:00.000Z"));
+      yield* TestClock.setTime(now);
+      const primary = yield* sql.withTransaction(
+        createBotInTx({ name: "PrimaryMain", identityColor: "cobalt" }, undefined),
+      );
+      const target = yield* sql.withTransaction(
+        createBotInTx({ name: "PrivateSched", identityColor: "amber" }, undefined),
+      );
+      const subId = ObservationSubscriptionId.make("sub-bot-private-null-exclusive");
+      const ruleId = ObservationRuleId.make("rule-bot-private-null-exclusive");
+      yield* createSubscriptionInTx({
+        subscriptionId: subId,
+        sourceKind: "schedule",
+        targetKey: "bot-private:daily-digest",
+        credentialScopeKey: `bot:${target.result.bot.botId}`,
+        filterDigest: "all",
+        ownerKind: "bot_private",
+        ownerId: target.result.bot.botId,
+        projectId: null,
+        exclusiveBotId: null,
+        schedule: { type: "interval", everyMs: 60_000 },
+        nextDueAt: timestamp,
+        status: "active",
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+      yield* createRuleInTx({
+        ruleId,
+        subscriptionId: subId,
+        executorKind: "bot_worker",
+        responsibleBotId: target.result.bot.botId,
+        targetProjectId: null,
+        workflowName: null,
+        creatorKind: "user",
+        grantId: null,
+        grantRevision: null,
+        action: {
+          schemaVersion: 1,
+          executorKind: "bot_worker",
+          subject: "Run private digest",
+          params: {},
+          toolIds: [],
+          audience: { kind: "bot_private", botId: target.result.bot.botId },
+        },
+        pendingProposal: null,
+        resumeAfterSequence: null,
+        coalesceWindowMs: 0,
+        offlineCatchupEnabled: false,
+        maxWakesPerWindow: 5,
+        quotaWindowMs: 60_000,
+        status: "active",
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+
+      const impact = yield* inspectArchiveImpactInTx(target.result.bot.botId);
+      assert.isTrue(impact.canArchive);
+      assert.deepStrictEqual(impact.exclusiveSubscriptionIds, [subId]);
+      assert.deepStrictEqual(impact.activeObservationRuleIds, [ruleId]);
+
+      const receipt = yield* dispatchLifecycle(
+        commandEnvelope(
+          "req-archive-bot-private-null-excl",
+          BotArchiveCommand,
+          { botId: target.result.bot.botId, successorMainBotId: primary.result.bot.botId },
+          1,
+        ),
+      );
+      assert.equal(receipt.outcome.kind, "success");
+      if (receipt.outcome.kind !== "success") return yield* Effect.die("Expected success");
+      const archived = receipt.outcome.value as unknown as BotArchiveResult;
+      assert.deepStrictEqual(archived.pausedExclusiveSubscriptionIds, [subId]);
+      assert.deepStrictEqual(archived.pausedRuleIds, [ruleId]);
+
+      const pausedSub = yield* readSubscriptionInTx(subId);
+      assert.equal(pausedSub?.status, "paused");
+      assert.isNull(pausedSub?.nextDueAt);
+      assert.deepStrictEqual(
+        (yield* listObservationRulesInTx(subId)).map((rule) => rule.status),
+        ["paused"],
+      );
+      const due = yield* listDueSubscriptionsInTx("2026-11-26T00:05:00.000Z", {
+        limit: 10,
+        botlessScheduleOnly: true,
+      });
+      assert.isFalse(due.some((entry) => entry.subscriptionId === subId));
+      assert.isNull(yield* nextBotlessScheduleDueAt());
+      yield* makeScheduledObservation().runDueWork();
+      assert.deepStrictEqual(
+        yield* sql`SELECT event_id FROM exodus_observation_events WHERE subscription_id = ${subId}`,
+        [],
+      );
     }).pipe(Effect.provide(makeTestLayer())),
 );

@@ -125,6 +125,7 @@ export class WorkflowAgents extends Context.Service<
       readonly model: AgentModel | undefined;
       /** Responsibility and project scope supplied by trusted workflow configuration. */
       readonly botId?: BotId | undefined;
+      readonly ancestorBotIds?: ReadonlyArray<BotId> | undefined;
       readonly allowedProjectIds?: ReadonlyArray<ProjectId> | undefined;
       readonly assignedProjectId?: ProjectId | null | undefined;
       /** The project a new thread is made in: its id, or its folder. Not needed to continue `thread`. */
@@ -164,10 +165,14 @@ export class WorkflowAgents extends Context.Service<
 export const startAssignedAgent = Effect.fn("WorkflowAgents.startAssigned")(function* (
   agents: WorkflowAgents["Service"],
   input: Parameters<WorkflowAgents["Service"]["start"]>[0],
-  scope: { readonly agent?: WorkflowAgentAssignment | undefined; readonly requiresBot: boolean },
+  scope: {
+    readonly agent?: WorkflowAgentAssignment | undefined;
+    readonly requiresBot: boolean;
+    readonly ancestorBotIds?: ReadonlyArray<BotId> | undefined;
+  },
 ) {
   if (scope.agent === undefined) {
-    if (scope.requiresBot || input.botId !== undefined) {
+    if (scope.requiresBot || input.botId !== undefined || input.ancestorBotIds !== undefined) {
       return yield* new WorkflowAgentError({
         reason: "A triggered workflow agent requires an explicitly assigned Bot.",
       });
@@ -180,6 +185,7 @@ export const startAssignedAgent = Effect.fn("WorkflowAgents.startAssigned")(func
   const environment = target.kind === "worker" ? target.environment : undefined;
   if (
     (input.botId !== undefined && input.botId !== botId) ||
+    input.ancestorBotIds !== undefined ||
     (input.thread !== undefined && input.thread !== thread) ||
     (input.project !== undefined && input.project !== project) ||
     (input.environment !== undefined && input.environment !== environment)
@@ -191,6 +197,9 @@ export const startAssignedAgent = Effect.fn("WorkflowAgents.startAssigned")(func
   return yield* agents.start({
     ...input,
     botId,
+    ...(scope.ancestorBotIds !== undefined && scope.ancestorBotIds.length > 0
+      ? { ancestorBotIds: scope.ancestorBotIds }
+      : {}),
     assignedProjectId: projectId,
     project,
     thread,

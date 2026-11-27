@@ -17,17 +17,28 @@ import {
   readSubscriptionInTx,
 } from "../../observation/truth/observationStore.ts";
 
+const isOwnedSubscription = (sql: SqlClient.SqlClient, botId: BotId) =>
+  sql`(exclusive_bot_id = ${botId} OR (owner_kind = 'bot_private' AND owner_id = ${botId}))`;
+
+const ownedRuleIdsSubquery = (sql: SqlClient.SqlClient, botId: BotId) => sql`
+  SELECT rule.rule_id FROM exodus_observation_rules AS rule
+  JOIN exodus_observation_subscriptions AS sub USING (subscription_id)
+  WHERE rule.responsible_bot_id = ${botId}
+     OR sub.exclusive_bot_id = ${botId}
+     OR (sub.owner_kind = 'bot_private' AND sub.owner_id = ${botId})
+`;
+
 export const listBotObservationDependenciesInTx = Effect.fn(
   "ObservationRuleLifecycle.listDependencies",
 )(function* (botId: BotId) {
   const sql = yield* SqlClient.SqlClient;
   const subscriptions = yield* sql<{ subscriptionId: ObservationSubscriptionId; status: "active" }>`
     SELECT subscription_id AS subscriptionId, status FROM exodus_observation_subscriptions
-    WHERE exclusive_bot_id = ${botId} AND status = 'active' ORDER BY subscription_id
+    WHERE ${isOwnedSubscription(sql, botId)} AND status = 'active' ORDER BY subscription_id
   `.pipe(NodeSqliteClient.readOnly);
   const rules = yield* sql<{ ruleId: ObservationRuleId; status: "active" }>`
     SELECT rule_id AS ruleId, status FROM exodus_observation_rules
-    WHERE responsible_bot_id = ${botId} AND status = 'active' ORDER BY rule_id
+    WHERE rule_id IN (${ownedRuleIdsSubquery(sql, botId)}) AND status = 'active' ORDER BY rule_id
   `.pipe(NodeSqliteClient.readOnly);
   return { subscriptions, rules };
 });
@@ -39,28 +50,23 @@ export const pauseBotObservationRulesInTx = Effect.fn("ObservationRuleLifecycle.
   const now = DateTime.formatIso(yield* DateTime.now);
   yield* sql.withTransaction(
     Effect.gen(function* () {
+      const ownedRules = ownedRuleIdsSubquery(sql, botId);
       const pausedSubs = yield* sql<{ readonly subscriptionId: ObservationSubscriptionId }>`
           UPDATE exodus_observation_subscriptions
-          SET status = 'paused', updated_at = ${now}, version = version + 1
-          WHERE exclusive_bot_id = ${botId} AND status = 'active'
+          SET status = 'paused', next_due_at = NULL, updated_at = ${now}, version = version + 1
+          WHERE ${isOwnedSubscription(sql, botId)} AND status = 'active'
           RETURNING subscription_id AS subscriptionId
         `;
       const pausedRules = yield* sql<{ readonly ruleId: ObservationRuleId }>`
           UPDATE exodus_observation_rules
           SET status = 'paused', updated_at = ${now}, version = version + 1
-          WHERE responsible_bot_id = ${botId} AND status = 'active'
+          WHERE status = 'active' AND rule_id IN (${ownedRules})
           RETURNING rule_id AS ruleId
         `;
       const deniedDeliveries = yield* sql<{ readonly deliveryId: ObservationDeliveryId }>`
           UPDATE exodus_observation_deliveries
           SET status = 'denied_auth', reason = 'Bot archived', updated_at = ${now}
-          WHERE status = 'pending' AND rule_id IN (
-            SELECT rule_id FROM exodus_observation_rules WHERE responsible_bot_id = ${botId}
-            UNION
-            SELECT rule.rule_id FROM exodus_observation_rules AS rule
-            JOIN exodus_observation_subscriptions AS sub USING (subscription_id)
-            WHERE sub.exclusive_bot_id = ${botId}
-          )
+          WHERE status = 'pending' AND rule_id IN (${ownedRules})
           RETURNING delivery_id AS deliveryId
         `;
       for (const { subscriptionId } of pausedSubs) {
@@ -100,11 +106,7 @@ export const cleanupBotObservationsOnDeleteInTx = Effect.fn("ObservationRuleLife
     const now = DateTime.formatIso(yield* DateTime.now);
     yield* sql.withTransaction(
       Effect.gen(function* () {
-        const ownedRules = sql`
-          SELECT rule.rule_id FROM exodus_observation_rules AS rule
-          JOIN exodus_observation_subscriptions AS sub USING (subscription_id)
-          WHERE rule.responsible_bot_id = ${botId} OR sub.exclusive_bot_id = ${botId}
-        `;
+        const ownedRules = ownedRuleIdsSubquery(sql, botId);
         const deletedDeliveries = yield* sql<{ readonly deliveryId: ObservationDeliveryId }>`
           DELETE FROM exodus_observation_deliveries
           WHERE status = 'pending' AND rule_id IN (${ownedRules})
@@ -149,7 +151,7 @@ export const cleanupBotObservationsOnDeleteInTx = Effect.fn("ObservationRuleLife
           UPDATE exodus_observation_subscriptions
           SET status = 'deleted', exclusive_bot_id = NULL, next_due_at = NULL,
               updated_at = ${now}, version = version + 1
-          WHERE exclusive_bot_id = ${botId}
+          WHERE ${isOwnedSubscription(sql, botId)} AND status <> 'deleted'
           RETURNING subscription_id AS subscriptionId
         `;
         for (const { deliveryId } of deletedDeliveries) {

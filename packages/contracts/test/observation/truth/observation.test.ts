@@ -102,6 +102,15 @@ it("enforces bounded thin observation wake headers", () => {
   } as const;
   const header = decodeHeader(input);
   assert.deepEqual(encodeHeader(header), input);
+  const windowedInput = {
+    ...input,
+    totalMemberCount: 65,
+    windowStartAt: "2026-11-26T00:00:00.000Z",
+    windowEndAt: now,
+  } as const;
+  const windowed = decodeHeader(windowedInput);
+  assert.deepEqual(encodeHeader(windowed), windowedInput);
+  assert.throws(() => decodeHeader({ ...input, totalMemberCount: 0 }));
   assert.deepEqual(decodeHeader({ ...header, payload: { body: "raw payload" } }), header);
   assert.deepEqual(
     decodeHeader({ ...header, sourceRefs: [{ ...header.sourceRefs[0], text: "raw body" }] }),

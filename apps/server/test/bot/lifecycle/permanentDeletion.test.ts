@@ -40,6 +40,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import { createAttachmentId } from "../../../src/content/attachment/attachmentStore.ts";
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
@@ -57,8 +58,12 @@ import { createBotInTx, readBotById } from "../../../src/bot/identity/botStore.t
 import {
   createRuleInTx,
   createSubscriptionInTx,
+  listDueSubscriptionsInTx,
+  nextBotlessScheduleDueAt,
   readSubscriptionInTx,
 } from "../../../src/observation/truth/observationStore.ts";
+import { makeScheduledObservation } from "../../../src/automation/delivery/scheduledObservation.ts";
+import * as ObservationQuery from "../../../src/observation/awareness/observationQuery.ts";
 import * as Persona from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import { personaRootFromStateDir } from "../../../src/bot/persona/storage/PersonaFiles.ts";
 import { RichContentService } from "../../../src/content/rich/richContentService.ts";
@@ -1081,4 +1086,140 @@ it.effect(
       );
       assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
     }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "marks bot_private scheduled subscriptions with NULL exclusiveBotId deleted, unschedules them, and emits a projection remove delta on permanent deletion",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const lifecycle = yield* LifecycleService;
+      const obsQuery = yield* ObservationQuery.ObservationQuery;
+      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.unsafeMake("2026-11-26T00:02:00.000Z")));
+
+      const { result } = yield* createBotInTx(
+        { name: "PrivateSchedDeleteBot", identityColor: "cobalt" },
+        undefined,
+      );
+      const targetBotId = result.bot.botId;
+      const subId = ObservationSubscriptionId.make("sub-bot-private-delete-null-excl");
+      const ruleId = ObservationRuleId.make("rule-bot-private-delete-null-excl");
+      yield* createSubscriptionInTx({
+        subscriptionId: subId,
+        sourceKind: "schedule",
+        targetKey: "bot-private:scheduled-cleanup",
+        credentialScopeKey: `bot:${targetBotId}`,
+        filterDigest: "all",
+        ownerKind: "bot_private",
+        ownerId: targetBotId,
+        projectId: null,
+        exclusiveBotId: null,
+        schedule: { type: "interval", everyMs: 60_000 },
+        nextDueAt: timestamp,
+        status: "active",
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+      yield* createRuleInTx({
+        ruleId,
+        subscriptionId: subId,
+        executorKind: "bot_worker",
+        responsibleBotId: targetBotId,
+        targetProjectId: null,
+        workflowName: null,
+        creatorKind: "user",
+        grantId: null,
+        grantRevision: null,
+        action: {
+          schemaVersion: 1,
+          executorKind: "bot_worker",
+          subject: "Observe scheduled events",
+          params: {},
+          toolIds: [],
+          audience: { kind: "bot_private", botId: targetBotId },
+        },
+        pendingProposal: null,
+        resumeAfterSequence: null,
+        coalesceWindowMs: 0,
+        offlineCatchupEnabled: false,
+        maxWakesPerWindow: 5,
+        quotaWindowMs: 60_000,
+        status: "active",
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+
+      const synchronized = yield* Deferred.make<void>();
+      const removed = yield* Deferred.make<void>();
+      const streamFiber = yield* obsQuery.subscribeStream({ botId: targetBotId }).pipe(
+        Stream.runForEach((item) =>
+          Effect.gen(function* () {
+            if (item.kind === "synchronized") yield* Deferred.succeed(synchronized, undefined);
+            if (
+              item.kind === "delta" &&
+              item.delta.change.kind === "remove" &&
+              item.delta.change.key.entity === "subscription" &&
+              item.delta.change.key.subscriptionId === subId
+            ) {
+              yield* Deferred.succeed(removed, undefined);
+            }
+          }),
+        ),
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(synchronized);
+
+      // Establish deletion barrier directly first and confirm due-schedule queries immediately ignore the subscription.
+      const barrier = yield* establishDeletionBarrierInTx({
+        botId: targetBotId,
+        expectedVersion: result.bot.version,
+      });
+      assert.equal(barrier.result.bot.lifecycle, "deleting");
+      assert.isFalse(
+        (
+          yield* listDueSubscriptionsInTx("2026-11-26T00:05:00.000Z", {
+            limit: 10,
+            botlessScheduleOnly: true,
+          })
+        ).some((entry) => entry.subscriptionId === subId),
+      );
+      assert.isNull(yield* nextBotlessScheduleDueAt());
+      yield* makeScheduledObservation().runDueWork();
+      assert.deepStrictEqual(
+        yield* sql`SELECT event_id FROM exodus_observation_events WHERE subscription_id = ${subId}`,
+        [],
+      );
+
+      // Complete permanent deletion via resume cleanup and confirm terminal status + remove delta.
+      const resume = yield* lifecycle.dispatch(
+        envelope("resume-delete-bot-private", BotResumeDeletionCleanupCommand, {
+          botId: targetBotId,
+        }),
+      );
+      assert.equal(resume.outcome.kind, "success");
+      const job = yield* readDeletionJobInTx({ botId: targetBotId });
+      assert.equal(job?.status, "completed", job?.lastError ?? undefined);
+      yield* Deferred.await(removed);
+      yield* Fiber.interrupt(streamFiber);
+
+      const deletedSub = yield* readSubscriptionInTx(subId);
+      assert.equal(deletedSub?.status, "deleted");
+      assert.isNull(deletedSub?.exclusiveBotId);
+      assert.isNull(deletedSub?.nextDueAt);
+      assert.isFalse(
+        (
+          yield* listDueSubscriptionsInTx("2026-11-26T00:05:00.000Z", {
+            limit: 10,
+            botlessScheduleOnly: true,
+          })
+        ).some((entry) => entry.subscriptionId === subId),
+      );
+      assert.isNull(yield* nextBotlessScheduleDueAt());
+      yield* makeScheduledObservation().runDueWork();
+      assert.deepStrictEqual(
+        yield* sql`SELECT event_id FROM exodus_observation_events WHERE subscription_id = ${subId}`,
+        [],
+      );
+      assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+    }).pipe(Effect.scoped, Effect.provide(ObservationQuery.layer.pipe(Layer.provideMerge(testLayer)))),
 );

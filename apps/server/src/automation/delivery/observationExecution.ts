@@ -4,6 +4,7 @@ import {
   NonNegativeInt,
   ObservationDeliveryId,
   ObservationEventId,
+  PositiveInt,
   RequestId,
   type BotId,
   type Revision,
@@ -347,6 +348,66 @@ const readCausalFanOut = Effect.fn("ObservationExecution.readCausalFanOut")(func
   return fanOut?.count ?? 0;
 });
 
+const timestampMillis = (value: string) =>
+  Option.match(DateTime.make(value), {
+    onNone: () => Number.NaN,
+    onSome: DateTime.toEpochMillis,
+  });
+
+const buildObservationWakePrompt = (input: {
+  readonly subscriptionId: ObservationSubscription["subscriptionId"];
+  readonly rule: ObservationRule;
+  readonly causalRootId: string;
+  readonly causalDepth: NonNegativeInt;
+  readonly members: ReadonlyArray<{
+    readonly eventId: ObservationEvent["eventId"];
+    readonly sourceRef: ObservationEvent["sourceRef"];
+    readonly summaryTitle: string;
+    readonly occurredAt: ThinObservationWakeHeader["occurredAt"];
+  }>;
+  readonly last: {
+    readonly summaryTitle: string;
+    readonly occurredAt: ThinObservationWakeHeader["occurredAt"];
+  };
+  readonly wakeDisclosures: ReadonlyArray<SourceDisclosureId>;
+  readonly coverageMode: ThinObservationWakeHeader["coverageMode"];
+}) => {
+  const { members, last } = input;
+  const refs = members.slice(0, THIN_OBSERVATION_WAKE_MAX_REFS);
+  let windowStartAt = members[0]?.occurredAt ?? last.occurredAt;
+  let windowEndAt = windowStartAt;
+  let minMs = timestampMillis(windowStartAt);
+  let maxMs = minMs;
+  for (const member of members.slice(1)) {
+    const ms = timestampMillis(member.occurredAt);
+    if (Number.isNaN(ms)) continue;
+    if (Number.isNaN(minMs) || ms < minMs) {
+      minMs = ms;
+      windowStartAt = member.occurredAt;
+    }
+    if (Number.isNaN(maxMs) || ms > maxMs) {
+      maxMs = ms;
+      windowEndAt = member.occurredAt;
+    }
+  }
+  return encodeObservationWake({
+    subscriptionId: input.subscriptionId,
+    ruleId: input.rule.ruleId,
+    ruleVersion: input.rule.version,
+    causalRootId: input.causalRootId,
+    causalDepth: input.causalDepth,
+    eventIds: refs.map((member) => member.eventId),
+    sourceRefs: refs.map((member) => member.sourceRef),
+    disclosureIds: input.wakeDisclosures,
+    summaryTitle: last.summaryTitle,
+    coverageMode: input.coverageMode,
+    occurredAt: last.occurredAt,
+    totalMemberCount: PositiveInt.make(members.length),
+    windowStartAt,
+    windowEndAt,
+  }).pipe(Effect.map((prompt) => ({ prompt, refs } as const)));
+};
+
 const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (deliveryId: string) {
   const sql = yield* SqlClient.SqlClient;
   const generation = yield* ObservationProcessGeneration;
@@ -387,6 +448,8 @@ const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (deliver
     return refused("suppressed_offline", "Pre-existing delivery has no valid timing provenance");
   if ((bucket.value.offline || delivery.timingGeneration !== generation) && !rule.offlineCatchupEnabled)
     return refused("suppressed_offline", "Offline catch-up is disabled");
+  if (rule.executorKind === "bot_worker" && rule.action.audience.kind === "restricted_work")
+    return refused("denied_auth", "Worker automation does not support restricted_work audience");
   const target = yield* authorizeObservationRuleTarget(subscription, rule);
   if (target === undefined) return refused("denied_auth", "Execution authority is unavailable");
   if (canonicalObservationSourceKind(subscription.sourceKind) === builtins.workflow)
@@ -441,19 +504,15 @@ const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (deliver
   if ((yield* readCausalFanOut(sealedAction.causalRootId)) >= ceiling.maxFanOut)
     return refused("suppressed_quota", "The occurrence fan-out limit is exhausted");
   const cursor = yield* readCursorInTx(delivery.subscriptionId);
-  const refs = members.slice(0, THIN_OBSERVATION_WAKE_MAX_REFS);
-  const prompt = yield* encodeObservationWake({
+  const { prompt, refs } = yield* buildObservationWakePrompt({
     subscriptionId: delivery.subscriptionId,
-    ruleId: rule.ruleId,
-    ruleVersion: rule.version,
+    rule,
     causalRootId: sealedAction.causalRootId,
     causalDepth: sealedAction.causalDepth,
-    eventIds: refs.map((member) => member.eventId),
-    sourceRefs: refs.map((member) => member.sourceRef),
-    disclosureIds: wakeDisclosures,
-    summaryTitle: last.summaryTitle,
-    coverageMode: bucket.value.offline ? "history_gap" : cursor?.coverageMode ?? "history_gap",
-    occurredAt: last.occurredAt,
+    members,
+    last,
+    wakeDisclosures,
+    coverageMode: cursor?.coverageMode ?? "history_gap",
   });
   return { kind: "ready", delivery, rule, target, sealedAction, prompt, refs } as const;
 });
@@ -610,7 +669,15 @@ export function makeObservationExecution(dependencies: typeof ObservationExecuti
       }
       return;
     }
-    if (dependencies.work === undefined || rule.action.audience.kind === "restricted_work") return;
+    if (dependencies.work === undefined) return;
+    if (rule.action.audience.kind === "restricted_work") {
+      yield* settleDelivery(
+        deliveryId,
+        "denied_auth",
+        "Worker automation does not support restricted_work audience",
+      );
+      return;
+    }
     const ceiling = target.grant.ceiling.runtimeCeiling;
     if (ceiling.maxExecutionMs !== undefined ||
         ceiling.maxMemoryBytes !== undefined || ceiling.allowNetwork === false) {

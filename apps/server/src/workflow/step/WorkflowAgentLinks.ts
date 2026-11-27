@@ -222,7 +222,13 @@ export const make = Effect.gen(function* () {
       });
     }
     const authorize =
-      input.botId === undefined ? Effect.void : checkWorkflowBot(sql, input.botId, target);
+      input.botId === undefined
+        ? Effect.void
+        : Effect.forEach(
+            [input.botId, ...(input.ancestorBotIds ?? [])],
+            (botId) => checkWorkflowBot(sql, botId, target),
+            { discard: true },
+          );
     const outputSchema =
       input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema };
     if (input.thread !== undefined) {

@@ -108,6 +108,9 @@ const make = Effect.gen(function* () {
       });
     }
     if (input.botId !== undefined) yield* checkWorkflowBot(sql, input.botId, projectId);
+    for (const ancestorBotId of input.ancestorBotIds ?? []) {
+      yield* checkWorkflowBot(sql, ancestorBotId, projectId);
+    }
     if (projectId === null) return;
     const project = yield* projects
       .getById(projectId)
@@ -188,6 +191,9 @@ const make = Effect.gen(function* () {
           },
         },
         initiator,
+        input.ancestorBotIds === undefined || input.ancestorBotIds.length === 0
+          ? undefined
+          : { ancestorBotIds: input.ancestorBotIds },
       )
       .pipe(
         Effect.mapError(

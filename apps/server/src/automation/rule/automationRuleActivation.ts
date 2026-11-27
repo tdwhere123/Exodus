@@ -178,6 +178,7 @@ export function evaluateAutomationGrant(input: {
     grant.botId === rule.responsibleBotId &&
     ceiling.triggers.includes(subscription.sourceKind) &&
     ceiling.allowedAudiences.some(sameAudience) &&
+    (action.executorKind !== "bot_worker" || action.audience.kind !== "restricted_work") &&
     ceiling.allowedActions.some((allowed) => {
       if (!sameAudience(allowed.audience) || allowed.executorKind !== action.executorKind)
         return false;
@@ -299,6 +300,9 @@ export const checkRuleActivationInTx = Effect.fn("AutomationRuleActivation.check
   const reportTarget = resolvedRuleReportTarget(rule);
   if (reportTarget !== null) {
     yield* validateReportTargetConversationInTx(reportTarget);
+  }
+  if (rule.executorKind === "bot_worker" && rule.action.audience.kind === "restricted_work") {
+    return yield* Effect.fail(invalidated);
   }
 
   const botId = rule.responsibleBotId;

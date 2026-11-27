@@ -35,6 +35,7 @@ export const FrozenWorkerDispatchActor = Schema.Union([
     kind: Schema.Literal("workflow_step"),
     runId: TrimmedNonEmptyString,
     stepName: TrimmedNonEmptyString,
+    ancestorBotIds: Schema.optionalKey(Schema.Array(BotId)),
   }),
 ]);
 export type FrozenWorkerDispatchActor = typeof FrozenWorkerDispatchActor.Type;

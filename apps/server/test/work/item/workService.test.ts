@@ -4,6 +4,7 @@ import { PI_DRIVER_KIND, ExecutionSnapshot } from "@exodus/contracts/execution";
 import {
   ProviderInstanceId,
   ObservationDeliveryId,
+  ProjectId,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -42,11 +43,14 @@ import {
   layer,
   layerNoScratchProjects,
   mainCaller,
+  otherBotId,
   projectA,
   projectB,
+  revokeProject,
   roomCaller,
   roomId,
   seedMainBot,
+  seedOtherBot,
   seedRoomMember,
   seedWorker,
   workerCaller,
@@ -683,6 +687,188 @@ it.effect(
           ),
           Layer.provideMerge(layer),
         ),
+      ),
+    ),
+);
+
+it.effect(
+  "rechecks workflow ancestor Bots and their project grants inside Worker admission transactions",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* seedOtherBot();
+      yield* grantProject("grant-ancestor-a", { botId: mainCaller.botId, projectId: projectA });
+      yield* grantProject("grant-child-a", { botId: otherBotId, projectId: projectA });
+      const sql = yield* SqlClient.SqlClient;
+      const service = yield* WorkService;
+      const now = "2026-11-26T00:00:00.000Z";
+      const instanceId = ProviderInstanceId.make("pi-main");
+      yield* sql`
+        UPDATE exodus_bots
+        SET default_provider_instance_id = ${instanceId},
+            default_model = 'openai/gpt-5',
+            default_effort = 'off'
+        WHERE bot_id IN (${mainCaller.botId}, ${otherBotId})
+      `;
+      yield* sql`
+        INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+        VALUES
+          (${projectA}, 'Project A', '/tmp/project-wf', '[]', ${now}, ${now}),
+          (${projectB}, 'Project B', '/tmp/project-wf', '[]', ${now}, ${now})
+      `;
+      yield* sql`
+        INSERT INTO workflow_runs (
+          run_id, workflow, version, engine_tag, idempotency_key, title, input_json, status,
+          parent_run_id, started_at, updated_at
+        ) VALUES
+          ('wf-parent-run', 'parent', 1, 'parent@1', 'parent-k', 'Parent run', '{}', 'waiting', NULL, ${now}, ${now}),
+          ('wf-child-run', 'child', 1, 'child@1', 'child-k', 'Child run', '{}', 'running', 'wf-parent-run', ${now}, ${now})
+      `;
+      yield* sql`
+        INSERT INTO workflow_steps (run_id, name, kind, status, started_at, updated_at)
+        VALUES ('wf-child-run', 'worker-step', 'agent', 'running', ${now}, ${now})
+      `;
+
+      const startChildWorker = (requestId: string, projectId: ProjectId) =>
+        service.startWorker(
+          {
+            requestId: RequestId.make(requestId),
+            payload: {
+              origin: {
+                conversationId: null,
+                bindingId: null,
+                messageId: null,
+                initiator: { kind: "workflow_step", runId: "wf-child-run", stepName: "worker-step" },
+                audience: { kind: "bot_private", botId: otherBotId },
+              },
+              responsibleBotId: otherBotId,
+              projectId,
+              parentRunId: null,
+              title: "Child workflow worker",
+              goal: "Execute child step",
+              completionCondition: "Report outcome",
+              prompt: "Run child task",
+            },
+          },
+          { kind: "workflow_step", runId: "wf-child-run", stepName: "worker-step" },
+          { ancestorBotIds: [mainCaller.botId] },
+        );
+
+      const allowed = yield* startChildWorker("req-wf-ancestor-allowed", projectA);
+      expect(allowed.outcome.kind).toBe("success");
+      expect(yield* sql`SELECT work_item_id FROM exodus_work_items`).toHaveLength(1);
+
+      // Revoking the ancestor Bot's grant blocks subsequent child Worker admission even though child Bot still holds its grant.
+      expect((yield* revokeProject("revoke-wf-ancestor-a", { botId: mainCaller.botId, projectId: projectA })).outcome.kind).toBe("success");
+      const deniedRevoked = yield* startChildWorker("req-wf-ancestor-revoked", projectA);
+      expect(deniedRevoked.outcome).toEqual({
+        kind: "error",
+        error: { _tag: "permission_denied" },
+      });
+
+      // If both child and ancestor lack the target project's grant, ancestor denial takes precedence over queuing a pending grant request.
+      const deniedBothUngranted = yield* startChildWorker("req-wf-ancestor-ungranted-b", projectB);
+      expect(deniedBothUngranted.outcome).toEqual({
+        kind: "error",
+        error: { _tag: "permission_denied" },
+      });
+      expect(yield* sql`SELECT request_id FROM exodus_project_grant_requests WHERE status = 'pending'`).toEqual([]);
+
+      // Restore ancestor grant, then archive and set deletion barrier -> both fail with target_invalidated.
+      expect((yield* grantProject("regrant-wf-ancestor-a", { botId: mainCaller.botId, projectId: projectA, expectedVersion: 2 })).outcome.kind).toBe("success");
+      yield* sql`UPDATE exodus_bots SET lifecycle = 'archived' WHERE bot_id = ${mainCaller.botId}`;
+      const archivedErr = yield* startChildWorker("req-wf-ancestor-archived", projectA);
+      expect(archivedErr.outcome).toEqual({
+        kind: "error",
+        error: { _tag: "target_invalidated" },
+      });
+      yield* sql`
+        UPDATE exodus_bots
+        SET lifecycle = 'deleting', deletion_barrier_at = ${now}
+        WHERE bot_id = ${mainCaller.botId}
+      `;
+      const deletingErr = yield* startChildWorker("req-wf-ancestor-deleting", projectA);
+      expect(deletingErr.outcome).toEqual({
+        kind: "error",
+        error: { _tag: "target_invalidated" },
+      });
+      expect(yield* sql`SELECT work_item_id FROM exodus_work_items`).toHaveLength(1);
+    }).pipe(
+      Effect.provide(
+        Layer.unwrap(
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "work-svc-ancestor-" });
+            const piProvider: ServerProvider = {
+              provider: "openai",
+              driver: PI_DRIVER_KIND,
+              instanceId: ProviderInstanceId.make("pi-main"),
+              enabled: true,
+              installed: true,
+              availability: "available",
+              status: "ready",
+              auth: { status: "authenticated" },
+              models: [{ slug: "openai/gpt-5", name: "GPT-5" }],
+            } as unknown as ServerProvider;
+            const projectRow = (id: ProjectId) =>
+              Option.some({
+                projectId: id,
+                title: "Workflow Project",
+                workspaceRoot: "/tmp/project-wf",
+                defaultModelSelection: null,
+                defaultThreadEnvMode: null,
+                hasCustomTitle: false,
+                autoPull: false,
+                faviconPath: null,
+                projectIcon: null,
+                scripts: [],
+                trackedFolders: [],
+                pinnedAt: null,
+                archivedAt: null,
+                createdAt: "2026-11-26T00:00:00.000Z" as never,
+                updatedAt: "2026-11-26T00:00:00.000Z" as never,
+                deletedAt: null,
+              });
+            const infra = Layer.mergeAll(
+              Layer.mock(ServerConfig)({ stateDir } as never),
+              Layer.mock(ThreadManagementService)({}),
+              Layer.mock(RuntimePolicyV2)({
+                resolve: () =>
+                  Effect.succeed({
+                    cwd: "/tmp/project-wf",
+                    workspaceResolution: { cwdSource: "projectRoot", multiRootDegraded: false },
+                  } as never),
+              }),
+              Layer.mock(ProjectStoreV2)({
+                get: (id) => Effect.succeed(id === projectA || id === projectB ? projectRow(id) : Option.none()),
+              }),
+              Layer.mock(ProviderInstanceRegistry)({
+                getInstance: (id) =>
+                  Effect.succeed(
+                    id === ProviderInstanceId.make("pi-main")
+                      ? ({
+                          driverKind: PI_DRIVER_KIND,
+                          enabled: true,
+                          snapshot: { getSnapshot: Effect.succeed(piProvider) },
+                          snapshotForCwd: () => Effect.succeed(piProvider),
+                        } as never)
+                      : undefined,
+                  ),
+              }),
+              Layer.mock(ProviderRegistry)({
+                getProviders: Effect.succeed([piProvider]),
+              }),
+              layerNoScratchProjects,
+              layerWorkBotParticipant,
+              NodeServices.layer,
+            );
+            return workLayer.pipe(
+              Layer.provide(infra),
+              Layer.provideMerge(infra),
+              Layer.provideMerge(layer),
+            );
+          }),
+        ).pipe(Layer.provide(NodeServices.layer)),
       ),
     ),
 );

@@ -55,7 +55,7 @@ const settleDueSubscription = Effect.fn("ScheduledObservation.settleDueSubscript
           now: receivedAt,
           cursorValue: occurredAt,
           coverage: {
-            coverageMode: policy,
+            coverageMode: plan.coverageMode,
             coveredFromAt:
               plan.gapReason !== null || cursor?.gapReason != null || policy === "latest_snapshot"
                 ? occurredAt

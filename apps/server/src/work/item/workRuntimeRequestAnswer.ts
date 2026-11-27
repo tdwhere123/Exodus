@@ -1,0 +1,110 @@
+import {
+  AnswerWorkRuntimeRequestPayload,
+  WorkAnswerRuntimeRequestCommand,
+} from "@exodus/contracts/work";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { isIdenticalResolvedReplay } from "../../execution/engine/commands/thread/runtimeRequests.ts";
+import {
+  decodeRuntimeRequestPayload,
+  decodeTurnItemPayload,
+} from "../../execution/engine/projection/codecs.ts";
+import type { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
+
+const invalidated = { _tag: "target_invalidated" } as const;
+const unavailable = { _tag: "configuration_unavailable" } as const;
+const internalFault = { _tag: "internal_fault" } as const;
+
+export const answerWorkRuntimeRequest = Effect.fn("WorkService.answerRuntimeRequest")(function* (
+  admission: CommandAdmission["Service"],
+  envelope: CommandEnvelope<typeof WorkAnswerRuntimeRequestCommand>,
+) {
+  const payload = yield* Schema.decodeEffect(AnswerWorkRuntimeRequestPayload)(
+    envelope.payload,
+  ).pipe(Effect.mapError(() => unavailable));
+  return yield* admission.admit(
+    envelope,
+    Effect.gen(function* () {
+      const tx = yield* SqlClient.SqlClient;
+      const [request] = yield* tx<{
+        readonly status: "pending" | "resolved";
+        readonly payload: string;
+        readonly nodeId: string;
+        readonly active: 0 | 1;
+      }>`
+        SELECT request.status, request.payload_json AS payload, request.node_id AS nodeId,
+          CASE WHEN work.current_attempt_id = attempt.attempt_id
+            AND attempt.phase <> 'result_committed'
+            AND work.status IN ('open', 'running', 'waiting') AND binding.status = 'valid'
+            THEN 1 ELSE 0 END AS active
+        FROM orchestration_v2_projection_runtime_requests AS request
+        JOIN exodus_work_attempts AS attempt ON attempt.child_thread_id = request.thread_id
+        JOIN exodus_work_items AS work ON work.work_item_id = attempt.work_item_id
+        JOIN exodus_execution_bindings AS binding ON binding.binding_id = attempt.binding_id
+        WHERE request.runtime_request_id = ${payload.runtimeRequestId}
+          AND request.thread_id = ${payload.childThreadId}
+          AND attempt.attempt_id = ${payload.attemptId}
+          AND attempt.work_item_id = ${payload.workItemId}
+          AND request.status IN ('pending', 'resolved')
+          AND ${
+            payload.response.kind === "user_input"
+              ? tx`request.kind = 'user_input'`
+              : tx`request.kind NOT IN ('user_input', 'dynamic_tool_call', 'auth_refresh')`
+          }
+      `;
+      if (request === undefined || (request.status === "pending" && request.active !== 1)) {
+        return yield* Effect.fail(invalidated);
+      }
+      let alreadyResolved = false;
+      if (request.status === "resolved") {
+        const resolved = yield* decodeRuntimeRequestPayload(request.payload).pipe(
+          Effect.mapError(() => internalFault),
+        );
+        const [row] = yield* tx<{ readonly payload: string }>`
+          SELECT payload_json AS payload FROM orchestration_v2_projection_turn_items
+          WHERE thread_id = ${payload.childThreadId} AND node_id = ${request.nodeId}
+            AND type = 'user_input_request'
+            AND json_extract(payload_json, '$.requestId') = ${payload.runtimeRequestId}
+          ORDER BY ordinal LIMIT 1
+        `;
+        const item =
+          row === undefined
+            ? undefined
+            : yield* decodeTurnItemPayload(row.payload).pipe(
+                Effect.mapError(() => internalFault),
+              );
+        const { kind: _kind, ...response } = payload.response;
+        alreadyResolved = yield* isIdenticalResolvedReplay(resolved, item, response);
+        const canOverride =
+          request.active === 1 && payload.response.kind === "user_input" &&
+          resolved.kind === "user_input" && resolved.answeredBy?.kind === "bot";
+        if (!alreadyResolved && !canOverride) return yield* Effect.fail(invalidated);
+      }
+      return {
+        value: {
+          workItemId: payload.workItemId,
+          attemptId: payload.attemptId,
+          childThreadId: payload.childThreadId,
+          runtimeRequestId: payload.runtimeRequestId,
+          alreadyResolved,
+        },
+        changes: [] as const,
+        effects: alreadyResolved
+          ? ([] as const)
+          : [
+              {
+                threadId: payload.childThreadId,
+                request: {
+                  type: "exodus.worker.answer" as const,
+                  requestId: payload.runtimeRequestId,
+                  response: payload.response,
+                },
+              },
+            ],
+      };
+    }),
+  );
+});

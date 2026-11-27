@@ -4,6 +4,7 @@ import {
   EntityVersion,
   ObservationRuleId,
   ObservationSubscriptionId,
+  PositiveInt,
   RequestId,
   Revision,
   SourceDisclosureId,
@@ -16,6 +17,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import {
   botId,
@@ -28,9 +30,15 @@ import {
 import { dispatchDisclosureCommand } from "../../../src/access/disclosure/sourceDisclosureStore.ts";
 import {
   AutomationGrants,
+  evaluateAutomationGrant,
   layerAutomationGrants,
 } from "../../../src/automation/grant/automationGrants.ts";
+import {
+  ObservationCrud,
+  layerObservationCrud,
+} from "../../../src/automation/rule/observationCrudService.ts";
 import { makeObservationExecution } from "../../../src/automation/delivery/observationExecution.ts";
+import { makeScheduledObservation } from "../../../src/automation/delivery/scheduledObservation.ts";
 import type { StartWorkerRequest } from "../../../src/work/item/workService.ts";
 import {
   createRuleInTx,
@@ -306,5 +314,477 @@ it.effect.each(["subscription", "exact", "first_member_only"] as const)(
               frozenReportTarget: null,
             },
       ]);
+    }).pipe(Effect.provide(layerAutomationGrants.pipe(Layer.provideMerge(authorizationLayer)))),
+);
+
+it.effect(
+  "refuses bot_worker restricted_work rule activation and settles persisted restricted_work deliveries without starving valid work",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* grantProject("grant-project-restricted-check");
+      const sql = yield* SqlClient.SqlClient;
+      const grants = yield* AutomationGrants;
+      const crud = yield* ObservationCrud;
+      const restrictedAudience = { kind: "restricted_work" } as const;
+      const validAudience = { kind: "bot_private", botId } as const;
+      const grantResult = yield* grants.dispatchCommand({
+        command: "automation.putGrant",
+        requestId: RequestId.make("grant-restricted-check"),
+        expectedVersion: null,
+        payload: {
+          grantId,
+          botId,
+          projectId: projectA,
+          ceiling: {
+            schemaVersion: 1,
+            sourceSelectors: [{ ownerKind: "project", projectId: projectA }],
+            triggers: ["webhook"],
+            allowedActions: [
+              { schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience: restrictedAudience },
+              { schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience: validAudience },
+            ],
+            allowedToolIds: [],
+            runtimeCeiling: { maxRuntimeMode: "approval-required" },
+            allowedAudiences: [restrictedAudience, validAudience],
+            minIntervalMs: 0,
+            quotaWindowMs: 60_000,
+            maxRunsPerWindow: 10,
+            maxCostUnitsPerWindow: null,
+            maxConcurrency: 10,
+            maxDepth: 0,
+            maxFanOut: 10,
+            allowWebhook: true,
+            allowOfflineCatchup: false,
+          },
+        },
+      });
+      expect(grantResult.outcome.kind).toBe("success");
+      if (grantResult.outcome.kind !== "success") return;
+      const now = DateTime.formatIso(yield* DateTime.now);
+      const restrictedSub = yield* createSubscriptionInTx({
+        subscriptionId: ObservationSubscriptionId.make("sub-restricted-worker"),
+        sourceKind: "webhook",
+        targetKey: "webhook:restricted",
+        credentialScopeKey: "project:restricted",
+        filterDigest: "all",
+        ownerKind: "project",
+        ownerId: projectA,
+        projectId: projectA,
+        exclusiveBotId: null,
+        schedule: null,
+        nextDueAt: null,
+        status: "active",
+        createdAt: now,
+        updatedAt: now,
+      });
+      const validSub = yield* createSubscriptionInTx({
+        subscriptionId: ObservationSubscriptionId.make("sub-valid-after-restricted"),
+        sourceKind: "webhook",
+        targetKey: "webhook:valid",
+        credentialScopeKey: "project:valid",
+        filterDigest: "all",
+        ownerKind: "project",
+        ownerId: projectA,
+        projectId: projectA,
+        exclusiveBotId: null,
+        schedule: null,
+        nextDueAt: null,
+        status: "active",
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      const restrictedAction = {
+        schemaVersion: 1,
+        executorKind: "bot_worker" as const,
+        subject: "Unsupported audience",
+        params: {},
+        toolIds: [],
+        audience: restrictedAudience,
+      };
+      expect(
+        evaluateAutomationGrant({
+          grant: grantResult.outcome.value.grant,
+          subscription: restrictedSub,
+          rule: {
+            executorKind: "bot_worker",
+            responsibleBotId: botId,
+            targetProjectId: projectA,
+            workflowName: null,
+            action: restrictedAction,
+            coalesceWindowMs: 0,
+            offlineCatchupEnabled: false,
+            maxWakesPerWindow: 1,
+            quotaWindowMs: 60_000,
+          },
+          now,
+        }),
+      ).toBeNull();
+
+      const rejectedCreate = yield* crud.dispatchCommand({
+        command: "automation.rule.create",
+        requestId: RequestId.make("create-restricted-worker-rule"),
+        payload: {
+          ruleId: ObservationRuleId.make("rule-restricted-rejected"),
+          subscriptionId: restrictedSub.subscriptionId,
+          grantId,
+          action: restrictedAction,
+          executorKind: "bot_worker",
+          responsibleBotId: botId,
+          targetProjectId: projectA,
+          workflowName: null,
+          maxWakesPerWindow: PositiveInt.make(1),
+        },
+      });
+      expect(rejectedCreate.outcome).toEqual({
+        kind: "error",
+        error: { _tag: "target_invalidated" },
+      });
+
+      // Seed a legacy persisted bot_worker rule with restricted_work audience and fill a full 64-row drain batch before 1 valid delivery.
+      const restrictedRule = yield* createRuleInTx({
+        ruleId: ObservationRuleId.make("rule-restricted-legacy"),
+        subscriptionId: restrictedSub.subscriptionId,
+        executorKind: "bot_worker",
+        responsibleBotId: botId,
+        targetProjectId: projectA,
+        workflowName: null,
+        creatorKind: "user",
+        grantId,
+        grantRevision: Revision.make(1),
+        action: restrictedAction,
+        pendingProposal: null,
+        resumeAfterSequence: null,
+        coalesceWindowMs: 0,
+        offlineCatchupEnabled: false,
+        maxWakesPerWindow: 100,
+        quotaWindowMs: 60_000,
+        status: "active",
+        createdAt: now,
+        updatedAt: now,
+      });
+      const validRule = yield* createRuleInTx({
+        ruleId: ObservationRuleId.make("rule-valid-trailing"),
+        subscriptionId: validSub.subscriptionId,
+        executorKind: "bot_worker",
+        responsibleBotId: botId,
+        targetProjectId: projectA,
+        workflowName: null,
+        creatorKind: "user",
+        grantId,
+        grantRevision: Revision.make(1),
+        action: { ...restrictedAction, subject: "Valid trailing", audience: validAudience },
+        pendingProposal: null,
+        resumeAfterSequence: null,
+        coalesceWindowMs: 0,
+        offlineCatchupEnabled: false,
+        maxWakesPerWindow: 10,
+        quotaWindowMs: 60_000,
+        status: "active",
+        createdAt: now,
+        updatedAt: now,
+      });
+      for (let i = 0; i < 64; i++) {
+        yield* sql.withTransaction(
+          recordScheduledObservationInTx({
+            subscription: restrictedSub,
+            dedupeKey: `restricted-${i}`,
+            now,
+            occurredAt: now,
+            relayReceivedAt: null,
+            summaryTitle: `Restricted ${i}`,
+            payload: {},
+            group: `r-${i}`,
+          }),
+        );
+      }
+      yield* sql.withTransaction(
+        recordScheduledObservationInTx({
+          subscription: validSub,
+          dedupeKey: "valid-trailing",
+          now,
+          occurredAt: now,
+          relayReceivedAt: null,
+          summaryTitle: "Valid trailing",
+          payload: {},
+          group: "v-0",
+        }),
+      );
+      yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE rule_id = ${restrictedRule.ruleId}`;
+      yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 1 WHERE rule_id = ${validRule.ruleId}`;
+
+      const startedSubjects: string[] = [];
+      const execution = makeObservationExecution({
+        work: {
+          startWorker: (req) =>
+            Effect.sync(() => void startedSubjects.push(req.payload.goal)).pipe(
+              Effect.andThen(Effect.fail({ _tag: "configuration_unavailable" } as const)),
+            ),
+        },
+      });
+      yield* execution.drain();
+      yield* execution.drain();
+
+      expect(startedSubjects).toEqual(["Valid trailing"]);
+      expect(
+        yield* sql`
+          SELECT status, count(*) AS count
+          FROM exodus_observation_deliveries
+          WHERE rule_id = ${restrictedRule.ruleId}
+          GROUP BY status
+        `,
+      ).toEqual([{ status: "denied_auth", count: 64 }]);
+      expect(
+        yield* sql`
+          SELECT status FROM exodus_observation_deliveries WHERE rule_id = ${validRule.ruleId}
+        `,
+      ).toEqual([{ status: "admitted" }]);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(layerAutomationGrants, layerObservationCrud).pipe(
+          Layer.provideMerge(authorizationLayer),
+        ),
+      ),
+    ),
+);
+
+it.effect.each(["full_catchup", "history_gap"] as const)(
+  "preserves %s coverageMode on offline scheduled catch-up wakes",
+  (mode) =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* grantProject("grant-project-sched-catchup");
+      const sql = yield* SqlClient.SqlClient;
+      const grants = yield* AutomationGrants;
+      const audience = { kind: "bot_private", botId } as const;
+      const baseTime = "2026-11-26T00:00:00.000Z";
+      const startupAt = "2026-11-26T00:03:30.000Z";
+      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.unsafeMake(startupAt)));
+
+      const grantResult = yield* grants.dispatchCommand({
+        command: "automation.putGrant",
+        requestId: RequestId.make(`grant-sched-${mode}`),
+        expectedVersion: null,
+        payload: {
+          grantId,
+          botId,
+          projectId: null,
+          ceiling: {
+            schemaVersion: 1,
+            sourceSelectors: [{ ownerKind: "bot_private", botId }],
+            triggers: ["schedule"],
+            allowedActions: [{ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience }],
+            allowedToolIds: [],
+            runtimeCeiling: { maxRuntimeMode: "approval-required" },
+            allowedAudiences: [audience],
+            minIntervalMs: 0,
+            quotaWindowMs: 60_000,
+            maxRunsPerWindow: 5,
+            maxCostUnitsPerWindow: null,
+            maxConcurrency: 2,
+            maxDepth: 0,
+            maxFanOut: 5,
+            allowWebhook: false,
+            allowOfflineCatchup: true,
+          },
+        },
+      });
+      expect(grantResult.outcome.kind).toBe("success");
+      const subscription = yield* createSubscriptionInTx({
+        subscriptionId: ObservationSubscriptionId.make(`sub-sched-${mode}`),
+        sourceKind: "schedule",
+        targetKey: `sched:${mode}`,
+        credentialScopeKey: `bot:${botId}`,
+        filterDigest: "all",
+        ownerKind: "bot_private",
+        ownerId: botId,
+        projectId: null,
+        exclusiveBotId: botId,
+        schedule: { type: "interval", everyMs: 60_000 },
+        nextDueAt: mode === "full_catchup" ? "2026-11-26T00:01:00.000Z" : baseTime,
+        status: "active",
+        createdAt: baseTime,
+        updatedAt: baseTime,
+      });
+      const rule = yield* createRuleInTx({
+        ruleId: ObservationRuleId.make(`rule-sched-${mode}`),
+        subscriptionId: subscription.subscriptionId,
+        executorKind: "bot_worker",
+        responsibleBotId: botId,
+        targetProjectId: null,
+        workflowName: null,
+        creatorKind: "user",
+        grantId,
+        grantRevision: Revision.make(1),
+        action: {
+          schemaVersion: 1,
+          executorKind: "bot_worker",
+          subject: "Scheduled catchup",
+          params: {},
+          toolIds: [],
+          audience,
+        },
+        pendingProposal: null,
+        resumeAfterSequence: null,
+        coalesceWindowMs: 60_000,
+        offlineCatchupEnabled: true,
+        maxWakesPerWindow: 5,
+        quotaWindowMs: 60_000,
+        status: "active",
+        createdAt: baseTime,
+        updatedAt: baseTime,
+      });
+      yield* makeScheduledObservation({
+        catchup: "full_catchup",
+        maxCatchupOccurrences: mode === "full_catchup" ? 10 : 2,
+        startupAt,
+      }).runDueWork();
+      yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE rule_id = ${rule.ruleId}`;
+
+      const prompts: string[] = [];
+      yield* makeObservationExecution({
+        work: {
+          startWorker: (req) =>
+            Effect.sync(() => void prompts.push(req.payload.prompt)).pipe(
+              Effect.andThen(Effect.fail({ _tag: "configuration_unavailable" } as const)),
+            ),
+        },
+      }).drain();
+
+      expect(prompts).toHaveLength(1);
+      const header = decodeThinObservationWakeHeaderSync(prompts[0]!);
+      expect(header.coverageMode).toBe(mode);
+      expect(header.totalMemberCount).toBe(mode === "full_catchup" ? 3 : 2);
+    }).pipe(Effect.provide(layerAutomationGrants.pipe(Layer.provideMerge(authorizationLayer)))),
+);
+
+it.effect(
+  "reports totalMemberCount and full member time window when coalescing more than 64 occurrences",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* grantProject("grant-project-coalesce-window");
+      const sql = yield* SqlClient.SqlClient;
+      const grants = yield* AutomationGrants;
+      const audience = { kind: "bot_private", botId } as const;
+      const baseMs = DateTime.toEpochMillis(DateTime.unsafeMake("2026-11-26T00:00:00.000Z"));
+      const isoAt = (offsetSec: number) =>
+        DateTime.formatIso(DateTime.unsafeFromDate(new Date(baseMs + offsetSec * 1000)));
+      const createdAt = isoAt(0);
+      yield* TestClock.setTime(baseMs + 70_000);
+      const receivedAt = isoAt(70);
+
+      expect(
+        (
+          yield* grants.dispatchCommand({
+            command: "automation.putGrant",
+            requestId: RequestId.make("grant-coalesce-65"),
+            expectedVersion: null,
+            payload: {
+              grantId,
+              botId,
+              projectId: projectA,
+              ceiling: {
+                schemaVersion: 1,
+                sourceSelectors: [{ ownerKind: "project", projectId: projectA }],
+                triggers: ["webhook"],
+                allowedActions: [{ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience }],
+                allowedToolIds: [],
+                runtimeCeiling: { maxRuntimeMode: "approval-required" },
+                allowedAudiences: [audience],
+                minIntervalMs: 0,
+                quotaWindowMs: 60_000,
+                maxRunsPerWindow: 5,
+                maxCostUnitsPerWindow: null,
+                maxConcurrency: 2,
+                maxDepth: 0,
+                maxFanOut: 5,
+                allowWebhook: true,
+                allowOfflineCatchup: false,
+              },
+            },
+          })
+        ).outcome.kind,
+      ).toBe("success");
+      const subscription = yield* createSubscriptionInTx({
+        subscriptionId: ObservationSubscriptionId.make("sub-coalesce-65"),
+        sourceKind: "webhook",
+        targetKey: "webhook:coalesce-65",
+        credentialScopeKey: "project:coalesce-65",
+        filterDigest: "all",
+        ownerKind: "project",
+        ownerId: projectA,
+        projectId: projectA,
+        exclusiveBotId: null,
+        schedule: null,
+        nextDueAt: null,
+        status: "active",
+        createdAt,
+        updatedAt: createdAt,
+      });
+      const rule = yield* createRuleInTx({
+        ruleId: ObservationRuleId.make("rule-coalesce-65"),
+        subscriptionId: subscription.subscriptionId,
+        executorKind: "bot_worker",
+        responsibleBotId: botId,
+        targetProjectId: projectA,
+        workflowName: null,
+        creatorKind: "user",
+        grantId,
+        grantRevision: Revision.make(1),
+        action: {
+          schemaVersion: 1,
+          executorKind: "bot_worker",
+          subject: "Coalesce burst",
+          params: {},
+          toolIds: [],
+          audience,
+        },
+        pendingProposal: null,
+        resumeAfterSequence: null,
+        coalesceWindowMs: 60_000,
+        offlineCatchupEnabled: false,
+        maxWakesPerWindow: 5,
+        quotaWindowMs: 60_000,
+        status: "active",
+        createdAt,
+        updatedAt: createdAt,
+      });
+
+      for (let i = 0; i < 65; i++) {
+        yield* sql.withTransaction(
+          recordScheduledObservationInTx({
+            subscription,
+            dedupeKey: `burst-${i}`,
+            now: receivedAt,
+            occurredAt: isoAt(i),
+            relayReceivedAt: null,
+            summaryTitle: `Burst event ${i}`,
+            payload: {},
+            group: "all",
+          }),
+        );
+      }
+      yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE rule_id = ${rule.ruleId}`;
+
+      const prompts: string[] = [];
+      yield* makeObservationExecution({
+        work: {
+          startWorker: (req) =>
+            Effect.sync(() => void prompts.push(req.payload.prompt)).pipe(
+              Effect.andThen(Effect.fail({ _tag: "configuration_unavailable" } as const)),
+            ),
+        },
+      }).drain();
+
+      expect(prompts).toHaveLength(1);
+      const header = decodeThinObservationWakeHeaderSync(prompts[0]!);
+      expect(header.eventIds).toHaveLength(64);
+      expect(header.sourceRefs).toHaveLength(64);
+      expect(header.totalMemberCount).toBe(65);
+      expect(header.windowStartAt).toBe(isoAt(0));
+      expect(header.windowEndAt).toBe(isoAt(64));
+      expect(header.occurredAt).toBe(isoAt(64));
     }).pipe(Effect.provide(layerAutomationGrants.pipe(Layer.provideMerge(authorizationLayer)))),
 );

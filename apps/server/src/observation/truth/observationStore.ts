@@ -312,6 +312,27 @@ const independentScheduleMatches = (sql: SqlClient.SqlClient) =>
         exodus_observation_subscriptions.subscription_id
   )`;
 
+const activeOwningBots = (sql: SqlClient.SqlClient) => sql`
+  (
+    exodus_observation_subscriptions.exclusive_bot_id IS NULL
+    OR EXISTS (
+      SELECT 1 FROM exodus_bots AS bot
+      WHERE bot.bot_id = exodus_observation_subscriptions.exclusive_bot_id
+        AND bot.lifecycle = 'active'
+        AND bot.deletion_barrier_at IS NULL
+    )
+  )
+  AND (
+    exodus_observation_subscriptions.owner_kind <> 'bot_private'
+    OR EXISTS (
+      SELECT 1 FROM exodus_bots AS bot
+      WHERE bot.bot_id = exodus_observation_subscriptions.owner_id
+        AND bot.lifecycle = 'active'
+        AND bot.deletion_barrier_at IS NULL
+    )
+  )
+`;
+
 export const listDueSubscriptionsInTx = Effect.fn("ObservationStore.listDueSubscriptions")(
   function* (
     now: string,
@@ -327,6 +348,7 @@ export const listDueSubscriptionsInTx = Effect.fn("ObservationStore.listDueSubsc
     const rows = yield* sql`
     SELECT ${subscriptionColumns(sql)} FROM exodus_observation_subscriptions
     WHERE status = 'active' AND next_due_at IS NOT NULL AND next_due_at <= ${now}
+      AND ${activeOwningBots(sql)}
       ${botlessScheduleOnly ? sql`AND ${independentScheduleMatches(sql)}` : sql``}
       ${after === undefined ? sql`` : sql`AND (next_due_at, subscription_id) > (${after.nextDueAt}, ${after.subscriptionId})`}
     ORDER BY next_due_at, subscription_id LIMIT ${limit}
@@ -342,7 +364,8 @@ export const nextBotlessScheduleDueAt = Effect.fn("ObservationStore.nextBotlessS
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql<{ nextDueAt: string | null }>`
       SELECT MIN(next_due_at) AS nextDueAt FROM exodus_observation_subscriptions
-      WHERE status = 'active' AND next_due_at IS NOT NULL AND ${independentScheduleMatches(sql)}
+      WHERE status = 'active' AND next_due_at IS NOT NULL
+        AND ${activeOwningBots(sql)} AND ${independentScheduleMatches(sql)}
     `.pipe(NodeSqliteClient.readOnly);
     return row?.nextDueAt ?? null;
   },
@@ -684,7 +707,8 @@ export const advanceScheduledSubscriptionInTx = Effect.fn("ObservationStore.adva
       UPDATE exodus_observation_subscriptions
       SET next_due_at = ${dueAt}, updated_at = ${updatedAt}, version = version + 1
       WHERE subscription_id = ${current.subscriptionId} AND version = ${current.version}
-        AND next_due_at = ${current.nextDueAt} AND status = 'active' AND ${independentScheduleMatches(sql)}
+        AND next_due_at = ${current.nextDueAt} AND status = 'active'
+        AND ${activeOwningBots(sql)} AND ${independentScheduleMatches(sql)}
       RETURNING version
     `;
     if (rows.length === 0)

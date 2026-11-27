@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import {
   NonNegativeInt,
+  PositiveInt,
   ProjectId,
   TrimmedNonEmptyString,
 } from "../../protocol/identity/baseSchemas.ts";
@@ -153,6 +154,9 @@ export const ThinObservationWakeHeader = Schema.Struct({
   summaryTitle: SummaryTitle,
   coverageMode: ObservationCoverageMode,
   occurredAt: ObservationInstant,
+  totalMemberCount: Schema.optionalKey(PositiveInt),
+  windowStartAt: Schema.optionalKey(ObservationInstant),
+  windowEndAt: Schema.optionalKey(ObservationInstant),
 });
 export type ThinObservationWakeHeader = typeof ThinObservationWakeHeader.Type;
 

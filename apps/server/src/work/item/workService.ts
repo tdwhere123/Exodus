@@ -1,13 +1,13 @@
 import type { ProjectGrantRequest } from "@exodus/contracts/access";
 import {
   CommandId,
+  type BotId,
   type IsoDateTime,
   type ReceiptId,
   type RequestId,
   type WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import {
-  AnswerWorkRuntimeRequestPayload,
   CancelWorkPayload,
   MarkWorkDeliveryUiDeliveredPayload,
   MarkWorkDeliveryUserViewedPayload,
@@ -41,11 +41,6 @@ import {
   type FrozenWorkerDispatchActor,
   type PendingWorkerDispatchPayload,
 } from "../../access/project-grants/projectGrantRequestStore.ts";
-import { isIdenticalResolvedReplay } from "../../execution/engine/commands/thread/runtimeRequests.ts";
-import {
-  decodeRuntimeRequestPayload,
-  decodeTurnItemPayload,
-} from "../../execution/engine/projection/codecs.ts";
 import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
 import { CommandAdmission, type PreconditionError } from "../../execution/binding/CommandAdmission.ts";
 import { requireActiveBot, requireExpectedVersion } from "../../protocol/command/CommandPreconditions.ts";
@@ -66,7 +61,7 @@ import {
   prepareWorkerAttempt,
   prepareWorkerAttemptForGrantResume,
   readWorkerOrigin,
-  requireActiveNonScratchProject,
+  requireWorkflowAncestorBotsInTx,
   resolveOriginWorkOrigin,
   resolveParent,
   resolveWorkerAudience,
@@ -77,6 +72,8 @@ import {
   type PreparedWorkerAttempt,
   type WorkerActor,
 } from "../attempt/workAdmission.ts";
+import { requireActiveNonScratchProject } from "../attempt/workerWorkspacePreparation.ts";
+import { answerWorkRuntimeRequest } from "./workRuntimeRequestAnswer.ts";
 import {
   cancelWorkItemInTx,
   createWaitingWorkItemForProjectGrantInTx,
@@ -144,6 +141,21 @@ export type WorkCommandTag =
 
 export type StartWorkerActor = Exclude<WorkerActor, { readonly kind: "retry" }>;
 
+export interface StartWorkerOptions {
+  readonly ancestorBotIds?: ReadonlyArray<BotId> | undefined;
+}
+
+const withWorkflowAncestorBots = (
+  actor: StartWorkerActor,
+  options?: StartWorkerOptions,
+): StartWorkerActor => {
+  if (actor.kind !== "workflow_step") return actor;
+  const merged = [...new Set([...(actor.ancestorBotIds ?? []), ...(options?.ancestorBotIds ?? [])])];
+  return merged.length === 0
+    ? { kind: actor.kind, runId: actor.runId, stepName: actor.stepName }
+    : { kind: actor.kind, runId: actor.runId, stepName: actor.stepName, ancestorBotIds: merged };
+};
+
 export interface PreparedWorkItemApprovalResume {
   readonly workItemId: WorkItemId;
   readonly payload: StartWorkerPayload;
@@ -157,6 +169,7 @@ export class WorkService extends Context.Service<
     readonly startWorker: (
       request: StartWorkerRequest,
       actor: StartWorkerActor,
+      options?: StartWorkerOptions,
     ) => Effect.Effect<StartWorkerReceipt, CommandError>;
     readonly dispatch: <K extends WorkCommandTag>(
       envelope: CommandEnvelope<K>,
@@ -234,6 +247,7 @@ const make = Effect.gen(function* () {
     const origin =
       payload.origin.conversationId === null ? null : yield* readWorkerOrigin(payload.origin, actor);
     yield* requireActiveBot(payload.responsibleBotId, preflight.botVersion);
+    yield* requireWorkflowAncestorBotsInTx(actor, payload.projectId);
     const parent = yield* resolveParent(origin, actor, preflight.parent?.runId ?? null, false);
     if (yield* hasWorkerGrant(payload.responsibleBotId, payload.projectId)) {
       return yield* Effect.die(workerGrantChanged);
@@ -441,7 +455,8 @@ const make = Effect.gen(function* () {
   });
 
   const startWorker: WorkService["Service"]["startWorker"] = Effect.fn("WorkService.startWorker")(
-    function* (request, actor) {
+    function* (request, rawActor, options) {
+      const actor = withWorkflowAncestorBots(rawActor, options);
       const payload = yield* decodePayload(StartWorkerPayload, request.payload);
       if (
         (actor.kind === "bot" &&
@@ -475,93 +490,8 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const answer = Effect.fn("WorkService.answerRuntimeRequest")(function* (
-    envelope: CommandEnvelope<typeof WorkAnswerRuntimeRequestCommand>,
-  ) {
-    const payload = yield* decode(AnswerWorkRuntimeRequestPayload, envelope);
-    return yield* admission.admit(
-      envelope,
-      Effect.gen(function* () {
-        const tx = yield* SqlClient.SqlClient;
-        const [request] = yield* tx<{
-          readonly status: "pending" | "resolved";
-          readonly payload: string;
-          readonly nodeId: string;
-          readonly active: 0 | 1;
-        }>`
-          SELECT request.status, request.payload_json AS payload, request.node_id AS nodeId,
-            CASE WHEN work.current_attempt_id = attempt.attempt_id
-              AND attempt.phase <> 'result_committed'
-              AND work.status IN ('open', 'running', 'waiting') AND binding.status = 'valid'
-              THEN 1 ELSE 0 END AS active
-          FROM orchestration_v2_projection_runtime_requests AS request
-          JOIN exodus_work_attempts AS attempt ON attempt.child_thread_id = request.thread_id
-          JOIN exodus_work_items AS work ON work.work_item_id = attempt.work_item_id
-          JOIN exodus_execution_bindings AS binding ON binding.binding_id = attempt.binding_id
-          WHERE request.runtime_request_id = ${payload.runtimeRequestId}
-            AND request.thread_id = ${payload.childThreadId}
-            AND attempt.attempt_id = ${payload.attemptId}
-            AND attempt.work_item_id = ${payload.workItemId}
-            AND request.status IN ('pending', 'resolved')
-            AND ${
-              payload.response.kind === "user_input"
-                ? tx`request.kind = 'user_input'`
-                : tx`request.kind NOT IN ('user_input', 'dynamic_tool_call', 'auth_refresh')`
-            }
-        `;
-        if (request === undefined || (request.status === "pending" && request.active !== 1)) {
-          return yield* Effect.fail(invalidated);
-        }
-        let alreadyResolved = false;
-        if (request.status === "resolved") {
-          const resolved = yield* decodeRuntimeRequestPayload(request.payload).pipe(
-            Effect.mapError(() => internalFault),
-          );
-          const [row] = yield* tx<{ readonly payload: string }>`
-            SELECT payload_json AS payload FROM orchestration_v2_projection_turn_items
-            WHERE thread_id = ${payload.childThreadId} AND node_id = ${request.nodeId}
-              AND type = 'user_input_request'
-              AND json_extract(payload_json, '$.requestId') = ${payload.runtimeRequestId}
-            ORDER BY ordinal LIMIT 1
-          `;
-          const item =
-            row === undefined
-              ? undefined
-              : yield* decodeTurnItemPayload(row.payload).pipe(
-                  Effect.mapError(() => internalFault),
-                );
-          const { kind: _kind, ...response } = payload.response;
-          alreadyResolved = yield* isIdenticalResolvedReplay(resolved, item, response);
-          const canOverride =
-            request.active === 1 && payload.response.kind === "user_input" &&
-            resolved.kind === "user_input" && resolved.answeredBy?.kind === "bot";
-          if (!alreadyResolved && !canOverride) return yield* Effect.fail(invalidated);
-        }
-        return {
-          value: {
-            workItemId: payload.workItemId,
-            attemptId: payload.attemptId,
-            childThreadId: payload.childThreadId,
-            runtimeRequestId: payload.runtimeRequestId,
-            alreadyResolved,
-          },
-          changes: [] as const,
-          effects: alreadyResolved
-            ? ([] as const)
-            : [
-                {
-                  threadId: payload.childThreadId,
-                  request: {
-                    type: "exodus.worker.answer" as const,
-                    requestId: payload.runtimeRequestId,
-                    response: payload.response,
-                  },
-                },
-              ],
-        };
-      }),
-    );
-  });
+  const answer = (envelope: CommandEnvelope<typeof WorkAnswerRuntimeRequestCommand>) =>
+    answerWorkRuntimeRequest(admission, envelope);
 
   const retryWork = Effect.fn("WorkService.retry")(function* (
     envelope: CommandEnvelope<typeof WorkRetryCommand>,
