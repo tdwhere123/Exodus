@@ -43,11 +43,7 @@ import type { makeDelegationStatus } from "./delegationStatus.ts";
 import { agentStopReason, type ResolvedTarget, stableCommandId } from "./threadControl.ts";
 
 const resolvedCompletionWake = (input: OrchestratorMcpDelegateTaskInput) =>
-  (input as { readonly completionWake?: string }).completionWake === "never"
-    ? ("never" as const)
-    : input.mode === "wait"
-      ? ("settled_only" as const)
-      : ("always" as const);
+  input.mode === "wait" ? ("settled_only" as const) : ("always" as const);
 
 const shouldSkipCompletionDispose = (task: OrchestrationV2Subagent | undefined) =>
   task?.completionDelivery?.state === "disposed" || task?.completionWake === "never";

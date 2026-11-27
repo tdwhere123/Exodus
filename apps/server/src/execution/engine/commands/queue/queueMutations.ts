@@ -1,4 +1,5 @@
 import { isSlashCommand } from "@exodus/shared/composerTrigger";
+import { completionCohortsForMessage } from "../delegation/completionCohort.ts";
 import type { makeSteerClear } from "../router/steerClear.ts";
 import {
   isPlainTextQueuedMessage,
@@ -342,18 +343,20 @@ export function makeQueueMutationCommands({
     );
     const now = yield* DateTime.now;
     if (queuedMessage?.delegatedCompletion !== undefined) {
-      yield* disposeDelegatedCompletionCohort({
-        command,
-        events,
-        projection,
-        parentRunId: queuedMessage.delegatedCompletion.parentRunId,
-        disposition: "disposed",
-        now,
-        cancelQueuedDelivery: false,
-        ...(disposes === "wake"
-          ? { interruptedWakeTaskIds: queuedMessage.delegatedCompletion.taskIds }
-          : {}),
-      });
+      for (const { parentRun } of completionCohortsForMessage(projection.runs, queuedMessage.id)) {
+        yield* disposeDelegatedCompletionCohort({
+          command,
+          events,
+          projection,
+          parentRunId: parentRun.id,
+          disposition: "disposed",
+          now,
+          cancelQueuedDelivery: false,
+          ...(disposes === "wake"
+            ? { interruptedWakeTaskIds: queuedMessage.delegatedCompletion.taskIds }
+            : {}),
+        });
+      }
     }
     yield* emitQueuedRunCancellation({ command, events, projection, run: queuedRun, now });
   });
@@ -496,15 +499,12 @@ export function makeQueueMutationCommands({
     const cancelledRuns = new Set<RunId>();
     if (clear) {
       for (const run of queuedRunsInDeliveryOrder(projection)) {
-        const completion = projection.messages.find(
-          (message) => message.id === run.userMessageId,
-        )?.delegatedCompletion;
-        if (completion !== undefined) {
+        for (const { parentRun } of completionCohortsForMessage(projection.runs, run.userMessageId)) {
           yield* disposeDelegatedCompletionCohort({
             command,
             events,
             projection,
-            parentRunId: completion.parentRunId,
+            parentRunId: parentRun.id,
             disposition: "disposed",
             now,
             cancelQueuedDelivery: false,

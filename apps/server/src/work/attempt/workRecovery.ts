@@ -83,7 +83,7 @@ const reconcileAttempt = Effect.fn("WorkStartupRecovery.reconcileAttempt")(funct
       SELECT 1 FROM orchestration_v2_projection_subagents
       WHERE subagent_id = ${delegatedTaskId} AND run_id = ${attempt.parentRunId}
         AND child_thread_id = ${attempt.childThreadId} AND origin = 'app_owned'
-        AND json_extract(payload_json, '$.completionWake') = 'never'
+        AND json_extract(payload_json, '$.completionWake') IN ('always', 'never')
     `;
     if (task === undefined) return [];
   }

@@ -1,0 +1,196 @@
+import {
+  ExecutionSnapshotId,
+  ToolId,
+  type OrchestrationV2ServerCommand,
+} from "@exodus/contracts/execution";
+import type { BindingId, BotId, MessageId, NodeId, RunId } from "@exodus/contracts/protocol/identity";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import {
+  freezeExecutionSnapshot,
+  readExecutionSnapshot,
+  SnapshotPersonaVersions,
+} from "./executionSnapshots.ts";
+import { checkWorkerWakeBudget, isWorkerDelegationId } from "./workerCausality.ts";
+
+type MessageDispatch = Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>;
+
+export const isDelegatedTaskQuestionWake = (command: MessageDispatch): boolean =>
+  command.notification?.source.kind === "delegated_task" &&
+  command.messageId.startsWith("message:delegated-task-question:");
+
+export const isServerDelegatedWake = (command: MessageDispatch): boolean =>
+  command.createdBy === "agent" &&
+  command.creationSource === "server" &&
+  (command.delegatedCompletion !== undefined || isDelegatedTaskQuestionWake(command));
+
+export function isServerWorkerWake(command: MessageDispatch): boolean {
+  if (!isServerDelegatedWake(command)) return false;
+  const source = command.notification?.source;
+  return (command.delegatedCompletion?.taskIds ??
+    (source?.kind === "delegated_task" ? source.taskIds : [])).some(isWorkerDelegationId);
+}
+
+export class SystemWakeDisposed extends Schema.TaggedError<SystemWakeDisposed>()(
+  "SystemWakeDisposed",
+  { reason: Schema.String },
+) {}
+
+export const isSystemWakeDisposed = Schema.is(SystemWakeDisposed);
+
+export const DisposeSystemWake = Context.Reference<MessageId | undefined>(
+  "@exodus/server/execution/binding/systemWakeSnapshot/DisposeSystemWake",
+  { defaultValue: () => undefined },
+);
+
+const readWakeBinding = Effect.fn("ExodusSystemWake.readBinding")(function* (
+  threadId: MessageDispatch["threadId"],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [binding] = yield* sql<{
+    bindingId: BindingId;
+    botId: BotId;
+    generation: number;
+    available: 0 | 1;
+  }>`
+    SELECT binding.binding_id AS bindingId, binding.bot_id AS botId, binding.generation,
+      COALESCE(
+        binding.status = 'valid' AND current.binding_id IS NOT NULL
+        AND binding.kind IN ('bot_main', 'bot_fork', 'room_member')
+        AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
+        AND conversation.conversation_id IS NOT NULL
+        AND thread.thread_id IS NOT NULL AND thread.archived_at IS NULL AND thread.deleted_at IS NULL
+        AND (binding.kind <> 'bot_fork' OR EXISTS (
+          SELECT 1 FROM exodus_forks fork
+          WHERE fork.fork_conversation_id = conversation.conversation_id
+            AND fork.binding_id = binding.binding_id AND fork.status = 'active'
+        ))
+        AND (binding.kind <> 'room_member' OR EXISTS (
+          SELECT 1 FROM exodus_room_members member WHERE member.room_id = conversation.room_id
+            AND member.bot_id = binding.bot_id AND member.status = 'active'
+        ))
+        AND (binding.project_id IS NULL OR EXISTS (
+          SELECT 1 FROM exodus_bot_project_grants grant_row
+          WHERE grant_row.bot_id = binding.bot_id AND grant_row.project_id = binding.project_id
+            AND grant_row.status = 'active'
+        )), 0
+      ) AS available
+    FROM exodus_execution_bindings binding
+    LEFT JOIN exodus_current_bindings current ON current.binding_id = binding.binding_id
+    LEFT JOIN exodus_bots bot ON bot.bot_id = binding.bot_id
+    LEFT JOIN exodus_conversations conversation ON conversation.conversation_id = binding.conversation_id
+    LEFT JOIN orchestration_v2_projection_threads thread ON thread.thread_id = binding.thread_id
+    WHERE binding.thread_id = ${threadId}
+  `;
+  return binding;
+});
+
+const readWakeOwners = Effect.fn("ExodusSystemWake.readOwners")(function* (
+  command: MessageDispatch,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  if (command.delegatedCompletion !== undefined) {
+    return yield* sql<{ runId: RunId; taskId: NodeId }>`
+      SELECT run.run_id AS runId, task.value AS taskId
+      FROM orchestration_v2_projection_runs run,
+        json_each(run.payload_json, '$.delegatedCompletion.delivery.taskIds') task
+      WHERE run.thread_id = ${command.threadId}
+        AND json_extract(run.payload_json, '$.delegatedCompletion.disposition') = 'open'
+        AND json_extract(run.payload_json, '$.delegatedCompletion.delivery.messageId') = ${command.messageId}
+      ORDER BY run.ordinal
+    `;
+  }
+  const source = command.notification?.source;
+  if (source?.kind !== "delegated_task" || source.taskIds.length === 0 || source.childThreadId == null) return [];
+  return yield* sql<{ runId: RunId; taskId: NodeId }>`
+    SELECT task.run_id AS runId, task.subagent_id AS taskId
+    FROM orchestration_v2_projection_subagents task
+    WHERE task.thread_id = ${command.threadId} AND task.child_thread_id = ${source.childThreadId}
+      AND task.run_id IS NOT NULL AND task.subagent_id IN ${sql.in(source.taskIds)}
+  `;
+});
+
+const encodeWakeRoots = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.Struct({
+  rootId: Schema.String,
+  depth: Schema.Number,
+}))));
+
+export const prepareSystemWakeExecutionSnapshot = Effect.fn("ExodusSystemWake.prepareSnapshot")(
+  function* (command: MessageDispatch) {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const binding = yield* readWakeBinding(command.threadId);
+        if (binding === undefined) return undefined;
+        if (binding.available !== 1) {
+          return yield* new SystemWakeDisposed({ reason: "Worker wake target is unavailable." });
+        }
+        const owners = yield* readWakeOwners(command);
+        const taskIds = [...new Set(owners.map(({ taskId }) => taskId))];
+        if (taskIds.length === 0) {
+          return yield* new SystemWakeDisposed({ reason: "Worker wake has no open owner." });
+        }
+        const causal = yield* checkWorkerWakeBudget(command.threadId, command.messageId, taskIds);
+        if (!causal.allowed) return yield* new SystemWakeDisposed({ reason: causal.reason });
+
+        const snapshotId = ExecutionSnapshotId.make(`worker-wake:${command.messageId}`);
+        const existing = yield* readExecutionSnapshot({ snapshotId });
+        if (existing !== undefined) return snapshotId;
+        const [latest] = yield* sql<{ snapshotId: ExecutionSnapshotId }>`
+          SELECT snapshot.snapshot_id AS snapshotId
+          FROM exodus_execution_snapshots snapshot
+          JOIN orchestration_v2_projection_runs run ON run.run_id = snapshot.run_id
+          WHERE snapshot.binding_id = ${binding.bindingId} AND snapshot.binding_generation = ${binding.generation}
+            AND json_extract(run.payload_json, '$.startedAt') IS NOT NULL
+            AND snapshot.snapshot_id NOT LIKE 'worker-wake:%'
+          ORDER BY run.ordinal DESC LIMIT 1
+        `;
+        const baseline =
+          latest === undefined ? undefined : yield* readExecutionSnapshot(latest);
+        if (baseline === undefined) {
+          return yield* new SystemWakeDisposed({ reason: "Worker wake target has no frozen execution." });
+        }
+        const persona = yield* Effect.serviceOption(SnapshotPersonaVersions);
+        const frozen = yield* freezeExecutionSnapshot({
+          snapshotId,
+          bindingId: baseline.bindingId,
+          bindingGeneration: baseline.bindingGeneration,
+          conversationId: baseline.conversationId,
+          projectId: baseline.projectId,
+          t3ThreadId: baseline.t3ThreadId,
+          workspaceIdentity: baseline.workspaceIdentity,
+          modelSelection: baseline.modelSelection,
+          allowedToolIds: command.delegatedCompletion === undefined
+            ? baseline.allowedToolIds
+            : [...new Set([...baseline.allowedToolIds, ToolId.make("mcp__exodus__task_status")])],
+          toolPolicyRevision: baseline.toolPolicyRevision,
+          allowedSkillIds: baseline.allowedSkillIds,
+          origin: { kind: "bot", botId: binding.botId },
+          createdAt: DateTime.formatIso(yield* DateTime.now),
+        }).pipe(
+          Effect.provideService(
+            SnapshotPersonaVersions,
+            Option.getOrElse(persona, () => ({
+              resolveVersionRefs: () => Effect.succeed(baseline.personaVersionRefs),
+            })),
+          ),
+        );
+        if (!frozen) {
+          return yield* new SystemWakeDisposed({ reason: "Worker wake binding changed." });
+        }
+        const roots = yield* encodeWakeRoots(causal.roots);
+        yield* sql`
+          UPDATE exodus_execution_snapshots
+          SET snapshot_json = json_set(snapshot_json, '$.workerWakeRoots', json(${roots}))
+          WHERE snapshot_id = ${snapshotId}
+        `;
+        return snapshotId;
+      }),
+    );
+  },
+);

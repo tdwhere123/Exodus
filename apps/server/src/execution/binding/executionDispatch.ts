@@ -11,6 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { DispatchExecutionSnapshot, readExecutionSnapshot } from "./executionSnapshots.ts";
 import { executionDispatchSelection } from "./executionStart.ts";
+import { isServerWorkerWake, prepareSystemWakeExecutionSnapshot } from "./systemWakeSnapshot.ts";
 
 export const ReturnUnreadSteer = Context.Reference<
   { readonly runId: RunId; readonly interruptCommandId: CommandId | undefined } | undefined
@@ -143,6 +144,13 @@ export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispat
   sql: SqlClient.SqlClient | undefined,
   authorization: SourceAuthorization["Service"] | undefined,
 ) {
+  if (command.type === "thread.stop" && sql !== undefined && command.stopDelegatedTasks !== false) {
+    const [binding] = yield* sql`
+      SELECT 1 FROM exodus_execution_bindings
+      WHERE thread_id = ${command.threadId} AND kind IN ('bot_main', 'bot_fork', 'room_member')
+    `;
+    if (binding !== undefined) return { command: { ...command, stopDelegatedTasks: false } };
+  }
   if (command.type === "runtime-request.respond" && sql !== undefined) {
     return { ...(yield* prepareWorkerResponse(sql, command)), protectedSteer: undefined };
   }
@@ -161,9 +169,9 @@ export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispat
       }
       return { command };
     }
-    if (sql === undefined || command.completionWake !== "never" || !("projectId" in command)) {
+    if (sql === undefined || !("projectId" in command)) {
       return yield* Effect.fail(
-        "Worker delegation requires an explicit target and no completion wake.",
+        "Worker delegation requires an explicit target.",
       );
     }
     const snapshot = yield* readExecutionSnapshot({ snapshotId }).pipe(
@@ -184,6 +192,11 @@ export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispat
         AND worker.project_id IS ${snapshot?.projectId ?? null}
         AND (worker.project_id IS NULL OR worker.project_id = ${command.projectId})
         AND work.current_attempt_id = attempt.attempt_id AND work.status <> 'cancelled'
+        AND (
+          (work.origin_initiator_kind = 'bot' AND ${command.completionWake ?? null} = 'always')
+          OR (work.origin_initiator_kind IN ('automation', 'workflow_step')
+            AND ${command.completionWake ?? null} = 'never')
+        )
     `;
     if (
       snapshot === undefined ||
@@ -200,12 +213,18 @@ export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispat
   if (command.type !== "message.dispatch") return { command };
 
   const returnRunId = (yield* ReturnUnreadSteer)?.runId;
-  const snapshotId =
+  let snapshotId =
     returnRunId === undefined
       ? yield* DispatchExecutionSnapshot
       : sql === undefined
         ? undefined
         : yield* freezeReturnedSteer(sql, command, returnRunId);
+  if (sql !== undefined && returnRunId === undefined && isServerWorkerWake(command)) {
+    const wakeSnapshot = yield* prepareSystemWakeExecutionSnapshot(command).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    snapshotId = wakeSnapshot ?? snapshotId;
+  }
   if (snapshotId !== undefined) {
     const snapshot =
       sql === undefined

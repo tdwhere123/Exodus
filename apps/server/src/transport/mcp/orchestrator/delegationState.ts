@@ -16,6 +16,7 @@ import {
 } from "@exodus/provider-core/server/subagentProjection";
 import { runRanAfter } from "@exodus/shared/orchestrationV2ThreadError";
 import { formatThreadLink } from "@exodus/shared/threadLinks";
+import { isWorkerDelegationId } from "../../../execution/binding/workerCausality.ts";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
@@ -319,7 +320,8 @@ function pendingVisibleApproval(
 ) {
   return isTerminalTaskStatus(status) ||
     task.completionDelivery?.state === "disposed" ||
-    task.completionWake === "never"
+    task.completionWake === "never" ||
+    isWorkerDelegationId(task.id)
     ? null
     : pendingTaskApproval(childControls, task.id, childRun);
 }

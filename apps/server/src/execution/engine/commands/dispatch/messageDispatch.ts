@@ -1,4 +1,5 @@
 import { ReturnUnreadSteer } from "../../../binding/executionDispatch.ts";
+import { isServerDelegatedWake } from "../../../binding/systemWakeSnapshot.ts";
 import type { makeQueueMutationCommands } from "../queue/queueMutations.ts";
 import type {
   OrchestrationV2AppThread,
@@ -68,6 +69,12 @@ const prepareHeldQueueDispatch = Effect.fn("Orchestrator.prepareHeldQueueDispatc
     hold.steerClear.status === "returning" &&
     hold.steerClear.messageIds.includes(command.messageId);
   if (hold != null && !isReturningSteer) {
+    if (isServerDelegatedWake(command)) {
+      return {
+        command: { ...command, dispatchMode: { type: "queue_after_active" } as const },
+        projection,
+      };
+    }
     const disposition = command.heldQueueDisposition;
     if (command.createdBy !== "user" || disposition === undefined) {
       return yield* new OrchestratorDispatchError({

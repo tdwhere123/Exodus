@@ -8,6 +8,7 @@ import type {
   OrchestrationV2Subagent,
   RuntimeMode,
 } from "@exodus/contracts/execution";
+import { isWorkerDelegationId } from "../../../execution/binding/workerCausality.ts";
 import {
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   type OrchestratorMcpFailure,
@@ -270,7 +271,9 @@ export const makeThreadControl = ({
         : {
             resultRun: { runId: result.resultRun.id, status: runOutcome(result.resultRun) },
           }),
-      ...(result.run?.output === undefined ? {} : { output: result.run.output.value }),
+      ...(result.run?.output === undefined || (taskId !== undefined && isWorkerDelegationId(taskId))
+        ? {}
+        : { output: result.run.output.value }),
     } satisfies OrchestratorMcpThreadWaitResult;
   });
 

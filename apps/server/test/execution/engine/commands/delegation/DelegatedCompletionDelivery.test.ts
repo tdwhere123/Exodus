@@ -1,4 +1,7 @@
 import * as Exit from "effect/Exit";
+import { makeCompletionCohort, subagentUpdatedEvent } from "../../../../../src/execution/engine/commands/delegation/completionCohort.ts";
+import { workerDelegationCommandId } from "../../../../../src/protocol/command/DispatchEffect.ts";
+import { ProjectionStoreV2, layer as projectionStoreLayer } from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as EffectOutbox from "../../../../../src/execution/engine/journal/EffectOutbox.ts";
 import * as EffectWorker from "../../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as SourceControlProviderRegistry from "../../../../../src/workspace/source-control/forge/SourceControlProviderRegistry.ts";
@@ -351,6 +354,93 @@ const seedParentWithTerminalTask = (input: {
   });
 
 it.layer(layerTest)("delegated completion delivery repairs", (it) => {
+  it.effect("shares one paused FIFO wake between two Worker parents and clears both cohorts", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("shared-worker-parent");
+      const firstRunId = RunId.make("first-worker-parent");
+      const secondRunId = RunId.make("second-worker-parent");
+      const workerTask = (name: string) => IdAllocator.derive.delegatedTaskNode({
+        commandId: workerDelegationCommandId(ExecutionSnapshotId.make(`worker:${name}`)),
+      });
+      const firstTaskId = workerTask("first");
+      const secondTaskId = workerTask("second");
+      yield* seedParentWithTerminalTask({
+        threadId, projectId: ProjectId.make("shared-worker-project"), runId: firstRunId,
+        rootNodeId: NodeId.make("first-worker-parent-root"), taskId: firstTaskId,
+        deliveryState: "claimed", deliveryTaskIds: [firstTaskId],
+        completionWake: "always", parentRunStatus: "completed", now,
+      });
+      const initial = yield* orchestrator.getThreadProjection(threadId);
+      const first = initial.runs[0]!;
+      const firstTask = initial.subagents[0]!;
+      const second = {
+        ...first, id: secondRunId, ordinal: 2,
+        userMessageId: MessageId.make("second-worker-parent-message"), delegatedCompletion: undefined,
+      };
+      const secondTask = {
+        ...firstTask, id: secondTaskId, runId: secondRunId,
+        completionDelivery: { state: "pending" as const, observedByRunId: null },
+      };
+      yield* sink.write({ events: [
+        { ...runEvent({ threadId, runId: secondRunId, ordinal: 2, status: "completed", now }), payload: second },
+        { ...subagentUpdatedEvent(threadId, secondTask, now, secondTask), id: EventId.make("seed-second-worker") },
+      ] });
+      const projectionStore = yield* ProjectionStoreV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const cohort = makeCompletionCohort({
+        projectionStore, idAllocator,
+        writeSystemEvents: () => Effect.void,
+        offerDelegatedCompletionDelivery: () => Effect.void,
+        emitQueuedRunCancellation: () => Effect.void,
+      });
+      const plan = yield* cohort.planDelegatedCompletionDelivery({
+        parentProjection: yield* orchestrator.getThreadProjection(threadId),
+        parentRun: second, task: secondTask, updatedTask: secondTask, now,
+      });
+      const delivery = first.delegatedCompletion!.delivery!;
+      assert.equal(plan.parentRun?.delegatedCompletion?.delivery?.messageId, delivery.messageId);
+      yield* sink.write({ events: [
+        { ...subagentUpdatedEvent(threadId, secondTask, now, plan.task), id: EventId.make("claim-second-worker") },
+        {
+          ...runEvent({ threadId, runId: secondRunId, ordinal: 2, status: "completed", now }),
+          id: EventId.make("share-second-worker-wake"),
+          payload: plan.parentRun!,
+        },
+      ] });
+      yield* orchestrator.dispatch({
+        type: "thread.stop", commandId: CommandId.make("pause-shared-workers"), threadId,
+      });
+      const pause = (yield* orchestrator.getThreadProjection(threadId)).thread.queuePause!;
+      assert.isNotNull(pause.hold);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch", commandId: CommandId.make("dispatch-shared-workers"),
+        threadId, messageId: delivery.messageId, text: "Worker completion",
+        attachments: [], dispatchMode: { type: "queue_after_active" }, createdBy: "agent", creationSource: "server",
+        delegatedCompletion: { parentRunId: firstRunId, generation: delivery.generation, taskIds: [firstTaskId] },
+      });
+      const queued = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(queued.thread.queuePause, pause);
+      assert.sameMembers(queued.messages.find((message) => message.id === delivery.messageId)!
+        .delegatedCompletion!.taskIds, [firstTaskId, secondTaskId]);
+      assert.equal(queued.runs.filter((run) => run.status === "queued").length, 1);
+      yield* orchestrator.dispatch({
+        type: "queue.clear", commandId: CommandId.make("clear-shared-workers"),
+        threadId, expectedPauseVersion: pause.version,
+      });
+      yield* orchestrator.resumeQueuedRuns;
+      const cleared = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(cleared.runs.find((run) => run.userMessageId === delivery.messageId)?.status, "cancelled");
+      for (const id of [firstRunId, secondRunId]) {
+        assert.equal(cleared.runs.find((run) => run.id === id)?.delegatedCompletion?.disposition, "disposed");
+      }
+      assert.isTrue(cleared.subagents.every((task) => task.completionDelivery?.state === "disposed"));
+      assert.deepEqual(cleared.thread.queuePause, { version: pause.version + 1, hold: null });
+    }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, projectionStoreLayer))),
+  );
+
   it.effect(
     "interrupting a completion wake disposes both cohorts without reviving them on late results",
     () =>
@@ -1565,7 +1655,7 @@ it.layer(layerContinuationWorkerTest)("non-waking delegated work", (it) => {
           const workerDispatch = threads
             .dispatch({
               ...command,
-              completionWake: "never",
+              completionWake: "always",
               projectId: targetProjectId,
             })
             .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshotId));
@@ -1583,6 +1673,12 @@ it.layer(layerContinuationWorkerTest)("non-waking delegated work", (it) => {
           )!.event;
           if (event.type !== "subagent.updated")
             return yield* Effect.die("Expected delegated task");
+          // Keep exercising recovery of historical non-waking rows after enabling Bot Worker wakes.
+          yield* sink.write({ events: [{
+            ...event,
+            id: EventId.make(`historical-worker-policy:${event.payload.id}`),
+            payload: { ...event.payload, completionWake: "never" },
+          }] });
           return { taskId: event.payload.id, childThreadId: event.payload.childThreadId! };
         });
         const sibling = yield* delegate(wake);

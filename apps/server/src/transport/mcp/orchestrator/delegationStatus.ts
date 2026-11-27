@@ -22,6 +22,7 @@ import * as Stream from "effect/Stream";
 
 import { SourceAuthorization } from "../../../access/disclosure/SourceAuthorization.ts";
 import { WorkReconciler } from "../../../work/attempt/workReconciler.ts";
+import { isWorkerDelegationId } from "../../../execution/binding/workerCausality.ts";
 import {
   delegatedTaskAwaitsWork,
   delegatedTaskResultRun,
@@ -90,6 +91,7 @@ const taskHasPendingInteraction = (
 ) =>
   endsTaskWait(response) ||
   (!isTerminalTaskStatus(response.status) &&
+    !isWorkerDelegationId(task.id) &&
     task.completionDelivery?.state !== "disposed" &&
     pendingTaskApproval(childControls, task.id, childRun) !== null);
 
@@ -182,7 +184,7 @@ const recordWorkerObservation = Effect.fn("OrchestratorMcpService.recordWorkerOb
     const work = yield* Effect.serviceOption(WorkReconciler);
     const authorization = yield* Effect.serviceOption(SourceAuthorization);
     if (Option.isSome(work) && Option.isSome(authorization)) {
-      yield* work.value
+      return yield* work.value
         .observe({ taskId: taskId, resultRunId, credential: scope.thread }, authorization.value)
         .pipe(
           Effect.mapError(() =>
@@ -190,8 +192,29 @@ const recordWorkerObservation = Effect.fn("OrchestratorMcpService.recordWorkerOb
           ),
         );
     }
+    return null;
   },
 );
+
+const projectWorkerResult = Effect.fn("OrchestratorMcpService.projectWorkerResult")(function* (
+  scope: McpThreadInvocationScope,
+  taskId: NodeId,
+  response: OrchestratorMcpDelegateTaskResult,
+  resultRunId: RunId | undefined,
+) {
+  const summary =
+    resultRunId === undefined || !isTerminalTaskStatus(response.status)
+      ? null
+      : yield* recordWorkerObservation(scope, taskId, resultRunId);
+  return {
+    ...response,
+    summary,
+    latestTerminalSummary: null,
+    resultContextTransferId: null,
+    latestTerminalResultContextTransferId: null,
+    pendingApproval: null,
+  };
+});
 
 export const makeDelegationStatus = ({
   threadManagement,
@@ -338,7 +361,7 @@ export const makeDelegationStatus = ({
         turnItemTypes: SUBAGENT_RESULT_TURN_ITEM_TYPES,
       })
       .pipe(Effect.mapError(threadManagementFailure));
-    const response = projectLocalTaskResult({
+    let response = projectLocalTaskResult({
       scope,
       task,
       childThreadId,
@@ -352,6 +375,8 @@ export const makeDelegationStatus = ({
       reportRuns,
       waitTimedOut,
     });
+    if (isWorkerDelegationId(task.id))
+      response = yield* projectWorkerResult(scope, task.id, response, taskResultRun?.id ?? terminalRun?.id);
     if (acknowledgeTerminal && isTerminalTaskStatus(response.status)) {
       yield* acknowledgeTaskResult(scope, task, acknowledgementOperation);
     }
@@ -393,10 +418,11 @@ export const makeDelegationStatus = ({
       MAX_WAIT_TIMEOUT_MS,
       Math.max(1, requestedTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS),
     );
-    const neverWake = (yield* loadTasks(scope.thread.threadId, [taskId])).some(
-      (task) => task.id === taskId && task.completionWake === "never",
+    const fixedPolicy = (yield* loadTasks(scope.thread.threadId, [taskId])).some(
+      (task) => task.id === taskId &&
+        (task.completionWake === "never" || isWorkerDelegationId(task.id)),
     );
-    const upgradeWake = neverWake
+    const upgradeWake = fixedPolicy
       ? Effect.void
       : threadManagement
           .dispatch({
@@ -565,13 +591,13 @@ export const makeDelegationStatus = ({
     for (const task of tasks) {
       if (task.completionWake === "never" && input.scope.thread.execution === undefined) continue;
       const page = yield* readPublishedTaskResult(threadManagement, input, task);
-      if (page !== undefined) {
-        if (task.completionWake === "never") {
-          if (page.resultRunId !== undefined)
-            yield* recordWorkerObservation(input.scope, task.id, page.resultRunId);
-        } else {
-          yield* readTask(input.scope, task.id, false, true, "thread-read-acknowledge");
-        }
+      if (page === undefined) continue;
+      if (page.resultRunId !== undefined &&
+        (isWorkerDelegationId(task.id) || task.completionWake === "never")) {
+        yield* recordWorkerObservation(input.scope, task.id, page.resultRunId);
+      }
+      if (task.completionWake !== "never") {
+        yield* acknowledgeTaskResult(input.scope, task, "thread-read-acknowledge");
       }
     }
   });

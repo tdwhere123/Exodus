@@ -4,6 +4,7 @@ import { derive } from "@exodus/provider-core/server/IdAllocator";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import type { WorkAttempt, WorkItem } from "@exodus/contracts/work";
 import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
+import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -25,6 +26,7 @@ import { awaitStartupRecovery } from "../../execution/recovery/startupBarriers.t
 import { DispatchExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
 import { workerContinuationSnapshotPrefix } from "../../execution/binding/executionDispatch.ts";
 import { hasWorkerGrant, readWorkerOrigin } from "./workAdmission.ts";
+import { reserveWorkerCausalityInTx } from "./workCausalGuards.ts";
 import {
   publishCompletedWorkResultInTx,
   verifyWorkerSnapshotAccessInTx,
@@ -69,7 +71,7 @@ export class WorkReconciler extends Context.Service<
     readonly observe: (
       input: WorkerObservation,
       authorization: SourceAuthorization["Service"],
-    ) => Effect.Effect<void, WorkerDispatchError>;
+    ) => Effect.Effect<string | null, WorkerDispatchError>;
   }
 >()("@exodus/server/work/attempt/workReconciler") {}
 
@@ -152,7 +154,7 @@ const make = Effect.gen(function* () {
             SELECT 1 FROM orchestration_v2_projection_subagents
             WHERE subagent_id = ${delegatedTaskId} AND run_id = ${attempt.parentRunId}
               AND child_thread_id = ${threadId} AND origin = 'app_owned'
-              AND json_extract(payload_json, '$.completionWake') = 'never'
+              AND json_extract(payload_json, '$.completionWake') IN ('always', 'never')
           `;
           if (confirmed === undefined) return { value: undefined, changes: [] };
         }
@@ -235,37 +237,52 @@ const make = Effect.gen(function* () {
       { taskId, resultRunId, credential }: WorkerObservation,
       authorization: SourceAuthorization["Service"],
     ) {
-      if (credential.execution === undefined) return;
+      if (credential.execution === undefined) return null;
       const { runId, bindingId } = credential.execution;
-      yield* commit(
+      const [child] = yield* sql<{ threadId: ThreadId }>`
+        SELECT child_thread_id AS threadId FROM orchestration_v2_projection_subagents
+        WHERE subagent_id = ${taskId} AND thread_id = ${credential.threadId}
+          AND origin = 'app_owned' AND child_thread_id IS NOT NULL
+      `;
+      if (child !== undefined) yield* settle(child.threadId);
+      return yield* commit(
         Effect.gen(function* () {
+          const denied = { value: null, changes: [] };
           if ((yield* authorization.authorizeExecution(credential)).decision !== "allow") {
-            return { value: undefined, changes: [] };
+            return denied;
           }
           const attempt = yield* readWorkAttemptByDelegatedTaskInTx(taskId);
-          if (attempt?.result == null) return { value: undefined, changes: [] };
-          const [published] = yield* sql`
-            SELECT 1 FROM exodus_source_refs AS source
+          if (attempt?.result == null) return denied;
+          const caller = yield* authorization.readLiveCallerByThread(credential.threadId);
+          const source = yield* lookupFormalSource(attempt.result.sourceId);
+          if (caller === undefined || source === undefined ||
+            source.revision !== attempt.result.revision ||
+            (yield* authorization.authorizeSourceRead(caller, source)).decision !== "allow") {
+            return denied;
+          }
+          const [published] = yield* sql<{ text: string }>`
+            SELECT json_extract(message.payload_json, '$.text') AS text
+            FROM exodus_source_refs AS source
             JOIN orchestration_v2_projection_messages AS message
               ON message.message_id = source.native_id AND message.thread_id = source.native_scope_id
             WHERE source.source_id = ${attempt.result.sourceId} AND source.revision = ${attempt.result.revision}
               AND source.native_kind = 'thread_message' AND message.run_id = ${resultRunId}
           `;
-          if (published === undefined) return { value: undefined, changes: [] };
+          if (published === undefined) return denied;
           const deliveries = yield* listWorkDeliveriesForItemInTx(attempt.workItemId);
           const delivery = deliveries.find(
             (delivery) =>
               delivery.attemptId === attempt.attemptId &&
               delivery.targetBindingId === bindingId &&
-              delivery.kind === "result_published" &&
-              delivery.observedByRunId === null,
+              delivery.kind === "result_published",
           );
-          if (delivery === undefined) return { value: undefined, changes: [] };
+          if (delivery === undefined) return denied;
+          if (delivery.observedByRunId !== null) return { value: published.text, changes: [] };
           const { changes } = yield* recordDeliveryObservedByRunInTx({
             deliveryId: delivery.deliveryId,
             runId,
           });
-          return { value: undefined, changes };
+          return { value: published.text, changes };
         }),
       );
     },
@@ -342,6 +359,7 @@ const make = Effect.gen(function* () {
       effect: WorkerEffect,
       attempt: WorkAttempt,
       origin: Effect.Success<ReturnType<typeof readWorkerOrigin>> | null,
+      completionWake: "always" | "never",
       willRetry: boolean,
     ) {
       const run = Effect.gen(function* () {
@@ -374,7 +392,7 @@ const make = Effect.gen(function* () {
               interactionMode: "default",
               createdBy: effect.request.message.createdBy,
               creationSource: effect.request.message.creationSource,
-              completionWake: "never",
+              completionWake,
             })
             .pipe(Effect.provideService(DispatchExecutionSnapshot, attempt.executionSnapshotId!));
         }
@@ -476,7 +494,17 @@ const make = Effect.gen(function* () {
         "Worker execution permission changed before dispatch.",
       );
     }
-    yield* executeConfirmedWorkerDispatch(effect, attempt, origin, willRetry);
+    const causalRejection = yield* commit(reserveWorkerCausalityInTx(work, attempt, nowIso));
+    if (causalRejection !== undefined) {
+      return yield* failedDispatch(attempt, "failed", causalRejection);
+    }
+    yield* executeConfirmedWorkerDispatch(
+      effect,
+      attempt,
+      origin,
+      work.origin.initiator.kind === "bot" ? "always" : "never",
+      willRetry,
+    );
   });
 
   const afterSequence = yield* events.latestApplicationSequence.pipe(Effect.orDie);
@@ -501,7 +529,8 @@ const make = Effect.gen(function* () {
         event.type === "run.updated" || event.type === "run.created"
           ? settle(event.threadId)
           : event.type === "runtime-request.updated" ||
-              (event.type === "subagent.updated" && event.payload.completionWake === "never")
+              (event.type === "subagent.updated" && event.payload.origin === "app_owned" &&
+                (event.payload.completionWake === "always" || event.payload.completionWake === "never"))
             ? Effect.gen(function* () {
                 const childThreadId =
                   event.type === "runtime-request.updated"

@@ -16,6 +16,8 @@ import { awaitStartupRecovery } from "../../recovery/startupBarriers.ts";
 import type * as Orchestrator from "../commands/router/Orchestrator.ts";
 import * as ThreadManagementService from "../threads/ThreadManagementService.ts";
 import { isUndeliveredMailboxSteer } from "../policy/NotificationMailbox.ts";
+import { DisposeSystemWake, isSystemWakeDisposed } from "../../binding/systemWakeSnapshot.ts";
+import { isWorkerDelegationId } from "../../binding/workerCausality.ts";
 
 const CONTINUATION_MESSAGE_TEXT = "Background task completed.";
 
@@ -91,6 +93,64 @@ export const layer = Layer.effectDiscard(
         return [Math.min(100 * 2 ** Math.min(attempt, 6), 5_000), updated] as const;
       });
 
+    const disposeUnavailableWake = Effect.fn("ProviderContinuationService.disposeUnavailableWake")(
+      function* (threadId: ThreadId, messageId: MessageId, taskId: OrchestrationV2Subagent["id"]) {
+        const commandId = yield* ids.allocate.command({
+          fixtureName: "delegated-completion",
+          commandName: "dispose-unavailable",
+        });
+        yield* threads.dispatch({
+          type: "delegated_task.completion-delivery.dispose",
+          commandId,
+          parentThreadId: threadId,
+          taskId,
+        }).pipe(Effect.provideService(DisposeSystemWake, messageId));
+      },
+    );
+
+    const dispatchCompletion = Effect.fn("ProviderContinuationService.dispatchCompletion")(
+      function* (
+        request: ProviderContinuationRequests.ProviderContinuationRequest,
+        completion: NonNullable<ProviderContinuationRequests.ProviderContinuationRequest["delegatedCompletion"]>,
+        projection: Parameters<typeof currentDelegatedCompletionDelivery>[0],
+      ) {
+        const key = delegatedCompletionRetryKey(request, completion);
+        const delivery = currentDelegatedCompletionDelivery(projection, completion);
+        if (delivery === undefined) return yield* clearRetryAttempt(key);
+        const commandId = yield* ids.allocate.command({
+          fixtureName: "delegated-completion",
+          commandName: "dispatch",
+        });
+        const dispose = disposeUnavailableWake(request.threadId, delivery.messageId, delivery.taskIds[0]!);
+        yield* threads.dispatch({
+          type: "message.dispatch",
+          commandId,
+          threadId: request.threadId,
+          messageId: delivery.messageId,
+          text: delegatedCompletionText(delivery.taskIds),
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "agent",
+          creationSource: "server",
+          delegatedCompletion: {
+            parentRunId: completion.parentRunId,
+            generation: delivery.generation,
+            taskIds: delivery.taskIds,
+          },
+        }).pipe(Effect.catchTags({
+          OrchestratorDispatchError: (error) =>
+            isSystemWakeDisposed(error.cause)
+              ? Effect.logInfo("Worker wake disposed", {
+                  threadId: request.threadId,
+                  reason: error.cause.reason,
+                }).pipe(Effect.andThen(dispose))
+              : Effect.fail(error),
+          ThreadManagementProviderInstanceDisabledError: () => dispose,
+        }));
+        yield* clearRetryAttempt(key);
+      },
+    );
+
     // Cancelling or stopping a queued continuation ends it unstarted; only the request can release the adapter's wake latch.
     const releaseIfNeverStarted = Effect.fn("ProviderContinuationService.releaseIfNeverStarted")(
       function* (
@@ -157,6 +217,11 @@ export const layer = Layer.effectDiscard(
             providerThreadId: request.providerThreadId,
           });
           if (request.delegatedCompletion !== undefined) {
+            const delivery = currentDelegatedCompletionDelivery(projection, request.delegatedCompletion);
+            const taskId = delivery?.taskIds.find(isWorkerDelegationId);
+            if (delivery !== undefined && taskId !== undefined) {
+              yield* disposeUnavailableWake(request.threadId, delivery.messageId, taskId);
+            }
             yield* clearRetryAttempt(
               delegatedCompletionRetryKey(request, request.delegatedCompletion),
             );
@@ -169,81 +234,7 @@ export const layer = Layer.effectDiscard(
           return;
         }
         if (request.delegatedCompletion !== undefined) {
-          const retryKey = delegatedCompletionRetryKey(request, request.delegatedCompletion);
-          const delivery = currentDelegatedCompletionDelivery(
-            projection,
-            request.delegatedCompletion,
-          );
-          if (delivery === undefined) {
-            yield* clearRetryAttempt(retryKey);
-            return;
-          }
-          const commandId = yield* ids.allocate.command({
-            fixtureName: "delegated-completion",
-            commandName: "dispatch",
-          });
-          yield* threads
-            .dispatch({
-              type: "message.dispatch",
-              commandId,
-              threadId: request.threadId,
-              messageId: delivery.messageId,
-              text: delegatedCompletionText(delivery.taskIds),
-              attachments: [],
-              dispatchMode: { type: "queue_after_active" },
-              createdBy: "agent",
-              creationSource: "server",
-              delegatedCompletion: {
-                parentRunId: request.delegatedCompletion.parentRunId,
-                generation: delivery.generation,
-                taskIds: delivery.taskIds,
-              },
-            })
-            .pipe(
-              Effect.catchTags({
-                ThreadManagementProviderInstanceDisabledError: (error) =>
-                  Effect.logInfo(
-                    "orchestration-v2.provider-continuation.delegated-completion-disabled",
-                    {
-                      threadId: request.threadId,
-                      projectId: error.projectId,
-                      instanceId: error.instanceId,
-                    },
-                  ).pipe(
-                    Effect.andThen(
-                      Effect.forEach(
-                        delivery.taskIds,
-                        (taskId) =>
-                          ids.allocate
-                            .command({
-                              fixtureName: "delegated-completion",
-                              commandName: "dispose-disabled",
-                            })
-                            .pipe(
-                              Effect.flatMap((disposeCommandId) =>
-                                threads.dispatch({
-                                  type: "delegated_task.completion-delivery.dispose",
-                                  commandId: disposeCommandId,
-                                  parentThreadId: request.threadId,
-                                  taskId,
-                                }),
-                              ),
-                            ),
-                        { discard: true },
-                      ),
-                    ),
-                    Effect.andThen(
-                      request.clearIfCurrent !== undefined
-                        ? request.clearIfCurrent()
-                        : request.dispatchIfCurrent !== undefined
-                          ? request.dispatchIfCurrent(Effect.void)
-                          : Effect.void,
-                    ),
-                  ),
-              }),
-            );
-          yield* clearRetryAttempt(retryKey);
-          return;
+          return yield* dispatchCompletion(request, request.delegatedCompletion, projection);
         }
         const messageId =
           request.messageId ??

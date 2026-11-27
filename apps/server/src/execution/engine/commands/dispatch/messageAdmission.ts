@@ -52,6 +52,9 @@ import {
   resolveInitialMessageDispatchMode,
 } from "./messageDispatchPlanning.ts";
 import { ReturnUnreadSteer } from "../../../binding/executionDispatch.ts";
+import { isServerDelegatedWake } from "../../../binding/systemWakeSnapshot.ts";
+import { DispatchExecutionSnapshot } from "../../../binding/executionSnapshots.ts";
+import { completionCohortsForMessage } from "../delegation/completionCohort.ts";
 import { ensureSteeringMessage, type makeSteerDispatch } from "./steerDispatch.ts";
 
 import type { makeQueuedRunStart } from "../queue/queuedRunStart.ts";
@@ -448,7 +451,8 @@ export function makeMessageAdmission({
       delegatedCompletion = {
         parentRunId: requestedCompletion.parentRunId,
         generation: delivery.generation,
-        taskIds: delivery.taskIds,
+        taskIds: [...new Set(completionCohortsForMessage(projection.runs, command.messageId)
+          .flatMap((owner) => owner.delivery.taskIds))],
       };
     }
     // A provider that can stop a turn but not restart it with new input runs a
@@ -485,7 +489,10 @@ export function makeMessageAdmission({
     // goal run, they are never seen. Never interrupt/restart a turn for one.
     const noticeKind = command.notification?.source.kind;
     const commandNotice = noticeKind === "command" && command.creationSource === "server";
+    const fifoWake = isServerDelegatedWake(command) &&
+      (projection.thread.queuePause?.hold != null || (yield* DispatchExecutionSnapshot) !== undefined);
     if (
+      !fifoWake &&
       !freshContext &&
       // Steering refuses a command, so a notice that reads like one stays queued.
       !isSlashCommand(command) &&

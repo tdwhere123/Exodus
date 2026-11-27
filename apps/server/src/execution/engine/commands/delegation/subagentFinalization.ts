@@ -52,6 +52,7 @@ import {
   type makeCompletionCohort,
   type WriteSystemEvents,
 } from "./completionCohort.ts";
+import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 
 const DELEGATED_CHILD_RUN_WINDOW = 20;
 
@@ -211,27 +212,34 @@ export function makeSubagentFinalization({
   const readDelegatedCompletionPlanRecords =
     /* The delegated task operation that calls this owns the span. */
     Effect.fnUntraced(function* (parentThreadId: ThreadId, task: OrchestrationV2Subagent) {
-      const { thread, runs } = yield* projectionStore.getThreadRecords(parentThreadId, ["runs"], {
-        runIds: task.runId === null ? [] : [task.runId],
-      });
-      const [parentRun] = runs;
+      const workerWake = task.completionWake === "always" && isWorkerDelegationId(task.id);
+      const { thread, runs } = yield* projectionStore.getThreadRecords(
+        parentThreadId,
+        ["runs"],
+        workerWake ? undefined : { runIds: task.runId === null ? [] : [task.runId] },
+      );
+      const parentRun = runs.find((run) => run.id === task.runId);
       const delivery =
         task.completionWake === "never" ? null : parentRun?.delegatedCompletion?.delivery;
-      if (delivery == null) return { thread, parentRun, runs: [], messages: [], subagents: [] };
+      const openDeliveries = workerWake
+        ? runs.flatMap((run) => run.delegatedCompletion?.delivery ?? [])
+        : delivery == null ? [] : [delivery];
+      if (openDeliveries.length === 0) {
+        return { thread, parentRun, runs: [], messages: [], subagents: [] };
+      }
       const { messages } = yield* projectionStore.getThreadRecords(parentThreadId, ["messages"], {
-        messageIds: [delivery.messageId],
+        messageIds: [...new Set(openDeliveries.map((open) => open.messageId))],
         messageRoles: ["user"],
       });
-      const deliveryRunId = messages[0]?.runId;
       const { runs: deliveryRuns, subagents } = yield* projectionStore.getThreadRecords(
         parentThreadId,
         ["runs", "subagents"],
         {
-          runIds: deliveryRunId == null ? [] : [deliveryRunId],
-          subagentIds: [...delivery.taskIds, task.id],
+          runIds: messages.flatMap((message) => message.runId === null ? [] : [message.runId]),
+          subagentIds: [...new Set([...openDeliveries.flatMap((open) => open.taskIds), task.id])],
         },
       );
-      return { thread, parentRun, runs: deliveryRuns, messages, subagents };
+      return { thread, parentRun, runs: workerWake ? runs : deliveryRuns, messages, subagents };
     });
 
   const readAllDelegatedChildControls = (childThreadId: ThreadId) =>
@@ -510,6 +518,9 @@ export function makeSubagentFinalization({
 
       const now = yield* DateTime.now;
       const result = subagentResultForRun(childProjection, { ...childRun, status: outcome });
+      const resultText = isWorkerDelegationId(task.id)
+        ? `Worker ended with status ${terminalStatus}.`
+        : result.text;
       const { parentRun, ...parentProjection } = yield* readDelegatedCompletionPlanRecords(
         parentThreadId,
         task,
@@ -518,7 +529,7 @@ export function makeSubagentFinalization({
         ...task,
         providerThreadId: childRun.providerThreadId,
         status: terminalStatus,
-        result: result.text,
+        result: resultText,
         completedAt: now,
         updatedAt: now,
         // The cancelling parent gets no wake, and the task records the run it settled from.
@@ -591,7 +602,7 @@ export function makeSubagentFinalization({
             now,
             driver: task.driver,
             providerThreadId: childRun.providerThreadId,
-            resultText: result.text,
+            resultText,
           }),
           {
             type: "context-transfer.created",
