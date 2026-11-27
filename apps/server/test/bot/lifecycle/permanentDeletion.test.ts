@@ -1174,7 +1174,9 @@ it.effect(
         botId: targetBotId,
         expectedVersion: result.bot.version,
       });
-      assert.equal(barrier.result.bot.lifecycle, "deleting");
+      assert.equal(barrier.result.job.botId, targetBotId);
+      const deletingBot = yield* readBotById(targetBotId);
+      assert.equal(deletingBot?.lifecycle, "deleting");
       assert.isFalse(
         (
           yield* listDueSubscriptionsInTx("2026-11-26T00:05:00.000Z", {

@@ -98,7 +98,7 @@ it.layer(NodeServices.layer)("checkpointWorkspace", (it) => {
 
       const unscopedError = yield* Effect.tryPromise({
         try: () => makeCheckpointWorkspace("leak-check-unscoped", { "README.md/blocked": "content\n" }),
-        catch: (error) => error,
+        catch: (error) => (error instanceof Error ? error : new Error(String(error))),
       }).pipe(Effect.flip);
       expect(unscopedError).toBeDefined();
 

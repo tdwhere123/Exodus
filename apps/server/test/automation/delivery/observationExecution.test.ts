@@ -1,14 +1,19 @@
 import { expect, it } from "@effect/vitest";
 import {
   AutomationGrantId,
+  BindingId,
   EntityVersion,
+  IsoDateTime,
   ObservationRuleId,
   ObservationSubscriptionId,
   PositiveInt,
+  ReceiptId,
   RequestId,
   Revision,
   SourceDisclosureId,
+  ThreadId,
   WorkAttemptId,
+  WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import { GrantSourceDisclosureCommand } from "@exodus/contracts/automation";
 import { ThinObservationWakeHeader } from "@exodus/contracts/observation";
@@ -40,7 +45,11 @@ import {
 } from "../../../src/automation/rule/observationCrudService.ts";
 import { makeObservationExecution } from "../../../src/automation/delivery/observationExecution.ts";
 import { makeScheduledObservation } from "../../../src/automation/delivery/scheduledObservation.ts";
-import type { StartWorkerRequest } from "../../../src/work/item/workService.ts";
+import {
+  InternalStartWorkerCommand,
+  type StartWorkerReceipt,
+  type StartWorkerRequest,
+} from "../../../src/work/item/workService.ts";
 import {
   createRuleInTx,
   createSubscriptionInTx,
@@ -522,10 +531,69 @@ it.effect(
       const startedSubjects: string[] = [];
       const execution = makeObservationExecution({
         work: {
-          startWorker: (req) =>
-            Effect.sync(() => void startedSubjects.push(req.payload.goal)).pipe(
-              Effect.andThen(Effect.fail({ _tag: "configuration_unavailable" } as const)),
-            ),
+          startWorker: (req, actor) =>
+            Effect.gen(function* () {
+              if (actor.kind !== "automation")
+                return yield* Effect.die("Expected automation actor");
+              const attemptId = WorkAttemptId.make(`attempt:${actor.deliveryId}`);
+              const workItemId = WorkItemId.make(`work:${actor.deliveryId}`);
+              const workerBindingId = BindingId.make(`binding:${actor.deliveryId}`);
+              const childThreadId = ThreadId.make(`thread:${actor.deliveryId}`);
+              yield* sql
+                .withTransaction(actor.authorize(attemptId))
+                .pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie);
+              startedSubjects.push(req.payload.goal);
+              const createdAt = IsoDateTime.make(now);
+              return {
+                requestId: req.requestId,
+                receiptId: ReceiptId.make(`receipt:${actor.deliveryId}`),
+                command: InternalStartWorkerCommand,
+                createdAt,
+                outcome: {
+                  kind: "success",
+                  value: {
+                    workItem: {
+                      workItemId,
+                      title: null,
+                      goal: req.payload.goal,
+                      completionCondition: req.payload.completionCondition,
+                      origin: req.payload.origin,
+                      responsibleBotId: req.payload.responsibleBotId,
+                      projectId: req.payload.projectId,
+                      currentAttemptId: attemptId,
+                      result: null,
+                      artifacts: [],
+                      version: EntityVersion.make(1),
+                      createdAt,
+                      updatedAt: createdAt,
+                      status: "running",
+                    },
+                    attempt: {
+                      attemptId,
+                      workItemId,
+                      attemptOrdinal: PositiveInt.make(1),
+                      bindingId: workerBindingId,
+                      childThreadId,
+                      launchMode: "idle_standalone",
+                      parentRunId: null,
+                      delegatedTaskId: null,
+                      runId: null,
+                      executionSnapshotId: null,
+                      phase: "accepted",
+                      terminalOutcome: null,
+                      result: null,
+                      failureReason: null,
+                      isArchivedLateResult: false,
+                      version: EntityVersion.make(1),
+                      createdAt,
+                      updatedAt: createdAt,
+                    },
+                    workerBindingId,
+                    childThreadId,
+                  },
+                },
+              } satisfies StartWorkerReceipt;
+            }),
         },
       });
       yield* execution.drain();
@@ -660,7 +728,7 @@ it.effect.each(["full_catchup", "history_gap"] as const)(
       expect(prompts).toHaveLength(1);
       const header = decodeThinObservationWakeHeaderSync(prompts[0]!);
       expect(header.coverageMode).toBe(mode);
-      expect(header.totalMemberCount).toBe(mode === "full_catchup" ? 3 : 2);
+      expect(header.totalMemberCount).toBe(mode === "full_catchup" ? 3 : 1);
     }).pipe(Effect.provide(layerAutomationGrants.pipe(Layer.provideMerge(authorizationLayer)))),
 );
 

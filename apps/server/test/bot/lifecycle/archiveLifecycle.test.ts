@@ -1037,6 +1037,8 @@ it.effect(
       const target = yield* sql.withTransaction(
         createBotInTx({ name: "PrivateSched", identityColor: "amber" }, undefined),
       );
+      assert.isTrue(primary.result.bot.isMain);
+      assert.isFalse(target.result.bot.isMain);
       const subId = ObservationSubscriptionId.make("sub-bot-private-null-exclusive");
       const ruleId = ObservationRuleId.make("rule-bot-private-null-exclusive");
       yield* createSubscriptionInTx({
@@ -1093,7 +1095,7 @@ it.effect(
         commandEnvelope(
           "req-archive-bot-private-null-excl",
           BotArchiveCommand,
-          { botId: target.result.bot.botId, successorMainBotId: primary.result.bot.botId },
+          { botId: target.result.bot.botId },
           1,
         ),
       );
