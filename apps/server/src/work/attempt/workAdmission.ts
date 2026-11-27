@@ -392,7 +392,7 @@ function planWorkerDispatch(
   prepared: PreparedWorkerAttempt,
   snapshot: ExecutionSnapshotAdmission,
   payload: StartWorkerPayload,
-  _actor: WorkerActor,
+  actor: WorkerActor,
   originThreadId: ThreadId | undefined,
   launchMode: WorkLaunchMode,
 ) {
@@ -418,7 +418,13 @@ function planWorkerDispatch(
       },
       message: {
         type: "message.dispatch" as const,
-        worker: { attemptId, launchMode },
+        worker: {
+          attemptId,
+          launchMode,
+          ...(actor.kind === "workflow_step" && actor.ancestorBotIds !== undefined
+            ? { ancestorBotIds: actor.ancestorBotIds }
+            : {}),
+        },
         messageId:
           launchMode === "idle_standalone"
             ? MessageId.make(`worker-prompt-${attemptId}`)

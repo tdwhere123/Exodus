@@ -819,6 +819,45 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
     );
 
     it.effect.skipIf(!symlinksSupported)(
+      "refuses creation when a resolved parent is replaced with an outside symlink",
+      () =>
+        Effect.gen(function* () {
+          const service = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const path = yield* Path.Path;
+          const native = yield* Effect.promise(() => vi.importActual<typeof NodeFSP>("node:fs/promises"));
+          const workspace = yield* makeTempDir;
+          const outside = yield* makeTempDir;
+          const cwd = yield* Effect.promise(() => native.realpath(workspace));
+          const directory = path.join(cwd, "docs");
+          const moved = path.join(cwd, "original-docs");
+          const fs = yield* FileSystem.FileSystem;
+          yield* fs.makeDirectory(directory);
+
+          for (const relativePath of ["docs/created.md", "docs/nested/created.md"]) {
+            let swapped = false;
+            const realpath = vi.mocked(NodeFSP.realpath).mockImplementation(
+              (async (target: string) => {
+                const verified = await native.realpath(target);
+                if (target === directory && !swapped) {
+                  swapped = true;
+                  await native.rename(directory, moved);
+                  await native.symlink(outside, directory, "dir");
+                }
+                return verified;
+              }) as typeof NodeFSP.realpath,
+            );
+            yield* Effect.addFinalizer(() => Effect.sync(() => realpath.mockImplementation(native.realpath)));
+            yield* service.writeFile({ cwd, relativePath, contents: "forbidden" }).pipe(Effect.flip);
+            expect(swapped).toBe(true);
+            expect(yield* fs.readDirectory(outside)).toEqual([]);
+            expect(yield* fs.readDirectory(moved)).toEqual([]);
+            yield* fs.remove(directory);
+            yield* fs.rename(moved, directory);
+          }
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
       "writes through symlinks that stay inside the workspace root",
       () =>
         Effect.gen(function* () {

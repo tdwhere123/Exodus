@@ -142,6 +142,66 @@ async function startsWithUtf8Bom(handle: NodeFSP.FileHandle): Promise<boolean> {
   return bytesRead === 3 && buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf;
 }
 
+const noFollow = NodeFS.constants.O_NOFOLLOW ?? 0;
+const lstatIfPresent = (target: string) =>
+  NodeFSP.lstat(target, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  });
+
+const sameInode = (left: NodeFS.BigIntStats, right: NodeFS.BigIntStats) =>
+  left.dev === right.dev && left.ino === right.ino;
+
+async function writeVerifiedTarget(
+  target: string,
+  canonicalTarget: string,
+  contents: string,
+): Promise<"created" | "replaced" | null> {
+  const flags = NodeFS.constants.O_RDWR | noFollow | (NodeFS.constants.O_NONBLOCK ?? 0);
+  let created = true;
+  const handle = await NodeFSP.open(
+    target,
+    flags | NodeFS.constants.O_CREAT | NodeFS.constants.O_EXCL,
+  ).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "EEXIST") throw error;
+    created = false;
+    return NodeFSP.open(target, flags);
+  });
+  try {
+    const info = await handle.stat({ bigint: true });
+    let valid = false;
+    try {
+      const named = await lstatIfPresent(target);
+      valid =
+        info.isFile() &&
+        info.nlink === 1n &&
+        named?.isFile() === true &&
+        named.nlink === 1n &&
+        sameInode(info, named) &&
+        (await NodeFSP.realpath(target)) === canonicalTarget;
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+    } finally {
+      if (!valid && created) {
+        const named = await lstatIfPresent(target);
+        if (named?.isFile() && named.nlink === 1n && named.size === 0n && sameInode(info, named)) {
+          await NodeFSP.unlink(target);
+        }
+      }
+    }
+    if (!valid) return null;
+    // Preserve the BOM hidden by the editor while leaving the write offset at zero.
+    const keepsBom =
+      info.size >= 3n && !contents.startsWith(UTF8_BOM) && (await startsWithUtf8Bom(handle));
+    await handle.truncate(0);
+    await handle.writeFile(keepsBom ? UTF8_BOM + contents : contents);
+    return created ? "created" : "replaced";
+  } finally {
+    await handle.close();
+  }
+}
+
 /** @public */
 export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -570,62 +630,69 @@ export const make = Effect.gen(function* () {
     return { relativePath: target.relativePath, realTargetPath, realWorkspaceRoot };
   });
 
+  async function writeFromVerifiedParent(
+    root: string,
+    target: string,
+    contents: string,
+    pinDirectories: boolean,
+  ) {
+    const parentSegments = path
+      .relative(root, path.dirname(target))
+      .split(path.sep)
+      .filter(Boolean);
+    const descend = async (
+      directory: string,
+      expected: string,
+      depth: number,
+    ): Promise<"created" | "replaced" | null> => {
+      const named = await lstatIfPresent(directory);
+      if (!named?.isDirectory()) return null;
+      const handle = pinDirectories
+        ? await NodeFSP.open(
+            directory,
+            NodeFS.constants.O_RDONLY | NodeFS.constants.O_DIRECTORY | noFollow,
+          )
+        : undefined;
+      try {
+        // Node lacks mkdirat/openat. Linux procfs resolves the held directory descriptor.
+        const parent = handle === undefined ? directory : `/proc/self/fd/${handle.fd}`;
+        if (handle !== undefined && !sameInode(named, await handle.stat({ bigint: true }))) return null;
+        const segment = parentSegments[depth];
+        const childName = segment ?? path.basename(target);
+        const child = path.join(parent, childName);
+        const expectedChild = path.join(expected, childName);
+        if (isGitMetadataName(childName) || (await NodeFSP.realpath(parent)) !== expected) return null;
+        if (segment === undefined) {
+          if ((await isInGitFolder(target)) || (await NodeFSP.realpath(parent)) !== expected) {
+            return null;
+          }
+          return await writeVerifiedTarget(child, target, contents);
+        }
+        if ((await lstatIfPresent(child)) === undefined) {
+          if ((await isInGitFolder(expectedChild)) || (await NodeFSP.realpath(parent)) !== expected) {
+            return null;
+          }
+          await NodeFSP.mkdir(child).catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== "EEXIST") throw error;
+          });
+        }
+        return await descend(child, expectedChild, depth + 1);
+      } finally {
+        await handle?.close();
+      }
+    };
+    return descend(root, root, 0);
+  }
+
   const writeFile: WorkspaceFileSystem["Service"]["writeFile"] = Effect.fn(
     "WorkspaceFileSystem.writeFile",
   )(function* (input) {
     yield* knownWorkspaces.assertContains(input.cwd);
     const { relativePath, realTargetPath, realWorkspaceRoot } = yield* resolveWriteTarget(input);
-    const replacesFile = yield* fileSystem
-      .exists(realTargetPath)
-      .pipe(Effect.orElseSucceed(() => false));
-    yield* fileSystem.makeDirectory(path.dirname(realTargetPath), { recursive: true }).pipe(
-      Effect.mapError(
-        (cause) =>
-          new WorkspaceFileSystemOperationError({
-            workspaceRoot: input.cwd,
-            relativePath: input.relativePath,
-            resolvedPath: realTargetPath,
-            operationPath: path.dirname(realTargetPath),
-            operation: "make-directory",
-            cause,
-          }),
-      ),
-    );
+    const platform = yield* HostProcess.Platform;
     const written = yield* Effect.tryPromise({
-      try: async () => {
-        const handle = await NodeFSP.open(
-          realTargetPath,
-          NodeFS.constants.O_RDWR |
-            NodeFS.constants.O_CREAT |
-            (NodeFS.constants.O_NOFOLLOW ?? 0) |
-            (NodeFS.constants.O_NONBLOCK ?? 0),
-        );
-        try {
-          const info = await handle.stat({ bigint: true });
-          if (!info.isFile() || info.nlink !== 1n) return false;
-          // Preserve the BOM hidden by the editor while leaving the write offset at zero.
-          const keepsBom =
-            replacesFile &&
-            info.size >= 3n &&
-            !input.contents.startsWith(UTF8_BOM) &&
-            (await startsWithUtf8Bom(handle));
-          if ((await NodeFSP.realpath(realTargetPath)) !== realTargetPath) return false;
-          const named = await NodeFSP.lstat(realTargetPath, { bigint: true });
-          if (
-            !named.isFile() ||
-            named.nlink !== 1n ||
-            named.dev !== info.dev ||
-            named.ino !== info.ino
-          ) {
-            return false;
-          }
-          await handle.truncate(0);
-          await handle.writeFile(keepsBom ? UTF8_BOM + input.contents : input.contents);
-          return true;
-        } finally {
-          await handle.close();
-        }
-      },
+      try: () =>
+        writeFromVerifiedParent(realWorkspaceRoot, realTargetPath, input.contents, platform === "linux"),
       catch: (cause) =>
         new WorkspaceFileSystemOperationError({
           workspaceRoot: input.cwd,
@@ -636,7 +703,7 @@ export const make = Effect.gen(function* () {
           cause,
         }),
     });
-    if (!written) {
+    if (written === null) {
       return yield* new WorkspaceFilePathEscapeError({
         workspaceRoot: input.cwd,
         relativePath: input.relativePath,
@@ -647,7 +714,7 @@ export const make = Effect.gen(function* () {
     // Editor autosave overwrites existing files, which leaves the indexed paths unchanged, and
     // fff's watcher applies the new contents on its own. A forced rescan re-walks the whole
     // workspace, and the save would wait for it.
-    if (!replacesFile) {
+    if (written === "created") {
       yield* workspaceEntries.refresh(input.cwd);
     }
     return { relativePath };

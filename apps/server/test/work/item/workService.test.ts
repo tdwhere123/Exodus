@@ -59,11 +59,16 @@ import {
 import { createSourceDisclosureInTx } from "../../../src/access/disclosure/sourceDisclosureStore.ts";
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { RuntimePolicyV2 } from "../../../src/execution/engine/projects/RuntimePolicy.ts";
+import { ExodusDispatchEffect } from "../../../src/execution/binding/DispatchEffect.ts";
 import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStore.ts";
 import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import { WorkService, layer as workLayer } from "../../../src/work/item/workService.ts";
+import {
+  WorkReconciler,
+  layer as workReconcilerLayer,
+} from "../../../src/work/attempt/workReconciler.ts";
 import { layerWorkBotParticipant } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
 import {
   appendRetryAttemptInTx,
@@ -693,7 +698,7 @@ it.effect(
 );
 
 it.effect(
-  "rechecks workflow ancestor Bots and their project grants inside Worker admission transactions",
+  "rechecks workflow ancestor Bot lifecycle and project grants at Worker admission and dispatch",
   () =>
     Effect.gen(function* () {
       yield* seedMainBot();
@@ -759,11 +764,30 @@ it.effect(
         );
 
       const allowed = yield* startChildWorker("req-wf-ancestor-allowed", projectA);
-      expect(allowed.outcome.kind).toBe("success");
+      if (allowed.outcome.kind !== "success") return yield* Effect.die("Expected Worker admission");
+      const { attempt, childThreadId } = decodeStartWorkerResult(allowed.outcome.value);
+      const [queued] = yield* sql<{ id: string; payloadJson: string }>`
+        SELECT effect_id AS id, payload_json AS payloadJson
+        FROM orchestration_v2_effect_outbox WHERE effect_type = 'exodus.native.dispatch'
+      `;
+      if (queued === undefined) return yield* Effect.die("Expected a durable dispatch request");
+      const decodeDispatchRequest = Schema.decodeUnknownEffect(Schema.fromJsonString(ExodusDispatchEffect));
+      const request = yield* decodeDispatchRequest(queued.payloadJson);
+      expect(request.message.worker?.ancestorBotIds).toEqual([mainCaller.botId]);
       expect(yield* sql`SELECT work_item_id FROM exodus_work_items`).toHaveLength(1);
 
-      // Revoking the ancestor Bot's grant blocks subsequent child Worker admission even though child Bot still holds its grant.
+      // The child retains its grant while the ancestor loses dispatch authority.
       expect((yield* revokeProject("revoke-wf-ancestor-a", { botId: mainCaller.botId, projectId: projectA })).outcome.kind).toBe("success");
+      yield* Effect.gen(function* () {
+        const reconciler = yield* WorkReconciler;
+        yield* reconciler.dispatch({ id: queued.id, threadId: childThreadId, request }, false);
+      }).pipe(Effect.provide(workReconcilerLayer));
+      expect(yield* readWorkAttemptInTx(attempt.attemptId)).toMatchObject({
+        phase: "result_committed",
+        terminalOutcome: "failed",
+        runId: null,
+        failureReason: "Worker execution permission changed before dispatch.",
+      });
       const deniedRevoked = yield* startChildWorker("req-wf-ancestor-revoked", projectA);
       expect(deniedRevoked.outcome).toEqual({
         kind: "error",

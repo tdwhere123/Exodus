@@ -9,6 +9,7 @@ import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@exodus/provider-core/server/
 import { canonicalizeToolId, makeIsToolAllowed } from "@exodus/provider-core/server/toolCeiling";
 import { allowsPiSkillCommand } from "../session/skillFilter.ts";
 import { MANAGED_BASH_EXTENSION_SOURCE } from "./managedBashExtensionSource.ts";
+import { MANAGED_FILESYSTEM_EXTENSION_SOURCE } from "./managedFilesystemExtensionSource.ts";
 import { PROTECTED_HOME_EXTENSION_SOURCE } from "./protectedHomeExtensionSource.ts";
 
 export const PI_EXODUS_MCP_EXTENSION_FILENAME = "pi-exodus-mcp-extension.ts";
@@ -32,7 +33,7 @@ const PERSONA_SELF_WRITE_TOOL_IDS = [
 export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
 
 export const PI_EXODUS_MCP_EXTENSION_SOURCE = `\
-import { createBashToolDefinition, stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { createBashToolDefinition, createEditToolDefinition, createFindToolDefinition, createGrepToolDefinition, createLsToolDefinition, createReadToolDefinition, createWriteToolDefinition, detectSupportedImageMimeTypeFromFile, stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -64,6 +65,7 @@ const canonicalizeToolId = (${canonicalizeToolId.toString()});
 const isToolAllowed = (${makeIsToolAllowed.toString()})(canonicalizeToolId);
 const allowsSkillCommand = (${allowsPiSkillCommand.toString()});
 ${PROTECTED_HOME_EXTENSION_SOURCE}
+${MANAGED_FILESYSTEM_EXTENSION_SOURCE}
 
 type RuntimeMode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
 
@@ -335,9 +337,8 @@ export default async function exodusMcpExtension(pi: ExtensionAPI) {
   const ceiling = env(TOOL_CEILING_ENV);
   const allowedToolIds = ceiling === undefined ? undefined : new Set<string>(JSON.parse(ceiling));
   const allows = (name: string) => allowedToolIds === undefined || isToolAllowed(allowedToolIds, name);
-
 ${MANAGED_BASH_EXTENSION_SOURCE}
-
+  if (requiresGuard) registerManagedFilesystemTools(pi, allows);
   pi.on("cache_warming_decision", async (event, ctx) => {
     if (
       event.action === "warm" &&
@@ -523,10 +524,11 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
     if (!allows(event.toolName)) {
       return { block: true, reason: event.toolName + " is outside the Pi tool ceiling." };
     }
-    if (requiresGuard && (READ_ONLY_TOOLS.has(event.toolName) || FILE_CHANGE_TOOLS.has(event.toolName))) {
-      const blocked = protectedNativeToolCall(event.input, ctx.cwd || process.cwd(), event.toolName);
-      if (blocked) return blocked;
-    }
+    const checkNativePath = () => requiresGuard &&
+      (READ_ONLY_TOOLS.has(event.toolName) || FILE_CHANGE_TOOLS.has(event.toolName))
+      ? protectedNativeToolCall(event.input, ctx.cwd || process.cwd(), event.toolName) : undefined;
+    const blocked = checkNativePath();
+    if (blocked) return blocked;
     if (
       event.toolName.startsWith(TOOL_PREFIX) &&
       catalog.length > 0 &&
@@ -556,6 +558,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
     if (!approved) {
       return { block: true, reason: \`\${event.toolName} was declined in Exodus.\` };
     }
+    return checkNativePath();
   });
 
   if (endpoint === undefined || token === undefined) {

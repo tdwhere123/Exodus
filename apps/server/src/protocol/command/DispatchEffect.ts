@@ -1,4 +1,5 @@
 import {
+  BotId,
   CommandId,
   MessageId,
   RuntimeRequestId,
@@ -42,7 +43,11 @@ export const ExodusDispatchEffect = Schema.Struct({
     ({ threadId: _threadId, commandId: _commandId, ...fields }) => ({
       ...fields,
       worker: Schema.optionalKey(
-        Schema.Struct({ attemptId: WorkAttemptId, launchMode: WorkLaunchMode }),
+        Schema.Struct({
+          attemptId: WorkAttemptId,
+          launchMode: WorkLaunchMode,
+          ancestorBotIds: Schema.optionalKey(Schema.Array(BotId)),
+        }),
       ),
     }),
   ),

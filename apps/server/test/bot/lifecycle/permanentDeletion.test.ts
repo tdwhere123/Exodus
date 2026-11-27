@@ -48,6 +48,7 @@ import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
 import * as NativeEvents from "../../../src/execution/engine/journal/EventStore.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
+import { readPage as readDomainEventPage } from "../../../src/platform/sqlite/DomainEvents.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import { ManagedProjectFolders } from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
@@ -951,8 +952,9 @@ it.effect("removes private Automation reports from SQLite and connected clients 
           author_label, source_id, source_revision, delivery_status, title, summary,
           body_markdown, version, created_at, updated_at
         ) VALUES (
-          ${reportId}, ${ruleId}, ${reportId}, ${conversationId}, ${botId}, 'Automation',
-          ${sourceId}, 1, 'delivered', ${reportId}, ${`Summary of ${reportId}`}, ${`Body of ${reportId}`},
+          ${reportId}, ${ruleId}, ${reportId}, ${conversationId}, ${botId}, ${`Author of ${reportId}`},
+          ${sourceId}, 1, 'delivered', ${`Title of ${reportId}`},
+          ${`Summary of ${reportId}`}, ${`Body of ${reportId}`},
           1, ${timestamp}, ${timestamp}
         )
       `;
@@ -976,6 +978,14 @@ it.effect("removes private Automation reports from SQLite and connected clients 
       requestId: null,
       change: { kind: "upsert", entity: { entity: "automation_report", value } },
     })));
+    const reportJournal = sql<{ event_id: string; sequence: number; stream_version: number }>`
+      SELECT * FROM orchestration_events
+      WHERE event_id IN (${`publish:${privateReportId}`}, ${`publish:${roomReportId}`})
+      ORDER BY sequence
+    `;
+    const [privateBefore, roomBefore] = yield* reportJournal;
+    assert.isDefined(privateBefore);
+    assert.isDefined(roomBefore);
 
     const connected = yield* Deferred.make<void>();
     const removal = yield* subscribe({ after: cursor }).pipe(
@@ -1006,6 +1016,27 @@ it.effect("removes private Automation reports from SQLite and connected clients 
     assert.deepEqual(removed?.kind === "delta" && removed.delta.event.change, {
       kind: "remove", key: { entity: "automation_report", reportId: privateReportId }, version: 2,
     });
+    assert.deepEqual(yield* sql`
+      SELECT sequence FROM orchestration_events
+      WHERE instr(payload_json, ${`Title of ${privateReportId}`}) > 0
+         OR instr(payload_json, ${`Summary of ${privateReportId}`}) > 0
+         OR instr(payload_json, ${`Author of ${privateReportId}`}) > 0
+         OR instr(payload_json, ${`Body of ${privateReportId}`}) > 0
+    `, []);
+    const [privateAfter, roomAfter] = yield* reportJournal;
+    assert.deepEqual(roomAfter, roomBefore);
+    assert.equal(privateAfter?.event_id, privateBefore?.event_id);
+    assert.equal(privateAfter?.sequence, privateBefore?.sequence);
+    assert.equal(privateAfter?.stream_version, privateBefore?.stream_version);
+    const replayed = yield* readDomainEventPage(sql, {
+      afterSequence: privateBefore!.sequence - 1,
+      throughSequence: roomBefore!.sequence,
+      limit: 2,
+    });
+    assert.deepEqual(replayed.map(({ event }) => event.change), [
+      { kind: "remove", key: { entity: "automation_report", reportId: privateReportId }, version: 2 },
+      { kind: "upsert", entity: { entity: "automation_report", value: reports[1] } },
+    ]);
     assert.deepEqual(yield* readReportPages(), [reports[1]]);
     const durableReports = yield* sql`
       SELECT r.report_id AS reportId, r.target_conversation_id AS target,

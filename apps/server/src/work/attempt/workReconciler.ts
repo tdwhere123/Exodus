@@ -25,7 +25,12 @@ import {
 import { awaitStartupRecovery } from "../../execution/recovery/startupBarriers.ts";
 import { DispatchExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
 import { workerContinuationSnapshotPrefix } from "../../execution/binding/executionDispatch.ts";
-import { hasWorkerGrant, readWorkerOrigin } from "./workAdmission.ts";
+import {
+  hasWorkerGrant,
+  readWorkerOrigin,
+  requireWorkflowAncestorBotsInTx,
+  verifyWorkflowStepRunningInTx,
+} from "./workAdmission.ts";
 import { reserveWorkerCausalityInTx } from "./workCausalGuards.ts";
 import {
   publishCompletedWorkResultInTx,
@@ -320,7 +325,7 @@ const make = Effect.gen(function* () {
 
   const isDetachedWorkerDispatchAuthorizedInTx = Effect.fn(
     "WorkReconciler.isDetachedWorkerDispatchAuthorized",
-  )(function* (work: WorkItem) {
+  )(function* (work: WorkItem, worker: NonNullable<ExodusDispatchEffect["message"]["worker"]>) {
     if (work.origin.conversationId !== null) return true;
     if (work.origin.bindingId !== null) return false;
     if (work.origin.initiator.kind === "automation") {
@@ -346,14 +351,16 @@ const make = Effect.gen(function* () {
       );
     }
     if (work.origin.initiator.kind === "workflow_step") {
-      const [step] = yield* sql`
-        SELECT 1 FROM workflow_steps AS step
-        JOIN workflow_runs AS run ON run.run_id = step.run_id
-        WHERE step.run_id = ${work.origin.initiator.runId}
-          AND step.name = ${work.origin.initiator.stepName}
-          AND step.status = 'running' AND run.ended_at IS NULL
-      `;
-      return step !== undefined;
+      const actor = { ...work.origin.initiator, ancestorBotIds: worker.ancestorBotIds ?? [] };
+      return yield* verifyWorkflowStepRunningInTx(actor).pipe(
+        Effect.andThen(requireWorkflowAncestorBotsInTx(actor, work.projectId)),
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.as(true),
+        Effect.catchTags({
+          target_invalidated: () => Effect.succeed(false),
+          permission_denied: () => Effect.succeed(false),
+        }),
+      );
     }
     return false;
   });
@@ -473,7 +480,10 @@ const make = Effect.gen(function* () {
               permission_denied: () => Effect.undefined,
             }),
           );
-    const detachedAuthorized = yield* isDetachedWorkerDispatchAuthorizedInTx(work);
+    const detachedAuthorized = yield* isDetachedWorkerDispatchAuthorizedInTx(
+      work,
+      effect.request.message.worker,
+    );
     const snapshotAuthorized = yield* verifyWorkerSnapshotAccessInTx({
       workItem: work,
       attempt,

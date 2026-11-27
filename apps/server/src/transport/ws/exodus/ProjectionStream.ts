@@ -173,7 +173,12 @@ const createReplayTailStream = (deps: {
             );
             for (const delta of providerDeltas) items.push({ kind: "delta", delta });
           }
-          return { expired: false as const, nextSequence, items };
+          return {
+            expired: false as const,
+            nextSequence,
+            items,
+            hasMore: page.rows.length === PROJECTION_STREAM_PAGE_SIZE && nextSequence < page.through,
+          };
         }),
       )
       .pipe(NodeSqliteClient.readOnly);
@@ -184,7 +189,7 @@ const createReplayTailStream = (deps: {
         Option.none(),
       ] as const;
     }
-    if (replayHead === null && step.items.length === 0) {
+    if (replayHead === null && step.items.length === 0 && !step.hasMore) {
       const updatedProviders = yield* waitAndDrainWakeups(deps.wakeups);
       if (updatedProviders !== undefined) pendingProviders = updatedProviders;
     }

@@ -8,6 +8,15 @@ import * as NodeModule from "node:module";
 import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeVM from "node:vm";
 import * as NodeURL from "node:url";
+import {
+  createEditToolDefinition,
+  createFindToolDefinition,
+  createGrepToolDefinition,
+  createLsToolDefinition,
+  createReadToolDefinition,
+  createWriteToolDefinition,
+  detectSupportedImageMimeTypeFromFile,
+} from "@earendil-works/pi-coding-agent";
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@exodus/shared/HostProcess";
 
@@ -46,6 +55,8 @@ type BashExecutor = (
   options: { signal?: AbortSignal },
 ) => Promise<unknown>;
 
+type NativeToolExecute = (id: string, params: object) => Promise<unknown>;
+
 async function loadExtension(
   env: NodeJS.ProcessEnv = {},
   options: {
@@ -62,6 +73,7 @@ async function loadExtension(
   const commands = new Map<string, CommandHandler>();
   let bash: BashExecutor | undefined;
   const registered: Array<{ name: string; sourceInfo: { path: string } }> = [];
+  const nativeTools = new Map<string, NativeToolExecute>();
   const source = NodeModule.stripTypeScriptTypes(
     PI_EXODUS_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
       "export default async function",
@@ -80,7 +92,15 @@ async function loadExtension(
       env: processEnv,
       platform: HostProcess.Platform.defaultValue(),
       cwd: () => options.cwd ?? "/fixture",
+      pid: process.pid,
     },
+    createEditToolDefinition,
+    createFindToolDefinition,
+    createGrepToolDefinition,
+    createLsToolDefinition,
+    createReadToolDefinition,
+    createWriteToolDefinition,
+    detectSupportedImageMimeTypeFromFile,
     createBashToolDefinition: (_cwd: string, options: { operations: { exec: BashExecutor } }) => {
       bash = options.operations.exec;
       return { name: "bash" };
@@ -128,20 +148,89 @@ async function loadExtension(
       registerCommand: (name: string, options: { handler: CommandHandler }) =>
         commands.set(name, options.handler),
       registerMcpServer: () => undefined,
-      registerTool: (tool: { name: string }) =>
+      registerTool: (tool: { name: string; execute?: NativeToolExecute }) => {
         registered.push({
           name: tool.name,
           sourceInfo: { path: options.installedPath ?? "/fixture/bridge.ts" },
-        }),
+        });
+        if (tool.execute !== undefined) nativeTools.set(tool.name, tool.execute);
+      },
       getActiveTools: () => [],
       setActiveTools: () => undefined,
       getAllTools: () => registered,
     },
   });
-  return { handlers, commands, bash };
+  return { handlers, commands, bash, nativeTools };
 }
 
 describe("protected Pi filesystem paths", () => {
+  it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "blocks approval and native file operations after an alias is retargeted into protected home",
+    async () => {
+      const temporary = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-tool-retarget-"));
+      try {
+        const root = await NodeFSP.realpath(temporary);
+        const home = NodePath.join(root, "home");
+        const cwd = NodePath.join(root, "workspace");
+        const protectedDirectory = NodePath.join(home, ".t3");
+        const benignDirectory = NodePath.join(cwd, "docs");
+        await NodeFSP.mkdir(protectedDirectory, { recursive: true });
+        await NodeFSP.mkdir(cwd);
+        const protectedEntry = NodePath.join(protectedDirectory, "note");
+        const envPath = NodePath.join(home, ".env");
+        const benignEntry = NodePath.join(benignDirectory, "note");
+        await NodeFSP.writeFile(protectedEntry, "decoy");
+        await NodeFSP.writeFile(envPath, "decoy");
+
+        const { handlers, nativeTools } = await loadExtension({
+          HOME: home,
+          [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+          [EXODUS_PI_RUNTIME_MODE_ENV]: "approval-required",
+        }, { home, cwd, mcp: true, context: () => new Response(null, { status: 204 }) });
+        const hook = handlers.get("tool_call") as ToolCallHook;
+        const write = nativeTools.get("write")!;
+        const read = nativeTools.get("read")!;
+        const edit = nativeTools.get("edit")!;
+        await write("safe-write", { path: "docs/note", content: "original" });
+        await edit("safe-edit", {
+          path: "docs/note", edits: [{ oldText: "original", newText: "edited" }],
+        });
+        expect(await read("safe-read", { path: "docs/note" })).toMatchObject({
+          content: [{ type: "text", text: "edited" }],
+        });
+
+        for (const { safe, protectedPath, path } of [
+          { safe: benignDirectory, protectedPath: protectedDirectory, path: "alias/note" },
+          { safe: benignEntry, protectedPath: envPath, path: "alias" },
+        ]) {
+          const alias = NodePath.join(cwd, "alias");
+          await NodeFSP.symlink(safe, alias);
+          const input = { path, content: "overwritten" };
+          let confirmed = false;
+          expect(await hook({ toolName: "write", input }, {
+            ui: { confirm: async () => {
+              confirmed = true;
+              await NodeFSP.unlink(alias);
+              await NodeFSP.symlink(protectedPath, alias);
+              return true;
+            } },
+          })).toMatchObject({ block: true, reason: expect.stringContaining("Protected host paths") });
+          expect(confirmed).toBe(true);
+          await expect(read("blocked-read", { path })).rejects.toThrow("Protected host paths");
+          await expect(write("blocked-write", input)).rejects.toThrow("Protected host paths");
+          await expect(edit("blocked-edit", {
+            path, edits: [{ oldText: "decoy", newText: "overwritten" }],
+          })).rejects.toThrow("Protected host paths");
+          await NodeFSP.unlink(alias);
+        }
+        expect(await NodeFSP.readFile(protectedEntry, "utf8")).toBe("decoy");
+        expect(await NodeFSP.readFile(envPath, "utf8")).toBe("decoy");
+      } finally {
+        await NodeFSP.rm(temporary, { recursive: true, force: true });
+      }
+    },
+  );
+
   it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     "guards native tool paths and builds Bash masks against the isolated home filesystem",
     async () => {

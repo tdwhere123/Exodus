@@ -5,11 +5,18 @@ import {
   AuthOrchestrationReadScope,
 } from "@exodus/contracts/access";
 import {
+  AutomationReportId,
+  ConversationId,
   EventId,
+  ObservationDeliveryId,
+  ObservationRuleId,
+  PositiveInt,
   ProviderInstanceId,
   BotId,
   EntityVersion,
   RequestId,
+  Revision,
+  SourceId,
 } from "@exodus/contracts/protocol/identity";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import {
@@ -100,6 +107,68 @@ it.effect(
       );
       assert.deepEqual(replay, [next, { kind: "synchronized", cursor: next.delta.cursor }]);
     }).pipe(Effect.provide(testLayer)),
+);
+
+it.live("drains a full page of hidden reports before waiting for another live commit", () =>
+  Effect.gen(function* () {
+    const events = yield* OrchestrationEventStore;
+    const sql = yield* SqlClient.SqlClient;
+    const subscribe = yield* makeProjectionSubscription();
+    const reportId = AutomationReportId.make("removed-private-report");
+    const ruleId = ObservationRuleId.make("private-rule");
+    const occurredAt = "2026-11-26T00:00:00.000Z";
+    const { eventId, change } = {
+      eventId: EventId.make("visible-report-removal"),
+      change: {
+        kind: "remove",
+        key: { entity: "automation_report", reportId },
+        version: PositiveInt.make(130),
+      },
+    } as const;
+    const appendBatch = sql.withTransaction(events.appendExodusEvents([
+      // The deleted private report remains in history and has no visible report row.
+      ...Array.from({ length: 129 }, (_, index) => ({
+        eventId: EventId.make(`hidden-private-report:${index}`),
+        requestId: null,
+        occurredAt,
+        change: {
+          kind: "upsert" as const,
+          entity: {
+            entity: "automation_report" as const,
+            value: {
+              kind: "automation_report" as const,
+              reportId,
+              ruleId,
+              deliveryId: ObservationDeliveryId.make("private-delivery"),
+              workItemId: null,
+              targetConversationId: ConversationId.make("private-main"),
+              responsibleBotId: botId,
+              author: { kind: "automation" as const, ruleId, label: "Private automation" },
+              source: { sourceId: SourceId.make("private-report-source"), revision: Revision.make(1) },
+              deliveryStatus: "delivered" as const,
+              title: "Private report",
+              summary: "Private summary",
+              evidenceRefs: [],
+              withheldReason: null,
+              version: EntityVersion.make(index + 1),
+              createdAt: occurredAt,
+              updatedAt: occurredAt,
+            },
+          },
+        },
+      })),
+      { eventId, requestId: null, occurredAt, change },
+    ]));
+    const [delta] = yield* subscribe({ after: null }).pipe(
+      // Commit before the first live poll. No wakeup is needed to discover this batch.
+      Stream.tap((item) => item.kind === "synchronized" ? appendBatch : Effect.void),
+      Stream.filter((item) => item.kind === "delta"),
+      Stream.take(1),
+      Stream.runCollect,
+      Effect.timeout("5 seconds"),
+    );
+    expect(delta).toMatchObject({ kind: "delta", delta: { event: { eventId, change } } });
+  }).pipe(Effect.provide(testLayer)),
 );
 
 it.live("requires a snapshot when maintenance prunes an earlier cursor or the stream changes", () =>

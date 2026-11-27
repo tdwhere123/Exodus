@@ -73,8 +73,7 @@ function resolveNativeInput(raw: string, cwd: string): string {
   return NodePath.resolve(cwd, path);
 }
 
-function isProtectedNativePath(raw: string, cwd: string, tool: string): boolean {
-  const path = resolveNativeInput(raw, cwd);
+function isProtectedNativePath(path: string, cwd: string, tool: string, canonical?: string): boolean {
   const recursive = tool === "grep" || tool === "find";
   const protects = (root: string, candidate: string) =>
     isWithin(root, candidate) || (recursive && isWithin(candidate, root));
@@ -99,7 +98,7 @@ function isProtectedNativePath(raw: string, cwd: string, tool: string): boolean 
       NodePath.relative(home, NodePath.dirname(candidate)) === "" &&
       isHomeEnvName(NodePath.basename(candidate)),
     ) || [...protectedRoots].some((root) => protects(root, candidate));
-  if (protectedPath(path) || protectedPath(canonicalToolPath(path))) return true;
+  if (protectedPath(path) || protectedPath(canonical ?? canonicalToolPath(path))) return true;
   if (tool !== "read" || NodeFS.existsSync(path)) return false;
   const screenshotPath = path.replace(/ (AM|PM)\./gi, "\u202F$1.");
   const readPath = [
@@ -112,6 +111,14 @@ function isProtectedNativePath(raw: string, cwd: string, tool: string): boolean 
     (protectedPath(readPath) || protectedPath(canonicalToolPath(readPath)));
 }
 
+function assertNotProtectedHostPath(path: string, cwd: string, tool: string): string {
+  const canonical = canonicalToolPath(path);
+  if (isProtectedNativePath(path, cwd, tool, canonical)) {
+    throw new Error("Protected host paths are unavailable to Pi tools.");
+  }
+  return canonical;
+}
+
 function protectedNativeToolCall(input: Record<string, unknown>, cwd: string, tool: string) {
   try {
     const paths = [input.path, input.file_path].filter(
@@ -121,7 +128,7 @@ function protectedNativeToolCall(input: Record<string, unknown>, cwd: string, to
       (typeof input.path !== "string" && (tool === "grep" || tool === "find" || tool === "ls"))) {
       paths.push(".");
     }
-    if (paths.some((path) => isProtectedNativePath(path, cwd, tool))) {
+    if (paths.some((path) => isProtectedNativePath(resolveNativeInput(path, cwd), cwd, tool))) {
       return { block: true, reason: "Protected host paths are unavailable to Pi tools." };
     }
   } catch {
