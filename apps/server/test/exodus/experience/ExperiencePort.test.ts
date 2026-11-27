@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { BotId, ConversationId } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -14,15 +15,22 @@ describe("disabled experience port", () => {
     const spawned: Array<unknown> = [];
     return Effect.gen(function* () {
       const port = yield* Experience.ExperiencePort;
-      const first = yield* port.retrieve({ query: "what happened in the last room" });
-      const second = yield* port.retrieve({ query: "anything at all" });
+      const scope = {
+        botId: BotId.make("bot:experience"),
+        conversationId: ConversationId.make("conversation:experience"),
+        kind: "main",
+        maxFragments: 2,
+        maxChars: 1_000,
+      } as const;
+      const first = yield* port.retrieve({ ...scope, query: "what happened in the last room" });
+      const second = yield* port.retrieve({ ...scope, query: "anything at all" });
+      expect(port).toBe(Experience.DisabledExperiencePort);
       expect(first).toEqual({ kind: "disabled" });
       expect(second).toEqual({ kind: "disabled" });
       expect(first).not.toEqual({ kind: "retrieved", fragments: [] });
       expect(spawned).toEqual([]);
       expect("tools" in port).toBe(false);
     }).pipe(
-      Effect.provide(Experience.layerDisabled),
       Effect.provideService(
         ChildProcessSpawner.ChildProcessSpawner,
         ChildProcessSpawner.make((command) => {

@@ -25,7 +25,7 @@ export type StableSection =
   | "capabilities";
 
 export type CurrentSection = "current_request" | "worker_brief";
-export type DynamicSection = ContextReferenceMaterial["category"] | CurrentSection;
+export type DynamicSection = ContextReferenceMaterial["category"] | CurrentSection | "experience";
 
 export interface StableSectionStatus {
   readonly section: StableSection;

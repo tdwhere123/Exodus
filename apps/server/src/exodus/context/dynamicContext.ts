@@ -34,7 +34,7 @@ const referencePriority = {
   explicit_reference: 2,
 } satisfies Record<ContextReferenceMaterial["category"], number>;
 
-function sourceIdentity({ sourceId, revision }: SourceRevisionRef): SourceRevisionRef {
+export function sourceIdentity({ sourceId, revision }: SourceRevisionRef): SourceRevisionRef {
   return { sourceId, revision };
 }
 
@@ -57,7 +57,7 @@ interface Candidate<Category extends DynamicSection = DynamicSection> {
   readonly handoffId?: HandoffId;
 }
 
-type Authorization = Pick<
+export type Authorization = Pick<
   SourceAuthorization.SourceAuthorization["Service"],
   "authorizeSourceRead" | "authorizeProjectAccess"
 >;
@@ -160,6 +160,10 @@ export function renderCurrent(category: CurrentSection, material: ContextBody) {
   return renderSection(category, body);
 }
 
+export function renderReference(category: DynamicSection, material: ContextBody) {
+  return renderSection(category, `Attributed reference material.\n${attributedText(material)}`);
+}
+
 function exclude(
   { material, category, index, handoffId }: Candidate,
   reason: ExcludedMaterial["reason"],
@@ -179,7 +183,7 @@ export function selectedSource(
   return source === undefined ? [] : [{ ...sourceIdentity(source), category, charCount }];
 }
 
-const checkConstituents = Effect.fn("ContextAssembler.authorizeSummaryConstituents")(function* (
+const authorizeSummarySources = Effect.fn("ContextAssembler.authorizeSummarySources")(function* (
   caller: ContextAssemblyInput["caller"],
   authorization: Authorization,
   candidate: Candidate,
@@ -232,7 +236,30 @@ const checkConstituents = Effect.fn("ContextAssembler.authorizeSummaryConstituen
     );
 });
 
-const checkMaterial = Effect.fn("ContextAssembler.authorizeMaterial")(function* <
+const authorizeReferenceSource = Effect.fn("ContextAssembler.authorizeReferenceSource")(function* (
+  caller: ContextAssemblyInput["caller"],
+  authorization: Authorization,
+  source: SourceRevisionRef & Partial<Pick<SourceRef, "digest">>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql
+    .withTransaction(
+      authorizePinnedSource(caller, authorization, source, true).pipe(
+        Effect.filterOrFail(
+          (result) => typeof result !== "string",
+          (reason) => ({ _tag: "reference_denied", reason }) as const,
+        ),
+      ),
+    )
+    .pipe(
+      Effect.catchTags({
+        reference_denied: ({ reason }) => Effect.succeed(reason),
+        SqlError: () => Effect.succeed("internal_fault" as const),
+      }),
+    );
+});
+
+const authorizeMaterial = Effect.fn("ContextAssembler.authorizeMaterial")(function* <
   Category extends DynamicSection,
 >(
   caller: ContextAssemblyInput["caller"],
@@ -244,7 +271,7 @@ const checkMaterial = Effect.fn("ContextAssembler.authorizeMaterial")(function* 
     if (candidate.constituentSources.length === 0) {
       return { ...exclude(candidate, "unverified_handoff_source"), mixedSummary: true } as const;
     }
-    const failures = yield* checkConstituents(
+    const failures = yield* authorizeSummarySources(
       caller,
       authorization,
       candidate,
@@ -260,25 +287,9 @@ const checkMaterial = Effect.fn("ContextAssembler.authorizeMaterial")(function* 
   if (source === undefined) return { kind: "authorized", candidate } as const;
   const protectOrigin =
     candidate.handoffId !== undefined || candidate.category === "explicit_reference";
-  const authorize = authorizePinnedSource(caller, authorization, source, protectOrigin);
-  const sql = yield* SqlClient.SqlClient;
   const live = yield* protectOrigin
-    ? sql
-        .withTransaction(
-          authorize.pipe(
-            Effect.filterOrFail(
-              (result) => typeof result !== "string",
-              (reason) => ({ _tag: "reference_denied", reason }) as const,
-            ),
-          ),
-        )
-        .pipe(
-          Effect.catchTags({
-            reference_denied: ({ reason }) => Effect.succeed(reason),
-            SqlError: () => Effect.succeed("internal_fault" as const),
-          }),
-        )
-    : authorize;
+    ? authorizeReferenceSource(caller, authorization, source)
+    : authorizePinnedSource(caller, authorization, source);
   if (typeof live === "string") return exclude(candidate, live);
   return {
     kind: "authorized",
@@ -295,7 +306,7 @@ export const authorizeDynamicContext = Effect.fn("ContextAssembler.authorizeDyna
     authorization: Authorization,
     excluded: Array<ExcludedMaterial>,
   ) {
-    const current = yield* checkMaterial(input.caller, authorization, {
+    const current = yield* authorizeMaterial(input.caller, authorization, {
       material: input.current,
       category: currentCategory,
       index: 0,
@@ -324,7 +335,7 @@ export const authorizeDynamicContext = Effect.fn("ContextAssembler.authorizeDyna
           ? { summaryOriginBindingId: material.summaryOriginBindingId }
           : {}),
       };
-      const denial = yield* checkMaterial(input.caller, authorization, candidate);
+      const denial = yield* authorizeMaterial(input.caller, authorization, candidate);
       if ("candidate" in denial) {
         authorized.push(denial.candidate);
       } else {
@@ -370,10 +381,7 @@ export function selectDynamicContext(
 ) {
   const rendered = deduplicateReferences(authorized, current, excluded).map((candidate) => ({
     candidate,
-    text: renderSection(
-      candidate.category,
-      `Attributed reference material.\n${attributedText(candidate.material)}`,
-    ),
+    text: renderReference(candidate.category, candidate.material),
   }));
   let used = rendered.reduce((total, { text }) => total + text.length, 0);
   const trimmed = new Set<number>();

@@ -20,6 +20,7 @@ import {
   selectDynamicContext,
   selectedSource,
 } from "./dynamicContext.ts";
+import { assembleExperience } from "./experienceContext.ts";
 import { buildStableContext, checkPersonaVersions, noPersonaVersions } from "./stableContext.ts";
 
 type AssemblyRejection =
@@ -33,7 +34,10 @@ type AssemblyRejection =
       readonly limit: number;
     }
   | {
-      readonly kind: "authorization_fault" | "current_material_denied";
+      readonly kind:
+        | "authorization_fault"
+        | "current_material_denied"
+        | "experience_retrieval_fault";
     };
 
 export type ContextAssemblyResult =
@@ -148,7 +152,7 @@ function allocateDynamicBudget(
   return currentLimit - currentChars;
 }
 
-const prepareStable = Effect.fn("ContextAssembler.prepareStable")(function* (
+const prepareStableContext = Effect.fn("ContextAssembler.prepareStableContext")(function* (
   input: ContextAssemblyInput,
   load: LoadPersonaContext,
   draft: EvidenceDraft,
@@ -185,21 +189,14 @@ const prepareStable = Effect.fn("ContextAssembler.prepareStable")(function* (
       } as const);
 });
 
-function prepareResult(
+function buildPreparedContext(
   input: ContextAssemblyInput,
   draft: EvidenceDraft,
   category: CurrentSection,
   stablePrefix: string,
   currentRequest: string,
-  available: number,
-  authorized: Parameters<typeof selectDynamicContext>[0],
+  dynamic: ReturnType<typeof selectDynamicContext>,
 ): ContextAssemblyResult {
-  const dynamic = selectDynamicContext(
-    authorized,
-    input.current,
-    available,
-    draft.excludedMaterials,
-  );
   const sources = [
     ...dynamic.sources,
     ...selectedSource(input.current, category, currentRequest.length),
@@ -246,7 +243,7 @@ const make = Effect.gen(function* () {
       (field) => !Number.isSafeInteger(budget[field]) || budget[field] < 0,
     );
     if (invalidField !== undefined) return reject({ kind: "invalid_budget", field: invalidField });
-    const stable = yield* prepareStable(input, load, draft);
+    const stable = yield* prepareStableContext(input, load, draft);
     if (stable.kind !== "stable") return reject(stable);
     const access = yield* sql
       .withTransaction(
@@ -266,14 +263,29 @@ const make = Effect.gen(function* () {
     );
     if (typeof available !== "number") return reject(available);
 
-    return prepareResult(
-      { ...input, current: access.current },
+    const authorizedInput = { ...input, current: access.current };
+    const dynamic = selectDynamicContext(
+      access.authorized,
+      access.current,
+      available,
+      draft.excludedMaterials,
+    );
+    const experience = yield* assembleExperience(
+      authorizedInput,
+      dynamic,
+      available - dynamic.text.length,
+      authorization,
+      draft.excludedMaterials,
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    if (experience.kind !== "selected") return reject(experience);
+
+    return buildPreparedContext(
+      authorizedInput,
       draft,
       category,
       stable.text,
       currentRequest,
-      available,
-      access.authorized,
+      experience.dynamic,
     );
   });
 
