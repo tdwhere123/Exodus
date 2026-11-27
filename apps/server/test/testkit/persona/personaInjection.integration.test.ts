@@ -96,7 +96,7 @@ it.live("sends no persona documents on a worker Pi turn", () =>
             result_source_id, result_source_revision, artifacts_json, version, created_at, updated_at
           ) VALUES (
             'work:persona-worker', 'Worker brief', 'Complete the worker brief.', 'Done',
-            ${mainCaller.conversationId}, ${mainCaller.bindingId}, NULL, 'user', NULL,
+            ${mainCaller.conversationId}, ${mainCaller.bindingId}, NULL, 'bot', ${botId},
             NULL, NULL, NULL, ${JSON.stringify({ kind: "bot_private", botId })},
             ${botId}, ${projectA}, 'running', NULL, 'attempt:persona-worker',
             NULL, NULL, '[]', 1, ${now}, ${now}

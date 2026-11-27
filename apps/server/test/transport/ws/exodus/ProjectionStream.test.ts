@@ -421,7 +421,7 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
              responsible_bot_id, project_id, status, waiting_reason, current_attempt_id,
              result_source_id, result_source_revision, artifacts_json, version, created_at, updated_at)
           VALUES ('work:1', 'Inspect logs', 'Check build output', 'Cause found', 'main:1', 'binding:main',
-                  NULL, 'user', NULL, '{"kind":"bot_private","botId":"bot:001"}',
+                  NULL, 'bot', 'bot:001', '{"kind":"bot_private","botId":"bot:001"}',
                   'bot:001', 'project:1', 'completed', NULL, 'attempt:1',
                   'source:work:1', 1, '[]', 2, ${now}, ${now})
         `;

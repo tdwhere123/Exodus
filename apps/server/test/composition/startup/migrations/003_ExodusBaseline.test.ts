@@ -58,11 +58,11 @@ const seedReferences = Effect.gen(function* () {
   yield* sql`
     INSERT INTO exodus_work_items (
       work_item_id, goal, completion_condition, origin_conversation_id, origin_binding_id,
-      origin_initiator_kind, origin_audience_json, responsible_bot_id, status,
+      origin_initiator_kind, origin_initiator_bot_id, origin_audience_json, responsible_bot_id, status,
       result_source_id, result_source_revision, version, created_at, updated_at
     ) VALUES (
       'work', 'Publish report', 'Report exists', 'main', 'main-binding',
-      'user', '{"kind":"bot_private","botId":"bot"}', 'bot', 'completed',
+      'bot', 'bot', '{"kind":"bot_private","botId":"bot"}', 'bot', 'completed',
       'work-source', 2, 1, ${timestamp}, ${timestamp}
     )
   `;

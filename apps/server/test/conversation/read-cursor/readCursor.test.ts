@@ -1034,7 +1034,7 @@ describe("conversation read cursor", () => {
             artifacts_json, version, created_at, updated_at
           ) VALUES (
             ${workId}, 'Check', 'Goal', 'Done', ${CONV_MAIN}, ${BIND_MAIN_1},
-            'orig-msg-1', 'user', NULL, NULL,
+            'orig-msg-1', 'bot', ${BOT_ACTIVE}, NULL,
             NULL, NULL, '{"kind":"main"}', ${BOT_ACTIVE}, NULL,
             'completed', NULL, NULL, ${resSource}, 1, '[]', 1, ${T1}, ${T1}
           )

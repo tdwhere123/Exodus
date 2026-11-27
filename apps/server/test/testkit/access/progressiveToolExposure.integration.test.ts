@@ -609,12 +609,12 @@ it.live(
       yield* sql`
         INSERT INTO exodus_work_items (
           work_item_id, goal, completion_condition, origin_conversation_id, origin_binding_id,
-          origin_message_id, origin_initiator_kind, origin_delivery_id, origin_audience_json,
-          responsible_bot_id, project_id, status, waiting_reason, current_attempt_id,
-          version, created_at, updated_at
+          origin_message_id, origin_initiator_kind, origin_initiator_bot_id, origin_delivery_id,
+          origin_audience_json, responsible_bot_id, project_id, status, waiting_reason,
+          current_attempt_id, version, created_at, updated_at
         ) VALUES (
           'work:progressive-worker', 'Execute restricted worker task', 'Complete safely',
-          ${workerCaller.conversationId}, ${mainCaller.bindingId}, NULL, 'user', NULL,
+          ${workerCaller.conversationId}, ${mainCaller.bindingId}, NULL, 'bot', ${workerCaller.botId}, NULL,
           ${JSON.stringify({ kind: "bot_private", botId: workerCaller.botId })},
           ${workerCaller.botId}, ${projectA}, 'running', NULL, NULL, 1, ${nowIso}, ${nowIso}
         )
