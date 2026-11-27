@@ -1,4 +1,5 @@
 {
+  "policyBaseline": "domain-topology-v2",
   "scan": {
     "sourceRoots": [
       "apps",
@@ -355,7 +356,8 @@
     {
       "id": "shared-no-root-barrel",
       "packages": ["packages/shared", "packages/contracts", "packages/client-runtime"],
-      "forbidRootExport": true
+      "forbidRootExport": true,
+      "forbidWildcardExports": true
     },
     {
       "id": "pluggable-providers-no-agent-provider-deps",
@@ -664,7 +666,7 @@
     },
     {
       "id": "no-target-imports-legacy",
-      "description": "Target contracts, client-runtime, and server modules must not import legacy-ade modules (only explicit pre-B17 ScheduledTask contract wire bridges are ratcheted)",
+      "description": "Target contracts, client-runtime, and server modules must not import legacy-ade modules (only explicit ScheduledTask contract wire bridges are ratcheted)",
       "from": ["packages/contracts/src/**", "packages/client-runtime/src/**", "apps/server/src/**"],
       "excludeFrom": ["**/legacy-ade/**", "apps/server/src/composition/legacy/**"],
       "includeTests": false,
@@ -685,23 +687,15 @@
     {
       "id": "no-direct-concrete-driver-imports",
       "description": "Concrete provider, source-control, secret, issue-tracker, and observation-connector drivers may only be imported at composition/drivers, composition/connectors, definitions registries, or within their own package",
-      "from": ["apps/*/src/**", "packages/*/src/**"],
+      "from": ["apps/*/src/**", "packages/*/src/**", "packages/connectors/*/src/**"],
       "excludeFrom": [
         "apps/server/src/composition/drivers/**",
         "apps/server/src/composition/connectors/**",
         "packages/client-runtime/src/execution/provider/providerClients.ts",
         "packages/secret-provider-definitions/src/**",
-        "packages/source-control-definitions/src/**",
-        "packages/provider-pi/src/**",
-        "packages/source-control-github/src/**",
-        "packages/source-control-gitlab/src/**",
-        "packages/source-control-bitbucket/src/**",
-        "packages/source-control-forgejo/src/**",
-        "packages/source-control-azure-devops/src/**",
-        "packages/secret-provider-onepassword/src/**",
-        "packages/issue-tracker-linear/src/**",
-        "packages/connectors/*/src/**"
+        "packages/source-control-definitions/src/**"
       ],
+      "allowSamePackageSelfImport": true,
       "includeTests": false,
       "checkTypeEdges": true,
       "forbidTargetPackages": [

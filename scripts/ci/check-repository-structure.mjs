@@ -3,12 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";
 import * as NodeURL from "node:url";
-import {
-  collectRepositoryGraph,
-  countFileLines,
-  isTestOrFixturePath,
-  toPosix,
-} from "./structureGraph.mjs";
+import { collectRepositoryGraph, isTestOrFixturePath, toPosix } from "./structureGraph.mjs";
 import { matchesAnyGlob, matchesRootSet } from "./structureGlobs.mjs";
 import { evaluateForbiddenIds } from "./structureNaming.mjs";
 import {
@@ -18,11 +13,15 @@ import {
   evaluateDisallowedImports,
   evaluatePackageManifests,
   evaluatePrivateBarrels,
+  evaluateTestkitIsolation,
+} from "./structureRules.mjs";
+import {
+  compareBaseline,
   evaluateRatchetExpansion,
   evaluateRatchetOwners,
-  evaluateTestkitIsolation,
-  normalizeRenameMap,
-} from "./structureRules.mjs";
+  isSizeBudgetFile,
+  validatePolicyBaseline,
+} from "./structureRatchet.mjs";
 
 export { evaluateRatchetExpansion, evaluateRatchetOwners };
 
@@ -146,16 +145,6 @@ const evaluateNumericRatchetBudget = ({
     ratchetedCount: Object.keys(ratchets).length,
   };
 };
-
-const isSizeBudgetFile = (file, rule) =>
-  Boolean(
-    rule &&
-    matchesRootSet(file.path, rule.roots) &&
-    !file.isTest &&
-    !file.isTestkit &&
-    !file.isGenerated &&
-    !matchesAnyGlob(file.path, rule.excludePaths),
-  );
 
 const evaluateSizeBudgets = (graph, policy) => {
   const rule = policy.sizeBudgets;
@@ -490,64 +479,6 @@ const ratchetError = (file, message) => ({
   infoNotes: [],
 });
 
-const readRenamedSize = (graph, sizeBudgets, filePath) => {
-  const file = graph.files.get(filePath);
-  if (file) return { lines: file.lines, checked: isSizeBudgetFile(file, sizeBudgets) };
-
-  const absolute = NodePath.resolve(graph.rootDir, filePath);
-  const relative = toPosix(NodePath.relative(graph.rootDir, absolute));
-  if (relative !== filePath || relative.startsWith("../") || NodePath.isAbsolute(relative))
-    return null;
-  if (!NodeFS.lstatSync(absolute, { throwIfNoEntry: false })?.isFile()) return null;
-  return { lines: countFileLines(NodeFS.readFileSync(absolute, "utf8")), checked: false };
-};
-
-const compareBaseline = (graph, basePolicy, candidatePolicy, renamedFiles) => {
-  const findings = evaluateRatchetExpansion({ basePolicy, candidatePolicy, renamedFiles });
-  const add = createCollector(findings, "ratchet-expansion");
-  const baseScan = basePolicy.scan ?? {};
-  const candidateScan = candidatePolicy.scan ?? {};
-  const failScan = (field) => {
-    const label = `scan.${field}`;
-    add("error", ".", `Ratchet weakening in ${label}`, { details: { label } });
-  };
-  for (const field of ["sourceRoots", "rootFiles"]) {
-    const previous = baseScan[field];
-    const current = candidateScan[field];
-    if (
-      previous
-        ? !Array.isArray(current) || !previous.every((entry) => current.includes(entry))
-        : current !== undefined
-    )
-      failScan(field);
-  }
-  for (const field of ["ignoreDirectories", "ignoreRelativePaths"]) {
-    if (candidateScan[field]?.some((entry) => !baseScan[field]?.includes(entry))) failScan(field);
-  }
-
-  const base = basePolicy.sizeBudgets;
-  const candidate = candidatePolicy.sizeBudgets;
-  const hardLimit = Math.min(base?.hardMaxLines ?? 800, candidate?.hardMaxLines ?? 800);
-  for (const [oldPath, filePath] of normalizeRenameMap(renamedFiles).oldToNew) {
-    const baseCeiling = base?.maxLines?.[oldPath];
-    if (baseCeiling === undefined) continue;
-    const file = readRenamedSize(graph, candidate, filePath);
-    if (!file || file.lines <= hardLimit) continue;
-    if (file.checked && candidate.maxLines?.[filePath] !== undefined && file.lines <= baseCeiling)
-      continue;
-    const message = `Renamed oversized file must stay within its size budget from ${oldPath} (${baseCeiling} lines)`;
-    const details = {
-      label: "sizeBudgets.maxLines",
-      oldPath,
-      baseCeiling,
-      actual: file.lines,
-      checked: file.checked,
-    };
-    add("error", filePath, message, { details });
-  }
-  return { findings, infoNotes: [] };
-};
-
 const resolveMergeBaseComparison = ({
   rootDir,
   policyPath,
@@ -559,6 +490,8 @@ const resolveMergeBaseComparison = ({
   renamedFiles,
   env = NodeProcess.env,
 }) => {
+  const invalid = validatePolicyBaseline(policy.policyBaseline);
+  if (invalid) return ratchetError(".", invalid);
   if (basePolicyPath) {
     const explicit = resolveBasePolicyExplicit({
       rootDir,

@@ -504,6 +504,42 @@ describe("Rule 1: Cycles (Tarjan SCC) and ratchets", () => {
 });
 
 describe("Rule 2: Directory ranks and testkit isolation", () => {
+  it("rejects duplicate and overlapping rank buckets before checking imports", async () => {
+    const { cli } = await loadModules();
+    using fixture = createFixture({});
+    const policyPath = fixture.writePolicy({
+      directoryRanks: [
+        {
+          id: "server-dag",
+          root: "apps/server/src",
+          ranks: [
+            { rank: 0, buckets: ["work/"] },
+            { rank: 1, buckets: ["work/dispatch/", "work/dispatch/queue.ts"] },
+            { rank: 2, buckets: ["work/dispatch/"] },
+          ],
+        },
+      ],
+      ratchetOwners: defaultOwners(),
+    });
+    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath, env: {} });
+    expect(report.ok).toBe(false);
+    expect(report.findings).toHaveLength(6);
+    expect(report.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          severity: "error",
+          ruleId: "server-dag",
+          message: expect.stringContaining('"work/" and "work/dispatch/queue.ts"'),
+        }),
+        expect.objectContaining({
+          severity: "error",
+          ruleId: "server-dag",
+          message: expect.stringContaining('"work/dispatch/" and "work/dispatch/"'),
+        }),
+      ]),
+    );
+  });
+
   it("enforces ordered rank DAG, intra-rank prohibitions, and production testkit isolation", async () => {
     const { cli } = await loadModules();
     using fixture = createFixture({
@@ -579,6 +615,38 @@ describe("Rule 2: Directory ranks and testkit isolation", () => {
 });
 
 describe("Rule 3: Package manifests and disallowed import boundaries", () => {
+  it.each(["./*", "./host/*"])("rejects the wildcard subpath export %s in contracts", async (key) => {
+    const { cli } = await loadModules();
+    using fixture = createFixture({
+      "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
+      "packages/contracts/package.json": JSON.stringify({
+        name: "@exodus/contracts",
+        exports: { [key]: "./src/*.ts" },
+      }),
+    });
+    const policyPath = fixture.writePolicy({
+      packageManifestRules: [
+        {
+          id: "shared-no-root-barrel",
+          packages: ["packages/contracts"],
+          forbidRootExport: true,
+          forbidWildcardExports: true,
+        },
+      ],
+      ratchetOwners: defaultOwners(),
+    });
+    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath, env: {} });
+    expect(report.ok).toBe(false);
+    expect(report.findings).toEqual([
+      expect.objectContaining({
+        severity: "error",
+        ruleId: "shared-no-root-barrel",
+        file: "packages/contracts/package.json",
+        message: expect.stringContaining("wildcard subpath exports"),
+      }),
+    ]);
+  });
+
   it("catches root barrel exports, forbidden manifest dependencies, and cross-package/layer imports", async () => {
     const { cli } = await loadModules();
     using fixture = createFixture({
@@ -1528,6 +1596,244 @@ describe("New structural gates: cross-package cycles, ImportTypeNode, verbatimMo
 });
 
 describe("Monotonic merge-base ratchet enforcement", () => {
+  it("preserves cycle roots, cycle modes, manifest guards, and import exclusions", async () => {
+    const { cli } = await loadModules();
+    const cycle = {
+      id: "contracts",
+      root: "packages/contracts/src",
+      includeTests: true,
+      checkType: true,
+    };
+    const manifest = {
+      id: "shared-no-root-barrel",
+      packages: ["packages/contracts", "packages/shared"],
+      forbiddenDependencies: ["@exodus/server"],
+      forbidRootExport: true,
+      forbidWildcardExports: true,
+      includeDevDependencies: true,
+    };
+    const imports = { id: "driver-boundary", from: ["packages/*/src/**"] };
+    const basePolicy = {
+      cycles: [cycle],
+      packageManifestRules: [manifest],
+      disallowedImports: [imports],
+    };
+    const cases = [
+      ["cycles.contracts", { cycles: [] }],
+      ["cycles.contracts.roots", { cycles: [{ ...cycle, roots: [] }] }],
+      ["cycles.contracts.includeTests", { cycles: [{ ...cycle, includeTests: false }] }],
+      ["cycles.contracts.checkRuntime", { cycles: [{ ...cycle, checkRuntime: false }] }],
+      ["cycles.contracts.checkType", { cycles: [{ ...cycle, checkType: false }] }],
+      ["packageManifestRules.shared-no-root-barrel", { packageManifestRules: [] }],
+      [
+        "packageManifestRules.shared-no-root-barrel.packages",
+        { packageManifestRules: [{ ...manifest, packages: ["packages/shared"] }] },
+      ],
+      [
+        "packageManifestRules.shared-no-root-barrel.forbiddenDependencies",
+        { packageManifestRules: [{ ...manifest, forbiddenDependencies: [] }] },
+      ],
+      [
+        "packageManifestRules.shared-no-root-barrel.forbidRootExport",
+        { packageManifestRules: [{ ...manifest, forbidRootExport: false }] },
+      ],
+      [
+        "packageManifestRules.shared-no-root-barrel.forbidWildcardExports",
+        { packageManifestRules: [{ ...manifest, forbidWildcardExports: false }] },
+      ],
+      [
+        "packageManifestRules.shared-no-root-barrel.includeDevDependencies",
+        { packageManifestRules: [{ ...manifest, includeDevDependencies: false }] },
+      ],
+      [
+        "disallowedImports.driver-boundary.allowSamePackageSelfImport",
+        { disallowedImports: [{ ...imports, allowSamePackageSelfImport: true }] },
+      ],
+    ] as const;
+    for (const [label, change] of cases) {
+      const candidatePolicy = { ...basePolicy, ...change };
+      expect(cli.evaluateRatchetExpansion({ basePolicy, candidatePolicy }), label).toEqual([
+        expect.objectContaining({ rule: "ratchet-expansion", severity: "error", details: { label } }),
+      ]);
+    }
+    const candidatePolicy = {
+      ...basePolicy,
+      cycles: [{ ...cycle, root: undefined, roots: [cycle.root, "packages/shared/src"] }],
+    };
+    expect(cli.evaluateRatchetExpansion({ basePolicy, candidatePolicy })).toEqual([]);
+  });
+
+  it("requires every topology transition guard and rejects baseline replacement or removal", async () => {
+    const { cli } = await loadModules();
+    const candidatePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    const basePolicy = { directoryRanks: [{ id: "orchestration-v2-dag" }] };
+    expect(cli.evaluateRatchetExpansion({ basePolicy, candidatePolicy })).toEqual([]);
+
+    const rulesToWeaken = [
+      ["directoryRanks", "server-domain-dag", "root", "apps/server"],
+      ["directoryRanks", "execution-engine-dag", "requireAllFilesAssigned", false],
+      ["directoryRanks", "server-domain-dag", "checkTypeEdges", false],
+      ["directoryRanks", "server-domain-dag", "forbidSameRankCrossBucket", false],
+      ["directoryRanks", "server-domain-dag", "allowedUpwardEdges", ["from -> to"]],
+      ["directoryRanks", "server-domain-dag", "excludePaths", ["**"]],
+      ["directoryRanks", "execution-engine-dag", "allowedSameRankEdges", ["from -> to"]],
+      ["directoryRanks", "execution-engine-dag", "allowedExternalImports", ["from -> to"]],
+      ["disallowedImports", "no-target-imports-legacy", "from", []],
+      ["disallowedImports", "no-direct-concrete-driver-imports", "allowedEdges", ["from -> to"]],
+      ["disallowedImports", "no-direct-concrete-driver-imports", "allowSamePackageSelfImport", false],
+      ["disallowedImports", "no-direct-concrete-driver-imports", "excludeFrom", ["packages/*/**"]],
+      ["disallowedImports", "no-direct-concrete-driver-imports", "forbidTargetPackages", []],
+      ["disallowedImports", "no-browser-server-subpaths", "allowedEdges", ["from -> to"]],
+      ["cycles", "server", "checkRuntime", false],
+      ["cycles", "contracts", "checkType", false],
+      ["cycles", "client-runtime", "allowedRuntimeCycles", ["left <-> right"]],
+      ["cycles", "execution-engine", "allowedTypeCycles", ["left <-> right"]],
+      ["cycles", "backend-combined", "roots", []],
+      ["packageManifestRules", "shared-no-root-barrel", "packages", ["packages/shared"]],
+      ["packageManifestRules", "shared-no-root-barrel", "forbidRootExport", false],
+      ["packageManifestRules", "shared-no-root-barrel", "forbidWildcardExports", undefined],
+    ] as const;
+    for (const [section, id, field, value] of rulesToWeaken) {
+      const rules = candidatePolicy[section] as Array<{ id: string }>;
+      const weakened = {
+        ...candidatePolicy,
+        [section]: rules.map((rule) => (rule.id === id ? { ...rule, [field]: value } : rule)),
+      };
+      const label = `${section}.${id}.${field}`;
+      expect(
+        cli.evaluateRatchetExpansion({ basePolicy, candidatePolicy: weakened }),
+        label,
+      ).toContainEqual(expect.objectContaining({ details: { label }, severity: "error" }));
+    }
+
+    const rootFileAllowlists = candidatePolicy.rootFileAllowlists as Array<{ directory: string }>;
+    const label = "rootFileAllowlists.packages/contracts/test.allowedPrefixes";
+    const noRecursiveTestGuard = {
+      ...candidatePolicy,
+      rootFileAllowlists: rootFileAllowlists.filter(
+        ({ directory }) => directory !== "packages/contracts/test",
+      ),
+    };
+    expect(
+      cli.evaluateRatchetExpansion({ basePolicy, candidatePolicy: noRecursiveTestGuard }),
+    ).toContainEqual(expect.objectContaining({ details: { label }, severity: "error" }));
+
+    for (const [section, limit] of [
+      ["sizeBudgets", 801],
+      ["functionBudgets", 121],
+    ] as const) {
+      const weakened = { ...candidatePolicy, [section]: { hardMaxLines: limit } };
+      expect(cli.evaluateRatchetExpansion({ basePolicy, candidatePolicy: weakened })).toContainEqual(
+        expect.objectContaining({ details: { label: `${section}.hardMaxLines` }, severity: "error" }),
+      );
+    }
+    for (const policyBaseline of ["domain-topology-v3", undefined]) {
+      expect(
+        cli.evaluateRatchetExpansion({
+          basePolicy: candidatePolicy,
+          candidatePolicy: { ...candidatePolicy, policyBaseline },
+        }),
+      ).toContainEqual(
+        expect.objectContaining({ details: { label: "policyBaseline" }, severity: "error" }),
+      );
+    }
+    expect(
+      cli.evaluateRatchetExpansion({
+        basePolicy: { directoryRanks: [...basePolicy.directoryRanks, { id: "server-domain-dag" }] },
+        candidatePolicy,
+      }),
+    ).toContainEqual(
+      expect.objectContaining({ details: { label: "policyBaseline" }, severity: "error" }),
+    );
+  });
+
+  it("skips the renamed file ceiling only during the verified topology transition", async () => {
+    const { cli } = await loadModules();
+    const live = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
+      policyBaseline: string;
+      directoryRanks: unknown[];
+      disallowedImports: Array<{ id: string; allowedEdges?: string[] }>;
+      cycles: Array<{ allowedRuntimeCycles?: string[]; allowedTypeCycles?: string[] }>;
+      packageManifestRules: Array<{ allowedPackages?: string[] }>;
+      rootFileAllowlists: Array<{ directory: string; legacyAllowedFiles?: string[] }>;
+    };
+    const oldFile = "scripts/ci/old.ts";
+    const newFile = "scripts/ci/new.ts";
+    using fixture = createFixture({ [newFile]: makeLines(810) });
+    const candidatePolicy = {
+      policyBaseline: live.policyBaseline,
+      directoryRanks: live.directoryRanks,
+      disallowedImports: live.disallowedImports.map((rule) => ({ ...rule, allowedEdges: [] })),
+      cycles: live.cycles.map((rule) => ({
+        ...rule,
+        allowedRuntimeCycles: [],
+        allowedTypeCycles: [],
+      })),
+      packageManifestRules: live.packageManifestRules.map((rule) => ({
+        ...rule,
+        allowedPackages: [],
+      })),
+      rootFileAllowlists: live.rootFileAllowlists.map((rule) => ({
+        ...rule,
+        legacyAllowedFiles: [],
+      })),
+      sizeBudgets: { maxLines: { [newFile]: 810 } },
+      functionBudgets: { hardMaxLines: 120 },
+      ratchetOwners: defaultOwners(),
+    };
+    const policyPath = fixture.writePolicy(candidatePolicy);
+    const basePolicyPath = NodePath.join(fixture.root, "base-policy.json");
+    const sizeBudgets = { maxLines: { [oldFile]: 805 } };
+    const options = {
+      rootDir: fixture.root,
+      policyPath,
+      basePolicyPath,
+      renamedFiles: new Map([[oldFile, newFile]]),
+      env: {},
+    };
+    fixture.write(
+      "base-policy.json",
+      JSON.stringify({ directoryRanks: [{ id: "orchestration-v2-dag" }], sizeBudgets }),
+    );
+    const transition = cli.runStructureCheck(options);
+    expect(transition.ok).toBe(true);
+    expect(transition.infoNotes).toEqual([
+      "[structure-check] verified one-time domain-topology-v2 baseline transition",
+    ]);
+
+    fixture.write("apps/server/src/stray.ts", "export {};\n");
+    expect(cli.runStructureCheck(options).findings).toContainEqual(
+      expect.objectContaining({ ruleId: "server-domain-dag", severity: "error" }),
+    );
+    fixture.remove("apps/server/src/stray.ts");
+
+    fixture.write(newFile, makeLines(800));
+    const stale = cli.runStructureCheck(options);
+    expect(stale.ok).toBe(false);
+    expect(stale.counts.staleRatchets).toBe(1);
+    fixture.write(newFile, makeLines(810));
+
+    fixture.write("base-policy.json", JSON.stringify({ ...candidatePolicy, sizeBudgets }));
+    const standard = cli.runStructureCheck(options);
+    expect(standard.ok).toBe(false);
+    expect(standard.infoNotes).toEqual([]);
+    expect(standard.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          rule: "ratchet-expansion",
+          message: expect.stringContaining("raised ceiling"),
+        }),
+        expect.objectContaining({
+          rule: "ratchet-expansion",
+          message: expect.stringContaining("Renamed oversized file must stay within its size budget"),
+        }),
+      ]),
+    );
+  });
+
   it("rejects ratchet expansions, allows verified renames, and allows tightening or removal", async () => {
     const { cli } = await loadModules();
     const basePolicy = {
@@ -1872,6 +2178,24 @@ describe("CLI execution and live repository verification", () => {
         exports: { ".": "./src/driver.ts" },
       }),
       "packages/provider-pi/src/driver.ts": "export type Driver = string;\n",
+      "packages/source-control-github/package.json": JSON.stringify({
+        name: "@exodus/source-control-github",
+        exports: { "./server/driver": "./src/b.ts" },
+      }),
+      "packages/source-control-github/src/a.ts": [
+        'import type { GitLab } from "@exodus/source-control-gitlab";',
+        'import type { GitHub } from "./b.ts";',
+        'import type { GitHub as Self } from "@exodus/source-control-github/server/driver";',
+        'import type { GitLab as Relative } from "../../source-control-gitlab/src/driver.ts";',
+      ].join("\n"),
+      "packages/source-control-github/src/b.ts": "export type GitHub = string;\n",
+      "packages/source-control-gitlab/package.json": JSON.stringify({
+        name: "@exodus/source-control-gitlab",
+        exports: { ".": "./src/driver.ts" },
+      }),
+      "packages/source-control-gitlab/src/driver.ts": "export type GitLab = string;\n",
+      "packages/connectors/issue/src/adapter.ts":
+        'import type { Driver } from "@exodus/provider-pi";\n',
       "apps/server/src/stray.ts": "export {};\n",
       "apps/server/src/execution/engine/stray.ts": "export {};\n",
       "apps/server/src/bot/dispatch.ts": 'export type { Work } from "../work/types.ts";\n',
@@ -1917,9 +2241,17 @@ describe("CLI execution and live repository verification", () => {
         ["no-target-imports-legacy", "apps/server/src/transport/ws/session.ts"],
         ["no-direct-concrete-driver-imports", "apps/server/src/execution/provider/adapter.ts"],
         ["no-direct-concrete-driver-imports", "apps/server/src/execution/provider/relativeAdapter.ts"],
+        ["no-direct-concrete-driver-imports", "packages/source-control-github/src/a.ts"],
+        ["no-direct-concrete-driver-imports", "packages/source-control-github/src/a.ts"],
+        ["no-direct-concrete-driver-imports", "packages/connectors/issue/src/adapter.ts"],
         ["no-browser-server-subpaths", "apps/web/src/settings/wiring.ts"],
       ].sort(),
     );
+    expect(
+      report.findings
+        .filter(({ file }) => file === "packages/source-control-github/src/a.ts")
+        .map(({ line }) => line),
+    ).toEqual([1, 4]);
   });
 });
 
