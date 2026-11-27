@@ -1,6 +1,7 @@
 import { layerRichContentSources, layerSnapshotPersonaVersions } from "../../../src/composition/runtime/runtimePorts.ts";
 import { assert, it } from "@effect/vitest";
 import {
+  AutomationReportId,
   EventId,
   MessageId as NativeMessageId,
   ProjectId,
@@ -10,6 +11,7 @@ import {
   ConversationId,
   BindingId,
   ObservationRuleId,
+  ObservationDeliveryId,
   ObservationSubscriptionId,
   RequestId,
   Revision,
@@ -30,11 +32,14 @@ import { MessageId } from "@exodus/contracts/conversation";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 
 import { createAttachmentId } from "../../../src/content/attachment/attachmentStore.ts";
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
@@ -47,6 +52,7 @@ import { ManagedProjectFolders } from "../../../src/workspace/project/store/Mana
 import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
 import { layerSourceAuthorizationWithFolders } from "../../access/session/Authorization.testkit.ts";
 import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
+import { deliverAutomationReportInTx } from "../../../src/automation/delivery/automationReportDelivery.ts";
 import { createBotInTx, readBotById } from "../../../src/bot/identity/botStore.ts";
 import {
   createRuleInTx,
@@ -62,6 +68,8 @@ import {
   freezeExecutionSnapshot,
 } from "../../../src/execution/binding/executionSnapshots.ts";
 import { createFormalSource } from "../../../src/source/reader/sourceStore.ts";
+import { readAutomationReportSnapshotPages } from "../../../src/transport/ws/exodus/ProjectionSnapshotPages.ts";
+import { makeProjectionSubscription } from "../../../src/transport/ws/exodus/ProjectionStream.ts";
 import { LifecycleService, layer } from "../../../src/bot/lifecycle/lifecycleService.ts";
 import {
   listDeletionStepsForJobInTx,
@@ -327,13 +335,36 @@ it.effect(
         name: "fork",
         cwd: external,
       });
+      const compactionSession = path.join(sessionsDir, "compaction-only.jsonl");
+      yield* fs.writeFileString(compactionSession, "Private compaction session");
+      yield* sql`
+        INSERT INTO exodus_compaction_records (
+          compaction_id, conversation_id, binding_id, thread_id, provider_thread_id, session_file,
+          pi_entry_id, summary_text, covered_run_ordinal_from, covered_run_ordinal_to,
+          constituent_sources_json, created_at
+        ) VALUES (
+          'private-compaction', ${main.conversationId}, ${main.bindingId}, ${main.threadId},
+          'private-provider-thread', ${compactionSession}, 'private-pi-entry', 'Private summary',
+          1, 2, '[]', ${timestamp}
+        )
+      `;
+      yield* sql`
+        INSERT INTO exodus_handoff_evidence (
+          handoff_id, conversation_id, source_binding_id, target_binding_id, reason,
+          compaction_id, created_at
+        ) VALUES (
+          'private-handoff', ${forkConversation}, ${main.bindingId}, ${fork.bindingId},
+          'fork_summary_continuation', 'private-compaction', ${timestamp}
+        )
+      `;
       yield* sql`
       INSERT INTO exodus_forks (
         fork_conversation_id, bot_id, origin_conversation_id, origin_binding_id, origin_thread_id,
-        mode, binding_id, title, status, version, created_at, updated_at
+        mode, binding_id, handoff_id, title, status, version, created_at, updated_at
       ) VALUES (
         ${forkConversation}, ${botA}, ${main.conversationId}, ${main.bindingId}, ${main.threadId},
-        'summary_continuation', ${fork.bindingId}, 'Private fork', 'active', 1, ${timestamp}, ${timestamp}
+        'summary_continuation', ${fork.bindingId}, 'private-handoff', 'Private fork', 'active',
+        1, ${timestamp}, ${timestamp}
       )
     `;
       yield* sql`
@@ -415,7 +446,7 @@ it.effect(
       yield* seedRule("private-shared-rule", shared, main);
       yield* seedRule("sibling-rule", shared, sibling);
 
-      const removeFiles: Array<string> = [avatar];
+      const removeFiles: Array<string> = [avatar, compactionSession];
       const keepFiles: Array<string> = [userFile];
       for (const binding of [main, fork, worker, roomActor, sibling]) {
         const isPrivate = [main, fork, worker].includes(binding);
@@ -802,7 +833,25 @@ it.effect(
     `,
         [{ status: "active" }],
       );
-      assert.deepStrictEqual(yield* sql`SELECT status FROM exodus_forks`, [{ status: "archived" }]);
+      assert.deepStrictEqual(
+        yield* sql`
+          SELECT f.status, f.fork_conversation_id AS forkId, h.handoff_id AS handoffId,
+                 c.compaction_id AS compactionId, c.binding_id AS bindingId,
+                 c.summary_text AS summaryText, c.session_file AS sessionFile
+          FROM exodus_forks AS f
+          JOIN exodus_handoff_evidence AS h ON h.handoff_id = f.handoff_id
+          JOIN exodus_compaction_records AS c ON c.compaction_id = h.compaction_id
+        `,
+        [{
+          status: "archived",
+          forkId: forkConversation,
+          handoffId: "private-handoff",
+          compactionId: "private-compaction",
+          bindingId: main.bindingId,
+          summaryText: "",
+          sessionFile: null,
+        }],
+      );
       assert.deepStrictEqual(yield* sql`SELECT binding_id AS id FROM exodus_current_bindings`, [
         { id: sibling.bindingId },
       ]);
@@ -843,6 +892,146 @@ it.effect("clears the sole Main Bot and returns the same durable job on repeat d
     assert.deepStrictEqual(again.changes, []);
     assert.isFalse((yield* readBotById(botId))?.isMain);
   }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("removes private Automation reports from SQLite and connected clients while retaining Room reports", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const eventStore = yield* EventStore.OrchestrationEventStore;
+    const lifecycle = yield* LifecycleService;
+    const { result: owner } = yield* createBotInTx({ name: "Reporter", identityColor: "blue" }, undefined);
+    const { result: successor } = yield* createBotInTx({ name: "Coordinator", identityColor: "green" }, undefined);
+    const botId = owner.bot.botId;
+    const mainId = owner.mainConversation.conversationId;
+    const { result: { room } } = yield* createRoomInTx({
+      name: "Shared reports", coordinatorBotId: successor.bot.botId, memberBotIds: [botId],
+    });
+    const caller = yield* seedBinding({ botId, conversationId: mainId, kind: "bot_main", name: "reporter", cwd: "/fixture" });
+    const subscriptionId = yield* seedObservation("report-subscription", caller, false);
+    const ruleId = ObservationRuleId.make("report-rule");
+    yield* seedRule(ruleId, subscriptionId, caller);
+    yield* sql`
+      UPDATE exodus_observation_rules SET report_target_conversation_id = ${mainId}
+      WHERE rule_id = ${ruleId}
+    `;
+    const privateReportId = AutomationReportId.make("private-report");
+    const roomReportId = AutomationReportId.make("shared-room-report");
+    for (const { reportId, conversationId, owner } of [
+      { reportId: privateReportId, conversationId: mainId, owner: { kind: "bot_private", botId } },
+      { reportId: roomReportId, conversationId: room.conversationId, owner: { kind: "room", roomId: room.roomId } },
+    ] as const) {
+      const sourceId = SourceId.make(`automation-report:${reportId}`);
+      yield* createFormalSource({
+        sourceId,
+        revision: Revision.make(1),
+        owner,
+        locator: { kind: "automation_report", ruleId, reportId },
+        digest: reportId,
+        author: { kind: "system" },
+        publicationStatus: "committed",
+        createdAt: timestamp,
+      });
+      yield* sql`
+        INSERT INTO exodus_observation_deliveries (
+          delivery_id, subscription_id, rule_id, rule_version, channel, coalesce_key,
+          event_ids_json, source_refs_json, status, created_at, updated_at
+        ) VALUES (
+          ${reportId}, ${subscriptionId}, ${ruleId}, 1, 'worker_execution', ${reportId},
+          '[]', '[]', 'admitted', ${timestamp}, ${timestamp}
+        )
+      `;
+      yield* sql`
+        INSERT INTO exodus_automation_reports (
+          report_id, rule_id, delivery_id, target_conversation_id, responsible_bot_id,
+          author_label, source_id, source_revision, delivery_status, title, summary,
+          body_markdown, version, created_at, updated_at
+        ) VALUES (
+          ${reportId}, ${ruleId}, ${reportId}, ${conversationId}, ${botId}, 'Automation',
+          ${sourceId}, 1, 'delivered', ${reportId}, ${`Summary of ${reportId}`}, ${`Body of ${reportId}`},
+          1, ${timestamp}, ${timestamp}
+        )
+      `;
+    }
+
+    const subscribe = yield* makeProjectionSubscription();
+    const initial = yield* subscribe({ after: null }).pipe(
+      Stream.takeUntil((item) => item.kind === "synchronized"),
+      Stream.runCollect,
+    );
+    const reports = Array.from(initial).flatMap((item) =>
+      item.kind === "snapshot" ? (item.snapshot.automationReports ?? []) : [],
+    );
+    assert.deepEqual(reports.map(({ reportId }) => reportId), [privateReportId, roomReportId]);
+    const synchronized = initial[initial.length - 1];
+    if (synchronized?.kind !== "synchronized") return yield* Effect.die("Projection did not synchronize");
+    const cursor = synchronized.cursor;
+    yield* eventStore.appendExodusEvents(reports.map((value) => ({
+      eventId: EventId.make(`publish:${value.reportId}`),
+      occurredAt: timestamp,
+      requestId: null,
+      change: { kind: "upsert", entity: { entity: "automation_report", value } },
+    })));
+
+    const connected = yield* Deferred.make<void>();
+    const removal = yield* subscribe({ after: cursor }).pipe(
+      Stream.tap((item) => item.kind === "synchronized" ? Deferred.succeed(connected, undefined) : Effect.void),
+      Stream.filter((item) =>
+        item.kind === "delta" && item.delta.event.change.kind === "remove" &&
+        item.delta.event.change.key.entity === "automation_report",
+      ),
+      Stream.take(1),
+      Stream.runCollect,
+      Effect.forkScoped,
+    );
+    yield* Deferred.await(connected);
+    yield* establishDeletionBarrierInTx({ botId, successorMainBotId: successor.bot.botId });
+    const readReportPages = Effect.fn("PermanentDeletionTest.readAutomationReportPages")(function* () {
+      const reports: Array<unknown> = [];
+      yield* readAutomationReportSnapshotPages(sql, 1, (page) =>
+        Effect.sync(() => { reports.push(...(page.automationReports ?? [])); }),
+      );
+      return reports;
+    });
+    assert.deepEqual(yield* readReportPages(), [reports[1]]);
+    assert.lengthOf(yield* sql`SELECT report_id FROM exodus_automation_reports`, 2);
+
+    const [job] = yield* lifecycle.resumeIncompleteDeletionJobs();
+    assert.equal(job?.job.status, "completed", job?.job.lastError ?? undefined);
+    const [removed] = yield* Fiber.join(removal);
+    assert.deepEqual(removed?.kind === "delta" && removed.delta.event.change, {
+      kind: "remove", key: { entity: "automation_report", reportId: privateReportId }, version: 2,
+    });
+    assert.deepEqual(yield* readReportPages(), [reports[1]]);
+    const durableReports = yield* sql`
+      SELECT r.report_id AS reportId, r.target_conversation_id AS target,
+             r.body_markdown AS body, sr.owner_kind AS owner, sr.deleted_at AS deletedAt
+      FROM exodus_automation_reports AS r JOIN exodus_source_refs AS sr ON sr.source_id = r.source_id
+    `;
+    assert.deepEqual(durableReports, [{
+      reportId: roomReportId, target: room.conversationId, body: `Body of ${roomReportId}`,
+      owner: "room", deletedAt: null,
+    }]);
+    const [privateSource] = yield* sql<{ deletedAt: string | null }>`
+      SELECT deleted_at AS deletedAt FROM exodus_source_refs WHERE native_id = ${privateReportId}
+    `;
+    assert.isString(privateSource?.deletedAt);
+    const replay = yield* subscribe({ after: cursor }).pipe(
+      Stream.takeUntil((item) => item.kind === "synchronized"),
+      Stream.runCollect,
+    );
+    const replayedReports = Array.from(replay).flatMap((item) => {
+      const change = item.kind === "delta" ? item.delta.event.change : undefined;
+      return change?.kind === "upsert" && change.entity.entity === "automation_report"
+        ? [change.entity.value.reportId]
+        : [];
+    });
+    assert.deepEqual(replayedReports, [roomReportId]);
+    assert.deepEqual(yield* sql.withTransaction(deliverAutomationReportInTx({
+      deliveryId: ObservationDeliveryId.make(privateReportId), ruleId, workItemId: null,
+      responsibleBotId: botId, title: "Retry", summary: "Retry", bodyMarkdown: "Retry",
+      evidenceRefs: [], now: timestamp,
+    })), []);
+  }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 
 it.effect(

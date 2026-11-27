@@ -1,6 +1,10 @@
 import {
   CommandId,
+  EventId,
   NonNegativeInt,
+  PositiveInt,
+  RequestId,
+  type AutomationReportId,
   type ProviderSessionId,
   type RunId,
   type ThreadId,
@@ -14,6 +18,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
 import { deleteThreadAttachments } from "../../content/attachment/managedAttachment.ts";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
@@ -23,6 +28,7 @@ import { ProjectionStoreV2 } from "../../execution/engine/projection/ProjectionS
 import { ProviderSessionManagerV2 } from "../../execution/engine/sessions/ProviderSessionManager.ts";
 import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
 import { isWithinRoot } from "../../platform/filesystem/rootPath.ts";
+import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { readBotById } from "../identity/botStore.ts";
 import { findProtectedAttachmentIdsForThreadSegments } from "../../content/rich/richContentStore.ts";
 import { BotLifecycleParticipants } from "./botLifecycleParticipants.ts";
@@ -45,9 +51,38 @@ export const deleteBotSnapshotsInTx = Effect.fn("ExodusLifecycle.deleteBotSnapsh
   yield* sql`DELETE FROM exodus_execution_snapshots WHERE binding_id IN (${bindings})`;
 });
 
+const deletePrivateAutomationReportsInTx = Effect.fn("ExodusLifecycle.deletePrivateReports")(
+  function* (sql: SqlClient.SqlClient, job: BotDeletionJob, now: string) {
+    const removed = yield* sql<{ reportId: AutomationReportId; version: number }>`
+      DELETE FROM exodus_automation_reports
+      WHERE source_id IN (
+        SELECT source_id FROM exodus_source_refs
+        WHERE owner_kind = 'bot_private' AND owner_id = ${job.botId}
+      )
+      RETURNING report_id AS reportId, version
+    `;
+    if (removed.length === 0) return false;
+    const events = yield* OrchestrationEventStore;
+    yield* events.appendExodusEvents(
+      removed.map(({ reportId, version }) => ({
+        eventId: EventId.make(uuidV4Unsafe()),
+        requestId: RequestId.make(job.jobId),
+        occurredAt: now,
+        change: {
+          kind: "remove",
+          key: { entity: "automation_report", reportId },
+          version: PositiveInt.make(version + 1),
+        },
+      })),
+    );
+    return true;
+  },
+);
+
 const cleanupPrivateRecordsInTx = Effect.fn("ExodusLifecycle.cleanupPrivateRecords")(function* (
-  botId: BotId,
+  job: BotDeletionJob,
 ) {
+  const { botId } = job;
   const sql = yield* SqlClient.SqlClient;
   const now = DateTime.formatIso(yield* DateTime.now);
   const participants = yield* BotLifecycleParticipants;
@@ -83,6 +118,11 @@ const cleanupPrivateRecordsInTx = Effect.fn("ExodusLifecycle.cleanupPrivateRecor
       )
     `;
   yield* sql`
+      UPDATE exodus_compaction_records
+      SET summary_text = '', session_file = NULL
+      WHERE binding_id IN (${bindings})
+    `;
+  yield* sql`
       UPDATE exodus_source_refs SET deleted_at = ${now}, revision = revision + 1, metadata_json = NULL
       WHERE owner_kind = 'bot_private' AND owner_id = ${botId} AND deleted_at IS NULL
     `;
@@ -96,6 +136,7 @@ const cleanupPrivateRecordsInTx = Effect.fn("ExodusLifecycle.cleanupPrivateRecor
       SET revoked_at = ${now}, revision = revision + 1, updated_at = ${now}
       WHERE target_bot_id = ${botId} AND revoked_at IS NULL
     `;
+  return yield* deletePrivateAutomationReportsInTx(sql, job, now);
 });
 
 const realPathIfPresent = Effect.fn("ExodusLifecycle.realPathIfPresent")(function* (
@@ -301,7 +342,10 @@ export const deletePrivateSessions = Effect.fn("ExodusLifecycle.deletePrivateSes
       yield* events.writeWithEffects({ commandId, ...plan });
     }
   }
-  yield* sql.withTransaction(cleanupPrivateRecordsInTx(job.botId));
+  if (yield* sql.withTransaction(cleanupPrivateRecordsInTx(job))) {
+    const domainEvents = yield* OrchestrationEventStore;
+    yield* domainEvents.notifyExodusCommitted;
+  }
 });
 
 export const deleteAttachmentsAndAvatar = Effect.fn("ExodusLifecycle.deleteAttachmentsAndAvatar")(

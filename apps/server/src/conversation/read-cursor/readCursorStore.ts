@@ -173,9 +173,19 @@ const readTimelineDataForCursorInTx = Effect.fn(
   if (threadIds.length === 0) {
     return {
       entries: [] as ReadonlyArray<ConversationTimelineEntry>,
-      hiddenFinalizedAssistantCount: 0,
+      timelineSequence: 0,
     };
   }
+  // Historical bindings remain attached after deletion, and pruning keeps each journal head.
+  const [revision] = yield* sql<{ readonly sequence: number }>`
+    SELECT COALESCE(MAX((
+      SELECT MAX(sequence)
+      FROM orchestration_events
+      WHERE aggregate_kind = 'thread' AND application_event_version = 2
+        AND stream_id = thread.value
+    )), 0) AS sequence
+    FROM json_each(${JSON.stringify(threadIds)}) AS thread
+  `;
   const excludedRows = yield* sql<{ readonly threadId: string }>`
     SELECT thread_id AS threadId
     FROM orchestration_v2_projection_threads
@@ -183,33 +193,9 @@ const readTimelineDataForCursorInTx = Effect.fn(
       AND (deleted_at IS NOT NULL OR archived_at IS NOT NULL)
   `;
   const excludedThreadIds = new Set(excludedRows.map((row) => row.threadId));
-  const activeThreadIds = threadIds.filter((threadId) => !excludedThreadIds.has(threadId));
-  if (activeThreadIds.length === 0) {
-    return {
-      entries: [] as ReadonlyArray<ConversationTimelineEntry>,
-      hiddenFinalizedAssistantCount: 0,
-    };
-  }
-  const entries = (timeline?.entries ?? []).filter(
-    (entry) => !excludedThreadIds.has(entry.threadId),
-  );
-  const [hiddenRow] = yield* sql<{ readonly count: number }>`
-    SELECT COUNT(*) AS count
-    FROM orchestration_v2_projection_turn_items AS item
-    JOIN orchestration_v2_projection_runs AS run
-      ON run.run_id = item.run_id
-     AND run.thread_id = item.thread_id
-    LEFT JOIN orchestration_v2_projection_messages AS msg
-      ON msg.message_id = json_extract(item.payload_json, '$.messageId')
-    WHERE item.thread_id IN ${sql.in(activeThreadIds)}
-      AND item.type = 'assistant_message'
-      AND item.status NOT IN ('pending', 'running', 'waiting')
-      AND COALESCE(msg.streaming, 0) = 0
-      AND run.status = 'rolled_back'
-  `;
   return {
-    entries,
-    hiddenFinalizedAssistantCount: hiddenRow?.count ?? 0,
+    entries: (timeline?.entries ?? []).filter((entry) => !excludedThreadIds.has(entry.threadId)),
+    timelineSequence: revision!.sequence,
   };
 });
 
@@ -272,15 +258,11 @@ export const readConversationReadStateFromMetaInTx = Effect.fn(
       rows,
     });
   }
-  const { entries, hiddenFinalizedAssistantCount } = yield* readTimelineDataForCursorInTx(
-    sql,
-    conversation.conversationId,
-  );
+  const timeline = yield* readTimelineDataForCursorInTx(sql, conversation.conversationId);
   return projectTimelineReadState({
     conversation,
     cursorRow,
-    entries,
-    hiddenFinalizedAssistantCount,
+    ...timeline,
   });
 });
 
@@ -451,7 +433,7 @@ const commitTimelineReadTargetInTx = Effect.fn("ConversationReadCursorStore.comm
       readonly conversation: ConversationCursorMeta;
       readonly cursorRow: StoredReadCursorRow | undefined;
       readonly entries: ReadonlyArray<ConversationTimelineEntry>;
-      readonly hiddenFinalizedAssistantCount: number;
+      readonly timelineSequence: number;
       readonly anchor: ConversationTimelineReadAnchor;
       readonly deviceSource: typeof TrimmedNonEmptyString.Type | null;
       readonly now: IsoDateTime;
@@ -547,15 +529,14 @@ const markTimelineConversationReadInTx = Effect.fn(
       readCursorError(input.conversation.conversationId, "anchor_kind_mismatch"),
     );
   }
-  const { entries, hiddenFinalizedAssistantCount } = yield* readTimelineDataForCursorInTx(
+  const timeline = yield* readTimelineDataForCursorInTx(
     sql,
     input.conversation.conversationId,
   );
   const outcome = yield* commitTimelineReadTargetInTx(sql, {
     conversation: input.conversation,
     cursorRow: input.cursorRow,
-    entries,
-    hiddenFinalizedAssistantCount,
+    ...timeline,
     anchor: input.anchor,
     deviceSource: input.deviceSource,
     now: input.now,
@@ -630,17 +611,13 @@ const markSingleConversationAllReadInTx = Effect.fn(
     return outcome.kind === "ok" && outcome.value.advanced ? outcome.value.readState : undefined;
   }
 
-  const { entries, hiddenFinalizedAssistantCount } = yield* readTimelineDataForCursorInTx(
-    sql,
-    conversation.conversationId,
-  );
-  const latestUnread = findLatestUnreadTimelineEntry(entries, cursorRow);
+  const timeline = yield* readTimelineDataForCursorInTx(sql, conversation.conversationId);
+  const latestUnread = findLatestUnreadTimelineEntry(timeline.entries, cursorRow);
   if (latestUnread === undefined) return undefined;
   const outcome = yield* commitTimelineReadTargetInTx(sql, {
     conversation,
     cursorRow,
-    entries,
-    hiddenFinalizedAssistantCount,
+    ...timeline,
     anchor: {
       kind: "timeline_item",
       bindingId: latestUnread.bindingId,

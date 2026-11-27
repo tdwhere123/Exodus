@@ -17,6 +17,7 @@ import { OrchestrationV2RunJson } from "@exodus/contracts/execution";
 import {
   BindingId,
   BotId,
+  CommandId,
   ConversationId,
   EventId,
   IsoDateTime,
@@ -49,6 +50,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import {
+  applyDomainProjectionStreamItem,
+  emptyDomainProjectionState,
+} from "../../../../../packages/client-runtime/src/protocol/projection/projectionReducer.ts";
+import {
   verifyHumanReadPrincipal,
   type VerifiedHumanPrincipal,
 } from "../../../src/access/session/HumanPrincipal.ts";
@@ -75,6 +80,8 @@ import { createRoomInTx } from "../../../src/conversation/room/crud/roomStore.ts
 import { beginRoomReply, commitRoomReply } from "../../../src/conversation/room/timeline/roomReplyPublisher.ts";
 import { discloseRoomWorkerResult } from "../../../src/conversation/room/worker/roomWorkerDisclosure.ts";
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
+import * as ThreadCommandExecutor from "../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
+import { makeDeleteProjectThread } from "../../../src/execution/engine/commands/thread/ThreadDeletion.ts";
 import * as NativeEvents from "../../../src/execution/engine/journal/EventStore.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
@@ -323,6 +330,77 @@ const seedBaseTopology = Effect.fn("ReadCursorTest.seedBaseTopology")(function* 
     )
   `;
   return sql;
+});
+
+const seedNativeThread = Effect.fn("ReadCursorTest.seedNativeThread")(function* (
+  threadId: ThreadId,
+  projectId: ProjectId,
+  title: string,
+) {
+  const sink = yield* EventSink.EventSinkV2;
+  const now = DateTime.makeUnsafe(T0);
+  const instanceId = ProviderInstanceId.make("pi");
+  yield* sink.write({
+    events: [{
+      id: EventId.make(`created:${threadId}`),
+      type: "thread.created",
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: threadId,
+        title,
+        projectId,
+        createdBy: "user",
+        creationSource: "web",
+        providerInstanceId: instanceId,
+        modelSelection: { instanceId, model: TrimmedNonEmptyString.make("local/fixture") },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        activeProviderThreadId: null,
+        lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+        forkedFrom: null,
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: null,
+        deletedAt: null,
+        settledOverride: null,
+        settledAt: null,
+        snoozedUntil: null,
+        snoozedAt: null,
+        lastVisitedAt: null,
+      },
+    }],
+  });
+});
+
+const seedFinalizedReply = Effect.fn("ReadCursorTest.seedFinalizedReply")(function* (
+  threadId: ThreadId,
+  reply: string,
+  ordinal: number,
+  timestamp: string,
+) {
+  const sink = yield* EventSink.EventSinkV2;
+  const runId = RunId.make(`run-${reply}`);
+  const { messageId } = yield* seedTimelineItem({
+    threadId, runId, runOrdinal: ordinal, turnItemId: reply, ordinal, timestamp,
+    role: "assistant", status: "completed", streaming: false,
+  });
+  const now = DateTime.makeUnsafe(timestamp);
+  yield* sink.write({
+    events: [{
+      id: EventId.make(`finalized:${reply}`),
+      type: "message.updated",
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: messageId, threadId, runId, nodeId: null, role: "assistant", text: reply,
+        attachments: [], streaming: false, createdAt: now, updatedAt: now,
+        createdBy: "agent", creationSource: "provider",
+      },
+    }],
+  });
 });
 
 const dispatchMarkRead = (input: {
@@ -1242,6 +1320,88 @@ describe("conversation read cursor", () => {
   );
 
   it.effect(
+    "streams an advancing Main read-state version when a project child is deleted and Main continues",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* seedBaseTopology();
+        const projectId = ProjectId.make("project-with-old-segment");
+        yield* sql`
+          UPDATE exodus_execution_bindings SET project_id = ${projectId}
+          WHERE binding_id = ${BIND_MAIN_1}
+        `;
+        yield* seedNativeThread(THREAD_MAIN_1, projectId, "Old project segment");
+        yield* seedNativeThread(THREAD_MAIN_2, ProjectId.make("other-project"), "Continuing segment");
+        yield* seedFinalizedReply(THREAD_MAIN_1, "old reply", 1, T1);
+        yield* seedFinalizedReply(THREAD_MAIN_1, "another old reply", 2, T2);
+        yield* seedFinalizedReply(THREAD_MAIN_2, "continuing reply", 1, T3);
+
+        const synchronized = yield* Deferred.make<void>();
+        const deletionSeen = yield* Deferred.make<void>();
+        const subscribe = yield* makeProjectionSubscription();
+        let client = emptyDomainProjectionState;
+        const fiber = yield* subscribe({ after: null }).pipe(
+          Stream.mapEffect((item) => Effect.gen(function* () {
+            client = applyDomainProjectionStreamItem(client, item);
+            if (item.kind === "synchronized") yield* Deferred.succeed(synchronized, undefined);
+            const change = item.kind === "delta" ? item.delta.event.change : undefined;
+            if (
+              change?.kind !== "upsert" ||
+              change.entity.entity !== "conversation_read_state" ||
+              change.entity.value.conversationId !== CONV_MAIN
+            ) return false;
+            const state = change.entity.value;
+            assert.deepEqual(client.conversationReadStates[CONV_MAIN], state);
+            if (state.unreadCount === 1) yield* Deferred.succeed(deletionSeen, undefined);
+            return state.unreadCount === 2;
+          })),
+          Stream.takeUntil(Boolean),
+          Stream.runDrain,
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(synchronized);
+        const before = client.conversationReadStates[CONV_MAIN]!;
+        assert.equal(before.unreadCount, 3);
+
+        const deleteProjectThread = makeDeleteProjectThread({
+          eventSink: yield* EventSink.EventSinkV2,
+          idAllocator: yield* IdAllocator.IdAllocatorV2,
+          threadCommands: yield* ThreadCommandExecutor.ThreadCommandExecutor,
+          threadProjections: yield* ProjectionStore.ProjectionStoreV2,
+        });
+        yield* deleteProjectThread({
+          projectId,
+          commandId: CommandId.make("force-delete-old-project"),
+          threadId: THREAD_MAIN_1,
+        });
+        yield* Deferred.await(deletionSeen);
+        const afterDeletion = client.conversationReadStates[CONV_MAIN]!;
+        assert.equal(afterDeletion.unreadCount, 1);
+        assert.isAbove(afterDeletion.version, before.version);
+        assert.deepEqual(yield* readConversationReadStateInTx(sql, CONV_MAIN), afterDeletion);
+
+        yield* seedFinalizedReply(THREAD_MAIN_2, "new reply", 2, T4);
+        yield* Fiber.join(fiber);
+        const afterReply = client.conversationReadStates[CONV_MAIN]!;
+        assert.equal(afterReply.unreadCount, 2);
+        assert.isAbove(afterReply.version, afterDeletion.version);
+        assert.isNull(client.resync);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            EventSink.layer.pipe(
+              Layer.provideMerge(
+                Layer.merge(NativeEvents.layerFromOrchestrationEventStore, ProjectionStore.layer),
+              ),
+            ),
+            IdAllocator.layer,
+            ThreadCommandExecutor.layer,
+          ).pipe(Layer.provideMerge(Layer.fresh(memoryDbLayer))),
+        ),
+      ),
+  );
+
+  it.effect(
     "keeps Main/Fork read-state version strictly monotonic across run rollback and subsequent reply",
     () =>
       Effect.gen(function* () {
@@ -1618,6 +1778,7 @@ describe("conversation read cursor", () => {
             updatedAt: IsoDateTime.make(T0),
           },
           cursorRow: undefined,
+          timelineSequence: 1,
           entries,
           anchor: {
             kind: "timeline_item",
@@ -1654,6 +1815,7 @@ describe("conversation read cursor", () => {
             updatedAt: step1.value.updatedAt,
           },
           entries,
+          timelineSequence: 1,
           anchor: { kind: "timeline_item", bindingId: BIND_MAIN_1, turnItemId: botTurn },
           deviceSource: null,
           now: IsoDateTime.make(T3),
@@ -1685,6 +1847,7 @@ describe("conversation read cursor", () => {
             updatedAt: step2.value.updatedAt,
           },
           entries,
+          timelineSequence: 1,
           anchor: { kind: "timeline_item", bindingId: BIND_MAIN_1, turnItemId: userTurn },
           deviceSource: null,
           now: IsoDateTime.make(T4),
@@ -1852,7 +2015,6 @@ describe("conversation read cursor", () => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const config = yield* ServerConfig.ServerConfig;
-        const sink = yield* EventSink.EventSinkV2;
         const lifecycle = yield* LifecycleService;
         yield* fs.makeDirectory(path.join(config.stateDir, "avatars"), { recursive: true });
 
@@ -1879,48 +2041,6 @@ describe("conversation read cursor", () => {
         const threadMainB = ThreadId.make("thread-del-main-b");
         const threadMainBDeleted = ThreadId.make("thread-del-main-b-deleted");
 
-        const seedThreadProjection = (threadId: ThreadId, title: string) => {
-          const now = DateTime.makeUnsafe(T0);
-          return sink.write({
-            events: [
-              {
-                id: EventId.make(`evt-thr-${threadId}`),
-                type: "thread.created",
-                threadId,
-                occurredAt: now,
-                payload: {
-                  id: threadId,
-                  title,
-                  projectId: ProjectId.make("test-project"),
-                  createdBy: "user",
-                  creationSource: "web",
-                  providerInstanceId: ProviderInstanceId.make("pi"),
-                  modelSelection: {
-                    instanceId: ProviderInstanceId.make("pi"),
-                    model: TrimmedNonEmptyString.make("local/fixture"),
-                  },
-                  runtimeMode: "full-access",
-                  interactionMode: "default",
-                  branch: null,
-                  worktreePath: null,
-                  activeProviderThreadId: null,
-                  lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
-                  forkedFrom: null,
-                  createdAt: now,
-                  updatedAt: now,
-                  archivedAt: null,
-                  deletedAt: null,
-                  settledOverride: null,
-                  settledAt: null,
-                  snoozedUntil: null,
-                  snoozedAt: null,
-                  lastVisitedAt: null,
-                },
-              },
-            ],
-          });
-        };
-
         yield* sql`
           INSERT INTO exodus_conversations (
             conversation_id, kind, bot_id, room_id, version, created_at, updated_at
@@ -1946,10 +2066,11 @@ describe("conversation read cursor", () => {
           )
         `;
 
-        yield* seedThreadProjection(threadMainA, "BotA Main");
-        yield* seedThreadProjection(threadForkA, "BotA Fork");
-        yield* seedThreadProjection(threadMainB, "BotB Main");
-        yield* seedThreadProjection(threadMainBDeleted, "BotB Deleted Thread");
+        const projectId = ProjectId.make("test-project");
+        yield* seedNativeThread(threadMainA, projectId, "BotA Main");
+        yield* seedNativeThread(threadForkA, projectId, "BotA Fork");
+        yield* seedNativeThread(threadMainB, projectId, "BotB Main");
+        yield* seedNativeThread(threadMainBDeleted, projectId, "BotB Deleted Thread");
 
         const {
           result: { room },

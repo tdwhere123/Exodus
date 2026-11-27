@@ -354,19 +354,19 @@ export const reconcileDeterministicWorkflowReportsInTx = Effect.fn(
     FROM exodus_observation_deliveries d
     INNER JOIN workflow_runs r ON r.run_id = d.execution_ref
     INNER JOIN exodus_observation_rules rule ON rule.rule_id = d.rule_id
+    INNER JOIN exodus_conversations target ON target.conversation_id = CASE
+      WHEN d.sealed_action_json IS NOT NULL
+        AND json_type(d.sealed_action_json, '$.reportTargetConversationId') IS NOT NULL
+      THEN json_extract(d.sealed_action_json, '$.reportTargetConversationId')
+      ELSE COALESCE(
+        rule.report_target_conversation_id,
+        json_extract(rule.action_json, '$.reportTargetConversationId')
+      )
+    END
+    LEFT JOIN exodus_bots target_bot ON target_bot.bot_id = target.bot_id
     WHERE d.channel = 'deterministic_execution' AND d.status = 'admitted' AND d.rule_id IS NOT NULL
       AND r.status = 'completed' AND r.ended_at IS NOT NULL
-      AND (
-        CASE
-          WHEN d.sealed_action_json IS NOT NULL
-            AND json_type(d.sealed_action_json, '$.reportTargetConversationId') IS NOT NULL
-          THEN json_extract(d.sealed_action_json, '$.reportTargetConversationId')
-          ELSE COALESCE(
-            rule.report_target_conversation_id,
-            json_extract(rule.action_json, '$.reportTargetConversationId')
-          )
-        END
-      ) IS NOT NULL
+      AND target_bot.deletion_barrier_at IS NULL
       AND NOT EXISTS (
         SELECT 1 FROM exodus_automation_reports ar
         WHERE ar.delivery_id = d.delivery_id

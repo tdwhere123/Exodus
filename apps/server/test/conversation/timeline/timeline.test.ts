@@ -24,8 +24,11 @@ import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { layerReaderDatabase, traceSqlRouting } from "../../testkit/sqlite/SqliteRouting.ts";
+import { createBotInTx } from "../../../src/bot/identity/botStore.ts";
+import { establishDeletionBarrierInTx } from "../../../src/bot/lifecycle/permanentDeletion.ts";
 import * as ChapterService from "../../../src/conversation/chapter/chapterService.ts";
 import * as ChapterStore from "../../../src/conversation/chapter/chapterStore.ts";
+import { createRoomInTx } from "../../../src/conversation/room/crud/roomStore.ts";
 import * as TimelineQuery from "../../../src/conversation/timeline/timelineQuery.ts";
 
 const BOT_ID = BotId.make("bot-timeline");
@@ -344,6 +347,83 @@ function scopeLayerForTest(scopes: ReadonlyArray<AuthEnvironmentScope>) {
 }
 
 describe("Exodus cross-binding timeline queries", () => {
+  it.effect("blocks private timelines as soon as the deletion barrier commits", () =>
+    Effect.gen(function* () {
+      yield* seedMultiSegmentFixture;
+      const sql = yield* SqlClient.SqlClient;
+      const query = yield* TimelineQuery.TimelineQuery;
+      const { result: successor } = yield* createBotInTx(
+        { name: "Room coordinator", identityColor: "blue" },
+        undefined,
+      );
+      const { result: { room } } = yield* createRoomInTx({
+        name: "Shared timeline",
+        coordinatorBotId: successor.bot.botId,
+        memberBotIds: [BOT_ID],
+      });
+      const roomBinding = BindingId.make("binding-shared-timeline");
+      const roomThread = ThreadId.make("thread-shared-timeline");
+      yield* sql`
+        INSERT INTO exodus_execution_bindings (
+          binding_id, conversation_id, bot_id, kind, generation, cwd, thread_id, status,
+          version, created_at, updated_at
+        ) VALUES (
+          ${roomBinding}, ${room.conversationId}, ${BOT_ID}, 'room_member', 1, '/room',
+          ${roomThread}, 'valid', 1, ${isoAt(0)}, ${isoAt(0)}
+        )
+      `;
+      yield* seedTurnItem(sql, {
+        threadId: roomThread,
+        runId: "run-shared-timeline",
+        turnItemId: "item-shared-timeline",
+        ordinal: 1,
+        text: "Shared timeline archive marker",
+        minuteOffset: 5,
+      });
+      yield* sql`
+        UPDATE exodus_bots SET lifecycle = 'archived', is_main = 0 WHERE bot_id = ${BOT_ID}
+      `;
+
+      const privateTimelines = [
+        { conversationId: CONV_MAIN, bindingId: BIND_1, turnItemId: TurnItemId.make("item-s1-2"), text: "obsidian monolith" },
+        { conversationId: CONV_OTHER, bindingId: BIND_OTHER, turnItemId: TurnItemId.make("item-other-1"), text: "private text" },
+      ];
+      const readHistory = ({ conversationId, bindingId, turnItemId, text }: (typeof privateTimelines)[number]) => [
+        query.readRuler({ conversationId }),
+        query.windowAround({ conversationId, bindingId, turnItemId, beforeCount: 0, afterCount: 0 }),
+        query.searchHistory({ conversationId, query: text }),
+      ] as const;
+      for (const target of privateTimelines) {
+        const [ruler, window, search] = yield* Effect.all(readHistory(target));
+        expect(ruler.totalVisibleTurns).toBeGreaterThan(0);
+        expect(window.items[0]?.turnItemId).toBe(target.turnItemId);
+        expect(search.hits.map((hit) => hit.turnItemId)).toContain(target.turnItemId);
+      }
+
+      const { result } = yield* establishDeletionBarrierInTx({ botId: BOT_ID });
+      expect(result.steps.every(({ status }) => status === "pending")).toBe(true);
+      for (const target of privateTimelines) {
+        const [ruler, window, search] = readHistory(target);
+        const errors = yield* Effect.all([
+          Effect.flip(ruler), Effect.flip(window), Effect.flip(search),
+        ]);
+        expect(errors).toEqual(Array(3).fill({
+          _tag: "conversation_not_found",
+          conversationId: target.conversationId,
+        }));
+      }
+      const [roomRuler, roomWindow, roomSearch] = yield* Effect.all(readHistory({
+        conversationId: room.conversationId,
+        bindingId: roomBinding,
+        turnItemId: TurnItemId.make("item-shared-timeline"),
+        text: "archive marker",
+      }));
+      expect(roomRuler.totalVisibleTurns).toBe(1);
+      expect(roomWindow.items[0]?.turnItemId).toBe("item-shared-timeline");
+      expect(roomSearch.hits).toHaveLength(1);
+    }).pipe(Effect.provide(Layer.fresh(baseLayers))),
+  );
+
   it.effect(
     "builds proportional ruler buckets, jumps & pages across 3+ bindings in chronological order on a single read-only tx without mutating active bindings",
     () =>

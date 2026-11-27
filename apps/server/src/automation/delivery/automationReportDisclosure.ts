@@ -467,8 +467,10 @@ export const resolveTargetAudienceInTx = Effect.fn("AutomationReportDelivery.res
   function* (targetConversationId: ConversationId) {
     const sql = yield* SqlClient.SqlClient;
     const [conversation] = yield* sql<{ readonly kind: string; readonly botId: BotId | null; readonly roomId: RoomId | null }>`
-      SELECT kind, bot_id AS botId, room_id AS roomId
-      FROM exodus_conversations WHERE conversation_id = ${targetConversationId} LIMIT 1
+      SELECT c.kind, c.bot_id AS botId, c.room_id AS roomId
+      FROM exodus_conversations AS c
+      LEFT JOIN exodus_bots AS b ON b.bot_id = c.bot_id
+      WHERE c.conversation_id = ${targetConversationId} AND b.deletion_barrier_at IS NULL
     `;
     if (conversation === undefined) return { kind: "missing_conversation" } as const;
     if (conversation.kind === "main" && conversation.botId !== null) {

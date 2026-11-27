@@ -363,7 +363,7 @@ export function projectTimelineReadState(input: {
   readonly conversation: ConversationCursorMeta;
   readonly cursorRow: StoredReadCursorRow | undefined;
   readonly entries: ReadonlyArray<ConversationTimelineEntry>;
-  readonly hiddenFinalizedAssistantCount?: number;
+  readonly timelineSequence: number;
 }): ConversationReadState {
   const watermarkIndex = resolveWatermarkIndex(input.entries, input.cursorRow);
   const readAheadKeys = new Set(
@@ -375,7 +375,6 @@ export function projectTimelineReadState(input: {
     (watermarkIndex >= 0 && index <= watermarkIndex) ||
     readAheadKeys.has(timelineKey(entry.bindingId, entry.turnItemId));
 
-  let visibleFinalizedAssistantWeight = 0;
   let unreadCount = 0;
   let firstUnread: ConversationTimelineEntry | undefined;
   let highestRead: ConversationTimelineEntry | undefined;
@@ -385,7 +384,6 @@ export function projectTimelineReadState(input: {
     const read = isEntryRead(index, entry);
     if (read) highestRead = entry;
     if (!isFinalizedAssistantReply(entry)) continue;
-    visibleFinalizedAssistantWeight++;
     if (!read) {
       unreadCount++;
       firstUnread ??= entry;
@@ -417,7 +415,6 @@ export function projectTimelineReadState(input: {
     }
   }
 
-  const hiddenFinalizedAssistantWeight = (input.hiddenFinalizedAssistantCount ?? 0) * 2;
   const activityAt = latestTimestamp(input.conversation.updatedAt, input.entries);
   return {
     conversationId: input.conversation.conversationId,
@@ -426,12 +423,7 @@ export function projectTimelineReadState(input: {
     unreadCount: NonNegativeInt.make(unreadCount),
     firstUnreadAnchor: firstUnread === undefined ? null : makeTimelineAnchor(firstUnread),
     lastDeviceSource: input.cursorRow?.lastDeviceSource ?? null,
-    version: Revision.make(
-      (input.cursorRow?.cursorVersion ?? 0) +
-        visibleFinalizedAssistantWeight +
-        hiddenFinalizedAssistantWeight +
-        1,
-    ),
+    version: Revision.make(input.timelineSequence + (input.cursorRow?.cursorVersion ?? 0) + 1),
     markedAt: input.cursorRow?.markedAt ?? null,
     updatedAt: maxIsoTimestamp(input.cursorRow?.updatedAt ?? null, activityAt) ?? activityAt,
   };
@@ -533,7 +525,7 @@ export function advanceTimelineReadState(input: {
   readonly conversation: ConversationCursorMeta;
   readonly cursorRow: StoredReadCursorRow | undefined;
   readonly entries: ReadonlyArray<ConversationTimelineEntry>;
-  readonly hiddenFinalizedAssistantCount?: number;
+  readonly timelineSequence: number;
   readonly anchor: ConversationTimelineReadAnchor;
   readonly deviceSource: typeof TrimmedNonEmptyString.Type | null;
   readonly now: IsoDateTime;
@@ -607,9 +599,7 @@ export function advanceTimelineReadState(input: {
         conversation: input.conversation,
         cursorRow: nextRow,
         entries: input.entries,
-        ...(input.hiddenFinalizedAssistantCount === undefined
-          ? {}
-          : { hiddenFinalizedAssistantCount: input.hiddenFinalizedAssistantCount }),
+        timelineSequence: input.timelineSequence,
       }),
     },
   };

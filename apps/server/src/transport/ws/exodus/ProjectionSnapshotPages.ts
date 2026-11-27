@@ -208,16 +208,16 @@ export const readAutomationReportSnapshotPages = Effect.fn(
 ) {
   yield* readPages<AutomationReportRow>(
     (after) => sql<AutomationReportRow>`
-      SELECT report_id AS reportId, rule_id AS ruleId, delivery_id AS deliveryId,
-             work_item_id AS workItemId, target_conversation_id AS targetConversationId,
-             responsible_bot_id AS responsibleBotId, author_label AS authorLabel,
-             source_id AS sourceId, source_revision AS sourceRevision,
-             delivery_status AS deliveryStatus, title, summary,
-             evidence_refs_json AS evidenceRefsJson, withheld_reason AS withheldReason,
-             version, created_at AS createdAt, updated_at AS updatedAt
-      FROM exodus_automation_reports
-      ${after === undefined ? sql`` : sql`WHERE report_id > ${after.reportId}`}
-      ORDER BY report_id LIMIT ${pageSize}
+      SELECT r.report_id AS reportId, r.rule_id AS ruleId, r.delivery_id AS deliveryId,
+             r.work_item_id AS workItemId, r.target_conversation_id AS targetConversationId,
+             r.responsible_bot_id AS responsibleBotId, r.author_label AS authorLabel,
+             r.source_id AS sourceId, r.source_revision AS sourceRevision,
+             r.delivery_status AS deliveryStatus, r.title, r.summary,
+             r.evidence_refs_json AS evidenceRefsJson, r.withheld_reason AS withheldReason,
+             r.version, r.created_at AS createdAt, r.updated_at AS updatedAt
+      ${visibleAutomationReports(sql)}
+      ${after === undefined ? sql`` : sql`AND r.report_id > ${after.reportId}`}
+      ORDER BY r.report_id LIMIT ${pageSize}
     `,
     pageSize,
     Effect.fn("ExodusProjection.stageAutomationReports")(function* (rows) {
@@ -252,3 +252,17 @@ export const readAutomationReportSnapshotPages = Effect.fn(
     }),
   );
 });
+
+const visibleAutomationReports = (sql: SqlClient.SqlClient) => sql`
+  FROM exodus_automation_reports AS r
+  JOIN exodus_source_refs AS sr ON sr.source_id = r.source_id
+  LEFT JOIN exodus_bots AS b ON sr.owner_kind = 'bot_private' AND b.bot_id = sr.owner_id
+  WHERE sr.deleted_at IS NULL AND b.deletion_barrier_at IS NULL
+`;
+
+export const isAutomationReportVisibleInTx = Effect.fn("ExodusProjection.isAutomationReportVisible")(
+  function* (sql: SqlClient.SqlClient, reportId: AutomationReportRow["reportId"]) {
+    const [row] = yield* sql`SELECT 1 ${visibleAutomationReports(sql)} AND r.report_id = ${reportId}`;
+    return row !== undefined;
+  },
+);

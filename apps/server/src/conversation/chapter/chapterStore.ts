@@ -307,9 +307,13 @@ export const readConversationMetaInTx = Effect.fn("ExodusChapterStore.readConver
       readonly kind: "main" | "fork" | "room";
       readonly version: number;
     }>`
-      SELECT conversation_id, kind, version
-      FROM exodus_conversations
-      WHERE conversation_id = ${conversationId}
+      SELECT c.conversation_id, c.kind, c.version
+      FROM exodus_conversations AS c
+      LEFT JOIN exodus_bots AS b ON b.bot_id = c.bot_id
+      WHERE c.conversation_id = ${conversationId}
+        AND (c.kind = 'room' OR (
+          b.deletion_barrier_at IS NULL AND b.lifecycle NOT IN ('deleting', 'deleted')
+        ))
     `;
     if (row === undefined) return undefined;
     return {

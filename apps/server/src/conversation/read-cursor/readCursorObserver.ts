@@ -64,7 +64,11 @@ function isReadStateAffectingApplicationEvent(stored: ApplicationStoredEvent): b
   if (event.type === "run.updated") {
     return event.payload.status === "rolled_back";
   }
-  return false;
+  return (
+    event.type === "thread.deleted" ||
+    event.type === "thread.archived" ||
+    event.type === "thread.unarchived"
+  );
 }
 
 const lookupConversationIdByThread = Effect.fn(

@@ -22,6 +22,7 @@ import {
   type BotReadinessDeltaTracker,
 } from "../../../bot/readiness/BotReadinessDeltaTracker.ts";
 import { readSnapshotPages } from "./ProjectionSnapshot.ts";
+import { isAutomationReportVisibleInTx } from "./ProjectionSnapshotPages.ts";
 
 const PROJECTION_STREAM_PAGE_SIZE = 128;
 type SnapshotItem = Extract<DomainProjectionStreamItem, { kind: "snapshot" }>;
@@ -139,6 +140,14 @@ const createReplayTailStream = (deps: {
           if (page.expired) return page;
           const items: Array<DomainProjectionStreamItem> = [];
           for (const { sequence: rowSequence, event } of page.rows) {
+            const change = event.change;
+            if (
+              change.kind === "upsert" &&
+              change.entity.entity === "automation_report" &&
+              !(yield* isAutomationReportVisibleInTx(deps.sql, change.entity.value.reportId))
+            ) {
+              continue;
+            }
             items.push({
               kind: "delta",
               delta: { cursor: deps.makeCursor(rowSequence), event },
