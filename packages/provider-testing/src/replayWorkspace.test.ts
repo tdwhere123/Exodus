@@ -96,10 +96,12 @@ it.layer(NodeServices.layer)("checkpointWorkspace", (it) => {
       ).pipe(Effect.flip);
       expect(scopedError).toBeDefined();
 
-      const unscopedError = yield* Effect.tryPromise({
-        try: () => makeCheckpointWorkspace("leak-check-unscoped", { "README.md/blocked": "content\n" }),
-        catch: (error) => (error instanceof Error ? error : new Error(String(error))),
-      }).pipe(Effect.flip);
+      const unscopedError = yield* Effect.promise(() =>
+        makeCheckpointWorkspace("leak-check-unscoped", { "README.md/blocked": "content\n" }).then(
+          () => undefined,
+          (cause: unknown) => ({ _tag: "SetupRejected" as const, cause }),
+        ),
+      );
       expect(unscopedError).toBeDefined();
 
       const entries = yield* fs.readDirectory(tmpRoot);
