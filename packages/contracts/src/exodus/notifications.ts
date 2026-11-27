@@ -27,7 +27,7 @@ import { WorkItemStatus } from "./work/work.ts";
 const buildStrictObjectsAst = (
   baseAst: SchemaAST.Objects,
   checks: SchemaAST.Checks | undefined,
-  noExcessProperties: SchemaAST.Filter<Record<string, unknown>>,
+  noExcessProperties: SchemaAST.Check<Record<string, unknown>>,
 ) =>
   new SchemaAST.Objects(
     baseAst.propertySignatures,
