@@ -164,6 +164,42 @@
       "allowedTypeCycles": []
     },
     {
+      "id": "observation-core",
+      "root": "packages/observation-core/src",
+      "includeTests": false,
+      "checkRuntime": true,
+      "checkType": true,
+      "allowedRuntimeCycles": [],
+      "allowedTypeCycles": []
+    },
+    {
+      "id": "connector-webhook",
+      "root": "packages/connectors/webhook/src",
+      "includeTests": false,
+      "checkRuntime": true,
+      "checkType": true,
+      "allowedRuntimeCycles": [],
+      "allowedTypeCycles": []
+    },
+    {
+      "id": "connector-pull-request",
+      "root": "packages/connectors/pull-request/src",
+      "includeTests": false,
+      "checkRuntime": true,
+      "checkType": true,
+      "allowedRuntimeCycles": [],
+      "allowedTypeCycles": []
+    },
+    {
+      "id": "connector-issue",
+      "root": "packages/connectors/issue/src",
+      "includeTests": false,
+      "checkRuntime": true,
+      "checkType": true,
+      "allowedRuntimeCycles": [],
+      "allowedTypeCycles": []
+    },
+    {
       "id": "backend-combined",
       "roots": ["apps/server/src", "packages/provider-core/src", "packages/provider-pi/src"],
       "includeTests": false,
@@ -413,6 +449,74 @@
         "**/legacy/**",
         "**/codex/**",
         "**/claude/**"
+      ],
+      "allowedEdges": []
+    },
+    {
+      "id": "observation-core-pure-boundary",
+      "description": "Observation core narrow-waist ports must not depend on server, connectors, providers, clients, or SQLite",
+      "from": ["packages/observation-core/src/**"],
+      "includeTests": false,
+      "forbidSpecifiers": ["^effect/sql(?:/|$)", "^node:sqlite$"],
+      "forbidTargetPackages": [
+        "@exodus/server",
+        "@exodus/provider-core",
+        "@exodus/provider-pi",
+        "@exodus/client-runtime",
+        "@exodus/connector-*"
+      ],
+      "forbidTargetPaths": ["apps/**", "packages/connectors/**"],
+      "allowedEdges": []
+    },
+    {
+      "id": "external-connectors-narrow-waist",
+      "description": "External observation connectors must emit facts only through @exodus/observation-core with zero server, provider, or SQLite access",
+      "from": ["packages/connectors/*/src/**"],
+      "includeTests": false,
+      "forbidSpecifiers": ["^effect/sql(?:/|$)", "^node:sqlite$"],
+      "forbidTargetPackages": [
+        "@exodus/server",
+        "@exodus/provider-core",
+        "@exodus/provider-pi",
+        "@exodus/client-runtime"
+      ],
+      "forbidTargetPaths": ["apps/**"],
+      "allowedEdges": []
+    },
+    {
+      "id": "host-perception-isolated-sensors",
+      "description": "Host-local perception sensors must stay separate from external connectors, automation execution, and conversation domains",
+      "from": ["apps/server/src/host/perception/**"],
+      "includeTests": false,
+      "forbidTargetPackages": ["@exodus/connector-*"],
+      "forbidTargetPaths": [
+        "packages/connectors/**",
+        "apps/server/src/exodus/bots/**",
+        "apps/server/src/exodus/main/**",
+        "apps/server/src/exodus/rooms/**",
+        "apps/server/src/exodus/forks/**",
+        "apps/server/src/exodus/work/**",
+        "apps/server/src/exodus/observation/automationGrants.ts",
+        "apps/server/src/exodus/observation/observationExecution.ts"
+      ],
+      "allowedEdges": []
+    },
+    {
+      "id": "observation-truth-ledger-pure",
+      "description": "Observation truth ledger must not depend on connectors, workflows, scheduledTasks, pullRequest, or conversation/bot domains",
+      "from": ["apps/server/src/exodus/observation/core/**"],
+      "includeTests": false,
+      "forbidTargetPackages": ["@exodus/connector-*"],
+      "forbidTargetPaths": [
+        "packages/connectors/**",
+        "apps/server/src/exodus/bots/**",
+        "apps/server/src/exodus/main/**",
+        "apps/server/src/exodus/rooms/**",
+        "apps/server/src/exodus/forks/**",
+        "apps/server/src/exodus/work/**",
+        "apps/server/src/workflows/**",
+        "apps/server/src/scheduledTasks/**",
+        "apps/server/src/pullRequest/**"
       ],
       "allowedEdges": []
     },
