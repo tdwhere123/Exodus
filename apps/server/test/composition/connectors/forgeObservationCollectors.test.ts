@@ -705,7 +705,7 @@ it.effect("resumes issue pagination across 5 non-matching pages to find page 6 a
         yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:20:00.000Z")));
         const ledgerPoll2 = yield* ledgerDrivers.issue.collect(sub, ledgerPoll1.nextCursor, pollBudget);
         assert.equal(ledgerPoll2.facts.length, 1);
-        assert.equal(ledgerPoll2.facts[0]!.entityKey, "issue:github:github.com:acme/exodus#88");
+        assert.equal(ledgerPoll2.facts[0]!.entityKey, "issue:github:default:acme/exodus#88");
         assert.isFalse(ledgerPoll2.baselineSnapshot?.replacesPriorBaseline);
         yield* sink.commit(ledgerPoll2, ledgerPoll1.nextCursor.version);
 
@@ -713,8 +713,8 @@ it.effect("resumes issue pagination across 5 non-matching pages to find page 6 a
         assert.deepEqual(
           snapshot.entities.map(({ entityKey }) => entityKey),
           [
-            "issue:github:github.com:acme/exodus#10",
-            "issue:github:github.com:acme/exodus#88",
+            "issue:github:default:acme/exodus#10",
+            "issue:github:default:acme/exodus#88",
           ],
         );
 

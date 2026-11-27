@@ -1033,11 +1033,13 @@ it.effect("removes private Automation reports from SQLite and connected clients 
       throughSequence: roomBefore!.sequence,
       limit: 2,
     });
+    const roomReport = reports[1];
+    if (roomReport === undefined) return yield* Effect.die("expected room report");
     assert.deepEqual(replayed.map(({ event }) => event.change), [
       { kind: "remove", key: { entity: "automation_report", reportId: privateReportId }, version: 2 },
-      { kind: "upsert", entity: { entity: "automation_report", value: reports[1] } },
+      { kind: "upsert", entity: { entity: "automation_report", value: roomReport } },
     ]);
-    assert.deepEqual(yield* readReportPages(), [reports[1]]);
+    assert.deepEqual(yield* readReportPages(), [roomReport]);
     const durableReports = yield* sql`
       SELECT r.report_id AS reportId, r.target_conversation_id AS target,
              r.body_markdown AS body, sr.owner_kind AS owner, sr.deleted_at AS deletedAt

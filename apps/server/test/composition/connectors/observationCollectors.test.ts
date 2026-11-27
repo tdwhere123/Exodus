@@ -162,13 +162,26 @@ const prActivity: ProviderChangeRequestActivity = {
 };
 
 const hostResources: HostResourcesSnapshot = {
-  measuredAt: at,
-  platform: "linux",
-  cpu: { cores: 4, loadAverage1m: 0.25 },
-  memory: { totalBytes: 16_000_000_000, availableBytes: 8_000_000_000, pressure: "nominal" },
-  measurementScope: { containment: "host_only", memoryDomain: "host" },
-  freshness: { status: "fresh", sampleAgeMs: 0, maxStaleMs: 10_000 },
-  disk: { freeBytes: 100_000_000_000, totalBytes: 200_000_000_000 },
+  epoch: "epoch-1",
+  revision: 1,
+  sampledAt: DateTime.toEpochMillis(DateTime.makeUnsafe(at)),
+  freshness: { status: "fresh", maxStalenessMs: 10_000 },
+  measurementScope: {
+    containment: "host_only",
+    cgroupPath: null,
+    memoryDomain: "host_mem_available",
+  },
+  provenance: {
+    cpuUtilization: "os_sysinfo",
+    cpuCount: "os_sysinfo",
+    availableMemoryBytes: "proc_meminfo",
+    totalMemoryBytes: "os_sysinfo",
+    cgroupHeadroom: "unknown",
+  },
+  cpuUtilization: 0.25,
+  cpuCount: 4,
+  availableMemoryBytes: 8_000_000_000,
+  totalMemoryBytes: 16_000_000_000,
 };
 
 const hostSnapshot: PhysicalResourceAdmissionProjectionSnapshot = {
@@ -214,7 +227,7 @@ const seedSubscription = Effect.fn("ObservationCollectorsTest.seedSubscription")
     : isPr
       ? prConfigJson
       : hostPerceptionSourceDefinition.normalizeTarget({});
-  const filterDigest = isIssue ? issueFilterDigest : isPr ? prFilterDigest : "";
+  const filterDigest = isIssue ? issueFilterDigest : isPr ? prFilterDigest : "host-perception";
   const credScope = isIssue || isPr ? activeScope : "host:local";
   yield* sql`
     INSERT INTO exodus_observation_subscriptions (
@@ -292,7 +305,9 @@ function buildCollectorTestHarness(options?: {
       getShell: () => Effect.succeedSome(project),
       listShells: () => Effect.die("Unexpected project shell list"),
     }),
-    Layer.succeed(RepositoryIdentityResolver, { resolve: () => Effect.succeed(project.repositoryIdentity) }),
+    Layer.succeed(RepositoryIdentityResolver, {
+      resolve: () => Effect.succeed(project.repositoryIdentity ?? null),
+    }),
     Layer.succeed(ServerSecretStore, {
       get: () => Effect.succeedNone,
       set: () => Effect.die("Unexpected secret write"),
