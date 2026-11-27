@@ -1,3 +1,4 @@
+import { WorkspaceTextGeneration } from "../../../../../src/workspace/source-control/forge/workspaceTextGeneration.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -24,7 +25,6 @@ import * as ServerConfig from "../../../../../src/platform/config/ServerConfig.t
 import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
 import * as PullRequestReviewGuides from "../../../../../src/workspace/source-control/pull-request/review/PullRequestReviewGuides.ts";
 import * as ProjectService from "../../../../../src/workspace/project/store/ProjectService.ts";
-import * as ProviderRegistry from "../../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as ServerSettings from "../../../../../src/host/settings/serverSettings.ts";
 import * as TextGeneration from "../../../../../src/execution/provider/text-generation/TextGeneration.ts";
 import * as GitVcsDriver from "../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
@@ -205,14 +205,10 @@ const makeLayer = (input: {
       } as unknown as ProjectService.ProjectService["Service"]),
     ),
     Layer.provide(
-      Layer.succeed(ProviderRegistry.ProviderRegistry, {
+      Layer.mock(WorkspaceTextGeneration)({
         getProviders: Effect.succeed([]),
-      } as unknown as ProviderRegistry.ProviderRegistry["Service"]),
-    ),
-    Layer.provide(
-      Layer.succeed(TextGeneration.TextGeneration, {
         generateReviewGuide: input.generate,
-      } as unknown as TextGeneration.TextGeneration["Service"]),
+      }),
     ),
     Layer.provide(ServerSettings.layerTest({ reviewGuidesEnabled: input.enabled ?? true })),
     Layer.provide(ServerConfig.layerTest(input.root, { prefix: "t3-review-guide-config-" })),

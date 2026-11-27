@@ -1,3 +1,4 @@
+import { WorkspaceThreadRecords } from "../../../src/workspace/project/store/workspaceThreadPorts.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -40,7 +41,6 @@ import * as TestClock from "effect/testing/TestClock";
 import { expect, vi } from "vite-plus/test";
 
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProcessRunner from "../../../src/platform/process/processRunner.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
@@ -2226,7 +2226,7 @@ it.layer(
             Layer.mergeAll(
               Layer.succeed(TerminalManager.TerminalManager, terminals),
               Layer.mock(ProjectService.ProjectService)({}),
-              Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              Layer.mock(WorkspaceThreadRecords)({
                 getThreadShell: () => Effect.succeed(null),
               }),
               ServerSettings.layerTest(),
@@ -2396,7 +2396,7 @@ it.layer(
           Layer.mergeAll(
             Layer.succeed(TerminalManager.TerminalManager, manager),
             Layer.mock(ProjectService.ProjectService)({}),
-            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            Layer.mock(WorkspaceThreadRecords)({
               getThreadShell: () => Effect.succeed(null),
             }),
             ServerSettings.layerTest(),

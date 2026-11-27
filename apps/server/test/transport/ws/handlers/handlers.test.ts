@@ -1,3 +1,5 @@
+import { WorkspaceThreadCommands } from "../../../../src/workspace/project/store/workspaceThreadPorts.ts";
+import { AssetFavicon, AssetTurnItems, AssetWorkspace } from "../../../../src/content/media/assetWorkspace.ts";
 import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
@@ -158,6 +160,10 @@ import { makeGitTerminalHandlers } from "../../../../src/transport/ws/handlers/g
 import { layerWsRpc } from "../../../../src/transport/ws/ws.ts";
 
 const layerBaseMocks = Layer.mergeAll(
+  Layer.mock(AssetFavicon)({}),
+  Layer.mock(AssetTurnItems)({}),
+  Layer.mock(AssetWorkspace)({}),
+  Layer.mock(WorkspaceThreadCommands)({}),
   Layer.mock(CommandAdmission)({}),
   Layer.mock(CommandDispatcher)({}),
   Layer.mock(AutomationGrants)({}),

@@ -34,7 +34,7 @@ import * as VcsStatusBroadcaster from "../../../../../src/workspace/source-contr
 import * as BackgroundPolicy from "../../../../../src/host/perception/BackgroundPolicy.ts";
 import * as ServerConfig from "../../../../../src/platform/config/ServerConfig.ts";
 import * as GitWorkflowService from "../../../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
-import * as RuntimePolicy from "../../../../../src/execution/engine/projects/RuntimePolicy.ts";
+import { NON_REPOSITORY_LOCAL_STATUS } from "../../../../../src/workspace/project/store/WorkspaceRuntimePolicy.ts";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 
 const TEST_EPOCH = DateTime.makeUnsafe("1970-01-01T00:00:00.000Z");
@@ -2631,7 +2631,7 @@ it.effect(
         assert.deepEqual(Array.from(scratchStatus), [
           {
             _tag: "snapshot",
-            local: RuntimePolicy.NON_REPOSITORY_LOCAL_STATUS,
+            local: NON_REPOSITORY_LOCAL_STATUS,
             remote: null,
           },
         ]);
@@ -2646,7 +2646,7 @@ it.effect(
         });
         assert.deepEqual(
           yield* broadcaster.refreshLocalStatus(realScratchDir),
-          RuntimePolicy.NON_REPOSITORY_LOCAL_STATUS,
+          NON_REPOSITORY_LOCAL_STATUS,
         );
         assert.equal((yield* broadcaster.refreshStatus(realScratchDir)).isRepo, false);
         yield* broadcaster.refreshAfterCheckout(realScratchDir);

@@ -30,7 +30,7 @@ import {
 } from "@exodus/contracts/workspace";
 
 import * as GitManager from "./GitManager.ts";
-import * as RuntimePolicy from "../../../../execution/engine/projects/RuntimePolicy.ts";
+import * as RuntimePolicy from "../../../project/store/WorkspaceRuntimePolicy.ts";
 import * as GitVcsDriver from "../driver/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../driver/VcsDriverRegistry.ts";
 import { withWorkspaceLease } from "../../../files/leases/workspaceLease.ts";

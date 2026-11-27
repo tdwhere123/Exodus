@@ -13,7 +13,6 @@ import {
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as DeviceService from "../../../workspace/device/service/DeviceService.ts";
 import * as PreviewManager from "../../../workspace/preview/session/Manager.ts";
-import * as ScheduledTaskService from "../../../legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import * as TerminalManager from "../../../workspace/terminal/Manager.ts";
 
 export class ResourceCleanupError extends Schema.TaggedError<ResourceCleanupError>()(
@@ -45,6 +44,12 @@ export class ResourceCleanupService extends Context.Reference<{
   }),
 }) {}
 
+export class ScheduledTaskCleanup extends Context.Reference<
+  (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>
+>("@exodus/server/execution/engine/reactions/ResourceCleanupService/ScheduledTaskCleanup", {
+  defaultValue: () => () => Effect.void,
+}) {}
+
 export const layer = Layer.effect(
   ResourceCleanupService,
   Effect.gen(function* () {
@@ -53,20 +58,9 @@ export const layer = Layer.effect(
     const devices = yield* DeviceService.DeviceService;
     const fileSystem = yield* FileSystem.FileSystem;
     const config = yield* ServerConfig.ServerConfig;
-    const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
+    const cleanupScheduledTasks = yield* ScheduledTaskCleanup;
     return {
-      cleanupScheduledTasks: Effect.fn("ResourceCleanupService.cleanupScheduledTasks")(function (
-        threadId: ThreadId,
-      ) {
-        return scheduledTasks
-          .deleteForThread(threadId)
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new ResourceCleanupError({ operation: "scheduled-tasks", threadId, cause }),
-            ),
-          );
-      }),
+      cleanupScheduledTasks,
       cleanupTerminals: Effect.fn("ResourceCleanupService.cleanupTerminals")(function (
         threadId: string,
       ) {

@@ -1,3 +1,4 @@
+import { layerHtmlPreviewBrowser, layerHtmlProjectFiles } from "../../../src/composition/startup/serverDependencies.ts";
 // @effect-diagnostics nodeBuiltinImport:off - plain local servers stand in for LAN services.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
@@ -68,6 +69,7 @@ const layerHtmlRender = (
   ),
 ) =>
   HtmlRender.layer.pipe(
+    Layer.provide(Layer.merge(layerHtmlPreviewBrowser, layerHtmlProjectFiles)),
     Layer.provide(
       Layer.succeed(
         PreviewBrowser.PreviewBrowser,

@@ -1,9 +1,9 @@
+import { WorkspaceThreadCommands } from "../../../../../src/workspace/project/store/workspaceThreadPorts.ts";
 import { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import * as ThreadManagementService from "../../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ProjectService from "../../../../../src/workspace/project/store/ProjectService.ts";
 import * as GitWorkflowService from "../../../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
 import { assertCheckoutIdle, busyThreadsInCheckout } from "../../../../../src/workspace/source-control/git/admission/sharedCheckoutGuard.ts";
@@ -83,7 +83,7 @@ describe("assertCheckoutIdle", () => {
           ],
         } as never),
       }),
-      Layer.mock(ThreadManagementService.ThreadManagementService)({
+      Layer.mock(WorkspaceThreadCommands)({
         getShellSnapshot: (options) =>
           options?.worktreePath !== undefined && input.failWorktreeLookup
             ? Effect.fail("worktree lookup failed" as never)

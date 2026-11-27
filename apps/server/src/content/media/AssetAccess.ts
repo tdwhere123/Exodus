@@ -60,12 +60,10 @@ import {
 } from "../attachment/threadAssetAuthorization.ts";
 import * as ServerConfig from "../../platform/config/ServerConfig.ts";
 import { findThemeBackground } from "../../host/settings/environmentTheme.ts";
-import * as Orchestrator from "../../execution/engine/commands/router/Orchestrator.ts";
 import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";
-import * as ProjectFaviconResolver from "../../workspace/project/store/ProjectFaviconResolver.ts";
 import { isWithinRoot } from "../../platform/filesystem/rootPath.ts";
-import * as WorkspacePaths from "../../workspace/files/fs/WorkspacePaths.ts";
-import { toHostDrivePath } from "../../workspace/files/fs/hostDrivePath.ts";
+import { AssetFavicon, AssetTurnItems, AssetWorkspace } from "./assetWorkspace.ts";
+import { toHostDrivePath } from "../../platform/filesystem/hostDrivePath.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import { builtInSourceControlDefinitions as sourceControlDefinitions } from "@exodus/source-control-definitions/registry";
 import { extractIcnsPng } from "./icns.ts";
@@ -286,8 +284,8 @@ const readToolOutputImage = Effect.fn("AssetAccess.readToolOutputImage")(functio
   readonly itemId: TurnItemId;
   readonly index: number;
 }) {
-  const orchestrator = yield* Orchestrator.OrchestratorV2;
-  const item = yield* orchestrator.getTurnItem(input);
+  const turnItems = yield* AssetTurnItems;
+  const item = yield* turnItems.getTurnItem(input);
   const image =
     item?.type === "dynamic_tool" ? toolOutputImages(item.output)[input.index] : undefined;
   return image?.data === undefined || image.data.length > MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH
@@ -319,12 +317,13 @@ const resolveCanonicalFile = Effect.fn("AssetAccess.resolveCanonicalFile")(funct
   filePath: string,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
-  const canonicalFile = yield* ProjectFaviconResolver.optionOnNotFound(
+  const workspacePaths = yield* AssetWorkspace;
+  const canonicalFile = yield* workspacePaths.optionOnNotFound(
     fileSystem.realPath(filePath),
   );
   if (Option.isNone(canonicalFile)) return null;
 
-  const info = yield* ProjectFaviconResolver.optionOnNotFound(fileSystem.stat(canonicalFile.value));
+  const info = yield* workspacePaths.optionOnNotFound(fileSystem.stat(canonicalFile.value));
   if (Option.isNone(info) || info.value.type !== "File") return null;
   const isServerInternalPath = yield* makeIsServerInternalPath;
   return (yield* isServerInternalPath(canonicalFile.value)) ? null : canonicalFile.value;
@@ -338,7 +337,7 @@ const resolveCanonicalWorkspaceFile = Effect.fn("AssetAccess.resolveCanonicalWor
     readonly previewBaseRelativePath?: string;
   }) {
     const fileSystem = yield* FileSystem.FileSystem;
-    const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
+    const workspacePaths = yield* AssetWorkspace;
     const resolved = yield* workspacePaths.resolveRelativePathWithinRoot(input).pipe(
       Effect.asSome,
       Effect.catchTags({
@@ -348,8 +347,8 @@ const resolveCanonicalWorkspaceFile = Effect.fn("AssetAccess.resolveCanonicalWor
     if (Option.isNone(resolved)) return null;
 
     const [canonicalRoot, canonicalFile] = yield* Effect.all([
-      ProjectFaviconResolver.optionOnNotFound(fileSystem.realPath(input.workspaceRoot)),
-      ProjectFaviconResolver.optionOnNotFound(fileSystem.realPath(resolved.value.absolutePath)),
+      workspacePaths.optionOnNotFound(fileSystem.realPath(input.workspaceRoot)),
+      workspacePaths.optionOnNotFound(fileSystem.realPath(resolved.value.absolutePath)),
     ]);
     if (Option.isNone(canonicalRoot) || Option.isNone(canonicalFile)) return null;
 
@@ -359,7 +358,7 @@ const resolveCanonicalWorkspaceFile = Effect.fn("AssetAccess.resolveCanonicalWor
 
     if (input.previewBaseRelativePath !== undefined) {
       // The opened entry's own folder may be hidden; nothing below it, or reached outside it, may.
-      const canonicalBase = yield* ProjectFaviconResolver.optionOnNotFound(
+      const canonicalBase = yield* workspacePaths.optionOnNotFound(
         fileSystem.realPath(path.join(canonicalRoot.value, input.previewBaseRelativePath)),
       );
       const belowBase = Option.isSome(canonicalBase)
@@ -370,7 +369,7 @@ const resolveCanonicalWorkspaceFile = Effect.fn("AssetAccess.resolveCanonicalWor
       if (!isPreviewDependencyPath(dependency, path)) return null;
     }
 
-    const info = yield* ProjectFaviconResolver.optionOnNotFound(
+    const info = yield* workspacePaths.optionOnNotFound(
       fileSystem.stat(canonicalFile.value),
     );
     if (Option.isNone(info) || info.value.type !== "File") return null;
@@ -511,7 +510,7 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
   }) {
     const path = yield* Path.Path;
     const fileSystem = yield* FileSystem.FileSystem;
-    const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
+    const workspacePaths = yield* AssetWorkspace;
     const relativePath = path.isAbsolute(input.requestedPath)
       ? path.relative(input.workspaceRoot, input.requestedPath)
       : input.requestedPath;
@@ -625,7 +624,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
 }) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
+  const workspacePaths = yield* AssetWorkspace;
   let expiresAt = (yield* Clock.currentTimeMillis) + ASSET_TOKEN_TTL_MS;
   let claims: AssetClaims;
   let fileName: string;
@@ -763,14 +762,14 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
             }),
         ),
       );
-      const faviconResolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
+      const favicons = yield* AssetFavicon;
       // A lookup in a half-cloned checkout would cache a miss that outlives the clone.
       // Once it lands, a miss cached before (by enrichment) is stale too.
-      if (input.projectCheckout === "cloned") yield* faviconResolver.invalidate(workspaceRoot);
+      if (input.projectCheckout === "cloned") yield* favicons.invalidate(workspaceRoot);
       const faviconPath =
         input.projectCheckout === "pending"
           ? null
-          : yield* faviconResolver
+          : yield* favicons
               .resolvePath(workspaceRoot, input.projectFaviconPath ?? undefined)
               .pipe(
                 Effect.mapError(

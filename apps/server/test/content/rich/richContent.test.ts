@@ -1,3 +1,4 @@
+import { layerRichContentSources } from "../../../src/composition/runtime/runtimeLayer.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Check the exact synchronous SHA-256 digest against known JSON bytes.
 import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -77,6 +78,7 @@ const modelSelection = {
   effort: "high",
 } as const;
 const dbServiceLayer = RichContentService.layer.pipe(
+  Layer.provide(layerRichContentSources),
   Layer.provideMerge(
     layerWithManagedFolders(
       Layer.mock(ManagedProjectFolders)({
@@ -216,6 +218,7 @@ it.effect(
       const dbPath = path.join(tempDir, "rich-content.sqlite");
       const sqliteFileLayer = NodeSqliteClient.layer({ filename: dbPath });
       const instanceOneLayer = RichContentService.layer.pipe(
+        Layer.provide(layerRichContentSources),
         Layer.provide(SourceAuthorization.layer.pipe(Layer.provide(layerNoScratchProjects))),
         Layer.provideMerge(sqliteFileLayer),
       );
@@ -257,6 +260,7 @@ it.effect(
       // Fresh SQLite + fresh RichContentService instance simulates restart (no LLM layer provided).
       const sqliteReloadLayer = NodeSqliteClient.layer({ filename: dbPath });
       const instanceTwoLayer = RichContentService.layer.pipe(
+        Layer.provide(layerRichContentSources),
         Layer.provide(SourceAuthorization.layer.pipe(Layer.provide(layerNoScratchProjects))),
         Layer.provideMerge(sqliteReloadLayer),
       );

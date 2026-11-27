@@ -8,7 +8,7 @@ import {
   ExodusDispatchEffect,
   ExodusWorkerAnswerEffect,
   nativeCommandReferences,
-} from "../binding/DispatchEffect.ts";
+} from "../../protocol/command/DispatchEffect.ts";
 import { blockedRestartThread } from "./startupBarriers.ts";
 
 export const unknownNativeEffectReason = "Native effect outcome is unknown after process loss.";

@@ -35,7 +35,7 @@ import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
 import * as TerminalManager from "../../../workspace/terminal/Manager.ts";
 import * as GitVcsDriver from "../../../workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
-import { sourceControlDefinitions } from "../../../composition/drivers/sourceControlDefinitions.ts";
+import { sourceControlDefinitions } from "../../../workspace/source-control/forge/sourceControlDefinitions.ts";
 import {
   legacyThreadPullRequestKey,
   threadPullRequestKeyOf,

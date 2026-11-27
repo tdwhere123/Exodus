@@ -22,6 +22,8 @@ import { userFacingDispatchErrorMessage } from "../../../execution/engine/policy
 import type { ThreadManagementService } from "../../../execution/engine/threads/ThreadManagementService.ts";
 import {
   RUN_TARGET_CHANGED,
+  taskError,
+  type ScheduledTaskTarget,
   type ScheduledTaskRow,
   type WebhookOrigin,
   decodeRow,
@@ -33,6 +35,8 @@ import {
   taskScanColumns,
   type makeScheduledTaskStore,
 } from "./scheduledTaskStore.ts";
+
+export { taskError, type ScheduledTaskTarget } from "./scheduledTaskStore.ts";
 
 const isOrchestratorDispatchError = Schema.is(OrchestratorDispatchError);
 
@@ -48,8 +52,6 @@ export function dispatchErrorMessage(cause: Cause.Cause<unknown>): string {
     ? (userFacingDispatchErrorMessage(failure.cause) ?? errorMessage(failure))
     : errorMessage(failure);
 }
-
-export type ScheduledTaskTarget = Pick<ScheduledTask, "projectId" | "threadId" | "createdAt">;
 
 /**
  * Clients that predate thread modes send none, and may send a thread loaded before the first run
@@ -72,14 +74,6 @@ export const isExpectedTarget = (
   (task?.projectId === expected.projectId &&
     task.threadId === expected.threadId &&
     task.createdAt === expected.createdAt);
-
-export function taskError(message: string, input?: { taskId?: ScheduledTaskId; cause?: unknown }) {
-  return new ScheduledTaskError({
-    message,
-    ...(input?.taskId === undefined ? {} : { taskId: input.taskId }),
-    ...(input?.cause === undefined ? {} : { cause: input.cause }),
-  });
-}
 
 // Reads every run row but only the queued runs' messages, so the cost per
 // due interval tracks the thread's run count, not its transcript.

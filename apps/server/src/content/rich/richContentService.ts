@@ -34,9 +34,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { deleteThreadHtmlAttachments } from "../attachment/managedAttachment.ts";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { type VerifiedHumanPrincipal } from "../../access/session/HumanPrincipal.ts";
+import { RichContentSources, type ToolExecutionCredential } from "./richContentSources.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
-import { readToolExecutionCaller, type ToolExecutionCredential } from "../../source/reader/personaAccess.ts";
-import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import {
   type BotCleanupDbResult,
   computePayloadDigest,
@@ -209,7 +208,12 @@ const resolveViewAuthor = Effect.fn("RichContentService.resolveViewAuthor")(func
     const { author, conversationId, projectId = null, roomId = null, workItemId = null } = input;
     return { author, conversationId, projectId, roomId, workItemId };
   }
-  const caller = yield* readToolExecutionCaller(sourceAuth, input.credential, ExodusUiToolName);
+  const sources = yield* RichContentSources;
+  const caller = yield* sources.readToolExecutionCaller(
+    sourceAuth,
+    input.credential,
+    ExodusUiToolName,
+  );
   if (caller === undefined) return yield* Effect.fail(createDenied);
   const context = yield* readBotViewContext(caller);
   if (context === undefined || (yield* checkLiveBotAuthorStatus(context.author)) !== null) {
@@ -330,8 +334,9 @@ const commitActionReceiptInTx = Effect.fn("RichContentService.commitActionReceip
   if (!scopeCheck.ok) {
     return yield* failAction(scopeFailureToActionError(envelope.viewId, scopeCheck.failure));
   }
+  const sources = yield* RichContentSources;
   for (const ref of latestView.referencedSources) {
-    const source = yield* lookupFormalSource(ref.sourceId);
+    const source = yield* sources.lookupFormalSource(ref.sourceId);
     if (source !== undefined) {
       if (scopeCheck.callerState !== undefined) {
         const decision = yield* sourceAuth.authorizeSourceRead(
@@ -454,10 +459,13 @@ const runSubmitAction = Effect.fn("RichContentService.submitAction")(function* (
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const sourceAuth = yield* SourceAuthorization;
+  const sources = yield* RichContentSources;
   const provideSql = Effect.provideService(SqlClient.SqlClient, sql);
+  const provideSources = Effect.provideService(RichContentSources, sources);
   const mapFault = <A, E, R>(eff: Effect.Effect<A, E, R>) =>
     eff.pipe(
       provideSql,
+      provideSources,
       Effect.mapError(() => internalFault),
     );
   const fsDeps: AttachmentCleanupDeps = {
@@ -470,12 +478,17 @@ const make = Effect.gen(function* () {
     createView: (input: CreateRichViewInput) =>
       sql.withTransaction(runCreateView(input, sourceAuth)).pipe(
         provideSql,
+        provideSources,
         Effect.mapError((error): CreateViewFailure =>
           error === createDenied ? createDenied : mapCreateFailure(error),
         ),
       ),
     reviseView: (input: ReviseRichViewInput) =>
-      runReviseView(input, sourceAuth).pipe(provideSql, Effect.mapError(mapCreateFailure)),
+      runReviseView(input, sourceAuth).pipe(
+        provideSql,
+        provideSources,
+        Effect.mapError(mapCreateFailure),
+      ),
     invalidateView: (viewId: RichViewId) =>
       mapFault(
         DateTime.now.pipe(
@@ -500,7 +513,11 @@ const make = Effect.gen(function* () {
       ),
     replayView: (input: ReplayRichViewInput) => mapFault(runReplayView(input, sourceAuth)),
     submitAction: (input: SubmitRichActionInput) =>
-      runSubmitAction(input, sql, sourceAuth).pipe(provideSql, Effect.mapError(mapActionFailure)),
+      runSubmitAction(input, sql, sourceAuth).pipe(
+        provideSql,
+        provideSources,
+        Effect.mapError(mapActionFailure),
+      ),
     cleanupForBot: (botId: BotId) =>
       mapFault(
         deletePrivateViewsForBotInTx(botId).pipe(

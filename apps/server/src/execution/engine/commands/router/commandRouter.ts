@@ -14,7 +14,7 @@ import type * as Ref from "effect/Ref";
 
 import type { ServerSettingsService } from "../../../../host/settings/serverSettings.ts";
 import type { TaskFolderStore } from "../../../../workspace/files/fs/TaskFolderStore.ts";
-import { readPullRequestWatchBinding } from "../../../../legacy-ade/pull-request-watch/PullRequestWakeAuthorization.ts";
+import { PullRequestWatchPort } from "../../policy/pullRequestWatchPort.ts";
 import type { CheckpointServiceV2 } from "../../checkpoints/CheckpointService.ts";
 import type { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
 import type { ContextHandoffServiceV2 } from "../../continuity/ContextHandoffService.ts";
@@ -86,8 +86,11 @@ const assertNativeWatchTarget = Effect.fn("Orchestrator.assertNativeWatchTarget"
 ) {
   if (command.watching) {
     const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-    if (Option.isNone(sql) ||
-        (yield* readPullRequestWatchBinding(sql.value, command.threadId).pipe(mapDispatchError(command))) !== undefined) {
+    const watch = yield* PullRequestWatchPort;
+    if (
+      Option.isNone(sql) ||
+      (yield* watch.classifyTarget(sql.value, command.threadId).pipe(mapDispatchError(command))) !== "native"
+    ) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,

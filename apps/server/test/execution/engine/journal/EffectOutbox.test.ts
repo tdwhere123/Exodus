@@ -6,7 +6,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import { nativeCommandReferences } from "../../../../src/execution/binding/DispatchEffect.ts";
+import { nativeCommandReferences } from "../../../../src/protocol/command/DispatchEffect.ts";
 import { unknownNativeEffectReason } from "../../../../src/execution/recovery/nativeEffectRecovery.ts";
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
 import { EffectOutboxV2, EFFECT_RECOVERY_CLASS, layer } from "../../../../src/execution/engine/journal/EffectOutbox.ts";

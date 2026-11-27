@@ -3,9 +3,13 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
-import type * as DateTime from "effect/DateTime";
+import { CommandId, type ProjectId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
+import type { EventSinkV2 } from "../../commit/EventSink.ts";
+import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
+import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 
@@ -238,3 +242,67 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
   }
   return { events, effects };
 });
+
+export function makeDeleteProjectThread(deps: {
+  readonly threadProjections: Pick<ProjectionStoreV2["Service"], "getThreadRecords" | "getThreadAttachmentIds">;
+  readonly eventSink: Pick<EventSinkV2["Service"], "commitCommand">;
+  readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
+  readonly threadCommands: Pick<ThreadCommandExecutor["Service"], "withDeletionLock" | "withLock">;
+}) {
+  const { threadProjections, eventSink, idAllocator, threadCommands } = deps;
+  const deleteChildThread = Effect.fn("ThreadDeletion.deleteProjectThread")(function* (
+    input: { readonly projectId: ProjectId; readonly commandId: CommandId; readonly threadId: ThreadId },
+  ) {
+    const { threadId } = input;
+    const projection = yield* threadProjections.getThreadRecords(threadId, [
+      "runs",
+      "attempts",
+      "nodes",
+      "runtimeRequests",
+      "subagents",
+      "providerSessions",
+    ]);
+    if (projection.thread.deletedAt !== null || projection.thread.projectId !== input.projectId) {
+      return;
+    }
+    const command = {
+      type: "thread.delete" as const,
+      commandId: CommandId.make(`${input.commandId}:delete-thread:${threadId}`),
+      threadId,
+    };
+    const now = yield* DateTime.now;
+    const plan = yield* planThreadDeletion({
+      command,
+      projection,
+      attachmentIds: yield* threadProjections.getThreadAttachmentIds(threadId),
+      now,
+      idAllocator,
+    });
+    const committed = yield* eventSink.commitCommand({
+      commandId: command.commandId,
+      commandType: command.type,
+      threadId,
+      acceptedAt: now,
+      events: plan.events,
+      effects: plan.effects,
+    });
+    if (
+      committed.receipt.threadId !== command.threadId ||
+      committed.receipt.commandType !== command.type
+    ) {
+      return yield* Effect.fail("The thread deletion command ID belongs to a different command.");
+    }
+    if (committed.receipt.status === "rejected") {
+      return yield* Effect.fail(
+        committed.receipt.error ?? "Thread deletion was previously rejected.",
+      );
+    }
+  });
+
+  return Effect.fn("ThreadDeletion.lockedDeleteProjectThread")(
+    (input: Parameters<typeof deleteChildThread>[0]) =>
+      threadCommands.withDeletionLock(
+        threadCommands.withLock(input.threadId, deleteChildThread(input)),
+      ),
+  );
+}

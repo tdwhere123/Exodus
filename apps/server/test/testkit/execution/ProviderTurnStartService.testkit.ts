@@ -1,3 +1,5 @@
+import { WorkspaceThreadRecords } from "../../../src/workspace/project/store/workspaceThreadPorts.ts";
+import { WorkspaceTextGeneration } from "../../../src/workspace/source-control/forge/workspaceTextGeneration.ts";
 import { SourceControlProviderError, SourceControlProviderKind } from "@exodus/contracts/workspace";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -9,10 +11,7 @@ import * as VcsProjectConfig from "../../../src/workspace/source-control/git/dri
 import * as VcsProcess from "../../../src/workspace/source-control/git/driver/VcsProcess.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import * as ProjectSetupScriptRunner from "../../../src/workspace/project/worktrees/ProjectSetupScriptRunner.ts";
-import * as ProviderRegistry from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as SourceControlProviderRegistry from "../../../src/workspace/source-control/forge/SourceControlProviderRegistry.ts";
-import * as TextGeneration from "../../../src/execution/provider/text-generation/TextGeneration.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as PullRequestService from "../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
 import * as Effect from "effect/Effect";
@@ -56,10 +55,9 @@ export const layerRealGit = GitWorkflow.layer.pipe(
             }),
           ),
       }),
-      Layer.mock(TextGeneration.TextGeneration)({}),
-      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(WorkspaceTextGeneration)({}),
       Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
-      Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+      Layer.mock(WorkspaceThreadRecords)({}),
       Layer.mock(ProjectStore.ProjectStoreV2)({}),
       Layer.mock(PullRequestService.PullRequestService)({}),
       ServerSettings.layerTest(),

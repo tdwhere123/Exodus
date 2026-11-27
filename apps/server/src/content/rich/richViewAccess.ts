@@ -24,7 +24,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as HumanPrincipal from "../../access/session/HumanPrincipal.ts";
 import * as SourceAuthorization from "../../access/disclosure/SourceAuthorization.ts";
 import { decodeSnapshotDisclosurePins } from "../../access/disclosure/sourceDisclosureStore.ts";
-import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import {
   type LiveBindingState,
   isRoomMemberActive,
@@ -34,6 +33,7 @@ import {
   readProjectGrantStatus,
   readRoomExists,
 } from "./richContentStore.ts";
+import { RichContentSources } from "./richContentSources.ts";
 import { toRichViewInvalidationReason } from "./richContentValidation.ts";
 
 const decodeReplayedView = Schema.decodeUnknownSync(RichReplayedViewSchema);
@@ -237,7 +237,7 @@ const evaluateReplayComponent = Effect.fn("RichContentService.evaluateReplayComp
     reason,
   });
 
-  const source = yield* lookupFormalSource(component.sourceRef.sourceId);
+  const source = yield* (yield* RichContentSources).lookupFormalSource(component.sourceRef.sourceId);
   if (source === undefined) return invalidate("not_found");
   if (source.deletedAt !== null) return invalidate("deleted");
   if (source.revision !== component.sourceRef.revision) return invalidate("revision_mismatch");

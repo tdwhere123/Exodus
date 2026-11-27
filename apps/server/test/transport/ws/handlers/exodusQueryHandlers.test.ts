@@ -1,3 +1,4 @@
+import { layerRichContentSources } from "../../../../src/composition/runtime/runtimeLayer.ts";
 import { assert, expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
@@ -202,7 +203,7 @@ const basePhysicalProjectionLayer = physicalResourceProjectionLayer.pipe(
 const serviceLayer = CommandDispatch.layerCommandDispatcher.pipe(
   Layer.provideMerge(
     Layer.mergeAll(
-      RichContentService.layer,
+      RichContentService.layer.pipe(Layer.provide(layerRichContentSources)),
       ObservationQuery.layer,
       UsageAttribution.layer,
       MilestoneDeepLink.layer,
@@ -212,7 +213,7 @@ const serviceLayer = CommandDispatch.layerCommandDispatcher.pipe(
       LifecycleService.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
-            RichContentService.layer,
+            RichContentService.layer.pipe(Layer.provide(layerRichContentSources)),
             layerBotLifecycleParticipants,
             nativeLayer,
             IdAllocator.layer,

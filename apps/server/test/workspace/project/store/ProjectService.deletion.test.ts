@@ -1,3 +1,4 @@
+import { layerProjectCommandPersistence, layerWorkspaceThreadRecords } from "../../../../src/composition/runtime/runtimeLayer.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -43,6 +44,7 @@ const layerServices = Layer.mergeAll(
   ProjectStore.layer,
   IdAllocator.layer,
   ThreadCommandExecutor.layer,
+  layerWorkspaceThreadRecords,
   Layer.succeed(WorkspacePaths.WorkspacePaths, {
     normalizeWorkspaceRoot: (workspaceRoot) => Effect.succeed(workspaceRoot),
     resolveRelativePathWithinRoot: ({ workspaceRoot, relativePath }) =>
@@ -156,7 +158,8 @@ it.effect("retries a partial project deletion without repeating child events or 
         }),
       });
       const service = yield* ProjectService.make.pipe(
-        Effect.provideService(EventSink.EventSinkV2, failingEventSink),
+        Effect.provide(layerProjectCommandPersistence),
+      Effect.provideService(EventSink.EventSinkV2, failingEventSink),
       );
       const input = { commandId, projectId, force: true };
       const failure = yield* service.delete(input).pipe(Effect.flip);
@@ -267,7 +270,7 @@ it.effect("queues attachment cleanup when deleting a project and its threads", (
     const sql = yield* SqlClient.SqlClient;
     const eventSink = yield* EventSink.EventSinkV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const service = yield* ProjectService.make;
+    const service = yield* ProjectService.make.pipe(Effect.provide(layerProjectCommandPersistence));
     const projectId = ProjectId.make("project:attachment-deletion");
     const threadId = ThreadId.make("thread:attachment-deletion");
     const commandId = CommandId.make("command:attachment-deletion");
@@ -344,7 +347,7 @@ it.effect("rejects a child deletion command ID already accepted for an unrelated
     yield* Effect.gen(function* () {
       const eventSink = yield* EventSink.EventSinkV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const service = yield* ProjectService.make;
+      const service = yield* ProjectService.make.pipe(Effect.provide(layerProjectCommandPersistence));
       yield* eventSink.write({ events: [nativeThreadCreated(projectId, threadId)] });
       const accepted = yield* eventSink.commitCommand({
         commandId: CommandId.make(`${commandId}:delete-thread:${threadId}`),
@@ -391,7 +394,7 @@ it.effect("deletes a project without force once its threads are deleted", () =>
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
-      const service = yield* ProjectService.make;
+      const service = yield* ProjectService.make.pipe(Effect.provide(layerProjectCommandPersistence));
       yield* eventSink.write({ events: [nativeThreadCreated(projectId, threadId)] });
       const early = yield* service
         .delete({ commandId: CommandId.make("command:emptied:early"), projectId })
@@ -449,7 +452,7 @@ it.effect.each([
       yield* seedProject(projectId);
 
       yield* Effect.gen(function* () {
-        const service = yield* ProjectService.make;
+        const service = yield* ProjectService.make.pipe(Effect.provide(layerProjectCommandPersistence));
         const serverSettings = yield* ServerSettings.ServerSettingsService;
         yield* serverSettings.updateSettings({
           projectSettingsOverrides: {

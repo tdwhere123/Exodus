@@ -1,3 +1,4 @@
+import { SpeechTextGeneration } from "../../../../src/content/media/speech/lexicon/postProcessing.ts";
 import { encodeSpeechPcmRequest } from "@exodus/shared/speech";
 // @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalFetchInEffect:off - real HTTP streaming boundary test.
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
@@ -35,8 +36,6 @@ import type * as NetAddress from "effect/net/NetAddress";
 import * as SpeechService from "../../../../src/content/media/speech/engine/SpeechService.ts";
 import * as CloudSpeech from "../../../../src/content/media/speech/engine/CloudSpeech.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
-import * as TextGeneration from "../../../../src/execution/provider/text-generation/TextGeneration.ts";
-import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import { speechHttpApiLayer } from "../../../../src/transport/http/routes/speechHttp.ts";
 
 const decodeSessionId = Schema.decodeUnknownSync(AuthSessionId);
@@ -55,21 +54,10 @@ const principal = (...scopes: AuthEnvironmentScope[]) =>
 
 const dependencies = Layer.mergeAll(
   Layer.mock(CloudSpeech.CloudSpeech)({}),
-  Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
   Layer.mock(ServerSettings.ServerSettingsService)({
     getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
   }),
-  Layer.succeed(
-    TextGeneration.TextGeneration,
-    TextGeneration.TextGeneration.of({
-      generateCommitMessage: () => Effect.die("not used"),
-      generatePrContent: () => Effect.die("not used"),
-      generateBranchName: () => Effect.die("not used"),
-      generateThreadTitle: () => Effect.die("not used"),
-      generateReviewGuide: () => Effect.die("not used"),
-      generateTranscriptionPostProcessing: () => Effect.die("not used"),
-    }),
-  ),
+  Layer.mock(SpeechTextGeneration)({ getProviders: Effect.succeed([]) }),
 );
 
 effectIt.live("rejects oversized chunked audio without invoking transcription", () =>
@@ -388,23 +376,16 @@ effectIt.effect("tells the client why transcript cleanup failed", () =>
     const detail = "OpenCode returned invalid structured output.";
     const failingCleanup = Layer.mergeAll(
       dependencies,
-      Layer.succeed(
-        TextGeneration.TextGeneration,
-        TextGeneration.TextGeneration.of({
-          generateCommitMessage: () => Effect.die("not used"),
-          generatePrContent: () => Effect.die("not used"),
-          generateBranchName: () => Effect.die("not used"),
-          generateThreadTitle: () => Effect.die("not used"),
-          generateReviewGuide: () => Effect.die("not used"),
-          generateTranscriptionPostProcessing: () =>
-            Effect.fail(
-              new TextGenerationError({
-                operation: "generateTranscriptionPostProcessing",
-                detail,
-              }),
-            ),
-        }),
-      ),
+      Layer.succeed(SpeechTextGeneration, {
+        getProviders: Effect.succeed([]),
+        generateTranscriptionPostProcessing: () =>
+          Effect.fail(
+            new TextGenerationError({
+              operation: "generateTranscriptionPostProcessing",
+              detail,
+            }),
+          ),
+      }),
     );
     const { handler, dispose } = HttpRouter.toWebHandler(
       HttpApiBuilder.layer(HttpApi.make("environment").add(EnvironmentVoiceHttpApi)).pipe(

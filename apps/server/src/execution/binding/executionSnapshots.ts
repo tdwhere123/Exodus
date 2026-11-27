@@ -5,12 +5,33 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ExecutionSnapshot, type ExecutionSnapshotId } from "@exodus/contracts/execution";
+import { ExecutionSnapshot, type ExecutionSnapshotId, type PersonaVersionRefs } from "@exodus/contracts/execution";
 import { SourceRevisionRef } from "@exodus/contracts/source";
+import type { SqlError } from "effect/sql/SqlError";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 
 import { noPersonaVersions } from "../context/stableContext.ts";
-import { PersonaDocuments } from "../../bot/persona/storage/PersonaDocuments.ts";
+
+type PersonaVersionError = Error & {
+  readonly _tag:
+    | "PersonaIntegrityError"
+    | "PersonaStorageError"
+    | "PersonaDocumentTooLargeError"
+    | "PersonaKindNotWritableError"
+    | "PersonaRevisionNotFoundError";
+};
+
+/** @effect-expect-leaking SqlClient */
+export class SnapshotPersonaVersions extends Context.Service<
+  SnapshotPersonaVersions,
+  {
+    readonly resolveVersionRefs: (botId: BotId) => Effect.Effect<
+      PersonaVersionRefs,
+      SqlError | PersonaVersionError,
+      SqlClient.SqlClient
+    >;
+  }
+>()("@exodus/server/execution/binding/executionSnapshots/SnapshotPersonaVersions") {}
 
 const StoredExecutionSnapshot = Schema.Struct({
   ...ExecutionSnapshot.fields,
@@ -59,7 +80,7 @@ export const freezeExecutionSnapshot = Effect.fn("ExodusExecutionSnapshots.freez
       if (binding === undefined) return false;
       let personaVersionRefs = noPersonaVersions;
       if (binding.kind !== "ephemeral_worker") {
-        const documents = yield* Effect.serviceOption(PersonaDocuments);
+        const documents = yield* Effect.serviceOption(SnapshotPersonaVersions);
         if (Option.isNone(documents)) return false;
         personaVersionRefs = yield* documents.value.resolveVersionRefs(binding.botId);
       }

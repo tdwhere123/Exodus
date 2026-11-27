@@ -33,7 +33,7 @@ import { PeerLinks } from "../../../../src/host/connection/peer/PeerLinks.ts";
 import { RemoteDelegation } from "../../../../src/host/connection/peer/RemoteDelegation.ts";
 import { PreviewManager } from "../../../../src/workspace/preview/session/Manager.ts";
 import { Workflows } from "../../../../src/workflow/run/Workflows.ts";
-import { PreviewBrowser } from "../../../../src/workspace/preview/browser/PreviewBrowser.ts";
+import { HtmlPreviewBrowser } from "../../../../src/content/artifact/HtmlRender.ts";
 import { ManagedProjectFolders } from "../../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { ProjectCloneTracker } from "../../../../src/workspace/project/clone/ProjectCloneTracker.ts";
 import { ProjectService } from "../../../../src/workspace/project/store/ProjectService.ts";
@@ -72,7 +72,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(PeerLinkRequests)({}),
   Layer.mock(PeerLinks)({}),
   Layer.mock(PreviewAutomationBroker)({}),
-  Layer.mock(PreviewBrowser)({}),
+  Layer.mock(HtmlPreviewBrowser)({ noSandbox: false }),
   Layer.mock(PreviewManager)({}),
   Layer.mock(Workflows)({}),
   Layer.mock(ProjectCloneTracker)({}),

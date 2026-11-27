@@ -1,3 +1,4 @@
+import { WorkspaceThreadRecords } from "../../../../src/workspace/project/store/workspaceThreadPorts.ts";
 import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
 import { ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ProjectTrackedFolder } from "@exodus/contracts/workspace";
@@ -7,7 +8,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import * as GitWorkflowService from "../../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
@@ -83,7 +83,7 @@ export const layerTaskFoldersWithGit = (state: TaskFoldersTestState) => {
               workspaceRoot === state.workspaceRoot ? Option.some(project()) : Option.none(),
             ),
         }),
-        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+        Layer.mock(WorkspaceThreadRecords)({
           getThreadShell: () =>
             Effect.succeed(
               state.thread === null

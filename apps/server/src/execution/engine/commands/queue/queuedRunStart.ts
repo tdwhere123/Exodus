@@ -54,6 +54,7 @@ import {
   mapProjectionError,
   type OrchestratorProjectionError,
 } from "../router/errors.ts";
+import { PullRequestWatchPort } from "../../policy/pullRequestWatchPort.ts";
 import {
   currentPullRequestWatchWake,
   isStalePullRequestWatchWake,
@@ -514,7 +515,8 @@ export function makeQueuedRunStart({
       staleWakes: ReadonlySet<RunId>,
     ) {
       const threadId = projection.thread.id;
-      const currentWake = currentPullRequestWatchWake(projection, queuedRun);
+      const watch = yield* PullRequestWatchPort;
+      const currentWake = currentPullRequestWatchWake(projection, queuedRun, watch.combineWakes);
       const queuedMessage =
         currentWake ??
         projection.messages.find((message) => message.id === queuedRun.userMessageId);

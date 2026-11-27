@@ -30,7 +30,7 @@ import * as PullRequestService from "../../../workspace/source-control/pull-requ
 import { makeLinkedThreadsChangeDetector } from "../../../workspace/source-control/pull-request/core/linkedThreads.ts";
 import * as RepositoryIdentityResolver from "../../../workspace/project/store/RepositoryIdentityResolver.ts";
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
-import { sourceControlDefinitions } from "../../../composition/drivers/sourceControlDefinitions.ts";
+import { sourceControlDefinitions } from "../../../workspace/source-control/forge/sourceControlDefinitions.ts";
 import { makeNoPullRequestRechecks } from "../policy/noPullRequestRechecks.ts";
 import {
   threadPullRequestKeysEqual,

@@ -1,3 +1,4 @@
+import { layerRichContentSources, layerSnapshotPersonaVersions } from "../../../src/composition/runtime/runtimeLayer.ts";
 import { assert, it } from "@effect/vitest";
 import {
   EventId,
@@ -87,11 +88,15 @@ const testLayer = Layer.unwrap(
     );
     const domains = Layer.mergeAll(
       admissionLayer,
-      Persona.layer,
       layerBotLifecycleParticipants,
       native,
       IdAllocator.layer,
-      RichContentService.layer.pipe(Layer.provideMerge(authorization)),
+      RichContentService.layer.pipe(
+        Layer.provide(layerRichContentSources),
+        Layer.provideMerge(authorization),
+      ),
+    ).pipe(
+      Layer.provideMerge(layerSnapshotPersonaVersions.pipe(Layer.provideMerge(Persona.layer))),
     );
     return layer.pipe(
       Layer.provideMerge(domains),

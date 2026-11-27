@@ -1,3 +1,4 @@
+import { layerAssetFavicon, layerAssetTurnItems, layerAssetWorkspace } from "../../../src/composition/startup/serverDependencies.ts";
 // @effect-diagnostics nodeBuiltinImport:off - tests inject swaps at the native open boundary.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -115,7 +116,7 @@ const oversizedScreenshotItem = {
   },
 };
 
-const layerTest = Layer.mergeAll(
+const layerAssetDependencies = Layer.mergeAll(
   layerReaderDatabase,
   NodeHttpPlatform.layer,
   Layer.mock(Orchestrator.OrchestratorV2)({
@@ -140,6 +141,10 @@ const layerTest = Layer.mergeAll(
   ),
   WorkspacePreviewRevisions.layer,
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+
+const layerTest = Layer.mergeAll(layerAssetWorkspace, layerAssetFavicon, layerAssetTurnItems).pipe(
+  Layer.provideMerge(layerAssetDependencies),
+);
 
 describe("AssetAccess", () => {
   describe("readPreviewHtml", () => {

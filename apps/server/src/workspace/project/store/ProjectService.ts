@@ -1,4 +1,4 @@
-import { CommandId, ProjectId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import { CommandId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   PROJECT_TRACKED_FOLDERS_MAX,
   type OrchestrationProjectShell,
@@ -24,20 +24,15 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import { withCommandMetrics } from "../../../platform/observability/Metrics.ts";
-import * as EventSink from "../../../execution/engine/commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import * as ProjectionStore from "../../../execution/engine/projection/ProjectionStore.ts";
 import {
   decodeProjectCommandRejection,
   encodeProjectCommandRejection,
   planProjectCommand,
   type ProjectCommand,
 } from "./ProjectCommands.ts";
+import { ProjectCommandPersistence, WorkspaceThreadRecords } from "./workspaceThreadPorts.ts";
 import * as ProjectStore from "./ProjectStore.ts";
-import * as ThreadCommandExecutor from "../../../execution/engine/commit/ThreadCommandExecutor.ts";
-import { planThreadDeletion } from "../../../execution/engine/commands/thread/ThreadDeletion.ts";
-import * as ServerSettings from "../../../host/settings/serverSettings.ts";
-import { deletedProjectOverridePatch } from "../../../execution/provider/installation/ProjectSettingsOverrideSweep.ts";
 import { makeIsManagedWorktreePath } from "../../files/leases/worktreesDirectory.ts";
 import * as ProcessRunner from "../../../platform/process/processRunner.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
@@ -193,11 +188,9 @@ export const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
   const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
-  const threadProjections = yield* ProjectionStore.ProjectionStoreV2;
-  const eventSink = yield* EventSink.EventSinkV2;
+  const threadRecords = yield* WorkspaceThreadRecords;
+  const eventSink = yield* ProjectCommandPersistence;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
-  const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
-  const serverSettings = yield* ServerSettings.ServerSettingsService;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
@@ -499,7 +492,7 @@ export const make = Effect.gen(function* () {
       if (yield* fileSystem.exists(cwd).pipe(Effect.orElseSucceed(() => true))) return cwd;
       if (!(yield* isManagedWorktreePath(cwd))) return cwd;
       const snapshot = yield* Effect.flatten(
-        threadProjections.readShellSnapshot({ worktreePath: cwd }),
+        threadRecords.readShellSnapshot({ worktreePath: cwd }),
       );
       const thread = [...snapshot.threads, ...snapshot.archivedThreads].find(
         (candidate) => candidate.branch !== null,
@@ -651,60 +644,11 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const deleteChildThread = Effect.fn("ProjectService.deleteChildThread")(function* (
-    input: ProjectDeleteInput,
-    threadId: ThreadId,
-  ) {
-    const projection = yield* threadProjections.getThreadRecords(threadId, [
-      "runs",
-      "attempts",
-      "nodes",
-      "runtimeRequests",
-      "subagents",
-      "providerSessions",
-    ]);
-    if (projection.thread.deletedAt !== null || projection.thread.projectId !== input.projectId) {
-      return;
-    }
-    const command = {
-      type: "thread.delete" as const,
-      commandId: CommandId.make(`${input.commandId}:delete-thread:${threadId}`),
-      threadId,
-    };
-    const now = yield* DateTime.now;
-    const plan = yield* planThreadDeletion({
-      command,
-      projection,
-      attachmentIds: yield* threadProjections.getThreadAttachmentIds(threadId),
-      now,
-      idAllocator,
-    });
-    const committed = yield* eventSink.commitCommand({
-      commandId: command.commandId,
-      commandType: command.type,
-      threadId,
-      acceptedAt: now,
-      events: plan.events,
-      effects: plan.effects,
-    });
-    if (
-      committed.receipt.threadId !== command.threadId ||
-      committed.receipt.commandType !== command.type
-    ) {
-      return yield* Effect.fail("The thread deletion command ID belongs to a different command.");
-    }
-    if (committed.receipt.status === "rejected") {
-      return yield* Effect.fail(
-        committed.receipt.error ?? "Thread deletion was previously rejected.",
-      );
-    }
-  });
-
   const deleteChildThreads = Effect.fn("ProjectService.deleteChildThreads")(function* (
     input: ProjectDeleteInput,
   ) {
     const { projectId } = input;
-    const snapshot = yield* threadProjections
+    const snapshot = yield* threadRecords
       .getShellSnapshot({ projectId })
       .pipe(
         Effect.mapError(
@@ -722,8 +666,7 @@ export const make = Effect.gen(function* () {
     yield* Effect.forEach(
       projectThreads,
       (thread) =>
-        threadCommands
-          .withDeletionLock(threadCommands.withLock(thread.id, deleteChildThread(input, thread.id)))
+        eventSink.deleteChildThread({ projectId, commandId: input.commandId, threadId: thread.id })
           .pipe(
             Effect.mapError(
               (cause) =>
@@ -733,25 +676,6 @@ export const make = Effect.gen(function* () {
       { concurrency: 1, discard: true },
     );
   });
-
-  // Best-effort cleanup releases disabled instances kept alive by overrides; crashes have no replay to revisit deletion.
-  const clearProjectSettingsOverrides = (projectId: ProjectId) =>
-    serverSettings.getSettings.pipe(
-      Effect.flatMap(({ projectSettingsOverrides }) =>
-        serverSettings.updateSettings({
-          projectSettingsOverrides: {
-            [projectId]: deletedProjectOverridePatch(projectSettingsOverrides[projectId]),
-          },
-        }),
-      ),
-      Effect.asVoid,
-      Effect.catchCause((cause) =>
-        Effect.logWarning(
-          `Failed to clear settings overrides for deleted project ${projectId}.`,
-          cause,
-        ),
-      ),
-    );
 
   const deleteProject: ProjectService["Service"]["delete"] = Effect.fn("ProjectService.delete")(
     function* (input) {
@@ -768,7 +692,7 @@ export const make = Effect.gen(function* () {
       }
       yield* commit({ type: "project.delete", commandId: input.commandId, projectId });
       if (isFirstDelete) {
-        yield* clearProjectSettingsOverrides(projectId);
+        yield* eventSink.clearProjectSettingsOverrides(projectId);
       }
       yield* projectEnrichment.invalidate([existing.value.workspaceRoot]);
       return yield* readCommitted(projectId);
@@ -860,6 +784,4 @@ export const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(ProjectService, make).pipe(
-  Layer.provide(ThreadCommandExecutor.layer),
-);
+export const layer = Layer.effect(ProjectService, make);

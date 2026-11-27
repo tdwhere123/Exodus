@@ -1,3 +1,10 @@
+import {
+  PullRequestWatchFactWriteError,
+  PullRequestWatchPort,
+  type PullRequestWatchPortShape,
+} from "../../execution/engine/policy/pullRequestWatchPort.ts";
+import { readPullRequestWatchBinding, verifyAndRecordWakeAuthorization } from "../../legacy-ade/pull-request-watch/PullRequestWakeAuthorization.ts";
+import { combinePullRequestWatchWakes } from "../../legacy-ade/pull-request-watch/pullRequestWatch.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -11,10 +18,7 @@ import {
 } from "../../host/connection/relay/config/config.ts";
 import * as PullRequestWatchReactor from "../../legacy-ade/pull-request-watch/PullRequestWatchReactor.ts";
 import { writePullRequestWatchFactsInTx } from "../../legacy-ade/pull-request-watch/pullRequestWatchDelivery.ts";
-import {
-  PullRequestWatchFactCommitError,
-  PullRequestWatchFactCommitParticipant,
-} from "../../legacy-ade/pull-request-watch/pullRequestWatchFacts.ts";
+import { PullRequestWatchFactBatch } from "../../legacy-ade/pull-request-watch/pullRequestWatchFacts.ts";
 import * as PullRequestWatchService from "../../legacy-ade/pull-request-watch/PullRequestWatchService.ts";
 import * as ScheduledTaskService from "../../legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import * as RelayDeliveryProof from "../../legacy-ade/scheduled-tasks/webhook/RelayDeliveryProof.ts";
@@ -23,17 +27,35 @@ import * as OrchestrationEventStore from "../../platform/sqlite/OrchestrationEve
 import * as RuntimeLayer from "../runtime/runtimeLayer.ts";
 
 export const layerPullRequestWatchFactCommit = Layer.effect(
-  PullRequestWatchFactCommitParticipant,
+  PullRequestWatchPort,
   Effect.map(
     OrchestrationEventStore.OrchestrationEventStore,
-    ({ notifyExodusCommitted }): typeof PullRequestWatchFactCommitParticipant.Service =>
-      (events, batch) =>
+    ({ notifyExodusCommitted }): PullRequestWatchPortShape => ({
+      classifyTarget: Effect.fn("PullRequestWatchPort.classifyTarget")((sql, threadId) =>
+        readPullRequestWatchBinding(sql, threadId).pipe(
+          Effect.map((binding): "native" | "exodus" =>
+            binding === undefined ? "native" : "exodus",
+          ),
+        ),
+      ),
+      authorizeWake: Effect.fn("PullRequestWatchPort.authorizeWake")((input) =>
+        verifyAndRecordWakeAuthorization({ ...input, authorization: input.authorization }).pipe(
+          Effect.map((decision): "native" | "exodus" | "suppressed" =>
+            decision.allowed ? decision.subject : "suppressed",
+          ),
+        ),
+      ),
+      combineWakes: combinePullRequestWatchWakes,
+      readFactBatch: PullRequestWatchFactBatch,
+      writeFacts: Effect.fn("PullRequestWatchPort.writeFacts")((events, batch) =>
         writePullRequestWatchFactsInTx(events, batch, notifyExodusCommitted).pipe(
           Effect.catchTags({
             ObservationWriteConflict: (error) =>
-              Effect.fail(new PullRequestWatchFactCommitError({ message: error.message })),
+              Effect.fail(new PullRequestWatchFactWriteError({ message: error.message })),
           }),
         ),
+      ),
+    }),
   ),
 ).pipe(Layer.provide(RuntimeLayer.layerEventInfrastructure));
 
@@ -81,8 +103,25 @@ export const layerScratchThreadPromotionProvided = ScratchThreadPromotion.layer.
   RuntimeLayer.withRuntimeInfrastructure,
 );
 
+export const layerScheduledTaskCleanup = Layer.effect(
+  ResourceCleanupService.ScheduledTaskCleanup,
+  Effect.map(ScheduledTaskService.ScheduledTaskService, (scheduledTasks) =>
+    Effect.fn("ResourceCleanupService.cleanupScheduledTasks")((threadId) =>
+      scheduledTasks.deleteForThread(threadId).pipe(
+        Effect.mapError((cause) =>
+          new ResourceCleanupService.ResourceCleanupError({
+            operation: "scheduled-tasks",
+            threadId,
+            cause,
+          }),
+        ),
+      ),
+    ),
+  ),
+);
+
 export const layerResourceCleanupProvided = ResourceCleanupService.layer.pipe(
-  Layer.provide(layerScheduledTaskProvided),
+  Layer.provide(layerScheduledTaskCleanup.pipe(Layer.provide(layerScheduledTaskProvided))),
 );
 
 export const layerPullRequestWatch = PullRequestWatchService.layer;

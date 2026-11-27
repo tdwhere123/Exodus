@@ -1,3 +1,6 @@
+import { HtmlPreviewBrowser } from "../../../src/content/artifact/HtmlRender.ts";
+import { layerRichContentSources, layerSnapshotPersonaVersions } from "../../../src/composition/runtime/runtimeLayer.ts";
+import { layerAssetFavicon, layerAssetTurnItems, layerAssetWorkspace, layerHtmlPreviewBrowser, layerHtmlProjectFiles } from "../../../src/composition/startup/serverDependencies.ts";
 // @effect-diagnostics globalFetchInEffect:off nodeBuiltinImport:off - exercise real pinned Pi, SQLite, HtmlRender, and AssetAccess.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeFS from "node:fs";
@@ -152,7 +155,7 @@ const scratchProjectId = ProjectId.make("project:scratch");
 const excerptSourceId = SourceId.make("source:excerpt-notes");
 const previewSourceId = SourceId.make("source:preview-report");
 const decodeCaller = Schema.decodeUnknownSync(ExecutionCallerContext);
-const dbServiceLayer = RichContentService.layer.pipe(Layer.provideMerge(authorizationLayer));
+const dbServiceLayer = RichContentService.layer.pipe(Layer.provide(layerRichContentSources), Layer.provideMerge(authorizationLayer));
 
 const seedViewCredential = Effect.fn("RichContentFixture.seedViewCredential")(function* (
   caller: ExecutionCallerContext,
@@ -285,9 +288,11 @@ const richRuntimeLayer = Layer.unwrap(
     });
     const sourceAuthorization = SourceAuthorization.layer.pipe(Layer.provide(managedLayer));
     const documents = PersonaDocuments.layer;
+    const snapshotPersonas = layerSnapshotPersonaVersions.pipe(Layer.provide(documents));
     const commands = layerCommandHandlers.pipe(
       Layer.provideMerge(documents),
       Layer.provideMerge(admissionLayer),
+      Layer.provideMerge(snapshotPersonas),
     );
     const contextLayer = ContextAssembler.layer.pipe(
       Layer.provide(PersonaLoader.layer),
@@ -298,7 +303,7 @@ const richRuntimeLayer = Layer.unwrap(
     return Layer.mergeAll(
       commands,
       contextLayer,
-      RichContentService.layer.pipe(Layer.provide(sourceAuthorization)),
+      RichContentService.layer.pipe(Layer.provide(layerRichContentSources), Layer.provide(sourceAuthorization)),
     ).pipe(
       Layer.provideMerge(piTestServices),
       Layer.provideMerge(Sqlite.layerFromPath(path.join(stateDir, "state.sqlite"))),
@@ -339,7 +344,10 @@ const makeFullMcpRegistrations = (
         Layer.mock(PeerLinkRequests)({}),
         Layer.mock(PeerLinks)({}),
         Layer.mock(PreviewAutomationBroker)({}),
-        Layer.mock(PreviewBrowser)({}),
+        Layer.mock(HtmlPreviewBrowser)({
+          installed: Effect.succeedNone,
+          noSandbox: false,
+        }),
         Layer.mock(PreviewManager)({}),
         Layer.mock(ProjectCloneTracker)({}),
         Layer.mock(ProjectService)({}),
@@ -517,6 +525,7 @@ const startRealPiScenario = Effect.fn("RichContent.start")(function* (input: {
 });
 
 const layerHtmlRender = HtmlRender.layer.pipe(
+  Layer.provide(Layer.merge(layerHtmlPreviewBrowser, layerHtmlProjectFiles)),
   Layer.provide(
     Layer.succeed(
       PreviewBrowser,
@@ -538,7 +547,7 @@ const layerHtmlRender = HtmlRender.layer.pipe(
 );
 
 const layerAssetConfig = ServerConfig.layerTest(process.cwd(), { prefix: "exodus-asset-access-" });
-const layerAssetAccess = Layer.mergeAll(
+const layerAssetDependencies = Layer.mergeAll(
   layerReaderDatabase,
   layerAssetConfig,
   WorkspacePaths.layer,
@@ -550,6 +559,10 @@ const layerAssetAccess = Layer.mergeAll(
     Layer.provideMerge(ServerSecretStoreLive.layer.pipe(Layer.provide(layerAssetConfig))),
   ),
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+
+const layerAssetAccess = Layer.mergeAll(layerAssetWorkspace, layerAssetFavicon, layerAssetTurnItems).pipe(
+  Layer.provideMerge(layerAssetDependencies),
+);
 
 it("advertises the structured-view versus visualization channel-selection rule", () => {
   expect(ExodusToolkit.tools[ExodusUiToolName].description).toContain(
@@ -666,6 +679,7 @@ it.live(
       const processCwd = process.cwd();
       const dbPath = path.join(config.cwd, "state.sqlite");
       const restartLayer = RichContentService.layer.pipe(
+        Layer.provide(layerRichContentSources),
         Layer.provide(SourceAuthorization.layer.pipe(Layer.provide(layerNoScratchProjects))),
         Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath })),
       );

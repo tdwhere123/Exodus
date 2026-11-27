@@ -1,3 +1,5 @@
+import { layerWorkspaceThreadRecords } from "../../../../../src/composition/runtime/runtimeLayer.ts";
+import { WorkspaceTextGeneration } from "../../../../../src/workspace/source-control/forge/workspaceTextGeneration.ts";
 import * as BackgroundPolicy from "../../../../../src/host/perception/BackgroundPolicy.ts";
 import * as VcsStatusBroadcaster from "../../../../../src/workspace/source-control/git/status/VcsStatusBroadcaster.ts";
 import {
@@ -65,7 +67,6 @@ import * as ProjectStore from "../../../../../src/workspace/project/store/Projec
 import * as PullRequestService from "../../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
 import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
 import * as ProjectSetupScriptRunner from "../../../../../src/workspace/project/worktrees/ProjectSetupScriptRunner.ts";
-import * as ProviderRegistry from "../../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as ServerSettings from "../../../../../src/host/settings/serverSettings.ts";
 import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
 
@@ -752,11 +753,8 @@ function makeManager(input?: {
   );
 
   const layerManager = Layer.mergeAll(
-    Layer.succeed(TextGeneration.TextGeneration, textGeneration),
+    Layer.succeed(WorkspaceTextGeneration, { ...textGeneration, getProviders: Effect.succeed([]) }),
     Layer.mock(PullRequestService.PullRequestService)(input?.pullRequests ?? {}),
-    Layer.mock(ProviderRegistry.ProviderRegistry)({
-      getProviders: Effect.succeed([]),
-    }),
     Layer.succeed(
       ProjectSetupScriptRunner.ProjectSetupScriptRunner,
       input?.setupScriptRunner ?? {
@@ -769,7 +767,7 @@ function makeManager(input?: {
     Layer.provideMerge(layerVcsDriver),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
-  const layerStores = Layer.merge(ProjectionStore.layer, ProjectStore.layer).pipe(
+  const layerStores = Layer.mergeAll(ProjectionStore.layer, ProjectStore.layer, layerWorkspaceThreadRecords).pipe(
     Layer.provideMerge(SqlitePersistence.layerMemory),
   );
 

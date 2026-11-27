@@ -16,7 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 
-import { NativeCommandReference } from "../../execution/binding/DispatchEffect.ts";
+import { NativeCommandReference } from "./DispatchEffect.ts";
 
 const StoredOutcomeJson = Schema.fromJsonString(Schema.Unknown);
 const StoredReceiptRow = Schema.Struct({

@@ -1,3 +1,4 @@
+import { layerOutboxEffectHandlers } from "../../../../src/composition/runtime/runtimeLayer.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { PI_DRIVER_KIND, type OrchestrationV2Command } from "@exodus/contracts/execution";
 import {
@@ -221,24 +222,27 @@ export const runRoomEffect = Effect.fn("RoomRecoveryFixture.runEffect")(function
   const events = yield* OrchestrationEventStore;
   const outbox = yield* EffectOutbox.EffectOutboxV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const layerDispatchDependencies = Layer.mergeAll(
+    Layer.succeed(SqlClient.SqlClient, sql),
+    Layer.succeed(OrchestrationEventStore, events),
+    Layer.mock(ThreadManagementService)({
+      dispatch: Effect.fn("RoomRecoveryFixture.dispatchNative")(function* (command) {
+        if (command.type !== "thread.create" && command.type !== "message.dispatch") {
+          return yield* Effect.die("Expected a Room native dispatch command");
+        }
+        yield* options.beforeNative?.(command) ?? Effect.void;
+        const result = yield* native.dispatch(command);
+        yield* options.afterNative?.(command) ?? Effect.void;
+        return result;
+      }),
+    }),
+  );
   const executor = Layer.fresh(EffectWorker.layerExecutor).pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(OrchestratorV2, native),
-        Layer.succeed(SqlClient.SqlClient, sql),
-        Layer.succeed(OrchestrationEventStore, events),
         Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
-        Layer.mock(ThreadManagementService)({
-          dispatch: Effect.fn("RoomRecoveryFixture.dispatchNative")(function* (command) {
-            if (command.type !== "thread.create" && command.type !== "message.dispatch") {
-              return yield* Effect.die("Expected a Room native dispatch command");
-            }
-            yield* options.beforeNative?.(command) ?? Effect.void;
-            const result = yield* native.dispatch(command);
-            yield* options.afterNative?.(command) ?? Effect.void;
-            return result;
-          }),
-        }),
+        Layer.fresh(layerOutboxEffectHandlers),
         Layer.mock(CheckpointRollbackServiceV2)({}),
         Layer.mock(ProviderTurnControlServiceV2)({}),
         Layer.mock(ProviderTurnStartServiceV2)({}),
@@ -250,6 +254,7 @@ export const runRoomEffect = Effect.fn("RoomRecoveryFixture.runEffect")(function
         ServerSettings.layerTest({}),
       ),
     ),
+    Layer.provide(layerDispatchDependencies),
   );
   return yield* EffectWorker.OrchestrationEffectWorkerV2.use((worker) => worker.runOnce()).pipe(
     Effect.provide(EffectWorker.layerWithOptions().pipe(Layer.provide(executor))),

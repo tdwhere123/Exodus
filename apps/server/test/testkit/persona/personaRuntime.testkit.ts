@@ -1,3 +1,4 @@
+import { layerSnapshotPersonaVersions } from "../../../src/composition/runtime/runtimeLayer.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -29,6 +30,7 @@ export const layer = Layer.unwrap(
     );
     return Layer.mergeAll(
       documents,
+      layerSnapshotPersonaVersions.pipe(Layer.provide(documents)),
       layerCommandHandlers.pipe(Layer.provide(documents)),
       ContextAssembler.layer.pipe(
         Layer.provide(PersonaLoader.layer),
@@ -37,7 +39,7 @@ export const layer = Layer.unwrap(
         Layer.provide(documents),
       ),
       sourceAuthorization,
-      admissionLayer,
+      admissionLayer.pipe(Layer.provide(layerSnapshotPersonaVersions.pipe(Layer.provide(documents)))),
     ).pipe(
       Layer.provideMerge(Sqlite.layerFromPath(path.join(stateDir, "state.sqlite"))),
       Layer.provideMerge(configLayer),

@@ -1,5 +1,6 @@
-import type { ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { isNetworkPath } from "@exodus/shared/path";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -12,8 +13,6 @@ import { openMediaFile, streamMediaFile, type OpenMediaFile } from "../media/Med
 import { canReadThreadAsset } from "../attachment/threadAssetAuthorization.ts";
 import * as ServerConfig from "../../platform/config/ServerConfig.ts";
 import * as SourceAuthorization from "../../access/disclosure/SourceAuthorization.ts";
-import * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
-import * as ManagedProjectFolders from "../../workspace/project/store/ManagedProjectFolders.ts";
 import { isWithinRoot } from "../../platform/filesystem/rootPath.ts";
 
 export class HtmlRenderPathDeniedError extends Schema.TaggedError<HtmlRenderPathDeniedError>()(
@@ -48,6 +47,18 @@ const POSIX_INTERNAL_ROOTS = [
   "/private/var/db",
 ];
 
+export class HtmlProjectFiles extends Context.Service<
+  HtmlProjectFiles,
+  {
+    readonly scratchRoot: string;
+    readonly isScratchProject: (projectId: ProjectId) => Effect.Effect<boolean>;
+    readonly getProject: (projectId: ProjectId) => Effect.Effect<
+      Option.Option<{ readonly workspaceRoot: string }>,
+      Error
+    >;
+  }
+>()("@exodus/server/content/artifact/projectFiles/HtmlProjectFiles") {}
+
 export const makeOpenProjectFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -56,10 +67,7 @@ export const makeOpenProjectFile = Effect.gen(function* () {
   const sourceAuthorization = Option.getOrUndefined(
     yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization),
   );
-  const projects = Option.getOrUndefined(yield* Effect.serviceOption(ProjectStore.ProjectStoreV2));
-  const managedFolders = Option.getOrUndefined(
-    yield* Effect.serviceOption(ManagedProjectFolders.ManagedProjectFolders),
-  );
+  const projectFiles = Option.getOrUndefined(yield* Effect.serviceOption(HtmlProjectFiles));
   const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
 
   const configuredInternalRoots = [
@@ -70,7 +78,7 @@ export const makeOpenProjectFile = Effect.gen(function* () {
     config.browserArtifactsDir,
     config.worktreeCheckoutCacheDir,
     config.providerStatusCacheDir,
-    ManagedProjectFolders.scratchFolderRoot(config.baseDir, path),
+    ...(projectFiles === undefined ? [] : [projectFiles.scratchRoot]),
   ].map((root) => path.resolve(root));
   const protectedPath = (candidate: string, roots: ReadonlyArray<string>) =>
     candidate.split(/[\\/]/).some((component) => PROTECTED_COMPONENT.test(component)) ||
@@ -86,7 +94,7 @@ export const makeOpenProjectFile = Effect.gen(function* () {
     const denied = new HtmlRenderPathDeniedError({ reason: "project_scope" });
     if (caller?.fullAccess === false)
       return yield* new HtmlRenderPathDeniedError({ reason: "access_mode" });
-    if (!caller || !sourceAuthorization || !projects || !managedFolders) return yield* denied;
+    if (!caller || !sourceAuthorization || !projectFiles) return yield* denied;
     const live = yield* sourceAuthorization
       .readLiveCallerByThread(caller.threadId)
       .pipe(Effect.mapError(() => denied));
@@ -101,7 +109,7 @@ export const makeOpenProjectFile = Effect.gen(function* () {
     const decision = yield* sourceAuthorization
       .authorizeProjectAccess(live, projectId)
       .pipe(Effect.mapError(() => denied));
-    if (decision.decision !== "allow" || (yield* managedFolders.isScratchProject(projectId)))
+    if (decision.decision !== "allow" || (yield* projectFiles.isScratchProject(projectId)))
       return yield* denied;
     if (
       live.kind === "room_member" &&
@@ -113,7 +121,7 @@ export const makeOpenProjectFile = Effect.gen(function* () {
     )
       return yield* denied;
 
-    const project = yield* projects.get(projectId).pipe(Effect.mapError(() => denied));
+    const project = yield* projectFiles.getProject(projectId).pipe(Effect.mapError(() => denied));
     if (Option.isNone(project) || !path.isAbsolute(requestedPath) || isNetworkPath(requestedPath))
       return yield* denied;
     const root = path.resolve(project.value.workspaceRoot);

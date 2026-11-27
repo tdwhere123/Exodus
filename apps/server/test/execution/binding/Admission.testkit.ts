@@ -19,7 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as EffectOutbox from "../../../src/execution/engine/journal/EffectOutbox.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
-import type { ExodusDispatchEffect } from "../../../src/execution/binding/DispatchEffect.ts";
+import type { ExodusDispatchEffect } from "../../../src/protocol/command/DispatchEffect.ts";
 import { CommandAdmission, layer } from "../../../src/execution/binding/CommandAdmission.ts";
 
 export const botId = BotId.make("bot:admission");

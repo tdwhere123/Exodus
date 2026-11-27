@@ -4,8 +4,8 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
-import * as Orchestrator from "../../../../execution/engine/commands/router/Orchestrator.ts";
-import * as RuntimePolicy from "../../../../execution/engine/projects/RuntimePolicy.ts";
+import { WorkspaceThreadCommands } from "../../../project/store/workspaceThreadPorts.ts";
+import * as RuntimePolicy from "../../../project/store/WorkspaceRuntimePolicy.ts";
 import * as ProjectService from "../../../project/store/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../../project/store/RepositoryIdentityResolver.ts";
 import { createdPullRequestKey } from "../../pull-request/core/createdPullRequestKey.ts";
@@ -23,7 +23,7 @@ export const linkCreatedPullRequest: <E>(input: {
 }) => Effect.Effect<
   void,
   never,
-  | Orchestrator.OrchestratorV2
+  | WorkspaceThreadCommands
   | ProjectService.ProjectService
   | RepositoryIdentityResolver.RepositoryIdentityResolver
 > = Effect.fn("linkCreatedPullRequest")(
@@ -34,7 +34,7 @@ export const linkCreatedPullRequest: <E>(input: {
     readonly commandId: Effect.Effect<CommandId, E>;
   }) {
     const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
-    const engine = yield* Orchestrator.OrchestratorV2;
+    const engine = yield* WorkspaceThreadCommands;
     const projects = yield* ProjectService.ProjectService;
     const thread = yield* engine
       .getThreadShell(input.threadId)
@@ -57,7 +57,7 @@ export const linkCreatedPullRequest: <E>(input: {
     if (key === null) return;
     const commandId = yield* input.commandId;
     yield* engine
-      .dispatch({
+      .linkCreatedPullRequest({
         type: "thread.pull-request.link",
         commandId,
         threadId: input.threadId,

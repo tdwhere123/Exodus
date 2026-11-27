@@ -2,18 +2,25 @@ import {
   DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
   type EnvironmentSpeechPostProcessingRequest,
 } from "@exodus/contracts/content";
+import type { ServerProvider } from "@exodus/contracts/host";
+import type { ProviderTextGeneration } from "@exodus/provider-core/server/textGeneration";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import { resolveSpeechPostProcessingModelSelection } from "@exodus/shared/serverSettings";
 
-import * as ProviderRegistry from "../../../../execution/provider/registry/ProviderRegistry.ts";
 import * as ServerSettings from "../../../../host/settings/serverSettings.ts";
-import * as TextGeneration from "../../../../execution/provider/text-generation/TextGeneration.ts";
-import { buildTranscriptionPostProcessingPrompt } from "../../../../execution/provider/text-generation/TranscriptionPostProcessing.ts";
+import { buildTranscriptionPostProcessingPrompt } from "./transcriptionPrompt.ts";
 import { applySpeechAliases } from "./customWords.ts";
 import { SpeechOperationError } from "../engine/SpeechService.ts";
+
+export class SpeechTextGeneration extends Context.Service<
+  SpeechTextGeneration,
+  Pick<ProviderTextGeneration, "generateTranscriptionPostProcessing"> & {
+    readonly getProviders: Effect.Effect<ReadonlyArray<ServerProvider>>;
+  }
+>()("@exodus/server/content/media/speech/lexicon/postProcessing/SpeechTextGeneration") {}
 
 export class SpeechPostProcessing extends Context.Service<
   SpeechPostProcessing,
@@ -27,14 +34,13 @@ export class SpeechPostProcessing extends Context.Service<
 const make = Effect.gen(function* () {
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const fileSystem = yield* FileSystem.FileSystem;
-  const textGeneration = yield* TextGeneration.TextGeneration;
-  const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+  const textGeneration = yield* SpeechTextGeneration;
   return SpeechPostProcessing.of({
     process: Effect.fn("SpeechPostProcessing.process")(
       function* (input) {
         if (input.transcript.trim().length === 0) return { text: input.transcript };
         const settings = yield* settingsService.getSettings;
-        const providers = yield* providerRegistry.getProviders;
+        const providers = yield* textGeneration.getProviders;
         const { mode, customInstructions } = input.options.speechPostProcessingPrompt;
         const instructions =
           (mode === "custom" ? customInstructions.trim() : "") ||

@@ -36,7 +36,7 @@ import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import * as BackgroundPolicy from "../../../../host/perception/BackgroundPolicy.ts";
 import * as GitWorkflowService from "../workflows/GitWorkflowService.ts";
 import * as ProjectStore from "../../../project/store/ProjectStore.ts";
-import * as RuntimePolicy from "../../../../execution/engine/projects/RuntimePolicy.ts";
+import * as RuntimePolicy from "../../../project/store/WorkspaceRuntimePolicy.ts";
 import * as ServerSettings from "../../../../host/settings/serverSettings.ts";
 import type * as GitVcsDriver from "../driver/GitVcsDriver.ts";
 import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";

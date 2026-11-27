@@ -20,7 +20,7 @@ import {
 import {
   isChangeRequestCloseCommand,
   sourceControlDefinitions,
-} from "../../../composition/drivers/sourceControlDefinitions.ts";
+} from "../../../workspace/source-control/forge/sourceControlDefinitions.ts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

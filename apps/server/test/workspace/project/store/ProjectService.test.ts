@@ -1,3 +1,4 @@
+import { layerProjectCommandPersistence, layerWorkspaceThreadRecords } from "../../../../src/composition/runtime/runtimeLayer.ts";
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Queue from "effect/Queue";
@@ -202,6 +203,7 @@ const layerProjectServiceDependencies = Layer.mergeAll(
   ProjectionStore.layer,
   IdAllocator.layer,
   ThreadCommandExecutor.layer,
+  layerWorkspaceThreadRecords,
 ).pipe(
   Layer.provideMerge(ProjectEnrichmentService.layer),
   Layer.provideMerge(layerWorkspacePaths),
@@ -1001,6 +1003,7 @@ it.effect("serializes two projects claiming the same workspace root", () =>
           : eventSink.commitProjectCommand(input),
     });
     const service = yield* ProjectService.make.pipe(
+      Effect.provide(layerProjectCommandPersistence),
       Effect.provideService(EventSink.EventSinkV2, gatedSink),
     );
     const claim = (name: string) =>
@@ -1050,6 +1053,7 @@ it.effect("keeps a folder added while a scan of the project folder waited to com
             : eventSink.commitProjectCommand(input),
     });
     const service = yield* ProjectService.make.pipe(
+      Effect.provide(layerProjectCommandPersistence),
       Effect.provideService(EventSink.EventSinkV2, gatedSink),
     );
     const projectId = ProjectId.make("project:folder-sync");
@@ -1099,6 +1103,7 @@ it.effect("rejects an update that waited on the lock while its project was delet
           : eventSink.commitProjectCommand(input),
     });
     const service = yield* ProjectService.make.pipe(
+      Effect.provide(layerProjectCommandPersistence),
       Effect.provideService(EventSink.EventSinkV2, gatedSink),
     );
     const sql = yield* SqlClient.SqlClient;

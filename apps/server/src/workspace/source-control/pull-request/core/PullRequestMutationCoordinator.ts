@@ -6,13 +6,13 @@ import type {
   PullRequestRef,
 } from "@exodus/contracts/workspace";
 import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";
+import type { ThreadPullRequestKey } from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as PullRequestSyncReactor from "../../../../execution/engine/reactions/PullRequestSyncReactor.ts";
 import * as ProjectService from "../../../project/store/ProjectService.ts";
 import { listLinkedPullRequestThreads } from "./linkedThreads.ts";
 import * as PullRequestReviewGuideService from "../review/PullRequestReviewGuideService.ts";
@@ -69,9 +69,14 @@ export class PullRequestMutationCoordinator extends Context.Service<
   }
 >()("@exodus/server/workspace/source-control/pull-request/core/PullRequestMutationCoordinator") {}
 
+export class PullRequestMutationSync extends Context.Service<
+  PullRequestMutationSync,
+  { readonly requestSync: (key: ThreadPullRequestKey) => Effect.Effect<void> }
+>()("@exodus/server/workspace/source-control/pull-request/core/PullRequestMutationCoordinator/PullRequestMutationSync") {}
+
 const make = Effect.gen(function* () {
   const pullRequests = yield* PullRequestService.PullRequestService;
-  const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
+  const pullRequestSync = yield* PullRequestMutationSync;
   const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
   const projects = yield* ProjectService.ProjectService;
   const sql = yield* SqlClient.SqlClient;

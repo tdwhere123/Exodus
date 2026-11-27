@@ -35,7 +35,7 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import { PROJECT_FAVICON_EXTENSIONS, isProjectFaviconPath } from "@exodus/shared/projectFavicon";
 import { scoreSubsequenceMatch } from "@exodus/shared/searchRanking";
 
-import * as RuntimePolicy from "../../../execution/engine/projects/RuntimePolicy.ts";
+import * as RuntimePolicy from "../../project/store/WorkspaceRuntimePolicy.ts";
 import * as VcsProcess from "../../source-control/git/driver/VcsProcess.ts";
 import { type IgnoreDecision, type IgnoreFile, parseIgnoreFile } from "./IgnorePatterns.ts";
 

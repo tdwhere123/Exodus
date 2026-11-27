@@ -25,10 +25,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SourceAuthorization from "../../../../access/disclosure/SourceAuthorization.ts";
 import * as PullRequestSharedObservation from "../../../../workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
 import {
-  readPullRequestWatchBinding,
-  verifyAndRecordWakeAuthorization,
-} from "../../../../legacy-ade/pull-request-watch/PullRequestWakeAuthorization.ts";
-import {
   legacyThreadPullRequestKey,
   normalizeThreadPullRequestKey,
   threadPullRequestKeyOf,
@@ -38,9 +34,10 @@ import {
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import {
-  combinePullRequestWatchWakes,
+  PullRequestWatchPort,
+  type PullRequestWatchPortShape,
   type PullRequestWatchWake,
-} from "../../../../legacy-ade/pull-request-watch/pullRequestWatch.ts";
+} from "../../policy/pullRequestWatchPort.ts";
 import {
   OrchestratorDispatchError,
   OrchestratorProjectionError,
@@ -231,6 +228,7 @@ function withoutSection({ section: _, ...stamp }: MonitorPullRequestStamp) {
 export function currentPullRequestWatchWake(
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "messages">,
   run: OrchestrationV2Run,
+  combineWakes: PullRequestWatchPortShape["combineWakes"],
 ): OrchestrationV2ConversationMessage | undefined {
   const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
   const stamps = monitorPullRequestStamps(message?.notification?.source);
@@ -240,12 +238,13 @@ export function currentPullRequestWatchWake(
   if (first === undefined || rest.length === stamps.length - 1) return undefined;
   const sections = current.flatMap(({ section }) => (section === undefined ? [] : [section]));
   if (sections.length !== current.length) return undefined;
-  const wake = combinePullRequestWatchWakes(
+  const wake = combineWakes(
     sections.map(({ text, outcome, summary }) => ({
       text,
       notification: { source: { kind: "monitor" }, outcome, summary },
     })) as [PullRequestWatchWake, ...Array<PullRequestWatchWake>],
   );
+  if (wake === undefined) return undefined;
   return {
     ...message,
     text: wake.text,
@@ -312,12 +311,13 @@ const authorizePullRequestWakeDispatch = Effect.fn(
   );
   const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
   if (sql === undefined) return "unavailable" as const;
-  if ((yield* readPullRequestWatchBinding(sql, input.threadId)) !== undefined)
-    return "exodus" as const;
+  const watch = yield* PullRequestWatchPort;
+  const target = yield* watch.classifyTarget(sql, input.threadId);
+  if (target !== "native") return target;
   const observation = Option.getOrUndefined(
     yield* Effect.serviceOption(PullRequestSharedObservation.PullRequestSharedObservation),
   );
-  const decision = yield* verifyAndRecordWakeAuthorization({
+  return yield* watch.authorizeWake({
     threadId: input.threadId,
     projectId: input.projectId,
     pullRequestKey: input.pullRequestKey,
@@ -325,7 +325,6 @@ const authorizePullRequestWakeDispatch = Effect.fn(
     sql,
     ...(observation === undefined ? {} : { onSuppressed: observation.recordWakeSuppression }),
   });
-  return decision.allowed ? decision.subject : "suppressed";
 });
 
 export function makePullRequestLinkCommands(deps: PullRequestLinkCommandDeps) {

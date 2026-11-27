@@ -31,8 +31,8 @@ import {
   threadHtmlRenderAttachmentIds,
   toSafeThreadAttachmentSegment,
 } from "../attachment/attachmentStore.ts";
+import { RichContentSources } from "./richContentSources.ts";
 import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
-import { readWorkAttemptByChildThreadInTx } from "../../work/item/workStore.ts";
 
 const decodeViewRecord = Schema.decodeUnknownSync(RichViewRecord);
 const encodePersistedComponentsJson = Schema.encodeSync(
@@ -429,7 +429,7 @@ export const readBotViewContext = Effect.fn("RichContentStore.readBotViewContext
     return { ...context, roomId, workItemId: null };
   }
   if (caller.kind === "ephemeral_worker") {
-    const attempt = yield* readWorkAttemptByChildThreadInTx(caller.threadId);
+    const attempt = yield* (yield* RichContentSources).readWorkAttemptByChildThread(caller.threadId);
     if (attempt?.bindingId !== caller.bindingId) return undefined;
     return { ...context, roomId: null, workItemId: attempt.workItemId };
   }

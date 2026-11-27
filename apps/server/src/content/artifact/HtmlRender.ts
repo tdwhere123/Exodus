@@ -1,6 +1,5 @@
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
-import * as HostProcess from "@exodus/shared/HostProcess";
 import {
   clampHtmlRenderHeight,
   HTML_RENDER_COLUMN_WIDTH,
@@ -28,7 +27,6 @@ import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { resolveAttachmentRelativePath } from "../attachment/attachmentPaths.ts";
 import { createAttachmentId } from "../attachment/attachmentStore.ts";
-import { resolveRootCliCommand } from "../../platform/lifecycle/invocation.ts";
 import * as ServerConfig from "../../platform/config/ServerConfig.ts";
 import * as HeadlessChrome from "./headlessChrome.ts";
 import { MAX_HTML_RENDER_BYTES, prepareRenderDocument } from "./documentPolicy.ts";
@@ -44,8 +42,6 @@ import {
   readOpenedProjectFile,
   type HtmlFileCaller,
 } from "./projectFiles.ts";
-import * as PreviewBrowser from "../../workspace/preview/browser/PreviewBrowser.ts";
-import * as PreviewBrowserHost from "../../workspace/preview/browser/PreviewBrowserHost.ts";
 
 const MIB = 1024 * 1024;
 const HTML_FILE_EXTENSION = /\.html?$/i;
@@ -123,6 +119,33 @@ export interface HtmlPreview {
   readonly missingImages?: ReadonlyArray<string>;
 }
 
+type BrowserStartupError = Error & {
+  readonly _tag:
+    | "PreviewBrowserInstallError"
+    | "PreviewBrowserInstallingError"
+    | "PreviewBrowserUnsupportedError";
+};
+
+type BrowserHostError = Error & {
+  readonly _tag:
+    | "PreviewBrowserSandboxError"
+    | "PreviewBrowserLibrariesError"
+    | "PreviewBrowserRootError";
+};
+
+export class HtmlPreviewBrowser extends Context.Service<
+  HtmlPreviewBrowser,
+  {
+    readonly installed: Effect.Effect<Option.Option<string>>;
+    readonly executable: Effect.Effect<string, BrowserStartupError>;
+    readonly noSandbox: boolean;
+    readonly diagnoseLaunchFailure: (input: {
+      readonly executable: string;
+      readonly output: string;
+    }) => Effect.Effect<BrowserHostError | undefined>;
+  }
+>()("@exodus/server/content/artifact/HtmlRender/HtmlPreviewBrowser") {}
+
 export class HtmlRender extends Context.Service<
   HtmlRender,
   {
@@ -156,10 +179,8 @@ export class HtmlRender extends Context.Service<
       | HtmlRenderFileError
       | HtmlRenderFileTooLargeError
       | Exclude<HtmlRenderPrepareError, HtmlRenderImagesNotFoundError>
-      | PreviewBrowser.PreviewBrowserInstallError
-      | PreviewBrowser.PreviewBrowserInstallingError
-      | PreviewBrowser.PreviewBrowserUnsupportedError
-      | PreviewBrowserHost.PreviewBrowserHostError
+      | BrowserStartupError
+      | BrowserHostError
       | HeadlessChrome.HtmlRenderBrowserError
     >;
   }
@@ -178,36 +199,26 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const config = yield* ServerConfig.ServerConfig;
   const openProjectFile = yield* makeOpenProjectFile;
-  const previewBrowser = yield* PreviewBrowser.PreviewBrowser;
+  const previewBrowser = yield* HtmlPreviewBrowser;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const services = yield* Effect.context<
     FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
   >();
   const browsers = yield* Semaphore.make(MAX_CONCURRENT_BROWSERS);
-  // Keep Chrome sandboxed unless explicitly disabled; root must opt out to run.
-  const noSandbox = PreviewBrowserHost.sandboxDisabled(yield* HostProcess.Environment);
-  // sudo resets the environment, so the command has to name this server's home.
-  const setupCommand = yield* resolveRootCliCommand(PreviewBrowserHost.SETUP_SUBCOMMAND, [
-    "--base-dir",
-    config.baseDir,
-  ]);
-
   const launching = <A>(
     executable: string,
     run: (noSandbox: boolean) => Effect.Effect<A, HeadlessChrome.HtmlRenderBrowserError>,
   ) =>
     browsers.withPermits(1)(
-      run(noSandbox).pipe(
+      run(previewBrowser.noSandbox).pipe(
         Effect.catchTags({
           HtmlRenderBrowserError: (error) =>
             error.output === undefined
               ? Effect.fail(error)
-              : PreviewBrowserHost.diagnoseLaunchFailure({
+              : previewBrowser.diagnoseLaunchFailure({
                   executable,
-                  setupCommand,
                   output: error.output,
                 }).pipe(
-                  Effect.provideContext(services),
                   Effect.flatMap((hostError) => Effect.fail(hostError ?? error)),
                 ),
         }),

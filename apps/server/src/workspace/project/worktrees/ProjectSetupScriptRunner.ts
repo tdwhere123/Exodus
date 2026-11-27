@@ -21,7 +21,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import * as ProjectionStore from "../../../execution/engine/projection/ProjectionStore.ts";
+import { WorkspaceThreadRecords } from "../store/workspaceThreadPorts.ts";
 import { PhysicalResourceAdmission } from "../../../host/admission/resourceAdmission.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as TerminalManager from "../../terminal/Manager.ts";
@@ -268,7 +268,7 @@ function wrapCommandForCompletion(
 /** @public */
 export const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
-  const threads = yield* ProjectionStore.ProjectionStoreV2;
+  const threads = yield* WorkspaceThreadRecords;
   const terminalManager = yield* TerminalManager.TerminalManager;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const random = yield* SecureRandom.SecureRandom;

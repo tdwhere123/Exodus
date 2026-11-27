@@ -1,3 +1,4 @@
+import { SnapshotPersonaVersions } from "../../../../src/execution/binding/executionSnapshots.ts";
 import * as ProviderMcpCredentialsTestkit from "../../../testkit/provider/ProviderMcpCredentials.testkit.ts";
 import {
   serializeAssistantCitation,
@@ -97,7 +98,6 @@ import * as ProviderTurnStart from "../../../../src/execution/engine/execution/P
 import * as RunExecutionService from "../../../../src/execution/engine/execution/RunExecutionService.ts";
 import * as RuntimePolicy from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
 import * as TurnItemPositionStore from "../../../../src/execution/engine/journal/TurnItemPositionStore.ts";
-import { PersonaDocuments } from "../../../../src/bot/persona/storage/PersonaDocuments.ts";
 import {
   associateExecutionRun,
   freezeExecutionSnapshot,
@@ -3631,7 +3631,7 @@ effectIt.effect(
       );
       const startRootRun = vi.fn(() => Effect.die("Must not start run when skill discovery fails"));
       const sqliteLayer = NodeSqliteClient.layer({ filename: ":memory:" });
-      const personaLayer = Layer.mock(PersonaDocuments)({
+      const personaLayer = Layer.mock(SnapshotPersonaVersions)({
         resolveVersionRefs: () => Effect.succeed(snapshot.personaVersionRefs),
       });
       const failingInstance = {

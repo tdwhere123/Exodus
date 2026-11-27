@@ -1,3 +1,5 @@
+import { WorkspaceTextGeneration } from "../../../src/workspace/source-control/forge/workspaceTextGeneration.ts";
+import { TextGeneration } from "../../../src/execution/provider/text-generation/TextGeneration.ts";
 // @effect-diagnostics globalFetchInEffect:off nodeBuiltinImport:off - verify real boundary isolation with pinned Pi and native search index.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
@@ -53,6 +55,7 @@ import * as Orchestrator from "../../../src/execution/engine/commands/router/Orc
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import * as RunFinalizationService from "../../../src/execution/engine/execution/RunFinalizationService.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
+import { NON_REPOSITORY_LOCAL_STATUS } from "../../../src/workspace/project/store/WorkspaceRuntimePolicy.ts";
 import * as RuntimePolicy from "../../../src/execution/engine/projects/RuntimePolicy.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as PullRequestSyncReactor from "../../../src/execution/engine/reactions/PullRequestSyncReactor.ts";
@@ -76,7 +79,6 @@ import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import * as SourceControlBuiltInDrivers from "../../../src/composition/drivers/sourceControlBuiltInDrivers.ts";
 import * as SourceControlProviderRegistry from "../../../src/workspace/source-control/forge/SourceControlProviderRegistry.ts";
 import * as Terminals from "../../../src/workspace/terminal/Manager.ts";
-import * as TextGeneration from "../../../src/execution/provider/text-generation/TextGeneration.ts";
 import * as GitVcsDriver from "../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as VcsAutomaticFetchInterval from "../../../src/workspace/source-control/git/status/VcsAutomaticFetchInterval.ts";
 import * as VcsDriverRegistry from "../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
@@ -295,7 +297,9 @@ const wrapTrackedServices = Effect.fn("ProjectlessDeAde.makeInstrumentedRuntime"
   const layerGitManagerReal = GitManager.layer.pipe(
     Layer.provideMerge(RuntimeLayer.layerProjectSetupScriptRunner),
     Layer.provideMerge(WorktreeSetupTracker.layer),
-    Layer.provideMerge(Layer.mock(TextGeneration.TextGeneration)({})),
+    Layer.provideMerge(Layer.mock(TextGeneration)({})),
+    Layer.provideMerge(Layer.mock(WorkspaceTextGeneration)({ getProviders: Effect.succeed([]) })),
+    Layer.provideMerge(RuntimeLayer.layerWorkspaceThreadRecords),
     Layer.provideMerge(layerVcsCore),
   );
 
@@ -671,7 +675,7 @@ describe("projectless Main de-ADE runtime behavior", () => {
           expect(Array.from(scratchStatusEvents)).toEqual([
             {
               _tag: "snapshot",
-              local: RuntimePolicy.NON_REPOSITORY_LOCAL_STATUS,
+              local: NON_REPOSITORY_LOCAL_STATUS,
               remote: null,
             },
           ]);
@@ -684,7 +688,7 @@ describe("projectless Main de-ADE runtime behavior", () => {
             isRepo: false,
           });
           expect(yield* vcsBroadcaster.refreshLocalStatus(scratchThreadDir)).toEqual(
-            RuntimePolicy.NON_REPOSITORY_LOCAL_STATUS,
+            NON_REPOSITORY_LOCAL_STATUS,
           );
           expect((yield* vcsBroadcaster.refreshStatus(scratchThreadDir)).isRepo).toBe(false);
           yield* vcsBroadcaster.refreshAfterCheckout(scratchThreadDir);

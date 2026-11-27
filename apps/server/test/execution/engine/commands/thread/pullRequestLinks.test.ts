@@ -1,3 +1,5 @@
+import { layerPullRequestWatchFactCommit } from "../../../../../src/composition/legacy/legacyLayers.ts";
+import { combinePullRequestWatchWakes } from "../../../../../src/legacy-ade/pull-request-watch/pullRequestWatch.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
@@ -15,6 +17,7 @@ import type {
 import type { ThreadPullRequestLink, ThreadPullRequestWatch } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -238,7 +241,7 @@ describe("commands/pullRequestLinks", () => {
     assert.isTrue(isStalePullRequestWatchStamp(projection, stamp2Stale));
     assert.isFalse(isStalePullRequestWatchWake(projection, run));
 
-    const rebuilt = currentPullRequestWatchWake(projection, run);
+    const rebuilt = currentPullRequestWatchWake(projection, run, combinePullRequestWatchWakes);
     assert.isDefined(rebuilt);
     assert.equal(rebuilt?.text, "PR #1 failed");
     assert.equal(rebuilt?.notification?.source.kind, "monitor");
@@ -390,6 +393,10 @@ describe("commands/pullRequestLinks", () => {
         yield* dispatchCommand(nativeThreadId, "native");
         assert.deepStrictEqual(baselineMutations, ["cmd:watch:baseline", "cmd:watch:native"]);
         assert.deepStrictEqual(dispatchedMessages, ["msg:native"]);
-      }).pipe(Effect.provide(AuthorizationFixture.layer)),
+      }).pipe(
+        Effect.provide(
+          layerPullRequestWatchFactCommit.pipe(Layer.provideMerge(AuthorizationFixture.layer)),
+        ),
+      ),
   );
 });

@@ -1,3 +1,4 @@
+import { layerRichContentSources } from "../../../src/composition/runtime/runtimeLayer.ts";
 import { expect, it } from "@effect/vitest";
 import { AuthOrchestrationReadScope, type ExecutionCallerContext } from "@exodus/contracts/access";
 import { IssueTrackerKind } from "@exodus/contracts/workspace";
@@ -59,6 +60,7 @@ import { freezeExecutionSnapshot } from "../../../src/execution/binding/executio
 const now = "2026-11-20T00:00:00.000Z";
 const decodeIssueTrackerKind = Schema.decodeUnknownSync(IssueTrackerKind);
 const testLayer = Layer.mergeAll(MilestoneDeepLink.layer, RichContentService.layer).pipe(
+  Layer.provide(layerRichContentSources),
   Layer.provideMerge(authorizationLayer),
 );
 const otherRoomBindingId = BindingId.make("binding:room-other");

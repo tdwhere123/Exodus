@@ -5,6 +5,7 @@ import {
 } from "@exodus/contracts/execution";
 import type { ThreadId, BotId } from "@exodus/contracts/protocol/identity";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -16,8 +17,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SourceAuthorization from "../../access/disclosure/SourceAuthorization.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import { mainMessageDigest, mainMessageSourceId } from "../../source/reader/mainMessageSources.ts";
-import { verifyWorkerSnapshotAccessInTx } from "../../work/result/workResultPublication.ts";
-import { readWorkAttemptByChildThreadInTx, readWorkItemInTx } from "../../work/item/workStore.ts";
 import { ContextAssembler } from "./ContextAssembler.ts";
 import type { ContextBudget, ContextReferenceMaterial } from "./contextMaterial.ts";
 import { persistContextEvidence, settlePreparedContextEvidence } from "./contextEvidence.ts";
@@ -28,12 +27,23 @@ import {
   rejectedTurnEvidence,
 } from "./turnContext.ts";
 
+export class WorkerSnapshotAccess extends Context.Reference<{
+  readonly verify: (
+    sql: SqlClient.SqlClient,
+    threadId: ThreadId,
+    now: string,
+  ) => Effect.Effect<boolean>;
+}>("@exodus/server/execution/context/turnSession", {
+  defaultValue: () => ({ verify: () => Effect.succeed(false) }),
+}) {}
+
 type Session = ProviderAdapter.ProviderAdapterV2SessionRuntime;
 type TurnInput = ProviderAdapter.ProviderAdapterV2TurnInput;
 type SteerInput = ProviderAdapter.ProviderAdapterV2SteerInput;
 
 export const getExodusTurnServices = Effect.fn("ExodusTurnContext.getServices")(function* () {
   return {
+    workerAccess: yield* WorkerSnapshotAccess,
     assembler: Option.getOrUndefined(yield* Effect.serviceOption(ContextAssembler)),
     authorization: Option.getOrUndefined(
       yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization),
@@ -114,17 +124,7 @@ const prepareBoundTurn = Effect.fn("ExodusTurnContext.prepareBoundTurn")(functio
   }
   const nowIso = DateTime.formatIso(yield* DateTime.now);
   if (caller.kind === "ephemeral_worker") {
-    const workerOk = yield* Effect.gen(function* () {
-      const attempt = yield* readWorkAttemptByChildThreadInTx(turn.threadId);
-      if (attempt === undefined) return false;
-      const workItem = yield* readWorkItemInTx(attempt.workItemId);
-      if (workItem === undefined) return false;
-      return yield* verifyWorkerSnapshotAccessInTx({ workItem, attempt, now: nowIso });
-    }).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.orElseSucceed(() => false),
-    );
-    if (!workerOk) {
+    if (!(yield* services.workerAccess.verify(sql, turn.threadId, nowIso))) {
       return yield* new ExodusTurnPrepareError({ reason: "source_scope_denied" });
     }
   } else if (snapshot.disclosures !== undefined && snapshot.disclosures.length > 0) {

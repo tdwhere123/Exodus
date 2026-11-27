@@ -1,3 +1,4 @@
+import { AvailableSkillEntry } from "@exodus/contracts/bot";
 import { ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import * as Clock from "effect/Clock";
@@ -10,12 +11,12 @@ import * as Schema from "effect/Schema";
 
 import type { ExecutionSnapshot, SkillId } from "@exodus/contracts/execution";
 
-import type { DiscoveredBotSkill } from "../../bot/identity/botSkills.ts";
 import {
+  type DiscoveredBotSkill,
   discoveredSkillsFromProviders,
   readBotSkillCatalog,
   resolveBotSkills,
-} from "../../bot/identity/botSkills.ts";
+} from "@exodus/shared/exodusSkills";
 import type { ProviderInstanceRegistry } from "../provider/registry/ProviderInstanceRegistry.ts";
 
 export class ExecutionSkillDiscoveryError extends Schema.TaggedError<
@@ -39,6 +40,8 @@ export type CatalogSkill = {
   readonly enabled: boolean;
 };
 
+const decodeCatalogEntry = Schema.decodeUnknownSync(AvailableSkillEntry);
+
 export function catalogSkillsFromDiscovered(
   discovered: ReadonlyArray<DiscoveredBotSkill>,
   targetProjectId: ProjectId | null = null,
@@ -49,6 +52,7 @@ export function catalogSkillsFromDiscovered(
     targetProjectId,
   });
   return entries
+    .map((item) => decodeCatalogEntry(item))
     .filter((entry) => entry.shadowedBy === null)
     .map((entry) => ({
       id: entry.skillId,

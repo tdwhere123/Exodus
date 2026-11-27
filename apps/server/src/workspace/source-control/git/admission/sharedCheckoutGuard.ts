@@ -4,8 +4,8 @@ import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 
 import * as GitWorkflowService from "../workflows/GitWorkflowService.ts";
-import * as RuntimePolicy from "../../../../execution/engine/projects/RuntimePolicy.ts";
-import * as ThreadManagementService from "../../../../execution/engine/threads/ThreadManagementService.ts";
+import * as RuntimePolicy from "../../../project/store/WorkspaceRuntimePolicy.ts";
+import { WorkspaceThreadCommands } from "../../../project/store/workspaceThreadPorts.ts";
 import * as ProjectService from "../../../project/store/ProjectService.ts";
 
 type CheckoutThread = Pick<
@@ -45,7 +45,7 @@ export const assertCheckoutIdle = Effect.fn("sharedCheckoutGuard.assertCheckoutI
   if (yield* RuntimePolicy.isProjectlessCwd(cwd)) return;
   const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
   const projectService = yield* ProjectService.ProjectService;
-  const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+  const threadManagement = yield* WorkspaceThreadCommands;
   // `git checkout` from a subdirectory moves the whole checkout; records may hold either spelling.
   const root = yield* gitWorkflow.repositoryRoot(cwd).pipe(Effect.orElseSucceed(() => null));
   const checkoutPaths = [...new Set([cwd, ...(root === null ? [] : [root])])];

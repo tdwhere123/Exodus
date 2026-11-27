@@ -86,9 +86,9 @@ import {
 } from "./errors.ts";
 import { toPersistenceSqlError } from "../../../../platform/sqlite/Errors.ts";
 import {
-  PullRequestWatchFactBatch,
-  PullRequestWatchFactCommitParticipant,
-} from "../../../../legacy-ade/pull-request-watch/pullRequestWatchFacts.ts";
+  PullRequestWatchPort,
+  type PullRequestWatchPortShape,
+} from "../../policy/pullRequestWatchPort.ts";
 import { startOrchestratorReactions } from "./reactions.ts";
 import { makeOrchestratorReadFacade, type OrchestratorV2ReadShape } from "./readFacade.ts";
 
@@ -169,12 +169,12 @@ const provideDispatchContext =
 
 const commitDispatchPlan = Effect.fn("orchestrationV2.dispatch.commitPlan")(function* (
   eventSink: EventSinkV2["Service"],
-  writeWatchFacts: typeof PullRequestWatchFactCommitParticipant.Service,
+  watch: PullRequestWatchPortShape,
   input: Parameters<typeof buildCommandCommitInput>[0],
 ) {
   const { command } = input;
   let { plan } = input;
-  const batch = yield* PullRequestWatchFactBatch;
+  const batch = yield* watch.readFactBatch;
   const watchFacts =
     command.type === "thread.pull-request-watch.sync" && batch?.commandId === command.commandId
       ? batch
@@ -228,7 +228,7 @@ const commitDispatchPlan = Effect.fn("orchestrationV2.dispatch.commitPlan")(func
         writeFactInTx:
           watchFacts === undefined
             ? undefined
-            : Effect.suspend(() => writeWatchFacts(plan.events, watchFacts)).pipe(
+            : Effect.suspend(() => watch.writeFacts(plan.events, watchFacts)).pipe(
                 Effect.mapError(toPersistenceSqlError("Orchestrator.commitPullRequestWatchFacts")),
               ),
       }),
@@ -274,7 +274,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const commandPolicy = yield* CommandPolicyV2;
   const contextHandoffService = yield* ContextHandoffServiceV2;
   const eventSink = yield* EventSinkV2;
-  const writeWatchFacts = yield* PullRequestWatchFactCommitParticipant;
+  const watch = yield* PullRequestWatchPort;
   const commandReceipts = yield* CommandReceiptStoreV2;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
@@ -322,13 +322,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     dispatchOnce,
     findThread,
     liveSideChatIds,
-    startNextQueuedRun,
+    startNextQueuedRun: startNextQueuedRunWithWatch,
     requeueUnreadSteers,
     resumeQueuedRuns,
     offerDelegatedCompletionDeliveries,
     stopReachedRun,
   } = router;
 
+  const startNextQueuedRun = Effect.fn("Orchestrator.startNextQueuedRunWithWatch")(
+    (...args: Parameters<typeof startNextQueuedRunWithWatch>) =>
+      startNextQueuedRunWithWatch(...args).pipe(Effect.provideService(PullRequestWatchPort, watch)),
+  );
   const startAcceptedQueue = makeAcceptedQueueStart({ projectionStore, startNextQueuedRun });
 
   const replayCommandReceipt = Effect.fn("orchestrationV2.dispatch.replayReceipt")(function* (
@@ -415,6 +419,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     const plan = yield* dispatchOnce(command, sideChatIds).pipe(
       provideDispatchContext(command, executionSql, execution.snapshotId),
+      Effect.provideService(PullRequestWatchPort, watch),
       Effect.flatMap((planned) =>
         validateDispatchPlan(command, planned, { protectedSteer: execution.protectedSteer }),
       ),
@@ -491,7 +496,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             occurredAt: cancelledTask.updatedAt,
             payload: cancelledTask,
           }).pipe(mapDispatchError(command));
-    const { committed, proof } = yield* commitDispatchPlan(eventSink, writeWatchFacts, {
+    const { committed, proof } = yield* commitDispatchPlan(eventSink, watch, {
       command,
       plan,
       acceptedAt,

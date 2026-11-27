@@ -6,9 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 
-import * as ProviderRegistry from "../../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as ServerSettings from "../../../../../src/host/settings/serverSettings.ts";
-import * as TextGeneration from "../../../../../src/execution/provider/text-generation/TextGeneration.ts";
 import * as SpeechPostProcessing from "../../../../../src/content/media/speech/lexicon/postProcessing.ts";
 
 const textGenerationSelection = {
@@ -22,13 +20,9 @@ it.effect("cleanup pinned to a provider that cannot generate text uses the text 
     const used = yield* Ref.make<ModelSelection | null>(null);
     const layer = SpeechPostProcessing.layer.pipe(
       Layer.provide(
-        Layer.succeed(TextGeneration.TextGeneration, {
+        Layer.succeed(SpeechPostProcessing.SpeechTextGeneration, {
           generateTranscriptionPostProcessing: (input: { modelSelection: ModelSelection }) =>
             Ref.set(used, input.modelSelection).pipe(Effect.as({ transcription: "Hello, world." })),
-        } as unknown as TextGeneration.TextGeneration["Service"]),
-      ),
-      Layer.provide(
-        Layer.succeed(ProviderRegistry.ProviderRegistry, {
           getProviders: Effect.succeed([
             {
               instanceId: acpSelection.instanceId,
@@ -38,7 +32,7 @@ it.effect("cleanup pinned to a provider that cannot generate text uses the text 
               supportsTextGeneration: false,
             },
           ]),
-        } as unknown as ProviderRegistry.ProviderRegistry["Service"]),
+        } as unknown as SpeechPostProcessing.SpeechTextGeneration["Service"]),
       ),
       Layer.provide(
         ServerSettings.layerTest({

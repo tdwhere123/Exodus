@@ -73,19 +73,18 @@ import {
   renderHistory,
   selectHistory,
 } from "@exodus/provider-core/server/handoffBudget";
-import * as TextGeneration from "../../../../execution/provider/text-generation/TextGeneration.ts";
+import { WorkspaceTextGeneration } from "../../forge/workspaceTextGeneration.ts";
 import {
   conventionalCommitsTextGenerationPolicy,
   customTextGenerationPolicy,
   repositoryConventionsTextGenerationPolicy,
-} from "../../../../execution/provider/text-generation/TextGenerationPresets.ts";
-import * as ProjectionStore from "../../../../execution/engine/projection/ProjectionStore.ts";
+} from "./TextGenerationPresets.ts";
+import { WorkspaceThreadRecords } from "../../../project/store/workspaceThreadPorts.ts";
 import * as ProjectStore from "../../../project/store/ProjectStore.ts";
-import * as RuntimePolicy from "../../../../execution/engine/projects/RuntimePolicy.ts";
+import * as RuntimePolicy from "../../../project/store/WorkspaceRuntimePolicy.ts";
 import * as ProjectSetupScriptRunner from "../../../project/worktrees/ProjectSetupScriptRunner.ts";
 import * as PullRequestService from "../../pull-request/core/PullRequestService.ts";
 import { draftOpenedPullRequest, type GitCreatePullRequestResult } from "./draftOpenedPullRequest.ts";
-import * as ProviderRegistry from "../../../../execution/provider/registry/ProviderRegistry.ts";
 import { extractBranchNameFromRemoteRef } from "../status/remoteRefs.ts";
 import { detachStackFrame } from "../worktrees/detachStackFrame.ts";
 import * as ServerSettings from "../../../../host/settings/serverSettings.ts";
@@ -774,8 +773,7 @@ function toPullRequestHeadRemoteInfo(pr: {
 export const make = Effect.gen(function* () {
   const gitCore = yield* GitVcsDriver.GitVcsDriver;
   const sourceControlProviders = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
-  const textGeneration = yield* TextGeneration.TextGeneration;
-  const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+  const textGeneration = yield* WorkspaceTextGeneration;
   const projectSetupScriptRunner = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
   const random = yield* SecureRandom.SecureRandom;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -802,7 +800,7 @@ export const make = Effect.gen(function* () {
   });
   const serverSettingsService = yield* ServerSettings.ServerSettingsService;
   const pullRequests = yield* PullRequestService.PullRequestService;
-  const threads = yield* ProjectionStore.ProjectionStoreV2;
+  const threads = yield* WorkspaceThreadRecords;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const scopeServices = yield* RuntimePolicy.captureProjectScopeServices();
   const isProjectlessCwd = (cwd: string) => RuntimePolicy.isProjectlessCwd(cwd, scopeServices);
@@ -4077,7 +4075,7 @@ export const make = Effect.gen(function* () {
                   projectId,
                   style: settings.sourceControlWritingStyle,
                 })
-              : providerRegistry.getProviders.pipe(
+              : textGeneration.getProviders.pipe(
                   Effect.map((providers) => ({
                     modelSelection: ServerSettings.resolveSourceControlWriterModelSelection(
                       settings,

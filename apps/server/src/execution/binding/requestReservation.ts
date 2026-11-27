@@ -18,7 +18,7 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import type { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
-import type { NativeCommandReference } from "./DispatchEffect.ts";
+import type { NativeCommandReference } from "../../protocol/command/DispatchEffect.ts";
 import {
   encodeReceiptOutcome,
   fingerprintRequest,

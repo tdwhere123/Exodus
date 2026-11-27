@@ -1,3 +1,5 @@
+import { ProjectCommandPersistence, WorkspaceThreadCommands, WorkspaceThreadRecords } from "../../../src/workspace/project/store/workspaceThreadPorts.ts";
+import { AssetFavicon, AssetTurnItems, AssetWorkspace } from "../../../src/content/media/assetWorkspace.ts";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeWS from "@effect/platform-node/NodeWS";
@@ -170,9 +172,6 @@ import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 
 import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
-import * as ThreadCommandExecutor from "../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { projectIdentitiesDigest } from "../../../src/execution/engine/streams/ShellStream.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -824,6 +823,10 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
 
 // Build the production RPC layer; unrelated capabilities fail if this test calls them.
 const layerUnusedConfigRpcServices = Layer.mergeAll(
+  Layer.mock(AssetFavicon)({}),
+  Layer.mock(AssetTurnItems)({}),
+  Layer.mock(AssetWorkspace)({}),
+  Layer.mock(WorkspaceThreadCommands)({}),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),
   Layer.mock(SecretCheck.SecretCheck)({}),
@@ -877,6 +880,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ProviderMaintenanceRunner.ProviderMaintenanceRunner)({}),
   Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
   Layer.mock(PullRequestMutationCoordinator.PullRequestMutationCoordinator)({}),
+  Layer.mock(PullRequestMutationCoordinator.PullRequestMutationSync)({}),
   Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
   Layer.mock(PullRequestService.PullRequestService)({}),
   Layer.mock(IssueService.IssueService)({}),
@@ -1824,7 +1828,7 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
       Layer.effect(ProjectService.ProjectService, ProjectService.make).pipe(
         Layer.provide(
           Layer.mergeAll(
-            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            Layer.mock(WorkspaceThreadRecords)({
               readShellSnapshot: (options) =>
                 Effect.succeed(
                   Effect.succeed({
@@ -1844,9 +1848,8 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
             }),
             Layer.mock(ProjectEnrichment.ProjectEnrichmentService)({}),
             Layer.mock(WorkspacePaths.WorkspacePaths)({}),
-            Layer.mock(EventSink.EventSinkV2)({}),
+            Layer.mock(ProjectCommandPersistence)({}),
             IdAllocator.layer,
-            Layer.mock(ThreadCommandExecutor.ThreadCommandExecutor)({}),
           ),
         ),
       ),

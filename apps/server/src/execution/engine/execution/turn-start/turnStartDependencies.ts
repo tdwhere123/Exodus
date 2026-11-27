@@ -1,5 +1,4 @@
 import { ContextHandoffPort } from "../../continuity/ContextHandoffPort.ts";
-import { loadSegmentHandoffCompatibility } from "../../continuity/segmentHandoffCompatibility.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -36,36 +35,13 @@ export const captureTurnStartDependencies = Effect.fnUntraced(function* () {
   );
   const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
   const settlement = yield* Effect.serviceOption(TurnStartSettlementParticipant);
-  // Existing standalone layers still supply SQLite and the conversation services directly.
   const settleNativeFork: TurnStartSettlementParticipant["Service"]["settleNativeFork"] =
-    Option.isSome(settlement)
-      ? settlement.value.settleNativeFork
-      : sql === undefined
-        ? () => (write) => write
-        : (yield* (yield* Effect.promise(
-            () => import("../../../../conversation/fork/forkNativeSettlement.ts"),
-          )).makeNativeForkSettlement(eventSink)).settleNativeFork;
+    Option.getOrUndefined(settlement)?.settleNativeFork ?? (() => (write) => write);
   const instances = yield* Effect.serviceOption(ProviderInstanceRegistry.ProviderInstanceRegistry);
   const skillCatalog = yield* ExecutionSkillCatalog;
   const exodusTurnServices = yield* getExodusTurnServices();
-  const suppliedHandoffs = yield* Effect.serviceOption(ContextHandoffPort);
-  const contextHandoff = Option.isSome(suppliedHandoffs)
-    ? suppliedHandoffs.value
-    : yield* loadSegmentHandoffCompatibility(exodusTurnServices);
-  const roomReferences = yield* Effect.serviceOption(TurnStartContextParticipant);
-  const roomContext: TurnStartContextParticipant["Service"] | undefined = Option.isSome(
-    roomReferences,
-  )
-    ? roomReferences.value
-    : sql === undefined
-      ? undefined
-      : Option.getOrUndefined(
-          yield* Effect.serviceOption(
-            (yield* Effect.promise(
-              () => import("../../../../conversation/room/context/roomContextProvider.ts"),
-            )).RoomContextProvider,
-          ),
-        );
+  const contextHandoff = Option.getOrUndefined(yield* Effect.serviceOption(ContextHandoffPort));
+  const roomContext = Option.getOrUndefined(yield* Effect.serviceOption(TurnStartContextParticipant));
   const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const fileSystem = yield* FileSystem.FileSystem;

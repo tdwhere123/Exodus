@@ -1,3 +1,4 @@
+import { layerRichContentSources, layerSnapshotPersonaVersions } from "../../src/composition/runtime/runtimeLayer.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Deterministic digests and test identifiers require no network calls.
 import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -551,12 +552,13 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
         Layer.provideMerge(workspace),
         Layer.provideMerge(providerInstancesLayer),
       );
+      const personaVersions = layerSnapshotPersonaVersions.pipe(Layer.provideMerge(personas));
       const foundation = Layer.merge(CommandAdmission.layer, ChapterService.layer).pipe(
-        Layer.provideMerge(Layer.mergeAll(policy, mocks, personas, authorization, eventSinkLayer)),
+        Layer.provideMerge(Layer.mergeAll(policy, mocks, personaVersions, authorization, eventSinkLayer)),
       );
       const domain = Layer.mergeAll(
         PersonaLoader.layer,
-        RichContentService.layer,
+        RichContentService.layer.pipe(Layer.provide(layerRichContentSources)),
         MilestoneDeepLink.layer,
         ObservationQuery.layer,
         layerAutomationGrants,

@@ -30,7 +30,7 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as GitWorkflowService from "../../source-control/git/workflows/GitWorkflowService.ts";
-import * as ProjectionStore from "../../../execution/engine/projection/ProjectionStore.ts";
+import { WorkspaceThreadRecords } from "../../project/store/workspaceThreadPorts.ts";
 import * as ProjectStore from "../../project/store/ProjectStore.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as GitVcsDriver from "../../source-control/git/driver/GitVcsDriver.ts";
@@ -241,7 +241,7 @@ const make = Effect.gen(function* () {
   const hostEnvironment = yield* HostProcess.Environment;
   const hostPlatform = yield* HostProcess.Platform;
   const onWindows = yield* HostProcess.isWindows;
-  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const projections = yield* WorkspaceThreadRecords;
 
   const exists = (target: string) =>
     fileSystem.exists(target).pipe(Effect.orElseSucceed(() => false));

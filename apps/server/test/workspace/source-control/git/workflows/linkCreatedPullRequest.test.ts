@@ -1,3 +1,4 @@
+import { WorkspaceThreadCommands } from "../../../../../src/workspace/project/store/workspaceThreadPorts.ts";
 import {
   CommandId,
   ProjectId,
@@ -105,9 +106,9 @@ const layerDependenciesFor = (
     Layer.mock(ProjectService.ProjectService)({
       getShell: () => Effect.succeedSome(project),
     }),
-    Layer.mock(Orchestrator.OrchestratorV2)({
+    Layer.mock(WorkspaceThreadCommands)({
       getThreadShell: () => Effect.succeed(threadShell ? v2PullRequestThread(threadShell) : null),
-      dispatch,
+      linkCreatedPullRequest: (command) => dispatch(command).pipe(Effect.asVoid),
     }),
   );
 
@@ -207,7 +208,7 @@ it.effect(
     Effect.gen(function* () {
       const refreshed: Array<[string, boolean | undefined]> = [];
       const layerDependencies = Layer.mergeAll(
-        Layer.mock(Orchestrator.OrchestratorV2)({
+        Layer.mock(WorkspaceThreadCommands)({
           getThreadShell: () => Effect.succeed(v2PullRequestThread(thread)),
         }),
         Layer.mock(ProjectStore.ProjectStoreV2)({

@@ -1,3 +1,4 @@
+import { SnapshotPersonaVersions } from "../../../src/execution/binding/executionSnapshots.ts";
 // @effect-diagnostics globalFetchInEffect:off - these fixtures exercise actual HTTP transport.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
@@ -133,7 +134,9 @@ export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(functi
     createdAt: now,
   });
   if (
-    !(yield* freezeExecutionSnapshot(snapshot)) ||
+    !(yield* (Option.isSome(documents)
+      ? freezeExecutionSnapshot(snapshot).pipe(Effect.provideService(SnapshotPersonaVersions, documents.value))
+      : freezeExecutionSnapshot(snapshot))) ||
     !(yield* associateExecutionRun({
       snapshotId: snapshot.snapshotId,
       threadId,

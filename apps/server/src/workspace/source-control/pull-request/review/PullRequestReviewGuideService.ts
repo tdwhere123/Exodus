@@ -28,9 +28,8 @@ import { sourceControlDefinitions } from "../../forge/sourceControlDefinitions.t
 import * as ServerConfig from "../../../../platform/config/ServerConfig.ts";
 import * as PullRequestReviewGuides from "./PullRequestReviewGuides.ts";
 import * as ProjectService from "../../../project/store/ProjectService.ts";
-import * as ProviderRegistry from "../../../../execution/provider/registry/ProviderRegistry.ts";
 import * as ServerSettings from "../../../../host/settings/serverSettings.ts";
-import * as TextGeneration from "../../../../execution/provider/text-generation/TextGeneration.ts";
+import { WorkspaceTextGeneration } from "../../forge/workspaceTextGeneration.ts";
 import * as GitVcsDriver from "../../git/driver/GitVcsDriver.ts";
 import { PATCH_RENDER_PREFIX_ARGS } from "../../git/driver/GitVcsDriverCore.ts";
 import * as PullRequestService from "../core/PullRequestService.ts";
@@ -66,8 +65,7 @@ const make = Effect.gen(function* () {
   const guides = yield* PullRequestReviewGuides.PullRequestReviewGuideRepository;
   const projects = yield* ProjectService.ProjectService;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
-  const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
-  const textGeneration = yield* TextGeneration.TextGeneration;
+  const textGeneration = yield* WorkspaceTextGeneration;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fileSystem = yield* FileSystem.FileSystem;
   const config = yield* ServerConfig.ServerConfig;
@@ -364,7 +362,7 @@ const make = Effect.gen(function* () {
       [
         pullRequests.activity(input),
         serverSettings.getSettings,
-        providerRegistry.getProviders,
+        textGeneration.getProviders,
         pullRequests.stack(input).pipe(Effect.orElseSucceed(() => null)),
       ],
       { concurrency: "unbounded" },

@@ -1,3 +1,15 @@
+import * as HostProcess from "@exodus/shared/HostProcess";
+import * as Path from "effect/Path";
+import { resolveRootCliCommand } from "../../platform/lifecycle/invocation.ts";
+import * as PreviewBrowserHost from "../../workspace/preview/browser/PreviewBrowserHost.ts";
+import * as ManagedProjectFolders from "../../workspace/project/store/ManagedProjectFolders.ts";
+import { WorkspaceTextGeneration } from "../../workspace/source-control/forge/workspaceTextGeneration.ts";
+import { PullRequestMutationSync } from "../../workspace/source-control/pull-request/core/PullRequestMutationCoordinator.ts";
+import { OrchestratorV2 } from "../../execution/engine/commands/router/Orchestrator.ts";
+import { AssetFavicon, AssetTurnItems, AssetWorkspace } from "../../content/media/assetWorkspace.ts";
+import { HtmlPreviewBrowser } from "../../content/artifact/HtmlRender.ts";
+import { HtmlProjectFiles } from "../../content/artifact/projectFiles.ts";
+import { SpeechTextGeneration } from "../../content/media/speech/lexicon/postProcessing.ts";
 import type { RepositoryIdentity } from "@exodus/contracts/host";
 import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
@@ -280,14 +292,45 @@ const layerIssueService = Layer.merge(IssueService.layer, IssueTrackerConnection
   Layer.provide(Layer.merge(IssueTrackerRegistry.layer, IssueTrackerBindings.layer)),
 );
 
+const layerTextGeneration = TextGeneration.layer.pipe(
+  Layer.provide(layerSourceControlProviderRegistry),
+);
+
+export const layerWorkspaceTextGeneration = Layer.effect(
+  WorkspaceTextGeneration,
+  Effect.gen(function* () {
+    const text = yield* TextGeneration.TextGeneration;
+    const providers = yield* ProviderRegistry.ProviderRegistry;
+    return {
+      getProviders: providers.getProviders,
+      generateCommitMessage: text.generateCommitMessage,
+      generatePrContent: text.generatePrContent,
+      generateReviewGuide: text.generateReviewGuide,
+    };
+  }),
+);
+
+export const layerSpeechTextGeneration = Layer.effect(
+  SpeechTextGeneration,
+  Effect.gen(function* () {
+    const text = yield* TextGeneration.TextGeneration;
+    const providers = yield* ProviderRegistry.ProviderRegistry;
+    return {
+      getProviders: providers.getProviders,
+      generateTranscriptionPostProcessing: text.generateTranscriptionPostProcessing,
+    };
+  }),
+);
+
 const layerGitManager = GitManager.layer.pipe(
-  Layer.provide(Layer.merge(ProjectionStoreV2.layer, ProjectStore.layer)),
+  Layer.provide(Layer.merge(RuntimeLayer.layerWorkspaceThreadRecords, ProjectStore.layer)),
+  Layer.provide(layerWorkspaceTextGeneration),
   Layer.provide(layerPullRequestService.pipe(Layer.provide(RuntimeLayer.layerProjectService))),
   Layer.provideMerge(RuntimeLayer.layerProjectSetupScriptRunner),
   Layer.provideMerge(WorktreeSetupTracker.layer),
   Layer.provideMerge(GitVcsDriver.layer),
   Layer.provideMerge(layerSourceControlProviderRegistry),
-  Layer.provideMerge(TextGeneration.layer.pipe(Layer.provide(layerSourceControlProviderRegistry))),
+  Layer.provideMerge(layerTextGeneration),
 );
 
 const layerGit = Layer.empty.pipe(
@@ -419,12 +462,75 @@ const layerCloudManagedEndpointRuntime = Layer.mergeAll(
   ),
 );
 
+export const layerAssetTurnItems = Layer.effect(AssetTurnItems, OrchestratorV2);
+
+export const layerAssetFavicon = Layer.effect(
+  AssetFavicon,
+  ProjectFaviconResolver.ProjectFaviconResolver,
+);
+
+export const layerAssetWorkspace = Layer.effect(
+  AssetWorkspace,
+  Effect.gen(function* () {
+    const paths = yield* WorkspacePaths.WorkspacePaths;
+    return {
+      normalizeWorkspaceRoot: paths.normalizeWorkspaceRoot,
+      resolveRelativePathWithinRoot: paths.resolveRelativePathWithinRoot,
+      optionOnNotFound: ProjectFaviconResolver.optionOnNotFound,
+    };
+  }),
+);
+
+export const layerHtmlPreviewBrowser = Layer.effect(
+  HtmlPreviewBrowser,
+  Effect.gen(function* () {
+    const browser = yield* PreviewBrowser.PreviewBrowser;
+    const config = yield* ServerConfig.ServerConfig;
+    // Keep Chrome sandboxed unless explicitly disabled; sudo resets environment variables.
+    const noSandbox = PreviewBrowserHost.sandboxDisabled(yield* HostProcess.Environment);
+    const setupCommand = yield* resolveRootCliCommand(PreviewBrowserHost.SETUP_SUBCOMMAND, [
+      "--base-dir",
+      config.baseDir,
+    ]);
+    const services = yield* Effect.context<
+      Effect.Services<ReturnType<typeof PreviewBrowserHost.diagnoseLaunchFailure>>
+    >();
+    const diagnoseLaunchFailure = Effect.fn("HtmlPreviewBrowser.diagnoseLaunchFailure")(
+      (input: { readonly executable: string; readonly output: string }) =>
+        PreviewBrowserHost.diagnoseLaunchFailure({ ...input, setupCommand }).pipe(
+          Effect.provideContext(services),
+        ),
+    );
+    return {
+      installed: browser.installed,
+      executable: browser.executable,
+      noSandbox,
+      diagnoseLaunchFailure,
+    };
+  }),
+);
+
+export const layerHtmlProjectFiles = Layer.effect(
+  HtmlProjectFiles,
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const path = yield* Path.Path;
+    const projects = yield* ProjectStore.ProjectStoreV2;
+    const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+    return {
+      scratchRoot: ManagedProjectFolders.scratchFolderRoot(config.baseDir, path),
+      isScratchProject: folders.isScratchProject,
+      getProject: projects.get,
+    };
+  }),
+);
+
 const layerTaskFolders = TaskFolders.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       TaskFolderStore.layer,
       ProjectStore.layer,
-      ProjectionStoreV2.layer,
+      RuntimeLayer.layerWorkspaceThreadRecords,
       VcsProcess.layer,
     ),
   ),
@@ -578,7 +684,9 @@ export const makeRuntimeDependencies = (input: {
     ),
   );
 
-  return layerRuntimeCoreDependencies.pipe(
+  // HTTP request handlers and WebSocket RPCs use the same asset services.
+  return Layer.mergeAll(layerAssetWorkspace, layerAssetFavicon, layerAssetTurnItems).pipe(
+    Layer.provideMerge(layerRuntimeCoreDependencies),
     Layer.provideMerge(layerUsage),
     Layer.provideMerge(layerBackground),
     // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.
@@ -654,7 +762,13 @@ export const makeServerRoutes = (input: {
         Layer.provide(Layer.merge(DesktopBrowserChannel.layer, PreviewAgentActivity.layer)),
       ),
     ),
+    Layer.provide(layerSpeechTextGeneration),
+    Layer.provide(layerWorkspaceTextGeneration),
+    Layer.provide(layerHtmlProjectFiles),
+    Layer.provide(layerHtmlPreviewBrowser),
     Layer.provide(PreviewBrowser.layer),
+  ).pipe(
+    Layer.provide(Layer.effect(PullRequestMutationSync, PullRequestSyncReactor.PullRequestSyncReactor)),
     // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
     Layer.provide(
       Layer.mergeAll(PeerForwarding.layer, PeerThreadRelay.layer, PeerClientPairing.layer).pipe(

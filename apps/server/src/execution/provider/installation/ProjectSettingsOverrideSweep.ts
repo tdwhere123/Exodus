@@ -1,5 +1,6 @@
 import * as NodeUtil from "node:util";
 
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ProjectSettingsOverrides } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 
@@ -11,6 +12,30 @@ export function deletedProjectOverridePatch(entry: ProjectSettingsOverrides | un
   return entry?.worktreeCleanup !== undefined
     ? { worktreeCleanup: entry.worktreeCleanup, providerInstances: {} }
     : null;
+}
+
+export function makeClearDeletedProjectOverrides(
+  serverSettings: Pick<Settings.ServerSettingsService["Service"], "getSettings" | "updateSettings">,
+) {
+  // Best-effort cleanup releases disabled instances kept alive by overrides.
+  return Effect.fn("ProjectService.clearProjectSettingsOverrides")((projectId: ProjectId) =>
+    serverSettings.getSettings.pipe(
+      Effect.flatMap(({ projectSettingsOverrides }) =>
+        serverSettings.updateSettings({
+          projectSettingsOverrides: {
+            [projectId]: deletedProjectOverridePatch(projectSettingsOverrides[projectId]),
+          },
+        }),
+      ),
+      Effect.asVoid,
+      Effect.catchCause((cause) =>
+        Effect.logWarning(
+          `Failed to clear settings overrides for deleted project ${projectId}.`,
+          cause,
+        ),
+      ),
+    ),
+  );
 }
 
 export const sweep = Effect.gen(function* () {

@@ -1,3 +1,4 @@
+import { ScheduledTaskError } from "@exodus/contracts/legacy-ade";
 import { ScheduledTask, scheduledTaskThreadMode } from "@exodus/contracts/legacy-ade";
 import { ScheduledTaskId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
@@ -12,7 +13,17 @@ import type { SqlError } from "effect/sql/SqlError";
 import type { Fragment } from "effect/sql/Statement";
 import { planScheduledOccurrences } from "../../../host/perception/scheduleClockPrimitives.ts";
 import { nextScheduledRunAt } from "./Schedule.ts";
-import { taskError, type ScheduledTaskTarget } from "./scheduledTaskExecutionGuards.ts";
+
+
+export type ScheduledTaskTarget = Pick<ScheduledTask, "projectId" | "threadId" | "createdAt">;
+
+export function taskError(message: string, input?: { taskId?: ScheduledTaskId; cause?: unknown }) {
+  return new ScheduledTaskError({
+    message,
+    ...(input?.taskId === undefined ? {} : { taskId: input.taskId }),
+    ...(input?.cause === undefined ? {} : { cause: input.cause }),
+  });
+}
 
 export const RUN_TARGET_CHANGED = "The scheduled task destination changed during the run.";
 

@@ -1,3 +1,4 @@
+import { PullRequestMutationSync } from "../../../../../src/workspace/source-control/pull-request/core/PullRequestMutationCoordinator.ts";
 import { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   SourceControlProviderKind,
@@ -25,7 +26,6 @@ import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
-import * as PullRequestSyncReactor from "../../../../../src/execution/engine/reactions/PullRequestSyncReactor.ts";
 import * as PullRequestFilesViewed from "../../../../../src/workspace/source-control/pull-request/review/PullRequestFilesViewed.ts";
 import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
 import * as ProjectService from "../../../../../src/workspace/project/store/ProjectService.ts";
@@ -158,7 +158,7 @@ function coordinatorLayer(options: {
         projects,
         sqlite,
         Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
-        Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({
+        Layer.mock(PullRequestMutationSync)({
           requestSync: options.requestSync ?? (() => Effect.void),
         }),
       ),

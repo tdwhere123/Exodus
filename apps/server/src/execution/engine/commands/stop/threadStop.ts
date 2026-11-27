@@ -21,7 +21,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
-import { readPullRequestWatchBinding } from "../../../../legacy-ade/pull-request-watch/PullRequestWakeAuthorization.ts";
+import { PullRequestWatchPort } from "../../policy/pullRequestWatchPort.ts";
 
 import { isActiveRun } from "../../policy/CommandPolicy.ts";
 import type {
@@ -349,8 +349,9 @@ export function makeStopCommands({
   ) {
     const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
     if (Option.isNone(sql)) return false;
-    return yield* readPullRequestWatchBinding(sql.value, threadId).pipe(
-      Effect.map((binding) => binding === undefined),
+    const watch = yield* PullRequestWatchPort;
+    return yield* watch.classifyTarget(sql.value, threadId).pipe(
+      Effect.map((target) => target === "native"),
       Effect.catch((cause) =>
         Effect.logWarning("Stop could not resolve the pull request watch binding", {
           threadId,

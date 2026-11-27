@@ -1,3 +1,4 @@
+import { layerHtmlPreviewBrowser } from "../../../../src/composition/startup/serverDependencies.ts";
 import * as AssetSigner from "../../../../src/content/media/AssetSigner.ts";
 import * as DocumentText from "../../../../src/content/attachment/DocumentText.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -392,6 +393,7 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
       McpHttpServer.layerHtmlToolkit.pipe(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(McpProviderSessions.layer),
+        Layer.provide(layerHtmlPreviewBrowser),
         Layer.provide(PreviewBrowser.layer),
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-html-render-" })),
         Layer.provide(

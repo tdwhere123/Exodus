@@ -34,10 +34,10 @@ import {
   type ExodusDispatchEffect,
   type ExodusWorkerAnswerEffect,
   type NativeCommandReference,
-} from "./DispatchEffect.ts";
-import { PersonaDocuments } from "../../bot/persona/storage/PersonaDocuments.ts";
+} from "../../protocol/command/DispatchEffect.ts";
 import {
   freezeExecutionSnapshot,
+  SnapshotPersonaVersions,
   type ExecutionSnapshotAdmission,
 } from "./executionSnapshots.ts";
 import { executionDispatchSelection } from "./executionStart.ts";
@@ -173,7 +173,7 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const events = yield* EventStore.OrchestrationEventStore;
   const outbox = yield* EffectOutbox.EffectOutboxV2;
-  const documents = yield* Effect.serviceOption(PersonaDocuments);
+  const documents = yield* Effect.serviceOption(SnapshotPersonaVersions);
 
   const admitImpl = Effect.fn("ExodusCommandAdmission.admit")(function* (
     envelope: CommandEnvelope,
@@ -212,7 +212,7 @@ const make = Effect.gen(function* () {
         const result = yield* Effect.result(
           sql.withTransaction(
             Option.isSome(documents)
-              ? freeze.pipe(Effect.provideService(PersonaDocuments, documents.value))
+              ? freeze.pipe(Effect.provideService(SnapshotPersonaVersions, documents.value))
               : freeze,
           ),
         );

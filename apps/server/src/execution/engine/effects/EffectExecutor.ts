@@ -21,11 +21,11 @@ import * as ThreadTitleRegenerationService from "../reactions/ThreadTitleRegener
 import * as ThreadManagementService from "../threads/ThreadManagementService.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import { continueRestartedRun } from "../reactions/RestartContinuation.ts";
+import { dispatchExodusEffect } from "../../binding/DispatchEffect.ts";
 import {
-  dispatchExodusEffect,
   isRoomDeliveryMessage,
   workerAnswerCommand,
-} from "../../binding/DispatchEffect.ts";
+} from "../../../protocol/command/DispatchEffect.ts";
 import { RuntimeRequestActor } from "../commands/thread/runtimeRequests.ts";
 import { ReturnUnreadSteer } from "../../binding/executionDispatch.ts";
 import { reconcileInterruptedSteers } from "./EffectWorkerSteerClear.ts";
@@ -107,28 +107,7 @@ export const layerExecutor = Layer.effect(
       projectionStore,
     );
     const settings = yield* ServerSettings.ServerSettingsService;
-    const suppliedHandlers = yield* Effect.serviceOption(OutboxEffectHandlers);
-    const { dispatchWorker, dispatchRoom }: OutboxEffectHandlers["Service"] = Option.isSome(
-      suppliedHandlers,
-    )
-      ? suppliedHandlers.value
-      : yield* Effect.gen(function* () {
-          // Compatibility for standalone executor layers until composition supplies the handlers.
-          const { WorkReconciler } = yield* Effect.promise(
-            () => import("../../../work/attempt/workReconciler.ts"),
-          );
-          const worker = Option.getOrUndefined(yield* Effect.serviceOption(WorkReconciler));
-          const { makeRoomDeliveryDispatcher } = yield* Effect.promise(
-            () => import("../../../conversation/room/delivery/roomDeliveryControl.ts"),
-          );
-          return {
-            dispatchWorker: worker?.dispatch,
-            dispatchRoom: yield* makeRoomDeliveryDispatcher(
-              threads.dispatch,
-              OUTBOX_EFFECT_TIMEOUT,
-            ),
-          };
-        });
+    const { dispatchWorker, dispatchRoom } = yield* OutboxEffectHandlers;
     const startRun = (
       effect: EffectOutbox.OrchestrationEffectV2,
       runId: RunId,

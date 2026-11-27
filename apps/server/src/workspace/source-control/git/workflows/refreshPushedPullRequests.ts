@@ -4,9 +4,9 @@ import type {
 } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 
-import * as OrchestratorV2 from "../../../../execution/engine/commands/router/Orchestrator.ts";
+import { WorkspaceThreadCommands } from "../../../project/store/workspaceThreadPorts.ts";
 import * as ProjectStore from "../../../project/store/ProjectStore.ts";
-import * as RuntimePolicy from "../../../../execution/engine/projects/RuntimePolicy.ts";
+import * as RuntimePolicy from "../../../project/store/WorkspaceRuntimePolicy.ts";
 import * as PullRequestService from "../../pull-request/core/PullRequestService.ts";
 
 export const refreshPushedPullRequests = Effect.fn("refreshPushedPullRequests")(
@@ -18,7 +18,7 @@ export const refreshPushedPullRequests = Effect.fn("refreshPushedPullRequests")(
     if (yield* RuntimePolicy.isProjectlessCwd(input.cwd)) return;
     const pullRequests = yield* PullRequestService.PullRequestService;
     if (input.threadId !== undefined) {
-      const engine = yield* OrchestratorV2.OrchestratorV2;
+      const engine = yield* WorkspaceThreadCommands;
       const thread = yield* engine.getThreadShell(input.threadId);
       if (thread !== null) {
         const businessProjectId = yield* RuntimePolicy.resolveBusinessProjectId({

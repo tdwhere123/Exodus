@@ -20,7 +20,7 @@ import * as Schema from "effect/Schema";
 import {
   ExodusDispatchEffect,
   ExodusWorkerAnswerEffect,
-} from "../../binding/DispatchEffect.ts";
+} from "../../../protocol/command/DispatchEffect.ts";
 
 export const OrchestrationEffectRequestV2 = Schema.Union([
   ExodusDispatchEffect,

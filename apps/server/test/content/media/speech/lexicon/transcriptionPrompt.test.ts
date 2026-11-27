@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildTranscriptionPostProcessingPrompt } from "../../../../src/execution/provider/text-generation/TranscriptionPostProcessing.ts";
+import { buildTranscriptionPostProcessingPrompt } from "../../../../../src/content/media/speech/lexicon/transcriptionPrompt.ts";
 
 describe("buildTranscriptionPostProcessingPrompt", () => {
   it("names the correction cue only when the person set one", () => {

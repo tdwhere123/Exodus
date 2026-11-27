@@ -12,7 +12,8 @@ import {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as DeviceService from "../../../../../workspace/device/service/DeviceService.ts";
-import { threadWorkspaceRoot } from "../../../../../workspace/project/worktrees/threadWorkspaceRoot.ts";
+import * as ThreadManagementService from "../../../../../execution/engine/threads/ThreadManagementService.ts";
+import { resolveThreadWorkspaceRoot } from "../../../../../workspace/project/worktrees/threadWorkspaceRoot.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../access/McpToolAccess.ts";
 import { DeviceScreenshotToolkit, DeviceStandardToolkit, DeviceToolkit } from "./tools.ts";
@@ -261,6 +262,10 @@ const handlers = {
             "Agent device access requires enabled device support, agent access, and an available simulator platform on this host.",
         });
       }
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const workspaceRoot = yield* resolveThreadWorkspaceRoot(
+        threads.getThreadShell(scope.thread.threadId),
+      );
       const session = yield* devices.open(
         {
           threadId: scope.thread.threadId,
@@ -268,7 +273,7 @@ const handlers = {
           deviceId: target.id,
           platform: target.platform,
         },
-        { workspaceRoot: yield* threadWorkspaceRoot(scope.thread.threadId) },
+        { workspaceRoot },
       );
       const after = yield* devices.state;
       const device =

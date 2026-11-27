@@ -1,3 +1,4 @@
+import { WorkspaceThreadRecords } from "../../../../src/workspace/project/store/workspaceThreadPorts.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
@@ -20,7 +21,6 @@ import { TestClock } from "effect/testing";
 
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as TerminalManager from "../../../../src/workspace/terminal/Manager.ts";
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../../../../src/workspace/project/worktrees/ProjectSetupScriptRunner.ts";
 import { PhysicalResourceAdmission } from "../../../../src/host/admission/resourceAdmission.ts";
@@ -87,7 +87,7 @@ const makeHarness = Effect.fn(function* (options: {
       Layer.mergeAll(
         terminals,
         Layer.mock(ProjectService.ProjectService)({}),
-        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+        Layer.mock(WorkspaceThreadRecords)({
           getThreadShell: () => Effect.succeed(null),
         }),
         ServerSettings.layerTest(),
