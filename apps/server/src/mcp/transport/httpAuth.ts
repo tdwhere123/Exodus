@@ -25,7 +25,7 @@ import {
   RuntimeMode,
   ThreadId,
 } from "@exodus/contracts";
-import { resolvePiToolCeiling } from "@exodus/provider-pi/server/toolCeiling";
+import { resolveToolCeiling } from "@exodus/provider-core/server/toolCeiling";
 
 import { parseBearerToken } from "../../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../../auth/SessionStore.ts";
@@ -326,7 +326,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
             allowedToolIds === undefined
               ? Effect.undefined
               : Effect.try({
-                  try: () => resolvePiToolCeiling({ allowedToolIds }),
+                  try: () => resolveToolCeiling({ allowedToolIds }),
                   catch: () =>
                     new McpSchema.Forbidden({ message: "Invalid frozen MCP tool ceiling." }),
                 }),

@@ -6,8 +6,8 @@ import {
 } from "@exodus/contracts/exodus";
 import {
   isExodusMcpToolAllowed,
-  resolvePiToolCeiling,
-} from "@exodus/provider-pi/server/toolCeiling";
+  resolveToolCeiling,
+} from "@exodus/provider-core/server/toolCeiling";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -31,7 +31,7 @@ export const readToolExecutionCaller = Effect.fn("ExodusMcp.readToolExecutionCal
   const ids = yield* authorization.readAuthorizedToolIds(credential);
   if (ids === undefined) return undefined;
   const allowed = yield* Effect.try({
-    try: () => isExodusMcpToolAllowed(resolvePiToolCeiling({ allowedToolIds: ids }), toolName),
+    try: () => isExodusMcpToolAllowed(resolveToolCeiling({ allowedToolIds: ids }), toolName),
     catch: () => false,
   }).pipe(Effect.orElseSucceed(() => false));
   if (!allowed) return undefined;

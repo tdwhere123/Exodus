@@ -1,16 +1,17 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
-  buildPiToolFlags,
   canonicalizeToolId,
   DEFAULT_NO_PROJECT_TOOL_IDS,
   isExodusMcpToolAllowed,
   isToolAllowed,
-  resolvePiToolCeiling,
-} from "../../../src/server/execution/toolCeiling.ts";
+  resolveToolCeiling,
+} from "@exodus/provider-core/server/toolCeiling";
+
+import { buildPiToolFlags } from "../../../src/server/execution/toolCeiling.ts";
 
 describe("Pi tool ceiling", () => {
   it("normalizes bare exodus_* IDs to canonical mcp__exodus__* IDs", () => {
-    const allowed = resolvePiToolCeiling({
+    const allowed = resolveToolCeiling({
       allowedToolIds: ["exodus_thread_read", "mcp__exodus__preview_snapshot"],
     });
     expect([...allowed]).toEqual([
@@ -30,7 +31,7 @@ describe("Pi tool ceiling", () => {
   });
 
   it("uses the explicit scratch default for discovery and excludes MCP and workspace tools", () => {
-    const allowed = resolvePiToolCeiling({ allowedToolIds: DEFAULT_NO_PROJECT_TOOL_IDS });
+    const allowed = resolveToolCeiling({ allowedToolIds: DEFAULT_NO_PROJECT_TOOL_IDS });
     expect([...allowed]).toEqual(DEFAULT_NO_PROJECT_TOOL_IDS);
     for (const tool of ["read", "write", "edit", "grep", "find", "ls", "bash", "codemode"]) {
       expect(isToolAllowed(allowed, tool)).toBe(false);
@@ -41,11 +42,11 @@ describe("Pi tool ceiling", () => {
       "--exclude-tools",
       "mcp__*,list_mcp_resources,list_mcp_resource_templates,read_mcp_resource",
     ]);
-    expect(buildPiToolFlags(resolvePiToolCeiling({ allowedToolIds: [] }))).toEqual(["--no-tools"]);
+    expect(buildPiToolFlags(resolveToolCeiling({ allowedToolIds: [] }))).toEqual(["--no-tools"]);
   });
 
   it.each(["read,*", "mcp__*", "", "-read"])("rejects CLI selectors as tool IDs (%j)", (id) => {
-    expect(() => resolvePiToolCeiling({ allowedToolIds: [id] })).toThrow(
+    expect(() => resolveToolCeiling({ allowedToolIds: [id] })).toThrow(
       "requires exact, non-empty tool IDs",
     );
   });

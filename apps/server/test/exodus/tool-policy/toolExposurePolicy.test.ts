@@ -1,5 +1,5 @@
 import { ProjectId } from "@exodus/contracts";
-import { resolvePiToolCeiling } from "@exodus/provider-pi/server/toolCeiling";
+import { resolveToolCeiling } from "@exodus/provider-core/server/toolCeiling";
 import { describe, expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import { Tool } from "effect/ai";
@@ -82,7 +82,7 @@ const PRODUCTION_DESCRIPTORS: ReadonlyArray<ExodusToolRegistrationDescriptor> =
 const PRODUCTION_CATALOG = buildToolCatalog(PRODUCTION_DESCRIPTORS);
 const ALL_REGISTERED_TOOLS = PRODUCTION_CATALOG.entries.map((entry) => entry.name);
 
-const ALL_MCP_CEILING = resolvePiToolCeiling({
+const ALL_MCP_CEILING = resolveToolCeiling({
   allowedToolIds: ALL_REGISTERED_TOOLS.map((name) => `mcp__exodus__${name}`),
 });
 
@@ -420,7 +420,7 @@ describe("toolExposurePolicy", () => {
       kind: "ephemeral_worker",
       projectId,
       hasActiveProjectGrant: true,
-      allowedToolIds: resolvePiToolCeiling({ allowedToolIds: ["tool_search", "read"] }),
+      allowedToolIds: resolveToolCeiling({ allowedToolIds: ["tool_search", "read"] }),
     });
     expect(resolveToolExposureTier(PRODUCTION_CATALOG, narrowWorker, "pull_request_read")).toBe(
       "forbidden",

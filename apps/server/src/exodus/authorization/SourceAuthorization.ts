@@ -17,7 +17,7 @@ import {
   type ToolId,
   type WorkItemId,
 } from "@exodus/contracts/exodus";
-import { canonicalizeToolId } from "@exodus/provider-pi/server/toolCeiling";
+import { canonicalizeToolId } from "@exodus/provider-core/server/toolCeiling";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

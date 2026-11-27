@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
+import { resolveToolCeiling, type ToolCeiling } from "@exodus/provider-core/server/toolCeiling";
 import {
   PI_EXODUS_MCP_EXTENSION_FILENAME,
   PI_EXODUS_MCP_EXTENSION_SOURCE,
@@ -17,11 +18,7 @@ import {
   EXODUS_PI_ALLOWED_SKILLS_ENV,
   EXODUS_PI_REQUIRE_GUARD_ENV,
 } from "./mcpExtensionSource.ts";
-import {
-  buildPiToolFlags,
-  resolvePiToolCeiling,
-  type PiToolCeiling,
-} from "../execution/toolCeiling.ts";
+import { buildPiToolFlags } from "../execution/toolCeiling.ts";
 import { buildPiSkillArgs } from "../session/skillFilter.ts";
 
 const RESERVED_PI_LAUNCH_ARGUMENTS = new Set([
@@ -282,7 +279,7 @@ interface PiRpcLaunchInput {
   readonly disableExtensions?: boolean;
   readonly disableTools?: boolean;
   readonly runtimeMode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
-  readonly toolCeiling?: PiToolCeiling;
+  readonly toolCeiling?: ToolCeiling;
   readonly requireAuthorizedContext?: boolean;
   readonly requireTransportGuard?: boolean;
   readonly allowedSkills?: Parameters<typeof buildPiSkillArgs>[0];
@@ -314,7 +311,7 @@ function resolvePiExecutionBoundary(input: PiRpcLaunchInput) {
       ? undefined
       : input.disableTools === true
         ? new Set<string>()
-        : resolvePiToolCeiling(input.toolCeiling);
+        : resolveToolCeiling(input.toolCeiling);
   return { extensionPath, endpoint, token, allowedToolIds };
 }
 

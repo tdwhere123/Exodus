@@ -167,6 +167,10 @@
       "types": "./src/server/text-generation/threadTitleContext.ts",
       "import": "./src/server/text-generation/threadTitleContext.ts"
     },
+    "./server/toolCeiling": {
+      "types": "./src/server/sessions/toolCeiling.ts",
+      "import": "./src/server/sessions/toolCeiling.ts"
+    },
     "./server/usage": {
       "types": "./src/server/usage/usage.ts",
       "import": "./src/server/usage/usage.ts"

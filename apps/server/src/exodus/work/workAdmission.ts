@@ -25,7 +25,7 @@ import {
   type WorkItem,
 } from "@exodus/contracts/exodus";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
-import { canonicalizeToolId } from "@exodus/provider-pi/server/toolCeiling";
+import { canonicalizeToolId } from "@exodus/provider-core/server/toolCeiling";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

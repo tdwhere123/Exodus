@@ -19,10 +19,6 @@
       "types": "./src/server/execution/usage.ts",
       "import": "./src/server/execution/usage.ts"
     },
-    "./server/toolCeiling": {
-      "types": "./src/server/execution/toolCeiling.ts",
-      "import": "./src/server/execution/toolCeiling.ts"
-    },
     "./testkit": {
       "types": "./test/server/testkit.ts",
       "import": "./test/server/testkit.ts"

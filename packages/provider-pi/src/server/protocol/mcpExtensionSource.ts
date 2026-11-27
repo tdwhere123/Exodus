@@ -6,7 +6,7 @@ import {
 // No Exodus imports inside the string; resolve Pi and typebox from the user's Pi install.
 import { EXODUS_ORCHESTRATION_INSTRUCTIONS } from "@exodus/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@exodus/provider-core/server/runtimeInstructions";
-import { canonicalizeToolId, makeIsToolAllowed } from "../execution/toolCeiling.ts";
+import { canonicalizeToolId, makeIsToolAllowed } from "@exodus/provider-core/server/toolCeiling";
 import { allowsPiSkillCommand } from "../session/skillFilter.ts";
 import { MANAGED_BASH_EXTENSION_SOURCE } from "./managedBashExtensionSource.ts";
 

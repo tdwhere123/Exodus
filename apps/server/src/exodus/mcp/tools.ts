@@ -20,7 +20,7 @@ import {
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
 } from "@exodus/contracts/exodus";
-import { isExodusMcpToolAllowed } from "@exodus/provider-pi/server/toolCeiling";
+import { isExodusMcpToolAllowed } from "@exodus/provider-core/server/toolCeiling";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Context from "effect/Context";
 import * as Fiber from "effect/Fiber";
