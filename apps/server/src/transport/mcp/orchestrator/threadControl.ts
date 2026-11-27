@@ -40,8 +40,12 @@ import {
 } from "../access/threadAccess.ts";
 
 // Return recoverable handles before common MCP client timeouts expire.
-export const DEFAULT_WAIT_TIMEOUT_MS = 30_000;
-export const MAX_WAIT_TIMEOUT_MS = 45_000;
+const DEFAULT_WAIT_TIMEOUT_MS = 30_000;
+const MAX_WAIT_TIMEOUT_MS = 45_000;
+
+export function threadWaitTimeoutMs(requestedTimeoutMs: number | undefined): number {
+  return Math.min(MAX_WAIT_TIMEOUT_MS, Math.max(1, requestedTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS));
+}
 
 export interface ResolvedTarget {
   readonly modelSelection: ModelSelection;
@@ -223,10 +227,7 @@ export const makeThreadControl = ({
         projectId: target.thread.projectId,
         threadId: input.threadId,
         ...(input.runId === undefined ? {} : { runId: input.runId }),
-        timeoutMs: Math.min(
-          MAX_WAIT_TIMEOUT_MS,
-          Math.max(1, input.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS),
-        ),
+        timeoutMs: threadWaitTimeoutMs(input.timeoutMs),
         ...(input.untilDelegatedWorkSettled === true ? { untilDelegatedWorkSettled: true } : {}),
         ...(input.untilOutput === true ? { untilOutput: true } : {}),
       })

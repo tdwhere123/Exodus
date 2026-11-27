@@ -436,7 +436,7 @@ export function resolveExecutionRunAttachment(
   const target =
     command.type === "message.dispatch"
       ? command
-      : command.type === "delegated_task.request" && command.completionWake === "never"
+      : command.type === "delegated_task.request"
         ? {
             threadId: derive.delegatedTaskThread(command),
             messageId: derive.delegatedTaskMessage(command),

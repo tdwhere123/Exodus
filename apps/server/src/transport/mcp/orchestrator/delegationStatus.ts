@@ -51,7 +51,7 @@ import {
   taskResultTransfer,
   taskStatusForRun,
 } from "./delegationState.ts";
-import { DEFAULT_WAIT_TIMEOUT_MS, MAX_WAIT_TIMEOUT_MS, stableCommandId } from "./threadControl.ts";
+import { stableCommandId, threadWaitTimeoutMs } from "./threadControl.ts";
 
 const TASK_WAKE_EVENTS = [
   { thread: "parent", eventType: "subagent.updated" },
@@ -94,6 +94,9 @@ const taskHasPendingInteraction = (
     !isWorkerDelegationId(task.id) &&
     task.completionDelivery?.state !== "disposed" &&
     pendingTaskApproval(childControls, task.id, childRun) !== null);
+
+const hasFixedCompletionWake = (task: OrchestrationV2Subagent) =>
+  task.completionWake === "never" || isWorkerDelegationId(task.id);
 
 const withWakePolicyFailureLogging =
   (taskId: NodeId) =>
@@ -414,13 +417,9 @@ export const makeDelegationStatus = ({
     restore: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R> = (effect) =>
       effect,
   ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
-    const timeoutMs = Math.min(
-      MAX_WAIT_TIMEOUT_MS,
-      Math.max(1, requestedTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS),
-    );
+    const timeoutMs = threadWaitTimeoutMs(requestedTimeoutMs);
     const fixedPolicy = (yield* loadTasks(scope.thread.threadId, [taskId])).some(
-      (task) => task.id === taskId &&
-        (task.completionWake === "never" || isWorkerDelegationId(task.id)),
+      (task) => task.id === taskId && hasFixedCompletionWake(task),
     );
     const upgradeWake = fixedPolicy
       ? Effect.void
@@ -592,8 +591,7 @@ export const makeDelegationStatus = ({
       if (task.completionWake === "never" && input.scope.thread.execution === undefined) continue;
       const page = yield* readPublishedTaskResult(threadManagement, input, task);
       if (page === undefined) continue;
-      if (page.resultRunId !== undefined &&
-        (isWorkerDelegationId(task.id) || task.completionWake === "never")) {
+      if (page.resultRunId !== undefined && hasFixedCompletionWake(task)) {
         yield* recordWorkerObservation(input.scope, task.id, page.resultRunId);
       }
       if (task.completionWake !== "never") {

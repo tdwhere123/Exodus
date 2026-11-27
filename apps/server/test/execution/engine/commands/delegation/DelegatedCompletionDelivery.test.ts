@@ -423,8 +423,8 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
       });
       const queued = yield* orchestrator.getThreadProjection(threadId);
       assert.deepEqual(queued.thread.queuePause, pause);
-      assert.sameMembers(queued.messages.find((message) => message.id === delivery.messageId)!
-        .delegatedCompletion!.taskIds, [firstTaskId, secondTaskId]);
+      const queuedWake = queued.messages.find((message) => message.id === delivery.messageId)!;
+      assert.sameMembers([...queuedWake.delegatedCompletion!.taskIds], [firstTaskId, secondTaskId]);
       assert.equal(queued.runs.filter((run) => run.status === "queued").length, 1);
       yield* orchestrator.dispatch({
         type: "queue.clear", commandId: CommandId.make("clear-shared-workers"),

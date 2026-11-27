@@ -54,7 +54,8 @@ const create = Effect.fn("WorkerCausalityTest.create")(function* (id: string, pa
     workItemId: WorkItemId.make(`work-${id}`), title: null, goal: "Do work",
     completionCondition: "Report", origin, responsibleBotId: botId, projectId: null,
     bindingId: childBinding, childThreadId, launchMode: "parent_run_delegation", parentRunId,
-    executionSnapshotId: snapshotId, attemptId: WorkAttemptId.make(`attempt-${id}`), now,
+    delegatedTaskId: null, executionSnapshotId: snapshotId,
+    attemptId: WorkAttemptId.make(`attempt-${id}`), now,
   }));
 });
 

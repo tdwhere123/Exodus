@@ -1,3 +1,4 @@
+import { EntityVersion } from "@exodus/contracts/protocol/identity";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import type { WorkAttempt, WorkItem } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
@@ -24,7 +25,11 @@ export const reserveWorkerCausalityInTx = Effect.fn("WorkerCausality.reserveDisp
   }
   const sql = yield* SqlClient.SqlClient;
   const current = yield* readWorkItemInTx(work.workItemId);
-  if (current?.currentAttemptId !== attempt.attemptId || current.status === "cancelled") {
+  if (
+    current === undefined ||
+    current.currentAttemptId !== attempt.attemptId ||
+    current.status === "cancelled"
+  ) {
     return { value: "Worker attempt is no longer current.", changes };
   }
   const parent = yield* readParentWorkerCausality(attempt.parentRunId);
@@ -52,7 +57,12 @@ export const reserveWorkerCausalityInTx = Effect.fn("WorkerCausality.reserveDisp
       AND json_extract(snapshot_json, '$.workerCausality') IS NULL
   `;
   if (alreadyReserved) return { value: undefined, changes };
-  const next = { ...current, causalRootId, version: current.version + 1, updatedAt: now };
+  const next: WorkItem = {
+    ...current,
+    causalRootId,
+    version: EntityVersion.make(current.version + 1),
+    updatedAt: now,
+  };
   yield* sql`
     UPDATE exodus_work_items
     SET causal_root_id = ${causalRootId}, version = ${next.version}, updated_at = ${now}

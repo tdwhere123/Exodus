@@ -59,6 +59,20 @@ import { ensureSteeringMessage, type makeSteerDispatch } from "./steerDispatch.t
 
 import type { makeQueuedRunStart } from "../queue/queuedRunStart.ts";
 
+function mailboxSteeringRecords(
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "providerThreads" | "providerTurns" | "messages">,
+) {
+  const active = projection.runs.find((run) => run.status === "running");
+  const providerThread = projection.providerThreads.find(
+    (row) => row.id === active?.providerThreadId,
+  );
+  const activeTurn = projection.providerTurns.find(
+    (turn) => turn.runAttemptId === active?.activeAttemptId && turn.status === "running",
+  );
+  const activeMessage = projection.messages.find((message) => message.id === active?.userMessageId);
+  return { active, providerThread, activeTurn, activeMessage };
+}
+
 export function makeMessageAdmission({
   idAllocator,
   projectionStore,
@@ -503,16 +517,7 @@ export function makeMessageAdmission({
           )
         : noticeKind === "delegated_task" || commandNotice)
     ) {
-      const active = projection.runs.find((run) => run.status === "running");
-      const providerThread = projection.providerThreads.find(
-        (row) => row.id === active?.providerThreadId,
-      );
-      const activeTurn = projection.providerTurns.find(
-        (turn) => turn.runAttemptId === active?.activeAttemptId && turn.status === "running",
-      );
-      const activeMessage = projection.messages.find(
-        (message) => message.id === active?.userMessageId,
-      );
+      const { active, providerThread, activeTurn, activeMessage } = mailboxSteeringRecords(projection);
       if (
         active !== undefined &&
         activeTurn !== undefined &&

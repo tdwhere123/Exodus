@@ -318,7 +318,7 @@ export const OrchestrationV2DelegationInternalCommandMembers = [
   Schema.Struct({
     ...DelegatedTaskRequestFields,
     projectId: ProjectId,
-    completionWake: Schema.Literal("never"),
+    completionWake: Schema.Literals(["always", "never"]),
   }),
   /**
    * Records a delegated task that runs in a linked environment: the task, its

@@ -139,22 +139,12 @@ const freezeReturnedSteer = Effect.fn("ExodusExecution.freezeReturnedSteer")(fun
   return snapshotId;
 });
 
-export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispatch")(function* (
-  command: OrchestrationV2ServerCommand,
-  sql: SqlClient.SqlClient | undefined,
-  authorization: SourceAuthorization["Service"] | undefined,
-) {
-  if (command.type === "thread.stop" && sql !== undefined && command.stopDelegatedTasks !== false) {
-    const [binding] = yield* sql`
-      SELECT 1 FROM exodus_execution_bindings
-      WHERE thread_id = ${command.threadId} AND kind IN ('bot_main', 'bot_fork', 'room_member')
-    `;
-    if (binding !== undefined) return { command: { ...command, stopDelegatedTasks: false } };
-  }
-  if (command.type === "runtime-request.respond" && sql !== undefined) {
-    return { ...(yield* prepareWorkerResponse(sql, command)), protectedSteer: undefined };
-  }
-  if (command.type === "delegated_task.request") {
+const prepareDelegatedTaskDispatch = Effect.fn("ExodusExecution.prepareDelegatedTaskDispatch")(
+  function* (
+    command: Extract<OrchestrationV2ServerCommand, { type: "delegated_task.request" }>,
+    sql: SqlClient.SqlClient | undefined,
+    authorization: SourceAuthorization["Service"] | undefined,
+  ) {
     const snapshotId = yield* DispatchExecutionSnapshot;
     if (snapshotId === undefined) {
       const access = yield* (
@@ -209,6 +199,26 @@ export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispat
       snapshotId,
       command: { ...command, modelSelection: executionDispatchSelection(snapshot.modelSelection) },
     };
+  },
+);
+
+export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispatch")(function* (
+  command: OrchestrationV2ServerCommand,
+  sql: SqlClient.SqlClient | undefined,
+  authorization: SourceAuthorization["Service"] | undefined,
+) {
+  if (command.type === "thread.stop" && sql !== undefined && command.stopDelegatedTasks !== false) {
+    const [binding] = yield* sql`
+      SELECT 1 FROM exodus_execution_bindings
+      WHERE thread_id = ${command.threadId} AND kind IN ('bot_main', 'bot_fork', 'room_member')
+    `;
+    if (binding !== undefined) return { command: { ...command, stopDelegatedTasks: false } };
+  }
+  if (command.type === "runtime-request.respond" && sql !== undefined) {
+    return { ...(yield* prepareWorkerResponse(sql, command)), protectedSteer: undefined };
+  }
+  if (command.type === "delegated_task.request") {
+    return yield* prepareDelegatedTaskDispatch(command, sql, authorization);
   }
   if (command.type !== "message.dispatch") return { command };
 

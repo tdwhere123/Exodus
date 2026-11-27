@@ -153,6 +153,31 @@ function nonTerminalSubagentStatus(
   return childRun.status === "waiting" ? "waiting" : "running";
 }
 
+function terminalTask(
+  task: OrchestrationV2Subagent,
+  childRun: OrchestrationV2Run,
+  status: OrchestrationV2Subagent["status"],
+  result: string | null,
+  now: DateTime.Utc,
+  cancelled: boolean,
+): OrchestrationV2Subagent {
+  return {
+    ...task,
+    providerThreadId: childRun.providerThreadId,
+    status,
+    result,
+    completedAt: now,
+    updatedAt: now,
+    // The cancelling parent gets no wake, and the task records the run it settled from.
+    ...(cancelled
+      ? {
+          cancelledRunId: childRun.id,
+          completionDelivery: { state: "disposed" as const, observedByRunId: null },
+        }
+      : {}),
+  };
+}
+
 export interface SubagentFinalizationDeps {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly idAllocator: IdAllocatorV2["Service"];
@@ -525,21 +550,7 @@ export function makeSubagentFinalization({
         parentThreadId,
         task,
       );
-      const updatedTask: OrchestrationV2Subagent = {
-        ...task,
-        providerThreadId: childRun.providerThreadId,
-        status: terminalStatus,
-        result: resultText,
-        completedAt: now,
-        updatedAt: now,
-        // The cancelling parent gets no wake, and the task records the run it settled from.
-        ...(cancelled
-          ? {
-              cancelledRunId: childRun.id,
-              completionDelivery: { state: "disposed" as const, observedByRunId: null },
-            }
-          : {}),
-      };
+      const updatedTask = terminalTask(task, childRun, terminalStatus, resultText, now, cancelled);
       const completionPlan = yield* planDelegatedCompletionDelivery({
         parentProjection,
         parentRun,
