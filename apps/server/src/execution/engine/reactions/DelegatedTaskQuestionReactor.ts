@@ -1,6 +1,5 @@
 import {
   CommandId,
-  MessageId,
   type RuntimeRequestId,
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
@@ -18,6 +17,8 @@ import * as Stream from "effect/Stream";
 import { reportLabel } from "@exodus/provider-core/server/notification";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 
+import { isSystemWakeDisposed, questionWakeMessageId } from "../../binding/systemWakeSnapshot.ts";
+import { isWorkerDelegationId } from "../../binding/workerCausality.ts";
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
@@ -38,19 +39,24 @@ const make = Effect.gen(function* () {
     task: OrchestrationV2Subagent,
     request: OrchestrationV2RuntimeRequest,
   ) {
-    if (task.childThreadId === null || task.completionWake === "never") return;
+    if (task.childThreadId === null || task.completionWake === "never" || request.escalatedToUserAt != null) {
+      return;
+    }
     const key = `${task.threadId}:${request.id}`;
     const label = reportLabel(task.title?.trim() || task.prompt);
     const situation =
       request.responseCapability.type === "message"
         ? `Delegated task ${task.id} asked a question and is still working.`
         : `Delegated task ${task.id} is blocked on a question and cannot continue until it is answered.`;
+    const guidance = isWorkerDelegationId(task.id)
+      ? "Use action respond if the answer follows from the task or the user's instructions. Your answer is recorded under your Bot identity and grants no approval. If you cannot answer, use action escalate with a concise reason to hand the question to the user."
+      : "Answer it with action respond when the answer follows from the task or the user's instructions; otherwise ask the user, then answer it.";
     yield* engine.dispatch({
       type: "message.dispatch",
       commandId: CommandId.make(`server:delegated-task-question:${key}`),
       threadId: task.threadId,
-      messageId: MessageId.make(`message:delegated-task-question:${key}`),
-      text: `${situation} Read it with exodus_pending_request action read, threadId ${task.childThreadId}, and requestId ${request.id}. Answer it with action respond when the answer follows from the task or the user's instructions; otherwise ask the user, then answer it. If it is no longer pending, it was answered or dismissed.`,
+      messageId: questionWakeMessageId(task.threadId, request.id),
+      text: `${situation} Read it with exodus_pending_request action read, threadId ${task.childThreadId}, and requestId ${request.id}. ${guidance}`,
       notification: {
         source: { kind: "delegated_task", taskIds: [task.id], childThreadId: task.childThreadId },
         outcome: "updated",
@@ -60,7 +66,13 @@ const make = Effect.gen(function* () {
       dispatchMode: { type: "queue_after_active" },
       createdBy: "agent",
       creationSource: "server",
-    });
+    }).pipe(
+      Effect.catch((error) =>
+        error._tag === "OrchestratorDispatchError" && isSystemWakeDisposed(error.cause)
+          ? Effect.void
+          : Effect.fail(error),
+      ),
+    );
   });
 
   const cancelQueuedWakes = Effect.fnUntraced(function* (
@@ -70,7 +82,7 @@ const make = Effect.gen(function* () {
     const parent = yield* projections.getThreadRecords(parentThreadId, ["runs"]);
     for (const requestId of requestIds) {
       const key = `${parentThreadId}:${requestId}`;
-      const messageId = MessageId.make(`message:delegated-task-question:${key}`);
+      const messageId = questionWakeMessageId(parentThreadId, requestId);
       const queued = parent.runs.find(
         (run) => run.status === "queued" && run.userMessageId === messageId,
       );
@@ -190,7 +202,7 @@ const make = Effect.gen(function* () {
       const parentThreadId = child.lineage.parentThreadId;
       if (parentThreadId === null) return;
       const request = yield* projections.getRuntimeRequest(event.threadId, event.payload.id);
-      if (event.payload.status !== "pending" || request?.status !== "pending") {
+      if (event.payload.status !== "pending" || request?.status !== "pending" || request.escalatedToUserAt != null) {
         yield* cancelQueuedWakes(parentThreadId, [event.payload.id]);
         return;
       }

@@ -131,13 +131,14 @@ const question = Schema.Struct({
 const PendingRequestTool = Tool.make("exodus_pending_request", {
   ...commandTool,
   description:
-    "Pending user questions in a thread. Omit `threadId` for this thread. list: their ids; approvals are not listed. read: one by `requestId`. respond: answer one with `answers`; this cannot approve a permission request.",
+    "Pending questions in a thread. Omit `threadId` for this thread. Use list for IDs, read for one `requestId`, or respond with `answers`. For a Worker you dispatched, use escalate with an optional `reason` to hand a question to the user. Worker approvals are human-only.",
   parameters: Schema.Struct({
-    action: Schema.Literals(["list", "read", "respond"]),
+    action: Schema.Literals(["list", "read", "respond", "escalate"]),
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     requestId: Schema.optional(RuntimeRequestId),
     answers: Schema.optional(ProviderUserInputAnswers),
+    reason: Schema.optional(Schema.String),
   }),
   success: Schema.Union([
     Schema.Struct({ requestIds: Schema.Array(RuntimeRequestId) }),

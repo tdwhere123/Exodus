@@ -451,6 +451,7 @@ export function makeCommandRouter({
     providerSessions,
     serverSettings,
     dispatchMessage,
+    cancelQueuedRun: dispatchQueuedRunCancel,
     recordSubagentFollowup: (dispatchCommand, events) =>
       recordSubagentFollowup(dispatchCommand, events).pipe(mapDispatchError(dispatchCommand)),
   });
@@ -488,7 +489,6 @@ export function makeCommandRouter({
     closePendingLinkRequests,
     disposeAllDelegatedCompletionCohorts,
   });
-
   const dispatchOnce = Effect.fn("orchestrationV2.dispatch.once")(function* (
     command: OrchestrationV2ServerCommand,
     sideChatIds: ReadonlyArray<ThreadId>,

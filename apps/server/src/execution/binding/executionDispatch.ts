@@ -1,14 +1,23 @@
-import { MessageId, type CommandId, type RunId } from "@exodus/contracts/protocol/identity";
+import {
+  MessageId,
+  type CommandId,
+  type RunId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import {
   ExecutionSnapshotId,
+  type OrchestrationV2AppThread,
   type OrchestrationV2ServerCommand,
+  type OrchestrationV2Subagent,
 } from "@exodus/contracts/execution";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
+import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { DispatchExecutionSnapshot, readExecutionSnapshot } from "./executionSnapshots.ts";
 import { executionDispatchSelection } from "./executionStart.ts";
 import { isServerWorkerWake, prepareSystemWakeExecutionSnapshot } from "./systemWakeSnapshot.ts";
@@ -23,8 +32,117 @@ export const runtimeResponseMessageId = (requestId: string) =>
 export const workerContinuationSnapshotPrefix = (snapshotId: ExecutionSnapshotId) =>
   `worker-response:${snapshotId}:`;
 
+export type RuntimeRequestResponseActor = "user" | "agent" | "system";
+
+export const RuntimeRequestActor = Context.Reference<RuntimeRequestResponseActor>(
+  "@exodus/server/execution/engine/commands/thread/runtimeRequests/RuntimeRequestActor",
+  { defaultValue: () => "user" },
+);
+
+export const RuntimeRequestBotActor = Context.Reference<ExecutionCallerContext | undefined>(
+  "@exodus/server/execution/engine/commands/thread/runtimeRequests/RuntimeRequestBotActor",
+  { defaultValue: () => undefined },
+);
+
 const workerResponseModel = Symbol("workerResponseModel");
 type WorkerResponseModel = ReturnType<typeof executionDispatchSelection>;
+export const workerQuestionEscalation = Symbol("workerQuestionEscalation");
+type RuntimeResponse = Extract<OrchestrationV2ServerCommand, { type: "runtime-request.respond" }>;
+
+// Escalation shares the response's thread lock and receipt without exposing a wire command.
+export function escalateWorkerQuestion({
+  reason,
+  ...target
+}: Pick<RuntimeResponse, "commandId" | "threadId" | "requestId"> & {
+  readonly reason?: string | undefined;
+}): RuntimeResponse {
+  const command = {
+    ...target,
+    type: "runtime-request.respond" as const,
+    [workerQuestionEscalation]: reason?.trim() || null,
+  };
+  return command;
+}
+
+export const hasEphemeralWorkerExecutionBinding = Effect.fn(
+  "ExodusExecution.hasEphemeralWorkerExecutionBinding",
+)(function* (threadId: ThreadId) {
+  const authorization = yield* Effect.serviceOption(SourceAuthorization);
+  if (
+    Option.isSome(authorization) &&
+    authorization.value.isWorkerThread !== undefined &&
+    (yield* authorization.value.isWorkerThread(threadId))
+  ) {
+    return true;
+  }
+  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+  if (sql === undefined) return false;
+  const [table] = yield* sql`
+    SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'exodus_execution_bindings'
+  `;
+  if (table === undefined) return false;
+  const [binding] = yield* sql`
+    SELECT 1 FROM exodus_execution_bindings
+    WHERE thread_id = ${threadId} AND kind = 'ephemeral_worker'
+  `;
+  return binding !== undefined;
+});
+
+export const isNonWakingWorkerSubagent = (input: {
+  readonly childThreadId: ThreadId;
+  readonly forkedFrom: OrchestrationV2AppThread["forkedFrom"];
+  readonly parentSubagents: ReadonlyArray<
+    Pick<OrchestrationV2Subagent, "id" | "origin" | "completionWake" | "childThreadId">
+  >;
+  readonly taskIds?: Iterable<string>;
+}) => {
+  const forkedTaskId = input.forkedFrom?.type === "node" ? input.forkedFrom.nodeId : undefined;
+  const taskIdSet = input.taskIds === undefined ? undefined : new Set(input.taskIds);
+  return input.parentSubagents.some(
+    (candidate) =>
+      candidate.origin === "app_owned" &&
+      candidate.completionWake === "never" &&
+      (candidate.id === forkedTaskId ||
+        candidate.childThreadId === input.childThreadId ||
+        taskIdSet?.has(candidate.id) === true),
+  );
+};
+
+export const isWorkerQuestionOrigin = Effect.fn("ExodusExecution.isWorkerQuestionOrigin")(function* (
+  workerThreadId: ThreadId,
+  caller: ExecutionCallerContext,
+) {
+  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+  if (sql === undefined || caller.kind === "ephemeral_worker") return false;
+  const [origin] = yield* sql`
+    SELECT 1
+    FROM exodus_work_attempts attempt
+    JOIN exodus_work_items work ON work.current_attempt_id = attempt.attempt_id
+      AND work.work_item_id = attempt.work_item_id
+    JOIN exodus_execution_bindings worker ON worker.binding_id = attempt.binding_id
+    JOIN exodus_execution_bindings origin ON origin.binding_id = work.origin_binding_id
+    JOIN exodus_bots bot ON bot.bot_id = origin.bot_id
+    JOIN orchestration_v2_projection_threads parent ON parent.thread_id = origin.thread_id
+    JOIN orchestration_v2_projection_threads child ON child.thread_id = worker.thread_id
+    WHERE attempt.child_thread_id = ${workerThreadId} AND worker.thread_id = ${workerThreadId}
+      AND worker.kind = 'ephemeral_worker' AND worker.status = 'valid'
+      AND work.origin_initiator_kind = 'bot' AND work.origin_initiator_bot_id = ${caller.botId}
+      AND work.status IN ('open', 'running', 'waiting') AND attempt.phase <> 'result_committed'
+      AND origin.bot_id = ${caller.botId} AND origin.thread_id = ${caller.threadId}
+      AND origin.binding_id = ${caller.bindingId} AND origin.generation = ${caller.generation}
+      AND origin.kind <> 'ephemeral_worker' AND origin.status = 'valid'
+      AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
+      AND parent.archived_at IS NULL AND parent.deleted_at IS NULL
+      AND child.archived_at IS NULL AND child.deleted_at IS NULL
+      AND (worker.project_id IS NULL OR EXISTS (
+        SELECT 1 FROM exodus_bot_project_grants grant_row
+        WHERE grant_row.bot_id = origin.bot_id AND grant_row.project_id = worker.project_id
+          AND grant_row.status = 'active'
+      ))
+    LIMIT 1
+  `;
+  return origin !== undefined;
+});
 
 export const workerResponseDispatchModel = (
   command: Extract<OrchestrationV2ServerCommand, { type: "runtime-request.respond" }>,
@@ -38,6 +156,12 @@ const prepareWorkerResponse = Effect.fn("ExodusExecution.prepareWorkerResponse")
   command: Extract<OrchestrationV2ServerCommand, { type: "runtime-request.respond" }>,
 ) {
   if (command.decision === "decline" || command.decision === "cancel") return { command };
+  const actor = yield* RuntimeRequestActor;
+  const canPrepare =
+    actor === "user"
+      ? command.answeredBy?.kind !== "bot"
+      : actor === "agent" && (yield* RuntimeRequestBotActor) !== undefined;
+  if (!canPrepare) return { command };
   const [worker] = yield* sql<{
     snapshotId: ExecutionSnapshotId | null;
     responseRunId: RunId | null;
@@ -214,7 +338,11 @@ export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispat
     `;
     if (binding !== undefined) return { command: { ...command, stopDelegatedTasks: false } };
   }
-  if (command.type === "runtime-request.respond" && sql !== undefined) {
+  if (
+    command.type === "runtime-request.respond" &&
+    sql !== undefined &&
+    !(workerQuestionEscalation in command)
+  ) {
     return { ...(yield* prepareWorkerResponse(sql, command)), protectedSteer: undefined };
   }
   if (command.type === "delegated_task.request") {

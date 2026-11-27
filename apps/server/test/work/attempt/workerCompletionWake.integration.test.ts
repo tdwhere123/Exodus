@@ -188,7 +188,7 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   }
   const archived = scenario === "archived bot" || scenario === "archived conversation";
   if (scenario === "archived bot") {
-    yield* sql`UPDATE exodus_bots SET lifecycle = 'archived' WHERE bot_id = ${bot.botId}`;
+    yield* sql`UPDATE exodus_bots SET lifecycle = 'archived', is_main = 0 WHERE bot_id = ${bot.botId}`;
   }
   if (scenario === "archived conversation") {
     yield* sql`

@@ -232,6 +232,7 @@ describe("commands/runtimeRequests", () => {
             getSettings: Effect.succeed({} as never),
           } as never,
           dispatchMessage: () => Effect.void,
+          cancelQueuedRun: () => Effect.die("No queued question wake in this fixture."),
           recordSubagentFollowup: () => Effect.void,
         });
 
@@ -373,6 +374,7 @@ describe("commands/runtimeRequests", () => {
             Effect.sync(() => {
               dispatchedModes.push(cmd.dispatchMode.type);
             }),
+          cancelQueuedRun: () => Effect.die("No queued question wake in this fixture."),
           recordSubagentFollowup: () =>
             Effect.sync(() => {
               followups += 1;
@@ -530,6 +532,7 @@ describe("commands/runtimeRequests", () => {
           providerSessions: { get: () => Effect.succeedNone } as never,
           serverSettings: { getSettings: Effect.succeed({} as never) } as never,
           dispatchMessage: () => Effect.void,
+          cancelQueuedRun: () => Effect.die("No queued question wake in this fixture."),
           recordSubagentFollowup: () => Effect.void,
         });
 
@@ -735,6 +738,7 @@ describe("commands/runtimeRequests", () => {
           providerSessions: { get: () => Effect.succeedNone } as never,
           serverSettings: { getSettings: Effect.succeed({} as never) } as never,
           dispatchMessage: () => Effect.void,
+          cancelQueuedRun: () => Effect.die("No queued question wake in this fixture."),
           recordSubagentFollowup: () => Effect.void,
         });
 

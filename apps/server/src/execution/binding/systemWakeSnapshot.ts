@@ -3,7 +3,15 @@ import {
   ToolId,
   type OrchestrationV2ServerCommand,
 } from "@exodus/contracts/execution";
-import type { BindingId, BotId, MessageId, NodeId, RunId } from "@exodus/contracts/protocol/identity";
+import {
+  MessageId,
+  type BindingId,
+  type BotId,
+  type NodeId,
+  type RunId,
+  type RuntimeRequestId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -20,9 +28,14 @@ import { checkWorkerWakeBudget, isWorkerDelegationId } from "./workerCausality.t
 
 type MessageDispatch = Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>;
 
+const questionWakePrefix = "message:delegated-task-question:";
+
+export const questionWakeMessageId = (threadId: ThreadId, requestId: RuntimeRequestId) =>
+  MessageId.make(`${questionWakePrefix}${threadId}:${requestId}`);
+
 export const isDelegatedTaskQuestionWake = (command: MessageDispatch): boolean =>
   command.notification?.source.kind === "delegated_task" &&
-  command.messageId.startsWith("message:delegated-task-question:");
+  command.messageId.startsWith(questionWakePrefix);
 
 export const isServerDelegatedWake = (command: MessageDispatch): boolean =>
   command.createdBy === "agent" &&
@@ -106,12 +119,23 @@ const readWakeOwners = Effect.fn("ExodusSystemWake.readOwners")(function* (
     `;
   }
   const source = command.notification?.source;
-  if (source?.kind !== "delegated_task" || source.taskIds.length === 0 || source.childThreadId == null) return [];
+  if (
+    source?.kind !== "delegated_task" ||
+    source.taskIds.length === 0 ||
+    source.childThreadId == null
+  ) {
+    return [];
+  }
   return yield* sql<{ runId: RunId; taskId: NodeId }>`
     SELECT task.run_id AS runId, task.subagent_id AS taskId
     FROM orchestration_v2_projection_subagents task
+    JOIN orchestration_v2_projection_runtime_requests request
+      ON request.thread_id = task.child_thread_id AND request.kind = 'user_input'
+      AND request.status = 'pending' AND json_extract(request.payload_json, '$.escalatedToUserAt') IS NULL
     WHERE task.thread_id = ${command.threadId} AND task.child_thread_id = ${source.childThreadId}
       AND task.run_id IS NOT NULL AND task.subagent_id IN ${sql.in(source.taskIds)}
+      AND task.status NOT IN ('completed', 'failed', 'cancelled', 'interrupted')
+      AND ${questionWakePrefix} || task.thread_id || ':' || request.runtime_request_id = ${command.messageId}
   `;
 });
 
@@ -126,8 +150,7 @@ export const prepareSystemWakeExecutionSnapshot = Effect.fn("ExodusSystemWake.pr
     return yield* sql.withTransaction(
       Effect.gen(function* () {
         const binding = yield* readWakeBinding(command.threadId);
-        if (binding === undefined) return undefined;
-        if (binding.available !== 1) {
+        if (binding?.available !== 1) {
           return yield* new SystemWakeDisposed({ reason: "Worker wake target is unavailable." });
         }
         const owners = yield* readWakeOwners(command);
@@ -165,9 +188,16 @@ export const prepareSystemWakeExecutionSnapshot = Effect.fn("ExodusSystemWake.pr
           t3ThreadId: baseline.t3ThreadId,
           workspaceIdentity: baseline.workspaceIdentity,
           modelSelection: baseline.modelSelection,
-          allowedToolIds: command.delegatedCompletion === undefined
-            ? baseline.allowedToolIds
-            : [...new Set([...baseline.allowedToolIds, ToolId.make("mcp__exodus__task_status")])],
+          allowedToolIds: [
+            ...new Set([
+              ...baseline.allowedToolIds,
+              ToolId.make(
+                command.delegatedCompletion === undefined
+                  ? "mcp__exodus__pending_request"
+                  : "mcp__exodus__task_status",
+              ),
+            ]),
+          ],
           toolPolicyRevision: baseline.toolPolicyRevision,
           allowedSkillIds: baseline.allowedSkillIds,
           origin: { kind: "bot", botId: binding.botId },

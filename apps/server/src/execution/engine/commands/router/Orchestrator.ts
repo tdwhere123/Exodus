@@ -161,7 +161,10 @@ const provideDispatchContext =
   <A, E>(dispatch: Effect.Effect<A, E>) => {
     const withSnapshot = Effect.provideService(dispatch, DispatchExecutionSnapshot, snapshotId);
     return (command.type === "thread.pull-request-watch.sync" ||
-      command.type === "thread.pull-request.watch" || command.type === "thread.stop") &&
+      command.type === "thread.pull-request.watch" ||
+      command.type === "thread.stop" ||
+      command.type === "runtime-request.respond" ||
+      command.type === "thread.user-input.dismiss") &&
       Option.isSome(sql)
       ? Effect.provideService(withSnapshot, SqlClient.SqlClient, sql.value)
       : withSnapshot;
