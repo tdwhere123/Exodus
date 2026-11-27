@@ -354,11 +354,11 @@ const timestampMillis = (value: string) =>
     onSome: DateTime.toEpochMillis,
   });
 
-const buildObservationWakePrompt = (input: {
+const buildObservationWakeHeader = (input: {
   readonly subscriptionId: ObservationSubscription["subscriptionId"];
   readonly rule: ObservationRule;
   readonly causalRootId: string;
-  readonly causalDepth: NonNegativeInt;
+  readonly causalDepth: ThinObservationWakeHeader["causalDepth"];
   readonly members: ReadonlyArray<{
     readonly eventId: ObservationEvent["eventId"];
     readonly sourceRef: ObservationEvent["sourceRef"];
@@ -390,7 +390,7 @@ const buildObservationWakePrompt = (input: {
       windowEndAt = member.occurredAt;
     }
   }
-  return encodeObservationWake({
+  const header: ThinObservationWakeHeader = {
     subscriptionId: input.subscriptionId,
     ruleId: input.rule.ruleId,
     ruleVersion: input.rule.version,
@@ -405,7 +405,8 @@ const buildObservationWakePrompt = (input: {
     totalMemberCount: PositiveInt.make(members.length),
     windowStartAt,
     windowEndAt,
-  }).pipe(Effect.map((prompt) => ({ prompt, refs } as const)));
+  };
+  return { header, refs } as const;
 };
 
 const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (deliveryId: string) {
@@ -504,7 +505,7 @@ const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (deliver
   if ((yield* readCausalFanOut(sealedAction.causalRootId)) >= ceiling.maxFanOut)
     return refused("suppressed_quota", "The occurrence fan-out limit is exhausted");
   const cursor = yield* readCursorInTx(delivery.subscriptionId);
-  const { prompt, refs } = yield* buildObservationWakePrompt({
+  const { header, refs } = buildObservationWakeHeader({
     subscriptionId: delivery.subscriptionId,
     rule,
     causalRootId: sealedAction.causalRootId,
@@ -514,6 +515,7 @@ const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (deliver
     wakeDisclosures,
     coverageMode: cursor?.coverageMode ?? "history_gap",
   });
+  const prompt = yield* encodeObservationWake(header);
   return { kind: "ready", delivery, rule, target, sealedAction, prompt, refs } as const;
 });
 

@@ -97,6 +97,7 @@ const decodeReadAheadTimeline = Schema.decodeUnknownEffect(ReadAheadTimelineJson
 const encodeReadAheadTimeline = Schema.encodeEffect(ReadAheadTimelineJson);
 const decodeRoomReadAheadSeqs = Schema.decodeUnknownEffect(RoomReadAheadSeqsJson);
 const encodeRoomReadAheadSeqs = Schema.encodeEffect(RoomReadAheadSeqsJson);
+const encodeThreadIdsJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 function readCursorError(
   conversationId: ConversationId,
@@ -176,6 +177,7 @@ const readTimelineDataForCursorInTx = Effect.fn(
       timelineSequence: 0,
     };
   }
+  const threadIdsJson = yield* encodeThreadIdsJson(threadIds).pipe(Effect.orDie);
   // Historical bindings remain attached after deletion, and pruning keeps each journal head.
   const [revision] = yield* sql<{ readonly sequence: number }>`
     SELECT COALESCE(MAX((
@@ -184,7 +186,7 @@ const readTimelineDataForCursorInTx = Effect.fn(
       WHERE aggregate_kind = 'thread' AND application_event_version = 2
         AND stream_id = thread.value
     )), 0) AS sequence
-    FROM json_each(${JSON.stringify(threadIds)}) AS thread
+    FROM json_each(${threadIdsJson}) AS thread
   `;
   const excludedRows = yield* sql<{ readonly threadId: string }>`
     SELECT thread_id AS threadId

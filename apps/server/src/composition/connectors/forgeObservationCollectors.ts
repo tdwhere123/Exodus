@@ -198,7 +198,7 @@ const readPaginatedIssues = Effect.fnUntraced(function* (
   let nextCursor: string | null = null;
 
   for (let pageIndex = 0; pageIndex < MAX_ISSUE_LIST_PAGES; pageIndex += 1) {
-    const page = yield* api.listIssues({
+    const page: Effect.Success<ReturnType<IssueTrackerApi["listIssues"]>> = yield* api.listIssues({
       ...address,
       state: filters.state,
       involvement: "all",
