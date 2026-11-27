@@ -29,6 +29,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -457,10 +458,13 @@ const make = Effect.gen(function* () {
     });
     let removed = 0;
     for (const name of names) {
-      const stored = yield* store.get(name).pipe(Effect.orElseSucceed(Option.none));
-      const decoded = Option.flatMap(stored, (bytes) =>
-        decodeStored(new TextDecoder().decode(bytes)),
-      );
+      const read = yield* Effect.result(store.get(name));
+      if (Result.isFailure(read)) {
+        yield* Effect.logWarning("Could not read secret ref during expiry sweep", read.failure);
+        continue;
+      }
+      if (Option.isNone(read.success)) continue;
+      const decoded = decodeStored(new TextDecoder().decode(read.success.value));
       if (Option.isSome(decoded) && now - decoded.value.savedAt <= SECRET_REF_TTL_MS) continue;
       if (yield* removeLogged(name)) removed += 1;
     }

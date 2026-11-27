@@ -137,23 +137,9 @@ export class WorkspaceFileSystem extends Context.Service<
 
 const UTF8_BOM = "\uFEFF";
 
-async function startsWithUtf8Bom(filePath: string): Promise<boolean> {
-  const handle = await NodeFSP.open(
-    filePath,
-    // O_NONBLOCK keeps a FIFO with no writer from hanging the save.
-    NodeFS.constants.O_RDONLY |
-      (NodeFS.constants.O_NOFOLLOW ?? 0) |
-      (NodeFS.constants.O_NONBLOCK ?? 0),
-  ).catch(() => null);
-  if (!handle) return false;
-  try {
-    const { bytesRead, buffer } = await handle.read(Buffer.alloc(3), 0, 3, 0);
-    return bytesRead === 3 && buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf;
-  } catch {
-    return false;
-  } finally {
-    await handle.close();
-  }
+async function startsWithUtf8Bom(handle: NodeFSP.FileHandle): Promise<boolean> {
+  const { bytesRead, buffer } = await handle.read(Buffer.alloc(3), 0, 3, 0);
+  return bytesRead === 3 && buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf;
 }
 
 /** @public */
@@ -581,25 +567,17 @@ export const make = Effect.gen(function* () {
         resolvedPath: realTargetPath,
       });
     }
-    return { relativePath: target.relativePath, realTargetPath };
+    return { relativePath: target.relativePath, realTargetPath, realWorkspaceRoot };
   });
 
   const writeFile: WorkspaceFileSystem["Service"]["writeFile"] = Effect.fn(
     "WorkspaceFileSystem.writeFile",
   )(function* (input) {
     yield* knownWorkspaces.assertContains(input.cwd);
-    const target = yield* resolveWriteTarget(input);
-    const realTargetPath = target.realTargetPath;
+    const { relativePath, realTargetPath, realWorkspaceRoot } = yield* resolveWriteTarget(input);
     const replacesFile = yield* fileSystem
       .exists(realTargetPath)
       .pipe(Effect.orElseSucceed(() => false));
-    // readFile decodes the BOM away, so an editor save would otherwise drop it from the file.
-    const keepsBom =
-      replacesFile &&
-      !input.contents.startsWith(UTF8_BOM) &&
-      (yield* Effect.promise(() => startsWithUtf8Bom(realTargetPath)));
-    const contents = keepsBom ? UTF8_BOM + input.contents : input.contents;
-
     yield* fileSystem.makeDirectory(path.dirname(realTargetPath), { recursive: true }).pipe(
       Effect.mapError(
         (cause) =>
@@ -613,16 +591,41 @@ export const make = Effect.gen(function* () {
           }),
       ),
     );
-    yield* Effect.tryPromise({
-      // A symlink swapped in after the check is not followed. Windows lacks O_NOFOLLOW.
-      try: () =>
-        NodeFSP.writeFile(realTargetPath, contents, {
-          flag:
-            NodeFS.constants.O_WRONLY |
+    const written = yield* Effect.tryPromise({
+      try: async () => {
+        const handle = await NodeFSP.open(
+          realTargetPath,
+          NodeFS.constants.O_RDWR |
             NodeFS.constants.O_CREAT |
-            NodeFS.constants.O_TRUNC |
-            (NodeFS.constants.O_NOFOLLOW ?? 0),
-        }),
+            (NodeFS.constants.O_NOFOLLOW ?? 0) |
+            (NodeFS.constants.O_NONBLOCK ?? 0),
+        );
+        try {
+          const info = await handle.stat({ bigint: true });
+          if (!info.isFile() || info.nlink !== 1n) return false;
+          // Preserve the BOM hidden by the editor while leaving the write offset at zero.
+          const keepsBom =
+            replacesFile &&
+            info.size >= 3n &&
+            !input.contents.startsWith(UTF8_BOM) &&
+            (await startsWithUtf8Bom(handle));
+          if ((await NodeFSP.realpath(realTargetPath)) !== realTargetPath) return false;
+          const named = await NodeFSP.lstat(realTargetPath, { bigint: true });
+          if (
+            !named.isFile() ||
+            named.nlink !== 1n ||
+            named.dev !== info.dev ||
+            named.ino !== info.ino
+          ) {
+            return false;
+          }
+          await handle.truncate(0);
+          await handle.writeFile(keepsBom ? UTF8_BOM + input.contents : input.contents);
+          return true;
+        } finally {
+          await handle.close();
+        }
+      },
       catch: (cause) =>
         new WorkspaceFileSystemOperationError({
           workspaceRoot: input.cwd,
@@ -633,13 +636,21 @@ export const make = Effect.gen(function* () {
           cause,
         }),
     });
+    if (!written) {
+      return yield* new WorkspaceFilePathEscapeError({
+        workspaceRoot: input.cwd,
+        relativePath: input.relativePath,
+        resolvedWorkspaceRoot: realWorkspaceRoot,
+        resolvedPath: realTargetPath,
+      });
+    }
     // Editor autosave overwrites existing files, which leaves the indexed paths unchanged, and
     // fff's watcher applies the new contents on its own. A forced rescan re-walks the whole
     // workspace, and the save would wait for it.
     if (!replacesFile) {
       yield* workspaceEntries.refresh(input.cwd);
     }
-    return { relativePath: target.relativePath };
+    return { relativePath };
   });
 
   return WorkspaceFileSystem.of({ getMetadata, readFile, writeFile });

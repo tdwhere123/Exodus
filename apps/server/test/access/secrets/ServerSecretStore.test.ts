@@ -1,11 +1,14 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as PlatformError from "effect/PlatformError";
 
@@ -258,9 +261,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
     }).pipe(Effect.provide(layerPermissionDeniedSecretStore())),
   );
 
-  it.effect("propagates write failures instead of treating them as success", () =>
+  it.effect("propagates write failures and removes the unpublished temporary file", () =>
     Effect.gen(function* () {
       const secretStore = yield* ServerSecretStore.ServerSecretStore;
+      const fs = yield* FileSystem.FileSystem;
 
       const error = yield* Effect.flip(
         secretStore.set("session-signing-key", Uint8Array.from([1, 2, 3])),
@@ -270,6 +274,46 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
       assert.include(error.message, "Failed to persist secret session-signing-key.");
       assert.instanceOf(error.cause, PlatformError.PlatformError);
       assert.equal((error.cause as PlatformError.PlatformError).reason._tag, "PermissionDenied");
+      assert.deepEqual(yield* fs.readDirectory(secretStore.directory!), []);
     }).pipe(Effect.provide(layerRenameFailureSecretStore())),
+  );
+
+  it.effect("writes owner-only secrets and removes the temporary file when an overwrite is interrupted", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const staged = yield* Deferred.make<string>();
+      let pauseRename = false;
+      const layerStore = layerServerSecretStore().pipe(
+        Layer.provide(
+          Layer.succeed(FileSystem.FileSystem, {
+            ...fs,
+            rename: (from, to) =>
+              pauseRename
+                ? Deferred.succeed(staged, from).pipe(Effect.andThen(Effect.never))
+                : fs.rename(from, to),
+          }),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const store = yield* ServerSecretStore.ServerSecretStore;
+        const directory = store.directory!;
+        const original = Uint8Array.of(1, 2, 3);
+        const finalPath = path.join(directory, "example.bin");
+        yield* store.set("example", original);
+        const checkMode = (yield* HostProcess.Platform) !== "win32";
+        if (checkMode) assert.equal((yield* fs.stat(finalPath)).mode & 0o777, 0o600);
+
+        pauseRename = true;
+        const overwrite = yield* store.set("example", Uint8Array.of(4, 5, 6)).pipe(Effect.forkScoped);
+        const tempPath = yield* Deferred.await(staged);
+        if (checkMode) assert.equal((yield* fs.stat(tempPath)).mode & 0o777, 0o600);
+        yield* Fiber.interrupt(overwrite);
+
+        assert.deepEqual(yield* fs.readDirectory(directory), ["example.bin"]);
+        assert.deepEqual(yield* store.get("example"), Option.some(original));
+      }).pipe(Effect.provide(layerStore));
+    }),
   );
 });

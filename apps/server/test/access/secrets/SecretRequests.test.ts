@@ -10,6 +10,7 @@ import { SecretProviderKind } from "@exodus/contracts/host";
 import { defineSecretProviderDriver } from "@exodus/secret-provider-core/server/driver";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import { defineSecretProvider } from "@exodus/secret-provider-core/shared/definition";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -25,6 +26,7 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerSecretStore from "../../../src/access/secrets/ServerSecretStore.ts";
+import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import { layerSecretRequestThreadPort } from "../../../src/composition/runtime/accessHostPorts.ts";
 import * as ThreadManagementService from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as SecretRequests from "../../../src/access/secrets/SecretRequests.ts";
@@ -80,6 +82,7 @@ const withService = <A, E>(
     readonly closedFirst?: boolean;
     readonly failedRecords?: number;
     readonly resolver?: Layer.Layer<SecretResolver.SecretResolver>;
+    readonly store?: ServerSecretStore.ServerSecretStore["Service"];
     readonly afterCreate?: Effect.Effect<void>;
   } = {},
 ) =>
@@ -95,7 +98,7 @@ const withService = <A, E>(
       options.resolver ?? fakeVault().layer,
       Layer.succeed(
         ServerSecretStore.ServerSecretStore,
-        ServerSecretStore.ServerSecretStore.of({
+        options.store ?? ServerSecretStore.ServerSecretStore.of({
           ...(options.directory === undefined ? {} : { directory: options.directory }),
           get: (name) => Effect.yieldNow.pipe(Effect.as(Option.fromNullishOr(stored.get(name)))),
           set: (name, value) => Effect.sync(() => void stored.set(name, value)),
@@ -196,6 +199,54 @@ const valuesOf = (stored: Map<string, Uint8Array>) =>
   Array.from(stored.entries())
     .filter(([name]) => name !== "secret-request-salt")
     .map(([, bytes]) => new TextDecoder().decode(bytes));
+
+it.effect("keeps live secret refs when an expiry sweep cannot read them", () =>
+  Effect.gen(function* () {
+    const store = yield* ServerSecretStore.ServerSecretStore;
+    const now = yield* Clock.currentTimeMillis;
+    const unreadable = `secret-request-${"a".repeat(32)}`;
+    const expired = `secret-request-${"b".repeat(32)}`;
+    const corrupt = `secret-request-${"c".repeat(32)}`;
+    const encode = (savedAt: number) =>
+      new TextEncoder().encode(JSON.stringify({ projectId, value: "fixture", savedAt }));
+    const liveBytes = encode(now);
+    yield* store.set(unreadable, liveBytes);
+    yield* store.set(expired, encode(now - 25 * 60 * 60 * 1000));
+    yield* store.set(corrupt, new TextEncoder().encode("invalid record"));
+
+    yield* withService(() => Effect.void, {
+      store: {
+        ...store,
+        get: (name) =>
+          name === unreadable
+            ? Effect.fail(
+                new ServerSecretStore.SecretStoreReadError({
+                  resource: name,
+                  cause: PlatformError.systemError({
+                    _tag: "PermissionDenied",
+                    module: "FileSystem",
+                    method: "readFile",
+                    pathOrDescriptor: name,
+                    description: "Temporary read failure",
+                  }),
+                }),
+              )
+            : store.get(name),
+      },
+    });
+
+    assert.deepEqual(yield* store.get(unreadable), Option.some(liveBytes));
+    assert.isTrue(Option.isNone(yield* store.get(expired)));
+    assert.isTrue(Option.isNone(yield* store.get(corrupt)));
+  }).pipe(
+    Effect.provide(
+      ServerSecretStore.layer.pipe(
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "secret-ref-sweep-" })),
+        Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
+);
 
 it.effect("a saved answer becomes a one-use ref, and the thread only learns it was saved", () =>
   withService(({ service, stored, dispatched }) =>

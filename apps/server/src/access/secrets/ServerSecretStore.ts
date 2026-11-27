@@ -105,24 +105,32 @@ export const make = Effect.gen(function* () {
       ),
       Effect.flatMap((uuid) => {
         const tempPath = `${secretPath}.${uuid}.tmp`;
+        let ownsTempFile = false;
         return Effect.gen(function* () {
-          yield* fileSystem.writeFile(tempPath, value);
+          yield* Effect.scoped(
+            Effect.uninterruptibleMask((restore) =>
+              Effect.gen(function* () {
+                const file = yield* fileSystem.open(tempPath, { flag: "wx", mode: 0o600 });
+                ownsTempFile = true;
+                yield* restore(file.writeAll(value).pipe(Effect.andThen(file.sync)));
+              }),
+            ),
+          );
           yield* fileSystem.chmod(tempPath, 0o600);
           yield* fileSystem.rename(tempPath, secretPath);
           yield* fileSystem.chmod(secretPath, 0o600);
         }).pipe(
-          Effect.catch((cause) =>
-            fileSystem.remove(tempPath).pipe(
-              Effect.ignore,
-              Effect.flatMap(() =>
-                Effect.fail(
-                  new SecretStorePersistError({
-                    resource: `secret ${name}`,
-                    cause,
-                  }),
-                ),
-              ),
+          Effect.ensuring(
+            Effect.suspend(() =>
+              ownsTempFile ? fileSystem.remove(tempPath).pipe(Effect.ignore) : Effect.void,
             ),
+          ),
+          Effect.mapError(
+            (cause) =>
+              new SecretStorePersistError({
+                resource: `secret ${name}`,
+                cause,
+              }),
           ),
         );
       }),

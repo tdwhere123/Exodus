@@ -842,7 +842,7 @@ describe("ssh tunnel scripts", () => {
       // ssh spends ConnectTimeout on each unreachable address before the forward listens.
       const SSH_CONNECT_MS = 25_000;
       let forwardListensAt = Number.POSITIVE_INFINITY;
-      const tunnelSpawned = yield* Deferred.make<void>();
+      const tunnelSpawned = yield* Deferred.make<ReadonlyArray<string>>();
       const forwardListening = (port: number) =>
         Clock.currentTimeMillis.pipe(
           Effect.map((now) => port === LOCAL_PORT && now >= forwardListensAt),
@@ -851,7 +851,7 @@ describe("ssh tunnel scripts", () => {
         commandArgs(command).includes("-N")
           ? Effect.gen(function* () {
               forwardListensAt = (yield* Clock.currentTimeMillis) + SSH_CONNECT_MS;
-              yield* Deferred.succeed(tunnelSpawned, undefined);
+              yield* Deferred.succeed(tunnelSpawned, commandArgs(command));
               return makeRunningProcess(() => undefined);
             })
           : Effect.succeed(makeSuccessfulProcess('{"remotePort":3773}\n')),
@@ -902,7 +902,9 @@ describe("ssh tunnel scripts", () => {
             port: null,
           }),
         );
-        yield* Deferred.await(tunnelSpawned);
+        const args = yield* Deferred.await(tunnelSpawned);
+        assert.include(args, "-L");
+        assert.equal(args[args.indexOf("-L") + 1], `127.0.0.1:${LOCAL_PORT}:127.0.0.1:3773`);
         yield* TestClock.adjust(Duration.seconds(60));
         const environment = yield* Fiber.join(ensure);
         assert.equal(environment.httpBaseUrl, `http://127.0.0.1:${LOCAL_PORT}/`);

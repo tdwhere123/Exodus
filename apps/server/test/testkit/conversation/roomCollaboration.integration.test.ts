@@ -38,6 +38,7 @@ import { runDaemonWithOptions } from "../../../src/execution/engine/effects/Effe
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
+import { CommandDispatcher } from "../../../src/protocol/command/CommandDispatcher.ts";
 import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
@@ -671,8 +672,17 @@ it.live(
             expectedRevision: Revision.make(2),
           },
         } satisfies CommandEnvelope;
-        const removeReceipt = yield* dispatch(removal);
+        const commandDispatcher = yield* CommandDispatcher;
+        const removeMember = commandDispatcher.dispatch(removal, { principal: operatorPrincipal });
+        const removeReceipt = yield* removeMember;
         expect(removeReceipt.outcome.kind).toBe("success");
+        expect(
+          yield* sql`
+            SELECT command_id FROM orchestration_command_receipts
+            WHERE command_id LIKE 'room-member-remove:interrupt:%'
+              AND instr(command_id, ${streamingReply.nativeSource!.runId!}) > 0
+          `,
+        ).toHaveLength(1);
         for (const { nativeRunId } of completedBeforeRemoval) {
           expect(
             yield* sql`SELECT status FROM exodus_recipient_deliveries WHERE native_run_id = ${nativeRunId}`,
@@ -751,7 +761,7 @@ it.live(
         expect(newBinding?.bindingId).not.toBe(streamingDelivery.bindingId);
         const newRun = (yield* orchestrator.getThreadProjection(newBinding!.threadId)).runs[0]!;
         expect(newRun.status).toBe("running");
-        expect(yield* dispatch(removal)).toEqual(removeReceipt);
+        expect(yield* removeMember).toEqual(removeReceipt);
         expect(
           yield* sql`SELECT status FROM exodus_execution_bindings WHERE binding_id = ${newBinding!.bindingId}`,
         ).toEqual([{ status: "valid" }]);

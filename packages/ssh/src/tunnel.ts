@@ -1531,6 +1531,8 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
         }),
     ),
   );
+  // GatewayPorts can otherwise make the forward listen beyond loopback.
+  const localForward = `127.0.0.1:${input.localPort}:127.0.0.1:${input.remotePort}`;
   const directArgs = [
     ...baseSshArgs(input.resolvedTarget, {
       batchMode: input.authOptions.batchMode ?? "no",
@@ -1550,13 +1552,11 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
     "-n",
     "-N",
     "-L",
-    `${input.localPort}:127.0.0.1:${input.remotePort}`,
+    localForward,
     "--",
     hostSpec,
   ];
   const { controlPath, scope } = input;
-  // The master's own GatewayPorts would otherwise decide the bind address.
-  const controlMasterForward = `127.0.0.1:${input.localPort}:127.0.0.1:${input.remotePort}`;
   const { args, stdin } =
     controlPath === null
       ? { args: directArgs, stdin: { stream: Stream.empty, endOnDone: true } }
@@ -1572,7 +1572,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
             "ControlMaster=no",
             "-T",
             "-L",
-            controlMasterForward,
+            localForward,
             "--",
             hostSpec,
             "sh -c 'exec cat >/dev/null'",
@@ -1594,7 +1594,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
           "-O",
           "cancel",
           "-L",
-          controlMasterForward,
+          localForward,
         ],
       }).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),

@@ -44,7 +44,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 
 import { base64UrlDecodeUtf8, base64UrlEncode } from "../../access/session/sessionCookie.ts";
 import * as AssetSigner from "./AssetSigner.ts";
@@ -261,25 +260,6 @@ function decodeRelativePath(value: string): string | null {
   }
 }
 
-const MAX_PREVIEW_HTML_BYTES = 5 * 1024 * 1024 + 128 * 1024;
-
-export const readPreviewHtml = Effect.fn("AssetAccess.readPreviewHtml")(function* (
-  filePath: string,
-) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const limit = MAX_PREVIEW_HTML_BYTES;
-  const chunks = yield* Stream.runCollect(fileSystem.stream(filePath, { bytesToRead: limit + 1 }));
-  const size = chunks.reduce((total, chunk) => total + chunk.byteLength, 0);
-  if (size > limit) return null;
-  const bytes = new Uint8Array(size);
-  let position = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, position);
-    position += chunk.byteLength;
-  }
-  return bytes;
-});
-
 const readToolOutputImage = Effect.fn("AssetAccess.readToolOutputImage")(function* (input: {
   readonly threadId: ThreadId;
   readonly itemId: TurnItemId;
@@ -294,15 +274,22 @@ const readToolOutputImage = Effect.fn("AssetAccess.readToolOutputImage")(functio
     : { mimeType: image.mimeType, bytes: Buffer.from(image.data, "base64") };
 });
 
+const openAssetFile = (filePath: string) =>
+  openMediaFile(filePath).pipe(
+    Effect.map((file) => file && { kind: "file" as const, path: filePath, file }),
+    Effect.tapError((cause) =>
+      Effect.logError("Failed to open canonical asset file.", { filePath, cause }),
+    ),
+    Effect.orElseSucceed(() => null),
+  );
+
 // Browsers cannot draw .icns; serve its embedded PNG.
 const projectFaviconAsset = Effect.fn("AssetAccess.projectFaviconAsset")(function* (
   filePath: string,
 ) {
-  if (!filePath.toLowerCase().endsWith(".icns")) {
-    return { kind: "file", path: filePath } satisfies ResolvedAsset;
-  }
-  const fileSystem = yield* FileSystem.FileSystem;
-  const bytes = yield* fileSystem.readFile(filePath).pipe(
+  const asset = yield* openAssetFile(filePath);
+  if (asset === null || !filePath.toLowerCase().endsWith(".icns")) return asset;
+  const bytes = yield* Effect.tryPromise(() => asset.file.handle.readFile()).pipe(
     Effect.tapError((cause) =>
       Effect.logError("Failed to read project icon image.", { filePath, cause }),
     ),
@@ -1105,13 +1092,9 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       relativePath: claims.relativePath,
     });
     // Checked again here: a link can be repointed after its URL was issued.
-    return exactWorkspaceFile && isWorkspacePreviewEntryPath(exactWorkspaceFile)
-      ? ({
-          kind: "file",
-          path: exactWorkspaceFile,
-          ...(owner ? { protected: true } : {}),
-        } satisfies ResolvedAsset)
-      : null;
+    if (!exactWorkspaceFile || !isWorkspacePreviewEntryPath(exactWorkspaceFile)) return null;
+    const asset = yield* openAssetFile(exactWorkspaceFile);
+    return asset && { ...asset, ...(owner ? { protected: true } : {}) };
   }
   if (!isPreviewDependencyPath(decodedPath, path)) return null;
   const joinedRelativePath =
@@ -1132,12 +1115,11 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
     relativePath: joinedRelativePath,
     previewBaseRelativePath: claims.baseRelativePath,
   });
-  return workspaceFile
-    ? ({
-        kind: "file",
-        path: workspaceFile,
-        renderIntent: "file-preview",
-        ...(owner ? { protected: true } : {}),
-      } satisfies ResolvedAsset)
-    : null;
+  if (workspaceFile === null) return null;
+  const asset = yield* openAssetFile(workspaceFile);
+  return asset && ({
+    ...asset,
+    renderIntent: "file-preview",
+    ...(owner ? { protected: true } : {}),
+  } satisfies ResolvedAsset);
 });

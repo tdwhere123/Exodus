@@ -612,6 +612,7 @@ const layerCommandDispatcher = CommandDispatch.layerCommandDispatcher.pipe(
       layerForkService,
       layerLifecycleService,
       layerRoomDeliveryDispatch,
+      layerThreadManagementProvided,
       RichContentService.layer,
       layerAutomationGrantsProvided,
       layerObservationCrudProvided,

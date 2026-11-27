@@ -12,6 +12,7 @@ import {
 } from "@exodus/contracts/content";
 import { ThreadId, TurnItemId, BindingId } from "@exodus/contracts/protocol/identity";
 import { PROJECT_FAVICON_FALLBACK_MARKER } from "@exodus/shared/projectFavicon";
+import { FILE_PREVIEW_SCROLL_SCRIPT } from "@exodus/shared/htmlRender";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -35,7 +36,8 @@ import * as ProjectFaviconResolver from "../../../src/workspace/project/store/Pr
 import * as ExodusProjectFileLoader from "../../../src/workspace/project/store/ExodusProjectFileLoader.ts";
 import * as WorkspacePaths from "../../../src/workspace/files/fs/WorkspacePaths.ts";
 import { assetFileResponse } from "../../../src/transport/http/routes/http.ts";
-import { ASSET_ROUTE_PREFIX, issueAssetUrl, readPreviewHtml, resolveAsset } from "../../../src/content/media/AssetAccess.ts";
+import { ASSET_ROUTE_PREFIX, issueAssetUrl, resolveAsset } from "../../../src/content/media/AssetAccess.ts";
+import { openMediaFile, readPreviewHtml } from "../../../src/content/media/MediaFile.ts";
 import * as NativeAppIconResolver from "../../../src/content/media/NativeAppIconResolver.ts";
 import * as RepositoryIdentityResolver from "../../../src/workspace/project/store/RepositoryIdentityResolver.ts";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
@@ -157,7 +159,9 @@ describe("AssetAccess", () => {
         const limit = 5 * 1024 * 1024 + 128 * 1024;
         yield* fileSystem.writeFile(file, new Uint8Array(limit).fill(120));
 
-        const bytes = yield* readPreviewHtml(file);
+        const opened = yield* openMediaFile(yield* fileSystem.realPath(file));
+        if (!opened) throw new Error("Expected an open HTML file");
+        const bytes = yield* readPreviewHtml(file, opened);
         expect(bytes?.byteLength).toBe(limit);
         expect(bytes?.every((byte) => byte === 120)).toBe(true);
       }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
@@ -172,7 +176,9 @@ describe("AssetAccess", () => {
         const limit = 5 * 1024 * 1024 + 128 * 1024;
         for (const size of [limit + 1, limit * 2]) {
           yield* fileSystem.writeFile(file, new Uint8Array(size).fill(120));
-          expect(yield* readPreviewHtml(file)).toBeNull();
+          const opened = yield* openMediaFile(yield* fileSystem.realPath(file));
+          if (!opened) throw new Error("Expected an open HTML file");
+          expect(yield* readPreviewHtml(file, opened)).toBeNull();
         }
       }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
     );
@@ -202,8 +208,7 @@ describe("AssetAccess", () => {
         const error = yield* readPreviewHtml(path.join(directory, "missing.html")).pipe(
           Effect.flip,
         );
-        expect(error._tag).toBe("PlatformError");
-        expect(error.reason._tag).toBe("NotFound");
+        expect(error).toMatchObject({ _tag: "PlatformError", reason: { _tag: "NotFound" } });
       }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
     );
   });
@@ -1174,12 +1179,91 @@ describe("AssetAccess", () => {
             expect(resolved).toEqual({
               kind: "file",
               path: yield* fs.realPath(target),
+              file: expect.any(Object),
               renderIntent: "file-preview",
               protected: true,
             });
           } else {
             expect(resolved).toBeNull();
           }
+        }
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.each([
+    { name: "report.html", range: undefined, expected: "original" + FILE_PREVIEW_SCROLL_SCRIPT },
+    { name: "report.pdf", range: undefined, expected: "original" },
+    { name: "report.pdf", range: "bytes=1-3", expected: "rig" },
+  ])("serves the opened $name after pathname replacement (range $range)", ({ name, range, expected }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const filePath = path.join(root, name);
+      yield* fs.writeFileString(filePath, "original");
+      const issued = yield* issueAssetUrl({
+        resource: { _tag: "workspace-file", threadId: ThreadId.make("thread-1"), path: filePath },
+        workspaceRoot: root,
+      });
+      const suffix = issued.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+      const [token, requestedPath] = suffix.split("/");
+      const asset = yield* resolveAsset(token!, requestedPath!);
+      if (asset?.kind !== "file" || !("file" in asset)) {
+        throw new Error("Expected an open workspace preview file");
+      }
+
+      yield* fs.remove(filePath);
+      yield* fs.writeFileString(filePath, "replacement bytes");
+
+      const head = yield* assetFileResponse(asset, range, undefined, "HEAD");
+      const fullSize = new TextEncoder().encode(range ? "original" : expected).byteLength;
+      expect(head.status).toBe(200);
+      expect(head.headers["content-length"]).toBe(String(fullSize));
+      expect(yield* Effect.promise(() => HttpServerResponse.toWeb(head).text())).toBe("");
+
+      const response = HttpServerResponse.toWeb(yield* assetFileResponse(asset, range));
+      expect(response.status).toBe(range ? 206 : 200);
+      if (range) expect(response.headers.get("content-range")).toBe("bytes 1-3/8");
+      expect(yield* Effect.promise(() => response.text())).toBe(expected);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "rejects a workspace file swapped to an external symlink after its canonical path was checked",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const outside = yield* fs.makeTempDirectoryScoped();
+        for (const name of ["report.html", "report.pdf"]) {
+          const filePath = path.join(root, name);
+          const externalPath = path.join(outside, name);
+          yield* fs.writeFileString(filePath, "original");
+          yield* fs.writeFileString(externalPath, "external");
+          const canonicalPath = yield* fs.realPath(filePath);
+          const issued = yield* issueAssetUrl({
+            resource: { _tag: "workspace-file", threadId: ThreadId.make("thread-1"), path: filePath },
+            workspaceRoot: root,
+          });
+          const suffix = issued.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+          const [token, requestedPath] = suffix.split("/");
+          const swappingFileSystem = FileSystem.FileSystem.of({
+            ...fs,
+            stat: Effect.fn("WorkspacePreviewFixture.swapAfterStat")(function* (requested) {
+              const info = yield* fs.stat(requested);
+              if (requested === canonicalPath) {
+                yield* fs.remove(filePath);
+                yield* fs.symlink(externalPath, filePath);
+              }
+              return info;
+            }),
+          });
+          expect(
+            yield* resolveAsset(token!, requestedPath!).pipe(
+              Effect.provideService(FileSystem.FileSystem, swappingFileSystem),
+            ),
+          ).toBeNull();
         }
       }).pipe(Effect.provide(layerTest)),
   );
@@ -1214,12 +1298,14 @@ describe("AssetAccess", () => {
       expect(yield* resolveAsset(token, "report.html")).toEqual({
         kind: "file",
         path: canonicalHtmlPath,
+        file: expect.any(Object),
         renderIntent: "file-preview",
         protected: true,
       });
       expect(yield* resolveAsset(token, "report.css")).toEqual({
         kind: "file",
         path: canonicalCssPath,
+        file: expect.any(Object),
         renderIntent: "file-preview",
         protected: true,
       });
@@ -1246,6 +1332,7 @@ describe("AssetAccess", () => {
           expect(yield* resolveAsset(suffix.slice(0, suffix.indexOf("/")), fontName)).toEqual({
             kind: "file",
             path: canonicalFontPath,
+            file: expect.any(Object),
             renderIntent: "file-preview",
             ...(resource._tag === "workspace-file" ? { protected: true } : {}),
           });
@@ -1275,12 +1362,14 @@ describe("AssetAccess", () => {
       expect(yield* resolveAsset(dotToken, "report.html")).toEqual({
         kind: "file",
         path: yield* fileSystem.realPath(dotHtmlPath),
+        file: expect.any(Object),
         renderIntent: "file-preview",
         protected: true,
       });
       expect(yield* resolveAsset(dotToken, "report.css")).toEqual({
         kind: "file",
         path: yield* fileSystem.realPath(dotCssPath),
+        file: expect.any(Object),
         renderIntent: "file-preview",
         protected: true,
       });
@@ -1512,6 +1601,7 @@ describe("AssetAccess", () => {
           expect(yield* resolveAsset(token, name)).toEqual({
             kind: "file",
             path: canonicalPath,
+            file: expect.any(Object),
             ...(resource._tag === "workspace-file" ? { protected: true } : {}),
           });
           expect(yield* resolveAsset(token, siblingName)).toBeNull();
@@ -1568,6 +1658,7 @@ describe("AssetAccess", () => {
         expect(yield* resolveAsset(token, name)).toEqual({
           kind: "file",
           path: canonicalFile,
+          file: expect.any(Object),
           protected: true,
         });
         if (name.endsWith(".png")) {
@@ -1893,7 +1984,7 @@ describe("AssetAccess", () => {
           faviconSuffix.slice(0, faviconSeparatorIndex),
           faviconSuffix.slice(faviconSeparatorIndex + 1),
         ),
-      ).toEqual({ kind: "file", path: canonicalFaviconPath });
+      ).toEqual({ kind: "file", path: canonicalFaviconPath, file: expect.any(Object) });
 
       yield* fileSystem.writeFileString(faviconPath, updatedFavicon);
       const updatedFaviconResult = yield* issueAssetUrl({
@@ -1948,13 +2039,17 @@ describe("AssetAccess", () => {
       expect(result.relativeUrl).toMatch(/\/v[0-9a-f]{64}-custom\.png$/);
       expect(
         yield* resolveAsset(suffix.slice(0, separatorIndex), suffix.slice(separatorIndex + 1)),
-      ).toEqual({ kind: "file", path: canonicalPath });
+      ).toEqual({ kind: "file", path: canonicalPath, file: expect.any(Object) });
       const tamperedSuffixResult = yield* resolveAsset(
         suffix.slice(0, separatorIndex),
         "sibling.png",
       );
-      expect(tamperedSuffixResult).toEqual({ kind: "file", path: canonicalPath });
-      expect(tamperedSuffixResult).not.toEqual({ kind: "file", path: canonicalSiblingPath });
+      expect(tamperedSuffixResult).toEqual({
+        kind: "file",
+        path: canonicalPath,
+        file: expect.any(Object),
+      });
+      expect(tamperedSuffixResult).not.toMatchObject({ path: canonicalSiblingPath });
     }).pipe(Effect.provide(layerTest)),
   );
 

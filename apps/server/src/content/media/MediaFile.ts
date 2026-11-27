@@ -5,7 +5,9 @@ import * as NodeFSP from "node:fs/promises";
 
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 class MediaFileOpenError extends Schema.TaggedError<MediaFileOpenError>()("MediaFileOpenError", {
   path: Schema.String,
@@ -107,11 +109,29 @@ export const readMediaFileHeader = (filePath: string, file: OpenMediaFile, byteC
   Effect.tryPromise({
     try: async () => {
       const buffer = new Uint8Array(byteCount);
-      const { bytesRead } = await file.handle.read(buffer, 0, byteCount, 0);
-      return buffer.subarray(0, bytesRead);
+      let offset = 0;
+      while (offset < byteCount) {
+        const { bytesRead } = await file.handle.read(buffer, offset, byteCount - offset, offset);
+        if (bytesRead === 0) break;
+        offset += bytesRead;
+      }
+      return buffer.subarray(0, offset);
     },
     catch: (cause) => new MediaFileReadError({ path: filePath, cause }),
   });
+
+const MAX_PREVIEW_HTML_BYTES = 5 * 1024 * 1024 + 128 * 1024;
+
+export const readPreviewHtml = Effect.fn("AssetAccess.readPreviewHtml")(function* (
+  filePath: string,
+  file?: OpenMediaFile,
+) {
+  const bytesToRead = MAX_PREVIEW_HTML_BYTES + 1;
+  const bytes = file
+    ? yield* readMediaFileHeader(filePath, file, bytesToRead)
+    : yield* Stream.mkUint8Array((yield* FileSystem.FileSystem).stream(filePath, { bytesToRead }));
+  return bytes.byteLength > MAX_PREVIEW_HTML_BYTES ? null : bytes;
+});
 
 export const statMediaFile = Effect.fn("statMediaFile")(function* (
   filePath: string,

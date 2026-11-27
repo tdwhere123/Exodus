@@ -32,11 +32,16 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { OtlpTracer, OtlpSerialization } from "effect/observability";
 
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
-import { ASSET_ROUTE_PREFIX, readPreviewHtml, resolveAsset } from "../../../content/media/AssetAccess.ts";
+import { ASSET_ROUTE_PREFIX, resolveAsset } from "../../../content/media/AssetAccess.ts";
 import { sourceControlMediaResponse } from "../../../content/media/sourceControlMediaResponse.ts";
 import { SourceControlDrivers } from "../../../workspace/source-control/forge/SourceControlDrivers.ts";
 import * as RepositoryIdentityResolver from "../../../workspace/project/store/RepositoryIdentityResolver.ts";
-import { statMediaFile, streamMediaFile, type OpenMediaFile } from "../../../content/media/MediaFile.ts";
+import {
+  readPreviewHtml,
+  statMediaFile,
+  streamMediaFile,
+  type OpenMediaFile,
+} from "../../../content/media/MediaFile.ts";
 import {
   ATTACHMENT_UPLOAD_ROUTE_PREFIX,
   storeAttachmentUpload,
@@ -103,12 +108,13 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
   method: "GET" | "HEAD" = "GET",
 ) {
   const headers = assetResponseHeaders(asset.path, asset);
+  const mediaFile = asset.file;
   if (
     asset.renderIntent === "file-preview" &&
     !asset.download &&
     headers["Content-Type"] === "text/html; charset=utf-8"
   ) {
-    const bytes = yield* readPreviewHtml(asset.path);
+    const bytes = yield* readPreviewHtml(asset.path, mediaFile);
     // A page too large to buffer is served as is, without scroll restoration.
     if (bytes !== null) {
       const script = new TextEncoder().encode(FILE_PREVIEW_SCROLL_SCRIPT);
@@ -121,7 +127,6 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
         : HttpServerResponse.uint8Array(body, { headers });
     }
   }
-  const mediaFile = asset.file;
   const mediaInfo = mediaFile ? yield* statMediaFile(asset.path, mediaFile) : undefined;
   const isMedia = /^(?:audio|video)\//i.test(headers["Content-Type"] ?? "");
   if (isMedia) {

@@ -750,6 +750,29 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
       }),
     );
 
+    it.effect("rejects writes through a hard link without changing either path's bytes", () =>
+      Effect.gen(function* () {
+        const service = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const directory = yield* makeTempDir;
+        const cwd = path.join(directory, "workspace");
+        const external = path.join(directory, "external.md");
+        const linked = path.join(cwd, "linked.md");
+        const original = new TextEncoder().encode("\uFEFForiginal\n");
+        yield* fs.makeDirectory(cwd);
+        yield* fs.writeFile(external, original);
+        yield* fs.link(external, linked);
+
+        const error = yield* service
+          .writeFile({ cwd, relativePath: "linked.md", contents: "overwritten" })
+          .pipe(Effect.flip);
+        expect(error).toBeInstanceOf(WorkspaceFileSystem.WorkspaceFilePathEscapeError);
+        expect([...(yield* fs.readFile(external))]).toEqual([...original]);
+        expect([...(yield* fs.readFile(linked))]).toEqual([...original]);
+      }),
+    );
+
     it.effect.skipIf(!symlinksSupported)(
       "rejects writes through symlinks that resolve outside the workspace root",
       () =>
