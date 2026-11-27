@@ -37,7 +37,10 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
-import { verifyHumanPrincipal } from "../../../src/access/session/HumanPrincipal.ts";
+import {
+  verifyHumanReadPrincipal,
+  type VerifiedHumanPrincipal,
+} from "../../../src/access/session/HumanPrincipal.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import * as Migrations from "../../../src/composition/startup/migrations/Migrations.ts";
 import * as ConversationReadCursorObserver from "../../../src/conversation/read-cursor/readCursorObserver.ts";
@@ -102,11 +105,24 @@ const makeFileDbLayer = (dbPath: string) =>
     ),
   );
 
-const readOnlyPrincipal = verifyHumanPrincipal({
-  sessionId: "read-only-session",
-  subject: "viewer",
-  scopes: [AuthOrchestrationReadScope],
-});
+function requireHumanPrincipal(
+  principal: VerifiedHumanPrincipal | undefined,
+): VerifiedHumanPrincipal {
+  if (principal === undefined) {
+    throw new Error("Expected verified human principal");
+  }
+  return principal;
+}
+
+const verifiedOperatorPrincipal = requireHumanPrincipal(operatorPrincipal);
+
+const readOnlyPrincipal = requireHumanPrincipal(
+  verifyHumanReadPrincipal({
+    sessionId: "read-only-session",
+    subject: "viewer",
+    scopes: [AuthOrchestrationReadScope],
+  }),
+);
 
 const seedTimelineItem = Effect.fn("ReadCursorTest.seedTimelineItem")(function* (input: {
   readonly threadId: ThreadId;
@@ -250,7 +266,7 @@ const dispatchMarkRead = (input: {
   readonly deviceSource?: string | null;
 }) =>
   Effect.gen(function* () {
-    const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+    const dispatch = yield* makeCommandDispatch(verifiedOperatorPrincipal);
     return yield* dispatch({
       requestId: RequestId.make(input.requestId),
       expectedVersion: null,
@@ -274,7 +290,7 @@ const dispatchMarkAllRead = (input: {
   readonly deviceSource?: string | null;
 }) =>
   Effect.gen(function* () {
-    const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+    const dispatch = yield* makeCommandDispatch(verifiedOperatorPrincipal);
     return yield* dispatch({
       requestId: RequestId.make(input.requestId),
       expectedVersion: null,
@@ -414,7 +430,7 @@ describe("conversation read cursor", () => {
                 assert.strictEqual(markAhead.outcome.value.readState.unreadCount, 0);
                 assert.strictEqual(
                   markAhead.outcome.value.readState.lastDeviceSource,
-                  operatorPrincipal.sessionId,
+                  verifiedOperatorPrincipal.sessionId,
                 );
               }
 
@@ -433,7 +449,7 @@ describe("conversation read cursor", () => {
                 assert.isFalse(backward.outcome.value.advanced);
                 assert.strictEqual(
                   backward.outcome.value.readState.lastDeviceSource,
-                  operatorPrincipal.sessionId,
+                  verifiedOperatorPrincipal.sessionId,
                 );
               }
 

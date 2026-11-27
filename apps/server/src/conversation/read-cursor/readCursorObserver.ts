@@ -1,3 +1,4 @@
+import { ConversationReadState } from "@exodus/contracts/conversation";
 import {
   ConversationId,
   EventId,
@@ -24,6 +25,8 @@ class ReadCursorObservationDefect extends Schema.TaggedError<ReadCursorObservati
   "ReadCursorObservationDefect",
   { cause: Schema.Defect() },
 ) {}
+
+const encodeReadStateJson = Schema.encodeEffect(Schema.fromJsonString(ConversationReadState));
 
 const retryObservation = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
@@ -85,7 +88,7 @@ export const emitConversationReadStateForThread = Effect.fn(
       if (state === undefined || state.unreadCount === 0) {
         return { emitted: false as const };
       }
-      const serialized = JSON.stringify(state);
+      const serialized = yield* encodeReadStateJson(state).pipe(Effect.orDie);
       if (lastEmittedByConversation?.get(conversationId) === serialized) {
         return { emitted: false as const };
       }

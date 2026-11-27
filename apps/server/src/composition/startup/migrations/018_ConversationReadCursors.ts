@@ -109,7 +109,7 @@ export default Effect.gen(function* () {
     WHEN NEW.conversation_id <> OLD.conversation_id
       OR NEW.conversation_kind <> OLD.conversation_kind
       OR NEW.room_id IS NOT OLD.room_id
-      OR NEW.cursor_version < OLD.cursor_version
+      OR NEW.cursor_version <= OLD.cursor_version
       OR (
         OLD.conversation_kind = 'room'
         AND NEW.room_committed_seq < OLD.room_committed_seq

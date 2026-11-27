@@ -107,36 +107,33 @@ export function readStateProjectionChange(state: ConversationReadState): DomainP
   };
 }
 
-const decodeStoredCursorRow = Effect.fn("ConversationReadCursorStore.decodeCursorRow")(function* (
-  row: RawReadCursorRow,
-) {
-  const readAheadAnchors = yield* decodeReadAheadTimeline(row.readAheadAnchorsJson).pipe(
-    Effect.orDie,
-  );
-  const roomReadAheadSeqs = yield* decodeRoomReadAheadSeqs(row.roomReadAheadSeqsJson).pipe(
-    Effect.orDie,
-  );
-  return {
-    conversationId: ConversationId.make(row.conversationId),
-    conversationKind: row.conversationKind,
-    anchorBindingId: row.anchorBindingId === null ? null : BindingId.make(row.anchorBindingId),
-    anchorTurnItemId:
-      row.anchorTurnItemId === null ? null : TurnItemId.make(row.anchorTurnItemId),
-    anchorMessageId:
-      row.anchorMessageId === null ? null : NativeMessageId.make(row.anchorMessageId),
-    anchorEffectiveTimeMs: row.anchorEffectiveTimeMs,
-    readAheadAnchors,
-    roomId: row.roomId === null ? null : RoomId.make(row.roomId),
-    roomCommittedSeq: row.roomCommittedSeq,
-    roomMessageId: row.roomMessageId === null ? null : RoomMessageId.make(row.roomMessageId),
-    roomReadAheadSeqs,
-    lastDeviceSource:
-      row.lastDeviceSource === null ? null : TrimmedNonEmptyString.make(row.lastDeviceSource),
-    cursorVersion: row.cursorVersion,
-    markedAt: IsoDateTime.make(row.markedAt),
-    updatedAt: IsoDateTime.make(row.updatedAt),
-  } satisfies StoredReadCursorRow;
-});
+const decodeStoredCursorRow = Effect.fn("ConversationReadCursorStore.decodeCursorRow")(
+  function* (row: RawReadCursorRow) {
+    const readAheadAnchors = yield* decodeReadAheadTimeline(row.readAheadAnchorsJson);
+    const roomReadAheadSeqs = yield* decodeRoomReadAheadSeqs(row.roomReadAheadSeqsJson);
+    return {
+      conversationId: ConversationId.make(row.conversationId),
+      conversationKind: row.conversationKind,
+      anchorBindingId: row.anchorBindingId === null ? null : BindingId.make(row.anchorBindingId),
+      anchorTurnItemId:
+        row.anchorTurnItemId === null ? null : TurnItemId.make(row.anchorTurnItemId),
+      anchorMessageId:
+        row.anchorMessageId === null ? null : NativeMessageId.make(row.anchorMessageId),
+      anchorEffectiveTimeMs: row.anchorEffectiveTimeMs,
+      readAheadAnchors,
+      roomId: row.roomId === null ? null : RoomId.make(row.roomId),
+      roomCommittedSeq: row.roomCommittedSeq,
+      roomMessageId: row.roomMessageId === null ? null : RoomMessageId.make(row.roomMessageId),
+      roomReadAheadSeqs,
+      lastDeviceSource:
+        row.lastDeviceSource === null ? null : TrimmedNonEmptyString.make(row.lastDeviceSource),
+      cursorVersion: row.cursorVersion,
+      markedAt: IsoDateTime.make(row.markedAt),
+      updatedAt: IsoDateTime.make(row.updatedAt),
+    } satisfies StoredReadCursorRow;
+  },
+  Effect.orDie,
+);
 
 export const readConversationMetaInTx = Effect.fn(
   "ConversationReadCursorStore.readConversationMeta",

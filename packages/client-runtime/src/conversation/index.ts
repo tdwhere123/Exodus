@@ -8,6 +8,8 @@ export * from "./segment/envelopes.ts";
 export * from "./segment/selectors.ts";
 export * from "./timeline/envelopes.ts";
 export * from "./timeline/selectors.ts";
+export * from "./read-cursor/envelopes.ts";
+export * from "./read-cursor/selectors.ts";
 export * from "./handoff/handoff.ts";
 export * from "./composer/composerModelMentions.ts";
 export * from "./composer/queuedRunEdit.ts";

@@ -1737,12 +1737,12 @@ describe("migration 018 conversation read cursors", () => {
         `.pipe(Effect.flip);
         assert.isDefined(immutableKindError);
 
-        const versionRegressionError = yield* sql`
+        const sameVersionError = yield* sql`
           UPDATE exodus_conversation_read_cursors
           SET cursor_version = 1
           WHERE conversation_id = 'conv-main'
         `.pipe(Effect.flip);
-        assert.isDefined(versionRegressionError);
+        assert.isDefined(sameVersionError);
 
         yield* sql`
           UPDATE exodus_conversation_read_cursors
@@ -1750,6 +1750,13 @@ describe("migration 018 conversation read cursors", () => {
               cursor_version = 2, updated_at = ${now}
           WHERE conversation_id = 'conv-room'
         `;
+
+        const versionRegressionError = yield* sql`
+          UPDATE exodus_conversation_read_cursors
+          SET cursor_version = 1, updated_at = ${now}
+          WHERE conversation_id = 'conv-room'
+        `.pipe(Effect.flip);
+        assert.isDefined(versionRegressionError);
 
         const roomSeqRegressionError = yield* sql`
           UPDATE exodus_conversation_read_cursors
