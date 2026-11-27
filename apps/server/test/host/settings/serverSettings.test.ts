@@ -40,7 +40,7 @@ import { writeFileStringAtomically } from "@exodus/shared/atomicWrite";
 import * as ServerSettingsModule from "../../../src/host/settings/serverSettings.ts";
 import { SECRET_REDACTED } from "../../../src/host/settings/settingsSecrets.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { resolveProviderInstanceTerminalEnvironment } from "../../../src/workspace/terminal/Manager.ts";
+import { resolveProviderInstanceTerminalEnvironment } from "../../../src/workspace/terminal/providerInstanceEnvironment.ts";
 
 const decodeServerSettings = Schema.decodeUnknownEffect(ServerSettings);
 const decodeServerSettingsJson = Schema.decodeUnknownEffect(Schema.fromJsonString(ServerSettings));

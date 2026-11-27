@@ -47,6 +47,7 @@ import * as ProjectService from "../../../src/workspace/project/store/ProjectSer
 import * as ProjectSetupScriptRunner from "../../../src/workspace/project/worktrees/ProjectSetupScriptRunner.ts";
 import { terminalProviderEnvironment } from "../../../src/composition/drivers/providerTerminalEnvironment.ts";
 import * as TerminalManager from "../../../src/workspace/terminal/Manager.ts";
+import { resolveProviderInstanceTerminalEnvironment } from "../../../src/workspace/terminal/providerInstanceEnvironment.ts";
 import * as GitWorkflowService from "../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
 import { makePrepareTerminalLaunch } from "../../../src/workspace/files/leases/restoreMissingWorktree.ts";
 import { layerNoTaskFolders } from "../../testkit/execution/ProviderTurnStartService.testkit.ts";
@@ -2677,7 +2678,7 @@ it.layer(
       const { manager, ptyAdapter } = yield* createManager(5, {
         env: ambient,
         resolveProviderInstanceEnvironment: (rawProviderInstanceId, env) =>
-          TerminalManager.resolveProviderInstanceTerminalEnvironment({
+          resolveProviderInstanceTerminalEnvironment({
             providerEnvironment: terminalProviderEnvironment,
             serverSettings,
             path,

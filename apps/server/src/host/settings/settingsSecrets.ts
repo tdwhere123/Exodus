@@ -6,6 +6,7 @@ import {
   type ServerSettings,
   type SettingsSecretValue,
 } from "@exodus/contracts/host";
+import type { SecretReference } from "@exodus/contracts/access";
 import { EasDeviceHostConfig, SimlockDeviceHostConfig } from "@exodus/contracts/workspace";
 import type { ProviderInstanceConfig } from "@exodus/contracts/protocol/identity";
 import {
@@ -171,6 +172,29 @@ export function mapSettingsSecretValues(
       return next;
     },
     undefined,
+    metadata,
+  );
+}
+
+/** A client shown a reference as a saved secret sends that marker back; it keeps the reference. */
+export function withEchoedSecretReferences(
+  current: ServerSettings,
+  next: ServerSettings,
+  metadata: SettingsDriverMetadata = getDefaultSettingsDriverMetadata(),
+): ServerSettings {
+  const references = new Map<string, SecretReference>();
+  mapSettingsSecretValues(
+    current,
+    (value, secretName) => {
+      if (isSecretReference(value)) references.set(secretName, value);
+      return value;
+    },
+    metadata,
+  );
+  if (references.size === 0) return next;
+  return mapSettingsSecretValues(
+    next,
+    (value, secretName) => (value === SECRET_REDACTED ? (references.get(secretName) ?? value) : value),
     metadata,
   );
 }

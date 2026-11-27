@@ -973,7 +973,7 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     using fixture = createFixture({
       ".gitignore": "*.ignored.md\n.do-it/worklog/\n",
       "apps/server/src/replay.ndjson": `{"tool":"${mcpToolName}"}\n`,
-      "apps/server/src/mcp/server.ts": `export const name = ${bareMcpName};\n`,
+      "apps/server/src/transport/mcp/server.ts": `export const name = ${bareMcpName};\n`,
       "packages/shared/src/appearance/themePalettes.ts": `export const id = ${bareMcpName};\n`,
       "packages/shared/src/host/process/subprocessEnvironment.ts": `export const stripped = ["${t3SshSecret}", "${t3EvalEnv}", "${t3E2eEnv}", "${t3UninstallEnv}", "${t3SetEnv}", "${t3PathEnv}"];\n`,
       "apps/server/src/env-leak.ts": `export const leaked = ["${t3SshSecret}", "${t3EvalEnv}", "${t3E2eEnv}", "${t3UninstallEnv}", "${t3SetEnv}", "${t3PathEnv}"];\n`,
@@ -1018,7 +1018,7 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     expect(
       namingFindings.some(
         (f) =>
-          f.file === "apps/server/src/mcp/server.ts" &&
+          f.file === "apps/server/src/transport/mcp/server.ts" &&
           f.ruleId === "legacy-t3-code-mcp-server-name",
       ),
     ).toBe(true);
@@ -1843,6 +1843,83 @@ describe("CLI execution and live repository verification", () => {
     expect(report.counts.errors).toBe(0);
     expect(report.counts.staleRatchets).toBe(0);
     expect(report.ok).toBe(true);
+  }, 60_000);
+
+  it("enforces the live server DAGs and legacy, driver, and browser import boundaries", async () => {
+    const { cli } = await loadModules();
+    const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
+      directoryRanks: Array<{ id: string }>;
+      disallowedImports: Array<{ id: string }>;
+      ratchetOwners: Record<string, unknown>;
+    };
+    const rankIds = ["server-domain-dag", "execution-engine-dag"];
+    const importIds = [
+      "no-target-imports-legacy",
+      "no-direct-concrete-driver-imports",
+      "no-browser-server-subpaths",
+    ];
+    const directoryRanks = livePolicy.directoryRanks.filter((rule) => rankIds.includes(rule.id));
+    const disallowedImports = livePolicy.disallowedImports.filter((rule) =>
+      importIds.includes(rule.id),
+    );
+    expect(directoryRanks.map(({ id }) => id).sort()).toEqual(rankIds.sort());
+    expect(disallowedImports.map(({ id }) => id).sort()).toEqual(importIds.sort());
+
+    using fixture = createFixture({
+      "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
+      "packages/provider-pi/package.json": JSON.stringify({
+        name: "@exodus/provider-pi",
+        exports: { ".": "./src/driver.ts" },
+      }),
+      "packages/provider-pi/src/driver.ts": "export type Driver = string;\n",
+      "apps/server/src/stray.ts": "export {};\n",
+      "apps/server/src/execution/engine/stray.ts": "export {};\n",
+      "apps/server/src/bot/dispatch.ts": 'export type { Work } from "../work/types.ts";\n',
+      "apps/server/src/work/types.ts": "export type Work = string;\n",
+      "apps/server/src/execution/engine/continuity/handoff.ts":
+        'export type { Run } from "../execution/run.ts";\n',
+      "apps/server/src/execution/engine/execution/run.ts": "export type Run = string;\n",
+      "apps/server/src/execution/engine/policy/policy.ts":
+        'export type { Work } from "../../../work/types.ts";\n',
+      "apps/server/src/transport/ws/session.ts":
+        'export type { Schedule } from "../../legacy-ade/schedule.ts";\n',
+      "apps/server/src/legacy-ade/schedule.ts": "export type Schedule = string;\n",
+      "apps/server/src/composition/legacy/schedule.ts":
+        'export type { Schedule } from "../../legacy-ade/schedule.ts";\n',
+      "apps/server/src/execution/provider/adapter.ts":
+        'export type { Driver } from "@exodus/provider-pi";\n',
+      "apps/server/src/execution/provider/relativeAdapter.ts":
+        'export type { Driver } from "../../../../../packages/provider-pi/src/driver.ts";\n',
+      "apps/server/src/composition/drivers/adapter.ts":
+        'export type { Driver } from "@exodus/provider-pi";\n',
+      "apps/web/src/settings/wiring.ts":
+        'export type { Provider } from "@exodus/provider-core/server/registry";\n',
+    });
+    const policyPath = fixture.writePolicy({
+      directoryRanks,
+      disallowedImports,
+      ratchetOwners: livePolicy.ratchetOwners,
+    });
+    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath, env: {} });
+    expect(
+      report.findings
+        .filter(({ severity }) => severity === "error")
+        .map(({ ruleId, file }) => [ruleId, file])
+        .sort(),
+    ).toEqual(
+      [
+        ["server-domain-dag", "apps/server/src/stray.ts"],
+        ["execution-engine-dag", "apps/server/src/execution/engine/stray.ts"],
+        ["server-domain-dag", "apps/server/src/bot/dispatch.ts"],
+        ["execution-engine-dag", "apps/server/src/execution/engine/continuity/handoff.ts"],
+        ["server-domain-dag", "apps/server/src/execution/engine/policy/policy.ts"],
+        ["execution-engine-dag", "apps/server/src/execution/engine/policy/policy.ts"],
+        ["no-target-imports-legacy", "apps/server/src/transport/ws/session.ts"],
+        ["no-direct-concrete-driver-imports", "apps/server/src/execution/provider/adapter.ts"],
+        ["no-direct-concrete-driver-imports", "apps/server/src/execution/provider/relativeAdapter.ts"],
+        ["no-browser-server-subpaths", "apps/web/src/settings/wiring.ts"],
+      ].sort(),
+    );
   });
 });
 
@@ -3042,7 +3119,7 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
     }
   });
 
-  it("enforces excludeTargetPaths on contracts-identity-bottom-layer, domain->transport isolation, and exact root file allowlists", async () => {
+  it("enforces contracts identity, domain-to-transport isolation, and root file allowlists", async () => {
     const { cli } = await loadModules();
     const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
       disallowedImports: Array<{ id: string } & Record<string, unknown>>;
@@ -3097,5 +3174,8 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
     expect(
       report.findings.filter((f) => f.ruleId === "contracts-identity-bottom-layer"),
     ).toHaveLength(1);
+    expect(
+      report.findings.filter((f) => f.ruleId === "contracts-src-root").map((f) => f.file),
+    ).toEqual(["packages/contracts/src/stray.ts"]);
   });
 });

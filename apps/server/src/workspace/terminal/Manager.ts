@@ -63,11 +63,6 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
-import type {
-  ProviderInstanceConfigMap,
-  ProviderInstanceEnvironment,
-} from "@exodus/contracts/protocol/identity";
-import type { ServerSettings as ServerSettingsContract } from "@exodus/contracts/host";
 import packageJson from "../../../package.json" with { type: "json" };
 import * as ServerConfig from "../../platform/config/ServerConfig.ts";
 import * as ServerSettings from "../../host/settings/serverSettings.ts";
@@ -77,6 +72,10 @@ import * as ProcessRunner from "../../platform/process/processRunner.ts";
 import * as PortScanner from "../preview/session/PortScanner.ts";
 import * as NativeTelemetryClient from "../../host/perception/telemetry/NativeTelemetryClient.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
+import {
+  resolveProviderInstanceTerminalEnvironment,
+  type TerminalProviderEnvironmentConfig,
+} from "./providerInstanceEnvironment.ts";
 import * as PtyAdapter from "@exodus/shared/PtyAdapter";
 
 export {
@@ -1707,51 +1706,6 @@ interface TerminalManagerOptions {
     TerminalProviderInstanceNotFoundError | TerminalProviderEnvironmentError
   >;
 }
-
-export interface TerminalProviderEnvironmentConfig {
-  readonly deriveProviderInstanceConfigMap: (
-    settings: ServerSettingsContract,
-  ) => ProviderInstanceConfigMap;
-  readonly resolveInstanceTerminalEnvironment: (
-    driver: string,
-    instanceEnvironment: ProviderInstanceEnvironment | undefined,
-    baseDir: string,
-    path: Path.Path,
-    overlay?: Record<string, string>,
-  ) => Effect.Effect<NodeJS.ProcessEnv>;
-}
-
-export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
-  "terminal.resolveProviderInstanceTerminalEnvironment",
-)(function* (input: {
-  readonly providerEnvironment: TerminalProviderEnvironmentConfig;
-  readonly serverSettings: ServerSettings.ServerSettingsService["Service"];
-  readonly path: Path.Path;
-  readonly rawProviderInstanceId: string;
-  readonly env: Record<string, string> | undefined;
-  readonly baseDir: string;
-}) {
-  const providerInstanceId = ProviderInstanceId.make(input.rawProviderInstanceId);
-  const settings = yield* input.serverSettings.getSettings.pipe(
-    Effect.mapError((cause) => new TerminalProviderEnvironmentError({ providerInstanceId, cause })),
-  );
-  const instance = input.providerEnvironment.deriveProviderInstanceConfigMap(settings)[providerInstanceId];
-  if (instance === undefined) {
-    return yield* new TerminalProviderInstanceNotFoundError({ providerInstanceId });
-  }
-
-  const resolved = yield* input.providerEnvironment.resolveInstanceTerminalEnvironment(
-    instance.driver,
-    instance.environment,
-    input.baseDir,
-    input.path,
-    input.env,
-  );
-
-  return Object.fromEntries(
-    Object.entries(resolved).filter((entry): entry is [string, string] => entry[1] !== undefined),
-  );
-});
 
 /** @public */
 export const make = Effect.fn("TerminalManager.make")(function* (

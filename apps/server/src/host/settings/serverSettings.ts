@@ -20,7 +20,6 @@ import {
   type ProviderInstanceMutation,
 } from "@exodus/contracts/protocol/identity";
 import { ProjectScript } from "@exodus/contracts/workspace";
-import type { SecretReference } from "@exodus/contracts/access";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -66,6 +65,7 @@ import {
   mapSettingsSecretValues,
   readSecretFieldValues,
   sourceControlHostSecretName,
+  withEchoedSecretReferences,
   withoutRemovedSecretProviderReferences,
   withoutRedirectedSimlockTokens,
   SECRET_REDACTED,
@@ -162,29 +162,6 @@ export function redactServerSettingsForClient(
         metadata,
       );
   return { ...shaped, secretProviders: withoutUnknownSecretProviderConfigs(shaped, metadata) };
-}
-
-/** A client shown a reference as a saved secret sends that marker back; it keeps the reference. */
-function withEchoedSecretReferences(
-  current: ServerSettings,
-  next: ServerSettings,
-  metadata: SettingsDriverMetadata = getDefaultSettingsDriverMetadata(),
-): ServerSettings {
-  const references = new Map<string, SecretReference>();
-  mapSettingsSecretValues(
-    current,
-    (value, secretName) => {
-      if (isSecretReference(value)) references.set(secretName, value);
-      return value;
-    },
-    metadata,
-  );
-  if (references.size === 0) return next;
-  return mapSettingsSecretValues(
-    next,
-    (value, secretName) => (value === SECRET_REDACTED ? (references.get(secretName) ?? value) : value),
-    metadata,
-  );
 }
 
 // A newer kind's config may hold credentials this build cannot recognize, so it never leaves the server.
