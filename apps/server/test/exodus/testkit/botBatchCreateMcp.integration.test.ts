@@ -724,7 +724,6 @@ it.live(
           botId: bot.botId,
           skillId: winner.skillId,
           enabled: false,
-          actor: { kind: "user" },
         });
         const frozen = yield* readExecutionSnapshot({ runId: queued.id });
         expect(frozen?.allowedSkillIds).toEqual(

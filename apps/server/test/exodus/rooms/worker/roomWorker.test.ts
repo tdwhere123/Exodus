@@ -123,7 +123,6 @@ const grantProject = (botId: BotId, projectId: ProjectId, requestId: string) =>
       payload: {
         botId,
         projectId,
-        actor: { kind: "user" },
         reason: "Room worker fixture grant",
       },
     } satisfies CommandEnvelope);
@@ -252,7 +251,6 @@ const startRoomWorkerItem = Effect.fn("RoomWorkerTest.startItem")(function* (inp
     {
       command: WorkStartWorkerCommand,
       requestId: RequestId.make(input.requestId),
-      expectedVersion: null,
       payload: {
         goal: "Inspect repository files and summarize findings",
         completionCondition: "Return structured findings",
@@ -456,7 +454,6 @@ it.effect("blocks Room posting when responsible member is removed or grant is re
       payload: {
         botId: BOT_WORKER,
         projectId: PROJECT_A,
-        actor: { kind: "user" },
         reason: "Revoke grant before Room posting",
       },
     } satisfies CommandEnvelope);

@@ -63,8 +63,8 @@ import { createWorkItemWithInitialAttemptInTx } from "../../../src/exodus/work/w
 import {
   BotArchiveBlockedError,
   archiveBotInTx,
+  buildArchiveLifecycleCommandWrite,
   inspectArchiveImpactInTx,
-  lifecycleCommandHandlers,
   restoreBotInTx,
 } from "../../../src/exodus/lifecycle/archiveLifecycle.ts";
 import {
@@ -105,28 +105,30 @@ const makeTestLayer = () =>
     }),
   ).pipe(Layer.provideMerge(NodeServices.layer));
 
-function commandEnvelope(
+function commandEnvelope<
+  K extends typeof BotArchiveCommand | typeof BotRestoreCommand,
+>(
   requestId: string,
-  command: string,
-  payload: CommandEnvelope["payload"],
+  command: K,
+  payload: Omit<CommandEnvelope<K>["payload"], "expectedVersion">,
   expectedVersion: number | null = null,
-): CommandEnvelope {
+): CommandEnvelope<K> {
   return {
     requestId: RequestId.make(requestId),
-    expectedVersion: expectedVersion as CommandEnvelope["expectedVersion"],
     command,
-    payload,
-  };
+    payload: {
+      ...payload,
+      ...(expectedVersion === null ? {} : { expectedVersion: EntityVersion.make(expectedVersion) }),
+    },
+  } as CommandEnvelope<K>;
 }
 
-function dispatchLifecycle(envelope: CommandEnvelope) {
+function dispatchLifecycle<
+  E extends CommandEnvelope<typeof BotArchiveCommand | typeof BotRestoreCommand>,
+>(envelope: E) {
   return Effect.gen(function* () {
     const admission = yield* CommandAdmission;
-    const handler = lifecycleCommandHandlers.get(envelope.command);
-    if (handler === undefined) {
-      return yield* Effect.die(`Missing lifecycle command handler for ${envelope.command}`);
-    }
-    return yield* admission.admit(envelope, handler(envelope));
+    return yield* admission.admit(envelope, buildArchiveLifecycleCommandWrite(envelope));
   });
 }
 

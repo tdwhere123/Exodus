@@ -763,7 +763,6 @@ it.effect(
       yield* dispatchDisclosureCommand({
         command: GrantSourceDisclosureCommand,
         requestId: RequestId.make("disc:grant:1"),
-        expectedVersion: null,
         payload: {
           disclosureId,
           targetBotId: bot.botId,

@@ -154,6 +154,7 @@ describe("Bot client-runtime helpers", () => {
     for (const item of envelopes) {
       expect(decodeEnvelope(item)).toEqual(item);
       expect(dispatch.requiredScopes(item)).toEqual([AuthOrchestrationOperateScope]);
+      expect("actor" in item.payload).toBe(false);
     }
   });
 

@@ -104,7 +104,6 @@ it.effect(
       const receipt = yield* dispatchDisclosureCommand({
         command: GrantSourceDisclosureCommand,
         requestId: RequestId.make("req-grant-disc-1"),
-        expectedVersion: null,
         payload: {
           disclosureId,
           targetBotId: botId,
@@ -164,7 +163,7 @@ it.effect(
       const revokeReceipt = yield* dispatchDisclosureCommand({
         command: RevokeSourceDisclosureCommand,
         requestId: RequestId.make("req-revoke-disc-1"),
-        expectedVersion: 1,
+        expectedVersion: Revision.make(1),
         payload: { disclosureId },
       });
       expect(revokeReceipt.outcome.kind).toBe("success");
@@ -210,7 +209,6 @@ it.effect(
       const grantSub = yield* dispatchDisclosureCommand({
         command: GrantSourceDisclosureCommand,
         requestId: RequestId.make("req-grant-disc-sub"),
-        expectedVersion: null,
         payload: {
           disclosureId: subDiscId,
           targetBotId: botId,
@@ -242,7 +240,6 @@ it.effect(
       const expiredGrant = yield* dispatchDisclosureCommand({
         command: GrantSourceDisclosureCommand,
         requestId: RequestId.make("req-grant-expired"),
-        expectedVersion: null,
         payload: {
           targetBotId: botId,
           subscriptionId: sub.subscriptionId,
@@ -264,7 +261,6 @@ it.effect(
       const badOwner = yield* dispatchDisclosureCommand({
         command: GrantSourceDisclosureCommand,
         requestId: RequestId.make("req-grant-project-fail"),
-        expectedVersion: null,
         payload: {
           targetBotId: botId,
           sourceId: projSourceId,

@@ -7,6 +7,7 @@ import {
 } from "@exodus/contracts";
 import {
   BotId,
+  type CommandEnvelope,
   CommandError,
   type DeliveryId,
   RequestId,
@@ -29,7 +30,7 @@ import { admissionLayer } from "../../admission/Admission.testkit.ts";
 import { layerRoomDeliveryDispatch, makeCommandDispatch } from "../../../../src/exodus/admission/CommandDispatch.ts";
 import * as PersonaFixture from "../../persona/Persona.testkit.ts";
 import { createRoomInTx } from "../../../../src/exodus/rooms/crud/roomStore.ts";
-import { roomDeliveryCommandHandlers } from "../../../../src/exodus/rooms/delivery/roomDeliveryCommands.ts";
+import { dispatchRoomDeliveryCommand } from "../../../../src/exodus/rooms/delivery/roomDeliveryCommands.ts";
 import { readRoomDelivery } from "../../../../src/exodus/rooms/delivery/roomDeliveryControl.ts";
 import { ThreadManagementService } from "../../../../src/orchestration-v2/threads/ThreadManagementService.ts";
 import { admitRoomMessage } from "../../../../src/exodus/rooms/admission/roomAdmission.ts";
@@ -105,16 +106,15 @@ const seed = Effect.fn("RoomAdmissionTest.seed")(function* () {
       memberBotIds: [second],
     }),
   );
-  const envelope = {
+  const envelope: CommandEnvelope<typeof RoomSendMessageCommand> = {
     requestId: RequestId.make("send-room-message"),
     command: RoomSendMessageCommand,
-    expectedVersion: null,
     payload: {
       roomId: room.roomId,
       text: "Official message",
       mentions: [
-        { kind: "bot", botId: first },
-        { kind: "bot", botId: second },
+        { kind: "bot" as const, botId: first },
+        { kind: "bot" as const, botId: second },
       ],
     },
   };
@@ -241,10 +241,9 @@ it.effect("retries only the rejected recipient and allocates a clean binding gen
       UPDATE exodus_execution_bindings SET status = 'invalidated', invalidation_reason = 'Fixture retained history'
       WHERE binding_id = ${original!.bindingId}
     `;
-    const retry = yield* roomDeliveryCommandHandlers.get(RoomRetryDeliveryCommand)!({
+    const retry = yield* dispatchRoomDeliveryCommand({
       command: RoomRetryDeliveryCommand,
       requestId: RequestId.make("retry-rejected-recipient"),
-      expectedVersion: null,
       payload: { roomId: room.roomId, deliveryId: b!.deliveryId },
     }).pipe(Effect.provideService(ManagedProjectFolders, folders));
     assert.equal(retry.outcome.kind, "success");

@@ -678,14 +678,18 @@ const make = Effect.gen(function* () {
   });
 
   const runInTransaction = (
-    effect: Effect.Effect<ResourceRefResolution, SqlError | InternalFault, SqlClient.SqlClient>,
+    effect: Effect.Effect<
+      ResourceRefResolution,
+      SqlError | Schema.SchemaError | InternalFault,
+      SqlClient.SqlClient
+    >,
     readOnly: boolean,
   ) => {
     const executed = sql
       .withTransaction(effect)
       .pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.catchTags({ SqlError: asFault }),
+        Effect.catchTags({ SqlError: asFault, SchemaError: asFault }),
       );
     return readOnly ? executed.pipe(NodeSqliteClient.readOnly) : executed;
   };

@@ -75,7 +75,6 @@ import { executionDispatchSelection } from "./executionStart.ts";
 import { ExecutionSkillCatalog } from "./skillResolution.ts";
 
 const decodeSendPayload = Schema.decodeUnknownEffect(MainSendPayload);
-const encodeSendResult = Schema.encodeEffect(MainSendResult);
 const decodeSendResult = Schema.decodeUnknownEffect(MainSendResult);
 
 export const MAIN_RUNTIME_COMMANDS = new Set<string>([
@@ -105,48 +104,81 @@ const collectAmbientServices = Effect.fnUntraced(function* () {
   } satisfies AmbientRuntimeServices;
 });
 
+export type MainRuntimeCommandTag =
+  | typeof MainSendCommand
+  | typeof MainStopRunCommand
+  | typeof MainEditQueuedItemCommand
+  | typeof MainCancelQueuedItemCommand
+  | typeof MainPromoteQueuedItemToSteerCommand
+  | typeof MainResumeQueueCommand
+  | typeof MainClearQueueCommand;
+
 export class ExodusRuntimeAdapter extends Context.Service<
   ExodusRuntimeAdapter,
   {
     readonly admitMainSend: (
-      envelope: CommandEnvelope,
+      envelope: CommandEnvelope<typeof MainSendCommand>,
     ) => Effect.Effect<
-      { readonly receipt: CommandReceipt; readonly result: MainSendResult },
+      { readonly receipt: CommandReceipt<typeof MainSendCommand>; readonly result: MainSendResult },
       MainCommandError
     >;
     readonly stopMainRun: (
-      envelope: CommandEnvelope,
+      envelope: CommandEnvelope<typeof MainStopRunCommand>,
     ) => Effect.Effect<
-      { readonly receipt: CommandReceipt; readonly result: MainStopRunResult },
+      {
+        readonly receipt: CommandReceipt<typeof MainStopRunCommand>;
+        readonly result: MainStopRunResult;
+      },
       MainCommandError
     >;
     readonly editMainQueuedItem: (
-      envelope: CommandEnvelope,
+      envelope: CommandEnvelope<typeof MainEditQueuedItemCommand>,
     ) => Effect.Effect<
-      { readonly receipt: CommandReceipt; readonly result: MainQueueMutationResult },
+      {
+        readonly receipt: CommandReceipt<typeof MainEditQueuedItemCommand>;
+        readonly result: MainQueueMutationResult;
+      },
       MainCommandError
     >;
     readonly cancelMainQueuedItem: (
-      envelope: CommandEnvelope,
+      envelope: CommandEnvelope<typeof MainCancelQueuedItemCommand>,
     ) => Effect.Effect<
-      { readonly receipt: CommandReceipt; readonly result: MainQueueMutationResult },
+      {
+        readonly receipt: CommandReceipt<typeof MainCancelQueuedItemCommand>;
+        readonly result: MainQueueMutationResult;
+      },
       MainCommandError
     >;
     readonly promoteMainQueuedItemToSteer: (
-      envelope: CommandEnvelope,
+      envelope: CommandEnvelope<typeof MainPromoteQueuedItemToSteerCommand>,
     ) => Effect.Effect<
-      { readonly receipt: CommandReceipt; readonly result: MainQueueMutationResult },
+      {
+        readonly receipt: CommandReceipt<typeof MainPromoteQueuedItemToSteerCommand>;
+        readonly result: MainQueueMutationResult;
+      },
       MainCommandError
     >;
-    readonly dispatchMainCommand: (
-      envelope: CommandEnvelope,
-    ) => Effect.Effect<CommandReceipt, CommandError>;
+    readonly dispatchMainCommand: <K extends MainRuntimeCommandTag>(
+      envelope: CommandEnvelope<K>,
+    ) => Effect.Effect<CommandReceipt<K>, CommandError>;
     readonly resumeMainQueue: (
-      envelope: CommandEnvelope,
-    ) => Effect.Effect<{ readonly receipt: CommandReceipt; readonly result: MainResumeQueueResult }, MainCommandError>;
+      envelope: CommandEnvelope<typeof MainResumeQueueCommand>,
+    ) => Effect.Effect<
+      {
+        readonly receipt: CommandReceipt<typeof MainResumeQueueCommand>;
+        readonly result: MainResumeQueueResult;
+      },
+      MainCommandError
+    >;
     readonly clearMainQueue: (
-      envelope: CommandEnvelope,
-    ) => Effect.Effect<{ readonly receipt: CommandReceipt; readonly result: MainClearQueueResult }, MainCommandError>;
+      envelope: CommandEnvelope<typeof MainClearQueueCommand>,
+    ) => Effect.Effect<
+      {
+        readonly receipt: CommandReceipt<typeof MainClearQueueCommand>;
+        readonly result: MainClearQueueResult;
+      },
+      MainCommandError
+    >;
   }
 >()("@exodus/server/exodus/runtime/ExodusRuntimeAdapter") {}
 
@@ -335,11 +367,8 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
     steeredTargetRunId: prep.steeredTargetSnapshot ? payload.steerTargetRunId! : null,
     bindingCreated,
   };
-  const encodedValue = yield* encodeSendResult(resultValue).pipe(
-    Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
-  );
   return {
-    value: encodedValue as Schema.Json,
+    value: resultValue,
     changes,
     effects: [
       buildMainSendDispatchEffect({
@@ -357,7 +386,7 @@ const performAdmitMainSend = Effect.fn("ExodusRuntimeAdapter.admitMainSend")(fun
   services: AmbientRuntimeServices,
   controlDeps: MainControlDeps,
   withBotLock: <A, E>(botId: BotId, effect: Effect.Effect<A, E>) => Effect.Effect<A, E>,
-  envelope: CommandEnvelope,
+  envelope: CommandEnvelope<typeof MainSendCommand>,
 ) {
   const payload = yield* decodeSendPayload(envelope.payload).pipe(
     Effect.mapError(() => mainError("invalid_payload", { _tag: "target_invalidated" })),
@@ -408,42 +437,48 @@ export const layer = Layer.effect(
     const admitMainSend: ExodusRuntimeAdapter["Service"]["admitMainSend"] = (envelope) =>
       performAdmitMainSend(services, controlDeps, botLocks.withLock, envelope);
 
-    const dispatchMainCommand: ExodusRuntimeAdapter["Service"]["dispatchMainCommand"] = (
-      envelope,
-    ) => {
+    const dispatchMainCommandImpl = (
+      envelope: CommandEnvelope<MainRuntimeCommandTag>,
+    ): Effect.Effect<CommandReceipt<MainRuntimeCommandTag>, CommandError> => {
       const dispatch = (
+        targetEnvelope: CommandEnvelope<MainRuntimeCommandTag>,
         run: Effect.Effect<{ readonly receipt: CommandReceipt }, MainCommandError>,
-      ): Effect.Effect<CommandReceipt, CommandError> =>
+      ): Effect.Effect<CommandReceipt<MainRuntimeCommandTag>, CommandError> =>
         run.pipe(
-          Effect.map(({ receipt }) => receipt),
+          Effect.map(({ receipt }) => receipt as CommandReceipt<MainRuntimeCommandTag>),
           Effect.catch((error) =>
             error.commandError._tag === "request_conflict"
               ? Effect.fail(error.commandError)
               : services.admission.admit(
-                  envelope,
+                  targetEnvelope,
                   Effect.fail(toPreconditionError(error.commandError)),
                 ),
           ),
         );
       switch (envelope.command) {
         case MainSendCommand:
-          return dispatch(admitMainSend(envelope));
+          return dispatch(envelope, admitMainSend(envelope));
         case MainStopRunCommand:
-          return dispatch(controls.stopMainRun(envelope));
+          return dispatch(envelope, controls.stopMainRun(envelope));
         case MainEditQueuedItemCommand:
-          return dispatch(controls.editMainQueuedItem(envelope));
+          return dispatch(envelope, controls.editMainQueuedItem(envelope));
         case MainCancelQueuedItemCommand:
-          return dispatch(controls.cancelMainQueuedItem(envelope));
+          return dispatch(envelope, controls.cancelMainQueuedItem(envelope));
         case MainPromoteQueuedItemToSteerCommand:
-          return dispatch(controls.promoteMainQueuedItemToSteer(envelope));
+          return dispatch(envelope, controls.promoteMainQueuedItemToSteer(envelope));
         case MainResumeQueueCommand:
-          return dispatch(controls.resumeMainQueue(envelope));
+          return dispatch(envelope, controls.resumeMainQueue(envelope));
         case MainClearQueueCommand:
-          return dispatch(controls.clearMainQueue(envelope));
-        default:
-          return Effect.fail({ _tag: "configuration_unavailable" } as const);
+          return dispatch(envelope, controls.clearMainQueue(envelope));
       }
     };
+
+    function dispatchMainCommand<K extends MainRuntimeCommandTag>(
+      envelope: CommandEnvelope<K>,
+    ): Effect.Effect<CommandReceipt<K>, CommandError>;
+    function dispatchMainCommand(envelope: CommandEnvelope<MainRuntimeCommandTag>) {
+      return dispatchMainCommandImpl(envelope);
+    }
 
     return ExodusRuntimeAdapter.of({
       admitMainSend,

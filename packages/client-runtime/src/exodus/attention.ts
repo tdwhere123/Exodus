@@ -214,7 +214,7 @@ function collectDomainAttentionItems(
         waitingReason: null,
         title: resolve(msg("{botName} awaits project permission", { botName: bot.name })),
         detail: binding.projectId,
-        occurredAt: binding.updatedAt,
+        occurredAt: domainState.bindings[binding.bindingId]?.updatedAt ?? bot.updatedAt,
         target: {
           kind: "conversation",
           conversationId: binding.conversationId,

@@ -239,16 +239,16 @@ it.effect("reserves a Worker answer key and commits a single native outbox effec
         ${runtimeRequestId}, ${attempt.childThreadId}, 'question', 'user_input', 'pending', ${time}, '{}'
       )
     `;
-    const answer = (choice: string): CommandEnvelope => ({
+    const answer = (
+      choice: string,
+    ): CommandEnvelope<typeof WorkAnswerRuntimeRequestCommand> => ({
       command: WorkAnswerRuntimeRequestCommand,
       requestId,
-      expectedVersion: null,
       payload: {
         workItemId: workItem.workItemId,
         attemptId: attempt.attemptId,
         childThreadId: attempt.childThreadId,
         runtimeRequestId,
-        actor: "user",
         response: { kind: "user_input", answers: { choice } },
       },
     });
@@ -361,7 +361,6 @@ it.effect(
         service.startWorker(
           {
             requestId: RequestId.make(requestId),
-            expectedVersion: null,
             command: WorkStartWorkerCommand,
             payload: {
               origin: {

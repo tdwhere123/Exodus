@@ -3,8 +3,8 @@ import {
   BotId,
   Conversation,
   ConversationId,
-  type CommandEnvelope,
   type DomainProjectionChange,
+  type EntityVersion,
   type PiModelSelection,
   type Revision,
 } from "@exodus/contracts/exodus";
@@ -181,7 +181,7 @@ export const createBotInTx = Effect.fn("ExodusBotStore.createBot")(function* (
 export const renameBotInTx = Effect.fn("ExodusBotStore.renameBot")(function* (input: {
   readonly botId: BotId;
   readonly name: string;
-  readonly expectedVersion: CommandEnvelope["expectedVersion"];
+  readonly expectedVersion: EntityVersion | null;
 }) {
   const sql = yield* SqlClient.SqlClient;
   yield* requireActiveBot(input.botId, input.expectedVersion);
@@ -199,7 +199,7 @@ export const renameBotInTx = Effect.fn("ExodusBotStore.renameBot")(function* (in
 export const updateBotAvatarInTx = Effect.fn("ExodusBotStore.updateAvatar")(function* (input: {
   readonly botId: BotId;
   readonly avatar: string | null;
-  readonly expectedVersion: CommandEnvelope["expectedVersion"];
+  readonly expectedVersion: EntityVersion | null;
 }) {
   const sql = yield* SqlClient.SqlClient;
   yield* requireActiveBot(input.botId, input.expectedVersion);
@@ -218,7 +218,7 @@ export const updateBotDefaultModelInTx = Effect.fn("ExodusBotStore.updateDefault
   function* (input: {
     readonly botId: BotId;
     readonly defaultModel: PiModelSelection | null;
-    readonly expectedVersion: CommandEnvelope["expectedVersion"];
+    readonly expectedVersion: EntityVersion | null;
   }) {
     const sql = yield* SqlClient.SqlClient;
     yield* requireActiveBot(input.botId, input.expectedVersion);
@@ -241,7 +241,7 @@ export const updateBotDefaultModelInTx = Effect.fn("ExodusBotStore.updateDefault
 
 export const setMainBotInTx = Effect.fn("ExodusBotStore.setMainBot")(function* (input: {
   readonly botId: BotId;
-  readonly expectedVersion: CommandEnvelope["expectedVersion"];
+  readonly expectedVersion: EntityVersion | null;
 }) {
   const sql = yield* SqlClient.SqlClient;
   yield* requireActiveBot(input.botId, input.expectedVersion);

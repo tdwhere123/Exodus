@@ -51,10 +51,9 @@ export const makeStartWorkerEnvelope = (input: {
   readonly allowedSkillIds?: ReadonlyArray<SkillId>;
   readonly grantProjectAccessOnConfirm?: boolean;
   readonly parentRunId?: RunId | null;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof WorkStartWorkerCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: null,
     command: WorkStartWorkerCommand,
     payload: encodeStartWorkerPayload({
       origin: input.origin,
@@ -76,22 +75,21 @@ export const makeStartWorkerEnvelope = (input: {
         ? {}
         : { grantProjectAccessOnConfirm: input.grantProjectAccessOnConfirm }),
       ...(input.parentRunId === undefined ? {} : { parentRunId: input.parentRunId }),
-    }) as CommandEnvelope["payload"],
+    }),
   });
 
 export const makeCancelWorkEnvelope = (input: {
   readonly requestId: string;
   readonly workItemId: WorkItemId;
   readonly expectedVersion: EntityVersion;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof WorkCancelCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion,
     command: WorkCancelCommand,
     payload: encodeCancelWorkPayload({
       workItemId: input.workItemId,
       expectedVersion: input.expectedVersion,
-    }) as CommandEnvelope["payload"],
+    }),
   });
 
 export const makeRetryWorkEnvelope = (input: {
@@ -100,17 +98,16 @@ export const makeRetryWorkEnvelope = (input: {
   readonly expectedVersion: EntityVersion;
   readonly prompt?: string;
   readonly modelSelection?: PiModelSelection;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof WorkRetryCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion,
     command: WorkRetryCommand,
     payload: encodeRetryWorkPayload({
       workItemId: input.workItemId,
       expectedVersion: input.expectedVersion,
       ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
       ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
-    }) as CommandEnvelope["payload"],
+    }),
   });
 
 export const makeMarkWorkUiDeliveredEnvelope = (input: {
@@ -118,10 +115,9 @@ export const makeMarkWorkUiDeliveredEnvelope = (input: {
   readonly deliveryId: DeliveryId;
   readonly expectedVersion?: EntityVersion | null;
   readonly deliveredAt?: IsoDateTime;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof WorkMarkUiDeliveredCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
     command: WorkMarkUiDeliveredCommand,
     payload: encodeMarkUiDeliveredPayload({
       deliveryId: input.deliveryId,
@@ -129,7 +125,7 @@ export const makeMarkWorkUiDeliveredEnvelope = (input: {
         ? {}
         : { expectedVersion: input.expectedVersion }),
       ...(input.deliveredAt === undefined ? {} : { deliveredAt: input.deliveredAt }),
-    }) as CommandEnvelope["payload"],
+    }),
   });
 
 export const makeMarkWorkUserViewedEnvelope = (input: {
@@ -137,10 +133,9 @@ export const makeMarkWorkUserViewedEnvelope = (input: {
   readonly deliveryId: DeliveryId;
   readonly expectedVersion?: EntityVersion | null;
   readonly viewedAt?: IsoDateTime;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof WorkMarkUserViewedCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
     command: WorkMarkUserViewedCommand,
     payload: encodeMarkUserViewedPayload({
       deliveryId: input.deliveryId,
@@ -148,21 +143,19 @@ export const makeMarkWorkUserViewedEnvelope = (input: {
         ? {}
         : { expectedVersion: input.expectedVersion }),
       ...(input.viewedAt === undefined ? {} : { viewedAt: input.viewedAt }),
-    }) as CommandEnvelope["payload"],
+    }),
   });
 
 export const makeAnswerWorkRuntimeRequestEnvelope = (input: {
   readonly requestId: string;
-  readonly expectedVersion?: EntityVersion | null;
   readonly workItemId: WorkItemId;
   readonly attemptId: WorkAttemptId;
   readonly childThreadId: ThreadId;
   readonly runtimeRequestId: RuntimeRequestId;
   readonly response: WorkRuntimeRequestResponse;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof WorkAnswerRuntimeRequestCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
     command: WorkAnswerRuntimeRequestCommand,
     payload: encodeAnswerRuntimeRequestPayload({
       workItemId: input.workItemId,
@@ -170,6 +163,5 @@ export const makeAnswerWorkRuntimeRequestEnvelope = (input: {
       childThreadId: input.childThreadId,
       runtimeRequestId: input.runtimeRequestId,
       response: input.response,
-      actor: "user",
-    }) as CommandEnvelope["payload"],
+    }),
   });

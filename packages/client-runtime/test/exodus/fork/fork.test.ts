@@ -72,7 +72,7 @@ describe("Exodus client-runtime fork", () => {
     });
     expect(dispatch.requiredScopes(nativeEnv)).toEqual([AuthOrchestrationOperateScope]);
     expect(nativeEnv.command).toBe(ForkCreateNativeCommand);
-    expect(nativeEnv.expectedVersion).toBeNull();
+    expect("expectedVersion" in nativeEnv).toBe(false);
 
     const continuationEnv = makeCreateSummaryContinuationEnvelope({
       requestId: "req-cont",
@@ -92,7 +92,8 @@ describe("Exodus client-runtime fork", () => {
       expectedVersion: EntityVersion.make(2),
     });
     expect(overrideEnv.command).toBe(ForkUpdateModelOverrideCommand);
-    expect(overrideEnv.expectedVersion).toBe(2);
+    expect("expectedVersion" in overrideEnv).toBe(false);
+    expect(overrideEnv.payload.expectedVersion).toBe(2);
 
     const sendEnv = makeSendForkMessageEnvelope({
       requestId: "req-send",

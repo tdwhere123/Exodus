@@ -44,7 +44,7 @@ export const makeMainSendEnvelope = (input: {
   readonly composerContext?: OrchestrationMessageContext;
   readonly heldQueueDisposition?: MainHeldQueueDisposition;
   readonly steerTargetRunId?: RunId;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof MainSendCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
     expectedVersion: input.expectedVersion ?? null,
@@ -58,20 +58,18 @@ export const makeMainSendEnvelope = (input: {
         ? {}
         : { heldQueueDisposition: input.heldQueueDisposition }),
       ...(input.steerTargetRunId === undefined ? {} : { steerTargetRunId: input.steerTargetRunId }),
-    }) as CommandEnvelope["payload"],
+    }),
   });
 
 export const makeMainStopRunEnvelope = (input: {
   readonly requestId: string;
-  readonly expectedVersion?: number | null;
   readonly botId: BotId;
   readonly runId: RunId;
   readonly runAttemptVersion: RunAttemptId;
   readonly reason?: string;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof MainStopRunCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
     command: MainStopRunCommand,
     payload: encodeStopRunPayload({
       botId: input.botId,
@@ -83,15 +81,13 @@ export const makeMainStopRunEnvelope = (input: {
 
 export const makeMainEditQueuedItemEnvelope = (input: {
   readonly requestId: string;
-  readonly expectedVersion?: number | null;
   readonly botId: BotId;
   readonly runId: RunId;
   readonly expectedRevision: number;
   readonly text: string;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof MainEditQueuedItemCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
     command: MainEditQueuedItemCommand,
     payload: encodeEditQueuedItemPayload({
       botId: input.botId,
@@ -103,14 +99,12 @@ export const makeMainEditQueuedItemEnvelope = (input: {
 
 export const makeMainCancelQueuedItemEnvelope = (input: {
   readonly requestId: string;
-  readonly expectedVersion?: number | null;
   readonly botId: BotId;
   readonly runId: RunId;
   readonly expectedRevision: number;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof MainCancelQueuedItemCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
     command: MainCancelQueuedItemCommand,
     payload: encodeCancelQueuedItemPayload({
       botId: input.botId,
@@ -121,15 +115,13 @@ export const makeMainCancelQueuedItemEnvelope = (input: {
 
 export const makeMainPromoteQueuedItemToSteerEnvelope = (input: {
   readonly requestId: string;
-  readonly expectedVersion?: number | null;
   readonly botId: BotId;
   readonly queuedRunId: RunId;
   readonly targetRunId: RunId;
   readonly expectedRevision: number;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof MainPromoteQueuedItemToSteerCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
     command: MainPromoteQueuedItemToSteerCommand,
     payload: encodePromoteQueuedItemToSteerPayload({
       botId: input.botId,
@@ -141,13 +133,13 @@ export const makeMainPromoteQueuedItemToSteerEnvelope = (input: {
 
 export const makeMainUpdateModelEnvelope = (input: {
   readonly requestId: string;
-  readonly expectedVersion: number;
+  readonly expectedVersion?: number | null;
   readonly botId: BotId;
   readonly defaultModel: PiModelSelection;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof MainUpdateModelCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion,
+    expectedVersion: input.expectedVersion ?? null,
     command: MainUpdateModelCommand,
     payload: encodeUpdateModelPayload({
       botId: input.botId,

@@ -198,7 +198,6 @@ export const roomSend = (roomId: RoomId) =>
   ({
     command: RoomSendMessageCommand,
     requestId,
-    expectedVersion: null,
     payload: {
       roomId,
       text: officialText,

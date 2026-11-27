@@ -11,7 +11,9 @@ import {
   type CommandEnvelope,
   type CommandError,
   type CommandReceipt,
+  EntityVersion,
   type MainBindingView,
+  type MainCommand,
   type MainHeldQueueDisposition,
   type MainQueueMutationResult,
   MainClearQueueCommand,
@@ -58,11 +60,15 @@ export interface MainStateView {
   readonly activeProjectGrant: boolean;
 }
 
+export type MainCommandTag = MainCommand["command"];
+
 export class MainService extends Context.Service<
   MainService,
   {
     readonly getState: (botId: BotId) => Effect.Effect<MainStateView | null, CommandError>;
-    readonly dispatch: (envelope: CommandEnvelope) => Effect.Effect<CommandReceipt, CommandError>;
+    readonly dispatch: <E extends CommandEnvelope>(
+      envelope: E,
+    ) => Effect.Effect<CommandReceipt<E["command"]>, CommandError>;
     readonly resumeQueue: (input: MainResumeQueuePayload & { readonly requestId?: RequestId }) =>
       Effect.Effect<{ readonly receipt: CommandReceipt; readonly result: MainResumeQueueResult }, MainCommandError>;
     readonly clearQueue: (input: MainClearQueuePayload & { readonly requestId?: RequestId }) =>
@@ -148,7 +154,7 @@ const mapCommandErrorToMainError = (error: CommandError) =>
     commandError: error,
   });
 
-const encodeUpdateModelPayload = Schema.encodeEffect(MainUpdateModelPayload);
+const decodeUpdateModelPayload = Schema.decodeUnknownEffect(MainUpdateModelPayload);
 const decodeUpdateModelResult = Schema.decodeUnknownEffect(MainUpdateModelResult);
 
 const make = Effect.gen(function* () {
@@ -209,7 +215,8 @@ const make = Effect.gen(function* () {
     function* (input) {
       return yield* runtime.admitMainSend({
         requestId: makeRequestId(input.requestId),
-        expectedVersion: (input.expectedVersion ?? null) as CommandEnvelope["expectedVersion"],
+        expectedVersion:
+          input.expectedVersion == null ? null : EntityVersion.make(input.expectedVersion),
         command: "main.send",
         payload: {
           botId: input.botId,
@@ -224,7 +231,7 @@ const make = Effect.gen(function* () {
           ...(input.steerTargetRunId === undefined
             ? {}
             : { steerTargetRunId: input.steerTargetRunId }),
-        } as CommandEnvelope["payload"],
+        },
       });
     },
   );
@@ -233,7 +240,6 @@ const make = Effect.gen(function* () {
     function* (input) {
       return yield* runtime.stopMainRun({
         requestId: makeRequestId(input.requestId),
-        expectedVersion: null,
         command: "main.stopRun",
         payload: {
           botId: input.botId,
@@ -250,7 +256,6 @@ const make = Effect.gen(function* () {
   )(function* (input) {
     return yield* runtime.editMainQueuedItem({
       requestId: makeRequestId(input.requestId),
-      expectedVersion: null,
       command: "main.editQueuedItem",
       payload: {
         botId: input.botId,
@@ -266,7 +271,6 @@ const make = Effect.gen(function* () {
   )(function* (input) {
     return yield* runtime.cancelMainQueuedItem({
       requestId: makeRequestId(input.requestId),
-      expectedVersion: null,
       command: "main.cancelQueuedItem",
       payload: {
         botId: input.botId,
@@ -281,7 +285,6 @@ const make = Effect.gen(function* () {
   )(function* (input) {
     return yield* runtime.promoteMainQueuedItemToSteer({
       requestId: makeRequestId(input.requestId),
-      expectedVersion: null,
       command: "main.promoteQueuedItemToSteer",
       payload: {
         botId: input.botId,
@@ -295,15 +298,16 @@ const make = Effect.gen(function* () {
   const updateModel: MainService["Service"]["updateModel"] = Effect.fn(
     "ExodusMainService.updateModel",
   )(function* (input) {
-    const encodedPayload = yield* encodeUpdateModelPayload({
+    const decodedPayload = yield* decodeUpdateModelPayload({
       botId: input.botId,
       defaultModel: input.defaultModel,
     }).pipe(Effect.mapError(() => mapCommandErrorToMainError({ _tag: "target_invalidated" })));
     const receipt = yield* commandDispatch({
       requestId: makeRequestId(input.requestId),
-      expectedVersion: input.expectedVersion as CommandEnvelope["expectedVersion"],
+      expectedVersion:
+        input.expectedVersion == null ? null : EntityVersion.make(input.expectedVersion),
       command: MainUpdateModelCommand,
-      payload: encodedPayload as CommandEnvelope["payload"],
+      payload: decodedPayload,
     }).pipe(Effect.mapError(mapCommandErrorToMainError));
     if (receipt.outcome.kind === "error") {
       return yield* mapCommandErrorToMainError(receipt.outcome.error);
@@ -314,11 +318,17 @@ const make = Effect.gen(function* () {
     return { receipt, result: decoded };
   });
 
+  const dispatchImpl = Effect.fn("ExodusMainService.dispatch")((envelope: CommandEnvelope) =>
+    commandDispatch(envelope),
+  );
+  const dispatch: MainService["Service"]["dispatch"] = <E extends CommandEnvelope>(envelope: E) =>
+    dispatchImpl(envelope).pipe(
+      Effect.map((receipt) => receipt as CommandReceipt<E["command"]>),
+    );
+
   return MainService.of({
     getState,
-    dispatch: Effect.fn("ExodusMainService.dispatch")((envelope: CommandEnvelope) =>
-      commandDispatch(envelope),
-    ),
+    dispatch,
     send,
     stopRun,
     editQueuedItem,
@@ -327,7 +337,6 @@ const make = Effect.gen(function* () {
     resumeQueue: Effect.fn("MainService.resumeQueue")(({ requestId, ...payload }) =>
       runtime.resumeMainQueue({
         requestId: makeRequestId(requestId),
-        expectedVersion: null,
         command: MainResumeQueueCommand,
         payload,
       }),
@@ -335,7 +344,6 @@ const make = Effect.gen(function* () {
     clearQueue: Effect.fn("MainService.clearQueue")(({ requestId, ...payload }) =>
       runtime.clearMainQueue({
         requestId: makeRequestId(requestId),
-        expectedVersion: null,
         command: MainClearQueueCommand,
         payload,
       }),

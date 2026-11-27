@@ -4,6 +4,7 @@ import {
   BotId,
   ConversationId,
   RequestId,
+  Revision,
   RoomId,
   SourceId,
   GrantBotProjectCommand,
@@ -235,18 +236,17 @@ export const grantProject = Effect.fn("AuthorizationFixture.grantProject")(funct
     readonly botId?: BotId;
     readonly projectId?: ProjectId;
     readonly expectedVersion?: number | null;
-    readonly actor?: "user" | "model";
   } = {},
 ) {
   return yield* dispatch({
     requestId: RequestId.make(requestId),
-    expectedVersion: input.expectedVersion ?? null,
+    expectedVersion:
+      input.expectedVersion == null ? null : Revision.make(input.expectedVersion),
     command: GrantBotProjectCommand,
     payload: {
       botId: input.botId ?? botId,
       projectId: input.projectId ?? projectA,
       reason: "User granted project access",
-      actor: { kind: input.actor ?? "user" },
     },
   });
 });
@@ -256,18 +256,17 @@ export const revokeProject = Effect.fn("AuthorizationFixture.revokeProject")(fun
   input: {
     readonly botId?: BotId;
     readonly projectId?: ProjectId;
-    readonly expectedVersion?: number | null;
+    readonly expectedVersion?: number;
   } = {},
 ) {
   return yield* dispatch({
     requestId: RequestId.make(requestId),
-    expectedVersion: input.expectedVersion ?? 1,
+    expectedVersion: Revision.make(input.expectedVersion ?? 1),
     command: RevokeBotProjectCommand,
     payload: {
       botId: input.botId ?? botId,
       projectId: input.projectId ?? projectA,
       reason: "User revoked project access",
-      actor: { kind: "user" },
     },
   });
 });

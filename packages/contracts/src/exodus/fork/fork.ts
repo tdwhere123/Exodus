@@ -12,6 +12,11 @@ import {
   TurnItemId,
 } from "../../identity/baseSchemas.ts";
 import { OrchestrationV2HeldQueueDisposition } from "../../orchestration/v2/v2ThreadRecords.ts";
+import {
+  defineCommandDescriptor,
+  makeCommandEnvelopeSchema,
+  strictCommandStruct,
+} from "../commands/primitives.ts";
 import { ExecutionBindingProjection, PiModelSelection } from "../domain.ts";
 import { ExecutionSnapshotId, ExplicitPiModelSelection, SkillId, ToolId } from "../execution.ts";
 import { AnchorId, BindingId, BotId, ConversationId, EntityVersion, SourceId } from "../ids.ts";
@@ -96,7 +101,7 @@ export const ForkBringBackRecord = Schema.Struct({
 });
 export type ForkBringBackRecord = typeof ForkBringBackRecord.Type;
 
-export const ForkCreateNativePayload = Schema.Struct({
+export const ForkCreateNativePayload = strictCommandStruct({
   originConversationId: ConversationId,
   originBindingId: BindingId,
   originCutRunId: RunId,
@@ -106,7 +111,7 @@ export const ForkCreateNativePayload = Schema.Struct({
 });
 export type ForkCreateNativePayload = typeof ForkCreateNativePayload.Type;
 
-export const ForkCreateSummaryContinuationPayload = Schema.Struct({
+export const ForkCreateSummaryContinuationPayload = strictCommandStruct({
   originConversationId: ConversationId,
   originBindingId: BindingId,
   targetProjectId: Schema.NullOr(ProjectId),
@@ -117,14 +122,14 @@ export const ForkCreateSummaryContinuationPayload = Schema.Struct({
 });
 export type ForkCreateSummaryContinuationPayload = typeof ForkCreateSummaryContinuationPayload.Type;
 
-export const ForkUpdateModelOverridePayload = Schema.Struct({
+export const ForkUpdateModelOverridePayload = strictCommandStruct({
   forkConversationId: ConversationId,
   modelOverride: Schema.NullOr(PiModelSelection),
   expectedVersion: EntityVersion,
 });
 export type ForkUpdateModelOverridePayload = typeof ForkUpdateModelOverridePayload.Type;
 
-export const ForkSendMessagePayload = Schema.Struct({
+export const ForkSendMessagePayload = strictCommandStruct({
   forkConversationId: ConversationId,
   text: Schema.String,
   attachments: Schema.optionalKey(Schema.Array(ChatAttachment)),
@@ -133,7 +138,7 @@ export const ForkSendMessagePayload = Schema.Struct({
 });
 export type ForkSendMessagePayload = typeof ForkSendMessagePayload.Type;
 
-export const ForkBringBackConclusionPayload = Schema.Struct({
+export const ForkBringBackConclusionPayload = strictCommandStruct({
   forkConversationId: ConversationId,
   citedSource: SourceRevisionRef,
   note: Schema.optionalKey(TrimmedNonEmptyString),
@@ -217,31 +222,44 @@ export const ForkBringBackConclusionResult = Schema.Struct({
 });
 export type ForkBringBackConclusionResult = typeof ForkBringBackConclusionResult.Type;
 
-export const ForkCommand = Schema.Union([
-  Schema.Struct({
-    command: Schema.Literal(ForkCreateNativeCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+export const ForkCommandDescriptors = {
+  [ForkCreateNativeCommand]: defineCommandDescriptor({
+    command: ForkCreateNativeCommand,
+    precondition: {},
     payload: ForkCreateNativePayload,
+    result: ForkCreateResult,
   }),
-  Schema.Struct({
-    command: Schema.Literal(ForkCreateSummaryContinuationCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+  [ForkCreateSummaryContinuationCommand]: defineCommandDescriptor({
+    command: ForkCreateSummaryContinuationCommand,
+    precondition: {},
     payload: ForkCreateSummaryContinuationPayload,
+    result: ForkCreateResult,
   }),
-  Schema.Struct({
-    command: Schema.Literal(ForkUpdateModelOverrideCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+  [ForkUpdateModelOverrideCommand]: defineCommandDescriptor({
+    command: ForkUpdateModelOverrideCommand,
+    precondition: {},
     payload: ForkUpdateModelOverridePayload,
+    result: ForkUpdateModelOverrideResult,
   }),
-  Schema.Struct({
-    command: Schema.Literal(ForkSendMessageCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+  [ForkSendMessageCommand]: defineCommandDescriptor({
+    command: ForkSendMessageCommand,
+    precondition: {},
     payload: ForkSendMessagePayload,
+    result: ForkSendMessageResult,
   }),
-  Schema.Struct({
-    command: Schema.Literal(ForkBringBackConclusionCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+  [ForkBringBackConclusionCommand]: defineCommandDescriptor({
+    command: ForkBringBackConclusionCommand,
+    precondition: {},
     payload: ForkBringBackConclusionPayload,
+    result: ForkBringBackConclusionResult,
   }),
+} as const;
+
+export const ForkCommand = Schema.Union([
+  makeCommandEnvelopeSchema(ForkCommandDescriptors[ForkCreateNativeCommand]),
+  makeCommandEnvelopeSchema(ForkCommandDescriptors[ForkCreateSummaryContinuationCommand]),
+  makeCommandEnvelopeSchema(ForkCommandDescriptors[ForkUpdateModelOverrideCommand]),
+  makeCommandEnvelopeSchema(ForkCommandDescriptors[ForkSendMessageCommand]),
+  makeCommandEnvelopeSchema(ForkCommandDescriptors[ForkBringBackConclusionCommand]),
 ]);
 export type ForkCommand = typeof ForkCommand.Type;

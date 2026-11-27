@@ -18,6 +18,7 @@ import {
   RejectAutomationProposalPayload,
   RevokeAutomationGrantPayload,
   Revision,
+  SetAutomationRulePausedPayload,
   type CommandEnvelope,
   type CommandError,
   type CommandReceipt,
@@ -228,13 +229,6 @@ export const automationScopeInTx = Effect.fn("AutomationGrants.readScope")(funct
   };
 });
 
-const RulePausePayload = Schema.Struct({
-  subscriptionId: ObservationSubscriptionId,
-  ruleId: ObservationRuleId,
-  paused: Schema.Boolean,
-}).annotate({ parseOptions: { onExcessProperty: "error" } });
-type RulePausePayload = typeof RulePausePayload.Type;
-
 const decodePutGrantPayload = Schema.decodeUnknownEffect(PutAutomationGrantPayload, {
   onExcessProperty: "error",
 });
@@ -247,16 +241,23 @@ const decodeConfirmProposalPayload = Schema.decodeUnknownEffect(ConfirmAutomatio
 const decodeRejectProposalPayload = Schema.decodeUnknownEffect(RejectAutomationProposalPayload, {
   onExcessProperty: "error",
 });
-const decodeRulePausePayload = Schema.decodeUnknownEffect(RulePausePayload, {
+const decodeSetPausedPayload = Schema.decodeUnknownEffect(SetAutomationRulePausedPayload, {
   onExcessProperty: "error",
 });
+
+export type AutomationGrantCommandTag =
+  | typeof AutomationPutGrantCommand
+  | typeof AutomationRevokeGrantCommand
+  | typeof AutomationConfirmProposalCommand
+  | typeof AutomationRejectProposalCommand
+  | typeof AutomationSetPausedCommand;
 
 type GrantWriteCommand =
   | { readonly revoke: false; readonly input: PutAutomationGrantPayload }
   | { readonly revoke: true; readonly input: RevokeAutomationGrantPayload };
 
 const confirmProposalInTx = Effect.fn("AutomationGrants.confirmProposal")(function* (
-  envelope: CommandEnvelope,
+  envelope: CommandEnvelope<typeof AutomationConfirmProposalCommand>,
   input: ConfirmAutomationProposalPayload,
   now: string,
 ) {
@@ -341,9 +342,9 @@ const confirmProposalInTx = Effect.fn("AutomationGrants.confirmProposal")(functi
 });
 
 const rejectProposalInTx = Effect.fn("AutomationGrants.rejectProposal")(function* (
-  envelope: CommandEnvelope,
+  envelope: CommandEnvelope<typeof AutomationRejectProposalCommand>,
   input: RejectAutomationProposalPayload,
-  expectedVersion: NonNullable<CommandEnvelope["expectedVersion"]>,
+  expectedVersion: EntityVersion,
   now: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -410,8 +411,8 @@ const rejectProposalInTx = Effect.fn("AutomationGrants.rejectProposal")(function
 });
 
 const setRulePausedInTx = Effect.fn("AutomationGrants.setRulePaused")(function* (
-  envelope: CommandEnvelope,
-  input: RulePausePayload,
+  envelope: CommandEnvelope<typeof AutomationSetPausedCommand>,
+  input: SetAutomationRulePausedPayload,
   now: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -470,7 +471,7 @@ const setRulePausedInTx = Effect.fn("AutomationGrants.setRulePaused")(function* 
 });
 
 const putOrRevokeGrantInTx = Effect.fn("AutomationGrants.putOrRevokeGrant")(function* (
-  envelope: CommandEnvelope,
+  envelope: CommandEnvelope<typeof AutomationPutGrantCommand | typeof AutomationRevokeGrantCommand>,
   command: GrantWriteCommand,
   now: string,
 ) {
@@ -522,68 +523,91 @@ const putOrRevokeGrantInTx = Effect.fn("AutomationGrants.putOrRevokeGrant")(func
   return { value: { grantId: grant.grantId, revision: grant.revision }, changes: [], effects: [] };
 });
 
-const prepareCommandWrite = Effect.fn("AutomationGrants.prepareCommand")(function* (
-  envelope: CommandEnvelope,
-) {
-  switch (envelope.command) {
-    case AutomationSetPausedCommand: {
-      if (envelope.expectedVersion === null) return yield* Effect.fail(unavailable);
-      const input = yield* decodeRulePausePayload(envelope.payload).pipe(
-        Effect.mapError(() => unavailable),
-      );
-      return (now: string) => setRulePausedInTx(envelope, input, now);
-    }
-    case AutomationConfirmProposalCommand: {
-      if (envelope.expectedVersion === null) return yield* Effect.fail(unavailable);
-      const input = yield* decodeConfirmProposalPayload(envelope.payload).pipe(
-        Effect.mapError(() => unavailable),
-      );
-      return (now: string) => confirmProposalInTx(envelope, input, now);
-    }
-    case AutomationRejectProposalCommand: {
-      const expectedVersion = envelope.expectedVersion;
-      if (expectedVersion === null) return yield* Effect.fail(unavailable);
-      const input = yield* decodeRejectProposalPayload(envelope.payload).pipe(
-        Effect.mapError(() => unavailable),
-      );
-      return (now: string) => rejectProposalInTx(envelope, input, expectedVersion, now);
-    }
-    case AutomationPutGrantCommand: {
-      const input = yield* decodePutGrantPayload(envelope.payload).pipe(
-        Effect.mapError(() => unavailable),
-      );
-      return (now: string) => putOrRevokeGrantInTx(envelope, { revoke: false, input }, now);
-    }
-    case AutomationRevokeGrantCommand: {
-      if (envelope.expectedVersion === null) return yield* Effect.fail(unavailable);
-      const input = yield* decodeRevokeGrantPayload(envelope.payload).pipe(
-        Effect.mapError(() => unavailable),
-      );
-      return (now: string) => putOrRevokeGrantInTx(envelope, { revoke: true, input }, now);
-    }
-    default:
-      return yield* Effect.fail(unavailable);
-  }
-});
-
 const make = Effect.gen(function* () {
   const admission = yield* CommandAdmission;
-  return {
-    dispatchCommand: Effect.fn("AutomationGrants.dispatchCommand")(function* (
-      envelope: CommandEnvelope,
-    ): Effect.fn.Return<CommandReceipt, CommandError> {
-      const runInTx = yield* prepareCommandWrite(envelope);
-      const receipt = yield* admission.admit(
-        envelope,
-        Effect.gen(function* () {
-          const now = DateTime.formatIso(yield* DateTime.now);
-          return yield* runInTx(now);
-        }),
-      );
-      if (receipt.outcome.kind === "success") yield* notifyObservationCommitted;
-      return receipt;
-    }),
-  };
+  const dispatchCommandImpl = Effect.fn("AutomationGrants.dispatchCommand")(function* (
+    envelope: CommandEnvelope<AutomationGrantCommandTag>,
+  ): Effect.fn.Return<CommandReceipt<AutomationGrantCommandTag>, CommandError> {
+    switch (envelope.command) {
+      case AutomationSetPausedCommand: {
+        const input = yield* decodeSetPausedPayload(envelope.payload).pipe(
+          Effect.mapError(() => unavailable),
+        );
+        const receipt = yield* admission.admit(
+          envelope,
+          Effect.gen(function* () {
+            const now = DateTime.formatIso(yield* DateTime.now);
+            return yield* setRulePausedInTx(envelope, input, now);
+          }),
+        );
+        if (receipt.outcome.kind === "success") yield* notifyObservationCommitted;
+        return receipt;
+      }
+      case AutomationConfirmProposalCommand: {
+        const input = yield* decodeConfirmProposalPayload(envelope.payload).pipe(
+          Effect.mapError(() => unavailable),
+        );
+        const receipt = yield* admission.admit(
+          envelope,
+          Effect.gen(function* () {
+            const now = DateTime.formatIso(yield* DateTime.now);
+            return yield* confirmProposalInTx(envelope, input, now);
+          }),
+        );
+        if (receipt.outcome.kind === "success") yield* notifyObservationCommitted;
+        return receipt;
+      }
+      case AutomationRejectProposalCommand: {
+        const input = yield* decodeRejectProposalPayload(envelope.payload).pipe(
+          Effect.mapError(() => unavailable),
+        );
+        const receipt = yield* admission.admit(
+          envelope,
+          Effect.gen(function* () {
+            const now = DateTime.formatIso(yield* DateTime.now);
+            return yield* rejectProposalInTx(envelope, input, envelope.expectedVersion, now);
+          }),
+        );
+        if (receipt.outcome.kind === "success") yield* notifyObservationCommitted;
+        return receipt;
+      }
+      case AutomationPutGrantCommand: {
+        const input = yield* decodePutGrantPayload(envelope.payload).pipe(
+          Effect.mapError(() => unavailable),
+        );
+        const receipt = yield* admission.admit(
+          envelope,
+          Effect.gen(function* () {
+            const now = DateTime.formatIso(yield* DateTime.now);
+            return yield* putOrRevokeGrantInTx(envelope, { revoke: false, input }, now);
+          }),
+        );
+        if (receipt.outcome.kind === "success") yield* notifyObservationCommitted;
+        return receipt;
+      }
+      case AutomationRevokeGrantCommand: {
+        const input = yield* decodeRevokeGrantPayload(envelope.payload).pipe(
+          Effect.mapError(() => unavailable),
+        );
+        const receipt = yield* admission.admit(
+          envelope,
+          Effect.gen(function* () {
+            const now = DateTime.formatIso(yield* DateTime.now);
+            return yield* putOrRevokeGrantInTx(envelope, { revoke: true, input }, now);
+          }),
+        );
+        if (receipt.outcome.kind === "success") yield* notifyObservationCommitted;
+        return receipt;
+      }
+    }
+  });
+  function dispatchCommand<K extends AutomationGrantCommandTag>(
+    envelope: CommandEnvelope<K>,
+  ): Effect.Effect<CommandReceipt<K>, CommandError>;
+  function dispatchCommand(envelope: CommandEnvelope<AutomationGrantCommandTag>) {
+    return dispatchCommandImpl(envelope);
+  }
+  return { dispatchCommand };
 });
 
 export class AutomationGrants extends Context.Service<

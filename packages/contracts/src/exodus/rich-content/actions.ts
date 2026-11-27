@@ -1,7 +1,11 @@
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, ProjectId } from "../../identity/baseSchemas.ts";
-import { InternalFault } from "../command.ts";
+import {
+  defineCommandDescriptor,
+  InternalFault,
+  makeCommandEnvelopeSchema,
+} from "../commands/primitives.ts";
 import { BindingId, BotId, ConversationId, EntityVersion, RoomId, WorkItemId } from "../ids.ts";
 import { SourceRevisionRef } from "../sources.ts";
 import {
@@ -223,6 +227,20 @@ export const RichViewActionCommandPayload = strictRichStruct({
   envelope: RichViewServerActionEnvelope,
 });
 export type RichViewActionCommandPayload = typeof RichViewActionCommandPayload.Type;
+
+export const RichContentCommandDescriptors = {
+  [RichViewActionCommand]: defineCommandDescriptor({
+    command: RichViewActionCommand,
+    precondition: {},
+    payload: RichViewActionCommandPayload,
+    result: RichViewActionReceipt,
+  }),
+} as const;
+
+export const RichContentCommand = Schema.Union([
+  makeCommandEnvelopeSchema(RichContentCommandDescriptors[RichViewActionCommand]),
+]);
+export type RichContentCommand = typeof RichContentCommand.Type;
 
 export const RichViewReplayResult = Schema.Union([
   Schema.Struct({

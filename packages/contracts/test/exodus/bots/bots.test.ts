@@ -7,6 +7,7 @@ import {
   BatchCreateBotsCommand,
   BatchCreateBotsPayload,
   BotBatchCreateResultCard,
+  BotCommand,
   BotModelReadiness,
   BotSkillConfig,
   BotUserCommands,
@@ -33,6 +34,10 @@ import {
 
 const timestamp = "2026-11-25T00:00:00.000Z";
 const decodeCreateBotPayload = Schema.decodeSync(CreateBotPayload);
+const decodeRetryFailedBotBatchPayload = Schema.decodeUnknownSync(RetryFailedBotBatchPayload);
+const decodeSetBotSkillEnabledPayload = Schema.decodeUnknownSync(SetBotSkillEnabledPayload);
+const decodeSetBotSkillsConfigPayload = Schema.decodeUnknownSync(SetBotSkillsConfigPayload);
+const decodeBotCommand = Schema.decodeUnknownSync(BotCommand);
 
 function expectRoundTrip<S extends Schema.Constraint>(
   schema: S & { readonly DecodingServices: never; readonly EncodingServices: never },
@@ -154,8 +159,19 @@ describe("Bot and Skills contracts", () => {
     });
     expectRoundTrip(RetryFailedBotBatchPayload, {
       batchRequestId: "batch-1",
-      actor: { kind: "user" },
     });
+    expect(() =>
+      decodeRetryFailedBotBatchPayload({
+        batchRequestId: "batch-1",
+        actor: { kind: "user" },
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeRetryFailedBotBatchPayload({
+        batchRequestId: "batch-1",
+        caller: { kind: "user" },
+      }),
+    ).toThrow();
     expectRoundTrip(BotBatchCreateResultCard, {
       kind: "bot_batch_create_result",
       batchRequestId: "batch-1",
@@ -219,12 +235,39 @@ describe("Bot and Skills contracts", () => {
       botId: "bot-1",
       skillId: projectSkillId,
       enabled: false,
-      actor: { kind: "user" },
     });
     expectRoundTrip(SetBotSkillsConfigPayload, {
       botId: "bot-1",
       skills: [{ skillId: projectSkillId, enabled: false }],
     });
+    expect(() =>
+      decodeSetBotSkillEnabledPayload({
+        botId: "bot-1",
+        skillId: projectSkillId,
+        enabled: false,
+        actor: { kind: "user" },
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeSetBotSkillsConfigPayload({
+        botId: "bot-1",
+        skills: [{ skillId: projectSkillId, enabled: false }],
+        caller: { kind: "user" },
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeBotCommand({
+        requestId: "req-bot-actor",
+        command: SetBotSkillEnabledCommand,
+        expectedVersion: 1,
+        payload: {
+          botId: "bot-1",
+          skillId: projectSkillId,
+          enabled: false,
+          actor: { kind: "user" },
+        },
+      }),
+    ).toThrow();
     expectRoundTrip(AvailableSkillEntry, {
       skillId: globalId,
       name: "review",

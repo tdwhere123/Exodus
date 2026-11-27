@@ -15,15 +15,19 @@ import {
   type PersonaKindNotWritableError,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
+import type * as SqlClient from "effect/sql/SqlClient";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { CommandAdmission } from "../admission/CommandAdmission.ts";
+import type { CommandWrite } from "../admission/CommandAdmission.ts";
 import type { PersonaDocuments } from "./PersonaDocuments.ts";
 import type { PersonaRevisionNotFoundError, PersonaStorageError } from "./PersonaFiles.ts";
 
-type PersonaWrite = Parameters<CommandAdmission["Service"]["admit"]>[1];
+export type PersonaCommandTag =
+  | typeof EditAboutMeCommand
+  | typeof RevertPersonaDocumentCommand
+  | typeof ResetPersonaDocumentCommand;
 
 const decodeEdit = Schema.decodeUnknownEffect(EditAboutMePayload);
 const decodeRevert = Schema.decodeUnknownEffect(RevertPersonaDocumentPayload);
@@ -63,7 +67,7 @@ const translatePersonaError = <A, R>(
   );
 
 // The authenticated command boundary owns user identity. Public payloads only carry edit data.
-const succeed = (result: PersonaDocumentWriteResult) => {
+const toPersonaAdmissionWrite = (result: PersonaDocumentWriteResult) => {
   const value: PersonaMutationReceipt =
     result.kind === "committed"
       ? {
@@ -80,12 +84,14 @@ const succeed = (result: PersonaDocumentWriteResult) => {
   return { value, changes: [] as const, effects: [] as const };
 };
 
-const editAboutMe = (documents: PersonaDocuments["Service"]) =>
-  Effect.fn("PersonaCommands.editAboutMe")(function* (envelope: CommandEnvelope) {
+const applyEditAboutMe = (documents: PersonaDocuments["Service"]) =>
+  Effect.fn("PersonaCommands.editAboutMe")(function* (
+    envelope: CommandEnvelope<typeof EditAboutMeCommand>,
+  ) {
     const payload = yield* decodeEdit(envelope.payload).pipe(
       Effect.mapError(() => unavailableError),
     );
-    return succeed(
+    return toPersonaAdmissionWrite(
       yield* documents
         .editAboutMe({
           expectedRevision: payload.expectedRevision,
@@ -95,12 +101,14 @@ const editAboutMe = (documents: PersonaDocuments["Service"]) =>
     );
   });
 
-const revertDocument = (documents: PersonaDocuments["Service"]) =>
-  Effect.fn("PersonaCommands.revert")(function* (envelope: CommandEnvelope) {
+const applyRevertDocument = (documents: PersonaDocuments["Service"]) =>
+  Effect.fn("PersonaCommands.revert")(function* (
+    envelope: CommandEnvelope<typeof RevertPersonaDocumentCommand>,
+  ) {
     const payload = yield* decodeRevert(envelope.payload).pipe(
       Effect.mapError(() => unavailableError),
     );
-    return succeed(
+    return toPersonaAdmissionWrite(
       yield* documents
         .revert({
           selector: payload.selector,
@@ -113,52 +121,76 @@ const revertDocument = (documents: PersonaDocuments["Service"]) =>
     );
   });
 
-const resetDocument = (documents: PersonaDocuments["Service"]) =>
-  Effect.fn("PersonaCommands.reset")(function* (envelope: CommandEnvelope) {
+const applyResetDocument = (documents: PersonaDocuments["Service"]) =>
+  Effect.fn("PersonaCommands.reset")(function* (
+    envelope: CommandEnvelope<typeof ResetPersonaDocumentCommand>,
+  ) {
     const payload = yield* decodeReset(envelope.payload).pipe(
       Effect.mapError(() => unavailableError),
     );
-    return succeed(
+    return toPersonaAdmissionWrite(
       yield* documents
         .reset({ selector: payload.selector, expectedRevision: payload.expectedRevision })
         .pipe(translatePersonaError),
     );
   });
 
-export const makePersonaCommandHandlers = (
+export function buildPersonaCommandWrite<K extends PersonaCommandTag>(
   documents: PersonaDocuments["Service"],
-): ReadonlyMap<string, (envelope: CommandEnvelope) => PersonaWrite> =>
-  new Map([
-    [EditAboutMeCommand, Object.assign(editAboutMe(documents), { prepare: preparePersonaCommand(documents) })],
-    [RevertPersonaDocumentCommand, revertDocument(documents)],
-    [ResetPersonaDocumentCommand, Object.assign(resetDocument(documents), { prepare: preparePersonaCommand(documents) })],
-  ]);
+  envelope: CommandEnvelope<K>,
+): CommandWrite<K>;
+export function buildPersonaCommandWrite(
+  documents: PersonaDocuments["Service"],
+  envelope: CommandEnvelope<PersonaCommandTag>,
+): CommandWrite<PersonaCommandTag> {
+  switch (envelope.command) {
+    case EditAboutMeCommand:
+      return applyEditAboutMe(documents)(envelope);
+    case RevertPersonaDocumentCommand:
+      return applyRevertDocument(documents)(envelope);
+    case ResetPersonaDocumentCommand:
+      return applyResetDocument(documents)(envelope);
+  }
+}
 
 const decodeEditAboutMePayloadOption = Schema.decodeUnknownOption(EditAboutMePayload);
 const decodeResetPersonaDocumentPayloadOption = Schema.decodeUnknownOption(
   ResetPersonaDocumentPayload,
 );
 
-const preparePersonaCommand = (documents: PersonaDocuments["Service"]) =>
+const preparePersonaCommandImpl = (documents: PersonaDocuments["Service"]) =>
   Effect.fn("PersonaCommands.prepare")(function* (
-    envelope: CommandEnvelope,
-    use: Effect.Effect<CommandReceipt, CommandError>,
+    envelope: CommandEnvelope<PersonaCommandTag>,
+    commit: Effect.Effect<CommandReceipt<PersonaCommandTag>, CommandError>,
   ) {
     if (envelope.command === EditAboutMeCommand) {
       const payload = decodeEditAboutMePayloadOption(envelope.payload);
       if (Option.isSome(payload)) {
-        return yield* documents.withStagedBlobs(
-          [{ selector: { kind: "about_me" }, content: payload.value.content }], use,
-        ).pipe(Effect.catchTags({ PersonaStorageError: () => Effect.fail(faultError) }));
+        return yield* documents
+          .withStagedBlobs(
+            [{ selector: { kind: "about_me" }, content: payload.value.content }],
+            commit,
+          )
+          .pipe(Effect.catchTags({ PersonaStorageError: () => Effect.fail(faultError) }));
       }
     }
     if (envelope.command === ResetPersonaDocumentCommand) {
       const payload = decodeResetPersonaDocumentPayloadOption(envelope.payload);
       if (Option.isSome(payload) && payload.value.selector.kind !== "public_baseline") {
-        return yield* documents.withStagedBlobs(
-          [{ selector: payload.value.selector, content: "" }], use,
-        ).pipe(Effect.catchTags({ PersonaStorageError: () => Effect.fail(faultError) }));
+        return yield* documents
+          .withStagedBlobs([{ selector: payload.value.selector, content: "" }], commit)
+          .pipe(Effect.catchTags({ PersonaStorageError: () => Effect.fail(faultError) }));
       }
     }
-    return yield* use;
+    return yield* commit;
   });
+
+export const preparePersonaCommand =
+  (documents: PersonaDocuments["Service"]) =>
+  <K extends PersonaCommandTag>(
+    envelope: CommandEnvelope<K>,
+    commit: Effect.Effect<CommandReceipt<K>, CommandError>,
+  ): Effect.Effect<CommandReceipt<K>, CommandError, SqlClient.SqlClient> =>
+    preparePersonaCommandImpl(documents)(envelope, commit).pipe(
+      Effect.map((receipt) => receipt as CommandReceipt<K>),
+    );

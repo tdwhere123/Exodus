@@ -29,11 +29,11 @@ const readRoomEffect = Effect.fn("RoomDeliveryReconciler.readEffect")(function* 
   delivery: StoredRoomDelivery,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const receipt = yield* readReceipt(sql, delivery.frozenInput.dispatchRequestId);
-  if (receipt?.outcome.kind !== "success") return undefined;
+  const stored = yield* readReceipt(sql, delivery.frozenInput.dispatchRequestId);
+  if (stored?.receipt.outcome.kind !== "success") return undefined;
   const [effect] = yield* sql<RoomEffect>`
     SELECT effect_id AS id, status FROM orchestration_v2_effect_outbox
-    WHERE command_id = ${admissionEffectCommandId(receipt.receiptId)}
+    WHERE command_id = ${admissionEffectCommandId(stored.receipt.receiptId)}
       AND thread_id = ${delivery.threadId} AND effect_type = 'exodus.native.dispatch'
       AND json_valid(payload_json) = 1
       AND json_extract(payload_json, '$.message.messageId') = ${roomNativeMessageId(delivery.commandId)}

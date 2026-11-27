@@ -31,17 +31,15 @@ const encodeBringBackConclusion = Schema.encodeSync(ForkBringBackConclusionPaylo
 
 export const makeCreateNativeForkEnvelope = (input: {
   readonly requestId: string;
-  readonly expectedVersion?: EntityVersion | null;
   readonly originConversationId: ConversationId;
   readonly originBindingId: BindingId;
   readonly originCutRunId: RunId;
   readonly targetProjectId?: ProjectId | null;
   readonly title?: string;
   readonly modelOverride?: PiModelSelection | null;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof ForkCreateNativeCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
     command: ForkCreateNativeCommand,
     payload: encodeCreateNative({
       originConversationId: input.originConversationId,
@@ -50,12 +48,11 @@ export const makeCreateNativeForkEnvelope = (input: {
       ...(input.targetProjectId === undefined ? {} : { targetProjectId: input.targetProjectId }),
       ...(input.title === undefined ? {} : { title: input.title }),
       ...(input.modelOverride === undefined ? {} : { modelOverride: input.modelOverride }),
-    }) as CommandEnvelope["payload"],
+    }),
   });
 
 export const makeCreateSummaryContinuationEnvelope = (input: {
   readonly requestId: string;
-  readonly expectedVersion?: EntityVersion | null;
   readonly originConversationId: ConversationId;
   readonly originBindingId: BindingId;
   readonly targetProjectId: ProjectId | null;
@@ -63,10 +60,9 @@ export const makeCreateSummaryContinuationEnvelope = (input: {
   readonly modelOverride?: PiModelSelection | null;
   readonly explicitSources?: ReadonlyArray<SourceRevisionRef>;
   readonly confirmedCompactionId?: CompactionId | null;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof ForkCreateSummaryContinuationCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
     command: ForkCreateSummaryContinuationCommand,
     payload: encodeCreateSummaryContinuation({
       originConversationId: input.originConversationId,
@@ -80,7 +76,7 @@ export const makeCreateSummaryContinuationEnvelope = (input: {
       ...(input.confirmedCompactionId === undefined
         ? {}
         : { confirmedCompactionId: input.confirmedCompactionId }),
-    }) as CommandEnvelope["payload"],
+    }),
   });
 
 export const makeUpdateForkModelOverrideEnvelope = (input: {
@@ -88,30 +84,27 @@ export const makeUpdateForkModelOverrideEnvelope = (input: {
   readonly forkConversationId: ConversationId;
   readonly modelOverride: PiModelSelection | null;
   readonly expectedVersion: EntityVersion;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof ForkUpdateModelOverrideCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion,
     command: ForkUpdateModelOverrideCommand,
     payload: encodeUpdateModelOverride({
       forkConversationId: input.forkConversationId,
       modelOverride: input.modelOverride,
       expectedVersion: input.expectedVersion,
-    }) as CommandEnvelope["payload"],
+    }),
   });
 
 export const makeSendForkMessageEnvelope = (input: {
   readonly requestId: string;
-  readonly expectedVersion?: EntityVersion | null;
   readonly forkConversationId: ConversationId;
   readonly text: string;
   readonly attachments?: ReadonlyArray<ChatAttachment>;
   readonly explicitSources?: ReadonlyArray<SourceRevisionRef>;
   readonly heldQueueDisposition?: MainHeldQueueDisposition;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof ForkSendMessageCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
     command: ForkSendMessageCommand,
     payload: encodeSendMessage({
       forkConversationId: input.forkConversationId,
@@ -123,23 +116,21 @@ export const makeSendForkMessageEnvelope = (input: {
       ...(input.heldQueueDisposition === undefined
         ? {}
         : { heldQueueDisposition: input.heldQueueDisposition }),
-    }) as CommandEnvelope["payload"],
+    }),
   });
 
 export const makeBringBackForkConclusionEnvelope = (input: {
   readonly requestId: string;
-  readonly expectedVersion?: EntityVersion | null;
   readonly forkConversationId: ConversationId;
   readonly citedSource: SourceRevisionRef;
   readonly note?: string;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof ForkBringBackConclusionCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
     command: ForkBringBackConclusionCommand,
     payload: encodeBringBackConclusion({
       forkConversationId: input.forkConversationId,
       citedSource: input.citedSource,
       ...(input.note === undefined ? {} : { note: input.note }),
-    }) as CommandEnvelope["payload"],
+    }),
   });

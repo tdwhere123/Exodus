@@ -23,6 +23,7 @@ import {
   EXODUS_USAGE_QUERY_METHODS,
   EXODUS_WS_METHODS,
   ExodusRpcGroup,
+  MainSendCommand,
   ProjectionCursor,
   RequestId,
 } from "@exodus/contracts/exodus";
@@ -45,7 +46,7 @@ import {
   OrchestrationEventStore,
 } from "../../../src/persistence/OrchestrationEventStore.ts";
 import { layerReaderDatabase } from "../../persistence/testkit/SqliteRouting.ts";
-import { admissionLayer, admitFixture, envelope } from "../admission/Admission.testkit.ts";
+import { admissionLayer, admitFixture, botId, envelope } from "../admission/Admission.testkit.ts";
 import {
   CommandHandlers,
   makeCommandDispatch,
@@ -198,7 +199,7 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
             () =>
               Effect.sync(() => {
                 writes++;
-                return { value: { accepted: true }, changes: [], effects: [] };
+                return { value: [], changes: [], effects: [] };
               }),
           ],
         ]),
@@ -268,12 +269,14 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
       ),
     );
     const unsupported = yield* operator[EXODUS_WS_METHODS.dispatchCommand]({
-      ...envelope,
-      command: "main.send",
+      requestId: RequestId.make("request:unsupported"),
+      expectedVersion: null,
+      command: MainSendCommand,
+      payload: { botId, text: "hello" },
     }).pipe(Effect.flip);
     assert.deepEqual(unsupported, { _tag: "configuration_unavailable" });
     const receipt = yield* operator[EXODUS_WS_METHODS.dispatchCommand](envelope);
-    assert.deepEqual(receipt.outcome, { kind: "success", value: { accepted: true } });
+    assert.deepEqual(receipt.outcome, { kind: "success", value: [] });
     assert.deepEqual(yield* operator[EXODUS_WS_METHODS.dispatchCommand](envelope), receipt);
     assert.equal(writes, 1);
     assert.deepEqual(

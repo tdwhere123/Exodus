@@ -306,9 +306,9 @@ function useCommandDispatchInspector(input: {
   const [busyCommand, setBusyCommand] = useState<string | null>(null);
   const [errorState, setErrorState] = useState<ScopedValue<string | null> | null>(null);
 
-  const executeDispatch = async (commandLabel: string, envelope: CommandEnvelope) => {
+  const executeDispatch = async (envelope: CommandEnvelope) => {
     if (environmentId === null) return;
-    setBusyCommand(commandLabel);
+    setBusyCommand(envelope.command);
     setErrorState({ environmentId, value: null });
     const result = await runDispatch({ environmentId, input: envelope });
     setBusyCommand(null);
@@ -316,7 +316,7 @@ function useCommandDispatchInspector(input: {
       setErrorState({ environmentId, value: formatDebugFailureCause(result.cause) });
       return;
     }
-    const summary = summarizeCommandReceipt(commandLabel, result.value);
+    const summary = summarizeCommandReceipt(result.value);
     input.onReceipt(environmentId, summary);
     if (summary.outcomeKind === "error") {
       setErrorState({ environmentId, value: summary.summary });
@@ -344,7 +344,7 @@ function useCommandDispatchInspector(input: {
       setErrorState({ environmentId, value: built.error });
       return;
     }
-    await executeDispatch(built.envelope.command, built.envelope);
+    await executeDispatch(built.envelope);
   };
 
   const triggerFork = async (fork: TriggerForkInput) => {
@@ -367,7 +367,7 @@ function useCommandDispatchInspector(input: {
       setErrorState({ environmentId, value: built.error });
       return;
     }
-    await executeDispatch(built.envelope.command, built.envelope);
+    await executeDispatch(built.envelope);
   };
 
   const triggerSegmentSwitch = async (createNew = false) => {
@@ -378,7 +378,7 @@ function useCommandDispatchInspector(input: {
       expectedVersion: telemetry.currentSegment?.currentBinding.version ?? null,
       createNew,
     });
-    await executeDispatch(envelope.command, envelope);
+    await executeDispatch(envelope);
   };
 
   const triggerSegmentRestart = async (mode: SegmentRestartMode) => {
@@ -390,7 +390,7 @@ function useCommandDispatchInspector(input: {
       mode,
       expectedVersion: telemetry.currentSegment.currentBinding.version,
     });
-    await executeDispatch(envelope.command, envelope);
+    await executeDispatch(envelope);
   };
 
   return {

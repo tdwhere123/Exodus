@@ -170,7 +170,7 @@ it.effect("authorizes a detached schedule for its Bot and rejects a revoked Auto
     yield* grantProject("grant-detached-project");
     yield* sql`DELETE FROM exodus_execution_bindings WHERE thread_id = ${threadId}`;
     const grantId = AutomationGrantId.make("detached-grant");
-    const audience = { kind: "bot_private", botId };
+    const audience = { kind: "bot_private" as const, botId };
     const grants = yield* AutomationGrants;
     const granted = yield* grants.dispatchCommand({
       command: "automation.putGrant",
@@ -344,7 +344,7 @@ it.effect("blocks native MCP callers from operating on Bot-owned Automation sche
     yield* seedRoomMember();
     yield* grantProject("grant-native-schedule-deny");
     const grantId = AutomationGrantId.make("native-deny-grant");
-    const audience = { kind: "bot_private", botId };
+    const audience = { kind: "bot_private" as const, botId };
     const grants = yield* AutomationGrants;
     const granted = yield* grants.dispatchCommand({
       command: "automation.putGrant",

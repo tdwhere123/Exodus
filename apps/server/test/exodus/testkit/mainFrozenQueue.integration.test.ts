@@ -12,6 +12,7 @@ import {
   GrantBotProjectCommand,
   type PersonaDocumentWriteResult,
   RequestId,
+  Revision,
   RevokeBotProjectCommand,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
@@ -312,7 +313,6 @@ describe("main frozen snapshot and barriers integration", () => {
             botId: bot.botId,
             skillId: alphaWinner!.skillId,
             enabled: false,
-            actor: { kind: "user" },
           });
 
           const snap2WhileQueued = yield* readExecutionSnapshot({ runId: queuedRun2.id });
@@ -518,7 +518,6 @@ describe("main frozen snapshot and barriers integration", () => {
               botId: projectBot.bot.botId,
               projectId: projectA,
               reason: "Allow project Main execution",
-              actor: { kind: "user" },
             },
           });
           expect(grantReceipt.outcome.kind).toBe("success");
@@ -579,13 +578,12 @@ describe("main frozen snapshot and barriers integration", () => {
 
           const revokeReceipt = yield* dispatch({
             requestId: RequestId.make("revoke-proj-main"),
-            expectedVersion: null,
+            expectedVersion: Revision.make(1),
             command: RevokeBotProjectCommand,
             payload: {
               botId: projectBot.bot.botId,
               projectId: projectA,
               reason: "Revoke access",
-              actor: { kind: "user" },
             },
           });
           expect(revokeReceipt.outcome.kind).toBe("success");

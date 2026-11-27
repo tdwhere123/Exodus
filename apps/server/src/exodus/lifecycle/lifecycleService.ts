@@ -1,5 +1,6 @@
 import { EventId } from "@exodus/contracts";
 import {
+  BotArchiveCommand,
   BotDeletionJob,
   type BotDeletionJobId,
   type BotDeletionJobProgress,
@@ -7,6 +8,7 @@ import {
   type BotId,
   BotPermanentDeleteCommand,
   BotPermanentDeletePayload,
+  BotRestoreCommand,
   BotResumeDeletionCleanupCommand,
   BotResumeDeletionCleanupPayload,
   RequestId,
@@ -14,6 +16,7 @@ import {
   type CommandEnvelope,
   type CommandError,
   type CommandReceipt,
+  type LifecycleCommand,
 } from "@exodus/contracts/exodus";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
@@ -36,11 +39,11 @@ import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
 import { RichContentService } from "../rich-content/richContentService.ts";
 import {
   BotLifecycleTargetError,
+  applyArchiveBotCommand,
+  applyRestoreBotCommand,
   botChange,
   inspectArchiveImpactInTx,
-  lifecycleCommandHandlers,
   mapLifecycleError,
-  resolveCommandExpectedVersion,
   type BotLifecycleError,
 } from "./archiveLifecycle.ts";
 import {
@@ -73,6 +76,8 @@ const decodeProgress = Schema.decodeUnknownEffect(DeletionProgress);
 
 const unavailable = { _tag: "configuration_unavailable" } as const;
 
+export type LifecycleCommandTag = LifecycleCommand["command"];
+
 export class LifecycleService extends Context.Service<
   LifecycleService,
   {
@@ -82,7 +87,9 @@ export class LifecycleService extends Context.Service<
     readonly getDeletionJobProgress: (
       target: { readonly botId: BotId } | { readonly jobId: BotDeletionJobId },
     ) => Effect.Effect<BotDeletionJobProgress | null, SqlError>;
-    readonly dispatch: (envelope: CommandEnvelope) => Effect.Effect<CommandReceipt, CommandError>;
+    readonly dispatch: <K extends LifecycleCommandTag>(
+      envelope: CommandEnvelope<K>,
+    ) => Effect.Effect<CommandReceipt<K>, CommandError>;
     readonly runDeletionJob: (
       jobId: BotDeletionJobId,
     ) => Effect.Effect<DeletionProgress | undefined, DeletionProgressError>;
@@ -93,26 +100,21 @@ export class LifecycleService extends Context.Service<
   }
 >()("@exodus/server/exodus/lifecycle/lifecycleService") {}
 
-const permanentDeleteCommand = Effect.fn("ExodusLifecycleCommands.permanentDelete")(function* (
-  envelope: CommandEnvelope,
+const applyPermanentDeleteCommand = Effect.fn("ExodusLifecycleCommands.permanentDelete")(function* (
+  envelope: CommandEnvelope<typeof BotPermanentDeleteCommand>,
 ) {
   const payload = yield* decodeDelete(envelope.payload).pipe(Effect.mapError(() => unavailable));
-  const expectedVersion = yield* resolveCommandExpectedVersion(
-    envelope.expectedVersion,
-    payload.expectedVersion,
-  );
   const { result, changes } = yield* establishDeletionBarrierInTx({
     botId: payload.botId,
     successorMainBotId: payload.successorMainBotId ?? null,
-    expectedVersion,
+    expectedVersion: payload.expectedVersion ?? null,
   }).pipe(Effect.mapError(mapLifecycleError));
-  return { value: result, changes, effects: [] };
+  return { value: result, changes, effects: [] as const };
 });
 
-const resumeDeletionCommand = Effect.fn("ExodusLifecycleCommands.resumeDeletion")(function* (
-  envelope: CommandEnvelope,
+const applyResumeDeletionCommand = Effect.fn("ExodusLifecycleCommands.resumeDeletion")(function* (
+  envelope: CommandEnvelope<typeof BotResumeDeletionCleanupCommand>,
 ) {
-  if (envelope.expectedVersion !== null) return yield* Effect.fail(unavailable);
   const { botId, jobId } = yield* decodeResume(envelope.payload).pipe(
     Effect.mapError(() => unavailable),
   );
@@ -124,8 +126,8 @@ const resumeDeletionCommand = Effect.fn("ExodusLifecycleCommands.resumeDeletion"
   }
   return {
     value: { job, steps: yield* listDeletionStepsForJobInTx(job.jobId) },
-    changes: [],
-    effects: [],
+    changes: [] as const,
+    effects: [] as const,
   };
 });
 
@@ -260,31 +262,42 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const dispatch = Effect.fn("ExodusLifecycle.dispatch")(function* (envelope: CommandEnvelope) {
-    const cleanup =
-      envelope.command === BotPermanentDeleteCommand ||
-      envelope.command === BotResumeDeletionCleanupCommand;
-    const handler =
-      envelope.command === BotPermanentDeleteCommand
-        ? permanentDeleteCommand
-        : envelope.command === BotResumeDeletionCleanupCommand
-          ? resumeDeletionCommand
-          : lifecycleCommandHandlers.get(envelope.command);
-    if (handler === undefined) return yield* Effect.fail(unavailable);
-    const receipt = yield* admission.admit(envelope, handler(envelope));
-    if (cleanup && receipt.outcome.kind === "success") {
-      const { job } = yield* decodeProgress(receipt.outcome.value).pipe(Effect.orDie);
-      yield* runDeletionJob(job.jobId).pipe(
-        Effect.catch((error) =>
-          Effect.logError("Could not process durable Bot deletion job", {
-            jobId: job.jobId,
-            error,
-          }),
-        ),
-      );
+  const dispatchImpl = Effect.fn("ExodusLifecycle.dispatch")(function* (
+    envelope: CommandEnvelope<LifecycleCommandTag>,
+  ): Effect.fn.Return<CommandReceipt<LifecycleCommandTag>, CommandError> {
+    switch (envelope.command) {
+      case BotArchiveCommand:
+        return yield* admission.admit(envelope, applyArchiveBotCommand(envelope));
+      case BotRestoreCommand:
+        return yield* admission.admit(envelope, applyRestoreBotCommand(envelope));
+      case BotPermanentDeleteCommand:
+      case BotResumeDeletionCleanupCommand: {
+        const receipt =
+          envelope.command === BotPermanentDeleteCommand
+            ? yield* admission.admit(envelope, applyPermanentDeleteCommand(envelope))
+            : yield* admission.admit(envelope, applyResumeDeletionCommand(envelope));
+        if (receipt.outcome.kind === "success") {
+          const { job } = yield* decodeProgress(receipt.outcome.value).pipe(Effect.orDie);
+          yield* runDeletionJob(job.jobId).pipe(
+            Effect.catch((error) =>
+              Effect.logError("Could not process durable Bot deletion job", {
+                jobId: job.jobId,
+                error,
+              }),
+            ),
+          );
+        }
+        return receipt;
+      }
     }
-    return receipt;
   });
+
+  function dispatch<K extends LifecycleCommandTag>(
+    envelope: CommandEnvelope<K>,
+  ): Effect.Effect<CommandReceipt<K>, CommandError>;
+  function dispatch(envelope: CommandEnvelope<LifecycleCommandTag>) {
+    return dispatchImpl(envelope);
+  }
 
   const getDeletionJobProgress = Effect.fn("LifecycleService.getDeletionJobProgress")(function* (
     target: { readonly botId: BotId } | { readonly jobId: BotDeletionJobId },

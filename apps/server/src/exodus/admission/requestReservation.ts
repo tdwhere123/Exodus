@@ -4,8 +4,11 @@ import {
   ReceiptId,
   type CommandEnvelope,
   type CommandError,
+  type CommandOutcome as CommandOutcomeFor,
   type CommandReceipt,
+  type CommandResultFor,
   type DomainProjectionChange,
+  type ExodusCommandTag,
   type RequestId,
 } from "@exodus/contracts/exodus";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
@@ -19,15 +22,20 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import type { OrchestrationEventStore } from "../../persistence/OrchestrationEventStore.ts";
 import type { NativeCommandReference } from "../effects/DispatchEffect.ts";
-import { fingerprintRequest, insertReceipt, readReceipt } from "../persistence/CommandReceipts.ts";
+import {
+  fingerprintRequest,
+  insertReceipt,
+  isCommandReceiptFor,
+  readReceipt,
+} from "../persistence/CommandReceipts.ts";
 
 type Reservation = {
   readonly intent: Schema.Json;
   readonly nativeCommands: ReadonlyArray<NativeCommandReference>;
 };
 
-type ReservedWrite = Effect.Effect<
-  { readonly value: Schema.Json; readonly changes: ReadonlyArray<DomainProjectionChange> },
+type ReservedWrite<K extends ExodusCommandTag = ExodusCommandTag> = Effect.Effect<
+  { readonly value: CommandResultFor<K>; readonly changes: ReadonlyArray<DomainProjectionChange> },
   CommandError | SqlError,
   SqlClient.SqlClient
 >;
@@ -52,26 +60,34 @@ const reserveRequest = Effect.fn("ExodusCommandReservation.reserve")(function* (
   sql: SqlClient.SqlClient,
   envelope: CommandEnvelope,
   prepare: Effect.Effect<Reservation, CommandError | SqlError, SqlClient.SqlClient>,
-) {
+): Effect.fn.Return<
+  { readonly receipt: CommandReceipt; readonly intent: Schema.Json | undefined },
+  CommandError | SqlError | Schema.SchemaError,
+  SqlClient.SqlClient
+> {
   const { requestId, command } = envelope;
   const fingerprint = fingerprintRequest(envelope);
   const stored = yield* readReceipt(sql, requestId);
   if (stored !== undefined) {
-    const { requestDigest, payloadHash, ...receipt } = stored;
-    if (requestDigest !== fingerprint.requestDigest || payloadHash !== fingerprint.payloadHash) {
+    if (
+      stored.requestDigest !== fingerprint.requestDigest ||
+      stored.payloadHash !== fingerprint.payloadHash ||
+      !isCommandReceiptFor(stored.receipt, command)
+    ) {
       return yield* Effect.fail({ _tag: "request_conflict", requestId } as const);
     }
-    return { receipt, intent: yield* readReservedIntent(sql, requestId) };
+    return { receipt: stored.receipt, intent: yield* readReservedIntent(sql, requestId) };
   }
   const { intent, nativeCommands } = yield* prepare;
   const intentJson = yield* encodeIntent(intent);
   const receipt = {
     requestId,
     receiptId: ReceiptId.make(uuidV4Unsafe()),
+    command,
     createdAt: DateTime.formatIso(yield* DateTime.now),
     outcome: { kind: "error", error: { _tag: "unknown_outcome", requestId } },
-  } satisfies CommandReceipt;
-  yield* insertReceipt(sql, command, fingerprint, receipt, { attemptId: null, nativeCommands });
+  } as CommandReceipt;
+  yield* insertReceipt(sql, fingerprint, receipt, { attemptId: null, nativeCommands });
   // The public receipt reports an unknown outcome until the frozen native intent settles.
   yield* sql`
     UPDATE exodus_command_receipts
@@ -86,17 +102,23 @@ const settleReservation = Effect.fn("ExodusCommandReservation.settle")(function*
   events: OrchestrationEventStore["Service"],
   reserved: CommandReceipt,
   write: ReservedWrite,
-) {
-  const { requestId, receiptId } = reserved;
+): Effect.fn.Return<
+  { readonly receipt: CommandReceipt; readonly changed: boolean },
+  CommandError | SqlError | Schema.SchemaError,
+  SqlClient.SqlClient
+> {
+  const { requestId, receiptId, command } = reserved;
   const stored = yield* readReceipt(sql, requestId);
-  if (stored?.receiptId !== receiptId) return yield* Effect.fail(internalFault);
-  const { requestDigest: _digest, payloadHash: _hash, ...receipt } = stored;
+  if (stored?.receipt.receiptId !== receiptId || !isCommandReceiptFor(stored.receipt, command)) {
+    return yield* Effect.fail(internalFault);
+  }
+  const receipt = stored.receipt;
   if ((yield* readReservedIntent(sql, requestId)) === undefined) return { receipt, changed: false };
 
   const result = yield* Effect.result(sql.withTransaction(write));
-  let outcome: CommandOutcome;
+  let outcome: CommandOutcomeFor;
   if (Result.isSuccess(result)) {
-    outcome = { kind: "success", value: result.success.value };
+    outcome = { kind: "success", value: result.success.value } as CommandOutcomeFor;
   } else {
     if (result.failure._tag === "SqlError") return yield* result.failure;
     outcome = { kind: "error", error: result.failure };
@@ -126,7 +148,7 @@ const settleReservation = Effect.fn("ExodusCommandReservation.settle")(function*
     WHERE request_id = ${requestId} AND receipt_id = ${receiptId}
   `;
   return {
-    receipt: { ...receipt, outcome },
+    receipt: { ...receipt, outcome } as CommandReceipt,
     changed: changes.length > 0,
   };
 });
@@ -136,13 +158,13 @@ export const makeReservedCommandAdmission = Effect.fn("ExodusCommandReservation.
   events: OrchestrationEventStore["Service"],
 ) {
   const locks = yield* KeyedLock.make<RequestId>();
-  return Effect.fn("ExodusCommandReservation.run")(function* (
+  const run = Effect.fn("ExodusCommandReservation.run")(function* (
     envelope: CommandEnvelope,
     prepare: Effect.Effect<Reservation, CommandError | SqlError, SqlClient.SqlClient>,
     execute: (
       intent: Schema.Json,
     ) => Effect.Effect<ReservedWrite | undefined, CommandError | SqlError, SqlClient.SqlClient>,
-  ) {
+  ): Effect.fn.Return<CommandReceipt, CommandError> {
     if (Option.isSome(yield* Effect.serviceOption(sql.transactionService))) {
       return yield* Effect.fail(internalFault);
     }
@@ -174,4 +196,26 @@ export const makeReservedCommandAdmission = Effect.fn("ExodusCommandReservation.
       ),
     );
   });
+
+  function admitReserved<E extends CommandEnvelope>(
+    envelope: E,
+    prepare: Effect.Effect<Reservation, CommandError | SqlError, SqlClient.SqlClient>,
+    execute: (
+      intent: Schema.Json,
+    ) => Effect.Effect<
+      ReservedWrite<E["command"]> | undefined,
+      CommandError | SqlError,
+      SqlClient.SqlClient
+    >,
+  ): Effect.Effect<CommandReceipt<E["command"]>, CommandError>;
+  function admitReserved(
+    envelope: CommandEnvelope,
+    prepare: Effect.Effect<Reservation, CommandError | SqlError, SqlClient.SqlClient>,
+    execute: (
+      intent: Schema.Json,
+    ) => Effect.Effect<ReservedWrite | undefined, CommandError | SqlError, SqlClient.SqlClient>,
+  ) {
+    return run(envelope, prepare, execute);
+  }
+  return admitReserved;
 });

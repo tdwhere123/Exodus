@@ -34,7 +34,6 @@ import {
   EXODUS_USAGE_QUERY_METHODS,
   EXODUS_WS_METHODS,
   EntityVersion,
-  type ExecutionCallerContext,
   ExodusRpcGroup,
   GrantSourceDisclosureCommand,
   ObservationCursor,
@@ -123,22 +122,19 @@ const makeRichViewActionCommandEnvelope = (input: {
   readonly sourceVersion: number;
   readonly componentId: RichComponentId;
   readonly selectedOptionIds: ReadonlyArray<string>;
-  readonly caller?: ExecutionCallerContext;
-}): CommandEnvelope => ({
+}): CommandEnvelope<typeof RichViewActionCommand> => ({
   requestId: RequestId.make(input.requestId),
-  expectedVersion: EntityVersion.make(input.sourceVersion),
   command: RichViewActionCommand,
   payload: {
     envelope: {
       channel: "server",
       actionId: RichActionId.make(input.actionId),
       viewId: input.viewId,
-      sourceVersion: input.sourceVersion,
+      sourceVersion: EntityVersion.make(input.sourceVersion),
       componentId: input.componentId,
       actionKind: "choice_submit",
       payload: { selectedOptionIds: [...input.selectedOptionIds] },
     },
-    ...(input.caller === undefined ? {} : { caller: input.caller }),
   },
 });
 
@@ -473,19 +469,31 @@ it.effect(
         actualVersion: 99,
       });
 
+      const dispatchRpc = ExodusRpcGroup.requests.get(EXODUS_WS_METHODS.dispatchCommand)!;
+      const decodeWireDispatch = Schema.decodeUnknownExit(dispatchRpc.payloadSchema, {
+        onExcessProperty: "error",
+      });
+
       // Forged caller field on public WS command payload is rejected by strict schema validation
-      const forgedCallerErr = yield* operator[EXODUS_WS_METHODS.dispatchCommand](
-        makeRichViewActionCommandEnvelope({
-          requestId: "req-rich-perm-denied",
-          actionId: "act-rpc-perm",
-          viewId,
-          sourceVersion: 1,
-          componentId: choiceComponentId,
-          selectedOptionIds: ["opt-a"],
-          caller: otherCaller,
-        }),
-      ).pipe(Effect.flip);
-      expect(forgedCallerErr._tag).toBe("configuration_unavailable");
+      const forgedCallerBase = makeRichViewActionCommandEnvelope({
+        requestId: "req-rich-perm-denied",
+        actionId: "act-rpc-perm",
+        viewId,
+        sourceVersion: 1,
+        componentId: choiceComponentId,
+        selectedOptionIds: ["opt-a"],
+      });
+      assert.isTrue(
+        Exit.isFailure(
+          decodeWireDispatch({
+            ...forgedCallerBase,
+            payload: {
+              ...forgedCallerBase.payload,
+              caller: otherCaller,
+            },
+          }),
+        ),
+      );
 
       // Invalid action option -> configuration_unavailable with rich_view_invalid_action detail
       const invalidAction = yield* operator[EXODUS_WS_METHODS.dispatchCommand](
@@ -624,14 +632,9 @@ it.effect(
         _tag: "Exit",
         exit: { _tag: "Failure" },
       });
-      const legacyThreadClientExit = yield* (
-        readOnly[EXODUS_MILESTONE_DEEP_LINK_METHODS.open] as (input: unknown) => Effect.Effect<
-          unknown,
-          unknown
-        >
-      )({
+      const legacyThreadClientExit = yield* readOnly[EXODUS_MILESTONE_DEEP_LINK_METHODS.open]({
         target: { kind: "thread", threadId },
-      }).pipe(Effect.exit);
+      } as never).pipe(Effect.exit);
       expect(Exit.isFailure(legacyThreadClientExit)).toBe(true);
 
       // usage.query
@@ -819,9 +822,8 @@ it.effect(
 
       // Disclosure and Automation human commands route through exodus.command.dispatch with verified-human operate enforcement.
       const disclosureId = SourceDisclosureId.make("disc:rpc-1");
-      const grantDisclosureEnv: CommandEnvelope = {
+      const grantDisclosureEnv: CommandEnvelope<typeof GrantSourceDisclosureCommand> = {
         requestId: RequestId.make("req-disc-grant"),
-        expectedVersion: null,
         command: GrantSourceDisclosureCommand,
         payload: {
           disclosureId,
@@ -846,15 +848,18 @@ it.effect(
         yield* sql`SELECT disclosure_id FROM exodus_source_disclosure_grants WHERE disclosure_id = ${disclosureId}`,
       ).toEqual([]);
 
-      const forgedActorErr = yield* operator[EXODUS_WS_METHODS.dispatchCommand]({
-        ...grantDisclosureEnv,
-        requestId: RequestId.make("req-disc-forged-actor"),
-        payload: {
-          ...(grantDisclosureEnv.payload as Record<string, unknown>),
-          actor: { kind: "user" },
-        },
-      }).pipe(Effect.flip);
-      expect(forgedActorErr._tag).toBe("configuration_unavailable");
+      assert.isTrue(
+        Exit.isFailure(
+          decodeWireDispatch({
+            ...grantDisclosureEnv,
+            requestId: RequestId.make("req-disc-forged-actor"),
+            payload: {
+              ...grantDisclosureEnv.payload,
+              actor: { kind: "user" },
+            },
+          }),
+        ),
+      );
 
       const grantedDisclosure =
         yield* operator[EXODUS_WS_METHODS.dispatchCommand](grantDisclosureEnv);
@@ -906,7 +911,7 @@ it.effect(
         allowWebhook: true,
         allowOfflineCatchup: false,
       };
-      const putGrantEnv: CommandEnvelope = {
+      const putGrantEnv: CommandEnvelope<typeof AutomationPutGrantCommand> = {
         requestId: RequestId.make("req-grant-put"),
         expectedVersion: null,
         command: AutomationPutGrantCommand,
@@ -927,15 +932,18 @@ it.effect(
         yield* sql`SELECT grant_id FROM exodus_automation_grants WHERE grant_id = ${grantId}`,
       ).toEqual([]);
 
-      const forgedCallerGrantErr = yield* operator[EXODUS_WS_METHODS.dispatchCommand]({
-        ...putGrantEnv,
-        requestId: RequestId.make("req-grant-forged-caller"),
-        payload: {
-          ...(putGrantEnv.payload as Record<string, unknown>),
-          caller: otherCaller,
-        },
-      }).pipe(Effect.flip);
-      expect(forgedCallerGrantErr._tag).toBe("configuration_unavailable");
+      assert.isTrue(
+        Exit.isFailure(
+          decodeWireDispatch({
+            ...putGrantEnv,
+            requestId: RequestId.make("req-grant-forged-caller"),
+            payload: {
+              ...putGrantEnv.payload,
+              caller: otherCaller,
+            },
+          }),
+        ),
+      );
 
       const putGrant = yield* operator[EXODUS_WS_METHODS.dispatchCommand](putGrantEnv);
       expect(putGrant.outcome).toMatchObject({ kind: "success", value: { grantId, revision: 1 } });

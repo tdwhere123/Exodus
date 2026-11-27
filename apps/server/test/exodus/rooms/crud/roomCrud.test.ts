@@ -39,7 +39,7 @@ import {
 } from "../../../../src/exodus/admission/CommandDispatch.ts";
 import * as PersonaFixture from "../../persona/Persona.testkit.ts";
 import { makeProjectionSubscription } from "../../../../src/exodus/projections/ProjectionStream.ts";
-import { roomCrudCommandHandlers } from "../../../../src/exodus/rooms/crud/roomCrudCommands.ts";
+import { buildRoomCrudCommandWrite, type RoomCrudCommandTag } from "../../../../src/exodus/rooms/crud/roomCrudCommands.ts";
 import * as RoomCrudService from "../../../../src/exodus/rooms/crud/roomCrudService.ts";
 import * as RoomStore from "../../../../src/exodus/rooms/crud/roomStore.ts";
 
@@ -79,28 +79,22 @@ const seedBotsAndProjects = Effect.gen(function* () {
   return sql;
 });
 
-function commandEnvelope(
+function commandEnvelope<K extends RoomCrudCommandTag | typeof RoomSendMessageCommand>(
   requestId: string,
-  command: string,
-  payload: CommandEnvelope["payload"],
-  expectedVersion: number | null = null,
-): CommandEnvelope {
+  command: K,
+  payload: CommandEnvelope<K>["payload"],
+): CommandEnvelope<K> {
   return {
     requestId: RequestId.make(requestId),
-    expectedVersion: expectedVersion as CommandEnvelope["expectedVersion"],
     command,
     payload,
-  };
+  } as CommandEnvelope<K>;
 }
 
-function dispatchCrud(envelope: CommandEnvelope) {
+function dispatchCrud<E extends CommandEnvelope<RoomCrudCommandTag>>(envelope: E) {
   return Effect.gen(function* () {
     const admission = yield* CommandAdmission;
-    const handler = roomCrudCommandHandlers.get(envelope.command);
-    if (handler === undefined) {
-      return yield* Effect.die(`Missing Room CRUD command handler for ${envelope.command}`);
-    }
-    return yield* admission.admit(envelope, handler(envelope));
+    return yield* admission.admit(envelope, buildRoomCrudCommandWrite(envelope));
   });
 }
 
@@ -400,70 +394,58 @@ it.effect(
       );
       assert.equal(createReceipt.outcome.kind, "success");
       if (createReceipt.outcome.kind !== "success") return yield* Effect.die("Expected success");
-      const created = createReceipt.outcome.value as {
-        readonly room: { readonly roomId: RoomId; readonly revision: Revision };
-      };
-      const roomId = created.room.roomId;
+      const roomId = createReceipt.outcome.value.room.roomId;
 
       // Mount project PROJ_1 via command dispatch.
       const mountReceipt = yield* dispatchCrud(
-        commandEnvelope(
-          "req-room-mount",
-          RoomSetProjectCommand,
-          { roomId, projectId: PROJ_1, expectedRevision: 1 },
-          1,
-        ),
+        commandEnvelope("req-room-mount", RoomSetProjectCommand, {
+          roomId,
+          projectId: PROJ_1,
+          expectedRevision: Revision.make(1),
+        }),
       );
       assert.equal(mountReceipt.outcome.kind, "success");
       if (mountReceipt.outcome.kind !== "success") return yield* Effect.die("Expected success");
-      expect((mountReceipt.outcome.value as { readonly projectId: string | null }).projectId).toBe(
-        PROJ_1,
-      );
+      expect(mountReceipt.outcome.value.projectId).toBe(PROJ_1);
 
       // Unmount project back to null (projectless mode).
       const unmountReceipt = yield* dispatchCrud(
-        commandEnvelope(
-          "req-room-unmount",
-          RoomSetProjectCommand,
-          { roomId, projectId: null, expectedRevision: 2 },
-          2,
-        ),
+        commandEnvelope("req-room-unmount", RoomSetProjectCommand, {
+          roomId,
+          projectId: null,
+          expectedRevision: Revision.make(2),
+        }),
       );
       assert.equal(unmountReceipt.outcome.kind, "success");
       if (unmountReceipt.outcome.kind !== "success") return yield* Effect.die("Expected success");
-      expect(
-        (unmountReceipt.outcome.value as { readonly projectId: string | null }).projectId,
-      ).toBeNull();
+      expect(unmountReceipt.outcome.value.projectId).toBeNull();
 
       // Rename, add member, change coordinator, and atomic coordinator removal via CommandAdmission.
       const renameReceipt = yield* dispatchCrud(
-        commandEnvelope(
-          "req-room-rename",
-          RoomRenameCommand,
-          { roomId, name: "Renamed via Dispatch", expectedRevision: 3 },
-          3,
-        ),
+        commandEnvelope("req-room-rename", RoomRenameCommand, {
+          roomId,
+          name: "Renamed via Dispatch",
+          expectedRevision: Revision.make(3),
+        }),
       );
       assert.equal(renameReceipt.outcome.kind, "success");
 
       const addReceipt = yield* dispatchCrud(
-        commandEnvelope(
-          "req-room-add",
-          RoomAddMemberCommand,
-          { roomId, botId: BOT_C, expectedRevision: 4 },
-          4,
-        ),
+        commandEnvelope("req-room-add", RoomAddMemberCommand, {
+          roomId,
+          botId: BOT_C,
+          expectedRevision: Revision.make(4),
+        }),
       );
       assert.equal(addReceipt.outcome.kind, "success");
 
       // Removing coordinator without successor via CommandAdmission returns an error receipt and keeps Room untouched.
       const blockedRemoveReceipt = yield* dispatchCrud(
-        commandEnvelope(
-          "req-room-remove-blocked",
-          RoomRemoveMemberCommand,
-          { roomId, botId: MAIN_BOT, expectedRevision: 5 },
-          5,
-        ),
+        commandEnvelope("req-room-remove-blocked", RoomRemoveMemberCommand, {
+          roomId,
+          botId: MAIN_BOT,
+          expectedRevision: Revision.make(5),
+        }),
       );
       assert.equal(blockedRemoveReceipt.outcome.kind, "error");
       if (blockedRemoveReceipt.outcome.kind === "error") {
@@ -471,34 +453,31 @@ it.effect(
       }
 
       const coordReceipt = yield* dispatchCrud(
-        commandEnvelope(
-          "req-room-coord",
-          RoomChangeCoordinatorCommand,
-          { roomId, coordinatorBotId: BOT_B, expectedRevision: 5 },
-          5,
-        ),
+        commandEnvelope("req-room-coord", RoomChangeCoordinatorCommand, {
+          roomId,
+          coordinatorBotId: BOT_B,
+          expectedRevision: Revision.make(5),
+        }),
       );
       assert.equal(coordReceipt.outcome.kind, "success");
 
       const removeMainReceipt = yield* dispatchCrud(
-        commandEnvelope(
-          "req-room-remove-ok",
-          RoomRemoveMemberCommand,
-          { roomId, botId: MAIN_BOT, expectedRevision: 6 },
-          6,
-        ),
+        commandEnvelope("req-room-remove-ok", RoomRemoveMemberCommand, {
+          roomId,
+          botId: MAIN_BOT,
+          expectedRevision: Revision.make(6),
+        }),
       );
       assert.equal(removeMainReceipt.outcome.kind, "success");
 
       // Idempotent replay with same requestId returns exact stored receipt without duplicating writes.
       assert.deepEqual(
         yield* dispatchCrud(
-          commandEnvelope(
-            "req-room-remove-ok",
-            RoomRemoveMemberCommand,
-            { roomId, botId: MAIN_BOT, expectedRevision: 6 },
-            6,
-          ),
+          commandEnvelope("req-room-remove-ok", RoomRemoveMemberCommand, {
+            roomId,
+            botId: MAIN_BOT,
+            expectedRevision: Revision.make(6),
+          }),
         ),
         removeMainReceipt,
       );

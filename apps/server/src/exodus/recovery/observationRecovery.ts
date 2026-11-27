@@ -275,9 +275,9 @@ const settlePendingWakeRow = Effect.fnUntraced(function* (
 const trySettleWakeReceiptOrUnknown = Effect.fn("ObservationRecovery.settleWakeReceiptOrUnknown")(
   function* (startedAt: string, wake: PendingWakeRow) {
     const sql = yield* SqlClient.SqlClient;
-    const receipt = yield* readReceipt(sql, RequestId.make(`observation:${wake.deliveryId}`));
-    if (receipt !== undefined) {
-      const classified = classifyReceiptOutcome(receipt, wake.executionRef);
+    const stored = yield* readReceipt(sql, RequestId.make(`observation:${wake.deliveryId}`));
+    if (stored !== undefined) {
+      const classified = classifyReceiptOutcome(stored.receipt, wake.executionRef);
       if (classified.status === "unknown") {
         const restoredRef = yield* restoreDurableExecutionRefInTx(wake);
         if (restoredRef !== null) {

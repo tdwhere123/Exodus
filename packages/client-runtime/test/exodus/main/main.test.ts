@@ -102,7 +102,6 @@ describe("main client-runtime envelopes and selectors", () => {
       }),
     ).toEqual({
       requestId: "req-stop",
-      expectedVersion: null,
       command: MainStopRunCommand,
       payload: {
         botId,
@@ -122,7 +121,6 @@ describe("main client-runtime envelopes and selectors", () => {
       }),
     ).toEqual({
       requestId: "req-edit",
-      expectedVersion: null,
       command: MainEditQueuedItemCommand,
       payload: {
         botId,
@@ -141,7 +139,6 @@ describe("main client-runtime envelopes and selectors", () => {
       }),
     ).toEqual({
       requestId: "req-cancel",
-      expectedVersion: null,
       command: MainCancelQueuedItemCommand,
       payload: {
         botId,
@@ -160,7 +157,6 @@ describe("main client-runtime envelopes and selectors", () => {
       }),
     ).toEqual({
       requestId: "req-promote",
-      expectedVersion: null,
       command: MainPromoteQueuedItemToSteerCommand,
       payload: {
         botId,

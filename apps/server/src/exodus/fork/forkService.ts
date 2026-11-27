@@ -40,6 +40,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import { OrchestratorV2 } from "../../orchestration-v2/commands/Orchestrator.ts";
 import { StrictNativeForkRequested } from "../../orchestration-v2/commands/thread/contextTransferState.ts";
@@ -51,10 +52,14 @@ import { ProjectStoreV2 } from "../../orchestration-v2/projects/ProjectStore.ts"
 import { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
-import { CommandAdmission } from "../admission/CommandAdmission.ts";
+import {
+  type AdmissionWrite,
+  CommandAdmission,
+  type PreconditionError,
+} from "../admission/CommandAdmission.ts";
 import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import { readBotById } from "../bots/botStore.ts";
-import { fingerprintRequest, readReceipt } from "../persistence/CommandReceipts.ts";
+import { fingerprintRequest, isCommandReceiptFor, readReceipt } from "../persistence/CommandReceipts.ts";
 import { ExecutionSkillCatalog } from "../runtime/skillResolution.ts";
 import { writeBringBackConclusionInTx } from "./forkBringBack.ts";
 import {
@@ -84,7 +89,6 @@ export interface ForkStateView {
 }
 
 const decodeCreateResult = Schema.decodeUnknownEffect(ForkCreateResult);
-const encodeCreateResult = Schema.encodeEffect(ForkCreateResult);
 const decodeUpdateModelResult = Schema.decodeUnknownEffect(ForkUpdateModelOverrideResult);
 const decodeSendResult = Schema.decodeUnknownEffect(ForkSendMessageResult);
 const decodeBringBackResult = Schema.decodeUnknownEffect(ForkBringBackConclusionResult);
@@ -179,21 +183,25 @@ const make = Effect.gen(function* () {
   );
 
   const checkExistingCreateNativeReceipt = Effect.fn("ExodusForkService.checkCreateNativeReceipt")(
-    function* (envelope: CommandEnvelope) {
+    function* (envelope: CommandEnvelope<typeof ForkCreateNativeCommand>) {
       const stored = yield* readReceipt(sql, envelope.requestId).pipe(
         Effect.mapError(
           (cause) => new ForkCommandError({ reason: "internal_fault", detail: String(cause) }),
         ),
       );
       if (stored === undefined) return undefined;
-      const { requestDigest, payloadHash, ...receipt } = stored;
       const fingerprint = fingerprintRequest(envelope);
-      if (requestDigest !== fingerprint.requestDigest || payloadHash !== fingerprint.payloadHash) {
+      if (
+        stored.requestDigest !== fingerprint.requestDigest ||
+        stored.payloadHash !== fingerprint.payloadHash ||
+        !isCommandReceiptFor(stored.receipt, ForkCreateNativeCommand)
+      ) {
         return yield* new ForkCommandError({
           reason: "request_conflict",
           commandError: { _tag: "request_conflict", requestId: envelope.requestId },
         });
       }
+      const receipt = stored.receipt;
       if (receipt.outcome.kind === "error") {
         return receipt;
       }
@@ -227,20 +235,15 @@ const make = Effect.gen(function* () {
         fork: live.fork,
         binding: live.binding,
       };
-      const encoded = yield* encodeCreateResult(nextResult).pipe(
-        Effect.mapError(
-          (cause) => new ForkCommandError({ reason: "internal_fault", detail: String(cause) }),
-        ),
-      );
       return {
         ...receipt,
-        outcome: { kind: "success" as const, value: encoded as CommandEnvelope["payload"] },
-      };
+        outcome: { kind: "success" as const, value: nextResult },
+      } satisfies CommandReceipt<typeof ForkCreateNativeCommand>;
     },
   );
 
   const admitCreateNative = Effect.fn("ExodusForkService.admitCreateNative")(function* (
-    envelope: CommandEnvelope,
+    envelope: CommandEnvelope<typeof ForkCreateNativeCommand>,
   ) {
     return yield* nativeCreation.withPermit(
       Effect.gen(function* () {
@@ -270,8 +273,13 @@ const make = Effect.gen(function* () {
             commandError: { _tag: "request_conflict", requestId },
           });
         const targetInvalidated = { _tag: "target_invalidated" } as const;
-        const admit = (write: Parameters<typeof admission.admit>[1]) =>
-          admission.admit(envelope, write).pipe(Effect.mapError(mapCommandError));
+        const admit = (
+          write: Effect.Effect<
+            AdmissionWrite<typeof ForkCreateNativeCommand>,
+            PreconditionError | SqlError,
+            SqlClient.SqlClient
+          >,
+        ) => admission.admit(envelope, write).pipe(Effect.mapError(mapCommandError));
 
         const priorPlan = yield* readPlanReceipt;
         if (
@@ -337,9 +345,8 @@ const make = Effect.gen(function* () {
     "ExodusForkService.createNative",
   )(function* (input) {
     const requestId = makeRequestId(input.requestId);
-    const envelope: CommandEnvelope = {
+    const envelope: CommandEnvelope<typeof ForkCreateNativeCommand> = {
       requestId,
-      expectedVersion: null,
       command: ForkCreateNativeCommand,
       payload: {
         originConversationId: input.originConversationId,
@@ -348,14 +355,14 @@ const make = Effect.gen(function* () {
         ...(input.targetProjectId === undefined ? {} : { targetProjectId: input.targetProjectId }),
         ...(input.title === undefined ? {} : { title: input.title }),
         ...(input.modelOverride === undefined ? {} : { modelOverride: input.modelOverride }),
-      } as CommandEnvelope["payload"],
+      },
     };
     const receipt = yield* admitCreateNative(envelope);
     return yield* decodeReceiptOutcome(receipt, decodeCreateResult);
   });
 
   const admitSummaryContinuation = Effect.fn("ExodusForkService.admitSummaryContinuation")(
-    function* (envelope: CommandEnvelope) {
+    function* (envelope: CommandEnvelope<typeof ForkCreateSummaryContinuationCommand>) {
       const existing = yield* readReceipt(sql, envelope.requestId).pipe(
         Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
       );
@@ -393,9 +400,8 @@ const make = Effect.gen(function* () {
   const createSummaryContinuation: ForkService["Service"]["createSummaryContinuation"] = Effect.fn(
     "ExodusForkService.createSummaryContinuation",
   )(function* (input) {
-    const envelope: CommandEnvelope = {
+    const envelope: CommandEnvelope<typeof ForkCreateSummaryContinuationCommand> = {
       requestId: makeRequestId(input.requestId),
-      expectedVersion: null,
       command: ForkCreateSummaryContinuationCommand,
       payload: {
         originConversationId: input.originConversationId,
@@ -409,7 +415,7 @@ const make = Effect.gen(function* () {
         ...(input.confirmedCompactionId === undefined
           ? {}
           : { confirmedCompactionId: input.confirmedCompactionId }),
-      } as CommandEnvelope["payload"],
+      },
     };
     const receipt = yield* admitSummaryContinuation(envelope).pipe(
       Effect.mapError(mapCommandError),
@@ -420,15 +426,14 @@ const make = Effect.gen(function* () {
   const updateModelOverride: ForkService["Service"]["updateModelOverride"] = Effect.fn(
     "ExodusForkService.updateModelOverride",
   )(function* (input) {
-    const envelope: CommandEnvelope = {
+    const envelope: CommandEnvelope<typeof ForkUpdateModelOverrideCommand> = {
       requestId: makeRequestId(input.requestId),
-      expectedVersion: input.expectedVersion,
       command: ForkUpdateModelOverrideCommand,
       payload: {
         forkConversationId: input.forkConversationId,
         modelOverride: input.modelOverride,
         expectedVersion: input.expectedVersion,
-      } as CommandEnvelope["payload"],
+      },
     };
     const receipt = yield* admission
       .admit(envelope, handleUpdateForkModelOverride(envelope))
@@ -439,9 +444,8 @@ const make = Effect.gen(function* () {
   const sendMessage: ForkService["Service"]["sendMessage"] = Effect.fn(
     "ExodusForkService.sendMessage",
   )(function* (input) {
-    const envelope: CommandEnvelope = {
+    const envelope: CommandEnvelope<typeof ForkSendMessageCommand> = {
       requestId: makeRequestId(input.requestId),
-      expectedVersion: null,
       command: ForkSendMessageCommand,
       payload: {
         forkConversationId: input.forkConversationId,
@@ -453,7 +457,7 @@ const make = Effect.gen(function* () {
         ...(input.heldQueueDisposition === undefined
           ? {}
           : { heldQueueDisposition: input.heldQueueDisposition }),
-      } as CommandEnvelope["payload"],
+      },
     };
     const receipt = yield* admission
       .admit(envelope, handleForkSendMessage(envelope, deps))
@@ -464,15 +468,14 @@ const make = Effect.gen(function* () {
   const bringBackConclusion: ForkService["Service"]["bringBackConclusion"] = Effect.fn(
     "ExodusForkService.bringBackConclusion",
   )(function* (input) {
-    const envelope: CommandEnvelope = {
+    const envelope: CommandEnvelope<typeof ForkBringBackConclusionCommand> = {
       requestId: makeRequestId(input.requestId),
-      expectedVersion: null,
       command: ForkBringBackConclusionCommand,
       payload: {
         forkConversationId: input.forkConversationId,
         citedSource: input.citedSource,
         ...(input.note === undefined ? {} : { note: input.note }),
-      } as CommandEnvelope["payload"],
+      },
     };
     const receipt = yield* admission
       .admit(envelope, writeBringBackConclusionInTx(envelope, authorization, positions), eventSink)
@@ -480,28 +483,33 @@ const make = Effect.gen(function* () {
     return yield* decodeReceiptOutcome(receipt, decodeBringBackResult);
   });
 
-  const dispatch: ForkService["Service"]["dispatch"] = Effect.fn("ExodusForkService.dispatch")(
-    function* (envelope) {
-      switch (envelope.command) {
-        case ForkCreateNativeCommand:
-          return yield* admitCreateNative(envelope).pipe(Effect.mapError(toCommandError));
-        case ForkCreateSummaryContinuationCommand:
-          return yield* admitSummaryContinuation(envelope);
-        case ForkUpdateModelOverrideCommand:
-          return yield* admission.admit(envelope, handleUpdateForkModelOverride(envelope));
-        case ForkSendMessageCommand:
-          return yield* admission.admit(envelope, handleForkSendMessage(envelope, deps));
-        case ForkBringBackConclusionCommand:
-          return yield* admission.admit(
-            envelope,
-            writeBringBackConclusionInTx(envelope, authorization, positions),
-            eventSink,
-          );
-        default:
-          return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
-      }
-    },
-  );
+  const dispatchImpl = Effect.fn("ExodusForkService.dispatch")(function* (
+    envelope: CommandEnvelope<ForkCommandTag>,
+  ): Effect.fn.Return<CommandReceipt<ForkCommandTag>, CommandError> {
+    switch (envelope.command) {
+      case ForkCreateNativeCommand:
+        return yield* admitCreateNative(envelope).pipe(Effect.mapError(toCommandError));
+      case ForkCreateSummaryContinuationCommand:
+        return yield* admitSummaryContinuation(envelope);
+      case ForkUpdateModelOverrideCommand:
+        return yield* admission.admit(envelope, handleUpdateForkModelOverride(envelope));
+      case ForkSendMessageCommand:
+        return yield* admission.admit(envelope, handleForkSendMessage(envelope, deps));
+      case ForkBringBackConclusionCommand:
+        return yield* admission.admit(
+          envelope,
+          writeBringBackConclusionInTx(envelope, authorization, positions),
+          eventSink,
+        );
+    }
+  });
+
+  function dispatch<K extends ForkCommandTag>(
+    envelope: CommandEnvelope<K>,
+  ): Effect.Effect<CommandReceipt<K>, CommandError>;
+  function dispatch(envelope: CommandEnvelope<ForkCommandTag>) {
+    return dispatchImpl(envelope);
+  }
 
   return {
     getFork,
@@ -514,13 +522,22 @@ const make = Effect.gen(function* () {
   };
 });
 
+export type ForkCommandTag =
+  | typeof ForkCreateNativeCommand
+  | typeof ForkCreateSummaryContinuationCommand
+  | typeof ForkUpdateModelOverrideCommand
+  | typeof ForkSendMessageCommand
+  | typeof ForkBringBackConclusionCommand;
+
 export class ForkService extends Context.Service<
   ForkService,
   {
     readonly getFork: (
       forkConversationId: ConversationId,
     ) => Effect.Effect<ForkStateView | null, CommandError>;
-    readonly dispatch: (envelope: CommandEnvelope) => Effect.Effect<CommandReceipt, CommandError>;
+    readonly dispatch: <K extends ForkCommandTag>(
+      envelope: CommandEnvelope<K>,
+    ) => Effect.Effect<CommandReceipt<K>, CommandError>;
     readonly createNative: (input: {
       readonly requestId?: RequestId;
       readonly originConversationId: ConversationId;

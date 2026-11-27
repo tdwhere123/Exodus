@@ -12,12 +12,14 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   BindingId,
   BotId,
+  type CommandEnvelope,
   DeliveryId,
   MessageId,
   RequestId,
   RoomCancelDeliveryCommand,
   RoomRetryDeliveryCommand,
   RoomStopMemberRunCommand,
+  SetBotSkillsConfigCommand,
   SourceId,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
@@ -38,7 +40,7 @@ import { admissionLayer } from "../../admission/Admission.testkit.ts";
 import { CommandAdmission } from "../../../../src/exodus/admission/CommandAdmission.ts";
 import { createRoomInTx } from "../../../../src/exodus/rooms/crud/roomStore.ts";
 import { roomDeliveryCommandId, roomNativeMessageId } from "../../../../src/exodus/rooms/admission/roomAdmission.ts";
-import { roomDeliveryCommandHandlers } from "../../../../src/exodus/rooms/delivery/roomDeliveryCommands.ts";
+import { dispatchRoomDeliveryCommand } from "../../../../src/exodus/rooms/delivery/roomDeliveryCommands.ts";
 import { dispatchRoomDelivery, readRoomDelivery } from "../../../../src/exodus/rooms/delivery/roomDeliveryControl.ts";
 import {
   ExodusDispatchEffect,
@@ -97,12 +99,20 @@ const seed = Effect.fn("RoomDeliveryTest.seed")(function* () {
       memberBotIds: [b],
     }),
   );
-  const command = (type: string, extra: Record<string, string>) => ({
-    command: type,
-    requestId: RequestId.make(type),
-    expectedVersion: null,
-    payload: { roomId: room.roomId, ...extra },
-  });
+  const command = <
+    K extends
+      | typeof RoomCancelDeliveryCommand
+      | typeof RoomRetryDeliveryCommand
+      | typeof RoomStopMemberRunCommand,
+  >(
+    type: K,
+    extra: Omit<CommandEnvelope<K>["payload"], "roomId">,
+  ): CommandEnvelope<K> =>
+    ({
+      command: type,
+      requestId: RequestId.make(type),
+      payload: { roomId: room.roomId, ...extra },
+    }) as CommandEnvelope<K>;
   const fixture = [a, b].map((botId) => {
     const deliveryId = DeliveryId.make(`delivery:${botId}`);
     const commandId = roomDeliveryCommandId(deliveryId, 0);
@@ -132,9 +142,9 @@ const seed = Effect.fn("RoomDeliveryTest.seed")(function* () {
   yield* admission.admit(
     {
       requestId,
-      command: "fixture.delivery",
+      command: SetBotSkillsConfigCommand,
       expectedVersion: null,
-      payload: null,
+      payload: { botId: a, skills: [] },
     },
     Effect.gen(function* () {
       yield* sql`
@@ -171,7 +181,7 @@ const seed = Effect.fn("RoomDeliveryTest.seed")(function* () {
           'accepted', 1, ${when}, ${when})
       `;
       }
-      return { value: null, changes: [], effects: fixture };
+      return { value: [], changes: [], effects: fixture };
     }),
   );
   return { sql, command, first: fixture[0]!, second: fixture[1]! };
@@ -225,7 +235,7 @@ const effects = Effect.fn("RoomDeliveryTest.effects")(function* () {
 it.effect("cancels only the pending effect for the target recipient", () =>
   Effect.gen(function* () {
     const { first, second, command } = yield* seed();
-    const result = yield* roomDeliveryCommandHandlers.get(RoomCancelDeliveryCommand)!(
+    const result = yield* dispatchRoomDeliveryCommand(
       command(RoomCancelDeliveryCommand, { deliveryId: first.deliveryId }),
     );
     assert.equal(result.outcome.kind, "success");
@@ -266,7 +276,7 @@ it.effect("repairs an unknown delivery from the native receipt without a duplica
     const [effect] = yield* effects();
     const [reference] = nativeCommandReferences(effect!);
     yield* sql`UPDATE exodus_recipient_deliveries SET status = 'unknown' WHERE delivery_id = ${first.deliveryId}`;
-    const retry = roomDeliveryCommandHandlers.get(RoomRetryDeliveryCommand)!;
+    const retry = dispatchRoomDeliveryCommand;
     const request = command(RoomRetryDeliveryCommand, { deliveryId: first.deliveryId });
     const unknown = yield* Effect.flip(retry(request));
     assert.equal(unknown._tag, "unknown_outcome");
@@ -298,7 +308,7 @@ it.effect("reconciles a rejected delivery to its durably accepted native run", (
       accepted: true,
     });
     yield* sql`UPDATE exodus_recipient_deliveries SET status = 'rejected' WHERE delivery_id = ${first.deliveryId}`;
-    const receipt = yield* roomDeliveryCommandHandlers.get(RoomRetryDeliveryCommand)!(
+    const receipt = yield* dispatchRoomDeliveryCommand(
       command(RoomRetryDeliveryCommand, { deliveryId: first.deliveryId }),
     );
     assert.equal(receipt.outcome.kind, "success");
@@ -322,7 +332,7 @@ it.effect("rejects a stop request naming another member's active run", () =>
       VALUES (${runId}, ${second.threadId}, 1, 'pi', 'running', ${when},
         json_object('activeAttemptId', 'active-attempt'))
     `;
-    const stop = roomDeliveryCommandHandlers.get(RoomStopMemberRunCommand)!;
+    const stop = dispatchRoomDeliveryCommand;
     const wrong = yield* Effect.flip(stop(command(RoomStopMemberRunCommand, { botId: a, runId })));
     assert.equal(wrong._tag, "target_invalidated");
     assert.equal((yield* readRoomDelivery(first))?.status, "accepted");
@@ -387,12 +397,20 @@ it.effect("reserves Room control requests before native effects and reconciles r
       ) {
         const request = nativeCommand.type === "run.interrupt" ? stopRequest : cancelRequest;
         // Race another command at the last boundary before the native mutation.
-        const conflict = yield* admission
-          .admit(
-            { ...request, command: "fixture.conflict" },
-            Effect.die("A different fingerprint may not enter its write"),
-          )
-          .pipe(Effect.flip, Effect.orDie);
+        const conflict =
+          nativeCommand.type === "run.interrupt"
+            ? yield* admission
+                .admit(
+                  { ...cancelRequest, requestId: request.requestId },
+                  Effect.die("A different fingerprint may not enter its write"),
+                )
+                .pipe(Effect.flip, Effect.orDie)
+            : yield* admission
+                .admit(
+                  { ...stopRequest, requestId: request.requestId },
+                  Effect.die("A different fingerprint may not enter its write"),
+                )
+                .pipe(Effect.flip, Effect.orDie);
         assert.deepEqual(conflict, { _tag: "request_conflict", requestId: request.requestId });
         const [nativeReceipt] = yield* sql`
           SELECT 1 FROM orchestration_command_receipts WHERE command_id = ${nativeCommand.commandId}
@@ -402,7 +420,7 @@ it.effect("reserves Room control requests before native effects and reconciles r
         return yield* native.dispatch(nativeCommand);
       }),
     });
-    const stop = roomDeliveryCommandHandlers.get(RoomStopMemberRunCommand)!;
+    const stop = dispatchRoomDeliveryCommand;
     const receipt = yield* stop(stopRequest).pipe(Effect.provide(dependencies));
     assert.equal(receipt.outcome.kind, "success");
     assert.equal(
@@ -410,7 +428,7 @@ it.effect("reserves Room control requests before native effects and reconciles r
       "user_stop",
     );
     assert.deepEqual(yield* stop(stopRequest).pipe(Effect.provide(dependencies)), receipt);
-    const cancel = roomDeliveryCommandHandlers.get(RoomCancelDeliveryCommand)!;
+    const cancel = dispatchRoomDeliveryCommand;
     yield* sql`
       CREATE TRIGGER fail_room_control_finalization
       BEFORE UPDATE OF outcome_json ON exodus_command_receipts
@@ -453,7 +471,7 @@ it.effect("keeps a hold established after a Room delivery was admitted", () =>
       threadId: first.threadId,
       modelSelection: { instanceId: pi, model: "fixture/model" },
     });
-    const stop = roomDeliveryCommandHandlers.get(RoomStopMemberRunCommand)!;
+    const stop = dispatchRoomDeliveryCommand;
     const receipt = yield* stop(
       command(RoomStopMemberRunCommand, { botId: a, runId: active.id }),
     ).pipe(Effect.provide(Layer.mock(ThreadManagementService)({ dispatch: native.dispatch })));

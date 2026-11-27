@@ -6,8 +6,14 @@ import type {
 } from "@exodus/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import type * as Schema from "effect/Schema";
+import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
+
+export class PullRequestWatchFactCommitError extends Schema.TaggedError<PullRequestWatchFactCommitError>()(
+  "PullRequestWatchFactCommitError",
+  { message: Schema.String },
+) {}
 
 export interface PullRequestWatchFactBatch {
   readonly commandId: CommandId;
@@ -28,7 +34,16 @@ export const PullRequestWatchFactCommitParticipant = Context.Reference<
   (
     events: ReadonlyArray<OrchestrationV2DomainEvent>,
     batch: PullRequestWatchFactBatch,
-  ) => Effect.Effect<void, unknown, SqlClient.SqlClient>
+  ) => Effect.Effect<
+    void,
+    PullRequestWatchFactCommitError | SqlError | Schema.SchemaError,
+    SqlClient.SqlClient
+  >
 >("@exodus/server/orchestration-v2/PullRequestWatchFactCommitParticipant", {
-  defaultValue: () => () => Effect.fail(new Error("The PR watch fact writer is unavailable.")),
+  defaultValue: () => () =>
+    Effect.fail(
+      new PullRequestWatchFactCommitError({
+        message: "The PR watch fact writer is unavailable.",
+      }),
+    ),
 });

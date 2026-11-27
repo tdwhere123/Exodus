@@ -6,15 +6,14 @@ import {
   type Bot,
   type BotBatchCreateItem,
   type BotBatchCreateResultCard,
-  type BotCommandActor,
   type BotId,
   type BotModelReadiness,
   type BotSkillConfig,
   type BotSkillToggle,
-  type CommandEnvelope,
   type CommandError,
   type CreateBotResult,
   type DomainProjectionChange,
+  type EntityVersion,
   type PiModelSelection,
   type RequestId,
   type SetMainBotResult,
@@ -71,24 +70,24 @@ export class BotService extends Context.Service<
     readonly renameBot: (input: {
       readonly botId: BotId;
       readonly name: string;
-      readonly expectedVersion?: CommandEnvelope["expectedVersion"];
+      readonly expectedVersion?: EntityVersion | null;
       readonly requestId?: RequestId | null;
     }) => Effect.Effect<Bot, CommandError>;
     readonly updateAvatar: (input: {
       readonly botId: BotId;
       readonly avatar: string | null;
-      readonly expectedVersion?: CommandEnvelope["expectedVersion"];
+      readonly expectedVersion?: EntityVersion | null;
       readonly requestId?: RequestId | null;
     }) => Effect.Effect<Bot, CommandError>;
     readonly updateDefaultModel: (input: {
       readonly botId: BotId;
       readonly defaultModel: PiModelSelection | null;
-      readonly expectedVersion?: CommandEnvelope["expectedVersion"];
+      readonly expectedVersion?: EntityVersion | null;
       readonly requestId?: RequestId | null;
     }) => Effect.Effect<Bot, CommandError>;
     readonly setMainBot: (input: {
       readonly botId: BotId;
-      readonly expectedVersion?: CommandEnvelope["expectedVersion"];
+      readonly expectedVersion?: EntityVersion | null;
       readonly requestId?: RequestId | null;
     }) => Effect.Effect<SetMainBotResult, CommandError>;
     readonly batchCreateBots: (input: {
@@ -100,22 +99,19 @@ export class BotService extends Context.Service<
     }) => Effect.Effect<BotBatchCreateResultCard, CommandError>;
     readonly retryFailedBatch: (input: {
       readonly batchRequestId: RequestId;
-      readonly actor: BotCommandActor;
       readonly items?: ReadonlyArray<BotBatchCreateItem>;
     }) => Effect.Effect<BotBatchCreateResultCard, CommandError>;
     readonly setSkillEnabled: (input: {
       readonly botId: BotId;
       readonly skillId: SkillId;
       readonly enabled: boolean;
-      readonly actor: BotCommandActor;
-      readonly expectedVersion?: CommandEnvelope["expectedVersion"];
+      readonly expectedVersion?: EntityVersion | null;
       readonly requestId?: RequestId | null;
     }) => Effect.Effect<BotSkillConfig, CommandError>;
     readonly setSkillsConfig: (input: {
       readonly botId: BotId;
       readonly skills: ReadonlyArray<BotSkillToggle>;
-      readonly actor: BotCommandActor;
-      readonly expectedVersion?: CommandEnvelope["expectedVersion"];
+      readonly expectedVersion?: EntityVersion | null;
       readonly requestId?: RequestId | null;
     }) => Effect.Effect<ReadonlyArray<BotSkillConfig>, CommandError>;
     readonly getModelReadiness: (
@@ -372,7 +368,6 @@ function makeBatchOps(
       );
     }),
     retryFailedBatch: Effect.fn("BotService.retryFailedBatch")(function* (input) {
-      if (input.actor.kind !== "user") return yield* Effect.fail({ _tag: "permission_denied" } as const);
       const { failedItems } = yield* readRetryItems(input).pipe(
         Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(mapSqlError),
       );
@@ -403,9 +398,6 @@ function makeSkillOps(
       commitWrite(
         input.requestId ?? null,
         Effect.gen(function* () {
-          if (input.actor.kind !== "user") {
-            return yield* Effect.fail({ _tag: "permission_denied" as const });
-          }
           const { config, changes } = yield* setBotSkillEnabledInTx({
             botId: input.botId,
             skillId: input.skillId,
@@ -420,9 +412,6 @@ function makeSkillOps(
       commitWrite(
         input.requestId ?? null,
         Effect.gen(function* () {
-          if (input.actor.kind !== "user") {
-            return yield* Effect.fail({ _tag: "permission_denied" as const });
-          }
           const { configs, changes } = yield* setBotSkillsConfigInTx({
             botId: input.botId,
             skills: input.skills,

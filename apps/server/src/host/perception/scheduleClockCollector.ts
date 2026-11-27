@@ -46,7 +46,7 @@ const intervalMs = (schedule: typeof interval.Type) =>
 
 function instantAt(epochMs: number): ObservationInstant | null {
   return epochMs >= minimumInstant && epochMs <= maximumInstant
-    ? new Date(epochMs).toISOString()
+    ? DateTime.formatIso(DateTime.makeUnsafe(epochMs))
     : null;
 }
 
@@ -131,8 +131,8 @@ function findSkippedOccurrences(
     const firstMs = Date.parse(first);
     const latestMs = firstMs + Math.floor((DateTime.toEpochMillis(now) - firstMs) / step) * step;
     return {
-      latest: new Date(latestMs).toISOString(),
-      previous: new Date(latestMs - step).toISOString(),
+      latest: DateTime.formatIso(DateTime.makeUnsafe(latestMs)),
+      previous: DateTime.formatIso(DateTime.makeUnsafe(latestMs - step)),
     };
   }
   const latest = findFixedOccurrence(schedule, now, -1) ?? overflow;

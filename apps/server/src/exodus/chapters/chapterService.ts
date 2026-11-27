@@ -26,7 +26,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import type { CommandAdmission } from "../admission/CommandAdmission.ts";
+import type { CommandWrite } from "../admission/CommandAdmission.ts";
 import * as DomainEvents from "../persistence/DomainEvents.ts";
 import {
   eligibleBindingKindForConversation,
@@ -66,7 +66,6 @@ const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const decodeCreateMark = Schema.decodeUnknownEffect(CreateChapterMarkPayload);
 const decodeRenameMark = Schema.decodeUnknownEffect(RenameChapterMarkPayload);
 const decodeDeleteMark = Schema.decodeUnknownEffect(DeleteChapterMarkPayload);
-const encodeAnchor = Schema.encodeEffect(ChapterAnchor);
 const decodeIsoDateTimeOption = Schema.decodeUnknownOption(Schema.DateTimeUtcFromString);
 
 function summarizeCompactionPreview(summaryText: string): string {
@@ -516,21 +515,21 @@ const recordCompactionHintMarkerInTx = Effect.fn("ExodusChapterService.recordCom
   },
 );
 
-type ChapterCommandWrite = Parameters<CommandAdmission["Service"]["admit"]>[1];
-
-function encodeAnchorWriteValue(result: ChapterMutationResult) {
-  return encodeAnchor(result.anchor).pipe(
-    Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
-    Effect.map((encoded) => ({
-      value: encoded as CommandEnvelope["payload"],
-      changes: result.changes,
-      effects: [],
-    })),
-  );
+function toAnchorAdmissionWrite(result: ChapterMutationResult) {
+  return {
+    value: result.anchor,
+    changes: result.changes,
+    effects: [] as const,
+  };
 }
 
-const handleCreateMarkCommand = Effect.fn("ExodusChapterCommands.createMark")(function* (
-  envelope: Parameters<CommandAdmission["Service"]["admit"]>[0],
+export type ChapterCommandTag =
+  | typeof ChapterCreateMarkCommand
+  | typeof ChapterRenameMarkCommand
+  | typeof ChapterDeleteMarkCommand;
+
+const applyCreateMarkCommand = Effect.fn("ExodusChapterCommands.createMark")(function* (
+  envelope: CommandEnvelope<typeof ChapterCreateMarkCommand>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const payload = yield* decodeCreateMark(envelope.payload).pipe(
@@ -544,23 +543,16 @@ const handleCreateMarkCommand = Effect.fn("ExodusChapterCommands.createMark")(fu
   }).pipe(
     Effect.catchTags({ SchemaError: () => Effect.fail({ _tag: "internal_fault" } as const) }),
   );
-  return yield* encodeAnchorWriteValue(result);
+  return toAnchorAdmissionWrite(result);
 });
 
-const handleRenameMarkCommand = Effect.fn("ExodusChapterCommands.renameMark")(function* (
-  envelope: Parameters<CommandAdmission["Service"]["admit"]>[0],
+const applyRenameMarkCommand = Effect.fn("ExodusChapterCommands.renameMark")(function* (
+  envelope: CommandEnvelope<typeof ChapterRenameMarkCommand>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const payload = yield* decodeRenameMark(envelope.payload).pipe(
     Effect.mapError(() => ({ _tag: "target_invalidated" }) as const),
   );
-  if (envelope.expectedVersion !== null && envelope.expectedVersion !== payload.expectedVersion) {
-    return yield* Effect.fail({
-      _tag: "version_conflict",
-      expectedVersion: envelope.expectedVersion,
-      actualVersion: payload.expectedVersion,
-    } as const);
-  }
   const result = yield* renameChapterMarkInTx(sql, {
     anchorId: payload.anchorId,
     title: payload.title,
@@ -568,43 +560,40 @@ const handleRenameMarkCommand = Effect.fn("ExodusChapterCommands.renameMark")(fu
   }).pipe(
     Effect.catchTags({ SchemaError: () => Effect.fail({ _tag: "internal_fault" } as const) }),
   );
-  return yield* encodeAnchorWriteValue(result);
+  return toAnchorAdmissionWrite(result);
 });
 
-const handleDeleteMarkCommand = Effect.fn("ExodusChapterCommands.deleteMark")(function* (
-  envelope: Parameters<CommandAdmission["Service"]["admit"]>[0],
+const applyDeleteMarkCommand = Effect.fn("ExodusChapterCommands.deleteMark")(function* (
+  envelope: CommandEnvelope<typeof ChapterDeleteMarkCommand>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const payload = yield* decodeDeleteMark(envelope.payload).pipe(
     Effect.mapError(() => ({ _tag: "target_invalidated" }) as const),
   );
-  if (envelope.expectedVersion !== null && envelope.expectedVersion !== payload.expectedVersion) {
-    return yield* Effect.fail({
-      _tag: "version_conflict",
-      expectedVersion: envelope.expectedVersion,
-      actualVersion: payload.expectedVersion,
-    } as const);
-  }
   const result = yield* deleteUserMarkInTx(sql, {
     anchorId: payload.anchorId,
     expectedVersion: payload.expectedVersion,
   }).pipe(
     Effect.catchTags({ SchemaError: () => Effect.fail({ _tag: "internal_fault" } as const) }),
   );
-  return yield* encodeAnchorWriteValue(result);
+  return toAnchorAdmissionWrite(result);
 });
 
-export const chapterCommandHandlers: ReadonlyMap<
-  string,
-  (envelope: Parameters<CommandAdmission["Service"]["admit"]>[0]) => ChapterCommandWrite
-> = new Map<
-  string,
-  (envelope: Parameters<CommandAdmission["Service"]["admit"]>[0]) => ChapterCommandWrite
->([
-  [ChapterCreateMarkCommand, handleCreateMarkCommand],
-  [ChapterRenameMarkCommand, handleRenameMarkCommand],
-  [ChapterDeleteMarkCommand, handleDeleteMarkCommand],
-]);
+export function buildChapterCommandWrite<K extends ChapterCommandTag>(
+  envelope: CommandEnvelope<K>,
+): CommandWrite<K>;
+export function buildChapterCommandWrite(
+  envelope: CommandEnvelope<ChapterCommandTag>,
+): CommandWrite<ChapterCommandTag> {
+  switch (envelope.command) {
+    case ChapterCreateMarkCommand:
+      return applyCreateMarkCommand(envelope);
+    case ChapterRenameMarkCommand:
+      return applyRenameMarkCommand(envelope);
+    case ChapterDeleteMarkCommand:
+      return applyDeleteMarkCommand(envelope);
+  }
+}
 
 export class ChapterService extends Context.Service<
   ChapterService,

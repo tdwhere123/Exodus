@@ -10,6 +10,7 @@ import {
 import {
   CreateBotsToolName,
   EditAboutMeCommand,
+  EntityVersion,
   PERSONA_DOCUMENT_MAX_BYTES,
   RequestId,
   ResetPersonaDocumentCommand,
@@ -195,7 +196,6 @@ it.effect(
 
       const retried = yield* bots.retryFailedBatch({
         batchRequestId: batchReqId,
-        actor: { kind: "user" },
         items: [
           {
             itemKey: "helper-ok",
@@ -300,7 +300,6 @@ it.effect(
         botId: created.bot.botId,
         skillId: projSkillId,
         enabled: false,
-        actor: { kind: "user" },
       });
       const afterToggle = yield* bots.listAvailableSkills({
         botId: created.bot.botId,
@@ -379,7 +378,7 @@ it.effect(
       yield* grantBotProjectInTx({ botId: bot.botId, projectId: PROJECT_ALPHA });
       const switchReceipt = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:switch-alpha"),
-        expectedVersion: pos1,
+        expectedVersion: EntityVersion.make(1),
         command: SegmentSwitchProjectCommand,
         payload: { botId: bot.botId, projectId: PROJECT_ALPHA },
       });
@@ -566,7 +565,6 @@ it.effect(
 
       const edit1 = yield* dispatchAsHuman({
         requestId: makeRequestId("about-edit-1"),
-        expectedVersion: null,
         command: EditAboutMeCommand,
         payload: { expectedRevision: null, content: "Human profile v1" },
       });
@@ -577,7 +575,6 @@ it.effect(
 
       const edit2 = yield* dispatchAsHuman({
         requestId: makeRequestId("about-edit-2"),
-        expectedVersion: null,
         command: EditAboutMeCommand,
         payload: { expectedRevision: rev1, content: "Human profile v2" },
       });
@@ -648,7 +645,6 @@ it.effect(
       });
       const revertAbout = yield* dispatchAsHuman({
         requestId: makeRequestId("about-revert"),
-        expectedVersion: null,
         command: RevertPersonaDocumentCommand,
         payload: {
           selector: { kind: "about_me" },
@@ -663,7 +659,6 @@ it.effect(
 
       const resetHabits = yield* dispatchAsHuman({
         requestId: makeRequestId("habits-reset"),
-        expectedVersion: null,
         command: ResetPersonaDocumentCommand,
         payload: {
           selector: { kind: "self_habits", botId: bot.botId },

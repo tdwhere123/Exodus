@@ -228,7 +228,6 @@ it.live(
         const coordSend = yield* dispatch({
           command: RoomSendMessageCommand,
           requestId: RequestId.make("req-room-coord-default"),
-          expectedVersion: null,
           payload: { roomId: room.roomId, text: "Coordinate initial architecture" },
         } satisfies CommandEnvelope);
         expect(coordSend.outcome.kind).toBe("success");
@@ -269,7 +268,6 @@ it.live(
         const fanoutSend = yield* dispatch({
           command: RoomSendMessageCommand,
           requestId: RequestId.make("req-room-fanout"),
-          expectedVersion: null,
           payload: {
             roomId: room.roomId,
             text: "@Cedar @Birch inspect concurrency boundary",
@@ -365,7 +363,6 @@ it.live(
         const retryReceipt = yield* dispatch({
           command: RoomRetryDeliveryCommand,
           requestId: RequestId.make("req-room-retry-failed"),
-          expectedVersion: partialState.rejected.version,
           payload: {
             roomId: room.roomId,
             deliveryId: partialState.rejected.deliveryId,
@@ -393,7 +390,6 @@ it.live(
         const willowSend = yield* dispatch({
           command: RoomSendMessageCommand,
           requestId: RequestId.make("req-room-willow-history"),
-          expectedVersion: null,
           payload: {
             roomId: room.roomId,
             text: "@Willow summarize previous decisions",
@@ -518,7 +514,6 @@ it.live(
             payload: {
               botId,
               projectId: projId,
-              actor: { kind: "user" },
               reason: "Room test grant",
             },
           } satisfies CommandEnvelope);
@@ -532,7 +527,6 @@ it.live(
         yield* dispatch({
           command: RoomSendMessageCommand,
           requestId: RequestId.make("req-skills-projectless"),
-          expectedVersion: null,
           payload: {
             roomId: room.roomId,
             text: "@Cedar check skills projectless",
@@ -570,7 +564,6 @@ it.live(
         const mountReceipt = yield* dispatch({
           command: RoomSetProjectCommand,
           requestId: RequestId.make("req-mount-project"),
-          expectedVersion: room.revision,
           payload: { roomId: room.roomId, projectId: projId, expectedRevision: room.revision },
         } satisfies CommandEnvelope);
         expect(mountReceipt.outcome.kind).toBe("success");
@@ -579,7 +572,6 @@ it.live(
         yield* dispatch({
           command: RoomSendMessageCommand,
           requestId: RequestId.make("req-skills-mounted"),
-          expectedVersion: null,
           payload: {
             roomId: room.roomId,
             text: "@Cedar check mounted skills",
@@ -612,14 +604,12 @@ it.live(
           botId: cedar,
           skillId: disabledSkillId,
           enabled: false,
-          actor: { kind: "user" },
         });
 
         // Removing Cedar mid-reply stops live Pi run, preserves interrupted partial seq, and excludes partial from next prompt.
         const streaming = yield* dispatch({
           command: RoomSendMessageCommand,
           requestId: RequestId.make("req-cedar-streaming"),
-          expectedVersion: null,
           payload: {
             roomId: room.roomId,
             text: "@Cedar stream long thought",
@@ -675,7 +665,6 @@ it.live(
         const removal = {
           command: RoomRemoveMemberCommand,
           requestId: RequestId.make("req-remove-cedar-mid-reply"),
-          expectedVersion: Revision.make(2),
           payload: {
             roomId: room.roomId,
             botId: cedar,
@@ -717,7 +706,6 @@ it.live(
         yield* dispatch({
           command: RoomSendMessageCommand,
           requestId: RequestId.make("req-birch-followup"),
-          expectedVersion: null,
           payload: {
             roomId: room.roomId,
             text: "@Birch confirm official history",
@@ -743,13 +731,11 @@ it.live(
         yield* dispatch({
           command: RoomAddMemberCommand,
           requestId: RequestId.make("rejoin-cedar"),
-          expectedVersion: Revision.make(3),
           payload: { roomId: room.roomId, botId: cedar, expectedRevision: Revision.make(3) },
         });
         const rejoinedSend = yield* dispatch({
           command: RoomSendMessageCommand,
           requestId: RequestId.make("send-to-rejoined-cedar"),
-          expectedVersion: null,
           payload: {
             roomId: room.roomId,
             text: "Continue from the new binding",
@@ -783,7 +769,6 @@ it.live(
         yield* dispatch({
           command: RoomSendMessageCommand,
           requestId: RequestId.make("req-stop-birch-only"),
-          expectedVersion: null,
           payload: {
             roomId: room.roomId,
             text: "@Birch start stoppable run",
@@ -812,7 +797,6 @@ it.live(
         const held = yield* dispatch({
           command: RoomSendMessageCommand,
           requestId: RequestId.make("birch-queued-before-stop"),
-          expectedVersion: null,
           payload: {
             roomId: room.roomId,
             text: "Hold this Birch message",
@@ -836,7 +820,6 @@ it.live(
         const stopReceipt = yield* dispatch({
           command: RoomStopMemberRunCommand,
           requestId: RequestId.make("req-room-stop-birch"),
-          expectedVersion: null,
           payload: {
             roomId: room.roomId,
             botId: birch,
@@ -867,7 +850,6 @@ it.live(
           dispatch({
             command: RoomSendMessageCommand,
             requestId: RequestId.make("birch-invalid-send"),
-            expectedVersion: null,
             payload: { roomId: room.roomId, text: " ", mentions: [{ kind: "bot", botId: birch }] },
           }),
         );
@@ -881,7 +863,6 @@ it.live(
         const mixedSend = yield* dispatch({
           command: RoomSendMessageCommand,
           requestId: RequestId.make("room-send-while-birch-paused"),
-          expectedVersion: null,
           payload: {
             roomId: room.roomId,
             text: "Only Orchid should run",
@@ -929,7 +910,6 @@ it.live(
         const workerOriginSend = yield* dispatch({
           command: RoomSendMessageCommand,
           requestId: RequestId.make("req-birch-launch-worker"),
-          expectedVersion: null,
           payload: {
             roomId: room.roomId,
             text: "@Birch start restricted analysis worker",
@@ -1001,7 +981,6 @@ it.live(
         const unmountReceipt = yield* dispatch({
           command: RoomSetProjectCommand,
           requestId: RequestId.make("req-unmount-before-worker-finishes"),
-          expectedVersion: Revision.make(4),
           payload: { roomId: room.roomId, projectId: null, expectedRevision: Revision.make(4) },
         } satisfies CommandEnvelope);
         expect(unmountReceipt.outcome.kind).toBe("success");
@@ -1095,7 +1074,6 @@ it.live(
         yield* dispatch({
           command: RoomSendMessageCommand,
           requestId: RequestId.make("req-room-habit-turn"),
-          expectedVersion: null,
           payload: { roomId: room.roomId, text: "Remember concise Room summary habit" },
         } satisfies CommandEnvelope);
         yield* Effect.promise(() => roomHabitEntered.promise).pipe(Effect.timeout("15 seconds"));
@@ -1171,7 +1149,6 @@ it.live(
         yield* dispatch({
           command: RoomSendMessageCommand,
           requestId: RequestId.make("req-concurrent-room-turn"),
-          expectedVersion: null,
           payload: { roomId: room.roomId, text: "Concurrent Room execution test" },
         } satisfies CommandEnvelope);
         yield* Effect.promise(() => roomHoldEntered.promise).pipe(Effect.timeout("15 seconds"));

@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 
 import { AuthOrchestrationOperateScope } from "@exodus/contracts";
-import { CommandEnvelope, RequestId } from "@exodus/contracts/exodus";
+import { BotId, CommandEnvelope, RequestId } from "@exodus/contracts/exodus";
 
 import * as EnvironmentRegistry from "../../src/connection/registry.ts";
 import { createExodusDispatchCommand, makeCommandEnvelope, newRequestId } from "../../src/exodus/index.ts";
@@ -27,7 +27,7 @@ describe("command envelope", () => {
     const envelope = makeCommandEnvelope({
       requestId: "request-1",
       command: "bot.create",
-      payload: {},
+      payload: { name: "Orchid", identityColor: "sage" },
     });
     expect(dispatch.requiredScopes(envelope)).toEqual([AuthOrchestrationOperateScope]);
   });
@@ -40,35 +40,35 @@ describe("command envelope", () => {
       const envelope = makeCommandEnvelope({
         requestId,
         command: "bot.create",
-        payload: { name: "Orchid" },
+        payload: { name: "Orchid", identityColor: "sage" },
       });
       expect(envelope).toEqual({
         requestId,
-        expectedVersion: null,
         command: "bot.create",
-        payload: { name: "Orchid" },
+        payload: { name: "Orchid", identityColor: "sage" },
       });
       expect(decodeEnvelope(envelope)).toEqual(envelope);
     }).pipe(Effect.provide(SecureRandom.layerWebCrypto)),
   );
 
   it("keeps an expected version precondition on the envelope", () => {
+    const botId = BotId.make("bot-1");
     const envelope = makeCommandEnvelope({
       requestId: "request-1",
       expectedVersion: 4,
       command: "bot.rename",
-      payload: { name: "Cedar" },
+      payload: { botId, name: "Cedar" },
     });
     expect(envelope.expectedVersion).toBe(4);
     expect(decodeEnvelope(envelope)).toEqual(envelope);
   });
 
-  it("rejects a blank request id or command name", () => {
+  it("rejects blank ids, unknown commands, unexpected preconditions, and spoofed actor fields", () => {
     expect(() =>
       makeCommandEnvelope({
         requestId: "  ",
         command: "bot.create",
-        payload: {},
+        payload: { name: "Orchid", identityColor: "sage" },
       }),
     ).toThrow();
     expect(() =>
@@ -76,6 +76,27 @@ describe("command envelope", () => {
         requestId: "request-1",
         command: " ",
         payload: {},
+      }),
+    ).toThrow();
+    expect(() =>
+      makeCommandEnvelope({
+        requestId: "request-1",
+        expectedVersion: null,
+        command: "bot.create",
+        payload: { name: "Orchid", identityColor: "sage" },
+      }),
+    ).toThrow();
+    expect(() =>
+      makeCommandEnvelope({
+        requestId: "request-1",
+        expectedVersion: null,
+        command: "bot.setSkillEnabled",
+        payload: {
+          botId: "bot-1",
+          skillId: "pi_global:test",
+          enabled: true,
+          actor: { kind: "user" },
+        },
       }),
     ).toThrow();
   });

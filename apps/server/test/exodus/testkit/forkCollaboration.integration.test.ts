@@ -37,6 +37,8 @@ import {
   SourceId,
   ToolId,
   type CommandEnvelope,
+  type ConversationId,
+  type RoomId,
 } from "@exodus/contracts/exodus";
 import { AGENT_THREAD_ENV } from "@exodus/shared/host/env";
 import * as DateTime from "effect/DateTime";
@@ -282,7 +284,6 @@ it.live(
         });
         const aboutReceipt = yield* dispatch({
           requestId: RequestId.make("req-edit-about-me"),
-          expectedVersion: null,
           command: EditAboutMeCommand,
           payload: { expectedRevision: null, content: "EXODUS_FORK_ABOUT_ME_MARKER" },
         } satisfies CommandEnvelope);
@@ -296,7 +297,6 @@ it.live(
             botId: bot.botId,
             projectId: projA,
             reason: "Allow native Fork in Project A",
-            actor: { kind: "user" },
           },
         } satisfies CommandEnvelope);
         expect(grantA.outcome.kind).toBe("success");
@@ -309,7 +309,6 @@ it.live(
             path: globalEnabledPath,
           }),
           enabled: true,
-          actor: { kind: "user" },
         });
         yield* bots.setSkillEnabled({
           botId: bot.botId,
@@ -319,7 +318,6 @@ it.live(
             path: globalDisabledPath,
           }),
           enabled: false,
-          actor: { kind: "user" },
         });
         yield* bots.setSkillEnabled({
           botId: bot.botId,
@@ -329,7 +327,6 @@ it.live(
             path: projASkillPath,
           }),
           enabled: true,
-          actor: { kind: "user" },
         });
         yield* bots.setSkillEnabled({
           botId: bot.botId,
@@ -339,7 +336,6 @@ it.live(
             path: projBSkillPath,
           }),
           enabled: true,
-          actor: { kind: "user" },
         });
 
         const swReceipt = yield* dispatch({
@@ -396,7 +392,6 @@ it.live(
         const requestsBeforeFork = pi.endpoint.requestCount;
         const createFork = {
           requestId: RequestId.make("req-native-fork-cut-1"),
-          expectedVersion: null,
           command: ForkCreateNativeCommand,
           payload: {
             originConversationId: switched.conversationId,
@@ -468,7 +463,6 @@ it.live(
         // Send first Fork message via root CommandDispatch.
         const forkSend1Receipt = yield* dispatch({
           requestId: RequestId.make("req-fork-send-1"),
-          expectedVersion: null,
           command: ForkSendMessageCommand,
           payload: {
             forkConversationId: created.fork.forkConversationId,
@@ -578,7 +572,6 @@ it.live(
         // Independent model override changes Fork runs without mutating Bot default model.
         const overrideReceipt = yield* dispatch({
           requestId: RequestId.make("req-fork-model-override"),
-          expectedVersion: activeFork.fork.version,
           command: ForkUpdateModelOverrideCommand,
           payload: {
             forkConversationId: created.fork.forkConversationId,
@@ -593,7 +586,6 @@ it.live(
 
         const forkSend2Receipt = yield* dispatch({
           requestId: RequestId.make("req-fork-send-2"),
-          expectedVersion: null,
           command: ForkSendMessageCommand,
           payload: {
             forkConversationId: created.fork.forkConversationId,
@@ -643,7 +635,6 @@ it.live(
 
         const bringBackReceipt = yield* dispatch({
           requestId: RequestId.make("req-bring-back-1"),
-          expectedVersion: null,
           command: ForkBringBackConclusionCommand,
           payload: {
             forkConversationId: created.fork.forkConversationId,
@@ -735,7 +726,6 @@ it.live(
             botId: bot.botId,
             projectId: projA,
             reason: "Allow strict fork test",
-            actor: { kind: "user" },
           },
         } satisfies CommandEnvelope);
         expect(grantReceipt.outcome.kind).toBe("success");
@@ -743,7 +733,6 @@ it.live(
         // Create a Room, settle one coordinator turn so a real bot_room binding exists, and verify native Fork rejects Room origin cleanly.
         const roomReceipt = yield* dispatch({
           requestId: RequestId.make("req-strict-room"),
-          expectedVersion: null,
           command: RoomCreateCommand,
           payload: {
             name: "Room Reject Origin",
@@ -756,13 +745,15 @@ it.live(
           roomReceipt.outcome as {
             readonly kind: "success";
             readonly value: {
-              readonly room: { readonly roomId: string; readonly conversationId: string };
+              readonly room: {
+                readonly roomId: RoomId;
+                readonly conversationId: ConversationId;
+              };
             };
           }
         ).value;
         const roomSendReceipt = yield* dispatch({
           requestId: RequestId.make("req-strict-room-send"),
-          expectedVersion: null,
           command: RoomSendMessageCommand,
           payload: {
             roomId: roomVal.room.roomId,
@@ -812,10 +803,9 @@ it.live(
 
         const roomForkReceipt = yield* dispatch({
           requestId: RequestId.make("req-fork-room-origin"),
-          expectedVersion: null,
           command: ForkCreateNativeCommand,
           payload: {
-            originConversationId: roomVal.room.conversationId as never,
+            originConversationId: roomVal.room.conversationId,
             originBindingId: roomBind!.bindingId,
             originCutRunId: run1.id,
           },
@@ -831,7 +821,6 @@ it.live(
         // Cross-project native Fork guides explicit summary continuation with zero side effects.
         const crossReceipt = yield* dispatch({
           requestId: RequestId.make("req-fork-cross-guidance"),
-          expectedVersion: null,
           command: ForkCreateNativeCommand,
           payload: {
             originConversationId: switched.conversationId,
@@ -860,7 +849,6 @@ it.live(
         const requestsBeforePlanFail = pi.endpoint.requestCount;
         const invalidCut = {
           requestId: RequestId.make("req-strict-plan-fail-active"),
-          expectedVersion: null,
           command: ForkCreateNativeCommand,
           payload: {
             originConversationId: switched.conversationId,
@@ -898,7 +886,6 @@ it.live(
         // Runtime failure: create native Fork from settled Run 2, corrupt Pi session JSONL before first Fork turn.
         const activeForkReceipt = yield* dispatch({
           requestId: RequestId.make("req-strict-runtime-fail-fork"),
-          expectedVersion: null,
           command: ForkCreateNativeCommand,
           payload: {
             originConversationId: switched.conversationId,
@@ -948,7 +935,6 @@ it.live(
         const requestsBeforeRuntimeFail = pi.endpoint.requestCount;
         const forkSendReceipt = yield* dispatch({
           requestId: RequestId.make("req-strict-runtime-fail-send"),
-          expectedVersion: null,
           command: ForkSendMessageCommand,
           payload: {
             forkConversationId: activeFork.fork.forkConversationId,
@@ -1013,7 +999,6 @@ it.live(
         expect(reconciledState?.binding.status).toBe("invalidated");
         const followUp = yield* dispatch({
           requestId: RequestId.make("req-strict-runtime-fail-retry"),
-          expectedVersion: null,
           command: ForkSendMessageCommand,
           payload: {
             forkConversationId: activeFork.fork.forkConversationId,
@@ -1094,7 +1079,6 @@ it.live(
             botId: bot.botId,
             projectId: projA,
             reason: "Grant A only initially",
-            actor: { kind: "user" },
           },
         } satisfies CommandEnvelope);
 
@@ -1133,7 +1117,6 @@ it.live(
         // Denial check: creating summary continuation into ungranted Project B is rejected.
         const deniedCont = yield* dispatch({
           requestId: RequestId.make("req-cont-denied-b"),
-          expectedVersion: null,
           command: ForkCreateSummaryContinuationCommand,
           payload: {
             originConversationId: personalSend.conversationId,
@@ -1157,7 +1140,6 @@ it.live(
             botId: bot.botId,
             projectId: projB,
             reason: "Grant B for continuation",
-            actor: { kind: "user" },
           },
         } satisfies CommandEnvelope);
 
@@ -1259,7 +1241,6 @@ it.live(
         // and drops removedSourceId after tombstone between creation and first Fork send.
         const mixedForkReceipt = yield* dispatch({
           requestId: RequestId.make("req-cont-a-to-b"),
-          expectedVersion: null,
           command: ForkCreateSummaryContinuationCommand,
           payload: {
             originConversationId: sendA.conversationId,
@@ -1286,7 +1267,6 @@ it.live(
           (
             (yield* dispatch({
               requestId: RequestId.make("req-cont-b-send-1"),
-              expectedVersion: null,
               command: ForkSendMessageCommand,
               payload: {
                 forkConversationId: mixedFork.fork.forkConversationId,
@@ -1314,7 +1294,6 @@ it.live(
           (
             (yield* dispatch({
               requestId: RequestId.make("req-cont-personal-to-b"),
-              expectedVersion: null,
               command: ForkCreateSummaryContinuationCommand,
               payload: {
                 originConversationId: personalSend.conversationId,
@@ -1337,7 +1316,6 @@ it.live(
           (
             (yield* dispatch({
               requestId: RequestId.make("req-cont-b-send-2"),
-              expectedVersion: null,
               command: ForkSendMessageCommand,
               payload: {
                 forkConversationId: cleanCont.fork.forkConversationId,
@@ -1379,7 +1357,6 @@ it.live(
           (
             (yield* dispatch({
               requestId: RequestId.make("req-cont-tombstone-summary"),
-              expectedVersion: null,
               command: ForkCreateSummaryContinuationCommand,
               payload: {
                 originConversationId: personalSend.conversationId,
@@ -1402,7 +1379,6 @@ it.live(
           (
             (yield* dispatch({
               requestId: RequestId.make("req-cont-b-send-3"),
-              expectedVersion: null,
               command: ForkSendMessageCommand,
               payload: {
                 forkConversationId: gatedCont.fork.forkConversationId,
@@ -1439,7 +1415,6 @@ it.live(
           (
             (yield* dispatch({
               requestId: RequestId.make("req-cont-personal-null"),
-              expectedVersion: null,
               command: ForkCreateSummaryContinuationCommand,
               payload: {
                 originConversationId: personalSend.conversationId,
@@ -1497,13 +1472,12 @@ it.live(
 
         const revokeA = yield* dispatch({
           requestId: RequestId.make("req-cont-revoke-a"),
-          expectedVersion: 1,
+          expectedVersion: Revision.make(1),
           command: RevokeBotProjectCommand,
           payload: {
             botId: bot.botId,
             projectId: projA,
             reason: "Revoke A access",
-            actor: { kind: "user" },
           },
         });
         expect(revokeA.outcome.kind).toBe("success");
@@ -1525,13 +1499,12 @@ it.live(
 
         const revokeB = yield* dispatch({
           requestId: RequestId.make("req-cont-revoke-b"),
-          expectedVersion: 1,
+          expectedVersion: Revision.make(1),
           command: RevokeBotProjectCommand,
           payload: {
             botId: bot.botId,
             projectId: projB,
             reason: "Revoke B access",
-            actor: { kind: "user" },
           },
         } satisfies CommandEnvelope);
         expect(revokeB.outcome.kind).toBe("success");
@@ -1541,7 +1514,6 @@ it.live(
           (
             (yield* dispatch({
               requestId: RequestId.make("req-cont-send-after-revoke"),
-              expectedVersion: null,
               command: ForkSendMessageCommand,
               payload: {
                 forkConversationId: cleanCont.fork.forkConversationId,
@@ -1560,7 +1532,6 @@ it.live(
           (
             (yield* dispatch({
               requestId: RequestId.make("req-cont-send-personal-ok"),
-              expectedVersion: null,
               command: ForkSendMessageCommand,
               payload: {
                 forkConversationId: personalCont.fork.forkConversationId,

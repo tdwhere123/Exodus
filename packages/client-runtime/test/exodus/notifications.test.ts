@@ -111,7 +111,7 @@ describe("Exodus client-runtime resource notification helpers", () => {
             resource: { kind: "bot-profile", botId: BotId.make("bot-1") },
             botId: BotId.make("bot-1"),
           },
-        });
+        } as never);
       });
 
       const target: ResourceRef = { kind: "bot-profile", botId: BotId.make("bot-1") };

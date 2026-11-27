@@ -31,7 +31,6 @@ it.effect("reserves a stop before native dispatch and recovers after a lost resu
     const expectedVersion = RunAttemptId.make("main-stop-reservation-attempt");
     const envelope = {
       requestId: RequestId.make("main-stop-reservation"),
-      expectedVersion: null,
       command: MainStopRunCommand,
       payload: { botId: Fixture.botId, runId, expectedVersion, reason: "Pause" },
     } as const;
@@ -50,7 +49,7 @@ it.effect("reserves a stop before native dispatch and recovers after a lost resu
               assert(command.type === "run.interrupt");
               assert.equal(command.threadId, Fixture.threadId);
               const pending = yield* readReceipt(sql, envelope.requestId);
-              assert.deepEqual(pending?.outcome, {
+              assert.deepEqual(pending?.receipt.outcome, {
                 kind: "error",
                 error: { _tag: "unknown_outcome", requestId: envelope.requestId },
               });
@@ -82,14 +81,14 @@ it.effect("reserves a stop before native dispatch and recovers after a lost resu
     assert.equal(interrupted._tag, "Failure");
     assert.equal(nativeCalls, 1);
     const pending = yield* readReceipt(sql, envelope.requestId);
-    assert.equal(pending?.outcome.kind, "error");
+    assert.equal(pending?.receipt.outcome.kind, "error");
     const conflict = yield* controls.stopMainRun({
       ...envelope,
       payload: { ...envelope.payload, reason: "Different request" },
     }).pipe(Effect.flip);
     assert.equal(conflict.commandError._tag, "request_conflict");
     const recovered = yield* controls.stopMainRun(envelope);
-    assert.equal(recovered.receipt.receiptId, pending?.receiptId);
+    assert.equal(recovered.receipt.receiptId, pending?.receipt.receiptId);
     assert.equal(recovered.result.runId, runId);
     assert.equal(recovered.result.threadId, Fixture.threadId);
     assert.deepEqual(yield* controls.stopMainRun(envelope), recovered);

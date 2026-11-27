@@ -86,16 +86,24 @@ import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./
 requirePinnedPiExecutable(NodeFS.existsSync);
 const decodeWorkerStart = Schema.decodeUnknownEffect(StartWorkerResult);
 
-const command = (
+type LifecycleRecoveryCommandTag =
+  | typeof BotArchiveCommand
+  | typeof BotRestoreCommand
+  | typeof BotPermanentDeleteCommand
+  | "room.changeCoordinator"
+  | typeof WorkStartWorkerCommand
+  | typeof WorkCancelCommand;
+
+const command = <K extends LifecycleRecoveryCommandTag>(
   requestId: string,
-  name: CommandEnvelope["command"],
-  payload: CommandEnvelope["payload"],
-): CommandEnvelope => ({
-  requestId: RequestId.make(requestId),
-  command: name,
-  expectedVersion: null,
-  payload,
-});
+  name: K,
+  payload: CommandEnvelope<K>["payload"],
+): CommandEnvelope<K> =>
+  ({
+    requestId: RequestId.make(requestId),
+    command: name,
+    payload,
+  }) as CommandEnvelope<K>;
 
 const observation = Effect.fn("LifecycleRecoveryFixture.observation")(function* (
   name: string,
@@ -570,14 +578,16 @@ const provisionObservationMain = Effect.fn("LifecycleRecoveryFixture.provisionOb
       defaultModel: { instanceId: pi.instanceId, model, effort: "off" },
     });
     expect(
-      (yield* main.dispatch(
-        command("boot-grant", GrantBotProjectCommand, {
+      (yield* main.dispatch({
+        requestId: RequestId.make("boot-grant"),
+        command: GrantBotProjectCommand,
+        expectedVersion: null,
+        payload: {
           botId: bot.botId,
           projectId,
-          actor: { kind: "user" },
           reason: "Observe the project during the recovery fixture",
-        }),
-      )).outcome.kind,
+        },
+      })).outcome.kind,
     ).toBe("success");
     yield* sql`
       INSERT INTO exodus_execution_bindings (binding_id, conversation_id, bot_id, kind,
@@ -717,13 +727,12 @@ const seedInterruptedWork = Effect.fn("LifecycleRecoveryFixture.seedInterruptedW
   const cancelled = yield* start("Cancel before dispatch");
   const failed = yield* start("Interrupted after native rejection");
   expect(
-    (yield* main.dispatch({
-      ...command("cancel-before-boot", WorkCancelCommand, {
+    (yield* main.dispatch(
+      command("cancel-before-boot", WorkCancelCommand, {
         workItemId: cancelled.workItem.workItemId,
         expectedVersion: cancelled.workItem.version,
       }),
-      expectedVersion: cancelled.workItem.version,
-    })).outcome.kind,
+    )).outcome.kind,
   ).toBe("success");
   yield* sql`
     UPDATE orchestration_v2_effect_outbox SET status = 'failed', outcome_code = 'failed', last_error = ${nativeRejectionPrefix}

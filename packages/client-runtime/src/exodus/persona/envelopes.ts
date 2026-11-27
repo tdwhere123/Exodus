@@ -13,7 +13,7 @@ export const makeEditAboutMeEnvelope = (input: {
   readonly requestId: string;
   readonly expectedRevision: Revision | null;
   readonly content: string;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof EditAboutMeCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
     command: EditAboutMeCommand,
@@ -28,7 +28,7 @@ export const makeRevertPersonaEnvelope = (input: {
   readonly selector: PersonaDocumentSelector;
   readonly expectedRevision: Revision | null;
   readonly targetRevision?: Revision;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof RevertPersonaDocumentCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
     command: RevertPersonaDocumentCommand,
@@ -43,7 +43,7 @@ export const makeResetPersonaEnvelope = (input: {
   readonly requestId: string;
   readonly selector: PersonaDocumentSelector;
   readonly expectedRevision: Revision | null;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof ResetPersonaDocumentCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
     command: ResetPersonaDocumentCommand,

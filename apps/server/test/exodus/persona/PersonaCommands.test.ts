@@ -1,36 +1,47 @@
 import {
+  CommandEnvelope,
   EditAboutMeCommand,
+  type PersonaCommand,
   RequestId,
   ResetPersonaDocumentCommand,
+  Revision,
   PERSONA_DOCUMENT_MAX_BYTES,
-  type CommandEnvelope,
 } from "@exodus/contracts/exodus";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
 import { ServerConfig } from "../../../src/config.ts";
 import { admissionLayer } from "../admission/Admission.testkit.ts";
 import { layerCommandHandlers, makeCommandDispatch } from "../../../src/exodus/admission/CommandDispatch.ts";
-import { makePersonaCommandHandlers } from "../../../src/exodus/persona/PersonaCommands.ts";
+import { buildPersonaCommandWrite } from "../../../src/exodus/persona/PersonaCommands.ts";
 import { layer } from "./Persona.testkit.ts";
 import { PersonaDocuments } from "../../../src/exodus/persona/PersonaDocuments.ts";
 import { blobRelativePath, PERSONA_DIRECTORY } from "../../../src/exodus/persona/PersonaFiles.ts";
 
-const envelope = (command: string, payload: CommandEnvelope["payload"]): CommandEnvelope => ({
-  requestId: RequestId.make(`request:${command}`),
-  expectedVersion: null,
-  command,
-  payload,
-});
+const decodeEnvelope = Schema.decodeUnknownSync(CommandEnvelope);
+
+const makePersonaEnvelope = <K extends PersonaCommand["command"]>(
+  command: K,
+  payload: CommandEnvelope<K>["payload"],
+): CommandEnvelope<K> =>
+  ({
+    requestId: RequestId.make(`request:${command}`),
+    command,
+    payload,
+  }) as CommandEnvelope<K>;
 
 describe("persona command handlers", () => {
   it.effect("replays a committed edit receipt without republishing the blob", () =>
     Effect.gen(function* () {
       const dispatch = yield* makeCommandDispatch();
-      const request = envelope(EditAboutMeCommand, { expectedRevision: null, content: "remember" });
+      const request = makePersonaEnvelope(EditAboutMeCommand, {
+        expectedRevision: null,
+        content: "remember",
+      });
       const receipt = yield* dispatch(request);
       expect(receipt.outcome.kind).toBe("success");
       const documents = yield* PersonaDocuments;
@@ -44,13 +55,23 @@ describe("persona command handlers", () => {
       expect(yield* fs.exists(blob)).toBe(false);
     }).pipe(Effect.provide(Layer.merge(layerCommandHandlers, admissionLayer).pipe(Layer.provideMerge(layer)))),
   );
-  it.effect("uses the authenticated user actor and returns only revision identity", () =>
+  it.effect("rejects spoofed actor payloads at decode and commits using authenticated user actor", () =>
     Effect.gen(function* () {
+      expect(() =>
+        decodeEnvelope({
+          requestId: RequestId.make(`request:${EditAboutMeCommand}`),
+          command: EditAboutMeCommand,
+          payload: {
+            actor: { kind: "bot" },
+            expectedRevision: null,
+            content: "I keep notes short.",
+          },
+        }),
+      ).toThrow();
       const documents = yield* PersonaDocuments;
-      const handlers = makePersonaCommandHandlers(documents);
-      const allowed = yield* handlers.get(EditAboutMeCommand)!(
-        envelope(EditAboutMeCommand, {
-          actor: { kind: "bot" },
+      const allowed = yield* buildPersonaCommandWrite(
+        documents,
+        makePersonaEnvelope(EditAboutMeCommand, {
           expectedRevision: null,
           content: "I keep notes short.",
         }),
@@ -69,10 +90,11 @@ describe("persona command handlers", () => {
 
   it.effect("preserves the document-size error and refuses edits to the public baseline", () =>
     Effect.gen(function* () {
-      const handlers = makePersonaCommandHandlers(yield* PersonaDocuments);
+      const documents = yield* PersonaDocuments;
       const tooLarge = yield* Effect.flip(
-        handlers.get(EditAboutMeCommand)!(
-          envelope(EditAboutMeCommand, {
+        buildPersonaCommandWrite(
+          documents,
+          makePersonaEnvelope(EditAboutMeCommand, {
             expectedRevision: null,
             content: "x".repeat(PERSONA_DOCUMENT_MAX_BYTES + 1),
           }),
@@ -83,10 +105,11 @@ describe("persona command handlers", () => {
         maxBytes: PERSONA_DOCUMENT_MAX_BYTES,
       });
       const reset = yield* Effect.flip(
-        handlers.get(ResetPersonaDocumentCommand)!(
-          envelope(ResetPersonaDocumentCommand, {
+        buildPersonaCommandWrite(
+          documents,
+          makePersonaEnvelope(ResetPersonaDocumentCommand, {
             selector: { kind: "public_baseline" },
-            expectedRevision: 1,
+            expectedRevision: Revision.make(1),
           }),
         ),
       );

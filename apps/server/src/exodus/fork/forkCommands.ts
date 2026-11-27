@@ -6,14 +6,15 @@ import {
   type CommandError,
   ConversationId,
   type DomainProjectionChange,
+  ForkCreateNativeCommand,
   ForkCreateNativePayload,
-  ForkCreateResult,
+  type ForkCreateResult,
   ForkCreateSummaryContinuationCommand,
   ForkCreateSummaryContinuationPayload,
+  ForkSendMessageCommand,
   ForkSendMessagePayload,
-  ForkSendMessageResult,
+  ForkUpdateModelOverrideCommand,
   ForkUpdateModelOverridePayload,
-  ForkUpdateModelOverrideResult,
 } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -22,7 +23,7 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError } from "effect/sql/SqlError";
 
-import type { CommandAdmission } from "../admission/CommandAdmission.ts";
+import type { CommandWrite } from "../admission/CommandAdmission.ts";
 import { requireExpectedVersion } from "../admission/CommandPreconditions.ts";
 import type { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
 import type { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
@@ -51,7 +52,17 @@ import {
   updateForkModelOverrideInTx,
 } from "./forkStore.ts";
 
-export type ForkCommandWrite = Parameters<CommandAdmission["Service"]["admit"]>[1];
+export type ForkCommandWrite<
+  K extends
+    | typeof ForkCreateNativeCommand
+    | typeof ForkCreateSummaryContinuationCommand
+    | typeof ForkUpdateModelOverrideCommand
+    | typeof ForkSendMessageCommand =
+    | typeof ForkCreateNativeCommand
+    | typeof ForkCreateSummaryContinuationCommand
+    | typeof ForkUpdateModelOverrideCommand
+    | typeof ForkSendMessageCommand,
+> = CommandWrite<K>;
 type PreconditionFailure = Extract<
   CommandError,
   {
@@ -70,9 +81,6 @@ const decodeCreateNative = Schema.decodeUnknownEffect(ForkCreateNativePayload);
 const decodeCreateSummary = Schema.decodeUnknownEffect(ForkCreateSummaryContinuationPayload);
 const decodeUpdateModel = Schema.decodeUnknownEffect(ForkUpdateModelOverridePayload);
 const decodeSend = Schema.decodeUnknownEffect(ForkSendMessagePayload);
-const encodeCreateResult = Schema.encodeEffect(ForkCreateResult);
-const encodeUpdateModelResult = Schema.encodeEffect(ForkUpdateModelOverrideResult);
-const encodeSendResult = Schema.encodeEffect(ForkSendMessageResult);
 
 const targetInvalidated: PreconditionFailure = { _tag: "target_invalidated" };
 const unavailable: PreconditionFailure = { _tag: "configuration_unavailable" };
@@ -102,19 +110,15 @@ const mapWriteErrors = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) 
     ),
   );
 
-function toOutcome<A>(
+function toForkOutcome<A>(
   value: A,
-  encode: (input: A) => Effect.Effect<unknown, Schema.SchemaError>,
   changes: ReadonlyArray<DomainProjectionChange> = [],
 ) {
-  return encode(value).pipe(
-    Effect.mapError(() => internalFault),
-    Effect.map((encoded) => ({
-      value: encoded as CommandEnvelope["payload"],
-      changes,
-      effects: [],
-    })),
-  );
+  return Effect.succeed({
+    value,
+    changes,
+    effects: [] as const,
+  });
 }
 
 const validateOriginAdmission = Effect.fn("ExodusForkCommands.validateOriginAdmission")(function* (
@@ -139,7 +143,7 @@ const validateOriginAdmission = Effect.fn("ExodusForkCommands.validateOriginAdmi
 });
 
 export const prepareNativeForkInTx = Effect.fn("ExodusForkCommands.prepareNativeFork")(function* (
-  envelope: CommandEnvelope,
+  envelope: CommandEnvelope<typeof ForkCreateNativeCommand>,
 ) {
   const payload = yield* decodeCreateNative(envelope.payload).pipe(
     Effect.mapError(() => targetInvalidated),
@@ -204,15 +208,15 @@ export const prepareNativeForkInTx = Effect.fn("ExodusForkCommands.prepareNative
 type NativeForkPreparation = Effect.Success<ReturnType<typeof prepareNativeForkInTx>>;
 
 export const writeNativeForkInTx = (
-  envelope: CommandEnvelope,
+  envelope: CommandEnvelope<typeof ForkCreateNativeCommand>,
   prepared: NativeForkPreparation,
   forkThreadId: ThreadId,
-): ForkCommandWrite =>
+): ForkCommandWrite<typeof ForkCreateNativeCommand> =>
   mapWriteErrors(
     Effect.gen(function* () {
-      if (prepared.kind !== "ready") return yield* toOutcome(prepared, encodeCreateResult);
+      if (prepared.kind !== "ready") return yield* toForkOutcome(prepared);
       const live = yield* prepareNativeForkInTx(envelope);
-      if (live.kind !== "ready") return yield* toOutcome(live, encodeCreateResult);
+      if (live.kind !== "ready") return yield* toForkOutcome(live);
       const { payload, bot, originBinding, targetProjectId } = live;
       if (
         originBinding.threadId !== prepared.originBinding.threadId ||
@@ -268,16 +272,15 @@ export const writeNativeForkInTx = (
         failureReason: null,
         now,
       });
-      return yield* toOutcome(
+      return yield* toForkOutcome(
         {
-          kind: "created",
+          kind: "created" as const,
           fork: inserted.fork,
           binding: inserted.binding,
           handoffId: null,
           droppedMixedSummary: false,
           summaryDroppedReason: null,
         },
-        encodeCreateResult,
         inserted.changes,
       );
     }),
@@ -375,7 +378,7 @@ type PreparedScratch = { readonly threadId: ThreadId; readonly cwd: string };
 
 export const prepareSummaryScratch = Effect.fn("ExodusForkCommands.prepareSummaryScratch")(
   function* (
-    envelope: CommandEnvelope,
+    envelope: CommandEnvelope<typeof ForkCreateSummaryContinuationCommand>,
     managedFolders: ManagedProjectFolders["Service"] | undefined,
   ) {
     const payload = yield* decodeCreateSummary(envelope.payload).pipe(
@@ -396,10 +399,10 @@ export const prepareSummaryScratch = Effect.fn("ExodusForkCommands.prepareSummar
 );
 
 export const handleCreateSummaryContinuation = (
-  envelope: CommandEnvelope,
+  envelope: CommandEnvelope<typeof ForkCreateSummaryContinuationCommand>,
   authorization: SourceAuthorization["Service"],
   scratch: PreparedScratch | undefined,
-): ForkCommandWrite =>
+): ForkCommandWrite<typeof ForkCreateSummaryContinuationCommand> =>
   mapWriteErrors(
     Effect.gen(function* () {
       const payload = yield* decodeCreateSummary(envelope.payload).pipe(
@@ -412,29 +415,23 @@ export const handleCreateSummaryContinuation = (
         payload.originBindingId,
       );
       if (originCheck.kind === "room") {
-        return yield* toOutcome(
-          {
-            kind: "room_fork_not_supported",
-            conversationId: originCheck.conversationId,
-            message: "Room conversations do not support summary continuation forks.",
-          },
-          encodeCreateResult,
-        );
+        return yield* toForkOutcome({
+          kind: "room_fork_not_supported" as const,
+          conversationId: originCheck.conversationId,
+          message: "Room conversations do not support summary continuation forks.",
+        });
       }
       const { bot, originBinding } = originCheck;
       if (
         payload.targetProjectId !== null &&
         !(yield* hasActiveProjectGrantInTx(bot.botId, payload.targetProjectId))
       ) {
-        return yield* toOutcome(
-          {
-            kind: "project_grant_required",
-            botId: bot.botId,
-            projectId: payload.targetProjectId,
-            message: `Bot ${bot.botId} requires an active project grant for ${payload.targetProjectId}.`,
-          },
-          encodeCreateResult,
-        );
+        return yield* toForkOutcome({
+          kind: "project_grant_required" as const,
+          botId: bot.botId,
+          projectId: payload.targetProjectId,
+          message: `Bot ${bot.botId} requires an active project grant for ${payload.targetProjectId}.`,
+        });
       }
       const forkThreadId = scratch?.threadId ?? ThreadId.make(`thread-${uuidV4Unsafe()}`);
       const project =
@@ -454,22 +451,18 @@ export const handleCreateSummaryContinuation = (
         forkThreadId,
         cwd,
       });
-      return yield* toOutcome(committed.result, encodeCreateResult, committed.changes);
+      return yield* toForkOutcome(committed.result, committed.changes);
     }),
   );
 
-export const handleUpdateForkModelOverride = (envelope: CommandEnvelope): ForkCommandWrite =>
+export const handleUpdateForkModelOverride = (
+  envelope: CommandEnvelope<typeof ForkUpdateModelOverrideCommand>,
+): ForkCommandWrite<typeof ForkUpdateModelOverrideCommand> =>
   mapWriteErrors(
     Effect.gen(function* () {
       const payload = yield* decodeUpdateModel(envelope.payload).pipe(
         Effect.mapError(() => targetInvalidated),
       );
-      if (
-        envelope.expectedVersion !== null &&
-        envelope.expectedVersion !== payload.expectedVersion
-      ) {
-        return yield* Effect.fail(targetInvalidated);
-      }
       const sql = yield* SqlClient.SqlClient;
       const loaded = yield* readForkAndBindingInTx(sql, payload.forkConversationId);
       if (
@@ -490,8 +483,8 @@ export const handleUpdateForkModelOverride = (envelope: CommandEnvelope): ForkCo
           err._tag === "version_conflict"
             ? {
                 _tag: "version_conflict",
-                expectedVersion: PositiveInt.make(err.expectedVersion),
-                actualVersion: PositiveInt.make(err.actualVersion),
+                expectedVersion: err.expectedVersion,
+                actualVersion: err.actualVersion,
               }
             : targetInvalidated,
         ),
@@ -505,18 +498,17 @@ export const handleUpdateForkModelOverride = (envelope: CommandEnvelope): ForkCo
       });
       return updated === undefined
         ? yield* Effect.fail(internalFault)
-        : yield* toOutcome(
-            { kind: "updated", fork: updated.fork },
-            encodeUpdateModelResult,
+        : yield* toForkOutcome(
+            { kind: "updated" as const, fork: updated.fork },
             updated.changes,
           );
     }),
   );
 
 export const handleForkSendMessage = (
-  envelope: CommandEnvelope,
+  envelope: CommandEnvelope<typeof ForkSendMessageCommand>,
   deps: ForkSendDependencies,
-): ForkCommandWrite =>
+): ForkCommandWrite<typeof ForkSendMessageCommand> =>
   mapWriteErrors(
     Effect.gen(function* () {
       const payload = yield* decodeSend(envelope.payload).pipe(
@@ -543,15 +535,12 @@ export const handleForkSendMessage = (
         loaded.fork.projectId !== null &&
         !(yield* hasActiveProjectGrantInTx(bot.botId, loaded.fork.projectId))
       ) {
-        return yield* toOutcome(
-          {
-            kind: "project_grant_required",
-            botId: bot.botId,
-            projectId: loaded.fork.projectId,
-            message: `Bot ${bot.botId} lacks an active grant for project ${loaded.fork.projectId}.`,
-          },
-          encodeSendResult,
-        );
+        return yield* toForkOutcome({
+          kind: "project_grant_required" as const,
+          botId: bot.botId,
+          projectId: loaded.fork.projectId,
+          message: `Bot ${bot.botId} lacks an active grant for project ${loaded.fork.projectId}.`,
+        });
       }
       if (loaded.binding.status !== "valid") {
         return yield* Effect.fail(targetInvalidated);
@@ -593,12 +582,9 @@ export const handleForkSendMessage = (
           createdAt: dispatch.effect.snapshot.createdAt,
         });
       }
-      const encoded = yield* encodeSendResult(dispatch.result).pipe(
-        Effect.mapError(() => internalFault),
-      );
       return {
-        value: encoded as CommandEnvelope["payload"],
-        changes: [],
+        value: dispatch.result,
+        changes: [] as const,
         effects: [dispatch.effect],
       };
     }),

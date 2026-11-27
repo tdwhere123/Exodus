@@ -23,6 +23,7 @@ import {
   GrantBotProjectCommand,
   RequestId,
   RestartSummaryConfirmationCardL1,
+  Revision,
   RevokeBotProjectCommand,
   SegmentSwitchResult,
 } from "@exodus/contracts/exodus";
@@ -210,18 +211,10 @@ it.live(
         });
 
         const dispatch = Effect.fn("SegmentsCompactionE2e.dispatch")(function* (
-          requestId: string,
-          expectedVersion: number | null,
-          command: string,
-          payload: Readonly<Record<string, CommandEnvelope["payload"]>>,
+          envelope: CommandEnvelope,
         ) {
           const requestsBefore = pi.endpoint.requestCount;
-          const receipt = yield* rpc[EXODUS_WS_METHODS.dispatchCommand]({
-            requestId: RequestId.make(requestId),
-            expectedVersion,
-            command,
-            payload,
-          });
+          const receipt = yield* rpc[EXODUS_WS_METHODS.dispatchCommand](envelope);
           expect(pi.endpoint.requestCount).toBe(requestsBefore);
           if (receipt.outcome.kind !== "success") {
             return yield* Effect.die(receipt.outcome.error);
@@ -229,17 +222,26 @@ it.live(
           return receipt.outcome.value;
         });
 
-        yield* dispatch("grant-project-a", null, GrantBotProjectCommand, {
-          botId: bot.botId,
-          projectId: projectA,
-          reason: "Allow Project A execution",
-          actor: { kind: "user" },
+        yield* dispatch({
+          requestId: RequestId.make("grant-project-a"),
+          expectedVersion: null,
+          command: GrantBotProjectCommand,
+          payload: {
+            botId: bot.botId,
+            projectId: projectA,
+            reason: "Allow Project A execution",
+          },
         });
 
         const switchA = decodeSwitch(
-          yield* dispatch("enter-project-a", null, "segment.switchProject", {
-            botId: bot.botId,
-            projectId: projectA,
+          yield* dispatch({
+            requestId: RequestId.make("enter-project-a"),
+            expectedVersion: null,
+            command: "segment.switchProject",
+            payload: {
+              botId: bot.botId,
+              projectId: projectA,
+            },
           }),
         );
         assert(switchA.kind === "switched");
@@ -381,11 +383,15 @@ it.live(
 
         const firstItem = windowAroundHint.items[0];
         assert(firstItem !== undefined);
-        yield* dispatch("create-user-mark", null, ChapterCreateMarkCommand, {
-          conversationId,
-          bindingId: firstItem.bindingId,
-          turnItemId: firstItem.turnItemId,
-          title: "SQLite decision",
+        yield* dispatch({
+          requestId: RequestId.make("create-user-mark"),
+          command: ChapterCreateMarkCommand,
+          payload: {
+            conversationId,
+            bindingId: firstItem.bindingId,
+            turnItemId: firstItem.turnItemId,
+            title: "SQLite decision",
+          },
         });
         const rulerAfterMark = yield* rpc[EXODUS_TIMELINE_QUERY_METHODS.ruler]({ conversationId });
         expect(rulerAfterMark.anchors).toEqual(
@@ -407,9 +413,14 @@ it.live(
         ]);
 
         const previewCard = decodeCard(
-          yield* dispatch("preview-restart-with-summary", bindingA.version, "segment.restart", {
-            botId: bot.botId,
-            mode: "with_summary",
+          yield* dispatch({
+            requestId: RequestId.make("preview-restart-with-summary"),
+            expectedVersion: bindingA.version,
+            command: "segment.restart",
+            payload: {
+              botId: bot.botId,
+              mode: "with_summary",
+            },
           }),
         );
         expect(previewCard.compactionId).toBe(compactionA.compactionId);
@@ -417,17 +428,17 @@ it.live(
         expect(pi.endpoint.requestCount).toBe(3);
 
         const restarted = decodeSwitch(
-          yield* dispatch(
-            "confirm-restart-with-summary",
-            bindingA.version,
-            "segment.confirmRestartSummary",
-            {
+          yield* dispatch({
+            requestId: RequestId.make("confirm-restart-with-summary"),
+            expectedVersion: bindingA.version,
+            command: "segment.confirmRestartSummary",
+            payload: {
               botId: bot.botId,
               sourceBindingId: previewCard.sourceBindingId,
               compactionId: previewCard.compactionId,
               includeRecentHistory: false,
             },
-          ),
+          }),
         );
         assert(restarted.kind === "switched");
         expect(restarted.binding.bindingId).not.toBe(bindingA.bindingId);
@@ -509,34 +520,35 @@ it.live(
         });
 
         const dispatch = Effect.fn("SegmentsCompactionE2e.negDispatch")(function* (
-          requestId: string,
-          expectedVersion: number | null,
-          command: string,
-          payload: Readonly<Record<string, CommandEnvelope["payload"]>>,
+          envelope: CommandEnvelope,
         ) {
-          const receipt = yield* rpc[EXODUS_WS_METHODS.dispatchCommand]({
-            requestId: RequestId.make(requestId),
-            expectedVersion,
-            command,
-            payload,
-          });
+          const receipt = yield* rpc[EXODUS_WS_METHODS.dispatchCommand](envelope);
           if (receipt.outcome.kind !== "success") {
             return yield* Effect.die(receipt.outcome.error);
           }
           return receipt.outcome.value;
         });
 
-        yield* dispatch("neg-grant-project-a", null, GrantBotProjectCommand, {
-          botId: bot.botId,
-          projectId: projectA,
-          reason: "Allow Project A execution before revocation",
-          actor: { kind: "user" },
+        yield* dispatch({
+          requestId: RequestId.make("neg-grant-project-a"),
+          expectedVersion: null,
+          command: GrantBotProjectCommand,
+          payload: {
+            botId: bot.botId,
+            projectId: projectA,
+            reason: "Allow Project A execution before revocation",
+          },
         });
 
         const switchA = decodeSwitch(
-          yield* dispatch("neg-enter-project-a", null, "segment.switchProject", {
-            botId: bot.botId,
-            projectId: projectA,
+          yield* dispatch({
+            requestId: RequestId.make("neg-enter-project-a"),
+            expectedVersion: null,
+            command: "segment.switchProject",
+            payload: {
+              botId: bot.botId,
+              projectId: projectA,
+            },
           }),
         );
         assert(switchA.kind === "switched");
@@ -577,19 +589,28 @@ it.live(
         assert(compactionA !== undefined);
 
         const personal = decodeSwitch(
-          yield* dispatch("neg-switch-personal", bindingA.version, "segment.switchProject", {
-            botId: bot.botId,
-            projectId: null,
+          yield* dispatch({
+            requestId: RequestId.make("neg-switch-personal"),
+            expectedVersion: bindingA.version,
+            command: "segment.switchProject",
+            payload: {
+              botId: bot.botId,
+              projectId: null,
+            },
           }),
         );
         assert(personal.kind === "switched");
         expect(personal.handoffId).not.toBeNull();
 
-        yield* dispatch("neg-revoke-project-a", 1, RevokeBotProjectCommand, {
-          botId: bot.botId,
-          projectId: projectA,
-          reason: "Revoke Project A before first Personal Space turn",
-          actor: { kind: "user" },
+        yield* dispatch({
+          requestId: RequestId.make("neg-revoke-project-a"),
+          expectedVersion: Revision.make(1),
+          command: RevokeBotProjectCommand,
+          payload: {
+            botId: bot.botId,
+            projectId: projectA,
+            reason: "Revoke Project A before first Personal Space turn",
+          },
         });
 
         const personalSend = (yield* main.send({

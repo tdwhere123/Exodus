@@ -15,10 +15,9 @@ export const makeArchiveBotEnvelope = (input: {
   readonly expectedVersion?: number | null;
   readonly botId: BotId;
   readonly successorMainBotId?: BotId | null;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof BotArchiveCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
     command: BotArchiveCommand,
     payload: {
       botId: input.botId,
@@ -33,10 +32,9 @@ export const makeRestoreBotEnvelope = (input: {
   readonly requestId: string;
   readonly expectedVersion?: number | null;
   readonly botId: BotId;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof BotRestoreCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
     command: BotRestoreCommand,
     payload: {
       botId: input.botId,
@@ -49,10 +47,9 @@ export const makePermanentDeleteBotEnvelope = (input: {
   readonly expectedVersion?: number | null;
   readonly botId: BotId;
   readonly successorMainBotId?: BotId | null;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof BotPermanentDeleteCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
     command: BotPermanentDeleteCommand,
     payload: {
       botId: input.botId,
@@ -67,7 +64,7 @@ export const makeResumeDeletionCleanupEnvelope = (input: {
   readonly requestId: string;
   readonly botId: BotId;
   readonly jobId?: BotDeletionJobId | null;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof BotResumeDeletionCleanupCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
     command: BotResumeDeletionCleanupCommand,

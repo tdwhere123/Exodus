@@ -1,5 +1,5 @@
 // Agent steps as threads: a step's turn is an ordinary thread turn that was asked for a result.
-import { CommandId, ProjectId, type RunId, ThreadId } from "@exodus/contracts";
+import { CommandId, ProjectId, ProviderInstanceId, type RunId, ThreadId } from "@exodus/contracts";
 import {
   type BotId,
   type ExecutionSnapshotId,
@@ -158,7 +158,6 @@ const make = Effect.gen(function* () {
       .startWorker(
         {
           requestId: RequestId.make(id),
-          expectedVersion: null,
           command: WorkStartWorkerCommand,
           payload: {
             origin: {
@@ -166,7 +165,7 @@ const make = Effect.gen(function* () {
               conversationId: null,
               messageId: null,
               initiator,
-              audience: { kind: "bot_private", botId },
+              audience: { kind: "bot_private" as const, botId },
             },
             responsibleBotId: botId,
             projectId,
@@ -179,7 +178,7 @@ const make = Effect.gen(function* () {
               ? {}
               : {
                   modelSelection: {
-                    instanceId: input.model.instanceId,
+                    instanceId: ProviderInstanceId.make(input.model.instanceId),
                     model: input.model.model,
                     effort: typeof effort === "string" ? effort : null,
                   },

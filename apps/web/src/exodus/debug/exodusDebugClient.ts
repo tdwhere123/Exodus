@@ -424,9 +424,9 @@ export function buildSegmentRestartDebugEnvelope(input: {
 }
 
 export function summarizeCommandReceipt(
-  command: string,
   receipt: CommandReceipt,
 ): DebugCommandReceiptSummary {
+  const command = receipt.command;
   const rawPayload =
     receipt.outcome.kind === "success" ? receipt.outcome.value : receipt.outcome.error;
   const payloadJson = JSON.stringify(rawPayload, null, 2);
@@ -435,13 +435,14 @@ export function summarizeCommandReceipt(
   if (
     receipt.outcome.kind === "success" &&
     typeof receipt.outcome.value === "object" &&
-    receipt.outcome.value !== null
+    receipt.outcome.value !== null &&
+    !Array.isArray(receipt.outcome.value)
   ) {
-    const value = receipt.outcome.value as Record<string, unknown>;
-    if (typeof value.handoffId === "string" && value.handoffId.length > 0) {
+    const value = receipt.outcome.value;
+    if ("handoffId" in value && typeof value.handoffId === "string" && value.handoffId.length > 0) {
       handoffId = HandoffId.make(value.handoffId);
     }
-    if (typeof value.kind === "string") {
+    if ("kind" in value && typeof value.kind === "string") {
       summary = `${command}: ${value.kind}`;
     }
   } else if (receipt.outcome.kind === "error") {

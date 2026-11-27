@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { CommandId, IsoDateTime, MessageId } from "@exodus/contracts";
-import { ReceiptId, RequestId, WorkAttemptId } from "@exodus/contracts/exodus";
+import { EntityVersion, ReceiptId, RequestId, SkillId, WorkAttemptId } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -14,7 +14,7 @@ import { OrchestrationEffectWorkerV2 } from "../../../src/orchestration-v2/effec
 import { OrchestratorV2 } from "../../../src/orchestration-v2/commands/Orchestrator.ts";
 import * as ProjectionMaintenance from "../../../src/orchestration-v2/projection/ProjectionMaintenance.ts";
 import { traceSqlRouting } from "../../persistence/testkit/SqliteRouting.ts";
-import { admitFixture, envelope, threadId } from "../admission/Admission.testkit.ts";
+import { admitFixture, botId, envelope, threadId } from "../admission/Admission.testkit.ts";
 import { recoveryLayer } from "../admission/AdmissionRecovery.testkit.ts";
 import { makeEvidenceQuery } from "../../../src/exodus/evidence/EvidenceQuery.ts";
 
@@ -46,7 +46,15 @@ it.effect(
       const receipt = yield* admitFixture(envelope, {
         message: prompt,
         attemptId,
-        response: { prompt, headers: { Authorization: secret } },
+        response: [
+          {
+            botId,
+            skillId: SkillId.make(`${prompt}:${secret}`),
+            enabled: true,
+            version: EntityVersion.make(1),
+            updatedAt: IsoDateTime.make("2026-11-20T00:00:00.000Z"),
+          },
+        ],
       });
       const effectId = `${receipt.receiptId}:0`;
       const read = query({ kind: "request", requestId: receipt.requestId });
@@ -224,7 +232,10 @@ it.effect.each([{ secret: "x" }, 123] as const)(
   (attemptId) =>
     Effect.gen(function* () {
       const query = yield* makeEvidenceQuery();
-      const receipt = yield* admitFixture(envelope, { enqueue: false, response: { attemptId } });
+      const receipt = yield* admitFixture(envelope, {
+        enqueue: false,
+        response: { attemptId } as never,
+      });
       const expected = {
         kind: "found",
         requestId: receipt.requestId,

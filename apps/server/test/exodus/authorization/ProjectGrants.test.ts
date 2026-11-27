@@ -1,5 +1,7 @@
 import { assert, it } from "@effect/vitest";
+import { CommandEnvelope, GrantBotProjectCommand } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { OrchestrationEventStore } from "../../../src/persistence/OrchestrationEventStore.ts";
@@ -83,11 +85,24 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("rejects a model-claimed grant and a grant against a deleted bot", () =>
+const decodeEnvelope = Schema.decodeUnknownSync(CommandEnvelope);
+
+it.effect("rejects a model-claimed grant at decode and a grant against a deleted bot", () =>
   Effect.gen(function* () {
     yield* seedMainBot();
-    const model = yield* grantProject("request:model", { actor: "model" });
-    assert.deepEqual(model.outcome, { kind: "error", error: { _tag: "permission_denied" } });
+    assert.throws(() =>
+      decodeEnvelope({
+        requestId: "request:model",
+        expectedVersion: null,
+        command: GrantBotProjectCommand,
+        payload: {
+          botId,
+          projectId: projectA,
+          reason: "Spoofed model claim",
+          actor: { kind: "model" },
+        },
+      }),
+    );
     assert.equal(yield* readGrant(), undefined);
 
     const sql = yield* SqlClient.SqlClient;

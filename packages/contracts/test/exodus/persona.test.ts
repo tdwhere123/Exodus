@@ -163,10 +163,11 @@ describe("persona contracts", () => {
       expectedRevision: null,
       content: "I prefer terse answers.",
     });
-    expect(decodeEdit({ actor: { kind: "bot" }, expectedRevision: null, content: "" })).toEqual({
+    expectRoundTrip(EditAboutMePayload, {
       expectedRevision: null,
       content: "",
     });
+    expect(() => decodeEdit({ actor: { kind: "bot" }, expectedRevision: null, content: "" })).toThrow();
     expect(() => decodeQuery({})).toThrow();
     expect(() => decodeQuery({ botId: " " })).toThrow();
     expectRoundTrip(PersonaBotDocuments, {

@@ -178,7 +178,6 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
         .startWorker(
           {
             command: WorkStartWorkerCommand,
-            expectedVersion: null,
             requestId: WorkRequestId.make(`worker:${caller.bindingId}:${requestId}`),
             payload: {
               ...input,

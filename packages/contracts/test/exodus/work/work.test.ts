@@ -194,19 +194,18 @@ describe("Exodus Work contracts", () => {
     ).toThrow();
   });
 
-  it("enforces human-user-only runtime request answers and decodes all WorkCommand variants", () => {
+  it("strips client actor fields and decodes all typed WorkCommand variants", () => {
     const validAnswer = {
       workItemId: "work-1",
       attemptId: "attempt-1",
       childThreadId: "thread-worker-1",
       runtimeRequestId: "req-runtime-1",
       response: { kind: "approval", decision: "accept" },
-      actor: "user",
     } as const;
     expectRoundTrip(AnswerWorkRuntimeRequestPayload, validAnswer);
+    expect(() => decodeAnswer({ ...validAnswer, actor: "user" })).toThrow();
     expect(() => decodeAnswer({ ...validAnswer, actor: "bot" })).toThrow();
-    expect(() => decodeAnswer({ ...validAnswer, actor: "model" })).toThrow();
-    expect(() => decodeAnswer({ ...validAnswer, actor: "system" })).toThrow();
+    expect(() => decodeAnswer({ ...validAnswer, caller: { kind: "user" } })).toThrow();
 
     expectRoundTrip(StartWorkerPayload, {
       origin: baseWorkItem.origin,
@@ -219,8 +218,8 @@ describe("Exodus Work contracts", () => {
     });
 
     expectRoundTrip(WorkCommand, {
+      requestId: "req-work-start",
       command: WorkStartWorkerCommand,
-      expectedVersion: null,
       payload: {
         origin: baseWorkItem.origin,
         responsibleBotId: "bot-1",
@@ -231,28 +230,28 @@ describe("Exodus Work contracts", () => {
       },
     });
     expectRoundTrip(WorkCommand, {
+      requestId: "req-work-cancel",
       command: WorkCancelCommand,
-      expectedVersion: 1,
       payload: { workItemId: "work-1", expectedVersion: 1 },
     });
     expectRoundTrip(WorkCommand, {
+      requestId: "req-work-retry",
       command: WorkRetryCommand,
-      expectedVersion: 2,
       payload: { workItemId: "work-1", expectedVersion: 2, prompt: "Retry with verbose logs" },
     });
     expectRoundTrip(WorkCommand, {
+      requestId: "req-work-delivered",
       command: WorkMarkUiDeliveredCommand,
-      expectedVersion: 1,
       payload: { deliveryId: "delivery-1", expectedVersion: 1 },
     });
     expectRoundTrip(WorkCommand, {
+      requestId: "req-work-viewed",
       command: WorkMarkUserViewedCommand,
-      expectedVersion: 2,
       payload: { deliveryId: "delivery-1", expectedVersion: 2 },
     });
     expectRoundTrip(WorkCommand, {
+      requestId: "req-work-answer",
       command: WorkAnswerRuntimeRequestCommand,
-      expectedVersion: null,
       payload: validAnswer,
     });
     expect(WorkUserCommands).toEqual([

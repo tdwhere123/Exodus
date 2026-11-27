@@ -32,7 +32,6 @@ export const makeChapterCreateMarkEnvelope = (input: {
   makeCommandEnvelope({
     requestId: input.requestId,
     command: ChapterCreateMarkCommand,
-    expectedVersion: null,
     payload: {
       conversationId: input.conversationId,
       bindingId: input.bindingId,
@@ -50,7 +49,6 @@ export const makeChapterRenameMarkEnvelope = (input: {
   makeCommandEnvelope({
     requestId: input.requestId,
     command: ChapterRenameMarkCommand,
-    expectedVersion: input.expectedVersion,
     payload: {
       anchorId: input.anchorId,
       title: input.title,
@@ -66,7 +64,6 @@ export const makeChapterDeleteMarkEnvelope = (input: {
   makeCommandEnvelope({
     requestId: input.requestId,
     command: ChapterDeleteMarkCommand,
-    expectedVersion: input.expectedVersion,
     payload: {
       anchorId: input.anchorId,
       expectedVersion: input.expectedVersion,

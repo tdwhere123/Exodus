@@ -864,15 +864,31 @@ describe("buildDebugRuntimeTelemetry", () => {
       ];
 
     const lastReceipt = summarizeCommandReceipt(
-      "segment.switchProject",
       decodeReceipt({
         requestId,
         receiptId,
+        command: "segment.switchProject",
         outcome: {
           kind: "success",
           value: {
             kind: "switched",
-            handoffId: "handoff-receipt-1",
+            botId,
+            conversationId: mainConvId,
+            binding: {
+              botId,
+              conversationId: mainConvId,
+              bindingId: mainBindingId,
+              generation: PositiveInt.make(2),
+              threadId: mainThreadId,
+              projectId: null,
+              status: "valid",
+              invalidationReason: null,
+              version: EntityVersion.make(4),
+            },
+            previousBindingId: null,
+            action: "resumed",
+            handoffPrepared: true,
+            handoffId: HandoffId.make("handoff-receipt-1"),
           },
         },
         createdAt: T2,
@@ -959,7 +975,7 @@ describe("command envelope builders and receipt summarizer", () => {
     expect(projectlessWorker.ok).toBe(true);
     if (projectlessWorker.ok) {
       expect(projectlessWorker.envelope.command).toBe("work.startWorker");
-      expect(projectlessWorker.envelope.expectedVersion).toBeNull();
+      expect("expectedVersion" in projectlessWorker.envelope).toBe(false);
       expect(projectlessWorker.envelope.payload).toMatchObject({
         projectId: null,
         responsibleBotId: botId,
@@ -1030,12 +1046,14 @@ describe("command envelope builders and receipt summarizer", () => {
       requestId: "req-switch-1",
     });
     expect(switchEnvelope.command).toBe("segment.switchProject");
-    expect(switchEnvelope.expectedVersion).toBe(3);
-    expect(switchEnvelope.payload).toMatchObject({
-      botId,
-      projectId: null,
-      createNew: true,
-    });
+    if (switchEnvelope.command === "segment.switchProject") {
+      expect(switchEnvelope.expectedVersion).toBe(3);
+      expect(switchEnvelope.payload).toMatchObject({
+        botId,
+        projectId: null,
+        createNew: true,
+      });
+    }
 
     const restartEnvelope = buildSegmentRestartDebugEnvelope({
       botId,
@@ -1044,17 +1062,19 @@ describe("command envelope builders and receipt summarizer", () => {
       requestId: "req-restart-1",
     });
     expect(restartEnvelope.command).toBe("segment.restart");
-    expect(restartEnvelope.expectedVersion).toBe(4);
-    expect(restartEnvelope.payload).toMatchObject({
-      botId,
-      mode: "with_summary",
-    });
+    if (restartEnvelope.command === "segment.restart") {
+      expect(restartEnvelope.expectedVersion).toBe(4);
+      expect(restartEnvelope.payload).toMatchObject({
+        botId,
+        mode: "with_summary",
+      });
+    }
 
     const errorReceiptSummary = summarizeCommandReceipt(
-      "segment.switchProject",
       decodeReceipt({
         requestId: RequestId.make("req-err-1"),
         receiptId: ReceiptId.make("receipt-err-1"),
+        command: "segment.switchProject",
         outcome: {
           kind: "error",
           error: {

@@ -26,7 +26,7 @@ export const makeCreateBotEnvelope = (input: {
   readonly identityColor: string;
   readonly defaultModel?: PiModelSelection | null;
   readonly personaSeed?: string | null;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof CreateBotCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
     command: CreateBotCommand,
@@ -41,13 +41,13 @@ export const makeCreateBotEnvelope = (input: {
 
 export const makeRenameBotEnvelope = (input: {
   readonly requestId: string;
-  readonly expectedVersion?: number | null;
+  readonly expectedVersion: number;
   readonly botId: BotId;
   readonly name: string;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof RenameBotCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
+    expectedVersion: input.expectedVersion,
     command: RenameBotCommand,
     payload: {
       botId: input.botId,
@@ -57,13 +57,13 @@ export const makeRenameBotEnvelope = (input: {
 
 export const makeUpdateBotAvatarEnvelope = (input: {
   readonly requestId: string;
-  readonly expectedVersion?: number | null;
+  readonly expectedVersion: number;
   readonly botId: BotId;
   readonly avatar: string | null;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof UpdateBotAvatarCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
+    expectedVersion: input.expectedVersion,
     command: UpdateBotAvatarCommand,
     payload: {
       botId: input.botId,
@@ -73,13 +73,13 @@ export const makeUpdateBotAvatarEnvelope = (input: {
 
 export const makeUpdateBotDefaultModelEnvelope = (input: {
   readonly requestId: string;
-  readonly expectedVersion?: number | null;
+  readonly expectedVersion: number;
   readonly botId: BotId;
   readonly defaultModel: PiModelSelection | null;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof UpdateBotDefaultModelCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
+    expectedVersion: input.expectedVersion,
     command: UpdateBotDefaultModelCommand,
     payload: {
       botId: input.botId,
@@ -89,12 +89,12 @@ export const makeUpdateBotDefaultModelEnvelope = (input: {
 
 export const makeSetMainBotEnvelope = (input: {
   readonly requestId: string;
-  readonly expectedVersion?: number | null;
+  readonly expectedVersion: number;
   readonly botId: BotId;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof SetMainBotCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
+    expectedVersion: input.expectedVersion,
     command: SetMainBotCommand,
     payload: {
       botId: input.botId,
@@ -107,7 +107,7 @@ export const makeSetBotSkillEnabledEnvelope = (input: {
   readonly botId: BotId;
   readonly skillId: SkillId;
   readonly enabled: boolean;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof SetBotSkillEnabledCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
     expectedVersion: input.expectedVersion ?? null,
@@ -116,7 +116,6 @@ export const makeSetBotSkillEnabledEnvelope = (input: {
       botId: input.botId,
       skillId: input.skillId,
       enabled: input.enabled,
-      actor: { kind: "user" },
     },
   });
 
@@ -125,7 +124,7 @@ export const makeSetBotSkillsConfigEnvelope = (input: {
   readonly expectedVersion?: number | null;
   readonly botId: BotId;
   readonly skills: ReadonlyArray<BotSkillToggle>;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof SetBotSkillsConfigCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
     expectedVersion: input.expectedVersion ?? null,
@@ -133,7 +132,6 @@ export const makeSetBotSkillsConfigEnvelope = (input: {
     payload: {
       botId: input.botId,
       skills: [...input.skills],
-      actor: { kind: "user" },
     },
   });
 
@@ -141,14 +139,13 @@ export const makeRetryFailedBotBatchEnvelope = (input: {
   readonly requestId: string;
   readonly batchRequestId: RequestId;
   readonly items?: ReadonlyArray<BotBatchCreateItem>;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof RetryFailedBotBatchCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
     command: RetryFailedBotBatchCommand,
     payload: {
       batchRequestId: input.batchRequestId,
       ...(input.items === undefined ? {} : { items: [...input.items] }),
-      actor: { kind: "user" },
     },
   });
 
@@ -156,7 +153,7 @@ export const makeRetryFailedBatchFromCardEnvelope = (input: {
   readonly requestId: string;
   readonly card: BotBatchCreateResultCard;
   readonly updatedFailedItems?: ReadonlyArray<BotBatchCreateItem>;
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof RetryFailedBotBatchCommand> =>
   makeRetryFailedBotBatchEnvelope({
     requestId: input.requestId,
     batchRequestId: input.card.batchRequestId,

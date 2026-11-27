@@ -5,7 +5,6 @@ import {
   AuthorizationDecision,
   AuthorizationDenyReason,
   AuthorizationSubject,
-  BotProjectGrantActor,
   BotProjectGrantPayload,
   ExecutionCallerContext,
   GrantBotProjectCommand,
@@ -27,22 +26,20 @@ function expectRoundTrip<S extends Schema.Constraint>(
 }
 
 describe("Exodus authorization contracts", () => {
-  it("round-trips user grant and revoke payloads and rejects blank identity fields", () => {
+  it("round-trips user grant and revoke payloads and rejects blank identity fields or spoofed actor/caller", () => {
     expect(GrantBotProjectCommand).toBe("bot.project.grant");
     expect(RevokeBotProjectCommand).toBe("bot.project.revoke");
     const payload = {
       botId: "bot-1",
       projectId: "project-1",
       reason: "User granted project access",
-      actor: { kind: "user" },
     } as const;
     expectRoundTrip(BotProjectGrantPayload, payload);
-    expectRoundTrip(BotProjectGrantActor, payload.actor);
-    expectRoundTrip(BotProjectGrantPayload, { ...payload, actor: { kind: "model" } });
     expect(() => decodeGrant({ ...payload, botId: "  " })).toThrow();
     expect(() => decodeGrant({ ...payload, projectId: "" })).toThrow();
     expect(() => decodeGrant({ ...payload, reason: " \t " })).toThrow();
-    expect(() => decodeGrant({ ...payload, actor: { kind: "peer" } })).toThrow();
+    expect(() => decodeGrant({ ...payload, actor: { kind: "user" } })).toThrow();
+    expect(() => decodeGrant({ ...payload, caller: { kind: "bot_main" } })).toThrow();
   });
 
   it("requires a persisted binding identity and never accepts a prompt or mention as the caller", () => {

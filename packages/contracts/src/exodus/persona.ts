@@ -1,6 +1,11 @@
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
+import {
+  defineCommandDescriptor,
+  makeCommandEnvelopeSchema,
+  strictCommandStruct,
+} from "./commands/primitives.ts";
 import { BotId, Revision, SourceId } from "./ids.ts";
 
 export const PersonaVersionRefs = Schema.Struct({
@@ -189,24 +194,52 @@ export const PersonaGcReport = Schema.Struct({
 });
 export type PersonaGcReport = typeof PersonaGcReport.Type;
 
-export const EditAboutMePayload = Schema.Struct({
+export const EditAboutMePayload = strictCommandStruct({
   expectedRevision: Schema.NullOr(Revision),
   content: Schema.String,
 });
 export type EditAboutMePayload = typeof EditAboutMePayload.Type;
 
-export const RevertPersonaDocumentPayload = Schema.Struct({
+export const RevertPersonaDocumentPayload = strictCommandStruct({
   selector: PersonaDocumentSelector,
   expectedRevision: Schema.NullOr(Revision),
   targetRevision: Schema.optionalKey(Revision),
 });
 export type RevertPersonaDocumentPayload = typeof RevertPersonaDocumentPayload.Type;
 
-export const ResetPersonaDocumentPayload = Schema.Struct({
+export const ResetPersonaDocumentPayload = strictCommandStruct({
   selector: PersonaDocumentSelector,
   expectedRevision: Schema.NullOr(Revision),
 });
 export type ResetPersonaDocumentPayload = typeof ResetPersonaDocumentPayload.Type;
+
+export const PersonaCommandDescriptors = {
+  [EditAboutMeCommand]: defineCommandDescriptor({
+    command: EditAboutMeCommand,
+    precondition: {},
+    payload: EditAboutMePayload,
+    result: PersonaMutationReceipt,
+  }),
+  [RevertPersonaDocumentCommand]: defineCommandDescriptor({
+    command: RevertPersonaDocumentCommand,
+    precondition: {},
+    payload: RevertPersonaDocumentPayload,
+    result: PersonaMutationReceipt,
+  }),
+  [ResetPersonaDocumentCommand]: defineCommandDescriptor({
+    command: ResetPersonaDocumentCommand,
+    precondition: {},
+    payload: ResetPersonaDocumentPayload,
+    result: PersonaMutationReceipt,
+  }),
+} as const;
+
+export const PersonaCommand = Schema.Union([
+  makeCommandEnvelopeSchema(PersonaCommandDescriptors[EditAboutMeCommand]),
+  makeCommandEnvelopeSchema(PersonaCommandDescriptors[RevertPersonaDocumentCommand]),
+  makeCommandEnvelopeSchema(PersonaCommandDescriptors[ResetPersonaDocumentCommand]),
+]);
+export type PersonaCommand = typeof PersonaCommand.Type;
 
 export const PersonaCurrentQueryRequest = Schema.Union([
   Schema.Struct({ selector: PersonaDocumentSelector }),

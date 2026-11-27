@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { RunId, ThreadId } from "../identity/baseSchemas.ts";
 import { TurnTokenUsage } from "../providers/providerRuntime.ts";
-import { CommandError } from "./command.ts";
+import { CommandError } from "./commands/errors.ts";
 import { RequestId } from "./ids.ts";
 
 const ReportedTurnTokenUsage = TurnTokenUsage.pipe(

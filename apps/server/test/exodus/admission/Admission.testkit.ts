@@ -1,15 +1,18 @@
 import { MessageId, ProjectId, ProviderInstanceId, ThreadId } from "@exodus/contracts";
 import {
   BotId,
+  type BotSkillConfig,
+  type CommandResultFor,
   EntityVersion,
   RequestId,
+  SetBotSkillsConfigCommand,
+  SkillId,
   type CommandEnvelope,
   type WorkAttemptId,
 } from "@exodus/contracts/exodus";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EffectOutbox from "../../../src/orchestration-v2/journal/EffectOutbox.ts";
@@ -22,20 +25,26 @@ export const botId = BotId.make("bot:admission");
 export const threadId = ThreadId.make("thread:admission");
 export const messageId = MessageId.make("message:admission");
 export const instanceId = ProviderInstanceId.make("pi");
-export const envelope: CommandEnvelope = {
+export const envelope: CommandEnvelope<typeof SetBotSkillsConfigCommand> = {
   requestId: RequestId.make("request:admission"),
   expectedVersion: null,
-  command: "example.create",
-  payload: { name: "Fixture", settings: { first: true, second: false } },
+  command: SetBotSkillsConfigCommand,
+  payload: {
+    botId,
+    skills: [
+      { skillId: SkillId.make("pi_global:first"), enabled: true },
+      { skillId: SkillId.make("pi_global:second"), enabled: false },
+    ],
+  },
 };
 const time = "2026-11-20T00:00:00.000Z";
 
 export const admitFixture = Effect.fn("AdmissionFixture.admit")(function* (
-  request = envelope,
+  request: CommandEnvelope<typeof SetBotSkillsConfigCommand> = envelope,
   options: {
     readonly enqueue?: boolean;
     readonly beforeCommit?: Effect.Effect<void>;
-    readonly response?: Schema.Json;
+    readonly response?: CommandResultFor<typeof SetBotSkillsConfigCommand>;
     readonly attemptId?: WorkAttemptId;
     readonly message?: string;
     readonly dispatch?: Pick<
@@ -58,8 +67,9 @@ export const admitFixture = Effect.fn("AdmissionFixture.admit")(function* (
     `;
       yield* options.beforeCommit ?? Effect.void;
       const version = EntityVersion.make(row!.version);
+      const defaultSkills: ReadonlyArray<BotSkillConfig> = [];
       return {
-        value: options.response ?? { botId, version },
+        value: options.response ?? defaultSkills,
         attemptId: options.attemptId ?? null,
         changes: [
           {

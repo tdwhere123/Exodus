@@ -2,14 +2,15 @@ import { ThreadId, type ProjectId, type PositiveInt } from "@exodus/contracts";
 import {
   BindingId,
   type CommandEnvelope,
+  type CommandResultFor,
   type DomainProjectionChange,
   type HandoffId,
   type HandoffReason,
   RestartSummaryConfirmationCardL1,
   SegmentCommand,
-  SegmentSwitchResult,
   type SegmentSwitchAction,
   type SegmentSwitchSuccess,
+  toMainBindingView,
 } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -39,19 +40,16 @@ const invalid = { _tag: "target_invalidated" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
 const internalFault = { _tag: "internal_fault" } as const;
 const decodeSegment = Schema.decodeUnknownEffect(SegmentCommand);
-const encodeResult = Schema.encodeEffect(
-  Schema.Union([SegmentSwitchResult, RestartSummaryConfirmationCardL1]),
-);
-const segmentOutcome = Effect.fn("SegmentCommands.outcome")(function* (
-  result: SegmentSwitchResult | RestartSummaryConfirmationCardL1,
+
+function toSegmentWrite<Value>(
+  value: Value,
   changes: ReadonlyArray<DomainProjectionChange> = [],
 ) {
-  const value = yield* encodeResult(result).pipe(Effect.mapError(() => internalFault));
-  return { value, changes, effects: [] };
-});
+  return { value, changes, effects: [] as const };
+}
 
 export const inspectSegmentCommand = Effect.fn("SegmentCommands.inspect")(function* (
-  envelope: CommandEnvelope,
+  envelope: CommandEnvelope<SegmentCommand["command"]>,
 ) {
   const command = yield* decodeSegment(envelope).pipe(Effect.mapError(() => invalid));
   const { botId } = command.payload;
@@ -62,11 +60,11 @@ export const inspectSegmentCommand = Effect.fn("SegmentCommands.inspect")(functi
   const current = yield* readCurrentMainBindingInTx(conversationId);
   const actualVersion = current?.pointerVersion ?? null;
   if (command.expectedVersion !== actualVersion) {
-    if (envelope.expectedVersion === null || actualVersion === null)
+    if (command.expectedVersion === null || actualVersion === null)
       return yield* Effect.fail(invalid);
     return yield* Effect.fail({
       _tag: "version_conflict",
-      expectedVersion: envelope.expectedVersion,
+      expectedVersion: command.expectedVersion,
       actualVersion: actualVersion as typeof PositiveInt.Type,
     } as const);
   }
@@ -160,7 +158,7 @@ function switched(input: {
     kind: "switched",
     botId: target.botId,
     conversationId: target.conversationId,
-    binding: { ...target, version: pointerVersion },
+    binding: toMainBindingView({ ...target, version: pointerVersion }),
     previousBindingId: previous?.bindingId ?? null,
     action,
     handoffPrepared: handoffId !== null,
@@ -217,7 +215,7 @@ const advanceSegment = Effect.fn("SegmentCommands.advance")(function* (
   const { command, current, conversationId, botId, projectId, project, existing, unsafe } =
     decision;
   if (existing !== undefined && existing.bindingId === current?.bindingId) {
-    return yield* segmentOutcome(
+    return toSegmentWrite(
       switched({
         target: current,
         previous: current,
@@ -293,7 +291,7 @@ const advanceSegment = Effect.fn("SegmentCommands.advance")(function* (
         : command.command === "segment.restore"
           ? "restored"
           : "resumed";
-  return yield* segmentOutcome(
+  return toSegmentWrite(
     switched({
       target,
       previous: current,
@@ -305,20 +303,22 @@ const advanceSegment = Effect.fn("SegmentCommands.advance")(function* (
   );
 });
 
-export const writeSegmentCommandInTx = Effect.fn("SegmentCommands.write")(function* (
-  envelope: CommandEnvelope,
+export const writeSegmentCommandInTx = Effect.fn("SegmentCommands.write")(function* <
+  K extends SegmentCommand["command"],
+>(
+  envelope: CommandEnvelope<K>,
   workspace: SegmentWorkspace | undefined,
   authorization: SourceAuthorization["Service"] | undefined,
 ) {
   const decision = yield* inspectSegmentCommand(envelope);
   const { command, current, botId, projectId, grant } = decision;
   if (!grant && projectId !== null) {
-    return yield* segmentOutcome({
-      kind: "project_grant_required",
+    return toSegmentWrite({
+      kind: "project_grant_required" as const,
       botId,
       projectId,
       currentBindingId: current?.bindingId ?? null,
-    });
+    } satisfies CommandResultFor<K>);
   }
   if (command.command === "segment.restart" && command.payload.mode === "with_summary") {
     if (current === undefined || current.status !== "valid") return yield* Effect.fail(invalid);
@@ -326,7 +326,7 @@ export const writeSegmentCommandInTx = Effect.fn("SegmentCommands.write")(functi
     const card = yield* summarizeRestart({ ...decision, current }, authorization).pipe(
       Effect.mapError(() => internalFault),
     );
-    return yield* segmentOutcome(card);
+    return toSegmentWrite(card as CommandResultFor<K>);
   }
   if (
     command.command === "segment.confirmRestartSummary" &&
@@ -340,5 +340,9 @@ export const writeSegmentCommandInTx = Effect.fn("SegmentCommands.write")(functi
       )))
   )
     return yield* Effect.fail(invalid);
-  return yield* advanceSegment(decision, workspace, authorization);
+  return (yield* advanceSegment(decision, workspace, authorization)) as {
+    readonly value: CommandResultFor<K>;
+    readonly changes: ReadonlyArray<DomainProjectionChange>;
+    readonly effects: readonly [];
+  };
 });

@@ -115,7 +115,6 @@ it.effect(
       const convStart = yield* work.startWorker(
         {
           requestId: RequestId.make("journey:work:conv-start"),
-          expectedVersion: null,
           command: WorkStartWorkerCommand,
           payload: {
             origin: {
@@ -215,14 +214,12 @@ it.effect(
       expect(convDeliveries).toHaveLength(1);
       const markUi = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:work:ui-delivered"),
-        expectedVersion: EntityVersion.make(1),
         command: WorkMarkUiDeliveredCommand,
         payload: { deliveryId: convDeliveries[0]!.deliveryId },
       });
       expect(markUi.outcome.kind).toBe("success");
       const markViewed = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:work:user-viewed"),
-        expectedVersion: EntityVersion.make(2),
         command: WorkMarkUserViewedCommand,
         payload: { deliveryId: convDeliveries[0]!.deliveryId },
       });
@@ -317,7 +314,6 @@ it.effect(
       const autoWorker = yield* work.startWorker(
         {
           requestId: RequestId.make("journey:work:auto-detached"),
-          expectedVersion: null,
           command: WorkStartWorkerCommand,
           payload: {
             origin: {
@@ -374,7 +370,6 @@ it.effect(
       const wfWorker = yield* work.startWorker(
         {
           requestId: RequestId.make("journey:work:wf-detached"),
-          expectedVersion: null,
           command: WorkStartWorkerCommand,
           payload: {
             origin: {
@@ -398,7 +393,6 @@ it.effect(
       // Cancel detached automation Worker cleanly and confirm WorkRetry rejects detached origins.
       const cancelRes = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:work:cancel-detached"),
-        expectedVersion: autoWork.workItem.version,
         command: WorkCancelCommand,
         payload: {
           workItemId: autoWork.workItem.workItemId,
@@ -409,7 +403,6 @@ it.effect(
       const afterCancelItem = yield* readWorkItemInTx(autoWork.workItem.workItemId);
       const retryDetached = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:work:retry-detached"),
-        expectedVersion: afterCancelItem!.version,
         command: WorkRetryCommand,
         payload: {
           workItemId: autoWork.workItem.workItemId,
@@ -445,7 +438,6 @@ it.effect(
       const workerRes = yield* work.startWorker(
         {
           requestId: RequestId.make("journey:projectless-worker:start"),
-          expectedVersion: null,
           command: WorkStartWorkerCommand,
           payload: {
             origin: {
@@ -547,7 +539,6 @@ it.effect(
       const scratchAttempt = yield* work.startWorker(
         {
           requestId: RequestId.make("journey:scratch-rejected"),
-          expectedVersion: null,
           command: WorkStartWorkerCommand,
           payload: {
             origin: {
@@ -715,7 +706,6 @@ it.effect(
       const staleVersionErr = yield* Effect.flip(
         dispatchAsHuman({
           requestId: RequestId.make("journey:rich:action-stale"),
-          expectedVersion: EntityVersion.make(2),
           command: RichViewActionCommand,
           payload: {
             envelope: {
@@ -735,7 +725,6 @@ it.effect(
       const actId = RichActionId.make("act-choice-1");
       const firstSubmit = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:rich:action-1"),
-        expectedVersion: EntityVersion.make(1),
         command: RichViewActionCommand,
         payload: {
           envelope: {
@@ -753,7 +742,6 @@ it.effect(
 
       const idempotentReplay = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:rich:action-dup"),
-        expectedVersion: EntityVersion.make(1),
         command: RichViewActionCommand,
         payload: {
           envelope: {
@@ -773,7 +761,6 @@ it.effect(
       const payloadConflict = yield* Effect.flip(
         dispatchAsHuman({
           requestId: RequestId.make("journey:rich:action-payload-conflict"),
-          expectedVersion: EntityVersion.make(1),
           command: RichViewActionCommand,
           payload: {
             envelope: {
@@ -794,7 +781,6 @@ it.effect(
       const invalidatedAction = yield* Effect.flip(
         dispatchAsHuman({
           requestId: RequestId.make("journey:rich:action-invalidated"),
-          expectedVersion: EntityVersion.make(1),
           command: RichViewActionCommand,
           payload: {
             envelope: {
@@ -828,7 +814,6 @@ it.effect(
       const detachedStart = yield* work.startWorker(
         {
           requestId: RequestId.make("journey:deeplink:detached-work"),
-          expectedVersion: null,
           command: WorkStartWorkerCommand,
           payload: {
             origin: {

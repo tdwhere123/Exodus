@@ -277,19 +277,14 @@ describe("Exodus Room client-runtime envelopes and selectors", () => {
 
     for (const envelope of envelopes) {
       expect(decodeEnvelope(envelope)).toEqual(envelope);
-      expect(
-        decodeRoomCommand({
-          command: envelope.command,
-          expectedVersion: envelope.expectedVersion,
-          payload: envelope.payload,
-        }),
-      ).toBeDefined();
+      expect(decodeRoomCommand(envelope)).toBeDefined();
       expect(dispatch.requiredScopes(envelope)).toEqual([AuthOrchestrationOperateScope]);
     }
 
     expect(envelopes[0]?.payload).toMatchObject({ name: "Architecture Lounge" });
-    expect(envelopes[1]?.expectedVersion).toBe(1);
-    expect(envelopes[9]?.expectedVersion).toBeNull();
+    expect("expectedVersion" in envelopes[1]!).toBe(false);
+    expect(envelopes[1]?.payload).toMatchObject({ expectedRevision: 1 });
+    expect("expectedVersion" in envelopes[9]!).toBe(false);
     expect(envelopes[6]?.payload).toMatchObject({
       heldQueueDispositions: [
         {

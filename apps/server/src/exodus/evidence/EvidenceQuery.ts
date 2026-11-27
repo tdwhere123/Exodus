@@ -1,5 +1,6 @@
 import {
-  CommandReceipt,
+  ReceiptId,
+  RequestId,
   EvidenceQueryResponse,
   WorkAttemptId,
   type EvidenceQueryRequest,
@@ -12,8 +13,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { admissionEffectCommandId } from "../effects/DispatchEffect.ts";
 
 const ReceiptEvidence = Schema.Struct({
-  requestId: CommandReceipt.fields.requestId,
-  receiptId: CommandReceipt.fields.receiptId,
+  requestId: RequestId,
+  receiptId: ReceiptId,
   attemptId: Schema.NullOr(WorkAttemptId),
   receiptOutcome: Schema.Literals(["success", "error"]),
   nativeCommands: Schema.String,

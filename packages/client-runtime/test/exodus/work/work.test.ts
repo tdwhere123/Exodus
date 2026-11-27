@@ -161,7 +161,7 @@ describe("Work client-runtime envelopes and selectors", () => {
       expect(decodeEnvelope(envelope)).toEqual(envelope);
       expect(dispatch.requiredScopes(envelope)).toEqual([AuthOrchestrationOperateScope]);
     }
-    expect(envelopes[5]?.payload).toMatchObject({ actor: "user" });
+    expect("actor" in (envelopes[5]?.payload ?? {})).toBe(false);
   });
 
   it("selects WorkItems by origin, resolves current Attempt, preserves independent delivery/view states, and derives L1 rows", () => {

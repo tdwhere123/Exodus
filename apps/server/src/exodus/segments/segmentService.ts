@@ -1,4 +1,9 @@
-import type { CommandEnvelope } from "@exodus/contracts/exodus";
+import type {
+  CommandEnvelope,
+  CommandError,
+  CommandReceipt,
+  SegmentCommand,
+} from "@exodus/contracts/exodus";
 import { MainUpdateModelCommand, SegmentUserCommands } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -9,7 +14,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
 import { CommandAdmission } from "../admission/CommandAdmission.ts";
 import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
-import { mainCommandHandlers } from "../main/mainCommands.ts";
+import { applyUpdateMainModelCommand } from "../main/mainCommands.ts";
 import { readReceipt } from "../persistence/CommandReceipts.ts";
 import {
   freshSegmentThreadId,
@@ -19,7 +24,8 @@ import {
 } from "./segmentCommands.ts";
 
 const commands = new Set<string>([...SegmentUserCommands, MainUpdateModelCommand]);
-export const isSegmentCommand = (command: string) => commands.has(command);
+export const isSegmentCommand = (command: string): command is SegmentDispatchCommandTag =>
+  commands.has(command);
 
 const unavailable = { _tag: "configuration_unavailable" } as const;
 
@@ -61,6 +67,10 @@ const prepareWorkspace = Effect.fn("SegmentService.prepareWorkspace")(function* 
   return { workspace: { projectId, cwd, threadId } satisfies SegmentWorkspace, scratch: cwd };
 });
 
+export type SegmentDispatchCommandTag =
+  | SegmentCommand["command"]
+  | typeof MainUpdateModelCommand;
+
 export const makeSegmentDispatch = Effect.fn("SegmentService.makeDispatch")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const admission = yield* CommandAdmission;
@@ -69,19 +79,25 @@ export const makeSegmentDispatch = Effect.fn("SegmentService.makeDispatch")(func
   const authorization = Option.getOrUndefined(yield* Effect.serviceOption(SourceAuthorization));
   const internalFault = { _tag: "internal_fault" } as const;
 
-  return Effect.fn("SegmentService.dispatch")(function* (envelope: CommandEnvelope) {
-    const modelWrite = mainCommandHandlers.get(envelope.command);
-    if (modelWrite !== undefined) return yield* admission.admit(envelope, modelWrite(envelope));
-    const receipt = yield* readReceipt(sql, envelope.requestId).pipe(
+  const dispatchImpl = Effect.fn("SegmentService.dispatch")(function* (
+    envelope: CommandEnvelope<SegmentDispatchCommandTag>,
+  ): Effect.fn.Return<CommandReceipt<SegmentDispatchCommandTag>, CommandError> {
+    if (envelope.command === MainUpdateModelCommand) {
+      return yield* admission.admit(envelope, applyUpdateMainModelCommand(envelope));
+    }
+    const stored = yield* readReceipt(sql, envelope.requestId).pipe(
       Effect.mapError(() => internalFault),
     );
-    if (receipt !== undefined) return yield* admission.admit(envelope, Effect.fail(internalFault));
+    if (stored !== undefined) {
+      return yield* admission.admit(envelope, Effect.fail(internalFault));
+    }
 
     const inspected = yield* Effect.result(
       inspectSegmentCommand(envelope).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
     );
-    if (Result.isFailure(inspected))
+    if (Result.isFailure(inspected)) {
       return yield* admission.admit(envelope, Effect.fail(inspected.failure));
+    }
     return yield* Effect.acquireUseRelease(
       Effect.result(prepareWorkspace(inspected.success, fileSystem, managedFolders)),
       (prepared) =>
@@ -103,4 +119,12 @@ export const makeSegmentDispatch = Effect.fn("SegmentService.makeDispatch")(func
         }).pipe(Effect.ignore),
     );
   });
+
+  function dispatch<K extends SegmentDispatchCommandTag>(
+    envelope: CommandEnvelope<K>,
+  ): Effect.Effect<CommandReceipt<K>, CommandError>;
+  function dispatch(envelope: CommandEnvelope<SegmentDispatchCommandTag>) {
+    return dispatchImpl(envelope);
+  }
+  return dispatch;
 });

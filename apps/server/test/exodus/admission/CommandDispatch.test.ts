@@ -1,15 +1,18 @@
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  PositiveInt,
 } from "@exodus/contracts";
 import {
+  AutomationGrantId,
   AutomationPutGrantCommand,
+  BotId,
+  CommandEnvelope,
   GrantSourceDisclosureCommand,
   RequestId,
+  Revision,
   RichViewActionCommand,
   RichViewServerActionEnvelope,
-  type CommandEnvelope,
+  SourceId,
 } from "@exodus/contracts/exodus";
 import { expect, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
@@ -26,13 +29,13 @@ import { CommandAdmission } from "../../../src/exodus/admission/CommandAdmission
 import { makeCommandDispatch } from "../../../src/exodus/admission/CommandDispatch.ts";
 
 const decodeServerEnvelope = Schema.decodeUnknownSync(RichViewServerActionEnvelope);
+const decodeCommandEnvelope = Schema.decodeUnknownSync(CommandEnvelope);
 
-const action: CommandEnvelope = {
+const action: CommandEnvelope<typeof RichViewActionCommand> = {
   requestId: RequestId.make("action-version"),
   command: RichViewActionCommand,
-  expectedVersion: null,
   payload: {
-    envelope: {
+    envelope: decodeServerEnvelope({
       channel: "server",
       actionId: "action",
       viewId: "view",
@@ -40,27 +43,37 @@ const action: CommandEnvelope = {
       componentId: "form",
       actionKind: "form_submit",
       payload: { values: {} },
-    },
+    }),
   },
 };
 
-it.effect("returns both versions when the command and rich action disagree", () =>
-  Effect.gen(function* () {
-    const dispatch = yield* makeCommandDispatch();
-    const failure = yield* Effect.flip(
-      dispatch({ ...action, expectedVersion: PositiveInt.make(2) }),
-    );
-    expect(failure).toEqual({ _tag: "version_conflict", expectedVersion: 2, actualVersion: 1 });
-  }).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        NodeSqliteClient.layer({ filename: ":memory:" }),
-        Layer.mock(CommandAdmission)({}),
-        Layer.mock(RichContentService)({}),
-      ),
-    ),
-  ),
-);
+it("rejects unknown command tags, unexpected preconditions, and spoofed actor fields at Schema decode", () => {
+  expect(() =>
+    decodeCommandEnvelope({
+      requestId: "req-unknown",
+      command: "example.create",
+      payload: {},
+    }),
+  ).toThrow();
+  expect(() =>
+    decodeCommandEnvelope({
+      ...action,
+      expectedVersion: 2,
+    }),
+  ).toThrow();
+  expect(() =>
+    decodeCommandEnvelope({
+      requestId: "req-spoof-actor",
+      command: GrantSourceDisclosureCommand,
+      payload: {
+        targetBotId: "bot-main",
+        sourceId: "src-1",
+        sourceRevision: 1,
+        actor: { kind: "user" },
+      },
+    }),
+  ).toThrow();
+});
 
 it.effect("preserves the stale view reason and the identity of a conflicting action", () =>
   Effect.gen(function* () {
@@ -140,24 +153,56 @@ it.effect(
               return {
                 requestId: envelope.requestId,
                 receiptId: "rcpt-ok" as never,
-                outcome: { kind: "success", value: {} },
+                command: AutomationPutGrantCommand,
+                outcome: {
+                  kind: "success",
+                  value: {
+                    grantId: AutomationGrantId.make("grant-auth"),
+                    revision: Revision.make(1),
+                  },
+                },
                 createdAt: "2026-11-26T00:00:00.000Z" as never,
-              };
+              } as never;
             }),
         }),
       );
 
-      const putGrantEnvelope: CommandEnvelope = {
+      const putGrantEnvelope: CommandEnvelope<typeof AutomationPutGrantCommand> = {
         requestId: RequestId.make("req-put-auth"),
         expectedVersion: null,
         command: AutomationPutGrantCommand,
-        payload: {},
+        payload: {
+          grantId: AutomationGrantId.make("grant-auth"),
+          botId: BotId.make("bot-main"),
+          projectId: null,
+          ceiling: {
+            schemaVersion: 1,
+            sourceSelectors: [{ ownerKind: "user_private" }],
+            triggers: ["webhook"],
+            allowedActions: [],
+            allowedToolIds: [],
+            runtimeCeiling: { maxRuntimeMode: "approval-required" },
+            allowedAudiences: [],
+            minIntervalMs: 0,
+            quotaWindowMs: 60_000,
+            maxRunsPerWindow: 1,
+            maxCostUnitsPerWindow: null,
+            maxConcurrency: 1,
+            maxDepth: 0,
+            maxFanOut: 1,
+            allowWebhook: true,
+            allowOfflineCatchup: false,
+          },
+        },
       };
-      const disclosureEnvelope: CommandEnvelope = {
+      const disclosureEnvelope: CommandEnvelope<typeof GrantSourceDisclosureCommand> = {
         requestId: RequestId.make("req-disc-auth"),
-        expectedVersion: null,
         command: GrantSourceDisclosureCommand,
-        payload: {},
+        payload: {
+          targetBotId: BotId.make("bot-main"),
+          sourceId: SourceId.make("src-auth"),
+          sourceRevision: Revision.make(1),
+        },
       };
 
       const unauthenticatedDispatch = yield* makeCommandDispatch().pipe(Effect.provide(envLayer));

@@ -271,7 +271,7 @@ it.effect("fails closed on every Fork command when ForkService is unavailable", 
     const requestId = RequestId.make("fork-without-service");
     for (const command of ForkUserCommands) {
       const error = yield* Effect.flip(
-        dispatch({ command, requestId, expectedVersion: null, payload: {} }),
+        dispatch({ command, requestId, payload: {} } as CommandEnvelope),
       );
       expect(error).toEqual({ _tag: "configuration_unavailable" });
     }
@@ -952,7 +952,6 @@ it.effect(
 
       const createReceipt = yield* dispatch({
         requestId: RequestId.make("req-dispatch-cont-1"),
-        expectedVersion: null,
         command: ForkCreateSummaryContinuationCommand,
         payload: {
           originConversationId: mainCaller.conversationId,
@@ -962,7 +961,7 @@ it.effect(
           confirmedCompactionId: compactionId,
           explicitSources: [{ sourceId: projectFileSourceId, revision: Revision.make(1) }],
         },
-      } satisfies CommandEnvelope);
+      } satisfies CommandEnvelope<typeof ForkCreateSummaryContinuationCommand>);
       expect(createReceipt.outcome.kind).toBe("success");
       if (createReceipt.outcome.kind !== "success") return;
       const createdValue = createReceipt.outcome.value as {
@@ -979,25 +978,23 @@ it.effect(
 
       const updateReceipt = yield* dispatch({
         requestId: RequestId.make("req-dispatch-model-1"),
-        expectedVersion: EntityVersion.make(1),
         command: ForkUpdateModelOverrideCommand,
         payload: {
           forkConversationId: createdValue.fork.forkConversationId,
           modelOverride: OVERRIDE_MODEL,
           expectedVersion: EntityVersion.make(1),
         },
-      } satisfies CommandEnvelope);
+      } satisfies CommandEnvelope<typeof ForkUpdateModelOverrideCommand>);
       expect(updateReceipt.outcome.kind).toBe("success");
 
       const sendReceipt = yield* dispatch({
         requestId: RequestId.make("req-dispatch-send-1"),
-        expectedVersion: null,
         command: ForkSendMessageCommand,
         payload: {
           forkConversationId: createdValue.fork.forkConversationId,
           text: "Continue using the file and summary.",
         },
-      } satisfies CommandEnvelope);
+      } satisfies CommandEnvelope<typeof ForkSendMessageCommand>);
       expect(sendReceipt.outcome.kind).toBe("success");
 
       const forkCaller = yield* authorization.readLiveCallerByThread(createdValue.fork.threadId);

@@ -2,8 +2,14 @@ import * as Schema from "effect/Schema";
 
 import { ProjectId, TrimmedNonEmptyString } from "../../identity/baseSchemas.ts";
 import {
+  defineCommandDescriptor,
+  makeCommandEnvelopeSchema,
+  strictCommandStruct,
+} from "../commands/primitives.ts";
+import {
   AutomationGrantId,
   BotId,
+  EntityVersion,
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
@@ -12,9 +18,6 @@ import {
   SourceId,
 } from "../ids.ts";
 import { AutomationGrantCeiling, ObservationInstant } from "./grants.ts";
-
-const strictObservationStruct = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
-  Schema.Struct(fields).annotate({ parseOptions: { onExcessProperty: "error" } });
 
 export const AutomationPutGrantCommand = "automation.putGrant";
 export const AutomationRevokeGrantCommand = "automation.revokeGrant";
@@ -30,6 +33,7 @@ export const AutomationHumanCommands = [
   AutomationRevokeGrantCommand,
   AutomationConfirmProposalCommand,
   AutomationRejectProposalCommand,
+  AutomationSetPausedCommand,
 ] as const;
 
 export const DisclosureHumanCommands = [
@@ -42,7 +46,7 @@ export const ObservationHumanCommands = [
   ...DisclosureHumanCommands,
 ] as const;
 
-export const PutAutomationGrantPayload = strictObservationStruct({
+export const PutAutomationGrantPayload = strictCommandStruct({
   grantId: AutomationGrantId,
   botId: BotId,
   projectId: Schema.NullOr(ProjectId),
@@ -50,7 +54,7 @@ export const PutAutomationGrantPayload = strictObservationStruct({
 });
 export type PutAutomationGrantPayload = typeof PutAutomationGrantPayload.Type;
 
-export const RevokeAutomationGrantPayload = strictObservationStruct({
+export const RevokeAutomationGrantPayload = strictCommandStruct({
   grantId: AutomationGrantId,
   botId: BotId,
   projectId: Schema.NullOr(ProjectId),
@@ -58,7 +62,7 @@ export const RevokeAutomationGrantPayload = strictObservationStruct({
 });
 export type RevokeAutomationGrantPayload = typeof RevokeAutomationGrantPayload.Type;
 
-export const ConfirmAutomationProposalPayload = strictObservationStruct({
+export const ConfirmAutomationProposalPayload = strictCommandStruct({
   subscriptionId: ObservationSubscriptionId,
   ruleId: ObservationRuleId,
   proposalDigest: TrimmedNonEmptyString,
@@ -68,7 +72,7 @@ export const ConfirmAutomationProposalPayload = strictObservationStruct({
 });
 export type ConfirmAutomationProposalPayload = typeof ConfirmAutomationProposalPayload.Type;
 
-export const RejectAutomationProposalPayload = strictObservationStruct({
+export const RejectAutomationProposalPayload = strictCommandStruct({
   subscriptionId: ObservationSubscriptionId,
   ruleId: ObservationRuleId,
   proposalDigest: TrimmedNonEmptyString,
@@ -76,7 +80,7 @@ export const RejectAutomationProposalPayload = strictObservationStruct({
 });
 export type RejectAutomationProposalPayload = typeof RejectAutomationProposalPayload.Type;
 
-export const GrantSourceDisclosurePayload = strictObservationStruct({
+export const GrantSourceDisclosurePayload = strictCommandStruct({
   disclosureId: Schema.optionalKey(SourceDisclosureId),
   targetBotId: BotId,
   ruleId: Schema.optionalKey(Schema.NullOr(ObservationRuleId)),
@@ -99,7 +103,114 @@ export const GrantSourceDisclosurePayload = strictObservationStruct({
 );
 export type GrantSourceDisclosurePayload = typeof GrantSourceDisclosurePayload.Type;
 
-export const RevokeSourceDisclosurePayload = strictObservationStruct({
+export const RevokeSourceDisclosurePayload = strictCommandStruct({
   disclosureId: SourceDisclosureId,
 });
 export type RevokeSourceDisclosurePayload = typeof RevokeSourceDisclosurePayload.Type;
+
+export const SetAutomationRulePausedPayload = strictCommandStruct({
+  subscriptionId: ObservationSubscriptionId,
+  ruleId: ObservationRuleId,
+  paused: Schema.Boolean,
+});
+export type SetAutomationRulePausedPayload = typeof SetAutomationRulePausedPayload.Type;
+
+export const PutAutomationGrantResult = Schema.Struct({
+  grantId: AutomationGrantId,
+  revision: Revision,
+});
+export type PutAutomationGrantResult = typeof PutAutomationGrantResult.Type;
+
+export const RevokeAutomationGrantResult = Schema.Struct({
+  grantId: AutomationGrantId,
+  revision: Revision,
+});
+export type RevokeAutomationGrantResult = typeof RevokeAutomationGrantResult.Type;
+
+export const ConfirmAutomationProposalResult = Schema.Struct({
+  ruleId: ObservationRuleId,
+  version: EntityVersion,
+});
+export type ConfirmAutomationProposalResult = typeof ConfirmAutomationProposalResult.Type;
+
+export const RejectAutomationProposalResult = Schema.Struct({
+  ruleId: ObservationRuleId,
+  version: EntityVersion,
+  status: Schema.Literals(["active", "paused", "awaiting_approval", "revoked", "unbound"]),
+});
+export type RejectAutomationProposalResult = typeof RejectAutomationProposalResult.Type;
+
+export const SetAutomationRulePausedResult = Schema.Struct({
+  ruleId: ObservationRuleId,
+  version: EntityVersion,
+});
+export type SetAutomationRulePausedResult = typeof SetAutomationRulePausedResult.Type;
+
+export const GrantSourceDisclosureResult = Schema.Struct({
+  disclosureId: SourceDisclosureId,
+  revision: Revision,
+});
+export type GrantSourceDisclosureResult = typeof GrantSourceDisclosureResult.Type;
+
+export const RevokeSourceDisclosureResult = Schema.Struct({
+  disclosureId: SourceDisclosureId,
+  revision: Revision,
+  revokedAt: Schema.NullOr(ObservationInstant),
+});
+export type RevokeSourceDisclosureResult = typeof RevokeSourceDisclosureResult.Type;
+
+export const ObservationCommandDescriptors = {
+  [AutomationPutGrantCommand]: defineCommandDescriptor({
+    command: AutomationPutGrantCommand,
+    precondition: { expectedVersion: Schema.NullOr(Revision) },
+    payload: PutAutomationGrantPayload,
+    result: PutAutomationGrantResult,
+  }),
+  [AutomationRevokeGrantCommand]: defineCommandDescriptor({
+    command: AutomationRevokeGrantCommand,
+    precondition: { expectedVersion: Revision },
+    payload: RevokeAutomationGrantPayload,
+    result: RevokeAutomationGrantResult,
+  }),
+  [AutomationConfirmProposalCommand]: defineCommandDescriptor({
+    command: AutomationConfirmProposalCommand,
+    precondition: { expectedVersion: EntityVersion },
+    payload: ConfirmAutomationProposalPayload,
+    result: ConfirmAutomationProposalResult,
+  }),
+  [AutomationRejectProposalCommand]: defineCommandDescriptor({
+    command: AutomationRejectProposalCommand,
+    precondition: { expectedVersion: EntityVersion },
+    payload: RejectAutomationProposalPayload,
+    result: RejectAutomationProposalResult,
+  }),
+  [AutomationSetPausedCommand]: defineCommandDescriptor({
+    command: AutomationSetPausedCommand,
+    precondition: { expectedVersion: EntityVersion },
+    payload: SetAutomationRulePausedPayload,
+    result: SetAutomationRulePausedResult,
+  }),
+  [GrantSourceDisclosureCommand]: defineCommandDescriptor({
+    command: GrantSourceDisclosureCommand,
+    precondition: {},
+    payload: GrantSourceDisclosurePayload,
+    result: GrantSourceDisclosureResult,
+  }),
+  [RevokeSourceDisclosureCommand]: defineCommandDescriptor({
+    command: RevokeSourceDisclosureCommand,
+    precondition: { expectedVersion: Schema.NullOr(Revision) },
+    payload: RevokeSourceDisclosurePayload,
+    result: RevokeSourceDisclosureResult,
+  }),
+} as const;
+
+export const ObservationCommand = Schema.Union([
+  makeCommandEnvelopeSchema(ObservationCommandDescriptors[AutomationPutGrantCommand]),
+  makeCommandEnvelopeSchema(ObservationCommandDescriptors[AutomationRevokeGrantCommand]),
+  makeCommandEnvelopeSchema(ObservationCommandDescriptors[AutomationConfirmProposalCommand]),
+  makeCommandEnvelopeSchema(ObservationCommandDescriptors[AutomationRejectProposalCommand]),
+  makeCommandEnvelopeSchema(ObservationCommandDescriptors[AutomationSetPausedCommand]),
+  makeCommandEnvelopeSchema(ObservationCommandDescriptors[GrantSourceDisclosureCommand]),
+  makeCommandEnvelopeSchema(ObservationCommandDescriptors[RevokeSourceDisclosureCommand]),
+]);
+export type ObservationCommand = typeof ObservationCommand.Type;

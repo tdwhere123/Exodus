@@ -13,14 +13,22 @@ import {
   type CommandEnvelope,
   CommandError,
   type CommandReceipt,
+  type CommandResultFor,
+  type ExodusCommandTag,
+  MainCancelQueuedItemCommand,
   MainCancelQueuedItemPayload,
+  MainEditQueuedItemCommand,
   MainEditQueuedItemPayload,
+  MainPromoteQueuedItemToSteerCommand,
   MainPromoteQueuedItemToSteerPayload,
   MainQueueMutationResult,
+  MainResumeQueueCommand,
   MainResumeQueuePayload,
   MainResumeQueueResult,
+  MainClearQueueCommand,
   MainClearQueuePayload,
   MainClearQueueResult,
+  MainStopRunCommand,
   MainStopRunPayload,
   MainStopRunResult,
 } from "@exodus/contracts/exodus";
@@ -35,7 +43,7 @@ import { isActiveRun } from "../../orchestration-v2/policy/CommandPolicy.ts";
 import * as ThreadManagement from "../../orchestration-v2/threads/ThreadManagementService.ts";
 import type { CommandAdmission } from "../admission/CommandAdmission.ts";
 import { readBotById } from "../bots/botStore.ts";
-import { fingerprintRequest, readReceipt } from "../persistence/CommandReceipts.ts";
+import { fingerprintRequest, isCommandReceiptFor, readReceipt } from "../persistence/CommandReceipts.ts";
 import {
   hasActiveProjectGrantInTx,
   readCurrentMainBindingInTx,
@@ -235,12 +243,15 @@ const requireSql = (sql: Option.Option<SqlClient.SqlClient>) =>
     ),
   );
 
-export const checkExistingMainReceipt = Effect.fn("ExodusMainControl.checkReceipt")(function* <T>(
+export const checkExistingMainReceipt = Effect.fn("ExodusMainControl.checkReceipt")(function* <
+  K extends ExodusCommandTag,
+  T,
+>(
   deps: MainControlDeps,
-  envelope: CommandEnvelope,
+  envelope: CommandEnvelope<K> & { readonly command: K },
   decodeSuccess: (value: unknown) => Effect.Effect<T, Schema.SchemaError>,
 ): Effect.fn.Return<
-  Option.Option<{ readonly receipt: CommandReceipt; readonly result: T }>,
+  Option.Option<{ readonly receipt: CommandReceipt<K>; readonly result: T }>,
   MainCommandError
 > {
   const sql = yield* requireSql(deps.sql);
@@ -252,19 +263,15 @@ export const checkExistingMainReceipt = Effect.fn("ExodusMainControl.checkReceip
   const fingerprint = fingerprintRequest(envelope);
   if (
     stored.requestDigest !== fingerprint.requestDigest ||
-    stored.payloadHash !== fingerprint.payloadHash
+    stored.payloadHash !== fingerprint.payloadHash ||
+    !isCommandReceiptFor(stored.receipt, envelope.command)
   ) {
     return yield* mainError("request_conflict", {
       _tag: "request_conflict",
       requestId: envelope.requestId,
     });
   }
-  const receipt: CommandReceipt = {
-    requestId: stored.requestId,
-    receiptId: stored.receiptId,
-    outcome: stored.outcome,
-    createdAt: stored.createdAt,
-  };
+  const receipt = stored.receipt;
   if (receipt.outcome.kind === "error") {
     return yield* mainError(reasonFromCommandError(receipt.outcome.error), receipt.outcome.error);
   }
@@ -275,7 +282,11 @@ export const checkExistingMainReceipt = Effect.fn("ExodusMainControl.checkReceip
 });
 
 export const recordRejectedMainReceipt = Effect.fn("ExodusMainControl.recordRejectedReceipt")(
-  function* (deps: MainControlDeps, envelope: CommandEnvelope, err: MainCommandError) {
+  function* <K extends ExodusCommandTag>(
+    deps: MainControlDeps,
+    envelope: CommandEnvelope<K>,
+    err: MainCommandError,
+  ) {
     if (err.commandError._tag !== "request_conflict") {
       yield* deps.admission
         .admit(envelope, Effect.fail(toPreconditionError(err.commandError)))
@@ -514,14 +525,29 @@ const executeReservedControl = Effect.fn("ExodusMainControl.executeReserved")(fu
   return undefined;
 });
 
-const runReservedMainControl = Effect.fn("ExodusMainControl.runReserved")(function* <T>(
+type MainControlCommandTag =
+  | typeof MainStopRunCommand
+  | typeof MainEditQueuedItemCommand
+  | typeof MainCancelQueuedItemCommand
+  | typeof MainPromoteQueuedItemToSteerCommand
+  | typeof MainResumeQueueCommand
+  | typeof MainClearQueueCommand;
+
+type MainQueueControlCommandTag =
+  | typeof MainEditQueuedItemCommand
+  | typeof MainCancelQueuedItemCommand
+  | typeof MainPromoteQueuedItemToSteerCommand;
+
+const runReservedMainControlImpl = Effect.fn("ExodusMainControl.runReserved")(function* (
   deps: MainControlDeps,
-  envelope: CommandEnvelope,
+  envelope: CommandEnvelope<MainControlCommandTag>,
   botId: BotId,
   runId: RunId | undefined,
   stopping: boolean,
   makeCommand: (threadId: ThreadId, commandId: CommandId) => NativeMainControl,
-  decodeResult: (value: unknown) => Effect.Effect<T, Schema.SchemaError>,
+  decodeResult: (
+    value: unknown,
+  ) => Effect.Effect<CommandResultFor<MainControlCommandTag>, Schema.SchemaError>,
 ) {
   const sql = yield* requireSql(deps.sql);
   const threads = yield* Effect.fromOption(deps.threadManagement).pipe(
@@ -562,9 +588,46 @@ const runReservedMainControl = Effect.fn("ExodusMainControl.runReserved")(functi
   return { receipt, result };
 });
 
+function runReservedMainControl<
+  E extends CommandEnvelope<MainControlCommandTag>,
+  T extends CommandResultFor<E["command"]>,
+>(
+  deps: MainControlDeps,
+  envelope: E,
+  botId: BotId,
+  runId: RunId | undefined,
+  stopping: boolean,
+  makeCommand: (threadId: ThreadId, commandId: CommandId) => NativeMainControl,
+  decodeResult: (value: unknown) => Effect.Effect<T, Schema.SchemaError>,
+): Effect.Effect<
+  { readonly receipt: CommandReceipt<E["command"]>; readonly result: T },
+  MainCommandError
+>;
+function runReservedMainControl(
+  deps: MainControlDeps,
+  envelope: CommandEnvelope<MainControlCommandTag>,
+  botId: BotId,
+  runId: RunId | undefined,
+  stopping: boolean,
+  makeCommand: (threadId: ThreadId, commandId: CommandId) => NativeMainControl,
+  decodeResult: (
+    value: unknown,
+  ) => Effect.Effect<CommandResultFor<MainControlCommandTag>, Schema.SchemaError>,
+) {
+  return runReservedMainControlImpl(
+    deps,
+    envelope,
+    botId,
+    runId,
+    stopping,
+    makeCommand,
+    decodeResult,
+  );
+}
+
 const stopMainRunWithDeps = Effect.fn("ExodusMainControl.stopMainRun")(function* (
   deps: MainControlDeps,
-  envelope: CommandEnvelope,
+  envelope: CommandEnvelope<typeof MainStopRunCommand>,
 ) {
   const payload = yield* decodeStopPayload(envelope.payload).pipe(
     Effect.mapError(() => mainError("invalid_payload", { _tag: "target_invalidated" })),
@@ -588,17 +651,21 @@ const stopMainRunWithDeps = Effect.fn("ExodusMainControl.stopMainRun")(function*
 });
 
 const runQueueMutation = Effect.fn("ExodusMainControl.runQueueMutation")(function* <
+  E extends CommandEnvelope<MainQueueControlCommandTag>,
   P extends { readonly botId: BotId } & ({ readonly runId: RunId } | { readonly queuedRunId: RunId }),
 >(
   deps: MainControlDeps,
-  envelope: CommandEnvelope,
+  envelope: E,
   decode: (value: unknown) => Effect.Effect<P, Schema.SchemaError>,
   makeCommand: (payload: P, threadId: ThreadId, commandId: CommandId) => NativeMainControl,
-) {
+): Effect.fn.Return<
+  { readonly receipt: CommandReceipt<E["command"]>; readonly result: MainQueueMutationResult },
+  MainCommandError
+> {
   const payload = yield* decode(envelope.payload).pipe(
     Effect.mapError(() => mainError("invalid_payload", { _tag: "target_invalidated" })),
   );
-  return yield* runReservedMainControl(
+  return yield* runReservedMainControl<E, MainQueueMutationResult>(
     deps,
     envelope,
     payload.botId,
@@ -611,30 +678,51 @@ const runQueueMutation = Effect.fn("ExodusMainControl.runQueueMutation")(functio
 
 export function makeMainControlHandlers(deps: MainControlDeps) {
   return {
-    stopMainRun: (envelope: CommandEnvelope) => stopMainRunWithDeps(deps, envelope),
-    resumeMainQueue: Effect.fn("ExodusMainControl.resumeQueue")(function* (envelope: CommandEnvelope) {
+    stopMainRun: (envelope: CommandEnvelope<typeof MainStopRunCommand>) =>
+      stopMainRunWithDeps(deps, envelope),
+    resumeMainQueue: Effect.fn("ExodusMainControl.resumeQueue")(function* (
+      envelope: CommandEnvelope<typeof MainResumeQueueCommand>,
+    ) {
       const payload = yield* decodeResumeQueuePayload(envelope.payload).pipe(
         Effect.mapError(() => mainError("invalid_payload", { _tag: "target_invalidated" })),
       );
-      return yield* runReservedMainControl(deps, envelope, payload.botId, undefined, false,
+      return yield* runReservedMainControl(
+        deps,
+        envelope,
+        payload.botId,
+        undefined,
+        false,
         (threadId, commandId) => ({
-          type: "queue.resume", threadId, commandId, expectedPauseVersion: payload.expectedPauseVersion,
+          type: "queue.resume",
+          threadId,
+          commandId,
+          expectedPauseVersion: payload.expectedPauseVersion,
         }),
         decodeResumeQueueResult,
       );
     }),
-    clearMainQueue: Effect.fn("ExodusMainControl.clearQueue")(function* (envelope: CommandEnvelope) {
+    clearMainQueue: Effect.fn("ExodusMainControl.clearQueue")(function* (
+      envelope: CommandEnvelope<typeof MainClearQueueCommand>,
+    ) {
       const payload = yield* decodeClearQueuePayload(envelope.payload).pipe(
         Effect.mapError(() => mainError("invalid_payload", { _tag: "target_invalidated" })),
       );
-      return yield* runReservedMainControl(deps, envelope, payload.botId, undefined, false,
+      return yield* runReservedMainControl(
+        deps,
+        envelope,
+        payload.botId,
+        undefined,
+        false,
         (threadId, commandId) => ({
-          type: "queue.clear", threadId, commandId, expectedPauseVersion: payload.expectedPauseVersion,
+          type: "queue.clear",
+          threadId,
+          commandId,
+          expectedPauseVersion: payload.expectedPauseVersion,
         }),
         decodeClearQueueResult,
       );
     }),
-    editMainQueuedItem: (envelope: CommandEnvelope) =>
+    editMainQueuedItem: (envelope: CommandEnvelope<typeof MainEditQueuedItemCommand>) =>
       runQueueMutation(deps, envelope, decodeEditPayload, (payload, threadId, commandId) => ({
         type: "queued-run.edit",
         commandId,
@@ -643,7 +731,7 @@ export function makeMainControlHandlers(deps: MainControlDeps) {
         expectedRevision: payload.expectedRevision,
         text: payload.text,
       })),
-    cancelMainQueuedItem: (envelope: CommandEnvelope) =>
+    cancelMainQueuedItem: (envelope: CommandEnvelope<typeof MainCancelQueuedItemCommand>) =>
       runQueueMutation(deps, envelope, decodeCancelPayload, (payload, threadId, commandId) => ({
         type: "queued-run.cancel",
         commandId,
@@ -651,7 +739,9 @@ export function makeMainControlHandlers(deps: MainControlDeps) {
         runId: payload.runId,
         expectedRevision: payload.expectedRevision,
       })),
-    promoteMainQueuedItemToSteer: (envelope: CommandEnvelope) =>
+    promoteMainQueuedItemToSteer: (
+      envelope: CommandEnvelope<typeof MainPromoteQueuedItemToSteerCommand>,
+    ) =>
       runQueueMutation(deps, envelope, decodePromotePayload, (payload, threadId, commandId) => ({
         type: "queued-message.promote-to-steer",
         commandId,

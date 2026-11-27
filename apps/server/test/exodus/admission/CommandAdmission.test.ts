@@ -4,7 +4,7 @@ import * as NodeURL from "node:url";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { CommandId, RunId } from "@exodus/contracts";
-import { RequestId } from "@exodus/contracts/exodus";
+import { EntityVersion, RequestId, SkillId } from "@exodus/contracts/exodus";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -60,21 +60,28 @@ it.effect(
       yield* Effect.gen(function* () {
         const reordered = {
           ...envelope,
-          payload: { settings: { second: false, first: true }, name: "Fixture" },
+          payload: {
+            skills: [
+              { enabled: true, skillId: SkillId.make("pi_global:first") },
+              { enabled: false, skillId: SkillId.make("pi_global:second") },
+            ],
+            botId,
+          },
         };
         const [first, duplicate, conflict] = yield* Effect.all(
           [
             admitFixture(),
             admitFixture(reordered),
-            admitFixture({ ...envelope, payload: { name: "Other" } }).pipe(Effect.flip),
+            admitFixture({ ...envelope, payload: { botId, skills: [] } }).pipe(Effect.flip),
           ],
           { concurrency: "unbounded" },
         );
         assert.deepEqual(first, duplicate);
         assert.deepEqual(conflict, { _tag: "request_conflict", requestId: envelope.requestId });
-        const changedVersion = yield* admitFixture({ ...envelope, expectedVersion: 1 }).pipe(
-          Effect.flip,
-        );
+        const changedVersion = yield* admitFixture({
+          ...envelope,
+          expectedVersion: EntityVersion.make(1),
+        }).pipe(Effect.flip);
         assert.deepEqual(changedVersion, conflict);
         assert.deepEqual(yield* countBusinessWrites(), {
           version: 1,
@@ -105,14 +112,14 @@ it.effect(
         const rejected = {
           ...envelope,
           requestId: RequestId.make("request:version"),
-          expectedVersion: 2,
+          expectedVersion: EntityVersion.make(2),
         };
         const receipt = yield* admission.admit(
           rejected,
           Effect.gen(function* () {
             yield* sql`UPDATE exodus_bots SET name = 'tentative' WHERE bot_id = ${botId}`;
             yield* requireActiveBot(botId, rejected.expectedVersion);
-            return { value: true, changes: [], effects: [] };
+            return { value: [], changes: [], effects: [] };
           }),
         );
         assert.deepEqual(receipt.outcome, {
@@ -128,7 +135,7 @@ it.effect(
       `;
         const blocked = yield* admission.admit(
           { ...envelope, requestId: RequestId.make("request:deleting") },
-          requireActiveBot(botId, null).pipe(Effect.as({ value: true, changes: [], effects: [] })),
+          requireActiveBot(botId, null).pipe(Effect.as({ value: [], changes: [], effects: [] })),
         );
         assert.deepEqual(blocked.outcome, { kind: "error", error: { _tag: "target_invalidated" } });
         assert.deepEqual(

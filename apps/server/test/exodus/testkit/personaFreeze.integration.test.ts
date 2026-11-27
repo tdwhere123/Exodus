@@ -13,6 +13,7 @@ import {
   ExecutionSnapshotId,
   RequestId,
   Revision,
+  SetBotSkillsConfigCommand,
   type PersonaDocumentWriteResult,
 } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
@@ -150,12 +151,12 @@ const enqueue = Effect.fn("PersonaFreeze.admitTurn")(function* (
   const receipt = yield* admission.admit(
     {
       requestId: RequestId.make(text),
-      command: "conversation.send",
+      command: SetBotSkillsConfigCommand,
       expectedVersion: null,
-      payload: { text, queued },
+      payload: { botId, skills: [] },
     },
     Effect.succeed({
-      value: null,
+      value: [],
       changes: [],
       effects: [
         {

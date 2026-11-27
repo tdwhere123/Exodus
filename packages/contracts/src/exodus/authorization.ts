@@ -6,23 +6,44 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "../identity/baseSchemas.ts";
-import { BindingId, BotId, ConversationId } from "./ids.ts";
+import {
+  defineCommandDescriptor,
+  makeCommandEnvelopeSchema,
+  strictCommandStruct,
+} from "./commands/primitives.ts";
+import { BotProjectGrant } from "./domain.ts";
+import { BindingId, BotId, ConversationId, Revision } from "./ids.ts";
 
 export const GrantBotProjectCommand = "bot.project.grant";
 export const RevokeBotProjectCommand = "bot.project.revoke";
 
-export const BotProjectGrantActor = Schema.Struct({
-  kind: Schema.Literals(["user", "bot", "model", "system"]),
-});
-export type BotProjectGrantActor = typeof BotProjectGrantActor.Type;
-
-export const BotProjectGrantPayload = Schema.Struct({
+export const BotProjectGrantPayload = strictCommandStruct({
   botId: BotId,
   projectId: ProjectId,
   reason: TrimmedNonEmptyString,
-  actor: BotProjectGrantActor,
 });
 export type BotProjectGrantPayload = typeof BotProjectGrantPayload.Type;
+
+export const AuthorizationCommandDescriptors = {
+  [GrantBotProjectCommand]: defineCommandDescriptor({
+    command: GrantBotProjectCommand,
+    precondition: { expectedVersion: Schema.NullOr(Revision) },
+    payload: BotProjectGrantPayload,
+    result: BotProjectGrant,
+  }),
+  [RevokeBotProjectCommand]: defineCommandDescriptor({
+    command: RevokeBotProjectCommand,
+    precondition: { expectedVersion: Revision },
+    payload: BotProjectGrantPayload,
+    result: BotProjectGrant,
+  }),
+} as const;
+
+export const AuthorizationCommand = Schema.Union([
+  makeCommandEnvelopeSchema(AuthorizationCommandDescriptors[GrantBotProjectCommand]),
+  makeCommandEnvelopeSchema(AuthorizationCommandDescriptors[RevokeBotProjectCommand]),
+]);
+export type AuthorizationCommand = typeof AuthorizationCommand.Type;
 
 export const ExecutionCallerContext = Schema.Struct({
   bindingId: BindingId,

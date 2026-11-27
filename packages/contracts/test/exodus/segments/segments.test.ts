@@ -41,26 +41,31 @@ describe("Exodus segment contracts", () => {
     ]);
 
     expectRoundTrip(SegmentCommand, {
+      requestId: "req-seg-switch",
       command: SegmentSwitchProjectCommand,
       expectedVersion: 1,
       payload: { botId: "bot-1", projectId: "proj-1", createNew: false },
     });
     expectRoundTrip(SegmentCommand, {
+      requestId: "req-seg-open",
       command: SegmentOpenNewCommand,
       expectedVersion: null,
       payload: { botId: "bot-1", projectId: null },
     });
     expectRoundTrip(SegmentCommand, {
+      requestId: "req-seg-restore",
       command: SegmentRestoreCommand,
       expectedVersion: 2,
       payload: { botId: "bot-1", bindingId: "bind-2" },
     });
     expectRoundTrip(SegmentCommand, {
+      requestId: "req-seg-restart",
       command: SegmentRestartCommand,
       expectedVersion: 2,
       payload: { botId: "bot-1", mode: "clean" },
     });
     expectRoundTrip(SegmentCommand, {
+      requestId: "req-seg-confirm",
       command: SegmentConfirmRestartSummaryCommand,
       expectedVersion: 2,
       payload: {

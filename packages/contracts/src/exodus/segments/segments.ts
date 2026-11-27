@@ -10,6 +10,11 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "../../identity/baseSchemas.ts";
+import {
+  defineCommandDescriptor,
+  makeCommandEnvelopeSchema,
+  strictCommandStruct,
+} from "../commands/primitives.ts";
 import { BindingId, BotId, ConversationId, EntityVersion } from "../ids.ts";
 import { SourceRevisionRef } from "../sources.ts";
 
@@ -59,32 +64,32 @@ export const SegmentBindingView = Schema.Struct({
 });
 export type SegmentBindingView = typeof SegmentBindingView.Type;
 
-export const SegmentSwitchProjectPayload = Schema.Struct({
+export const SegmentSwitchProjectPayload = strictCommandStruct({
   botId: BotId,
   projectId: Schema.NullOr(ProjectId),
   createNew: Schema.optionalKey(Schema.Boolean),
 });
 export type SegmentSwitchProjectPayload = typeof SegmentSwitchProjectPayload.Type;
 
-export const SegmentOpenNewPayload = Schema.Struct({
+export const SegmentOpenNewPayload = strictCommandStruct({
   botId: BotId,
   projectId: Schema.NullOr(ProjectId),
 });
 export type SegmentOpenNewPayload = typeof SegmentOpenNewPayload.Type;
 
-export const SegmentRestorePayload = Schema.Struct({
+export const SegmentRestorePayload = strictCommandStruct({
   botId: BotId,
   bindingId: BindingId,
 });
 export type SegmentRestorePayload = typeof SegmentRestorePayload.Type;
 
-export const SegmentRestartPayload = Schema.Struct({
+export const SegmentRestartPayload = strictCommandStruct({
   botId: BotId,
   mode: Schema.optionalKey(SegmentRestartMode),
 });
 export type SegmentRestartPayload = typeof SegmentRestartPayload.Type;
 
-export const SegmentConfirmRestartSummaryPayload = Schema.Struct({
+export const SegmentConfirmRestartSummaryPayload = strictCommandStruct({
   botId: BotId,
   sourceBindingId: BindingId,
   compactionId: Schema.NullOr(CompactionId),
@@ -234,31 +239,50 @@ export const HandoffEvidenceSummary = Schema.Struct({
 });
 export type HandoffEvidenceSummary = typeof HandoffEvidenceSummary.Type;
 
-export const SegmentCommand = Schema.Union([
-  Schema.Struct({
-    command: Schema.Literal(SegmentSwitchProjectCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+export const SegmentRestartResult = Schema.Union([
+  SegmentSwitchResult,
+  RestartSummaryConfirmationCardL1,
+]);
+export type SegmentRestartResult = typeof SegmentRestartResult.Type;
+
+export const SegmentCommandDescriptors = {
+  [SegmentSwitchProjectCommand]: defineCommandDescriptor({
+    command: SegmentSwitchProjectCommand,
+    precondition: { expectedVersion: Schema.NullOr(EntityVersion) },
     payload: SegmentSwitchProjectPayload,
+    result: SegmentSwitchResult,
   }),
-  Schema.Struct({
-    command: Schema.Literal(SegmentOpenNewCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+  [SegmentOpenNewCommand]: defineCommandDescriptor({
+    command: SegmentOpenNewCommand,
+    precondition: { expectedVersion: Schema.NullOr(EntityVersion) },
     payload: SegmentOpenNewPayload,
+    result: SegmentSwitchResult,
   }),
-  Schema.Struct({
-    command: Schema.Literal(SegmentRestoreCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+  [SegmentRestoreCommand]: defineCommandDescriptor({
+    command: SegmentRestoreCommand,
+    precondition: { expectedVersion: Schema.NullOr(EntityVersion) },
     payload: SegmentRestorePayload,
+    result: SegmentSwitchResult,
   }),
-  Schema.Struct({
-    command: Schema.Literal(SegmentRestartCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+  [SegmentRestartCommand]: defineCommandDescriptor({
+    command: SegmentRestartCommand,
+    precondition: { expectedVersion: Schema.NullOr(EntityVersion) },
     payload: SegmentRestartPayload,
+    result: SegmentRestartResult,
   }),
-  Schema.Struct({
-    command: Schema.Literal(SegmentConfirmRestartSummaryCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+  [SegmentConfirmRestartSummaryCommand]: defineCommandDescriptor({
+    command: SegmentConfirmRestartSummaryCommand,
+    precondition: { expectedVersion: Schema.NullOr(EntityVersion) },
     payload: SegmentConfirmRestartSummaryPayload,
+    result: SegmentSwitchResult,
   }),
+} as const;
+
+export const SegmentCommand = Schema.Union([
+  makeCommandEnvelopeSchema(SegmentCommandDescriptors[SegmentSwitchProjectCommand]),
+  makeCommandEnvelopeSchema(SegmentCommandDescriptors[SegmentOpenNewCommand]),
+  makeCommandEnvelopeSchema(SegmentCommandDescriptors[SegmentRestoreCommand]),
+  makeCommandEnvelopeSchema(SegmentCommandDescriptors[SegmentRestartCommand]),
+  makeCommandEnvelopeSchema(SegmentCommandDescriptors[SegmentConfirmRestartSummaryCommand]),
 ]);
 export type SegmentCommand = typeof SegmentCommand.Type;

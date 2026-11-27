@@ -158,7 +158,7 @@ it.live(
           requestId: RequestId.make(`fork:grant:${projectId}`),
           expectedVersion: null,
           payload: {
-            botId: bot.botId, projectId, reason: "Allow Fork in project", actor: { kind: "user" },
+            botId: bot.botId, projectId, reason: "Allow Fork in project",
           },
         });
         expect(grant.outcome.kind).toBe("success");
@@ -247,7 +247,6 @@ it.live(
 
       const summaryForkReceipt = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:fork-summary-create"),
-        expectedVersion: null,
         command: ForkCreateSummaryContinuationCommand,
         payload: {
           originConversationId: mainConversation.conversationId,
@@ -263,7 +262,6 @@ it.live(
 
       const override = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:fork-model-override"),
-        expectedVersion: summary.fork.version,
         command: ForkUpdateModelOverrideCommand,
         payload: {
           forkConversationId: summary.fork.forkConversationId,
@@ -489,7 +487,6 @@ it.live(
       const before = yield* orchestrator.getThreadProjection(first.result.threadId);
       const bringBackReceipt = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:bringback:commit"),
-        expectedVersion: null,
         command: ForkBringBackConclusionCommand,
         payload: {
           forkConversationId: forked.result.fork.forkConversationId,

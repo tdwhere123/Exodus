@@ -1,6 +1,11 @@
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "../../identity/baseSchemas.ts";
+import {
+  defineCommandDescriptor,
+  makeCommandEnvelopeSchema,
+  strictCommandStruct,
+} from "../commands/primitives.ts";
 import { Bot } from "../domain.ts";
 import {
   BotId,
@@ -60,7 +65,7 @@ export const BotArchiveImpact = Schema.Struct({
 });
 export type BotArchiveImpact = typeof BotArchiveImpact.Type;
 
-export const BotArchivePayload = Schema.Struct({
+export const BotArchivePayload = strictCommandStruct({
   botId: BotId,
   successorMainBotId: Schema.optionalKey(Schema.NullOr(BotId)),
   expectedVersion: Schema.optionalKey(Schema.NullOr(EntityVersion)),
@@ -76,7 +81,7 @@ export const BotArchiveResult = Schema.Struct({
 });
 export type BotArchiveResult = typeof BotArchiveResult.Type;
 
-export const BotRestorePayload = Schema.Struct({
+export const BotRestorePayload = strictCommandStruct({
   botId: BotId,
   expectedVersion: Schema.optionalKey(Schema.NullOr(EntityVersion)),
 });
@@ -90,14 +95,14 @@ export const BotRestoreResult = Schema.Struct({
 });
 export type BotRestoreResult = typeof BotRestoreResult.Type;
 
-export const BotPermanentDeletePayload = Schema.Struct({
+export const BotPermanentDeletePayload = strictCommandStruct({
   botId: BotId,
   expectedVersion: Schema.optionalKey(Schema.NullOr(EntityVersion)),
   successorMainBotId: BotArchivePayload.fields.successorMainBotId,
 });
 export type BotPermanentDeletePayload = typeof BotPermanentDeletePayload.Type;
 
-export const BotResumeDeletionCleanupPayload = Schema.Struct({
+export const BotResumeDeletionCleanupPayload = strictCommandStruct({
   botId: BotId,
   jobId: Schema.optionalKey(Schema.NullOr(BotDeletionJobId)),
 });
@@ -163,27 +168,44 @@ export const BotDeletionStep = Schema.Struct({
 );
 export type BotDeletionStep = typeof BotDeletionStep.Type;
 
-export const LifecycleCommand = Schema.Union([
-  Schema.Struct({
-    command: Schema.Literal(BotArchiveCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+export const BotDeletionJobProgress = Schema.Struct({
+  job: BotDeletionJob,
+  steps: Schema.Array(BotDeletionStep),
+});
+export type BotDeletionJobProgress = typeof BotDeletionJobProgress.Type;
+
+export const LifecycleCommandDescriptors = {
+  [BotArchiveCommand]: defineCommandDescriptor({
+    command: BotArchiveCommand,
+    precondition: {},
     payload: BotArchivePayload,
+    result: BotArchiveResult,
   }),
-  Schema.Struct({
-    command: Schema.Literal(BotRestoreCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+  [BotRestoreCommand]: defineCommandDescriptor({
+    command: BotRestoreCommand,
+    precondition: {},
     payload: BotRestorePayload,
+    result: BotRestoreResult,
   }),
-  Schema.Struct({
-    command: Schema.Literal(BotPermanentDeleteCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+  [BotPermanentDeleteCommand]: defineCommandDescriptor({
+    command: BotPermanentDeleteCommand,
+    precondition: {},
     payload: BotPermanentDeletePayload,
+    result: BotDeletionJobProgress,
   }),
-  Schema.Struct({
-    command: Schema.Literal(BotResumeDeletionCleanupCommand),
-    expectedVersion: Schema.Null,
+  [BotResumeDeletionCleanupCommand]: defineCommandDescriptor({
+    command: BotResumeDeletionCleanupCommand,
+    precondition: {},
     payload: BotResumeDeletionCleanupPayload,
+    result: BotDeletionJobProgress,
   }),
+} as const;
+
+export const LifecycleCommand = Schema.Union([
+  makeCommandEnvelopeSchema(LifecycleCommandDescriptors[BotArchiveCommand]),
+  makeCommandEnvelopeSchema(LifecycleCommandDescriptors[BotRestoreCommand]),
+  makeCommandEnvelopeSchema(LifecycleCommandDescriptors[BotPermanentDeleteCommand]),
+  makeCommandEnvelopeSchema(LifecycleCommandDescriptors[BotResumeDeletionCleanupCommand]),
 ]);
 export type LifecycleCommand = typeof LifecycleCommand.Type;
 
@@ -191,12 +213,6 @@ export const BotArchiveImpactRequest = Schema.Struct({
   botId: BotId,
 });
 export type BotArchiveImpactRequest = typeof BotArchiveImpactRequest.Type;
-
-export const BotDeletionJobProgress = Schema.Struct({
-  job: BotDeletionJob,
-  steps: Schema.Array(BotDeletionStep),
-});
-export type BotDeletionJobProgress = typeof BotDeletionJobProgress.Type;
 
 export const BotDeletionJobQueryRequest = Schema.Union([
   Schema.Struct({ botId: BotId }),

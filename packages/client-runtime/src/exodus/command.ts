@@ -2,7 +2,12 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { CommandEnvelope, EXODUS_WS_METHODS, RequestId } from "@exodus/contracts/exodus";
+import {
+  CommandEnvelope,
+  type ExodusCommandTag,
+  EXODUS_WS_METHODS,
+  RequestId,
+} from "@exodus/contracts/exodus";
 import type { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -25,16 +30,20 @@ export const newRequestId = Effect.fn("exodus.newRequestId")(function* () {
   return decodeRequestId(yield* random.uuidV4());
 });
 
+export type CommandEnvelopeInput<K extends ExodusCommandTag = ExodusCommandTag> = Extract<
+  typeof CommandEnvelope.Encoded,
+  { readonly command: K }
+>;
+
+export function makeCommandEnvelope<K extends ExodusCommandTag>(
+  input: CommandEnvelopeInput<K>,
+): CommandEnvelope<K>;
 export function makeCommandEnvelope(input: {
   readonly requestId: string;
   readonly expectedVersion?: number | null;
   readonly command: string;
-  readonly payload: CommandEnvelope["payload"];
-}): CommandEnvelope {
-  return decodeEnvelope({
-    requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
-    command: input.command,
-    payload: input.payload,
-  });
+  readonly payload: unknown;
+}): CommandEnvelope;
+export function makeCommandEnvelope(input: unknown): CommandEnvelope {
+  return decodeEnvelope(input);
 }

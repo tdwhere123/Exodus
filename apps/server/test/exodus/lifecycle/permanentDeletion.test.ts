@@ -17,6 +17,7 @@ import {
   ConversationId,
   ExecutionSnapshotId,
   type ExecutionCallerContext,
+  type LifecycleCommand,
   BindingId,
   MessageId,
   ObservationRuleId,
@@ -101,16 +102,16 @@ const testLayer = Layer.unwrap(
   Layer.provideMerge(NodeServices.layer),
 );
 
-const envelope = (
+const envelope = <K extends LifecycleCommand["command"]>(
   requestId: string,
-  command: string,
-  payload: CommandEnvelope["payload"],
-): CommandEnvelope => ({
-  requestId: RequestId.make(requestId),
-  command,
-  payload,
-  expectedVersion: null,
-});
+  command: K,
+  payload: CommandEnvelope<K>["payload"],
+): CommandEnvelope<K> =>
+  ({
+    requestId: RequestId.make(requestId),
+    command,
+    payload,
+  }) as CommandEnvelope<K>;
 
 const seedBinding = Effect.fn("PermanentDeletionTest.seedBinding")(function* (input: {
   readonly botId: BotId;

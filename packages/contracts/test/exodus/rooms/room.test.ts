@@ -35,6 +35,7 @@ const decodeMessage = Schema.decodeUnknownSync(RoomMessage);
 const decodeMention = Schema.decodeUnknownSync(RoomMention);
 const decodeDelivery = Schema.decodeUnknownSync(RecipientDelivery);
 const decodeCreatePayload = Schema.decodeUnknownSync(CreateRoomPayload);
+const decodeRoomCommand = Schema.decodeUnknownSync(RoomCommand);
 
 it("decodes explicit held-queue choices for individual Room bindings", () => {
   const send = {
@@ -264,13 +265,28 @@ describe("Exodus Room contracts", () => {
     ]);
 
     expectRoundTrip(RoomCommand, {
+      requestId: "req-room-create",
+      command: RoomCreateCommand,
+      payload: {
+        name: "Project Review",
+        coordinatorBotId: "bot-main",
+        memberBotIds: ["bot-main", "bot-reviewer"],
+        projectId: "proj-1",
+      },
+    });
+    expectRoundTrip(RoomCommand, {
+      requestId: "req-room-rename",
+      command: RoomRenameCommand,
+      payload: { roomId: "room-1", name: "Renamed", expectedRevision: 1 },
+    });
+    expectRoundTrip(RoomCommand, {
+      requestId: "req-room-add",
       command: RoomAddMemberCommand,
-      expectedVersion: 1,
       payload: { roomId: "room-1", botId: "bot-2", expectedRevision: 1 },
     });
     expectRoundTrip(RoomCommand, {
+      requestId: "req-room-remove",
       command: RoomRemoveMemberCommand,
-      expectedVersion: 2,
       payload: {
         roomId: "room-1",
         botId: "bot-main",
@@ -279,18 +295,18 @@ describe("Exodus Room contracts", () => {
       },
     });
     expectRoundTrip(RoomCommand, {
+      requestId: "req-room-coord",
       command: RoomChangeCoordinatorCommand,
-      expectedVersion: 3,
       payload: { roomId: "room-1", coordinatorBotId: "bot-2", expectedRevision: 3 },
     });
     expectRoundTrip(RoomCommand, {
+      requestId: "req-room-proj",
       command: RoomSetProjectCommand,
-      expectedVersion: 4,
       payload: { roomId: "room-1", projectId: null, expectedRevision: 4 },
     });
     expectRoundTrip(RoomCommand, {
+      requestId: "req-room-send",
       command: RoomSendMessageCommand,
-      expectedVersion: null,
       payload: {
         roomId: "room-1",
         text: "Review the patch",
@@ -299,20 +315,39 @@ describe("Exodus Room contracts", () => {
       },
     });
     expectRoundTrip(RoomCommand, {
+      requestId: "req-room-retry",
       command: RoomRetryDeliveryCommand,
-      expectedVersion: 1,
       payload: { roomId: "room-1", deliveryId: "delivery-1", expectedVersion: 1 },
     });
     expectRoundTrip(RoomCommand, {
+      requestId: "req-room-cancel",
       command: RoomCancelDeliveryCommand,
-      expectedVersion: 2,
       payload: { roomId: "room-1", deliveryId: "delivery-1", expectedVersion: 2 },
     });
     expectRoundTrip(RoomCommand, {
+      requestId: "req-room-stop",
       command: RoomStopMemberRunCommand,
-      expectedVersion: null,
       payload: { roomId: "room-1", botId: "bot-2", runId: "run-1" },
     });
+    expect(() =>
+      decodeRoomCommand({
+        requestId: "req-room-extra-version",
+        command: RoomAddMemberCommand,
+        expectedVersion: 1,
+        payload: { roomId: "room-1", botId: "bot-2", expectedRevision: 1 },
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeRoomCommand({
+        requestId: "req-room-actor",
+        command: RoomSendMessageCommand,
+        payload: {
+          roomId: "room-1",
+          text: "Review the patch",
+          actor: { kind: "user" },
+        },
+      }),
+    ).toThrow();
   });
 
   it("round-trips Room projection entities in DomainProjectionStreamItem", () => {

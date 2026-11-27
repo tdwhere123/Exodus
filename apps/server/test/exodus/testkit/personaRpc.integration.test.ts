@@ -23,12 +23,14 @@ import {
   type CommandEnvelope,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as ServerConfig from "../../../src/config.ts";
 import { blobRelativePath, PERSONA_DIRECTORY } from "../../../src/exodus/persona/PersonaFiles.ts";
 import * as RpcTest from "effect/rpc/RpcTest";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as RpcAuthorization from "../../../src/auth/RpcAuthorization.ts";
@@ -40,13 +42,21 @@ import { layer as personaRuntimeLayer } from "./personaRuntime.testkit.ts";
 
 const unavailable = () => Effect.fail({ _tag: "internal_fault" as const });
 
-const envelope = (command: string, requestId: string, payload: CommandEnvelope["payload"]) =>
+type PersonaRpcCommandTag =
+  | typeof EditAboutMeCommand
+  | typeof RevertPersonaDocumentCommand
+  | typeof ResetPersonaDocumentCommand;
+
+const envelope = <K extends PersonaRpcCommandTag>(
+  command: K,
+  requestId: string,
+  payload: CommandEnvelope<K>["payload"],
+) =>
   ({
     requestId: RequestId.make(requestId),
-    expectedVersion: null,
     command,
     payload,
-  }) satisfies CommandEnvelope;
+  }) as CommandEnvelope<K>;
 
 const clients = Effect.fn("PersonaRpc.clients")(function* () {
   yield* seedMainBot();
@@ -96,7 +106,6 @@ it.effect("reads persona current and history and dispatches user persona command
     const { readOnly, operator } = yield* clients();
     const denied = yield* readOnly[EXODUS_WS_METHODS.dispatchCommand](
       envelope(EditAboutMeCommand, "request-about-denied", {
-        actor: { kind: "user" },
         expectedRevision: null,
         content: "I prefer terse answers.",
       }),
@@ -105,7 +114,6 @@ it.effect("reads persona current and history and dispatches user persona command
 
     const edited = yield* operator[EXODUS_WS_METHODS.dispatchCommand](
       envelope(EditAboutMeCommand, "request-about-edit", {
-        actor: { kind: "user" },
         expectedRevision: null,
         content: "I prefer terse answers.",
       }),
@@ -121,14 +129,12 @@ it.effect("reads persona current and history and dispatches user persona command
 
     yield* operator[EXODUS_WS_METHODS.dispatchCommand](
       envelope(EditAboutMeCommand, "request-about-edit-2", {
-        actor: { kind: "user" },
         expectedRevision: Revision.make(1),
         content: "I prefer tables.",
       }),
     );
     const reverted = yield* operator[EXODUS_WS_METHODS.dispatchCommand](
       envelope(RevertPersonaDocumentCommand, "request-about-revert", {
-        actor: { kind: "user" },
         selector: { kind: "about_me" },
         expectedRevision: Revision.make(2),
         targetRevision: Revision.make(1),
@@ -140,7 +146,6 @@ it.effect("reads persona current and history and dispatches user persona command
     });
     const reset = yield* operator[EXODUS_WS_METHODS.dispatchCommand](
       envelope(ResetPersonaDocumentCommand, "request-about-reset", {
-        actor: { kind: "user" },
         selector: { kind: "about_me" },
         expectedRevision: Revision.make(3),
       }),
@@ -173,7 +178,12 @@ it.effect("reads persona current and history and dispatches user persona command
 
 it.effect("refuses public Bot writes, seeds and reads at the authenticated RPC boundary", () =>
   Effect.gen(function* () {
-    const { operator } = yield* clients();
+    const dispatchRpc = ExodusRpcGroup.requests.get(EXODUS_WS_METHODS.dispatchCommand);
+    if (dispatchRpc === undefined) return yield* Effect.die("Missing exodus dispatchCommand RPC");
+    const decodeDispatchPayload = Schema.decodeUnknownExit(dispatchRpc.payloadSchema, {
+      onExcessProperty: "error",
+    });
+    const dispatch = yield* makeCommandDispatch();
     for (const command of [
       "persona.self_agreement.update",
       "persona.self_habits.update",
@@ -181,14 +191,18 @@ it.effect("refuses public Bot writes, seeds and reads at the authenticated RPC b
       "persona.read",
       "persona.history",
     ]) {
-      const denied = yield* operator[EXODUS_WS_METHODS.dispatchCommand](
-        envelope(command, `request:${command}`, {
+      const forgedWire = {
+        requestId: RequestId.make(`request:${command}`),
+        command,
+        payload: {
           actor: { kind: "bot" },
           botId,
           expectedRevision: null,
           change: "forged",
-        }),
-      ).pipe(Effect.flip);
+        },
+      };
+      assert.isTrue(Exit.isFailure(decodeDispatchPayload(forgedWire)));
+      const denied = yield* dispatch(forgedWire as never).pipe(Effect.flip);
       expect(denied._tag).toBe("configuration_unavailable");
     }
   }).pipe(Effect.provide(personaRuntimeLayer)),

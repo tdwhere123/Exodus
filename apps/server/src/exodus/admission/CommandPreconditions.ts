@@ -1,10 +1,10 @@
-import type { BotId, CommandEnvelope, CommandError } from "@exodus/contracts/exodus";
+import type { BotId, CommandError } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 export const requireExpectedVersion = Effect.fn(
   "ExodusCommandPreconditions.requireExpectedVersion",
-)(function* (expectedVersion: CommandEnvelope["expectedVersion"], actualVersion: number) {
+)(function* (expectedVersion: number | null, actualVersion: number) {
   if (expectedVersion !== null && expectedVersion !== actualVersion) {
     return yield* Effect.fail({
       _tag: "version_conflict",
@@ -16,7 +16,7 @@ export const requireExpectedVersion = Effect.fn(
 
 export const requireActiveBot = Effect.fn("ExodusCommandPreconditions.requireActiveBot")(function* (
   botId: BotId,
-  expectedVersion: CommandEnvelope["expectedVersion"],
+  expectedVersion: number | null,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [bot] = yield* sql<{ readonly version: number }>`

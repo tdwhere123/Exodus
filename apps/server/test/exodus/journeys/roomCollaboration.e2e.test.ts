@@ -8,6 +8,7 @@ import {
 } from "@exodus/contracts";
 import {
   BindingId,
+  DeliveryId,
   GrantSourceDisclosureCommand,
   RequestId,
   Revision,
@@ -105,7 +106,6 @@ it.effect(
       // Route a user message mentioning Cedar specifically.
       const sendReceipt = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:room-send-1"),
-        expectedVersion: null,
         command: RoomSendMessageCommand,
         payload: {
           roomId: created.room.roomId,
@@ -164,7 +164,6 @@ it.effect(
       // Second human message addressing Birch produces single-tx RoomContextProvider refs in strict seq order.
       const secondSend = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:room-send-2"),
-        expectedVersion: null,
         command: RoomSendMessageCommand,
         payload: {
           roomId: created.room.roomId,
@@ -274,7 +273,6 @@ it.effect(
 
       const removeReceipt = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:room-remove-cedar"),
-        expectedVersion: rev1,
         command: RoomRemoveMemberCommand,
         payload: {
           roomId: created.room.roomId,
@@ -340,7 +338,6 @@ it.effect(
 
       const sendReceipt = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:room-delivery-send"),
-        expectedVersion: null,
         command: RoomSendMessageCommand,
         payload: {
           roomId: room.room.roomId,
@@ -393,14 +390,14 @@ it.effect(
       `;
       expect(outboxAfterReject).toEqual({ status: "succeeded", outcomeCode: "succeeded" });
 
+      const deliveryId = DeliveryId.make(row!.deliveryId);
       // Retry delivery, move to native_accepted, then trigger authoritative native_accepted -> rejected transition.
       const retryReceipt = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:room-delivery-retry"),
-        expectedVersion: null,
         command: RoomRetryDeliveryCommand,
         payload: {
           roomId: room.room.roomId,
-          deliveryId: row!.deliveryId,
+          deliveryId,
           expectedVersion: rejectedDelivery!.version,
         },
       });
@@ -409,7 +406,7 @@ it.effect(
       const acceptedRunId = RunId.make("run:room-accepted-then-rejected");
       const retried = yield* readRoomDelivery({
         roomId: room.room.roomId,
-        deliveryId: row!.deliveryId as never,
+        deliveryId,
       });
       const [retryNative] = yield* sql<{ commandId: string }>`
         SELECT json_extract(native.value, '$.commandId') AS commandId
@@ -448,32 +445,30 @@ it.effect(
       // Retry once more and cancel cleanly via RoomCancelDeliveryCommand.
       yield* dispatchAsHuman({
         requestId: RequestId.make("journey:room-delivery-retry-2"),
-        expectedVersion: null,
         command: RoomRetryDeliveryCommand,
         payload: {
           roomId: room.room.roomId,
-          deliveryId: row!.deliveryId,
+          deliveryId,
           expectedVersion: afterTransition!.version,
         },
       });
       const beforeCancel = yield* readRoomDelivery({
         roomId: room.room.roomId,
-        deliveryId: row!.deliveryId as never,
+        deliveryId,
       });
       const cancelReceipt = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:room-delivery-cancel"),
-        expectedVersion: null,
         command: RoomCancelDeliveryCommand,
         payload: {
           roomId: room.room.roomId,
-          deliveryId: row!.deliveryId,
+          deliveryId,
           expectedVersion: beforeCancel!.version,
         },
       });
       expect(cancelReceipt.outcome.kind).toBe("success");
       const cancelled = yield* readRoomDelivery({
         roomId: room.room.roomId,
-        deliveryId: row!.deliveryId as never,
+        deliveryId,
       });
       expect(cancelled?.status).toBe("cancelled");
       expect(retried?.retryCount).toBeGreaterThanOrEqual(1);
@@ -483,7 +478,6 @@ it.effect(
       const missingStop = yield* Effect.flip(
         dispatchAsHuman({
           requestId: RequestId.make("journey:room-stop-missing"),
-          expectedVersion: null,
           command: RoomStopMemberRunCommand,
           payload: {
             roomId: room.room.roomId,
@@ -524,7 +518,6 @@ it.effect(
       });
       const sendReceipt = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:room-init-binding"),
-        expectedVersion: null,
         command: RoomSendMessageCommand,
         payload: {
           roomId: room.room.roomId,

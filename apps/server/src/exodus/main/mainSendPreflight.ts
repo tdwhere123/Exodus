@@ -17,6 +17,7 @@ import {
   type ExecutionSnapshot,
   ExecutionSnapshotId,
   ExplicitPiModelSelection,
+  type MainSendCommand,
   type MainSendPayload,
   personaSelfWriteCeilingId,
   type SkillId,
@@ -177,7 +178,7 @@ export const cleanupMainScratchFolder = (
 
 const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function* (
   sql: SqlClient.SqlClient,
-  envelope: CommandEnvelope,
+  envelope: CommandEnvelope<typeof MainSendCommand>,
   payload: MainSendPayload,
 ) {
   return yield* Effect.gen(function* () {
@@ -531,7 +532,7 @@ const resolveSteerAndModelSelection = Effect.fn("ExodusMainPreflight.resolveStee
 
 export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(function* (
   services: AmbientRuntimeServices,
-  envelope: CommandEnvelope,
+  envelope: CommandEnvelope<typeof MainSendCommand>,
   payload: MainSendPayload,
 ): Effect.fn.Return<PreparedMainSend, MainCommandError> {
   const sql = yield* Effect.fromOption(services.sql).pipe(

@@ -33,7 +33,7 @@ import { ThreadManagementService } from "../../orchestration-v2/threads/ThreadMa
 import { CommandAdmission } from "../admission/CommandAdmission.ts";
 import { requireExpectedVersion } from "../admission/CommandPreconditions.ts";
 import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
-import { fingerprintRequest, readReceipt } from "../persistence/CommandReceipts.ts";
+import { fingerprintRequest, isCommandReceiptFor, readReceipt } from "../persistence/CommandReceipts.ts";
 import { readExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import {
   admitWorkerAttempt,
@@ -66,14 +66,24 @@ export const workerStopCommand = (attempt: Pick<WorkAttempt, "attemptId" | "chil
   reason: "Worker cancelled by user.",
 });
 
+export type WorkCommandTag =
+  | typeof WorkStartWorkerCommand
+  | typeof WorkCancelCommand
+  | typeof WorkRetryCommand
+  | typeof WorkMarkUiDeliveredCommand
+  | typeof WorkMarkUserViewedCommand
+  | typeof WorkAnswerRuntimeRequestCommand;
+
 export class WorkService extends Context.Service<
   WorkService,
   {
     readonly startWorker: (
-      envelope: CommandEnvelope,
+      envelope: CommandEnvelope<typeof WorkStartWorkerCommand>,
       actor: WorkerActor,
-    ) => Effect.Effect<CommandReceipt, CommandError>;
-    readonly dispatch: (envelope: CommandEnvelope) => Effect.Effect<CommandReceipt, CommandError>;
+    ) => Effect.Effect<CommandReceipt<typeof WorkStartWorkerCommand>, CommandError>;
+    readonly dispatch: <K extends WorkCommandTag>(
+      envelope: CommandEnvelope<K>,
+    ) => Effect.Effect<CommandReceipt<K>, CommandError>;
   }
 >()("@exodus/server/exodus/work/workService") {}
 
@@ -84,8 +94,8 @@ const make = Effect.gen(function* () {
   const authorization = yield* SourceAuthorization;
   const user = { kind: "user" } as const;
 
-  const runPreflight = Effect.fn("WorkService.prepare")(function* (
-    envelope: CommandEnvelope,
+  const runPreflightImpl = Effect.fn("WorkService.prepare")(function* (
+    envelope: CommandEnvelope<typeof WorkStartWorkerCommand | typeof WorkRetryCommand>,
     payload: StartWorkerPayload,
     actor: WorkerActor,
     retry?: RetryWorkPayload,
@@ -98,57 +108,106 @@ const make = Effect.gen(function* () {
       ? yield* Effect.result(prepareWorkerAttempt(payload, actor, retry !== undefined))
       : Result.succeed(undefined);
 
-    return yield* admission.admit(
-      envelope,
-      Effect.gen(function* () {
-        if (Result.isFailure(prepared)) return yield* Effect.fail(prepared.failure);
-        if (retry === undefined) {
-          return yield* admitWorkerAttempt(
+    if (envelope.command === WorkRetryCommand) {
+      if (retry === undefined) return yield* Effect.fail(internalFault);
+      return yield* admission.admit(
+        envelope,
+        Effect.gen(function* () {
+          if (Result.isFailure(prepared)) return yield* Effect.fail(prepared.failure);
+          const item = yield* readWorkItemInTx(retry.workItemId);
+          if (item === undefined) return yield* Effect.fail(invalidated);
+          yield* requireExpectedVersion(retry.expectedVersion, item.version);
+          const admitted = yield* admitWorkerAttempt(
             envelope,
             payload,
             actor,
             prepared.success,
             authorization,
+            item,
           );
-        }
-        const item = yield* readWorkItemInTx(retry.workItemId);
-        if (item === undefined) return yield* Effect.fail(invalidated);
-        yield* requireExpectedVersion(retry.expectedVersion, item.version);
+          if ("kind" in admitted.value) {
+            return yield* Effect.fail({ _tag: "permission_denied" } as const);
+          }
+          const { projectGrantGranted: _ignored, ...retryValue } = admitted.value;
+          return {
+            ...admitted,
+            value: retryValue,
+          };
+        }).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) })),
+      );
+    }
+
+    return yield* admission.admit(
+      envelope,
+      Effect.gen(function* () {
+        if (Result.isFailure(prepared)) return yield* Effect.fail(prepared.failure);
         return yield* admitWorkerAttempt(
           envelope,
           payload,
           actor,
           prepared.success,
           authorization,
-          item,
         );
       }).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) })),
     );
   });
-  const runtime = yield* Effect.context<Effect.Services<ReturnType<typeof runPreflight>>>();
-  const resolveReceipt = Effect.fn("WorkService.resolveReceipt")(function* (
-    envelope: CommandEnvelope,
+  type RunPreflightError = Effect.Error<ReturnType<typeof runPreflightImpl>>;
+  type RunPreflightContext = Effect.Services<ReturnType<typeof runPreflightImpl>>;
+  function runPreflight(
+    envelope: CommandEnvelope<typeof WorkStartWorkerCommand>,
+    payload: StartWorkerPayload,
+    actor: WorkerActor,
+  ): Effect.Effect<
+    CommandReceipt<typeof WorkStartWorkerCommand>,
+    RunPreflightError,
+    RunPreflightContext
+  >;
+  function runPreflight(
+    envelope: CommandEnvelope<typeof WorkRetryCommand>,
+    payload: StartWorkerPayload,
+    actor: WorkerActor,
+    retry: RetryWorkPayload,
+  ): Effect.Effect<CommandReceipt<typeof WorkRetryCommand>, RunPreflightError, RunPreflightContext>;
+  function runPreflight(
+    envelope: CommandEnvelope<typeof WorkStartWorkerCommand | typeof WorkRetryCommand>,
+    payload: StartWorkerPayload,
+    actor: WorkerActor,
+    retry?: RetryWorkPayload,
   ) {
-    const receipt = yield* readReceipt(sql, envelope.requestId).pipe(
+    return runPreflightImpl(envelope, payload, actor, retry);
+  }
+  const runtime = yield* Effect.context<RunPreflightContext>();
+  const resolveReceiptImpl = Effect.fn("WorkService.resolveReceipt")(function* (
+    envelope: CommandEnvelope<WorkCommandTag>,
+  ): Effect.fn.Return<CommandReceipt<WorkCommandTag> | undefined, CommandError> {
+    const stored = yield* readReceipt(sql, envelope.requestId).pipe(
       Effect.mapError(() => internalFault),
     );
-    if (receipt === undefined) return undefined;
-    const { requestDigest, payloadHash, ...previous } = receipt;
+    if (stored === undefined) return undefined;
     const fingerprint = fingerprintRequest(envelope);
-    if (requestDigest !== fingerprint.requestDigest || payloadHash !== fingerprint.payloadHash) {
+    if (
+      stored.requestDigest !== fingerprint.requestDigest ||
+      stored.payloadHash !== fingerprint.payloadHash ||
+      !isCommandReceiptFor(stored.receipt, envelope.command)
+    ) {
       return yield* Effect.fail({
         _tag: "request_conflict",
         requestId: envelope.requestId,
       } as const);
     }
-    return previous;
+    return stored.receipt;
   });
+  function resolveReceipt<E extends CommandEnvelope<WorkCommandTag>>(
+    envelope: E,
+  ): Effect.Effect<CommandReceipt<E["command"]> | undefined, CommandError>;
+  function resolveReceipt(envelope: CommandEnvelope<WorkCommandTag>) {
+    return resolveReceiptImpl(envelope);
+  }
   const startWorker: WorkService["Service"]["startWorker"] = Effect.fn("WorkService.startWorker")(
     function* (envelope, actor) {
       const payload = yield* decode(StartWorkerPayload, envelope);
       if (
         envelope.command !== WorkStartWorkerCommand ||
-        envelope.expectedVersion !== null ||
         (actor.kind === "user" && payload.origin.initiator.kind !== "user") ||
         (actor.kind === "bot" &&
           (payload.origin.initiator.kind !== "bot" ||
@@ -173,7 +232,7 @@ const make = Effect.gen(function* () {
   );
 
   const answer = Effect.fn("WorkService.answerRuntimeRequest")(function* (
-    envelope: CommandEnvelope,
+    envelope: CommandEnvelope<typeof WorkAnswerRuntimeRequestCommand>,
   ) {
     const payload = yield* decode(AnswerWorkRuntimeRequestPayload, envelope);
     return yield* admission.admit(
@@ -254,128 +313,141 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const dispatch: WorkService["Service"]["dispatch"] = Effect.fn("WorkService.dispatch")(
-    function* (envelope) {
-      switch (envelope.command) {
-        case WorkStartWorkerCommand:
-          return yield* startWorker(envelope, user);
-        case WorkCancelCommand: {
-          const payload = yield* decode(CancelWorkPayload, envelope);
-          const receipt = yield* admission.admit(
-            envelope,
-            Effect.gen(function* () {
-              const result = yield* cancelWorkItemInTx(payload).pipe(
-                Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) }),
-              );
-              const { changes, unstartedAttempts, ...value } = result;
-              const bindingIds = new Set(unstartedAttempts.map((attempt) => attempt.bindingId));
-              if (value.cancelledAttempt !== null) bindingIds.add(value.cancelledAttempt.bindingId);
-              const bindings = yield* Effect.forEach(bindingIds, invalidateWorkerBindingInTx);
-              return { value, changes: [...changes, ...bindings.flat()], effects: [] };
-            }),
+  const retryWork = Effect.fn("WorkService.retry")(function* (
+    envelope: CommandEnvelope<typeof WorkRetryCommand>,
+  ) {
+    const replay = yield* resolveReceipt(envelope);
+    if (replay !== undefined) return replay;
+    const payload = yield* decode(RetryWorkPayload, envelope);
+    const item = yield* readWorkItemInTx(payload.workItemId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(() => internalFault),
+    );
+    if (item === undefined) return yield* Effect.fail(invalidated);
+    if (item.origin.conversationId === null) {
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
+    }
+    const previous =
+      item.currentAttemptId === null
+        ? undefined
+        : yield* readWorkAttemptInTx(item.currentAttemptId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError(() => internalFault),
           );
-          if (receipt.outcome.kind === "success") {
-            const item = yield* readWorkItemInTx(payload.workItemId).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.mapError(() => internalFault),
+    const frozen =
+      previous?.executionSnapshotId == null
+        ? undefined
+        : yield* readExecutionSnapshot({ snapshotId: previous.executionSnapshotId }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError(() => internalFault),
+          );
+    const modelSelection = payload.modelSelection ?? frozen?.modelSelection;
+    return yield* runPreflight(
+      envelope,
+      {
+        origin: item.origin,
+        responsibleBotId: item.responsibleBotId,
+        projectId: item.projectId,
+        title: item.title,
+        goal: item.goal,
+        completionCondition: item.completionCondition,
+        prompt: payload.prompt ?? item.goal,
+        ...(modelSelection === undefined ? {} : { modelSelection }),
+        ...(frozen === undefined
+          ? {}
+          : {
+              allowedToolIds: frozen.allowedToolIds,
+              allowedSkillIds: frozen.allowedSkillIds,
+              ...(frozen.explicitSources === undefined
+                ? {}
+                : { explicitSources: frozen.explicitSources }),
+            }),
+      },
+      user,
+      payload,
+    ).pipe(
+      Effect.provide(runtime),
+      Effect.catchTags({ SqlError: () => Effect.fail(internalFault) }),
+    );
+  });
+
+  const dispatchImpl = Effect.fn("WorkService.dispatch")(function* (
+    envelope: CommandEnvelope<WorkCommandTag>,
+  ): Effect.fn.Return<CommandReceipt<WorkCommandTag>, CommandError> {
+    switch (envelope.command) {
+      case WorkStartWorkerCommand:
+        return yield* startWorker(envelope, user);
+      case WorkCancelCommand: {
+        const payload = yield* decode(CancelWorkPayload, envelope);
+        const receipt = yield* admission.admit(
+          envelope,
+          Effect.gen(function* () {
+            const result = yield* cancelWorkItemInTx(payload).pipe(
+              Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) }),
             );
-            if (item?.currentAttemptId != null) {
-              const attempt = yield* readWorkAttemptInTx(item.currentAttemptId).pipe(
-                Effect.provideService(SqlClient.SqlClient, sql),
-                Effect.mapError(() => internalFault),
-              );
-              if (attempt?.runId != null && attempt.phase !== "result_committed") {
-                yield* threads
-                  .dispatch(workerStopCommand(attempt))
-                  .pipe(Effect.mapError(() => internalFault));
-              }
-            }
-          }
-          return receipt;
-        }
-        case WorkRetryCommand: {
-          const replay = yield* resolveReceipt(envelope);
-          if (replay !== undefined) return replay;
-          const payload = yield* decode(RetryWorkPayload, envelope);
+            const { changes, unstartedAttempts, ...value } = result;
+            const bindingIds = new Set(unstartedAttempts.map((attempt) => attempt.bindingId));
+            if (value.cancelledAttempt !== null) bindingIds.add(value.cancelledAttempt.bindingId);
+            const bindings = yield* Effect.forEach(bindingIds, invalidateWorkerBindingInTx);
+            return { value, changes: [...changes, ...bindings.flat()], effects: [] as const };
+          }),
+        );
+        if (receipt.outcome.kind === "success") {
           const item = yield* readWorkItemInTx(payload.workItemId).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.mapError(() => internalFault),
           );
-          if (item === undefined) return yield* Effect.fail(invalidated);
-          if (item.origin.conversationId === null) {
-            return yield* Effect.fail({ _tag: "permission_denied" } as const);
+          if (item?.currentAttemptId != null) {
+            const attempt = yield* readWorkAttemptInTx(item.currentAttemptId).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(() => internalFault),
+            );
+            if (attempt?.runId != null && attempt.phase !== "result_committed") {
+              yield* threads
+                .dispatch(workerStopCommand(attempt))
+                .pipe(Effect.mapError(() => internalFault));
+            }
           }
-          const previous =
-            item.currentAttemptId === null
-              ? undefined
-              : yield* readWorkAttemptInTx(item.currentAttemptId).pipe(
-                  Effect.provideService(SqlClient.SqlClient, sql),
-                  Effect.mapError(() => internalFault),
-                );
-          const frozen =
-            previous?.executionSnapshotId == null
-              ? undefined
-              : yield* readExecutionSnapshot({ snapshotId: previous.executionSnapshotId }).pipe(
-                  Effect.provideService(SqlClient.SqlClient, sql),
-                  Effect.mapError(() => internalFault),
-                );
-          const modelSelection = payload.modelSelection ?? frozen?.modelSelection;
-          return yield* runPreflight(
-            envelope,
-            {
-              origin: item.origin,
-              responsibleBotId: item.responsibleBotId,
-              projectId: item.projectId,
-              title: item.title,
-              goal: item.goal,
-              completionCondition: item.completionCondition,
-              prompt: payload.prompt ?? item.goal,
-              ...(modelSelection === undefined ? {} : { modelSelection }),
-              ...(frozen === undefined
-                ? {}
-                : {
-                    allowedToolIds: frozen.allowedToolIds,
-                    allowedSkillIds: frozen.allowedSkillIds,
-                    ...(frozen.explicitSources === undefined
-                      ? {}
-                      : { explicitSources: frozen.explicitSources }),
-                  }),
-            },
-            user,
-            payload,
-          ).pipe(
-            Effect.provide(runtime),
-            Effect.catchTags({ SqlError: () => Effect.fail(internalFault) }),
-          );
         }
-        case WorkMarkUiDeliveredCommand:
-        case WorkMarkUserViewedCommand: {
-          const write =
-            envelope.command === WorkMarkUiDeliveredCommand
-              ? decode(MarkWorkDeliveryUiDeliveredPayload, envelope).pipe(
-                  Effect.flatMap(markDeliveryUiDeliveredInTx),
-                )
-              : decode(MarkWorkDeliveryUserViewedPayload, envelope).pipe(
-                  Effect.flatMap(markDeliveryUserViewedInTx),
-                );
-          return yield* admission.admit(
-            envelope,
-            write.pipe(
-              Effect.map(({ delivery, changes }) => ({
-                value: { delivery },
-                changes,
-                effects: [],
-              })),
-            ),
-          );
-        }
-        case WorkAnswerRuntimeRequestCommand:
-          return yield* answer(envelope);
-        default:
-          return yield* Effect.fail(unavailable);
+        return receipt;
       }
-    },
-  );
+      case WorkRetryCommand:
+        return yield* retryWork(envelope);
+      case WorkMarkUiDeliveredCommand:
+        return yield* admission.admit(
+          envelope,
+          decode(MarkWorkDeliveryUiDeliveredPayload, envelope).pipe(
+            Effect.flatMap(markDeliveryUiDeliveredInTx),
+            Effect.map(({ delivery, changes }) => ({
+              value: { delivery },
+              changes,
+              effects: [] as const,
+            })),
+          ),
+        );
+      case WorkMarkUserViewedCommand:
+        return yield* admission.admit(
+          envelope,
+          decode(MarkWorkDeliveryUserViewedPayload, envelope).pipe(
+            Effect.flatMap(markDeliveryUserViewedInTx),
+            Effect.map(({ delivery, changes }) => ({
+              value: { delivery },
+              changes,
+              effects: [] as const,
+            })),
+          ),
+        );
+      case WorkAnswerRuntimeRequestCommand:
+        return yield* answer(envelope);
+    }
+  });
+
+  function dispatch<K extends WorkCommandTag>(
+    envelope: CommandEnvelope<K>,
+  ): Effect.Effect<CommandReceipt<K>, CommandError>;
+  function dispatch(envelope: CommandEnvelope<WorkCommandTag>) {
+    return dispatchImpl(envelope);
+  }
 
   return WorkService.of({ startWorker, dispatch });
 });

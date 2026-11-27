@@ -44,6 +44,7 @@ export const decodeSnapshotDisclosurePins = Schema.decodeUnknownEffect(
           Schema.Struct({
             disclosureId: ExecutionDisclosureRef.fields.disclosureId,
             revision: ExecutionDisclosureRef.fields.revision,
+            subscriptionId: Schema.optionalKey(ExecutionDisclosureRef.fields.subscriptionId),
           }),
         ),
       ),
@@ -524,47 +525,43 @@ export const verifyLiveSourceDisclosureInTx = Effect.fn("SourceDisclosureStore.v
 
 const unavailable = { _tag: "configuration_unavailable" } as const;
 
-const prepareDisclosureCommandWrite = Effect.fn("SourceDisclosureStore.prepareCommand")(function* (
-  envelope: CommandEnvelope,
-) {
-  if (envelope.command === GrantSourceDisclosureCommand) {
-    if (envelope.expectedVersion !== null) {
-      return yield* Effect.fail(unavailable);
-    }
-    const input = yield* decodeGrantPayload(envelope.payload).pipe(
-      Effect.mapError(() => unavailable),
-    );
-    return Effect.gen(function* () {
-      const created = yield* createSourceDisclosureInTx({
-        ...(input.disclosureId === undefined ? {} : { disclosureId: input.disclosureId }),
-        targetBotId: input.targetBotId,
-        ...(input.ruleId === undefined ? {} : { ruleId: input.ruleId }),
-        ...(input.sourceId === undefined ? {} : { sourceId: input.sourceId }),
-        ...(input.sourceRevision === undefined ? {} : { sourceRevision: input.sourceRevision }),
-        ...(input.subscriptionId === undefined ? {} : { subscriptionId: input.subscriptionId }),
-        ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
-        commandRequestId: envelope.requestId,
+const prepareDisclosureCommandWrite = Effect.fn("SourceDisclosureStore.prepareCommand")(
+  function* (
+    envelope: CommandEnvelope<
+      typeof GrantSourceDisclosureCommand | typeof RevokeSourceDisclosureCommand
+    >,
+  ) {
+    if (envelope.command === GrantSourceDisclosureCommand) {
+      const input = yield* decodeGrantPayload(envelope.payload);
+      return Effect.gen(function* () {
+        const created = yield* createSourceDisclosureInTx({
+          ...(input.disclosureId === undefined ? {} : { disclosureId: input.disclosureId }),
+          targetBotId: input.targetBotId,
+          ...(input.ruleId === undefined ? {} : { ruleId: input.ruleId }),
+          ...(input.sourceId === undefined ? {} : { sourceId: input.sourceId }),
+          ...(input.sourceRevision === undefined ? {} : { sourceRevision: input.sourceRevision }),
+          ...(input.subscriptionId === undefined ? {} : { subscriptionId: input.subscriptionId }),
+          ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
+          commandRequestId: envelope.requestId,
+        });
+        return {
+          value: {
+            disclosureId: created.disclosure.disclosureId,
+            revision: created.disclosure.revision,
+          },
+          changes: [] as const,
+          effects: [] as const,
+        };
       });
-      return {
-        value: {
-          disclosureId: created.disclosure.disclosureId,
-          revision: created.disclosure.revision,
-        },
-        changes: [] as const,
-        effects: [] as const,
-      };
-    });
-  }
-  if (envelope.command === RevokeSourceDisclosureCommand) {
-    const input = yield* decodeRevokePayload(envelope.payload).pipe(
-      Effect.mapError(() => unavailable),
-    );
+    }
+    const input = yield* decodeRevokePayload(envelope.payload);
+    const expectedRevision =
+      envelope.expectedVersion === null ? null : Revision.make(envelope.expectedVersion);
     return Effect.gen(function* () {
       const revoked = yield* revokeSourceDisclosureInTx({
         disclosureId: input.disclosureId,
         commandRequestId: envelope.requestId,
-        expectedRevision:
-          envelope.expectedVersion === null ? null : Revision.make(envelope.expectedVersion),
+        expectedRevision,
       });
       return {
         value: {
@@ -576,14 +573,35 @@ const prepareDisclosureCommandWrite = Effect.fn("SourceDisclosureStore.prepareCo
         effects: [] as const,
       };
     });
-  }
-  return yield* Effect.fail(unavailable);
-});
+  },
+  Effect.mapError(() => unavailable),
+);
 
-export const dispatchDisclosureCommand = Effect.fn("SourceDisclosureStore.dispatchCommand")(
+export type DisclosureCommandTag =
+  | typeof GrantSourceDisclosureCommand
+  | typeof RevokeSourceDisclosureCommand;
+
+export function dispatchDisclosureCommand<K extends DisclosureCommandTag>(
+  envelope: CommandEnvelope<K>,
+): Effect.Effect<CommandReceipt<K>, CommandError, CommandAdmission | SqlClient.SqlClient>;
+export function dispatchDisclosureCommand(
+  envelope: CommandEnvelope<DisclosureCommandTag>,
+): Effect.Effect<
+  CommandReceipt<DisclosureCommandTag>,
+  CommandError,
+  CommandAdmission | SqlClient.SqlClient
+> {
+  return dispatchDisclosureCommandImpl(envelope);
+}
+
+const dispatchDisclosureCommandImpl = Effect.fn("SourceDisclosureStore.dispatchCommand")(
   function* (
-    envelope: CommandEnvelope,
-  ): Effect.fn.Return<CommandReceipt, CommandError, CommandAdmission | SqlClient.SqlClient> {
+    envelope: CommandEnvelope<DisclosureCommandTag>,
+  ): Effect.fn.Return<
+    CommandReceipt<DisclosureCommandTag>,
+    CommandError,
+    CommandAdmission | SqlClient.SqlClient
+  > {
     const admission = yield* CommandAdmission;
     const write = yield* prepareDisclosureCommandWrite(envelope);
     const receipt = yield* admission.admit(envelope, write);

@@ -2,10 +2,12 @@ import { expect, it } from "@effect/vitest";
 import { CommandId, ProjectId, ThreadId } from "@exodus/contracts";
 import {
   BindingId,
+  type CommandEnvelope,
   GrantBotProjectCommand,
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
+  Revision,
   RevokeBotProjectCommand,
 } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
@@ -61,23 +63,38 @@ it.live("retains webhook facts without dispatching to a Bot whose execution gran
         identityColor: "green",
         defaultModel: { instanceId: pi.instanceId, model, effort: "off" },
       });
-      const changeGrant = (
-        command: typeof GrantBotProjectCommand | typeof RevokeBotProjectCommand,
+      const changeGrant = <
+        K extends typeof GrantBotProjectCommand | typeof RevokeBotProjectCommand,
+      >(
+        command: K,
+        expectedVersion: CommandEnvelope<K>["expectedVersion"],
       ) =>
         Effect.flatMap(makeCommandDispatch(), (dispatch) =>
-          dispatch({
-            requestId: RequestId.make(command),
-            command,
-            expectedVersion: null,
-            payload: {
-              botId: bot.botId,
-              projectId,
-              reason: "Observation fixture",
-              actor: { kind: "user" },
-            },
-          }),
+          dispatch(
+            command === GrantBotProjectCommand
+              ? {
+                  requestId: RequestId.make(command),
+                  command: GrantBotProjectCommand,
+                  expectedVersion: expectedVersion as null,
+                  payload: {
+                    botId: bot.botId,
+                    projectId,
+                    reason: "Observation fixture",
+                  },
+                }
+              : {
+                  requestId: RequestId.make(command),
+                  command: RevokeBotProjectCommand,
+                  expectedVersion: expectedVersion as Revision,
+                  payload: {
+                    botId: bot.botId,
+                    projectId,
+                    reason: "Observation fixture",
+                  },
+                },
+          ),
         );
-      expect((yield* changeGrant(GrantBotProjectCommand)).outcome.kind).toBe("success");
+      expect((yield* changeGrant(GrantBotProjectCommand, null)).outcome.kind).toBe("success");
       yield* sql`
         INSERT INTO exodus_execution_bindings (
           binding_id, conversation_id, bot_id, kind, generation, project_id, cwd,
@@ -174,7 +191,9 @@ it.live("retains webhook facts without dispatching to a Bot whose execution gran
       `,
       ).toEqual([{ status: "denied_auth" }]);
       expect(pi.endpoint.requestCount).toBe(0);
-      expect((yield* changeGrant(RevokeBotProjectCommand)).outcome.kind).toBe("success");
+      expect((yield* changeGrant(RevokeBotProjectCommand, Revision.make(1))).outcome.kind).toBe(
+        "success",
+      );
       yield* record("revoked");
       yield* execution.drain();
       expect(pi.endpoint.requestCount).toBe(0);

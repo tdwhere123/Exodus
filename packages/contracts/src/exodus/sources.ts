@@ -9,7 +9,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "../identity/baseSchemas.ts";
-import type { InternalFault } from "./command.ts";
+import type { InternalFault } from "./commands/primitives.ts";
 import { BotId, MessageId, Revision, RoomId, SourceId, WorkItemId } from "./ids.ts";
 
 export const SourceOwner = Schema.Union([

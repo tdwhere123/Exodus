@@ -26,7 +26,7 @@ import { LifecycleService } from "../../../../src/exodus/lifecycle/lifecycleServ
 import * as ExodusRecovery from "../../../../src/exodus/recovery/exodusRecoveryService.ts";
 import * as StartupBarriers from "../../../../src/exodus/recovery/startupBarriers.ts";
 import { admitRoomMessage } from "../../../../src/exodus/rooms/admission/roomAdmission.ts";
-import { roomDeliveryCommandHandlers } from "../../../../src/exodus/rooms/delivery/roomDeliveryCommands.ts";
+import { dispatchRoomDeliveryCommand } from "../../../../src/exodus/rooms/delivery/roomDeliveryCommands.ts";
 import { dispatchRoomDelivery, readRoomDelivery } from "../../../../src/exodus/rooms/delivery/roomDeliveryControl.ts";
 import { removeRoomMemberInTx } from "../../../../src/exodus/rooms/crud/roomStore.ts";
 import * as RoomEventObserver from "../../../../src/exodus/rooms/runtime/roomEventObserver.ts";
@@ -81,12 +81,11 @@ it.live("clears a held Room queue only with the matching explicit pause version"
       });
       const active = yield* send("Active Room turn");
       const queued = yield* send("Old queued Room turn");
-      const stop = roomDeliveryCommandHandlers.get(RoomStopMemberRunCommand)!;
+      const stop = dispatchRoomDeliveryCommand;
       assert.equal(
         (yield* stop({
           command: RoomStopMemberRunCommand,
           requestId: RequestId.make("stop-cedar"),
-          expectedVersion: null,
           payload: { roomId, botId: cedar, runId: active.nativeRunId! },
         })).outcome.kind,
         "success",

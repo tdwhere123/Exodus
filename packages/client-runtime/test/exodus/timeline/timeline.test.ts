@@ -87,7 +87,7 @@ describe("Exodus client-runtime timeline", () => {
       });
       expect(dispatch.requiredScopes(createEnv)).toEqual([AuthOrchestrationOperateScope]);
       expect(createEnv.command).toBe(ChapterCreateMarkCommand);
-      expect(createEnv.expectedVersion).toBeNull();
+      expect("expectedVersion" in createEnv).toBe(false);
 
       const renameEnv = makeChapterRenameMarkEnvelope({
         requestId: "req-r",
@@ -96,7 +96,8 @@ describe("Exodus client-runtime timeline", () => {
         expectedVersion: EntityVersion.make(2),
       });
       expect(renameEnv.command).toBe(ChapterRenameMarkCommand);
-      expect(renameEnv.expectedVersion).toBe(2);
+      expect("expectedVersion" in renameEnv).toBe(false);
+      expect(renameEnv.payload.expectedVersion).toBe(2);
 
       const deleteEnv = makeChapterDeleteMarkEnvelope({
         requestId: "req-d",

@@ -42,8 +42,8 @@ describe("Exodus fork contracts", () => {
     ]);
 
     expectRoundTrip(ForkCommand, {
+      requestId: "req-fork-native",
       command: ForkCreateNativeCommand,
-      expectedVersion: null,
       payload: {
         originConversationId: "conv-main-1",
         originBindingId: "bind-main-1",
@@ -53,8 +53,8 @@ describe("Exodus fork contracts", () => {
       },
     });
     expectRoundTrip(ForkCommand, {
+      requestId: "req-fork-summary",
       command: ForkCreateSummaryContinuationCommand,
-      expectedVersion: null,
       payload: {
         originConversationId: "conv-main-1",
         originBindingId: "bind-main-1",
@@ -66,8 +66,8 @@ describe("Exodus fork contracts", () => {
       },
     });
     expectRoundTrip(ForkCommand, {
+      requestId: "req-fork-override",
       command: ForkUpdateModelOverrideCommand,
-      expectedVersion: 1,
       payload: {
         forkConversationId: "conv-fork-1",
         modelOverride: null,
@@ -75,16 +75,16 @@ describe("Exodus fork contracts", () => {
       },
     });
     expectRoundTrip(ForkCommand, {
+      requestId: "req-fork-send",
       command: ForkSendMessageCommand,
-      expectedVersion: null,
       payload: {
         forkConversationId: "conv-fork-1",
         text: "Check the AST transform",
       },
     });
     expectRoundTrip(ForkCommand, {
+      requestId: "req-fork-bring-back",
       command: ForkBringBackConclusionCommand,
-      expectedVersion: null,
       payload: {
         forkConversationId: "conv-fork-1",
         citedSource: { sourceId: "src-fork-2", revision: 1 },

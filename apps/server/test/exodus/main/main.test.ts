@@ -930,7 +930,6 @@ describe("main runtime unit and control contracts", () => {
 
           const editEnvelope = {
             requestId: RequestId.make("req-crash-edit"),
-            expectedVersion: null,
             command: MainEditQueuedItemCommand,
             payload: {
               botId: bot.botId,
@@ -941,7 +940,6 @@ describe("main runtime unit and control contracts", () => {
           } as const;
           const cancelEnvelope = {
             requestId: RequestId.make("req-crash-cancel"),
-            expectedVersion: null,
             command: MainCancelQueuedItemCommand,
             payload: {
               botId: bot.botId,
@@ -951,7 +949,6 @@ describe("main runtime unit and control contracts", () => {
           } as const;
           const promoteEnvelope = {
             requestId: RequestId.make("req-crash-promote"),
-            expectedVersion: null,
             command: MainPromoteQueuedItemToSteerCommand,
             payload: {
               botId: bot.botId,

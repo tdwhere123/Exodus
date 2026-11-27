@@ -538,7 +538,6 @@ export function makeObservationExecution(dependencies: typeof ObservationExecuti
     const instruction = rule.action.params["prompt"];
     const receipt = yield* dependencies.work.startWorker({
       requestId: RequestId.make(`observation:${deliveryId}`),
-      expectedVersion: null,
       command: WorkStartWorkerCommand,
       payload: {
         origin: { conversationId: null, bindingId: null, messageId: null, initiator, audience: rule.action.audience },

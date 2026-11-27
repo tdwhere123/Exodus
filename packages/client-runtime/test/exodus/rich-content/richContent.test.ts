@@ -240,7 +240,8 @@ describe("Client runtime rich content local browsing and action envelopes", () =
         envelope: commandEnvelope.rpcEnvelope,
       });
       expect(wrapped.command).toBe("rich_view.action");
-      expect(wrapped.expectedVersion).toBe(1);
+      expect("expectedVersion" in wrapped).toBe(false);
+      expect(wrapped.payload.envelope.sourceVersion).toBe(1);
     }
 
     const withInitialSort = routeRichViewAction(

@@ -1,6 +1,13 @@
 import { assert, it } from "@effect/vitest";
-import type { PositiveInt } from "@exodus/contracts";
-import { RequestId, SegmentSwitchResult, type CommandEnvelope } from "@exodus/contracts/exodus";
+import { type ProjectId, ProviderInstanceId } from "@exodus/contracts";
+import {
+  type CommandEnvelope,
+  EntityVersion,
+  MainUpdateModelCommand,
+  RequestId,
+  type SegmentCommand,
+  SegmentSwitchResult,
+} from "@exodus/contracts/exodus";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -23,17 +30,20 @@ import {
 import { ManagedProjectFolders } from "../../../src/project/ManagedProjectFolders.ts";
 import { makeSegmentDispatch } from "../../../src/exodus/segments/segmentService.ts";
 
-const request = (
+type SegmentTestCommandTag = SegmentCommand["command"] | typeof MainUpdateModelCommand;
+
+const request = <K extends SegmentTestCommandTag>(
   id: string,
   version: number | null,
-  command: string,
-  payload: CommandEnvelope["payload"],
-): CommandEnvelope => ({
-  requestId: RequestId.make(id),
-  expectedVersion: version as typeof PositiveInt.Type | null,
-  command,
-  payload,
-});
+  command: K,
+  payload: CommandEnvelope<K>["payload"],
+): CommandEnvelope<K> =>
+  ({
+    requestId: RequestId.make(id),
+    expectedVersion: version === null ? null : EntityVersion.make(version),
+    command,
+    payload,
+  }) as CommandEnvelope<K>;
 const decodeSwitch = Schema.decodeUnknownSync(SegmentSwitchResult);
 
 const scratchFolders = Layer.effect(
@@ -73,14 +83,19 @@ it.effect("keeps versioned Main pointers isolated across project and projectless
       `;
     }
     const dispatch = yield* makeSegmentDispatch();
-    const model = { instanceId: "pi", model: "local/test", effort: "off" };
+    const model = {
+      instanceId: ProviderInstanceId.make("pi"),
+      model: "local/test",
+      effort: "off",
+    };
     const update = request("set-model", 1, "main.updateModel", { botId, defaultModel: model });
     const receipt = yield* dispatch(update);
     assert.deepInclude(receipt.outcome, {
-      kind: "success", value: { botId, version: 2, defaultModel: model },
+      kind: "success",
+      value: { botId, version: EntityVersion.make(2), defaultModel: model },
     });
     assert.deepEqual(yield* dispatch(update), receipt);
-    const switchProject = (id: string, version: number | null, projectId: string | null) =>
+    const switchProject = (id: string, version: number | null, projectId: ProjectId | null) =>
       dispatch(request(id, version, "segment.switchProject", { botId, projectId }));
     const denied = yield* switchProject("denied", null, projectA);
     assert.deepEqual(denied.outcome, {
@@ -221,14 +236,15 @@ it.effect.each(["segment.switchProject", "segment.restore"] as const)(
       `;
 
       const switched = yield* dispatch(
-        request(
-          "return-a",
-          2,
-          command,
-          command === "segment.restore"
-            ? { botId, bindingId: original.binding.bindingId }
-            : { botId, projectId: projectA },
-        ),
+        command === "segment.restore"
+          ? request("return-a", 2, command, {
+              botId,
+              bindingId: original.binding.bindingId,
+            })
+          : request("return-a", 2, command, {
+              botId,
+              projectId: projectA,
+            }),
       );
       assert(switched.outcome.kind === "success");
       const replacement = decodeSwitch(switched.outcome.value);

@@ -47,12 +47,10 @@ const readInitialProviders = Effect.fn("ExodusProjection.readInitialProviders")(
   registry: ProviderRegistry.ProviderRegistry["Service"] | undefined,
 ) {
   if (registry === undefined) return [] as ReadonlyArray<ServerProvider>;
-  let getter: ProviderRegistry.ProviderRegistry["Service"]["getProviders"] | undefined;
-  try {
-    getter = registry.getProviders;
-  } catch {
-    return [] as ReadonlyArray<ServerProvider>;
-  }
+  const getter = yield* Effect.try({
+    try: () => registry.getProviders,
+    catch: () => undefined,
+  }).pipe(Effect.orElseSucceed(() => undefined));
   return getter === undefined ? ([] as ReadonlyArray<ServerProvider>) : yield* getter;
 });
 

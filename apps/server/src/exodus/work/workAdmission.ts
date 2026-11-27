@@ -42,7 +42,7 @@ import { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
 import { requireActiveBot } from "../admission/CommandPreconditions.ts";
-import { projectGrantCommandHandlers } from "../authorization/ProjectGrants.ts";
+import { grantBotProject } from "../authorization/ProjectGrants.ts";
 import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import { evaluateBotModelReadiness } from "../bots/botModelReadiness.ts";
 import { readBotSkillConfigs, resolveBotSkills } from "../bots/botSkills.ts";
@@ -530,22 +530,21 @@ const revalidateWorkerTarget = Effect.fn("WorkerAdmission.revalidateTarget")(fun
 });
 
 const confirmWorkerGrant = Effect.fn("WorkerAdmission.confirmProjectGrant")(function* (
-  envelope: CommandEnvelope,
+  envelope: Pick<CommandEnvelope, "requestId">,
   botId: ExecutionCallerContext["botId"],
   projectId: ProjectId | null,
 ) {
-  const grant = yield* (
-    projectGrantCommandHandlers.get(GrantBotProjectCommand)?.({
-      ...envelope,
-      expectedVersion: null,
-      payload: {
-        botId: botId,
-        projectId: projectId,
-        actor: { kind: "user" },
-        reason: "Confirmed Worker project access",
-      },
-    }) ?? Effect.fail(unavailable)
-  );
+  if (projectId === null) return [];
+  const grant = yield* grantBotProject({
+    requestId: envelope.requestId,
+    command: GrantBotProjectCommand,
+    expectedVersion: null,
+    payload: {
+      botId,
+      projectId,
+      reason: "Confirmed Worker project access",
+    },
+  });
   return [...grant.changes];
 });
 
@@ -666,7 +665,7 @@ export const admitWorkerAttempt = Effect.fn("WorkerAdmission.admitAttempt")(func
   if (needsGrant && !(actor.kind === "user" && payload.grantProjectAccessOnConfirm === true)) {
     return {
       value: {
-        kind: "project_grant_required",
+        kind: "project_grant_required" as const,
         botId: payload.responsibleBotId,
         projectId: payload.projectId,
       },

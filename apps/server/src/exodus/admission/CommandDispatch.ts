@@ -1,20 +1,34 @@
 import {
   AutomationHumanCommands,
+  BotUserCommands,
+  ChapterCreateMarkCommand,
+  ChapterDeleteMarkCommand,
+  ChapterRenameMarkCommand,
   type CommandEnvelope,
   type CommandError,
   type CommandReceipt,
   DisclosureHumanCommands,
+  EditAboutMeCommand,
+  type ExodusCommandTag,
   ForkUserCommands,
+  GrantBotProjectCommand,
   LifecycleUserCommands,
   ObservationHumanCommands,
   ReceiptId,
   RemoveRoomMemberResult,
   type RequestId,
+  ResetPersonaDocumentCommand,
+  RevertPersonaDocumentCommand,
+  RevokeBotProjectCommand,
   RichViewActionCommand,
   RichViewActionCommandPayload,
   type RichViewActionError,
-  RichViewActionReceipt,
+  RoomCancelDeliveryCommand,
+  RoomCrudCommands,
   RoomRemoveMemberCommand,
+  RoomRetryDeliveryCommand,
+  RoomSendMessageCommand,
+  RoomStopMemberRunCommand,
   WorkUserCommands,
 } from "@exodus/contracts/exodus";
 import * as Context from "effect/Context";
@@ -33,29 +47,53 @@ import { OrchestrationEventStore } from "../../persistence/OrchestrationEventSto
 import { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
-import { projectGrantCommandHandlers } from "../authorization/ProjectGrants.ts";
+import {
+  buildProjectGrantCommandWrite,
+  type ProjectGrantCommandTag,
+} from "../authorization/ProjectGrants.ts";
 import {
   isVerifiedHumanOperatePrincipal,
   type VerifiedHumanPrincipal,
 } from "../authorization/HumanPrincipal.ts";
 import { dispatchDisclosureCommand } from "../authorization/sourceDisclosureStore.ts";
-import { makeBotCommandHandlers } from "../bots/botCommands.ts";
-import { chapterCommandHandlers } from "../chapters/chapterService.ts";
-import { ForkService } from "../fork/forkService.ts";
-import { LifecycleService } from "../lifecycle/lifecycleService.ts";
-import { AutomationGrants } from "../observation/automationGrants.ts";
-import { makePersonaCommandHandlers } from "../persona/PersonaCommands.ts";
+import { buildBotCommandWrite, prepareBotCommand, type BotCommandTag } from "../bots/botCommands.ts";
+import { buildChapterCommandWrite, type ChapterCommandTag } from "../chapters/chapterService.ts";
+import { ForkService, type ForkCommandTag } from "../fork/forkService.ts";
+import { LifecycleService, type LifecycleCommandTag } from "../lifecycle/lifecycleService.ts";
+import {
+  AutomationGrants,
+  type AutomationGrantCommandTag,
+} from "../observation/automationGrants.ts";
+import {
+  buildPersonaCommandWrite,
+  preparePersonaCommand,
+  type PersonaCommandTag,
+} from "../persona/PersonaCommands.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
 import { RichContentService } from "../rich-content/richContentService.ts";
-import { roomCrudCommandHandlers } from "../rooms/crud/roomCrudCommands.ts";
+import {
+  buildRoomCrudCommandWrite,
+  type RoomCrudCommandTag,
+} from "../rooms/crud/roomCrudCommands.ts";
 import { dispatchStopForRemovedMember } from "../rooms/crud/roomCrudService.ts";
-import { roomDeliveryCommandHandlers } from "../rooms/delivery/roomDeliveryCommands.ts";
+import {
+  dispatchRoomDeliveryCommand,
+  type RoomDeliveryCommandTag,
+} from "../rooms/delivery/roomDeliveryCommands.ts";
 import type { RoomRoutingError } from "../rooms/routing/roomRouting.ts";
 import { interruptRemovedMemberReplies } from "../rooms/timeline/roomMemberInterrupt.ts";
-import { ExodusRuntimeAdapter, MAIN_RUNTIME_COMMANDS } from "../runtime/ExodusRuntimeAdapter.ts";
-import { isSegmentCommand, makeSegmentDispatch } from "../segments/segmentService.ts";
-import { WorkService } from "../work/workService.ts";
-import { CommandAdmission } from "./CommandAdmission.ts";
+import {
+  ExodusRuntimeAdapter,
+  MAIN_RUNTIME_COMMANDS,
+  type MainRuntimeCommandTag,
+} from "../runtime/ExodusRuntimeAdapter.ts";
+import {
+  isSegmentCommand,
+  makeSegmentDispatch,
+  type SegmentDispatchCommandTag,
+} from "../segments/segmentService.ts";
+import { WorkService, type WorkCommandTag } from "../work/workService.ts";
+import { CommandAdmission, type CommandWrite } from "./CommandAdmission.ts";
 
 const forkCommands = new Set<string>(ForkUserCommands);
 const lifecycleCommands = new Set<string>(LifecycleUserCommands);
@@ -63,11 +101,36 @@ const workCommands = new Set<string>(WorkUserCommands);
 const automationHumanCommands = new Set<string>(AutomationHumanCommands);
 const disclosureHumanCommands = new Set<string>(DisclosureHumanCommands);
 const observationHumanCommands = new Set<string>(ObservationHumanCommands);
+const roomDeliveryCommands = new Set<string>([
+  RoomSendMessageCommand,
+  RoomRetryDeliveryCommand,
+  RoomCancelDeliveryCommand,
+  RoomStopMemberRunCommand,
+]);
+
+const isForkCommand = (command: ExodusCommandTag): command is ForkCommandTag =>
+  forkCommands.has(command);
+const isLifecycleCommand = (command: ExodusCommandTag): command is LifecycleCommandTag =>
+  lifecycleCommands.has(command);
+const isWorkCommand = (command: ExodusCommandTag): command is WorkCommandTag =>
+  workCommands.has(command);
+const isAutomationHumanCommand = (
+  command: ExodusCommandTag,
+): command is AutomationGrantCommandTag => automationHumanCommands.has(command);
+const isDisclosureHumanCommand = (
+  command: ExodusCommandTag,
+): command is typeof DisclosureHumanCommands[number] => disclosureHumanCommands.has(command);
+const isObservationHumanCommand = (
+  command: ExodusCommandTag,
+): command is AutomationGrantCommandTag | (typeof DisclosureHumanCommands)[number] =>
+  observationHumanCommands.has(command);
+const isRoomDeliveryCommand = (command: ExodusCommandTag): command is RoomDeliveryCommandTag =>
+  roomDeliveryCommands.has(command);
+const isMainRuntimeCommand = (command: ExodusCommandTag): command is MainRuntimeCommandTag =>
+  MAIN_RUNTIME_COMMANDS.has(command);
+
 const decodeRemovedRoomMember = Schema.decodeUnknownEffect(RemoveRoomMemberResult);
-const decodeRichViewActionPayload = Schema.decodeUnknownEffect(RichViewActionCommandPayload, {
-  onExcessProperty: "error",
-});
-const encodeRichViewActionReceipt = Schema.encodeSync(RichViewActionReceipt);
+const decodeRichViewActionPayload = Schema.decodeUnknownEffect(RichViewActionCommandPayload);
 
 const mapRichViewActionError =
   (requestId: RequestId) =>
@@ -123,25 +186,58 @@ const mapRichViewActionError =
     }
   };
 
-type Admission = Effect.Effect<CommandReceipt, CommandError>;
-type CommandHandler = ((
-  envelope: CommandEnvelope,
-) => Parameters<CommandAdmission["Service"]["admit"]>[1]) & {
+type Admission<K extends ExodusCommandTag = ExodusCommandTag> = Effect.Effect<
+  CommandReceipt<K>,
+  CommandError
+>;
+type CommandHandler = ((envelope: CommandEnvelope) => CommandWrite<ExodusCommandTag>) & {
   readonly prepare?: (
     envelope: CommandEnvelope,
     use: Admission,
   ) => Effect.Effect<CommandReceipt, CommandError, SqlClient.SqlClient>;
 };
 
+const bindCommandHandler = <K extends ExodusCommandTag>(
+  command: K,
+  handle: (envelope: CommandEnvelope<K>) => CommandWrite<K>,
+  prepare?: (
+    envelope: CommandEnvelope<K>,
+    commit: Effect.Effect<CommandReceipt<K>, CommandError>,
+  ) => Effect.Effect<CommandReceipt<K>, CommandError, SqlClient.SqlClient>,
+): readonly [string, CommandHandler] => [
+  command,
+  Object.assign(
+    (envelope: CommandEnvelope) => handle(envelope as CommandEnvelope<K>) as CommandWrite,
+    prepare === undefined
+      ? {}
+      : {
+          prepare: (envelope: CommandEnvelope, use: Admission) =>
+            prepare(
+              envelope as CommandEnvelope<K>,
+              use as Effect.Effect<CommandReceipt<K>, CommandError>,
+            ) as Effect.Effect<CommandReceipt, CommandError, SqlClient.SqlClient>,
+        },
+  ),
+];
+
+const buildProjectGrantHandlerEntries = (): ReadonlyArray<readonly [string, CommandHandler]> =>
+  (
+    [GrantBotProjectCommand, RevokeBotProjectCommand] satisfies ReadonlyArray<ProjectGrantCommandTag>
+  ).map((command) =>
+    bindCommandHandler(command, (envelope) => buildProjectGrantCommandWrite(envelope)),
+  );
+
 export class CommandHandlers extends Context.Reference<ReadonlyMap<string, CommandHandler>>(
   "@exodus/server/exodus/admission/CommandHandlers",
-  { defaultValue: () => projectGrantCommandHandlers },
+  { defaultValue: () => new Map(buildProjectGrantHandlerEntries()) },
 ) {}
 
 export class RoomDeliveryDispatch extends Context.Service<
   RoomDeliveryDispatch,
   {
-    readonly dispatch: (envelope: CommandEnvelope) => Effect.Effect<CommandReceipt, CommandError>;
+    readonly dispatch: <K extends RoomDeliveryCommandTag>(
+      envelope: CommandEnvelope<K>,
+    ) => Effect.Effect<CommandReceipt<K>, CommandError>;
   }
 >()("@exodus/server/exodus/admission/CommandDispatch/RoomDeliveryDispatch") {}
 
@@ -173,19 +269,22 @@ export const layerRoomDeliveryDispatch = Layer.effect(
       Layer.succeed(FileSystem.FileSystem, yield* FileSystem.FileSystem),
       Layer.succeed(Path.Path, yield* Path.Path),
     );
+    const dispatchRoomImpl = Effect.fn("ExodusCommandDispatch.roomDelivery")(function* (
+      envelope: CommandEnvelope<RoomDeliveryCommandTag>,
+    ): Effect.fn.Return<CommandReceipt<RoomDeliveryCommandTag>, CommandError> {
+      return yield* dispatchRoomDeliveryCommand(envelope).pipe(
+        Effect.provide(runtime),
+        Effect.mapError(mapRoomDispatchError),
+      );
+    });
+    function dispatchRoom<K extends RoomDeliveryCommandTag>(
+      envelope: CommandEnvelope<K>,
+    ): Effect.Effect<CommandReceipt<K>, CommandError>;
+    function dispatchRoom(envelope: CommandEnvelope<RoomDeliveryCommandTag>) {
+      return dispatchRoomImpl(envelope);
+    }
     return RoomDeliveryDispatch.of({
-      dispatch: Effect.fn("ExodusCommandDispatch.roomDelivery")(function* (
-        envelope: CommandEnvelope,
-      ) {
-        const handler = roomDeliveryCommandHandlers.get(envelope.command);
-        if (handler === undefined) {
-          return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
-        }
-        return yield* handler(envelope).pipe(
-          Effect.provide(runtime),
-          Effect.mapError(mapRoomDispatchError),
-        );
-      }),
+      dispatch: dispatchRoom,
     });
   }),
 );
@@ -194,12 +293,46 @@ export const layerCommandHandlers = Layer.effect(
   CommandHandlers,
   Effect.gen(function* () {
     const documents = yield* PersonaDocuments;
+    const prepareBot = prepareBotCommand(documents);
+    const preparePersona = preparePersonaCommand(documents);
     return new Map<string, CommandHandler>([
-      ...projectGrantCommandHandlers,
-      ...makePersonaCommandHandlers(documents),
-      ...makeBotCommandHandlers(documents),
-      ...chapterCommandHandlers,
-      ...roomCrudCommandHandlers,
+      ...buildProjectGrantHandlerEntries(),
+      ...(
+        [
+          EditAboutMeCommand,
+          RevertPersonaDocumentCommand,
+          ResetPersonaDocumentCommand,
+        ] satisfies ReadonlyArray<PersonaCommandTag>
+      ).map((command) =>
+        bindCommandHandler(
+          command,
+          (envelope) => buildPersonaCommandWrite(documents, envelope),
+          command === RevertPersonaDocumentCommand
+            ? undefined
+            : (envelope, commit) => preparePersona(envelope, commit),
+        ),
+      ),
+      ...(BotUserCommands as ReadonlyArray<BotCommandTag>).map((command) =>
+        bindCommandHandler(
+          command,
+          (envelope) => buildBotCommandWrite(documents, envelope),
+          command === "bot.create" || command === "bot.batchRetryFailed"
+            ? (envelope, commit) => prepareBot(envelope, commit)
+            : undefined,
+        ),
+      ),
+      ...(
+        [
+          ChapterCreateMarkCommand,
+          ChapterRenameMarkCommand,
+          ChapterDeleteMarkCommand,
+        ] satisfies ReadonlyArray<ChapterCommandTag>
+      ).map((command) =>
+        bindCommandHandler(command, (envelope) => buildChapterCommandWrite(envelope)),
+      ),
+      ...(RoomCrudCommands as ReadonlyArray<RoomCrudCommandTag>).map((command) =>
+        bindCommandHandler(command, (envelope) => buildRoomCrudCommandWrite(envelope)),
+      ),
     ]);
   }),
 );
@@ -238,38 +371,72 @@ const interruptRemovedMemberWithRuntime = Effect.fn(
   ).pipe(Effect.mapError(() => ({ _tag: "internal_fault" }) as const));
 });
 
-const dispatchObservationHumanCommand = Effect.fn("ExodusCommandDispatch.observationHuman")(
+const dispatchObservationHumanCommandImpl = Effect.fn("ExodusCommandDispatch.observationHuman")(
   function* (input: {
-    readonly envelope: CommandEnvelope;
+    readonly envelope: CommandEnvelope<
+      AutomationGrantCommandTag | (typeof DisclosureHumanCommands)[number]
+    >;
     readonly principal: VerifiedHumanPrincipal | undefined;
     readonly admission: CommandAdmission["Service"];
     readonly automationGrants: AutomationGrants["Service"] | undefined;
     readonly sql: SqlClient.SqlClient | undefined;
     readonly events: OrchestrationEventStore["Service"] | undefined;
-  }): Effect.fn.Return<CommandReceipt, CommandError> {
+  }): Effect.fn.Return<
+    CommandReceipt<AutomationGrantCommandTag | (typeof DisclosureHumanCommands)[number]>,
+    CommandError
+  > {
     if (!isVerifiedHumanOperatePrincipal(input.principal)) {
       return yield* Effect.fail({ _tag: "permission_denied" } as const);
     }
-    if (automationHumanCommands.has(input.envelope.command)) {
+    if (isAutomationHumanCommand(input.envelope.command)) {
       return yield* input.automationGrants === undefined
         ? Effect.fail({ _tag: "configuration_unavailable" } as const)
-        : input.automationGrants.dispatchCommand(input.envelope);
+        : input.automationGrants.dispatchCommand(
+            input.envelope as CommandEnvelope<AutomationGrantCommandTag>,
+          );
     }
-    if (disclosureHumanCommands.has(input.envelope.command)) {
+    if (isDisclosureHumanCommand(input.envelope.command)) {
       if (input.sql === undefined) {
         return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
       }
-      const dispatched = dispatchDisclosureCommand(input.envelope).pipe(
+      const dispatched = dispatchDisclosureCommand(
+        input.envelope as CommandEnvelope<(typeof DisclosureHumanCommands)[number]>,
+      ).pipe(
         Effect.provideService(CommandAdmission, input.admission),
         Effect.provideService(SqlClient.SqlClient, input.sql),
       );
       return yield* input.events === undefined
         ? dispatched
-        : dispatched.pipe(Effect.provideService(OrchestrationEventStore, input.events));
+        : dispatched.pipe(
+            Effect.provideService(OrchestrationEventStore, input.events),
+          );
     }
     return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
   },
 );
+
+function dispatchObservationHumanCommand<
+  K extends AutomationGrantCommandTag | (typeof DisclosureHumanCommands)[number],
+>(input: {
+  readonly envelope: CommandEnvelope<K>;
+  readonly principal: VerifiedHumanPrincipal | undefined;
+  readonly admission: CommandAdmission["Service"];
+  readonly automationGrants: AutomationGrants["Service"] | undefined;
+  readonly sql: SqlClient.SqlClient | undefined;
+  readonly events: OrchestrationEventStore["Service"] | undefined;
+}): Effect.Effect<CommandReceipt<K>, CommandError>;
+function dispatchObservationHumanCommand(input: {
+  readonly envelope: CommandEnvelope<
+    AutomationGrantCommandTag | (typeof DisclosureHumanCommands)[number]
+  >;
+  readonly principal: VerifiedHumanPrincipal | undefined;
+  readonly admission: CommandAdmission["Service"];
+  readonly automationGrants: AutomationGrants["Service"] | undefined;
+  readonly sql: SqlClient.SqlClient | undefined;
+  readonly events: OrchestrationEventStore["Service"] | undefined;
+}) {
+  return dispatchObservationHumanCommandImpl(input);
+}
 
 export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(function* (
   principal?: VerifiedHumanPrincipal,
@@ -290,27 +457,29 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
     threads: Option.getOrUndefined(yield* Effect.serviceOption(ThreadManagementService)),
   };
 
-  return Effect.fn("ExodusCommandDispatch.dispatch")(function* (
+  const dispatchImpl = Effect.fn("ExodusCommandDispatch.dispatch")(function* (
     envelope: CommandEnvelope,
     callOptions?: { readonly principal?: VerifiedHumanPrincipal },
-  ) {
+  ): Effect.fn.Return<CommandReceipt, CommandError> {
     const effectivePrincipal = callOptions?.principal ?? principal;
-    if (lifecycleCommands.has(envelope.command)) {
+    if (isLifecycleCommand(envelope.command)) {
       return yield* lifecycle === undefined
         ? Effect.fail({ _tag: "configuration_unavailable" } as const)
-        : lifecycle.dispatch(envelope);
+        : lifecycle.dispatch(envelope as CommandEnvelope<LifecycleCommandTag>);
     }
-    if (forkCommands.has(envelope.command)) {
+    if (isForkCommand(envelope.command)) {
       return yield* fork === undefined
         ? Effect.fail({ _tag: "configuration_unavailable" } as const)
-        : fork.dispatch(envelope);
+        : fork.dispatch(envelope as CommandEnvelope<ForkCommandTag>);
     }
-    if (work !== undefined && workCommands.has(envelope.command)) {
-      return yield* work.dispatch(envelope);
+    if (work !== undefined && isWorkCommand(envelope.command)) {
+      return yield* work.dispatch(envelope as CommandEnvelope<WorkCommandTag>);
     }
-    if (observationHumanCommands.has(envelope.command)) {
+    if (isObservationHumanCommand(envelope.command)) {
       return yield* dispatchObservationHumanCommand({
-        envelope,
+        envelope: envelope as CommandEnvelope<
+          AutomationGrantCommandTag | (typeof DisclosureHumanCommands)[number]
+        >,
         principal: effectivePrincipal,
         admission,
         automationGrants,
@@ -319,7 +488,7 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
       });
     }
     if (isSegmentCommand(envelope.command)) {
-      return yield* dispatchSegment(envelope);
+      return yield* dispatchSegment(envelope as CommandEnvelope<SegmentDispatchCommandTag>);
     }
     if (envelope.command === RichViewActionCommand) {
       if (richContent === undefined) {
@@ -328,16 +497,6 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
       const payload = yield* decodeRichViewActionPayload(envelope.payload).pipe(
         Effect.mapError(() => ({ _tag: "configuration_unavailable" }) as const),
       );
-      if (
-        envelope.expectedVersion !== null &&
-        envelope.expectedVersion !== payload.envelope.sourceVersion
-      ) {
-        return yield* Effect.fail({
-          _tag: "version_conflict",
-          expectedVersion: envelope.expectedVersion,
-          actualVersion: payload.envelope.sourceVersion,
-        } as const);
-      }
       const actionReceipt = yield* richContent
         .submitAction({
           envelope: payload.envelope,
@@ -347,28 +506,31 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
       return {
         requestId: envelope.requestId,
         receiptId: ReceiptId.make(actionReceipt.actionId),
+        command: RichViewActionCommand,
         outcome: {
           kind: "success",
-          value: encodeRichViewActionReceipt(actionReceipt) as CommandEnvelope["payload"],
+          value: actionReceipt,
         },
         createdAt: actionReceipt.acceptedAt,
-      } satisfies CommandReceipt;
+      };
     }
-    if (roomDeliveryCommandHandlers.has(envelope.command)) {
+    if (isRoomDeliveryCommand(envelope.command)) {
       return yield* roomDelivery === undefined
         ? Effect.fail({ _tag: "configuration_unavailable" } as const)
-        : roomDelivery.dispatch(envelope);
+        : roomDelivery.dispatch(envelope as CommandEnvelope<RoomDeliveryCommandTag>);
     }
     const handler = handlers.get(envelope.command);
     if (handler !== undefined) {
       const { prepare } = handler;
       const receipt = yield* admission.admit(
-        envelope,
+        envelope as CommandEnvelope,
         Effect.suspend(() => handler(envelope)),
         undefined,
-        prepare === undefined ? undefined : (use) => prepare(envelope, use),
+        prepare === undefined
+          ? undefined
+          : (use) => prepare(envelope, use as Admission),
       );
-      if (envelope.command === RoomRemoveMemberCommand && receipt.outcome.kind === "success") {
+      if (receipt.command === RoomRemoveMemberCommand && receipt.outcome.kind === "success") {
         yield* interruptRemovedMemberWithRuntime(removalCleanup, {
           ...receipt,
           outcome: receipt.outcome,
@@ -376,9 +538,23 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
       }
       return receipt;
     }
-    if (adapter !== undefined && MAIN_RUNTIME_COMMANDS.has(envelope.command)) {
-      return yield* adapter.dispatchMainCommand(envelope);
+    if (adapter !== undefined && isMainRuntimeCommand(envelope.command)) {
+      return yield* adapter.dispatchMainCommand(
+        envelope as CommandEnvelope<MainRuntimeCommandTag>,
+      );
     }
     return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
   });
+
+  function dispatch<K extends ExodusCommandTag>(
+    envelope: CommandEnvelope<K>,
+    callOptions?: { readonly principal?: VerifiedHumanPrincipal },
+  ): Effect.Effect<CommandReceipt<K>, CommandError>;
+  function dispatch(
+    envelope: CommandEnvelope,
+    callOptions?: { readonly principal?: VerifiedHumanPrincipal },
+  ) {
+    return dispatchImpl(envelope, callOptions);
+  }
+  return dispatch;
 });

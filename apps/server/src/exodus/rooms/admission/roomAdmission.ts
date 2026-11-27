@@ -2,11 +2,13 @@ import { CommandId, MessageId as NativeMessageId, PositiveInt } from "@exodus/co
 import {
   BotId,
   type CommandEnvelope,
+  type CommandError,
   type CommandReceipt,
   DeliveryId,
   type DomainProjectionChange,
   EntityVersion,
   ExecutionSnapshotId,
+  type ExodusCommandTag,
   MessageId,
   type RecipientDelivery,
   RecipientDeliveryFrozenInput,
@@ -16,6 +18,7 @@ import {
   type RoomMessage,
   RoomMention as RoomMentionSchema,
   type RoomMention,
+  RoomSendMessageCommand,
   SendRoomMessagePayload,
   SourceId,
 } from "@exodus/contracts/exodus";
@@ -27,7 +30,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { CommandAdmission } from "../../admission/CommandAdmission.ts";
 import { readBotSkillConfigs } from "../../bots/botSkills.ts";
 import { resolveMainAllowedToolIds } from "../../main/mainSendPreflight.ts";
-import { fingerprintRequest, readReceipt } from "../../persistence/CommandReceipts.ts";
+import { fingerprintRequest, isCommandReceiptFor, readReceipt } from "../../persistence/CommandReceipts.ts";
 import { executionDispatchSelection } from "../../runtime/executionStart.ts";
 import { mainMessageDigest } from "../../sources/mainMessageSources.ts";
 import { readRoomByIdInTx } from "../crud/roomStore.ts";
@@ -100,21 +103,31 @@ export const roomDeliveryCommandId = (deliveryId: DeliveryId, retryCount: number
   CommandId.make(`room-delivery:${deliveryId}:${retryCount}`);
 export const roomNativeMessageId = (commandId: CommandId) => NativeMessageId.make(commandId);
 
-export const readRoomCommandReplay = Effect.fn("RoomAdmission.readReplay")(function* (
+const readRoomCommandReplayImpl = Effect.fn("RoomAdmission.readReplay")(function* (
   envelope: CommandEnvelope,
-) {
+): Effect.fn.Return<CommandReceipt | undefined, CommandError, SqlClient.SqlClient> {
   const sql = yield* SqlClient.SqlClient;
   const stored = yield* readReceipt(sql, envelope.requestId).pipe(
     Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
   );
   if (stored === undefined) return undefined;
   const fingerprint = fingerprintRequest(envelope);
-  const { requestDigest, payloadHash, ...receipt } = stored;
-  if (requestDigest !== fingerprint.requestDigest || payloadHash !== fingerprint.payloadHash) {
+  if (
+    stored.requestDigest !== fingerprint.requestDigest ||
+    stored.payloadHash !== fingerprint.payloadHash ||
+    !isCommandReceiptFor(stored.receipt, envelope.command)
+  ) {
     return yield* Effect.fail({ _tag: "request_conflict", requestId: envelope.requestId } as const);
   }
-  return receipt satisfies CommandReceipt;
+  return stored.receipt;
 });
+
+export function readRoomCommandReplay<K extends ExodusCommandTag>(
+  envelope: CommandEnvelope<K>,
+): Effect.Effect<CommandReceipt<K> | undefined, CommandError, SqlClient.SqlClient>;
+export function readRoomCommandReplay(envelope: CommandEnvelope) {
+  return readRoomCommandReplayImpl(envelope);
+}
 
 const loadRouting = Effect.fn("RoomAdmission.route")(function* (
   roomId: Room["roomId"],
@@ -426,21 +439,18 @@ const commitRoomMessage = Effect.fn("RoomAdmission.commitMessage")(function* (
     value: { message, deliveries: recipients.map((recipient) => recipient.delivery) },
     changes,
     effects: recipients.map((recipient) => recipient.effect),
-  } satisfies AdmissionWrite;
+  };
 });
 
 export const admitRoomMessage = Effect.fn("RoomAdmission.send")(function* (
-  envelope: CommandEnvelope,
+  envelope: CommandEnvelope<typeof RoomSendMessageCommand>,
 ) {
   const prior = yield* readRoomCommandReplay(envelope);
   if (prior !== undefined) return prior;
   const payload = yield* decodeSend(envelope.payload).pipe(
     Effect.mapError(() => invalidRoomTarget),
   );
-  if (
-    envelope.expectedVersion !== null ||
-    (payload.text.trim().length === 0 && (payload.attachments?.length ?? 0) === 0)
-  ) {
+  if (payload.text.trim().length === 0 && (payload.attachments?.length ?? 0) === 0) {
     return yield* Effect.fail(invalidRoomTarget);
   }
   const { room, botIds } = yield* loadRouting(payload.roomId, payload.mentions ?? []);

@@ -49,8 +49,8 @@ describe("Exodus timeline and chapter contracts", () => {
     ]);
 
     expectRoundTrip(ChapterCommand, {
+      requestId: "req-chapter-create",
       command: ChapterCreateMarkCommand,
-      expectedVersion: null,
       payload: {
         conversationId: "conv-main",
         bindingId: "bind-1",
@@ -59,8 +59,8 @@ describe("Exodus timeline and chapter contracts", () => {
       },
     });
     expectRoundTrip(ChapterCommand, {
+      requestId: "req-chapter-rename",
       command: ChapterRenameMarkCommand,
-      expectedVersion: 1,
       payload: {
         anchorId: "anchor-1",
         title: "Updated chapter title",
@@ -68,8 +68,8 @@ describe("Exodus timeline and chapter contracts", () => {
       },
     });
     expectRoundTrip(ChapterCommand, {
+      requestId: "req-chapter-delete",
       command: ChapterDeleteMarkCommand,
-      expectedVersion: 2,
       payload: { anchorId: "anchor-1", expectedVersion: 2 },
     });
 

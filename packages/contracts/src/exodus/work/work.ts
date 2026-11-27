@@ -15,6 +15,11 @@ import {
   ProviderUserInputAnswers,
   UserInputAttachments,
 } from "../../providers/providerPolicy.ts";
+import {
+  defineCommandDescriptor,
+  makeCommandEnvelopeSchema,
+  strictCommandStruct,
+} from "../commands/primitives.ts";
 import { PiModelSelection } from "../domain.ts";
 import { ExecutionSnapshotId, SkillId, ToolId } from "../execution.ts";
 import {
@@ -265,7 +270,7 @@ export const WorkDelegationRowL1 = Schema.Struct({
 );
 export type WorkDelegationRowL1 = typeof WorkDelegationRowL1.Type;
 
-export const StartWorkerPayload = Schema.Struct({
+export const StartWorkerPayload = strictCommandStruct({
   origin: WorkOrigin,
   responsibleBotId: BotId,
   projectId: Schema.NullOr(ProjectId),
@@ -282,6 +287,13 @@ export const StartWorkerPayload = Schema.Struct({
 });
 export type StartWorkerPayload = typeof StartWorkerPayload.Type;
 
+export const WorkProjectGrantRequired = Schema.Struct({
+  kind: Schema.Literal("project_grant_required"),
+  botId: BotId,
+  projectId: ProjectId,
+});
+export type WorkProjectGrantRequired = typeof WorkProjectGrantRequired.Type;
+
 export const StartWorkerResult = Schema.Struct({
   workItem: WorkItem,
   attempt: WorkAttempt,
@@ -291,7 +303,13 @@ export const StartWorkerResult = Schema.Struct({
 });
 export type StartWorkerResult = typeof StartWorkerResult.Type;
 
-export const CancelWorkPayload = Schema.Struct({
+export const StartWorkerCommandResult = Schema.Union([
+  StartWorkerResult,
+  WorkProjectGrantRequired,
+]);
+export type StartWorkerCommandResult = typeof StartWorkerCommandResult.Type;
+
+export const CancelWorkPayload = strictCommandStruct({
   workItemId: WorkItemId,
   expectedVersion: EntityVersion,
 });
@@ -304,7 +322,7 @@ export const CancelWorkResult = Schema.Struct({
 });
 export type CancelWorkResult = typeof CancelWorkResult.Type;
 
-export const RetryWorkPayload = Schema.Struct({
+export const RetryWorkPayload = strictCommandStruct({
   workItemId: WorkItemId,
   expectedVersion: EntityVersion,
   prompt: Schema.optionalKey(TrimmedNonEmptyString),
@@ -320,14 +338,14 @@ export const RetryWorkResult = Schema.Struct({
 });
 export type RetryWorkResult = typeof RetryWorkResult.Type;
 
-export const MarkWorkDeliveryUiDeliveredPayload = Schema.Struct({
+export const MarkWorkDeliveryUiDeliveredPayload = strictCommandStruct({
   deliveryId: DeliveryId,
   expectedVersion: Schema.optionalKey(EntityVersion),
   deliveredAt: Schema.optionalKey(IsoDateTime),
 });
 export type MarkWorkDeliveryUiDeliveredPayload = typeof MarkWorkDeliveryUiDeliveredPayload.Type;
 
-export const MarkWorkDeliveryUserViewedPayload = Schema.Struct({
+export const MarkWorkDeliveryUserViewedPayload = strictCommandStruct({
   deliveryId: DeliveryId,
   expectedVersion: Schema.optionalKey(EntityVersion),
   viewedAt: Schema.optionalKey(IsoDateTime),
@@ -353,14 +371,12 @@ export const WorkRuntimeRequestResponse = Schema.Union([
 ]);
 export type WorkRuntimeRequestResponse = typeof WorkRuntimeRequestResponse.Type;
 
-export const AnswerWorkRuntimeRequestPayload = Schema.Struct({
+export const AnswerWorkRuntimeRequestPayload = strictCommandStruct({
   workItemId: WorkItemId,
   attemptId: WorkAttemptId,
   childThreadId: ThreadId,
   runtimeRequestId: RuntimeRequestId,
   response: WorkRuntimeRequestResponse,
-  // Only the human user may answer pending Worker approvals and questions.
-  actor: Schema.Literal("user"),
 });
 export type AnswerWorkRuntimeRequestPayload = typeof AnswerWorkRuntimeRequestPayload.Type;
 
@@ -404,36 +420,51 @@ export function deriveWorkDelegationRowL1(input: {
   };
 }
 
-export const WorkCommand = Schema.Union([
-  Schema.Struct({
-    command: Schema.Literal(WorkStartWorkerCommand),
-    expectedVersion: Schema.Null,
+export const WorkCommandDescriptors = {
+  [WorkStartWorkerCommand]: defineCommandDescriptor({
+    command: WorkStartWorkerCommand,
+    precondition: {},
     payload: StartWorkerPayload,
+    result: StartWorkerCommandResult,
   }),
-  Schema.Struct({
-    command: Schema.Literal(WorkCancelCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+  [WorkCancelCommand]: defineCommandDescriptor({
+    command: WorkCancelCommand,
+    precondition: {},
     payload: CancelWorkPayload,
+    result: CancelWorkResult,
   }),
-  Schema.Struct({
-    command: Schema.Literal(WorkRetryCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+  [WorkRetryCommand]: defineCommandDescriptor({
+    command: WorkRetryCommand,
+    precondition: {},
     payload: RetryWorkPayload,
+    result: RetryWorkResult,
   }),
-  Schema.Struct({
-    command: Schema.Literal(WorkMarkUiDeliveredCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+  [WorkMarkUiDeliveredCommand]: defineCommandDescriptor({
+    command: WorkMarkUiDeliveredCommand,
+    precondition: {},
     payload: MarkWorkDeliveryUiDeliveredPayload,
+    result: MarkWorkDeliveryReceiptResult,
   }),
-  Schema.Struct({
-    command: Schema.Literal(WorkMarkUserViewedCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+  [WorkMarkUserViewedCommand]: defineCommandDescriptor({
+    command: WorkMarkUserViewedCommand,
+    precondition: {},
     payload: MarkWorkDeliveryUserViewedPayload,
+    result: MarkWorkDeliveryReceiptResult,
   }),
-  Schema.Struct({
-    command: Schema.Literal(WorkAnswerRuntimeRequestCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+  [WorkAnswerRuntimeRequestCommand]: defineCommandDescriptor({
+    command: WorkAnswerRuntimeRequestCommand,
+    precondition: {},
     payload: AnswerWorkRuntimeRequestPayload,
+    result: AnswerWorkRuntimeRequestResult,
   }),
+} as const;
+
+export const WorkCommand = Schema.Union([
+  makeCommandEnvelopeSchema(WorkCommandDescriptors[WorkStartWorkerCommand]),
+  makeCommandEnvelopeSchema(WorkCommandDescriptors[WorkCancelCommand]),
+  makeCommandEnvelopeSchema(WorkCommandDescriptors[WorkRetryCommand]),
+  makeCommandEnvelopeSchema(WorkCommandDescriptors[WorkMarkUiDeliveredCommand]),
+  makeCommandEnvelopeSchema(WorkCommandDescriptors[WorkMarkUserViewedCommand]),
+  makeCommandEnvelopeSchema(WorkCommandDescriptors[WorkAnswerRuntimeRequestCommand]),
 ]);
 export type WorkCommand = typeof WorkCommand.Type;

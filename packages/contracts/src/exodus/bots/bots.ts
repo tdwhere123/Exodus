@@ -6,6 +6,11 @@ import {
   ProjectId,
   TrimmedNonEmptyString,
 } from "../../identity/baseSchemas.ts";
+import {
+  defineCommandDescriptor,
+  makeCommandEnvelopeSchema,
+  strictCommandStruct,
+} from "../commands/primitives.ts";
 import { Bot, Conversation, PiModelSelection } from "../domain.ts";
 import { SkillId } from "../execution.ts";
 import { BotId, EntityVersion, RequestId, Revision } from "../ids.ts";
@@ -32,12 +37,7 @@ export const BotUserCommands = [
   SetBotSkillsConfigCommand,
 ] as const;
 
-export const BotCommandActor = Schema.Struct({
-  kind: Schema.Literals(["user", "bot", "model", "system"]),
-});
-export type BotCommandActor = typeof BotCommandActor.Type;
-
-export const CreateBotPayload = Schema.Struct({
+export const CreateBotPayload = strictCommandStruct({
   name: TrimmedNonEmptyString,
   avatar: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   identityColor: TrimmedNonEmptyString,
@@ -53,25 +53,25 @@ export const CreateBotResult = Schema.Struct({
 });
 export type CreateBotResult = typeof CreateBotResult.Type;
 
-export const RenameBotPayload = Schema.Struct({
+export const RenameBotPayload = strictCommandStruct({
   botId: BotId,
   name: TrimmedNonEmptyString,
 });
 export type RenameBotPayload = typeof RenameBotPayload.Type;
 
-export const UpdateBotAvatarPayload = Schema.Struct({
+export const UpdateBotAvatarPayload = strictCommandStruct({
   botId: BotId,
   avatar: Schema.NullOr(TrimmedNonEmptyString),
 });
 export type UpdateBotAvatarPayload = typeof UpdateBotAvatarPayload.Type;
 
-export const UpdateBotDefaultModelPayload = Schema.Struct({
+export const UpdateBotDefaultModelPayload = strictCommandStruct({
   botId: BotId,
   defaultModel: Schema.NullOr(PiModelSelection),
 });
 export type UpdateBotDefaultModelPayload = typeof UpdateBotDefaultModelPayload.Type;
 
-export const SetMainBotPayload = Schema.Struct({
+export const SetMainBotPayload = strictCommandStruct({
   botId: BotId,
 });
 export type SetMainBotPayload = typeof SetMainBotPayload.Type;
@@ -123,10 +123,9 @@ export const BatchCreateBotsPayload = Schema.Struct({
 });
 export type BatchCreateBotsPayload = typeof BatchCreateBotsPayload.Type;
 
-export const RetryFailedBotBatchPayload = Schema.Struct({
+export const RetryFailedBotBatchPayload = strictCommandStruct({
   batchRequestId: RequestId,
   items: Schema.optionalKey(Schema.Array(BotBatchCreateItem)),
-  actor: Schema.optionalKey(BotCommandActor),
 });
 export type RetryFailedBotBatchPayload = typeof RetryFailedBotBatchPayload.Type;
 
@@ -183,24 +182,22 @@ export const BotSkillConfig = Schema.Struct({
 });
 export type BotSkillConfig = typeof BotSkillConfig.Type;
 
-export const SetBotSkillEnabledPayload = Schema.Struct({
+export const SetBotSkillEnabledPayload = strictCommandStruct({
   botId: BotId,
   skillId: SkillId,
   enabled: Schema.Boolean,
-  actor: Schema.optionalKey(BotCommandActor),
 });
 export type SetBotSkillEnabledPayload = typeof SetBotSkillEnabledPayload.Type;
 
-export const BotSkillToggle = Schema.Struct({
+export const BotSkillToggle = strictCommandStruct({
   skillId: SkillId,
   enabled: Schema.Boolean,
 });
 export type BotSkillToggle = typeof BotSkillToggle.Type;
 
-export const SetBotSkillsConfigPayload = Schema.Struct({
+export const SetBotSkillsConfigPayload = strictCommandStruct({
   botId: BotId,
   skills: Schema.Array(BotSkillToggle),
-  actor: Schema.optionalKey(BotCommandActor),
 });
 export type SetBotSkillsConfigPayload = typeof SetBotSkillsConfigPayload.Type;
 
@@ -242,3 +239,66 @@ export function deriveBotSkillId(input: {
     ? SkillId.make(`pi_global:${normalizedPath}`)
     : SkillId.make(`project:${input.projectId ?? ""}:${normalizedPath}`);
 }
+
+export const BotCommandDescriptors = {
+  [CreateBotCommand]: defineCommandDescriptor({
+    command: CreateBotCommand,
+    precondition: {},
+    payload: CreateBotPayload,
+    result: CreateBotResult,
+  }),
+  [RenameBotCommand]: defineCommandDescriptor({
+    command: RenameBotCommand,
+    precondition: { expectedVersion: EntityVersion },
+    payload: RenameBotPayload,
+    result: Bot,
+  }),
+  [UpdateBotAvatarCommand]: defineCommandDescriptor({
+    command: UpdateBotAvatarCommand,
+    precondition: { expectedVersion: EntityVersion },
+    payload: UpdateBotAvatarPayload,
+    result: Bot,
+  }),
+  [UpdateBotDefaultModelCommand]: defineCommandDescriptor({
+    command: UpdateBotDefaultModelCommand,
+    precondition: { expectedVersion: EntityVersion },
+    payload: UpdateBotDefaultModelPayload,
+    result: Bot,
+  }),
+  [SetMainBotCommand]: defineCommandDescriptor({
+    command: SetMainBotCommand,
+    precondition: { expectedVersion: EntityVersion },
+    payload: SetMainBotPayload,
+    result: SetMainBotResult,
+  }),
+  [RetryFailedBotBatchCommand]: defineCommandDescriptor({
+    command: RetryFailedBotBatchCommand,
+    precondition: {},
+    payload: RetryFailedBotBatchPayload,
+    result: BotBatchCreateResultCard,
+  }),
+  [SetBotSkillEnabledCommand]: defineCommandDescriptor({
+    command: SetBotSkillEnabledCommand,
+    precondition: { expectedVersion: Schema.NullOr(EntityVersion) },
+    payload: SetBotSkillEnabledPayload,
+    result: BotSkillConfig,
+  }),
+  [SetBotSkillsConfigCommand]: defineCommandDescriptor({
+    command: SetBotSkillsConfigCommand,
+    precondition: { expectedVersion: Schema.NullOr(EntityVersion) },
+    payload: SetBotSkillsConfigPayload,
+    result: Schema.Array(BotSkillConfig),
+  }),
+} as const;
+
+export const BotCommand = Schema.Union([
+  makeCommandEnvelopeSchema(BotCommandDescriptors[CreateBotCommand]),
+  makeCommandEnvelopeSchema(BotCommandDescriptors[RenameBotCommand]),
+  makeCommandEnvelopeSchema(BotCommandDescriptors[UpdateBotAvatarCommand]),
+  makeCommandEnvelopeSchema(BotCommandDescriptors[UpdateBotDefaultModelCommand]),
+  makeCommandEnvelopeSchema(BotCommandDescriptors[SetMainBotCommand]),
+  makeCommandEnvelopeSchema(BotCommandDescriptors[RetryFailedBotBatchCommand]),
+  makeCommandEnvelopeSchema(BotCommandDescriptors[SetBotSkillEnabledCommand]),
+  makeCommandEnvelopeSchema(BotCommandDescriptors[SetBotSkillsConfigCommand]),
+]);
+export type BotCommand = typeof BotCommand.Type;

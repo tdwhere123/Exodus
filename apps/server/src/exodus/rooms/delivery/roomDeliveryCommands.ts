@@ -9,6 +9,7 @@ import {
 import {
   CancelRoomDeliveryPayload,
   type CommandEnvelope,
+  type CommandReceipt,
   type DeliveryId,
   type EntityVersion,
   ExplicitPiModelSelection,
@@ -60,18 +61,14 @@ const decodeStop = Schema.decodeUnknownEffect(StopRoomMemberRunPayload);
 const decodeModelSelection = Schema.decodeUnknownEffect(ExplicitPiModelSelection);
 
 const requireDelivery = Effect.fn("RoomDeliveryCommands.requireDelivery")(function* (
-  envelope: CommandEnvelope,
   payload: { roomId: RoomId; deliveryId: DeliveryId; expectedVersion?: EntityVersion },
 ) {
   const delivery = yield* readRoomDelivery(payload);
   if (delivery === undefined) return yield* Effect.fail(invalidRoomTarget);
-  const requested = [envelope.expectedVersion, payload.expectedVersion].find(
-    (version) => version != null && version !== delivery.version,
-  );
-  if (requested != null) {
+  if (payload.expectedVersion !== undefined && payload.expectedVersion !== delivery.version) {
     return yield* Effect.fail({
       _tag: "version_conflict",
-      expectedVersion: requested,
+      expectedVersion: payload.expectedVersion,
       actualVersion: PositiveInt.make(delivery.version),
     } as const);
   }
@@ -142,7 +139,7 @@ const commitRetry = Effect.fn("RoomDeliveryCommands.commitRetry")(function* (
   original: StoredRoomDelivery,
   prepared: PreparedRoomMember | undefined,
 ) {
-  const delivery = yield* requireDelivery(envelope, payload);
+  const delivery = yield* requireDelivery(payload);
   if (delivery.commandId !== original.commandId) return yield* Effect.fail(invalidRoomTarget);
   const disposition = yield* readRetryDisposition(delivery);
   if (disposition.kind === "accepted") {
@@ -198,7 +195,7 @@ const retryRoomDelivery = Effect.fn("RoomDeliveryCommands.retry")(function* (
   const payload = yield* decodeRetry(envelope.payload).pipe(
     Effect.mapError(() => invalidRoomTarget),
   );
-  const delivery = yield* requireDelivery(envelope, payload);
+  const delivery = yield* requireDelivery(payload);
   const disposition = yield* readRetryDisposition(delivery);
   if (disposition.kind === "unknown") {
     return yield* Effect.fail({ _tag: "unknown_outcome", requestId: envelope.requestId } as const);
@@ -290,7 +287,7 @@ const prepareNativeCancel = Effect.fn("RoomDeliveryCommands.prepareNativeCancel"
   envelope: CommandEnvelope,
   payload: CancelRoomDeliveryPayload,
 ) {
-  const delivery = yield* requireDelivery(envelope, payload);
+  const delivery = yield* requireDelivery(payload);
   const { nativeRunId: runId, nativeThreadId: threadId } = delivery;
   if (delivery.status !== "native_accepted" || runId === null || threadId === null) {
     return yield* Effect.fail(invalidRoomTarget);
@@ -334,7 +331,7 @@ const commitPendingCancel = Effect.fn("RoomDeliveryCommands.commitPendingCancel"
   envelope: CommandEnvelope,
   payload: CancelRoomDeliveryPayload,
 ) {
-  const delivery = yield* requireDelivery(envelope, payload);
+  const delivery = yield* requireDelivery(payload);
   if (delivery.status !== "accepted") return yield* Effect.fail(invalidRoomTarget);
   yield* cancelPendingRoomEffect(delivery);
   const updated = yield* updateRoomDeliveryStatus(delivery, "cancelled");
@@ -357,7 +354,7 @@ const cancelRoomDelivery = Effect.fn("RoomDeliveryCommands.cancel")(function* (
   );
   const admission = yield* CommandAdmission;
   if (replay === undefined) {
-    const delivery = yield* requireDelivery(envelope, payload);
+    const delivery = yield* requireDelivery(payload);
     if (delivery.status !== "native_accepted") {
       return yield* admission.admit(envelope, commitPendingCancel(envelope, payload));
     }
@@ -424,7 +421,7 @@ const prepareNativeStop = Effect.fn("RoomDeliveryCommands.prepareNativeStop")(fu
 });
 
 const stopRoomMemberRun = Effect.fn("RoomDeliveryCommands.stop")(function* (
-  envelope: CommandEnvelope,
+  envelope: CommandEnvelope<typeof RoomStopMemberRunCommand>,
 ) {
   const replay = yield* readRoomCommandReplay(envelope);
   if (
@@ -436,7 +433,6 @@ const stopRoomMemberRun = Effect.fn("RoomDeliveryCommands.stop")(function* (
   const payload = yield* decodeStop(envelope.payload).pipe(
     Effect.mapError(() => invalidRoomTarget),
   );
-  if (envelope.expectedVersion !== null) return yield* Effect.fail(invalidRoomTarget);
   const { admitWithNativeControl } = yield* CommandAdmission;
   if (admitWithNativeControl === undefined) {
     return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
@@ -467,22 +463,35 @@ const stopRoomMemberRun = Effect.fn("RoomDeliveryCommands.stop")(function* (
   );
 });
 
-type RoomCommandHandler =
-  | typeof admitRoomMessage
-  | typeof retryRoomDelivery
-  | typeof cancelRoomDelivery
-  | typeof stopRoomMemberRun;
-const handlers = new Map<string, RoomCommandHandler>([
-  [RoomSendMessageCommand, admitRoomMessage],
-  [RoomRetryDeliveryCommand, retryRoomDelivery],
-  [RoomCancelDeliveryCommand, cancelRoomDelivery],
-  [RoomStopMemberRunCommand, stopRoomMemberRun],
-]);
-export const roomDeliveryCommandHandlers = new Map(
-  [...handlers].map(([command, handler]) => [
-    command,
-    Effect.fn("RoomDeliveryCommands.dispatch")(function* (envelope: CommandEnvelope) {
-      return yield* handler(envelope);
-    }),
-  ]),
-);
+export type RoomDeliveryCommandTag =
+  | typeof RoomSendMessageCommand
+  | typeof RoomRetryDeliveryCommand
+  | typeof RoomCancelDeliveryCommand
+  | typeof RoomStopMemberRunCommand;
+
+const dispatchRoomDeliveryCommandImpl = Effect.fn("RoomDeliveryCommands.dispatch")(function* (
+  envelope: CommandEnvelope<RoomDeliveryCommandTag>,
+) {
+  switch (envelope.command) {
+    case RoomSendMessageCommand:
+      return yield* admitRoomMessage(envelope);
+    case RoomRetryDeliveryCommand:
+      return yield* retryRoomDelivery(envelope);
+    case RoomCancelDeliveryCommand:
+      return yield* cancelRoomDelivery(envelope);
+    case RoomStopMemberRunCommand:
+      return yield* stopRoomMemberRun(envelope);
+  }
+});
+
+type RoomDeliveryDispatchError = Effect.Error<ReturnType<typeof dispatchRoomDeliveryCommandImpl>>;
+type RoomDeliveryDispatchContext = Effect.Services<
+  ReturnType<typeof dispatchRoomDeliveryCommandImpl>
+>;
+
+export function dispatchRoomDeliveryCommand<K extends RoomDeliveryCommandTag>(
+  envelope: CommandEnvelope<K>,
+): Effect.Effect<CommandReceipt<K>, RoomDeliveryDispatchError, RoomDeliveryDispatchContext>;
+export function dispatchRoomDeliveryCommand(envelope: CommandEnvelope<RoomDeliveryCommandTag>) {
+  return dispatchRoomDeliveryCommandImpl(envelope);
+}

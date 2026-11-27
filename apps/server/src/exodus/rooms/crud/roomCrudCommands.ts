@@ -1,17 +1,12 @@
-import { PositiveInt } from "@exodus/contracts";
 import {
   AddRoomMemberPayload,
-  AddRoomMemberResult,
   ChangeRoomCoordinatorPayload,
   type CommandEnvelope,
   type CommandError,
   CreateRoomPayload,
-  CreateRoomResult,
   RemoveRoomMemberPayload,
-  RemoveRoomMemberResult,
   RenameRoomPayload,
-  type Revision,
-  Room,
+  type RoomCommand,
   RoomAddMemberCommand,
   RoomChangeCoordinatorCommand,
   RoomCreateCommand,
@@ -24,7 +19,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { SqlError } from "effect/sql/SqlError";
 
-import type { CommandAdmission } from "../../admission/CommandAdmission.ts";
+import type { CommandWrite } from "../../admission/CommandAdmission.ts";
 import { interruptRemovedMemberRepliesInTx } from "../timeline/roomMemberInterrupt.ts";
 import {
   RoomRowIntegrityError,
@@ -37,7 +32,16 @@ import {
   setRoomProjectInTx,
 } from "./roomStore.ts";
 
-type RoomCommandWrite = Parameters<CommandAdmission["Service"]["admit"]>[1];
+export type RoomCrudCommandTag = Extract<
+  RoomCommand["command"],
+  | typeof RoomCreateCommand
+  | typeof RoomRenameCommand
+  | typeof RoomAddMemberCommand
+  | typeof RoomRemoveMemberCommand
+  | typeof RoomChangeCoordinatorCommand
+  | typeof RoomSetProjectCommand
+>;
+
 type PreconditionError = Extract<
   CommandError,
   {
@@ -61,11 +65,6 @@ const decodeAddMember = Schema.decodeUnknownEffect(AddRoomMemberPayload);
 const decodeRemoveMember = Schema.decodeUnknownEffect(RemoveRoomMemberPayload);
 const decodeChangeCoordinator = Schema.decodeUnknownEffect(ChangeRoomCoordinatorPayload);
 const decodeSetProject = Schema.decodeUnknownEffect(SetRoomProjectPayload);
-
-const encodeCreateResult = Schema.encodeEffect(CreateRoomResult);
-const encodeRoomResult = Schema.encodeEffect(Room);
-const encodeAddMemberResult = Schema.encodeEffect(AddRoomMemberResult);
-const encodeRemoveMemberResult = Schema.encodeEffect(RemoveRoomMemberResult);
 const isRoomRowIntegrityError = Schema.is(RoomRowIntegrityError);
 
 function mapRoomStoreError(error: RoomStoreError | SqlError): PreconditionError | SqlError {
@@ -101,63 +100,38 @@ function decodePayload<A>(
   return decode(raw).pipe(Effect.mapError(() => unavailableError));
 }
 
-function checkRevisionEnvelope(
-  envelopeExpectedVersion: CommandEnvelope["expectedVersion"],
-  payloadExpectedRevision: Revision,
+const applyCreateRoom = Effect.fn("RoomCrudCommands.create")(function* (
+  envelope: CommandEnvelope<typeof RoomCreateCommand>,
 ) {
-  if (envelopeExpectedVersion !== null && envelopeExpectedVersion !== payloadExpectedRevision) {
-    return Effect.fail({
-      _tag: "version_conflict",
-      expectedVersion: envelopeExpectedVersion,
-      actualVersion: PositiveInt.make(payloadExpectedRevision),
-    } as const);
-  }
-  return Effect.void;
-}
-
-function encodeOutcomeValue<A>(
-  encode: (value: A) => Effect.Effect<unknown, Schema.SchemaError>,
-  value: A,
-) {
-  return encode(value).pipe(
-    Effect.mapError(() => internalFault),
-    Effect.map((encoded) => encoded as CommandEnvelope["payload"]),
-  );
-}
-
-const createRoom = Effect.fn("RoomCrudCommands.create")(function* (envelope: CommandEnvelope) {
-  if (envelope.expectedVersion !== null) return yield* Effect.fail(unavailableError);
   const payload = yield* decodePayload(decodeCreate, envelope.payload);
   const { result, changes } = yield* createRoomInTx(payload).pipe(
     Effect.mapError(mapRoomStoreError),
   );
-  const value = yield* encodeOutcomeValue(encodeCreateResult, result);
-  return { value, changes, effects: [] as const };
+  return { value: result, changes, effects: [] as const };
 });
 
-const renameRoom = Effect.fn("RoomCrudCommands.rename")(function* (envelope: CommandEnvelope) {
+const applyRenameRoom = Effect.fn("RoomCrudCommands.rename")(function* (
+  envelope: CommandEnvelope<typeof RoomRenameCommand>,
+) {
   const payload = yield* decodePayload(decodeRename, envelope.payload);
-  yield* checkRevisionEnvelope(envelope.expectedVersion, payload.expectedRevision);
   const { room, changes } = yield* renameRoomInTx(payload).pipe(Effect.mapError(mapRoomStoreError));
-  const value = yield* encodeOutcomeValue(encodeRoomResult, room);
-  return { value, changes, effects: [] as const };
+  return { value: room, changes, effects: [] as const };
 });
 
-const addMember = Effect.fn("RoomCrudCommands.addMember")(function* (envelope: CommandEnvelope) {
+const applyAddRoomMember = Effect.fn("RoomCrudCommands.addMember")(function* (
+  envelope: CommandEnvelope<typeof RoomAddMemberCommand>,
+) {
   const payload = yield* decodePayload(decodeAddMember, envelope.payload);
-  yield* checkRevisionEnvelope(envelope.expectedVersion, payload.expectedRevision);
   const { result, changes } = yield* addRoomMemberInTx(payload).pipe(
     Effect.mapError(mapRoomStoreError),
   );
-  const value = yield* encodeOutcomeValue(encodeAddMemberResult, result);
-  return { value, changes, effects: [] as const };
+  return { value: result, changes, effects: [] as const };
 });
 
-const removeMember = Effect.fn("RoomCrudCommands.removeMember")(function* (
-  envelope: CommandEnvelope,
+const applyRemoveRoomMember = Effect.fn("RoomCrudCommands.removeMember")(function* (
+  envelope: CommandEnvelope<typeof RoomRemoveMemberCommand>,
 ) {
   const payload = yield* decodePayload(decodeRemoveMember, envelope.payload);
-  yield* checkRevisionEnvelope(envelope.expectedVersion, payload.expectedRevision);
   const { result, changes } = yield* removeRoomMemberInTx(payload).pipe(
     Effect.mapError(mapRoomStoreError),
   );
@@ -166,40 +140,47 @@ const removeMember = Effect.fn("RoomCrudCommands.removeMember")(function* (
     botId: payload.botId,
     bindingIds: result.invalidatedBindingIds,
   });
-  const value = yield* encodeOutcomeValue(encodeRemoveMemberResult, result);
-  return { value, changes: [...changes, ...interrupted.changes], effects: [] as const };
+  return { value: result, changes: [...changes, ...interrupted.changes], effects: [] as const };
 });
 
-const changeCoordinator = Effect.fn("RoomCrudCommands.changeCoordinator")(function* (
-  envelope: CommandEnvelope,
+const applyChangeRoomCoordinator = Effect.fn("RoomCrudCommands.changeCoordinator")(function* (
+  envelope: CommandEnvelope<typeof RoomChangeCoordinatorCommand>,
 ) {
   const payload = yield* decodePayload(decodeChangeCoordinator, envelope.payload);
-  yield* checkRevisionEnvelope(envelope.expectedVersion, payload.expectedRevision);
   const { room, changes } = yield* changeRoomCoordinatorInTx(payload).pipe(
     Effect.mapError(mapRoomStoreError),
   );
-  const value = yield* encodeOutcomeValue(encodeRoomResult, room);
-  return { value, changes, effects: [] as const };
+  return { value: room, changes, effects: [] as const };
 });
 
-const setProject = Effect.fn("RoomCrudCommands.setProject")(function* (envelope: CommandEnvelope) {
+const applySetRoomProject = Effect.fn("RoomCrudCommands.setProject")(function* (
+  envelope: CommandEnvelope<typeof RoomSetProjectCommand>,
+) {
   const payload = yield* decodePayload(decodeSetProject, envelope.payload);
-  yield* checkRevisionEnvelope(envelope.expectedVersion, payload.expectedRevision);
   const { room, changes } = yield* setRoomProjectInTx(payload).pipe(
     Effect.mapError(mapRoomStoreError),
   );
-  const value = yield* encodeOutcomeValue(encodeRoomResult, room);
-  return { value, changes, effects: [] as const };
+  return { value: room, changes, effects: [] as const };
 });
 
-export const roomCrudCommandHandlers: ReadonlyMap<
-  string,
-  (envelope: CommandEnvelope) => RoomCommandWrite
-> = new Map<string, (envelope: CommandEnvelope) => RoomCommandWrite>([
-  [RoomCreateCommand, createRoom],
-  [RoomRenameCommand, renameRoom],
-  [RoomAddMemberCommand, addMember],
-  [RoomRemoveMemberCommand, removeMember],
-  [RoomChangeCoordinatorCommand, changeCoordinator],
-  [RoomSetProjectCommand, setProject],
-]);
+export function buildRoomCrudCommandWrite<K extends RoomCrudCommandTag>(
+  envelope: CommandEnvelope<K>,
+): CommandWrite<K>;
+export function buildRoomCrudCommandWrite(
+  envelope: CommandEnvelope<RoomCrudCommandTag>,
+): CommandWrite<RoomCrudCommandTag> {
+  switch (envelope.command) {
+    case RoomCreateCommand:
+      return applyCreateRoom(envelope);
+    case RoomRenameCommand:
+      return applyRenameRoom(envelope);
+    case RoomAddMemberCommand:
+      return applyAddRoomMember(envelope);
+    case RoomRemoveMemberCommand:
+      return applyRemoveRoomMember(envelope);
+    case RoomChangeCoordinatorCommand:
+      return applyChangeRoomCoordinator(envelope);
+    case RoomSetProjectCommand:
+      return applySetRoomProject(envelope);
+  }
+}

@@ -198,23 +198,23 @@ describe("Exodus lifecycle contracts", () => {
     ).toThrow();
 
     expectRoundTrip(LifecycleCommand, {
+      requestId: "req-life-archive",
       command: BotArchiveCommand,
-      expectedVersion: 1,
-      payload: { botId: "bot-1", successorMainBotId: null },
+      payload: { botId: "bot-1", successorMainBotId: null, expectedVersion: 1 },
     });
     expectRoundTrip(LifecycleCommand, {
+      requestId: "req-life-restore",
       command: BotRestoreCommand,
-      expectedVersion: null,
-      payload: { botId: "bot-1" },
+      payload: { botId: "bot-1", expectedVersion: null },
     });
     expectRoundTrip(LifecycleCommand, {
+      requestId: "req-life-delete",
       command: BotPermanentDeleteCommand,
-      expectedVersion: 2,
-      payload: { botId: "bot-1" },
+      payload: { botId: "bot-1", expectedVersion: 2 },
     });
     expectRoundTrip(LifecycleCommand, {
+      requestId: "req-life-resume",
       command: BotResumeDeletionCleanupCommand,
-      expectedVersion: null,
       payload: { botId: "bot-1", jobId: "job-1" },
     });
   });

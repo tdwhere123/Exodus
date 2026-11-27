@@ -61,6 +61,7 @@ const decodeConversation = Schema.decodeUnknownSync(Conversation);
 const decodeBinding = Schema.decodeUnknownSync(ExecutionBinding);
 const decodeBindingProjection = Schema.decodeUnknownSync(ExecutionBindingProjection);
 const decodeCommand = Schema.decodeUnknownSync(CommandEnvelope);
+const decodeCommandReceipt = Schema.decodeUnknownSync(CommandReceipt);
 const decodeCommandError = Schema.decodeUnknownSync(CommandError);
 const decodeStreamItem = Schema.decodeUnknownSync(DomainProjectionStreamItem);
 const decodeSource = Schema.decodeUnknownSync(SourceRef);
@@ -153,16 +154,122 @@ describe("Exodus contracts", () => {
     });
   });
 
-  it("round-trips version preconditions and all command errors", () => {
-    const command = {
+  it("round-trips typed command envelopes, preconditions, error receipts, and rejects spoofed/unknown commands", () => {
+    const createCommand = {
       requestId: "request-1",
-      expectedVersion: null,
       command: "bot.create",
-      payload: { name: "Orchid", tags: [] },
-    };
-    expectRoundTrip(CommandEnvelope, command);
-    expect(() => decodeCommand({ ...command, expectedVersion: 0 })).toThrow();
-    expect(() => decodeCommand({ ...command, payload: undefined })).toThrow();
+      payload: { name: "Orchid", identityColor: "sage" },
+    } as const;
+    expectRoundTrip(CommandEnvelope, createCommand);
+
+    const renameCommand = {
+      requestId: "request-2",
+      expectedVersion: 1,
+      command: "bot.rename",
+      payload: { botId: "bot-1", name: "Willow" },
+    } as const;
+    expectRoundTrip(CommandEnvelope, renameCommand);
+
+    const revokeCommand = {
+      requestId: "request-3",
+      expectedVersion: 1,
+      command: "bot.project.revoke",
+      payload: { botId: "bot-1", projectId: "project-1", reason: "No longer needed" },
+    } as const;
+    expectRoundTrip(CommandEnvelope, revokeCommand);
+
+    expectRoundTrip(CommandReceipt, {
+      requestId: "request-1",
+      receiptId: "receipt-success-1",
+      command: "bot.create",
+      outcome: {
+        kind: "success",
+        value: {
+          bot,
+          mainConversation: {
+            conversationId: "conversation-1",
+            kind: "main",
+            botId: "bot-1",
+            version: 1,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          },
+          personaSeedRevision: null,
+        },
+      },
+      createdAt: timestamp,
+    });
+
+    // Reject unknown commands, missing/invalid preconditions, excess fields, and spoofed actor/caller.
+    expect(() =>
+      decodeCommand({
+        requestId: "request-bad-cmd",
+        command: "bot.unknown",
+        payload: {},
+      }),
+    ).toThrow();
+    expect(() => decodeCommand({ ...createCommand, expectedVersion: null })).toThrow();
+    expect(() => decodeCommand({ ...createCommand, payload: undefined })).toThrow();
+    expect(() =>
+      decodeCommand({
+        ...createCommand,
+        payload: { ...createCommand.payload, tags: [] },
+      }),
+    ).toThrow();
+    expect(() => decodeCommand({ ...renameCommand, expectedVersion: null })).toThrow();
+    expect(() => decodeCommand({ ...renameCommand, expectedVersion: 0 })).toThrow();
+    expect(() =>
+      decodeCommand({
+        ...revokeCommand,
+        payload: { ...revokeCommand.payload, actor: { kind: "user" } },
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeCommand({
+        ...revokeCommand,
+        caller: { kind: "user" },
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeCommandReceipt({
+        requestId: "request-mismatch",
+        receiptId: "receipt-mismatch",
+        command: "bot.create",
+        outcome: {
+          kind: "success",
+          value: {
+            bot: {
+              ...bot,
+              version: 2,
+            },
+          },
+        },
+        createdAt: timestamp,
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeCommandReceipt({
+        requestId: "request-rename-mismatch",
+        receiptId: "receipt-rename-mismatch",
+        command: "bot.rename",
+        outcome: {
+          kind: "success",
+          value: {
+            bot,
+            mainConversation: {
+              conversationId: "conv-1",
+              kind: "main",
+              botId: "bot-1",
+              version: 1,
+              createdAt: timestamp,
+              updatedAt: timestamp,
+            },
+            personaSeedRevision: null,
+          },
+        },
+        createdAt: timestamp,
+      }),
+    ).toThrow();
 
     const errors = [
       { _tag: "configuration_unavailable" },
@@ -212,6 +319,7 @@ describe("Exodus contracts", () => {
       expectRoundTrip(CommandReceipt, {
         requestId: "request-1",
         receiptId: "receipt-1",
+        command: "bot.create",
         outcome: { kind: "error", error },
         createdAt: timestamp,
       });

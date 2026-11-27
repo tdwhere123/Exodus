@@ -7,8 +7,14 @@ import {
   ProjectId,
   RunAttemptId,
   RunId,
+  ThreadId,
   TrimmedNonEmptyString,
 } from "../../identity/baseSchemas.ts";
+import {
+  defineCommandDescriptor,
+  makeCommandEnvelopeSchema,
+  strictCommandStruct,
+} from "../commands/primitives.ts";
 import { Conversation } from "../domain.ts";
 import {
   BindingId,
@@ -19,7 +25,7 @@ import {
   Revision,
   RoomId,
 } from "../ids.ts";
-import { Room, RoomMember, RoomMention } from "./room.ts";
+import { RecipientDelivery, Room, RoomMember, RoomMention, RoomMessage } from "./room.ts";
 
 export const RoomCreateCommand = "room.create";
 export const RoomRenameCommand = "room.rename";
@@ -49,7 +55,7 @@ export const RoomUserCommands = [
   RoomStopMemberRunCommand,
 ] as const;
 
-export const CreateRoomPayload = Schema.Struct({
+export const CreateRoomPayload = strictCommandStruct({
   name: TrimmedNonEmptyString,
   coordinatorBotId: Schema.optionalKey(BotId),
   memberBotIds: Schema.optionalKey(Schema.Array(BotId)),
@@ -64,14 +70,14 @@ export const CreateRoomResult = Schema.Struct({
 });
 export type CreateRoomResult = typeof CreateRoomResult.Type;
 
-export const RenameRoomPayload = Schema.Struct({
+export const RenameRoomPayload = strictCommandStruct({
   roomId: RoomId,
   name: TrimmedNonEmptyString,
   expectedRevision: Revision,
 });
 export type RenameRoomPayload = typeof RenameRoomPayload.Type;
 
-export const AddRoomMemberPayload = Schema.Struct({
+export const AddRoomMemberPayload = strictCommandStruct({
   roomId: RoomId,
   botId: BotId,
   expectedRevision: Revision,
@@ -85,7 +91,7 @@ export const AddRoomMemberResult = Schema.Struct({
 });
 export type AddRoomMemberResult = typeof AddRoomMemberResult.Type;
 
-export const RemoveRoomMemberPayload = Schema.Struct({
+export const RemoveRoomMemberPayload = strictCommandStruct({
   roomId: RoomId,
   botId: BotId,
   expectedRevision: Revision,
@@ -102,21 +108,21 @@ export const RemoveRoomMemberResult = Schema.Struct({
 });
 export type RemoveRoomMemberResult = typeof RemoveRoomMemberResult.Type;
 
-export const ChangeRoomCoordinatorPayload = Schema.Struct({
+export const ChangeRoomCoordinatorPayload = strictCommandStruct({
   roomId: RoomId,
   coordinatorBotId: BotId,
   expectedRevision: Revision,
 });
 export type ChangeRoomCoordinatorPayload = typeof ChangeRoomCoordinatorPayload.Type;
 
-export const SetRoomProjectPayload = Schema.Struct({
+export const SetRoomProjectPayload = strictCommandStruct({
   roomId: RoomId,
   projectId: Schema.NullOr(ProjectId),
   expectedRevision: Revision,
 });
 export type SetRoomProjectPayload = typeof SetRoomProjectPayload.Type;
 
-export const SendRoomMessagePayload = Schema.Struct({
+export const SendRoomMessagePayload = strictCommandStruct({
   roomId: RoomId,
   text: Schema.String,
   mentions: Schema.optionalKey(Schema.Array(RoomMention)),
@@ -125,7 +131,7 @@ export const SendRoomMessagePayload = Schema.Struct({
   composerContext: Schema.optionalKey(OrchestrationMessageContext),
   heldQueueDispositions: Schema.optionalKey(
     Schema.Array(
-      Schema.Struct({
+      strictCommandStruct({
         botId: BotId,
         bindingId: BindingId,
         ...OrchestrationV2HeldQueueDisposition.fields,
@@ -142,21 +148,27 @@ export const SendRoomMessagePayload = Schema.Struct({
 });
 export type SendRoomMessagePayload = typeof SendRoomMessagePayload.Type;
 
-export const RetryRoomDeliveryPayload = Schema.Struct({
+export const RoomSendMessageResult = Schema.Struct({
+  message: RoomMessage,
+  deliveries: Schema.Array(RecipientDelivery),
+});
+export type RoomSendMessageResult = typeof RoomSendMessageResult.Type;
+
+export const RetryRoomDeliveryPayload = strictCommandStruct({
   roomId: RoomId,
   deliveryId: DeliveryId,
   expectedVersion: Schema.optionalKey(EntityVersion),
 });
 export type RetryRoomDeliveryPayload = typeof RetryRoomDeliveryPayload.Type;
 
-export const CancelRoomDeliveryPayload = Schema.Struct({
+export const CancelRoomDeliveryPayload = strictCommandStruct({
   roomId: RoomId,
   deliveryId: DeliveryId,
   expectedVersion: Schema.optionalKey(EntityVersion),
 });
 export type CancelRoomDeliveryPayload = typeof CancelRoomDeliveryPayload.Type;
 
-export const StopRoomMemberRunPayload = Schema.Struct({
+export const StopRoomMemberRunPayload = strictCommandStruct({
   roomId: RoomId,
   botId: BotId,
   runId: RunId,
@@ -165,56 +177,87 @@ export const StopRoomMemberRunPayload = Schema.Struct({
 });
 export type StopRoomMemberRunPayload = typeof StopRoomMemberRunPayload.Type;
 
-export const RoomCommand = Schema.Union([
-  Schema.Struct({
-    command: Schema.Literal(RoomCreateCommand),
-    expectedVersion: Schema.Null,
+export const RoomStopMemberRunResult = Schema.Struct({
+  roomId: RoomId,
+  botId: BotId,
+  threadId: ThreadId,
+  runId: RunId,
+});
+export type RoomStopMemberRunResult = typeof RoomStopMemberRunResult.Type;
+
+export const RoomCommandDescriptors = {
+  [RoomCreateCommand]: defineCommandDescriptor({
+    command: RoomCreateCommand,
+    precondition: {},
     payload: CreateRoomPayload,
+    result: CreateRoomResult,
   }),
-  Schema.Struct({
-    command: Schema.Literal(RoomRenameCommand),
-    expectedVersion: Schema.NullOr(Revision),
+  [RoomRenameCommand]: defineCommandDescriptor({
+    command: RoomRenameCommand,
+    precondition: {},
     payload: RenameRoomPayload,
+    result: Room,
   }),
-  Schema.Struct({
-    command: Schema.Literal(RoomAddMemberCommand),
-    expectedVersion: Schema.NullOr(Revision),
+  [RoomAddMemberCommand]: defineCommandDescriptor({
+    command: RoomAddMemberCommand,
+    precondition: {},
     payload: AddRoomMemberPayload,
+    result: AddRoomMemberResult,
   }),
-  Schema.Struct({
-    command: Schema.Literal(RoomRemoveMemberCommand),
-    expectedVersion: Schema.NullOr(Revision),
+  [RoomRemoveMemberCommand]: defineCommandDescriptor({
+    command: RoomRemoveMemberCommand,
+    precondition: {},
     payload: RemoveRoomMemberPayload,
+    result: RemoveRoomMemberResult,
   }),
-  Schema.Struct({
-    command: Schema.Literal(RoomChangeCoordinatorCommand),
-    expectedVersion: Schema.NullOr(Revision),
+  [RoomChangeCoordinatorCommand]: defineCommandDescriptor({
+    command: RoomChangeCoordinatorCommand,
+    precondition: {},
     payload: ChangeRoomCoordinatorPayload,
+    result: Room,
   }),
-  Schema.Struct({
-    command: Schema.Literal(RoomSetProjectCommand),
-    expectedVersion: Schema.NullOr(Revision),
+  [RoomSetProjectCommand]: defineCommandDescriptor({
+    command: RoomSetProjectCommand,
+    precondition: {},
     payload: SetRoomProjectPayload,
+    result: Room,
   }),
-  Schema.Struct({
-    command: Schema.Literal(RoomSendMessageCommand),
-    expectedVersion: Schema.Null,
+  [RoomSendMessageCommand]: defineCommandDescriptor({
+    command: RoomSendMessageCommand,
+    precondition: {},
     payload: SendRoomMessagePayload,
+    result: RoomSendMessageResult,
   }),
-  Schema.Struct({
-    command: Schema.Literal(RoomRetryDeliveryCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+  [RoomRetryDeliveryCommand]: defineCommandDescriptor({
+    command: RoomRetryDeliveryCommand,
+    precondition: {},
     payload: RetryRoomDeliveryPayload,
+    result: RecipientDelivery,
   }),
-  Schema.Struct({
-    command: Schema.Literal(RoomCancelDeliveryCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+  [RoomCancelDeliveryCommand]: defineCommandDescriptor({
+    command: RoomCancelDeliveryCommand,
+    precondition: {},
     payload: CancelRoomDeliveryPayload,
+    result: RecipientDelivery,
   }),
-  Schema.Struct({
-    command: Schema.Literal(RoomStopMemberRunCommand),
-    expectedVersion: Schema.Null,
+  [RoomStopMemberRunCommand]: defineCommandDescriptor({
+    command: RoomStopMemberRunCommand,
+    precondition: {},
     payload: StopRoomMemberRunPayload,
+    result: RoomStopMemberRunResult,
   }),
+} as const;
+
+export const RoomCommand = Schema.Union([
+  makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomCreateCommand]),
+  makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomRenameCommand]),
+  makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomAddMemberCommand]),
+  makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomRemoveMemberCommand]),
+  makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomChangeCoordinatorCommand]),
+  makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomSetProjectCommand]),
+  makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomSendMessageCommand]),
+  makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomRetryDeliveryCommand]),
+  makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomCancelDeliveryCommand]),
+  makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomStopMemberRunCommand]),
 ]);
 export type RoomCommand = typeof RoomCommand.Type;

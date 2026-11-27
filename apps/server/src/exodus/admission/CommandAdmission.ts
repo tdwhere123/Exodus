@@ -5,7 +5,9 @@ import {
   type CommandError,
   type CommandOutcome,
   type CommandReceipt,
+  type CommandResultFor,
   type DomainProjectionChange,
+  type ExodusCommandTag,
   type WorkAttemptId,
 } from "@exodus/contracts/exodus";
 import * as Context from "effect/Context";
@@ -15,14 +17,18 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
-import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import * as EffectOutbox from "../../orchestration-v2/journal/EffectOutbox.ts";
 import type { EventSinkV2Shape } from "../../orchestration-v2/commit/EventSink.ts";
 import * as EventStore from "../../persistence/OrchestrationEventStore.ts";
-import { fingerprintRequest, insertReceipt, readReceipt } from "../persistence/CommandReceipts.ts";
+import {
+  fingerprintRequest,
+  insertReceipt,
+  isCommandReceiptFor,
+  readReceipt,
+} from "../persistence/CommandReceipts.ts";
 import {
   admissionEffectCommandId,
   nativeCommandReferences,
@@ -38,8 +44,8 @@ import {
 import { executionDispatchSelection } from "../runtime/executionStart.ts";
 import { makeReservedCommandAdmission } from "./requestReservation.ts";
 
-type AdmissionWrite = {
-  readonly value: Schema.Json;
+export type AdmissionWrite<K extends ExodusCommandTag = ExodusCommandTag> = {
+  readonly value: CommandResultFor<K>;
   readonly attemptId?: WorkAttemptId | null;
   readonly changes: ReadonlyArray<DomainProjectionChange>;
   readonly agentEvents?: ReadonlyArray<OrchestrationV2DomainEvent>;
@@ -57,7 +63,7 @@ type AdmissionWrite = {
   >;
 };
 
-type PreconditionError = Extract<
+export type PreconditionError = Extract<
   CommandError,
   {
     readonly _tag:
@@ -71,9 +77,15 @@ type PreconditionError = Extract<
   }
 >;
 
-const freezeAdmissionEffects = Effect.fn("ExodusCommandAdmission.freezeEffects")(function* (
-  write: AdmissionWrite,
-) {
+export type CommandWrite<K extends ExodusCommandTag = ExodusCommandTag> = Effect.Effect<
+  AdmissionWrite<K>,
+  PreconditionError | SqlError,
+  SqlClient.SqlClient
+>;
+
+const freezeAdmissionEffects = Effect.fn("ExodusCommandAdmission.freezeEffects")(function* <
+  K extends ExodusCommandTag,
+>(write: AdmissionWrite<K>) {
   const effects = yield* Effect.forEach(write.effects, ({ threadId, request, snapshot }) =>
     Effect.gen(function* () {
       if (request.type === "exodus.worker.answer") return { threadId, request };
@@ -109,18 +121,54 @@ export class CommandAdmission extends Context.Service<
   CommandAdmission,
   {
     // The supplied program may only perform domain writes and checks on the transaction's SqlClient.
-    readonly admit: (
-      envelope: CommandEnvelope,
-      write: Effect.Effect<AdmissionWrite, PreconditionError | SqlError, SqlClient.SqlClient>,
+    readonly admit: <E extends CommandEnvelope>(
+      envelope: E,
+      write: Effect.Effect<
+        AdmissionWrite<E["command"]>,
+        PreconditionError | SqlError,
+        SqlClient.SqlClient
+      >,
       eventSink?: Pick<EventSinkV2Shape, "withProviderBatch" | "write">,
-      prepare?: (commit: Effect.Effect<CommandReceipt, CommandError>) =>
-        Effect.Effect<CommandReceipt, CommandError, SqlClient.SqlClient>,
-    ) => Effect.Effect<CommandReceipt, CommandError>;
+      prepare?: (commit: Effect.Effect<CommandReceipt<E["command"]>, CommandError>) =>
+        Effect.Effect<CommandReceipt<E["command"]>, CommandError, SqlClient.SqlClient>,
+    ) => Effect.Effect<CommandReceipt<E["command"]>, CommandError>;
     readonly admitWithNativeControl?: Effect.Success<
       ReturnType<typeof makeReservedCommandAdmission>
     >;
   }
 >()("@exodus/server/exodus/admission/CommandAdmission") {}
+
+const persistAcceptedEffectsInTx = Effect.fnUntraced(function* (input: {
+  readonly receiptId: ReceiptId;
+  readonly requestId: CommandEnvelope["requestId"];
+  readonly createdAt: string;
+  readonly accepted: AdmissionWrite;
+  readonly events: EventStore.OrchestrationEventStore["Service"];
+  readonly outbox: EffectOutbox.EffectOutboxV2["Service"];
+  readonly eventSink?: Pick<EventSinkV2Shape, "withProviderBatch" | "write">;
+}) {
+  const { receiptId, requestId, createdAt, accepted, events, outbox, eventSink } = input;
+  const agentEvents = accepted.agentEvents ?? [];
+  if (agentEvents.length > 0) {
+    if (eventSink === undefined) return yield* Effect.fail({ _tag: "internal_fault" } as const);
+    yield* eventSink.write({ commandId: admissionEffectCommandId(receiptId), events: agentEvents });
+  }
+  yield* events.appendExodusEvents(
+    accepted.changes.map((change) => ({
+      eventId: EventId.make(uuidV4Unsafe()),
+      requestId,
+      occurredAt: createdAt,
+      change,
+    })),
+  );
+  const effects = accepted.effects.map((effect, index) => ({
+    ...effect,
+    id: `${receiptId}:${index}`,
+    commandId: admissionEffectCommandId(receiptId),
+  }));
+  yield* outbox.enqueue(effects);
+  return effects.flatMap(nativeCommandReferences);
+});
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -128,8 +176,14 @@ const make = Effect.gen(function* () {
   const outbox = yield* EffectOutbox.EffectOutboxV2;
   const documents = yield* Effect.serviceOption(PersonaDocuments);
 
-  const admit: CommandAdmission["Service"]["admit"] = Effect.fn("ExodusCommandAdmission.admit")(
-    function* (envelope, write, eventSink, prepare) {
+  const admitImpl = Effect.fn("ExodusCommandAdmission.admit")(function* (
+    envelope: CommandEnvelope,
+    write: Effect.Effect<AdmissionWrite, PreconditionError | SqlError, SqlClient.SqlClient>,
+    eventSink?: Pick<EventSinkV2Shape, "withProviderBatch" | "write">,
+    prepare?: (
+      commit: Effect.Effect<CommandReceipt, CommandError>,
+    ) => Effect.Effect<CommandReceipt, CommandError, SqlClient.SqlClient>,
+  ) {
       // Nested admission would notify subscribers before the outer commit.
       if (
         yield* Effect.serviceOption(sql.transactionService).pipe(
@@ -144,14 +198,14 @@ const make = Effect.gen(function* () {
       const commit = Effect.gen(function* () {
         const stored = yield* readReceipt(sql, requestId);
         if (stored !== undefined) {
-          const { requestDigest, payloadHash: storedPayloadHash, ...receipt } = stored;
           if (
-            requestDigest !== fingerprint.requestDigest ||
-            storedPayloadHash !== fingerprint.payloadHash
+            stored.requestDigest !== fingerprint.requestDigest ||
+            stored.payloadHash !== fingerprint.payloadHash ||
+            !isCommandReceiptFor(stored.receipt, command)
           ) {
             return yield* Effect.fail({ _tag: "request_conflict", requestId } as const);
           }
-          return { receipt, changed: false, effectCount: 0 };
+          return { receipt: stored.receipt, changed: false, effectCount: 0 };
         }
 
         // Roll back any writes preceding a business rejection, while recording that rejection.
@@ -172,33 +226,18 @@ const make = Effect.gen(function* () {
           outcome = { kind: "error", error: result.failure };
         } else {
           outcome = { kind: "success", value: result.success.value };
-          const agentEvents = result.success.agentEvents ?? [];
-          if (agentEvents.length > 0) {
-            if (eventSink === undefined)
-              return yield* Effect.fail({ _tag: "internal_fault" } as const);
-            yield* eventSink.write({
-              commandId: admissionEffectCommandId(receiptId),
-              events: agentEvents,
-            });
-          }
-          yield* events.appendExodusEvents(
-            result.success.changes.map((change) => ({
-              eventId: EventId.make(uuidV4Unsafe()),
-              requestId,
-              occurredAt: createdAt,
-              change,
-            })),
-          );
-          const effects = result.success.effects.map((effect, index) => ({
-            ...effect,
-            id: `${receiptId}:${index}`,
-            commandId: admissionEffectCommandId(receiptId),
-          }));
-          yield* outbox.enqueue(effects);
-          nativeCommands = effects.flatMap(nativeCommandReferences);
+          nativeCommands = yield* persistAcceptedEffectsInTx({
+            receiptId,
+            requestId,
+            createdAt,
+            accepted: result.success,
+            events,
+            outbox,
+            ...(eventSink === undefined ? {} : { eventSink }),
+          });
         }
-        const receipt = { requestId, receiptId, createdAt, outcome };
-        yield* insertReceipt(sql, command, fingerprint, receipt, {
+        const receipt = { requestId, receiptId, command, createdAt, outcome } as CommandReceipt;
+        yield* insertReceipt(sql, fingerprint, receipt, {
           attemptId: Result.isSuccess(result) ? (result.success.attemptId ?? null) : null,
           nativeCommands,
         });
@@ -244,6 +283,27 @@ const make = Effect.gen(function* () {
         : transact;
     },
   );
+  const admit: CommandAdmission["Service"]["admit"] = <E extends CommandEnvelope>(
+    envelope: E,
+    write: Effect.Effect<
+      AdmissionWrite<E["command"]>,
+      PreconditionError | SqlError,
+      SqlClient.SqlClient
+    >,
+    eventSink?: Pick<EventSinkV2Shape, "withProviderBatch" | "write">,
+    prepare?: (
+      commit: Effect.Effect<CommandReceipt<E["command"]>, CommandError>,
+    ) => Effect.Effect<CommandReceipt<E["command"]>, CommandError, SqlClient.SqlClient>,
+  ) =>
+    admitImpl(
+      envelope,
+      write,
+      eventSink,
+      prepare === undefined
+        ? undefined
+        : (commit) =>
+            prepare(commit.pipe(Effect.map((receipt) => receipt as CommandReceipt<E["command"]>))),
+    ).pipe(Effect.map((receipt) => receipt as CommandReceipt<E["command"]>));
   const admitWithNativeControl = yield* makeReservedCommandAdmission(sql, events);
   return CommandAdmission.of({ admit, admitWithNativeControl });
 });

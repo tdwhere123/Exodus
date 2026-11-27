@@ -14,10 +14,10 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { CommandAdmission } from "../admission/CommandAdmission.ts";
+import type { CommandWrite } from "../admission/CommandAdmission.ts";
 import { requireActiveBot, requireExpectedVersion } from "../admission/CommandPreconditions.ts";
 
-type GrantWrite = Parameters<CommandAdmission["Service"]["admit"]>[1];
+export type ProjectGrantCommandTag = typeof GrantBotProjectCommand | typeof RevokeBotProjectCommand;
 
 const decodePayload = Schema.decodeUnknownEffect(BotProjectGrantPayload);
 const decodeGrant = Schema.decodeUnknownEffect(BotProjectGrant);
@@ -33,16 +33,12 @@ const bindingChange = (value: ExecutionBindingProjection): DomainProjectionChang
   entity: { entity: "binding", value },
 });
 
-const readPayload = Effect.fn("ExodusProjectGrants.readPayload")(function* (
-  payload: CommandEnvelope["payload"],
+const decodeProjectGrantPayload = Effect.fn("ExodusProjectGrants.decodePayload")(function* (
+  payload: unknown,
 ) {
-  const decoded = yield* decodePayload(payload).pipe(
+  return yield* decodePayload(payload).pipe(
     Effect.mapError(() => ({ _tag: "configuration_unavailable" as const })),
   );
-  if (decoded.actor.kind !== "user") {
-    return yield* Effect.fail({ _tag: "permission_denied" as const });
-  }
-  return decoded;
 });
 
 const readGrant = Effect.fn("ExodusProjectGrants.read")(function* (
@@ -116,10 +112,10 @@ const invalidateGrantedBindings = Effect.fn("ExodusProjectGrants.invalidateBindi
   );
 });
 
-const grantBotProject = Effect.fn("ExodusProjectGrants.grant")(function* (
-  envelope: CommandEnvelope,
+export const grantBotProject = Effect.fn("ExodusProjectGrants.grant")(function* (
+  envelope: CommandEnvelope<typeof GrantBotProjectCommand>,
 ) {
-  const payload = yield* readPayload(envelope.payload);
+  const payload = yield* decodeProjectGrantPayload(envelope.payload);
   yield* requireActiveBot(payload.botId, null);
   const existing = yield* readGrant(payload.botId, payload.projectId);
   if (existing === undefined) {
@@ -131,11 +127,11 @@ const grantBotProject = Effect.fn("ExodusProjectGrants.grant")(function* (
       payload.projectId,
       DateTime.formatIso(yield* DateTime.now),
     );
-    return { value: grant, changes: [grantChange(grant)], effects: [] };
+    return { value: grant, changes: [grantChange(grant)], effects: [] as const };
   }
   yield* requireExpectedVersion(envelope.expectedVersion, existing.revision);
   if (existing.status === "active") {
-    return { value: existing, changes: [], effects: [] };
+    return { value: existing, changes: [] as const, effects: [] as const };
   }
   const grant = yield* updateGrantStatus(
     payload.botId,
@@ -143,13 +139,13 @@ const grantBotProject = Effect.fn("ExodusProjectGrants.grant")(function* (
     "active",
     DateTime.formatIso(yield* DateTime.now),
   );
-  return { value: grant, changes: [grantChange(grant)], effects: [] };
+  return { value: grant, changes: [grantChange(grant)], effects: [] as const };
 });
 
-const revokeBotProject = Effect.fn("ExodusProjectGrants.revoke")(function* (
-  envelope: CommandEnvelope,
+export const revokeBotProject = Effect.fn("ExodusProjectGrants.revoke")(function* (
+  envelope: CommandEnvelope<typeof RevokeBotProjectCommand>,
 ) {
-  const payload = yield* readPayload(envelope.payload);
+  const payload = yield* decodeProjectGrantPayload(envelope.payload);
   yield* requireActiveBot(payload.botId, null);
   const existing = yield* readGrant(payload.botId, payload.projectId);
   if (existing === undefined) {
@@ -165,14 +161,20 @@ const revokeBotProject = Effect.fn("ExodusProjectGrants.revoke")(function* (
   return {
     value: grant,
     changes: existing.status === "revoked" ? bindings : [grantChange(grant), ...bindings],
-    effects: [],
+    effects: [] as const,
   };
 });
 
-export const projectGrantCommandHandlers: ReadonlyMap<
-  string,
-  (envelope: CommandEnvelope) => GrantWrite
-> = new Map([
-  [GrantBotProjectCommand, grantBotProject],
-  [RevokeBotProjectCommand, revokeBotProject],
-]);
+export function buildProjectGrantCommandWrite<K extends ProjectGrantCommandTag>(
+  envelope: CommandEnvelope<K>,
+): CommandWrite<K>;
+export function buildProjectGrantCommandWrite(
+  envelope: CommandEnvelope<ProjectGrantCommandTag>,
+): CommandWrite<ProjectGrantCommandTag> {
+  switch (envelope.command) {
+    case GrantBotProjectCommand:
+      return grantBotProject(envelope);
+    case RevokeBotProjectCommand:
+      return revokeBotProject(envelope);
+  }
+}

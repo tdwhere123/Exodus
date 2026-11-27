@@ -62,7 +62,7 @@ export const makePutAutomationGrantEnvelope = (input: {
   readonly botId: BotId;
   readonly projectId: ProjectId | null;
   readonly ceiling: AutomationGrantCeiling;
-}): CommandEnvelope => {
+}): CommandEnvelope<typeof AutomationPutGrantCommand> => {
   const decoded = decodePutGrantPayload({
     grantId: input.grantId,
     botId: input.botId,
@@ -73,7 +73,7 @@ export const makePutAutomationGrantEnvelope = (input: {
     requestId: input.requestId,
     expectedVersion: input.expectedVersion ?? null,
     command: AutomationPutGrantCommand,
-    payload: encodePutGrantPayload(decoded) as CommandEnvelope["payload"],
+    payload: encodePutGrantPayload(decoded),
   });
 };
 
@@ -84,7 +84,7 @@ export const makeRevokeAutomationGrantEnvelope = (input: {
   readonly botId: BotId;
   readonly projectId: ProjectId | null;
   readonly ceiling?: AutomationGrantCeiling;
-}): CommandEnvelope => {
+}): CommandEnvelope<typeof AutomationRevokeGrantCommand> => {
   const decoded = decodeRevokeGrantPayload({
     grantId: input.grantId,
     botId: input.botId,
@@ -95,7 +95,7 @@ export const makeRevokeAutomationGrantEnvelope = (input: {
     requestId: input.requestId,
     expectedVersion: input.expectedVersion,
     command: AutomationRevokeGrantCommand,
-    payload: encodeRevokeGrantPayload(decoded) as CommandEnvelope["payload"],
+    payload: encodeRevokeGrantPayload(decoded),
   });
 };
 
@@ -108,7 +108,7 @@ export const makeConfirmAutomationProposalEnvelope = (input: {
   readonly proposalRequestId: RequestId;
   readonly grantId: AutomationGrantId;
   readonly expectedGrantRevision: Revision;
-}): CommandEnvelope => {
+}): CommandEnvelope<typeof AutomationConfirmProposalCommand> => {
   const decoded = decodeConfirmProposalPayload({
     subscriptionId: input.subscriptionId,
     ruleId: input.ruleId,
@@ -121,7 +121,7 @@ export const makeConfirmAutomationProposalEnvelope = (input: {
     requestId: input.requestId,
     expectedVersion: input.expectedVersion,
     command: AutomationConfirmProposalCommand,
-    payload: encodeConfirmProposalPayload(decoded) as CommandEnvelope["payload"],
+    payload: encodeConfirmProposalPayload(decoded),
   });
 };
 
@@ -132,7 +132,7 @@ export const makeRejectAutomationProposalEnvelope = (input: {
   readonly ruleId: ObservationRuleId;
   readonly proposalDigest: string;
   readonly proposalRequestId: RequestId;
-}): CommandEnvelope => {
+}): CommandEnvelope<typeof AutomationRejectProposalCommand> => {
   const decoded = decodeRejectProposalPayload({
     subscriptionId: input.subscriptionId,
     ruleId: input.ruleId,
@@ -143,7 +143,7 @@ export const makeRejectAutomationProposalEnvelope = (input: {
     requestId: input.requestId,
     expectedVersion: input.expectedVersion,
     command: AutomationRejectProposalCommand,
-    payload: encodeRejectProposalPayload(decoded) as CommandEnvelope["payload"],
+    payload: encodeRejectProposalPayload(decoded),
   });
 };
 
@@ -156,7 +156,7 @@ export const makeGrantSourceDisclosureEnvelope = (input: {
   readonly sourceRevision?: Revision | null;
   readonly subscriptionId?: ObservationSubscriptionId | null;
   readonly expiresAt?: ObservationInstant | null;
-}): CommandEnvelope => {
+}): CommandEnvelope<typeof GrantSourceDisclosureCommand> => {
   const decoded = decodeGrantDisclosurePayload({
     ...(input.disclosureId === undefined ? {} : { disclosureId: input.disclosureId }),
     targetBotId: input.targetBotId,
@@ -168,9 +168,8 @@ export const makeGrantSourceDisclosureEnvelope = (input: {
   });
   return makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: null,
     command: GrantSourceDisclosureCommand,
-    payload: encodeGrantDisclosurePayload(decoded) as CommandEnvelope["payload"],
+    payload: encodeGrantDisclosurePayload(decoded),
   });
 };
 
@@ -178,7 +177,7 @@ export const makeRevokeSourceDisclosureEnvelope = (input: {
   readonly requestId: string;
   readonly expectedVersion?: Revision | null;
   readonly disclosureId: SourceDisclosureId;
-}): CommandEnvelope => {
+}): CommandEnvelope<typeof RevokeSourceDisclosureCommand> => {
   const decoded = decodeRevokeDisclosurePayload({
     disclosureId: input.disclosureId,
   });
@@ -186,6 +185,6 @@ export const makeRevokeSourceDisclosureEnvelope = (input: {
     requestId: input.requestId,
     expectedVersion: input.expectedVersion ?? null,
     command: RevokeSourceDisclosureCommand,
-    payload: encodeRevokeDisclosurePayload(decoded) as CommandEnvelope["payload"],
+    payload: encodeRevokeDisclosurePayload(decoded),
   });
 };

@@ -71,7 +71,10 @@ import * as ThreadViewers from "../../orchestration-v2/live/ThreadViewers.ts";
 import * as EventStore from "../../orchestration-v2/journal/EventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Orchestrator from "../../orchestration-v2/commands/Orchestrator.ts";
-import { PullRequestWatchFactCommitParticipant } from "../../orchestration-v2/commands/pullRequestWatchFacts.ts";
+import {
+  PullRequestWatchFactCommitError,
+  PullRequestWatchFactCommitParticipant,
+} from "../../orchestration-v2/commands/pullRequestWatchFacts.ts";
 import * as ProjectionStore from "../../orchestration-v2/projection/ProjectionStore.ts";
 import * as ProjectionMaintenance from "../../orchestration-v2/projection/ProjectionMaintenance.ts";
 import * as ProjectStore from "../../orchestration-v2/projects/ProjectStore.ts";
@@ -315,7 +318,13 @@ const layerPullRequestWatchFactCommit = Layer.effect(
   Effect.map(
     OrchestrationEventStore.OrchestrationEventStore,
     ({ notifyExodusCommitted }): typeof PullRequestWatchFactCommitParticipant.Service =>
-      (events, batch) => writePullRequestWatchFactsInTx(events, batch, notifyExodusCommitted),
+      (events, batch) =>
+        writePullRequestWatchFactsInTx(events, batch, notifyExodusCommitted).pipe(
+          Effect.catchTags({
+            ObservationWriteConflict: (error) =>
+              Effect.fail(new PullRequestWatchFactCommitError({ message: error.message })),
+          }),
+        ),
   ),
 ).pipe(Layer.provide(layerEventInfrastructure));
 

@@ -14,6 +14,11 @@ import {
   TrimmedNonEmptyString,
 } from "../../identity/baseSchemas.ts";
 import {
+  defineCommandDescriptor,
+  makeCommandEnvelopeSchema,
+  strictCommandStruct,
+} from "../commands/primitives.ts";
+import {
   type Conversation,
   type CurrentExecutionBinding,
   type ExecutionBindingProjection,
@@ -46,7 +51,7 @@ export const MainUserCommands = [
 export const MainHeldQueueDisposition = OrchestrationV2HeldQueueDisposition;
 export type MainHeldQueueDisposition = typeof MainHeldQueueDisposition.Type;
 
-export const MainSendPayload = Schema.Struct({
+export const MainSendPayload = strictCommandStruct({
   botId: BotId,
   text: Schema.String,
   attachments: Schema.optionalKey(Schema.Array(ChatAttachment)),
@@ -71,7 +76,7 @@ export const MainSendResult = Schema.Struct({
 });
 export type MainSendResult = typeof MainSendResult.Type;
 
-export const MainStopRunPayload = Schema.Struct({
+export const MainStopRunPayload = strictCommandStruct({
   botId: BotId,
   runId: RunId,
   expectedVersion: RunAttemptId,
@@ -88,7 +93,7 @@ export const MainStopRunResult = Schema.Struct({
 });
 export type MainStopRunResult = typeof MainStopRunResult.Type;
 
-export const MainEditQueuedItemPayload = Schema.Struct({
+export const MainEditQueuedItemPayload = strictCommandStruct({
   botId: BotId,
   runId: RunId,
   expectedRevision: NonNegativeInt,
@@ -96,14 +101,14 @@ export const MainEditQueuedItemPayload = Schema.Struct({
 });
 export type MainEditQueuedItemPayload = typeof MainEditQueuedItemPayload.Type;
 
-export const MainCancelQueuedItemPayload = Schema.Struct({
+export const MainCancelQueuedItemPayload = strictCommandStruct({
   botId: BotId,
   runId: RunId,
   expectedRevision: NonNegativeInt,
 });
 export type MainCancelQueuedItemPayload = typeof MainCancelQueuedItemPayload.Type;
 
-export const MainPromoteQueuedItemToSteerPayload = Schema.Struct({
+export const MainPromoteQueuedItemToSteerPayload = strictCommandStruct({
   botId: BotId,
   queuedRunId: RunId,
   targetRunId: RunId,
@@ -119,7 +124,7 @@ export const MainQueueMutationResult = Schema.Struct({
 });
 export type MainQueueMutationResult = typeof MainQueueMutationResult.Type;
 
-export const MainResumeQueuePayload = Schema.Struct({
+export const MainResumeQueuePayload = strictCommandStruct({
   botId: BotId,
   expectedPauseVersion: PositiveInt,
 });
@@ -135,7 +140,7 @@ export const MainResumeQueueResult = Schema.Struct({
 });
 export type MainResumeQueueResult = typeof MainResumeQueueResult.Type;
 
-export const MainClearQueuePayload = Schema.Struct({
+export const MainClearQueuePayload = strictCommandStruct({
   botId: BotId,
   expectedPauseVersion: PositiveInt,
 });
@@ -151,7 +156,7 @@ export const MainClearQueueResult = Schema.Struct({
 });
 export type MainClearQueueResult = typeof MainClearQueueResult.Type;
 
-export const MainUpdateModelPayload = Schema.Struct({
+export const MainUpdateModelPayload = strictCommandStruct({
   botId: BotId,
   defaultModel: PiModelSelection,
 });
@@ -163,6 +168,69 @@ export const MainUpdateModelResult = Schema.Struct({
   defaultModel: PiModelSelection,
 });
 export type MainUpdateModelResult = typeof MainUpdateModelResult.Type;
+
+export const MainCommandDescriptors = {
+  [MainSendCommand]: defineCommandDescriptor({
+    command: MainSendCommand,
+    precondition: { expectedVersion: Schema.NullOr(EntityVersion) },
+    payload: MainSendPayload,
+    result: MainSendResult,
+  }),
+  [MainStopRunCommand]: defineCommandDescriptor({
+    command: MainStopRunCommand,
+    precondition: {},
+    payload: MainStopRunPayload,
+    result: MainStopRunResult,
+  }),
+  [MainEditQueuedItemCommand]: defineCommandDescriptor({
+    command: MainEditQueuedItemCommand,
+    precondition: {},
+    payload: MainEditQueuedItemPayload,
+    result: MainQueueMutationResult,
+  }),
+  [MainCancelQueuedItemCommand]: defineCommandDescriptor({
+    command: MainCancelQueuedItemCommand,
+    precondition: {},
+    payload: MainCancelQueuedItemPayload,
+    result: MainQueueMutationResult,
+  }),
+  [MainPromoteQueuedItemToSteerCommand]: defineCommandDescriptor({
+    command: MainPromoteQueuedItemToSteerCommand,
+    precondition: {},
+    payload: MainPromoteQueuedItemToSteerPayload,
+    result: MainQueueMutationResult,
+  }),
+  [MainResumeQueueCommand]: defineCommandDescriptor({
+    command: MainResumeQueueCommand,
+    precondition: {},
+    payload: MainResumeQueuePayload,
+    result: MainResumeQueueResult,
+  }),
+  [MainClearQueueCommand]: defineCommandDescriptor({
+    command: MainClearQueueCommand,
+    precondition: {},
+    payload: MainClearQueuePayload,
+    result: MainClearQueueResult,
+  }),
+  [MainUpdateModelCommand]: defineCommandDescriptor({
+    command: MainUpdateModelCommand,
+    precondition: { expectedVersion: Schema.NullOr(EntityVersion) },
+    payload: MainUpdateModelPayload,
+    result: MainUpdateModelResult,
+  }),
+} as const;
+
+export const MainCommand = Schema.Union([
+  makeCommandEnvelopeSchema(MainCommandDescriptors[MainSendCommand]),
+  makeCommandEnvelopeSchema(MainCommandDescriptors[MainStopRunCommand]),
+  makeCommandEnvelopeSchema(MainCommandDescriptors[MainEditQueuedItemCommand]),
+  makeCommandEnvelopeSchema(MainCommandDescriptors[MainCancelQueuedItemCommand]),
+  makeCommandEnvelopeSchema(MainCommandDescriptors[MainPromoteQueuedItemToSteerCommand]),
+  makeCommandEnvelopeSchema(MainCommandDescriptors[MainResumeQueueCommand]),
+  makeCommandEnvelopeSchema(MainCommandDescriptors[MainClearQueueCommand]),
+  makeCommandEnvelopeSchema(MainCommandDescriptors[MainUpdateModelCommand]),
+]);
+export type MainCommand = typeof MainCommand.Type;
 
 export const MainBindingView = Schema.Struct({
   botId: BotId,

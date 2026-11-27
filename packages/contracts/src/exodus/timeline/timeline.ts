@@ -12,6 +12,11 @@ import {
   TurnItemId,
 } from "../../identity/baseSchemas.ts";
 import { OrchestrationV2TurnItem } from "../../orchestration/v2/v2TurnItems.ts";
+import {
+  defineCommandDescriptor,
+  makeCommandEnvelopeSchema,
+  strictCommandStruct,
+} from "../commands/primitives.ts";
 import { ForkAnchorL1 } from "../fork/fork.ts";
 import { AnchorId, BindingId, BotId, ConversationId, EntityVersion, WorkItemId } from "../ids.ts";
 import { CompactionId, HandoffId } from "../segments/segments.ts";
@@ -78,7 +83,7 @@ export type ChapterAnchor = typeof ChapterAnchor.Type;
 export const ChapterAnchorProjection = ChapterAnchor;
 export type ChapterAnchorProjection = ChapterAnchor;
 
-export const CreateChapterMarkPayload = Schema.Struct({
+export const CreateChapterMarkPayload = strictCommandStruct({
   conversationId: ConversationId,
   bindingId: BindingId,
   turnItemId: Schema.NullOr(TurnItemId),
@@ -86,35 +91,44 @@ export const CreateChapterMarkPayload = Schema.Struct({
 });
 export type CreateChapterMarkPayload = typeof CreateChapterMarkPayload.Type;
 
-export const RenameChapterMarkPayload = Schema.Struct({
+export const RenameChapterMarkPayload = strictCommandStruct({
   anchorId: AnchorId,
   title: TrimmedNonEmptyString,
   expectedVersion: EntityVersion,
 });
 export type RenameChapterMarkPayload = typeof RenameChapterMarkPayload.Type;
 
-export const DeleteChapterMarkPayload = Schema.Struct({
+export const DeleteChapterMarkPayload = strictCommandStruct({
   anchorId: AnchorId,
   expectedVersion: EntityVersion,
 });
 export type DeleteChapterMarkPayload = typeof DeleteChapterMarkPayload.Type;
 
-export const ChapterCommand = Schema.Union([
-  Schema.Struct({
-    command: Schema.Literal(ChapterCreateMarkCommand),
-    expectedVersion: Schema.Null,
+export const ChapterCommandDescriptors = {
+  [ChapterCreateMarkCommand]: defineCommandDescriptor({
+    command: ChapterCreateMarkCommand,
+    precondition: {},
     payload: CreateChapterMarkPayload,
+    result: ChapterAnchor,
   }),
-  Schema.Struct({
-    command: Schema.Literal(ChapterRenameMarkCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+  [ChapterRenameMarkCommand]: defineCommandDescriptor({
+    command: ChapterRenameMarkCommand,
+    precondition: {},
     payload: RenameChapterMarkPayload,
+    result: ChapterAnchor,
   }),
-  Schema.Struct({
-    command: Schema.Literal(ChapterDeleteMarkCommand),
-    expectedVersion: Schema.NullOr(EntityVersion),
+  [ChapterDeleteMarkCommand]: defineCommandDescriptor({
+    command: ChapterDeleteMarkCommand,
+    precondition: {},
     payload: DeleteChapterMarkPayload,
+    result: ChapterAnchor,
   }),
+} as const;
+
+export const ChapterCommand = Schema.Union([
+  makeCommandEnvelopeSchema(ChapterCommandDescriptors[ChapterCreateMarkCommand]),
+  makeCommandEnvelopeSchema(ChapterCommandDescriptors[ChapterRenameMarkCommand]),
+  makeCommandEnvelopeSchema(ChapterCommandDescriptors[ChapterDeleteMarkCommand]),
 ]);
 export type ChapterCommand = typeof ChapterCommand.Type;
 

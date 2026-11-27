@@ -21,6 +21,7 @@ import { type RichContentLocalUiState, applyRichViewLocalAction } from "./select
 const decodeLocalActionEnvelope = Schema.decodeSync(RichViewLocalActionEnvelope);
 const decodeServerActionEnvelope = Schema.decodeSync(RichViewServerActionEnvelope);
 const decodeRichViewCommandPayload = Schema.decodeSync(RichViewActionCommandPayload);
+const encodeRichViewCommandPayload = Schema.encodeSync(RichViewActionCommandPayload);
 
 export function makeSortTableEnvelope(input: {
   readonly viewId: RichViewId;
@@ -193,15 +194,13 @@ export function routeRichViewAction(
 export function makeRichViewCommandEnvelope(input: {
   readonly requestId: string;
   readonly envelope: RichViewServerActionEnvelope;
-  readonly expectedVersion?: EntityVersion | null;
-}): CommandEnvelope {
+}): CommandEnvelope<typeof RichViewActionCommand> {
   const payload = decodeRichViewCommandPayload({
     envelope: decodeServerActionEnvelope(input.envelope),
   });
   return makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? input.envelope.sourceVersion,
     command: RichViewActionCommand,
-    payload: payload as unknown as CommandEnvelope["payload"],
+    payload: encodeRichViewCommandPayload(payload),
   });
 }

@@ -15,6 +15,7 @@ import {
 import {
   BotId,
   type CommandEnvelope,
+  type ExodusCommandTag,
   type PiModelSelection,
   RequestId,
 } from "@exodus/contracts/exodus";
@@ -251,8 +252,10 @@ export function makeHumanReadPrincipal(
   return principal;
 }
 
-export const dispatchAsHuman = (envelope: CommandEnvelope, principal = makeHumanReadPrincipal()) =>
-  makeCommandDispatch(principal).pipe(Effect.flatMap((dispatch) => dispatch(envelope)));
+export const dispatchAsHuman = <K extends ExodusCommandTag>(
+  envelope: CommandEnvelope<K>,
+  principal = makeHumanReadPrincipal(),
+) => makeCommandDispatch(principal).pipe(Effect.flatMap((dispatch) => dispatch(envelope)));
 
 export const seedProject = Effect.fn("JourneyTestkit.seedProject")(function* (input: {
   readonly projectId: ProjectId;

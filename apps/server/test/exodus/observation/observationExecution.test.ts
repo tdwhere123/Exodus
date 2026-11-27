@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import {
   AutomationGrantId,
+  EntityVersion,
   GrantSourceDisclosureCommand,
   ObservationRuleId,
   ObservationSubscriptionId,
@@ -187,7 +188,7 @@ it.effect(
       const toggle = (paused: boolean, expectedVersion: number) =>
         grants.dispatchCommand({
           command: "automation.setPaused",
-          expectedVersion,
+          expectedVersion: EntityVersion.make(expectedVersion),
           requestId: RequestId.make(paused ? "pause-observation" : "resume-observation"),
           payload: { subscriptionId: rule.subscriptionId, ruleId: rule.ruleId, paused },
         });
@@ -222,7 +223,6 @@ it.effect.each(["subscription", "exact", "first_member_only"] as const)(
       const granted = yield* dispatchDisclosureCommand({
         command: GrantSourceDisclosureCommand,
         requestId: RequestId.make("disclose-observation"),
-        expectedVersion: null,
         payload: {
           disclosureId,
           targetBotId: botId,

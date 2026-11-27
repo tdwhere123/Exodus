@@ -521,8 +521,14 @@ export const layerProviderMcpCredentialPort = Layer.effect(
       },
     );
 
+    const issue: ProviderMcpCredentialPort.ProviderMcpCredentialPort["Service"]["issue"] =
+      Effect.fn("ProviderMcpCredentialPort.issue")(function* (request) {
+        const issued = yield* registry.issue(request);
+        return issued.config;
+      });
+
     return ProviderMcpCredentialPort.ProviderMcpCredentialPort.of({
-      issue: (request) => registry.issue(request).pipe(Effect.map(({ config }) => config)),
+      issue,
       canReuse,
       touch: registry.touch,
       revokeProviderSession: registry.revokeProviderSession,

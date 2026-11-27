@@ -4,8 +4,8 @@ import {
   BotSkillConfig,
   type BotId,
   type BotSkillToggle,
-  type CommandEnvelope,
   type DomainProjectionChange,
+  type EntityVersion,
   type SkillId,
 } from "@exodus/contracts/exodus";
 import {
@@ -128,7 +128,7 @@ export const setBotSkillEnabledInTx = Effect.fn("ExodusBotSkills.setSkillEnabled
     readonly botId: BotId;
     readonly skillId: SkillId;
     readonly enabled: boolean;
-    readonly expectedVersion: CommandEnvelope["expectedVersion"];
+    readonly expectedVersion: EntityVersion | null;
   }) {
     yield* requireActiveBot(input.botId, null);
     const existing = yield* readSingleBotSkillConfig(input.botId, input.skillId);
@@ -151,7 +151,7 @@ export const setBotSkillsConfigInTx = Effect.fn("ExodusBotSkills.setSkillsConfig
   function* (input: {
     readonly botId: BotId;
     readonly skills: ReadonlyArray<BotSkillToggle>;
-    readonly expectedVersion: CommandEnvelope["expectedVersion"];
+    readonly expectedVersion: EntityVersion | null;
   }) {
     const seen = new Set<SkillId>();
     for (const item of input.skills) {

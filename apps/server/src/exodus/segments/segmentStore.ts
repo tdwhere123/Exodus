@@ -25,8 +25,8 @@ export const hasRestartConfirmationInTx = Effect.fn("SegmentStore.hasRestartConf
   ) {
     const sql = yield* SqlClient.SqlClient;
     const { requestDigest } = fingerprintRequest({
-      ...envelope,
       command: "segment.restart",
+      expectedVersion: "expectedVersion" in envelope ? envelope.expectedVersion : null,
       payload: { botId, mode: "with_summary" },
     });
     const [row] = yield* sql`

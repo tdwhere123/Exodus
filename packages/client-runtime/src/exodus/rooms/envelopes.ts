@@ -66,7 +66,7 @@ export const makeCreateRoomEnvelope = (input: {
   readonly coordinatorBotId?: BotId;
   readonly memberBotIds?: ReadonlyArray<BotId>;
   readonly projectId?: ProjectId | null;
-}): CommandEnvelope => {
+}): CommandEnvelope<typeof RoomCreateCommand> => {
   const decoded = decodeCreateRoomPayload({
     name: input.name,
     ...(input.coordinatorBotId === undefined ? {} : { coordinatorBotId: input.coordinatorBotId }),
@@ -75,9 +75,8 @@ export const makeCreateRoomEnvelope = (input: {
   });
   return makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: null,
     command: RoomCreateCommand,
-    payload: encodeCreateRoomPayload(decoded) as CommandEnvelope["payload"],
+    payload: encodeCreateRoomPayload(decoded),
   });
 };
 
@@ -86,8 +85,7 @@ export const makeRenameRoomEnvelope = (input: {
   readonly roomId: RoomId;
   readonly name: string;
   readonly expectedRevision: Revision;
-  readonly expectedVersion?: Revision | null;
-}): CommandEnvelope => {
+}): CommandEnvelope<typeof RoomRenameCommand> => {
   const decoded = decodeRenameRoomPayload({
     roomId: input.roomId,
     name: input.name,
@@ -95,10 +93,8 @@ export const makeRenameRoomEnvelope = (input: {
   });
   return makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion:
-      input.expectedVersion === undefined ? decoded.expectedRevision : input.expectedVersion,
     command: RoomRenameCommand,
-    payload: encodeRenameRoomPayload(decoded) as CommandEnvelope["payload"],
+    payload: encodeRenameRoomPayload(decoded),
   });
 };
 
@@ -107,8 +103,7 @@ export const makeAddRoomMemberEnvelope = (input: {
   readonly roomId: RoomId;
   readonly botId: BotId;
   readonly expectedRevision: Revision;
-  readonly expectedVersion?: Revision | null;
-}): CommandEnvelope => {
+}): CommandEnvelope<typeof RoomAddMemberCommand> => {
   const decoded = decodeAddRoomMemberPayload({
     roomId: input.roomId,
     botId: input.botId,
@@ -116,10 +111,8 @@ export const makeAddRoomMemberEnvelope = (input: {
   });
   return makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion:
-      input.expectedVersion === undefined ? decoded.expectedRevision : input.expectedVersion,
     command: RoomAddMemberCommand,
-    payload: encodeAddRoomMemberPayload(decoded) as CommandEnvelope["payload"],
+    payload: encodeAddRoomMemberPayload(decoded),
   });
 };
 
@@ -129,8 +122,7 @@ export const makeRemoveRoomMemberEnvelope = (input: {
   readonly botId: BotId;
   readonly expectedRevision: Revision;
   readonly successorCoordinatorBotId?: BotId;
-  readonly expectedVersion?: Revision | null;
-}): CommandEnvelope => {
+}): CommandEnvelope<typeof RoomRemoveMemberCommand> => {
   const decoded = decodeRemoveRoomMemberPayload({
     roomId: input.roomId,
     botId: input.botId,
@@ -141,10 +133,8 @@ export const makeRemoveRoomMemberEnvelope = (input: {
   });
   return makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion:
-      input.expectedVersion === undefined ? decoded.expectedRevision : input.expectedVersion,
     command: RoomRemoveMemberCommand,
-    payload: encodeRemoveRoomMemberPayload(decoded) as CommandEnvelope["payload"],
+    payload: encodeRemoveRoomMemberPayload(decoded),
   });
 };
 
@@ -153,8 +143,7 @@ export const makeChangeRoomCoordinatorEnvelope = (input: {
   readonly roomId: RoomId;
   readonly coordinatorBotId: BotId;
   readonly expectedRevision: Revision;
-  readonly expectedVersion?: Revision | null;
-}): CommandEnvelope => {
+}): CommandEnvelope<typeof RoomChangeCoordinatorCommand> => {
   const decoded = decodeChangeRoomCoordinatorPayload({
     roomId: input.roomId,
     coordinatorBotId: input.coordinatorBotId,
@@ -162,10 +151,8 @@ export const makeChangeRoomCoordinatorEnvelope = (input: {
   });
   return makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion:
-      input.expectedVersion === undefined ? decoded.expectedRevision : input.expectedVersion,
     command: RoomChangeCoordinatorCommand,
-    payload: encodeChangeRoomCoordinatorPayload(decoded) as CommandEnvelope["payload"],
+    payload: encodeChangeRoomCoordinatorPayload(decoded),
   });
 };
 
@@ -174,8 +161,7 @@ export const makeSetRoomProjectEnvelope = (input: {
   readonly roomId: RoomId;
   readonly projectId: ProjectId | null;
   readonly expectedRevision: Revision;
-  readonly expectedVersion?: Revision | null;
-}): CommandEnvelope => {
+}): CommandEnvelope<typeof RoomSetProjectCommand> => {
   const decoded = decodeSetRoomProjectPayload({
     roomId: input.roomId,
     projectId: input.projectId,
@@ -183,10 +169,8 @@ export const makeSetRoomProjectEnvelope = (input: {
   });
   return makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion:
-      input.expectedVersion === undefined ? decoded.expectedRevision : input.expectedVersion,
     command: RoomSetProjectCommand,
-    payload: encodeSetRoomProjectPayload(decoded) as CommandEnvelope["payload"],
+    payload: encodeSetRoomProjectPayload(decoded),
   });
 };
 
@@ -199,10 +183,9 @@ export const makeSendRoomMessageEnvelope = (input: {
   readonly attachments?: ReadonlyArray<ChatAttachment>;
   readonly composerContext?: OrchestrationMessageContext;
   readonly heldQueueDispositions?: SendRoomMessagePayload["heldQueueDispositions"];
-}): CommandEnvelope =>
+}): CommandEnvelope<typeof RoomSendMessageCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: null,
     command: RoomSendMessageCommand,
     payload: encodeSendRoomMessagePayload({
       roomId: input.roomId,
@@ -214,7 +197,7 @@ export const makeSendRoomMessageEnvelope = (input: {
       ...(input.heldQueueDispositions === undefined
         ? {}
         : { heldQueueDispositions: input.heldQueueDispositions }),
-    }) as CommandEnvelope["payload"],
+    }),
   });
 
 export const makeRetryRoomDeliveryEnvelope = (input: {
@@ -222,7 +205,7 @@ export const makeRetryRoomDeliveryEnvelope = (input: {
   readonly roomId: RoomId;
   readonly deliveryId: DeliveryId;
   readonly expectedVersion?: EntityVersion | null;
-}): CommandEnvelope => {
+}): CommandEnvelope<typeof RoomRetryDeliveryCommand> => {
   const decoded = decodeRetryRoomDeliveryPayload({
     roomId: input.roomId,
     deliveryId: input.deliveryId,
@@ -232,9 +215,8 @@ export const makeRetryRoomDeliveryEnvelope = (input: {
   });
   return makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
     command: RoomRetryDeliveryCommand,
-    payload: encodeRetryRoomDeliveryPayload(decoded) as CommandEnvelope["payload"],
+    payload: encodeRetryRoomDeliveryPayload(decoded),
   });
 };
 
@@ -243,7 +225,7 @@ export const makeCancelRoomDeliveryEnvelope = (input: {
   readonly roomId: RoomId;
   readonly deliveryId: DeliveryId;
   readonly expectedVersion?: EntityVersion | null;
-}): CommandEnvelope => {
+}): CommandEnvelope<typeof RoomCancelDeliveryCommand> => {
   const decoded = decodeCancelRoomDeliveryPayload({
     roomId: input.roomId,
     deliveryId: input.deliveryId,
@@ -253,9 +235,8 @@ export const makeCancelRoomDeliveryEnvelope = (input: {
   });
   return makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
     command: RoomCancelDeliveryCommand,
-    payload: encodeCancelRoomDeliveryPayload(decoded) as CommandEnvelope["payload"],
+    payload: encodeCancelRoomDeliveryPayload(decoded),
   });
 };
 
@@ -266,7 +247,7 @@ export const makeStopRoomMemberRunEnvelope = (input: {
   readonly runId: RunId;
   readonly runAttemptVersion?: RunAttemptId;
   readonly reason?: string;
-}): CommandEnvelope => {
+}): CommandEnvelope<typeof RoomStopMemberRunCommand> => {
   const decoded = decodeStopRoomMemberRunPayload({
     roomId: input.roomId,
     botId: input.botId,
@@ -276,8 +257,7 @@ export const makeStopRoomMemberRunEnvelope = (input: {
   });
   return makeCommandEnvelope({
     requestId: input.requestId,
-    expectedVersion: null,
     command: RoomStopMemberRunCommand,
-    payload: encodeStopRoomMemberRunPayload(decoded) as CommandEnvelope["payload"],
+    payload: encodeStopRoomMemberRunPayload(decoded),
   });
 };

@@ -261,7 +261,7 @@ export const ExodusRpcGroup = RpcGroup.make(
     payload: CommandEnvelope,
     success: CommandReceipt,
     error: ExodusCommandFaultError,
-  }),
+  }).annotate(Rpc.ParseOptions, { onExcessProperty: "error" }),
   Rpc.make(EXODUS_WS_METHODS.subscribeProjection, {
     payload: DomainProjectionSubscribeRequest,
     success: DomainProjectionStreamItem,

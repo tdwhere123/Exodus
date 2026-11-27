@@ -18,7 +18,7 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { fingerprintRequest, insertReceipt } from "../../persistence/CommandReceipts.ts";
+import { fingerprintRequest, insertInternalReceipt } from "../../persistence/CommandReceipts.ts";
 import { readWorkItemInTx } from "../../work/workStore.ts";
 import type { WorkerActor } from "../../work/workAdmission.ts";
 import { WorkService } from "../../work/workService.ts";
@@ -103,18 +103,17 @@ const recordDisclosureBlockInTx = Effect.fn("RoomWorkerDisclosure.recordBlock")(
   workItemId: WorkItemId,
   reason: typeof DisclosureBlockReason.Type,
 ) {
-  const envelope: CommandEnvelope = {
+  const requestId = RequestId.make(uuidV4Unsafe());
+  const request = {
     command: disclosureCommand,
-    requestId: RequestId.make(uuidV4Unsafe()),
-    expectedVersion: null,
     payload: { workItemId },
   };
-  yield* insertReceipt(
+  yield* insertInternalReceipt(
     sql,
-    envelope.command,
-    fingerprintRequest(envelope),
+    disclosureCommand,
+    fingerprintRequest(request),
     {
-      requestId: envelope.requestId,
+      requestId,
       receiptId: blockReceiptId(workItemId),
       createdAt: yield* resolveRoomTimelineNow(),
       outcome: { kind: "success", value: { reason } },

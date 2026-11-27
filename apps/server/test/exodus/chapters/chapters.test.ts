@@ -169,21 +169,21 @@ const seedFixture = Effect.gen(function* () {
   return sql;
 });
 
-function makeCommandEnvelope(
-  requestId: string,
-  command:
+function makeCommandEnvelope<
+  K extends
     | typeof ChapterCreateMarkCommand
     | typeof ChapterRenameMarkCommand
     | typeof ChapterDeleteMarkCommand,
-  expectedVersion: EntityVersion | null,
-  payload: CommandEnvelope["payload"],
-): CommandEnvelope {
+>(
+  requestId: string,
+  command: K,
+  payload: CommandEnvelope<K>["payload"],
+): CommandEnvelope<K> {
   return {
     requestId: RequestId.make(requestId),
     command,
-    expectedVersion,
     payload,
-  };
+  } as CommandEnvelope<K>;
 }
 
 describe("Exodus chapter store & service", () => {
@@ -228,22 +228,15 @@ describe("Exodus chapter store & service", () => {
         expect(errWorkerBinding).toEqual({ _tag: "target_invalidated" });
 
         // Create mark via CommandAdmission so event & receipt commit atomically.
-        const createHandler = ChapterService.chapterCommandHandlers.get(ChapterCreateMarkCommand)!;
+        const createEnvelope = makeCommandEnvelope("req-create-1", ChapterCreateMarkCommand, {
+          conversationId: CONV_MAIN,
+          bindingId: BIND_1,
+          turnItemId: TurnItemId.make("item-1"),
+          title: "Kickoff decision",
+        });
         const createReceipt = yield* admission.admit(
-          makeCommandEnvelope("req-create-1", ChapterCreateMarkCommand, null, {
-            conversationId: CONV_MAIN,
-            bindingId: BIND_1,
-            turnItemId: "item-1",
-            title: "Kickoff decision",
-          }),
-          createHandler(
-            makeCommandEnvelope("req-create-1", ChapterCreateMarkCommand, null, {
-              conversationId: CONV_MAIN,
-              bindingId: BIND_1,
-              turnItemId: "item-1",
-              title: "Kickoff decision",
-            }),
-          ),
+          createEnvelope,
+          ChapterService.buildChapterCommandWrite(createEnvelope),
         );
         expect(createReceipt.outcome.kind).toBe("success");
         if (createReceipt.outcome.kind !== "success") {
@@ -271,20 +264,14 @@ describe("Exodus chapter store & service", () => {
           actualVersion: 1,
         });
 
-        const renameHandler = ChapterService.chapterCommandHandlers.get(ChapterRenameMarkCommand)!;
-        const renameEnvelope = makeCommandEnvelope(
-          "req-rename-1",
-          ChapterRenameMarkCommand,
-          EntityVersion.make(1),
-          {
-            anchorId: createdAnchor.anchorId,
-            title: "Kickoff architecture decision",
-            expectedVersion: 1,
-          },
-        );
+        const renameEnvelope = makeCommandEnvelope("req-rename-1", ChapterRenameMarkCommand, {
+          anchorId: AnchorId.make(createdAnchor.anchorId),
+          title: "Kickoff architecture decision",
+          expectedVersion: EntityVersion.make(1),
+        });
         const renamedReceipt = yield* admission.admit(
           renameEnvelope,
-          renameHandler(renameEnvelope),
+          ChapterService.buildChapterCommandWrite(renameEnvelope),
         );
         expect(renamedReceipt.outcome.kind).toBe("success");
         if (renamedReceipt.outcome.kind !== "success") {
@@ -295,17 +282,14 @@ describe("Exodus chapter store & service", () => {
         expect(renamedAnchor.title).toBe("Kickoff architecture decision");
 
         // Soft-delete preserves SQLite tombstone while removing from active list.
-        const deleteHandler = ChapterService.chapterCommandHandlers.get(ChapterDeleteMarkCommand)!;
-        const deleteEnvelope = makeCommandEnvelope(
-          "req-delete-1",
-          ChapterDeleteMarkCommand,
-          EntityVersion.make(2),
-          {
-            anchorId: createdAnchor.anchorId,
-            expectedVersion: 2,
-          },
+        const deleteEnvelope = makeCommandEnvelope("req-delete-1", ChapterDeleteMarkCommand, {
+          anchorId: AnchorId.make(createdAnchor.anchorId),
+          expectedVersion: EntityVersion.make(2),
+        });
+        yield* admission.admit(
+          deleteEnvelope,
+          ChapterService.buildChapterCommandWrite(deleteEnvelope),
         );
-        yield* admission.admit(deleteEnvelope, deleteHandler(deleteEnvelope));
 
         const active = yield* service.listConversationAnchors(CONV_MAIN);
         expect(active).toEqual([]);

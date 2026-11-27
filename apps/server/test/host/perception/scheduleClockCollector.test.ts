@@ -147,10 +147,11 @@ it("keeps the latest occurrence on overflow and records exactly the skipped occu
     },
   });
   const latest = { ...config, catchup: "latest_snapshot" } as const;
+  assert.isNotNull(overflow.historyGap);
   assert.deepEqual(planDueScheduleOccurrences(latest, null, utc(fifth)), {
     ...overflow,
     historyGap: {
-      ...overflow.historyGap,
+      ...overflow.historyGap!,
       reason: "Latest snapshot skipped earlier scheduled occurrences",
     },
   });
@@ -234,7 +235,8 @@ it.effect("commits a schedule gap and fact to SQLite, then resumes from its dura
       [fifth, sixth],
     );
     assert.isTrue(page.facts.every((fact) => fact.trustTier === "host_local"));
-    assert.deepEqual(page.coverage.gaps, [batch.coverageInterval.historyGap]);
+    assert.isNotNull(batch.coverageInterval.historyGap);
+    assert.deepEqual(page.coverage.gaps, [batch.coverageInterval.historyGap!]);
     assert.isTrue(page.coverage.hasHistoryGap);
   }).pipe(Effect.provide(memoryLedger)),
 );

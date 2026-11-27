@@ -217,10 +217,10 @@ export {
   emptyObservationProjectionState,
   foldObservationProjectionStream,
   type ObservationProjectionSnapshot,
-  type ObservationProjectionSnapshotPage,
   type ObservationProjectionState,
   type ObservationProjectionStreamItem,
 } from "./observation/state.ts";
+export type { ObservationProjectionSnapshotPage } from "@exodus/contracts/exodus";
 export {
   classifyObservationRuleLifecycle,
   classifySuppressedDelivery,

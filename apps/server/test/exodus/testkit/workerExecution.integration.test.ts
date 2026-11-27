@@ -19,6 +19,7 @@ import {
   ExecutionSnapshotId,
   RequestId,
   Revision,
+  SetBotSkillsConfigCommand,
   StartWorkerResult,
   ToolId,
   WorkAnswerRuntimeRequestCommand,
@@ -193,7 +194,6 @@ it.live("runs protected Workers in a granted target project from active and idle
       yield* bots.setSkillEnabled({
         botId: bot.botId,
         enabled: false,
-        actor: { kind: "user" },
         skillId: deriveBotSkillId({
           scope: "project",
           projectId,
@@ -232,7 +232,6 @@ it.live("runs protected Workers in a granted target project from active and idle
       const unlaunched = yield* main.dispatch({
         command: WorkStartWorkerCommand,
         requestId: RequestId.make("cancel-before-launch"),
-        expectedVersion: null,
         payload: {
           origin: {
             bindingId,
@@ -254,7 +253,6 @@ it.live("runs protected Workers in a granted target project from active and idle
       const earlyCancel = yield* main.dispatch({
         command: WorkCancelCommand,
         requestId: RequestId.make("cancel-before-launch-confirm"),
-        expectedVersion: prelaunch.workItem.version,
         payload: {
           workItemId: prelaunch.workItem.workItemId,
           expectedVersion: prelaunch.workItem.version,
@@ -282,13 +280,13 @@ it.live("runs protected Workers in a granted target project from active and idle
       const admission = yield* CommandAdmission;
       const first = yield* admission.admit(
         {
-          command: "conversation.send",
+          command: SetBotSkillsConfigCommand,
           requestId: RequestId.make("worker-test-parent"),
           expectedVersion: null,
-          payload: { text: "Original Main prompt" },
+          payload: { botId: bot.botId, skills: [] },
         },
         Effect.succeed({
-          value: null,
+          value: [],
           changes: [],
           effects: [
             {
@@ -397,7 +395,6 @@ it.live("runs protected Workers in a granted target project from active and idle
       });
       const base = {
         command: WorkStartWorkerCommand,
-        expectedVersion: null,
         requestId: RequestId.make("blocked-cross-project-worker"),
         payload: {
           goal: "Target task",
@@ -464,13 +461,11 @@ it.live("runs protected Workers in a granted target project from active and idle
       const humanAnswer = {
         command: WorkAnswerRuntimeRequestCommand,
         requestId: RequestId.make("human-answers-worker"),
-        expectedVersion: null,
         payload: {
           workItemId: delegated.workItem.workItemId,
           attemptId: delegated.attempt.attemptId,
           childThreadId: delegated.childThreadId,
           runtimeRequestId,
-          actor: "user",
           response: { kind: "approval", decision: "accept" },
         },
       } satisfies CommandEnvelope;
@@ -535,10 +530,9 @@ it.live("runs protected Workers in a granted target project from active and idle
       expect(deliveries).toMatchObject([
         { kind: "result_published", observedByRunId: null, observedAt: null },
       ]);
-      for (const command of [WorkMarkUiDeliveredCommand, WorkMarkUserViewedCommand]) {
+      for (const command of [WorkMarkUiDeliveredCommand, WorkMarkUserViewedCommand] as const) {
         const receipt = yield* main.dispatch({
           command,
-          expectedVersion: null,
           requestId: RequestId.make(command),
           payload: { deliveryId: deliveries[0]!.deliveryId },
         });
@@ -679,7 +673,6 @@ it.live("runs protected Workers in a granted target project from active and idle
       const retry = yield* main.dispatch({
         command: WorkRetryCommand,
         requestId: RequestId.make("worker-retry"),
-        expectedVersion: waiting.version,
         payload: { workItemId: waiting.workItemId, expectedVersion: waiting.version },
       });
       if (retry.outcome.kind !== "success") return yield* Effect.die(JSON.stringify(retry.outcome));
@@ -695,7 +688,6 @@ it.live("runs protected Workers in a granted target project from active and idle
       const cancellation = yield* main.dispatch({
         command: WorkCancelCommand,
         requestId: RequestId.make("cancel-worker"),
-        expectedVersion: running.version,
         payload: { workItemId: running.workItemId, expectedVersion: running.version },
       });
       expect(cancellation.outcome.kind).toBe("success");
@@ -846,13 +838,11 @@ it.live("runs protected Workers in a granted target project from active and idle
             main.dispatch({
               command: WorkAnswerRuntimeRequestCommand,
               requestId: answerId,
-              expectedVersion: null,
               payload: {
                 workItemId: recovered.workItem.workItemId,
                 attemptId: recovered.attempt.attemptId,
                 childThreadId,
                 runtimeRequestId: requestId,
-                actor: "user",
                 response: { kind: "user_input", answers: { choice: color } },
               },
             }),

@@ -7,8 +7,8 @@ import {
   type CommandEnvelope,
   type CommandError,
   type ExecutionCallerContext,
+  ForkBringBackConclusionCommand,
   ForkBringBackConclusionPayload,
-  ForkBringBackConclusionResult,
   type ForkBringBackRecord,
   type ForkProjection,
   SourceId,
@@ -36,7 +36,6 @@ import {
 } from "./forkStore.ts";
 
 const decodePayload = Schema.decodeUnknownEffect(ForkBringBackConclusionPayload);
-const encodeResult = Schema.encodeEffect(ForkBringBackConclusionResult);
 
 const targetInvalidated = { _tag: "target_invalidated" } as const;
 const permissionDenied = { _tag: "permission_denied" } as const;
@@ -315,7 +314,7 @@ const appendPassiveOriginCitationInTx = Effect.fn(
 
 export const writeBringBackConclusionInTx = Effect.fn("ExodusForkBringBack.writeConclusionInTx")(
   function* (
-    envelope: CommandEnvelope,
+    envelope: CommandEnvelope<typeof ForkBringBackConclusionCommand>,
     authorization: SourceAuthorization["Service"],
     positions: TurnItemPositionStoreV2["Service"],
   ) {
@@ -380,17 +379,15 @@ export const writeBringBackConclusionInTx = Effect.fn("ExodusForkBringBack.write
       createdSourceId,
       createdAt: DateTime.formatIso(at),
     };
-    const encoded = yield* encodeResult({
-      kind: "brought_back",
-      record,
-      zeroWake: true,
-    }).pipe(Effect.mapError(() => internalFault));
-
     return {
-      value: encoded as CommandEnvelope["payload"],
-      changes: [],
+      value: {
+        kind: "brought_back" as const,
+        record,
+        zeroWake: true as const,
+      },
+      changes: [] as const,
       agentEvents,
-      effects: [],
+      effects: [] as const,
     };
   },
 );

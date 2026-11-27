@@ -29,6 +29,7 @@ import {
 } from "@exodus/contracts/exodus";
 import * as Schema from "effect/Schema";
 
+import { makeCommandEnvelope } from "../../../src/exodus/command.ts";
 import { buildObservationNotificationFeed, selectCorrelatedEventsForTarget, selectCorrelationsForEvent, selectRecentObservationEvents } from "../../../src/exodus/observation/feeds.ts";
 import {
   makeConfirmAutomationProposalEnvelope,
@@ -1182,7 +1183,6 @@ describe("client-runtime observation projections and selectors", () => {
       }),
     ).toEqual({
       requestId: RequestId.make("req-env-disc-grant"),
-      expectedVersion: null,
       command: "disclosure.grant",
       payload: {
         disclosureId,
@@ -1217,6 +1217,14 @@ describe("client-runtime observation projections and selectors", () => {
       command: "disclosure.revoke",
       payload: { disclosureId },
     });
+    expect(() =>
+      makeCommandEnvelope({
+        requestId: "req-spoof-actor",
+        expectedVersion: null,
+        command: "disclosure.revoke",
+        payload: { disclosureId, actor: { kind: "user" } } as never,
+      }),
+    ).toThrow();
     expect(() =>
       makeRevokeSourceDisclosureEnvelope({
         requestId: "req-invalid-id",

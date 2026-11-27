@@ -196,17 +196,18 @@ const observationMain = Effect.fn("ObservationFixture.main")(function* (pi: Pi) 
   });
   const botId = bot.botId;
   const conversationId = mainConversation.conversationId;
-  const grant = (command: typeof GrantBotProjectCommand | typeof RevokeBotProjectCommand) =>
-    main
-      .dispatch({
-        requestId: RequestId.make(command),
-        command,
-        expectedVersion: null,
-        payload: { botId, projectId, reason: "Observation fixture", actor: { kind: "user" } },
-      })
-      .pipe(
-        Effect.tap((receipt) => Effect.sync(() => expect(receipt.outcome.kind).toBe("success"))),
-      );
+  const grant = Effect.fn("ObservationFixture.grant")(function* (
+    command: typeof GrantBotProjectCommand | typeof RevokeBotProjectCommand,
+  ) {
+    const requestId = RequestId.make(command);
+    const payload = { botId, projectId, reason: "Observation fixture" };
+    const receipt =
+      command === GrantBotProjectCommand
+        ? yield* main.dispatch({ requestId, command, expectedVersion: null, payload })
+        : yield* main.dispatch({ requestId, command, expectedVersion: Revision.make(1), payload });
+    expect(receipt.outcome.kind).toBe("success");
+    return receipt;
+  });
   yield* grant(GrantBotProjectCommand);
   yield* sql`
     INSERT INTO exodus_execution_bindings (

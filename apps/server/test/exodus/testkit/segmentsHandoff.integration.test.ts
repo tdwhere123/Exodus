@@ -13,10 +13,15 @@ import {
 import {
   type CommandEnvelope,
   CompactionId,
+  EntityVersion,
   GrantBotProjectCommand,
   RequestId,
   RestartSummaryConfirmationCardL1,
+  Revision,
   RevokeBotProjectCommand,
+  SegmentConfirmRestartSummaryCommand,
+  SegmentRestartCommand,
+  SegmentSwitchProjectCommand,
   SegmentSwitchResult,
   type SegmentSwitchSuccess,
   type SourceRevisionRef,
@@ -202,23 +207,34 @@ it.live(
             effort: "off",
           },
         });
-        const dispatch = (
+        type SegmentHandoffCommandTag =
+          | typeof SegmentSwitchProjectCommand
+          | typeof SegmentRestartCommand
+          | typeof SegmentConfirmRestartSummaryCommand
+          | typeof GrantBotProjectCommand
+          | typeof RevokeBotProjectCommand;
+        const dispatch = <K extends SegmentHandoffCommandTag>(
           name: string,
-          expectedVersion: number | null,
-          command: string,
-          payload: Readonly<Record<string, CommandEnvelope["payload"]>> = {},
+          expectedVersion: CommandEnvelope<K>["expectedVersion"],
+          command: K,
+          payload: Omit<CommandEnvelope<K>["payload"], "botId"> = {} as Omit<
+            CommandEnvelope<K>["payload"],
+            "botId"
+          >,
         ) =>
           main.dispatch({
             requestId: RequestId.make(name),
             expectedVersion,
             command,
             payload: { botId: bot.botId, ...payload },
-          });
-        const change = Effect.fn("SegmentHandoffIntegration.change")(function* (
+          } as CommandEnvelope<K>);
+        const change = Effect.fn("SegmentHandoffIntegration.change")(function* <
+          K extends SegmentHandoffCommandTag,
+        >(
           name: string,
-          version: number | null,
-          command: string,
-          payload?: Readonly<Record<string, CommandEnvelope["payload"]>>,
+          version: CommandEnvelope<K>["expectedVersion"],
+          command: K,
+          payload?: Omit<CommandEnvelope<K>["payload"], "botId">,
         ) {
           const count = pi.endpoint.requestCount;
           const receipt = yield* dispatch(name, version, command, payload);
@@ -237,7 +253,6 @@ it.live(
           const grant = yield* dispatch(`grant-${projectId}`, null, GrantBotProjectCommand, {
             projectId,
             reason: "Allow segment execution",
-            actor: { kind: "user" },
           });
           expect(grant.outcome.kind).toBe("success");
         }
@@ -410,10 +425,9 @@ it.live(
         );
         assert(continued.kind === "switched");
         expect(continued.binding.threadId).not.toBe(authorizedRestart.binding.threadId);
-        const revoked = yield* dispatch("revoke-b", 1, RevokeBotProjectCommand, {
+        const revoked = yield* dispatch("revoke-b", Revision.make(1), RevokeBotProjectCommand, {
           projectId: projectB,
           reason: "Revoke before the first destination prompt",
-          actor: { kind: "user" },
         });
         expect(revoked.outcome.kind).toBe("success");
         const next = (yield* main.send({ botId: bot.botId, text: "Continue authorized context" }))
@@ -464,10 +478,9 @@ it.live(
             includedSources: [],
           },
         ]);
-        const revokeCurrent = yield* dispatch("revoke-a", 1, RevokeBotProjectCommand, {
+        const revokeCurrent = yield* dispatch("revoke-a", Revision.make(1), RevokeBotProjectCommand, {
           projectId: projectA,
           reason: "Revoke the active project",
-          actor: { kind: "user" },
         });
         expect(revokeCurrent.outcome.kind).toBe("success");
         const rejectedSend = yield* main
@@ -478,7 +491,7 @@ it.live(
         const personal = decodeSwitch(
           yield* change(
             "resume-in-personal",
-            continued.binding.version + 1,
+            EntityVersion.make(continued.binding.version + 1),
             "segment.switchProject",
             { projectId: null },
           ),

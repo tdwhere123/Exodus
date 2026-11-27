@@ -570,7 +570,6 @@ it.effect(
       yield* insertBaseFixtures;
       const sql = yield* SqlClient.SqlClient;
       const query = yield* ObservationQuery.ObservationQuery;
-      const decodeEvt = Schema.decodeUnknownSync(ObservationEvent);
 
       yield* sql`
         INSERT INTO exodus_source_refs (
@@ -638,6 +637,6 @@ it.effect(
       );
       expect(streamedPages.at(-1)?.kind).toBe("synchronized");
       expect(streamedPages.slice(0, -1).every((item) => item.kind === "snapshotPage")).toBe(true);
-      expect(decodeEvt(firstPage.events[0]!).eventId).toBe("obs-evt-pr");
+      expect(decodeEvent(firstPage.events[0]!).eventId).toBe("obs-evt-pr");
     }).pipe(Effect.provide(testLayer)),
 );

@@ -17,9 +17,11 @@ import {
   BindingId,
   BotId,
   BotUserCommands,
+  CommandEnvelope,
   ConversationId,
   CreateBotCommand,
   CreateBotsToolName,
+  EntityVersion,
   PERSONA_DOCUMENT_MAX_BYTES,
   RenameBotCommand,
   RequestId,
@@ -34,7 +36,6 @@ import {
   UpdateBotDefaultModelCommand,
   deriveBotSkillId,
   type BotBatchCreateResultCard,
-  type CommandEnvelope,
   type CreateBotResult,
   type ExecutionCallerContext,
   type SetMainBotResult,
@@ -191,17 +192,26 @@ const makeTestLayer = (initialProviders: ReadonlyArray<ServerProvider> = [makePi
     }),
   ).pipe(Layer.provideMerge(NodeServices.layer));
 
-const env = (
+const decodeEnvelope = Schema.decodeUnknownSync(CommandEnvelope);
+
+const env = <K extends (typeof BotUserCommands)[number]>(
   requestId: string,
-  command: string,
-  payload: CommandEnvelope["payload"],
-  expectedVersion: number | null = null,
-): CommandEnvelope => ({
-  requestId: RequestId.make(requestId),
-  expectedVersion,
-  command,
-  payload,
-});
+  command: K,
+  payload: CommandEnvelope<K>["payload"],
+  expectedVersion?: number | null,
+): CommandEnvelope<K> =>
+  (command === CreateBotCommand || command === RetryFailedBotBatchCommand
+    ? {
+        requestId: RequestId.make(requestId),
+        command,
+        payload,
+      }
+    : {
+        requestId: RequestId.make(requestId),
+        expectedVersion: expectedVersion == null ? null : EntityVersion.make(expectedVersion),
+        command,
+        payload,
+      }) as CommandEnvelope<K>;
 
 const persistUserMessageSource = Effect.fn("BotTest.persistUserMessageSource")(function* (input: {
   readonly sourceId: string;
@@ -628,17 +638,17 @@ it.effect(
       yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'
         WHERE run_id = ${mainCredential.execution.runId}`;
 
-      // Non-user actor cannot call retryFailedBatch.
-      const deniedRetry = yield* dispatch(
-        env("req:retry-bot-denied", RetryFailedBotBatchCommand, {
-          batchRequestId: batchId,
-          actor: { kind: "bot" },
+      // Spoofed actor payloads MUST fail CommandEnvelope schema decode.
+      assert.throws(() =>
+        decodeEnvelope({
+          requestId: RequestId.make("req:retry-bot-denied"),
+          command: RetryFailedBotBatchCommand,
+          payload: {
+            batchRequestId: batchId,
+            actor: { kind: "bot" },
+          },
         }),
       );
-      assert.deepEqual(deniedRetry.outcome, {
-        kind: "error",
-        error: { _tag: "permission_denied" },
-      });
 
       // Retry failed items only with fixed beta item: Alpha and Gamma are NOT duplicated!
       const retriedReceipt = yield* dispatch(
@@ -647,7 +657,6 @@ it.effect(
           items: [
             { itemKey: "beta", name: "Beta", identityColor: "blue", personaSeed: "Short seed." },
           ],
-          actor: { kind: "user" },
         }),
       );
       assert.equal(retriedReceipt.outcome.kind, "success");
@@ -782,30 +791,21 @@ it.effect(
         ],
       );
 
-      // Non-user actors MUST be denied when mutating skill config (both RPC command and service).
+      // Spoofed actor payloads MUST fail Schema decode before reaching Bot skill handlers.
       for (const actorKind of ["bot", "model", "system"] as const) {
-        const deniedCmd = yield* dispatch(
-          env(`req:skill-deny-${actorKind}`, SetBotSkillEnabledCommand, {
-            botId: bot.botId,
-            skillId: projectDeploy,
-            enabled: false,
-            actor: { kind: actorKind },
+        assert.throws(() =>
+          decodeEnvelope({
+            requestId: RequestId.make(`req:skill-deny-${actorKind}`),
+            expectedVersion: null,
+            command: SetBotSkillEnabledCommand,
+            payload: {
+              botId: bot.botId,
+              skillId: projectDeploy,
+              enabled: false,
+              actor: { kind: actorKind },
+            },
           }),
         );
-        assert.deepEqual(deniedCmd.outcome, {
-          kind: "error",
-          error: { _tag: "permission_denied" },
-        });
-
-        const deniedSvc = yield* bots
-          .setSkillEnabled({
-            botId: bot.botId,
-            skillId: projectDeploy,
-            enabled: false,
-            actor: { kind: actorKind },
-          })
-          .pipe(Effect.flip);
-        assert.deepEqual(deniedSvc, { _tag: "permission_denied" });
       }
 
       // User disables winning project-local "deploy": shadowed global "deploy" MUST NOT become effective!
@@ -814,7 +814,6 @@ it.effect(
           botId: bot.botId,
           skillId: projectDeploy,
           enabled: false,
-          actor: { kind: "user" },
         }),
       );
       assert.equal(disabled.outcome.kind, "success");
@@ -848,7 +847,6 @@ it.effect(
             { skillId: projectDeploy, enabled: true },
             { skillId: globalNotes, enabled: false },
           ],
-          actor: { kind: "user" },
         }),
       );
       assert.equal(batchSkills.outcome.kind, "success");

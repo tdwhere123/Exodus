@@ -23,7 +23,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import type { CommandAdmission } from "../admission/CommandAdmission.ts";
+import type { CommandWrite } from "../admission/CommandAdmission.ts";
 import { readBotById } from "../bots/botStore.ts";
 import {
   listBotObservationDependenciesInTx,
@@ -94,10 +94,8 @@ const decodeRestorePayload = Schema.decodeUnknownEffect(BotRestorePayload);
 const decodeArchiveImpact = Schema.decodeUnknownEffect(BotArchiveImpact);
 const decodeArchiveResult = Schema.decodeUnknownEffect(BotArchiveResult);
 const decodeRestoreResult = Schema.decodeUnknownEffect(BotRestoreResult);
-const encodeArchiveResult = Schema.encodeEffect(BotArchiveResult);
-const encodeRestoreResult = Schema.encodeEffect(BotRestoreResult);
 
-type LifecycleCommandWrite = Parameters<CommandAdmission["Service"]["admit"]>[1];
+export type LifecycleArchiveCommandTag = typeof BotArchiveCommand | typeof BotRestoreCommand;
 type PreconditionError = Extract<
   CommandError,
   {
@@ -111,7 +109,6 @@ type PreconditionError = Extract<
 >;
 
 const unavailableError: PreconditionError = { _tag: "configuration_unavailable" };
-const internalFaultError: PreconditionError = { _tag: "internal_fault" };
 
 export const botChange = (value: Bot): DomainProjectionChange => ({
   kind: "upsert",
@@ -377,23 +374,6 @@ export const restoreBotInTx = Effect.fn("ExodusLifecycle.restoreBot")(function* 
   );
 });
 
-export function resolveCommandExpectedVersion(
-  envelopeExpectedVersion: CommandEnvelope["expectedVersion"],
-  payloadExpectedVersion: EntityVersion | null | undefined,
-): Effect.Effect<EntityVersion | null, PreconditionError> {
-  if (
-    envelopeExpectedVersion !== null &&
-    payloadExpectedVersion !== undefined &&
-    payloadExpectedVersion !== null &&
-    envelopeExpectedVersion !== payloadExpectedVersion
-  ) {
-    return Effect.fail(unavailableError);
-  }
-  return Effect.succeed(
-    (payloadExpectedVersion ?? envelopeExpectedVersion) as EntityVersion | null,
-  );
-}
-
 export function mapLifecycleError(
   error: BotLifecycleError | SqlError,
 ): PreconditionError | SqlError {
@@ -412,53 +392,43 @@ export function mapLifecycleError(
   }
 }
 
-const archiveBotCommand = Effect.fn("ExodusLifecycleCommands.archive")(function* (
-  envelope: CommandEnvelope,
+export const applyArchiveBotCommand = Effect.fn("ExodusLifecycleCommands.archive")(function* (
+  envelope: CommandEnvelope<typeof BotArchiveCommand>,
 ) {
   const payload = yield* decodeArchivePayload(envelope.payload).pipe(
     Effect.mapError(() => unavailableError),
   );
-  const expectedVersion = yield* resolveCommandExpectedVersion(
-    envelope.expectedVersion,
-    payload.expectedVersion,
-  );
   const { result, changes } = yield* archiveBotInTx({
     botId: payload.botId,
     successorMainBotId: payload.successorMainBotId ?? null,
-    expectedVersion,
+    expectedVersion: payload.expectedVersion ?? null,
   }).pipe(Effect.mapError(mapLifecycleError));
-  const value = yield* encodeArchiveResult(result).pipe(
-    Effect.mapError(() => internalFaultError),
-    Effect.map((encoded) => encoded as CommandEnvelope["payload"]),
-  );
-  return { value, changes, effects: [] as const };
+  return { value: result, changes, effects: [] as const };
 });
 
-const restoreBotCommand = Effect.fn("ExodusLifecycleCommands.restore")(function* (
-  envelope: CommandEnvelope,
+export const applyRestoreBotCommand = Effect.fn("ExodusLifecycleCommands.restore")(function* (
+  envelope: CommandEnvelope<typeof BotRestoreCommand>,
 ) {
   const payload = yield* decodeRestorePayload(envelope.payload).pipe(
     Effect.mapError(() => unavailableError),
   );
-  const expectedVersion = yield* resolveCommandExpectedVersion(
-    envelope.expectedVersion,
-    payload.expectedVersion,
-  );
   const { result, changes } = yield* restoreBotInTx({
     botId: payload.botId,
-    expectedVersion,
+    expectedVersion: payload.expectedVersion ?? null,
   }).pipe(Effect.mapError(mapLifecycleError));
-  const value = yield* encodeRestoreResult(result).pipe(
-    Effect.mapError(() => internalFaultError),
-    Effect.map((encoded) => encoded as CommandEnvelope["payload"]),
-  );
-  return { value, changes, effects: [] as const };
+  return { value: result, changes, effects: [] as const };
 });
 
-export const lifecycleCommandHandlers: ReadonlyMap<
-  string,
-  (envelope: CommandEnvelope) => LifecycleCommandWrite
-> = new Map<string, (envelope: CommandEnvelope) => LifecycleCommandWrite>([
-  [BotArchiveCommand, archiveBotCommand],
-  [BotRestoreCommand, restoreBotCommand],
-]);
+export function buildArchiveLifecycleCommandWrite<K extends LifecycleArchiveCommandTag>(
+  envelope: CommandEnvelope<K>,
+): CommandWrite<K>;
+export function buildArchiveLifecycleCommandWrite(
+  envelope: CommandEnvelope<LifecycleArchiveCommandTag>,
+): CommandWrite<LifecycleArchiveCommandTag> {
+  switch (envelope.command) {
+    case BotArchiveCommand:
+      return applyArchiveBotCommand(envelope);
+    case BotRestoreCommand:
+      return applyRestoreBotCommand(envelope);
+  }
+}

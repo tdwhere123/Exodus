@@ -2,21 +2,18 @@ import {
   type CommandEnvelope,
   MainUpdateModelCommand,
   MainUpdateModelPayload,
-  MainUpdateModelResult,
+  type MainUpdateModelResult,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import type { CommandAdmission } from "../admission/CommandAdmission.ts";
+import type { CommandWrite } from "../admission/CommandAdmission.ts";
 import { updateBotDefaultModelInTx } from "../bots/botStore.ts";
 
-type MainCommandWrite = Parameters<CommandAdmission["Service"]["admit"]>[1];
-
 const decodeUpdateModel = Schema.decodeUnknownEffect(MainUpdateModelPayload);
-const encodeUpdateModelResult = Schema.encodeEffect(MainUpdateModelResult);
 
-const updateModel = Effect.fn("ExodusMainCommands.updateModel")(function* (
-  envelope: Parameters<CommandAdmission["Service"]["admit"]>[0],
+export const applyUpdateMainModelCommand = Effect.fn("ExodusMainCommands.updateModel")(function* (
+  envelope: CommandEnvelope<typeof MainUpdateModelCommand>,
 ) {
   const payload = yield* decodeUpdateModel(envelope.payload).pipe(
     Effect.mapError(() => ({ _tag: "target_invalidated" }) as const),
@@ -29,22 +26,20 @@ const updateModel = Effect.fn("ExodusMainCommands.updateModel")(function* (
   if (bot.defaultModel === null) {
     return yield* Effect.fail({ _tag: "internal_fault" } as const);
   }
-  const result: MainUpdateModelResult = {
+  const value: MainUpdateModelResult = {
     botId: bot.botId,
     version: bot.version,
     defaultModel: bot.defaultModel,
   };
-  const encoded = yield* encodeUpdateModelResult(result).pipe(
-    Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
-  );
   return {
-    value: encoded as CommandEnvelope["payload"],
+    value,
     changes,
-    effects: [],
+    effects: [] as const,
   };
 });
 
-export const mainCommandHandlers: ReadonlyMap<
-  string,
-  (envelope: Parameters<CommandAdmission["Service"]["admit"]>[0]) => MainCommandWrite
-> = new Map([[MainUpdateModelCommand, updateModel]]);
+export function buildMainModelCommandWrite(
+  envelope: CommandEnvelope<typeof MainUpdateModelCommand>,
+): CommandWrite<typeof MainUpdateModelCommand> {
+  return applyUpdateMainModelCommand(envelope);
+}

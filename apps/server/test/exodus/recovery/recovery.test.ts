@@ -2,8 +2,10 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   EventId,
+  IsoDateTime,
   MessageId,
   NodeId,
+  PositiveInt,
   ProviderInstanceId,
   ProviderSessionId,
   RunId,
@@ -14,9 +16,12 @@ import {
 } from "@exodus/contracts";
 import {
   AutomationGrantId,
+  AutomationPutGrantCommand,
   BotId,
   BindingId,
+  type CommandReceipt,
   ConversationId,
+  EntityVersion,
   ExecutionSnapshotId,
   ObservationDeliveryId,
   ObservationRuleId,
@@ -24,6 +29,9 @@ import {
   ReceiptId,
   RequestId,
   Revision,
+  WorkAttemptId,
+  WorkItemId,
+  WorkStartWorkerCommand,
   type ObservationSubscription,
 } from "@exodus/contracts/exodus";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
@@ -428,19 +436,22 @@ const seedWake = Effect.fn("RecoveryFixture.seedWake")(function* (
   const grantId = AutomationGrantId.make(`grant:${id}`);
   const grantEnvelope = {
     requestId: RequestId.make(`grant-req:${id}`),
-    command: "automation.putGrant",
+    command: AutomationPutGrantCommand,
     expectedVersion: null,
     payload: { id },
   };
   yield* insertReceipt(
     sql,
-    grantEnvelope.command,
     fingerprintRequest(grantEnvelope),
     {
       requestId: grantEnvelope.requestId,
       receiptId: ReceiptId.make(`receipt-grant:${id}`),
-      createdAt: at,
-      outcome: { kind: "success", value: { grantId } },
+      command: AutomationPutGrantCommand,
+      createdAt: IsoDateTime.make(at),
+      outcome: {
+        kind: "success",
+        value: { grantId, revision: Revision.make(1) },
+      },
     },
     { attemptId: null, nativeCommands: [] },
   );
@@ -554,6 +565,7 @@ it.effect("suppresses offline wakes by default and only admits one authorized op
           return {
             requestId: envelope.requestId,
             receiptId: ReceiptId.make("receipt:worker-mock"),
+            command: envelope.command,
             createdAt: startedAt,
             outcome: { kind: "error", error: { _tag: "internal_fault" } },
           };
@@ -594,24 +606,78 @@ it.effect("settles an unknown observation wake from a durable receipt or executi
       WHERE rule_id = ${rule.ruleId} AND channel = 'worker_execution' RETURNING delivery_id AS id
     `;
     if (admitted === undefined || unproven === undefined) return yield* Effect.die("Missing wakes");
+    const admittedAttemptId = WorkAttemptId.make(`attempt:${admitted.id}`);
+    const admittedWorkItemId = WorkItemId.make(`work:${admitted.id}`);
+    const admittedBindingId = BindingId.make(`binding:${admitted.id}`);
+    const admittedThreadId = ThreadId.make(`thread:${admitted.id}`);
     const envelope = {
       requestId: RequestId.make(`observation:${admitted.id}`),
-      command: "exodus.work.startWorker",
-      expectedVersion: null,
+      command: WorkStartWorkerCommand,
       payload: {},
     };
-    yield* insertReceipt(
-      sql,
-      envelope.command,
-      fingerprintRequest(envelope),
-      {
-        requestId: envelope.requestId,
-        receiptId: ReceiptId.make("receipt:observation-admitted"),
-        createdAt: at,
-        outcome: { kind: "success", value: null },
+    const admittedReceipt: CommandReceipt<typeof WorkStartWorkerCommand> = {
+      requestId: envelope.requestId,
+      receiptId: ReceiptId.make("receipt:observation-admitted"),
+      command: WorkStartWorkerCommand,
+      createdAt: IsoDateTime.make(at),
+      outcome: {
+        kind: "success",
+        value: {
+          workItem: {
+            workItemId: admittedWorkItemId,
+            title: null,
+            goal: "Recovered observation wake",
+            completionCondition: "Report wake execution",
+            origin: {
+              conversationId: null,
+              bindingId: null,
+              messageId: null,
+              initiator: {
+                kind: "automation",
+                deliveryId: ObservationDeliveryId.make(admitted.id),
+              },
+              audience: { kind: "bot_private", botId },
+            },
+            responsibleBotId: botId,
+            projectId: projectA,
+            currentAttemptId: admittedAttemptId,
+            result: null,
+            artifacts: [],
+            version: EntityVersion.make(1),
+            createdAt: IsoDateTime.make(at),
+            updatedAt: IsoDateTime.make(at),
+            status: "running",
+          },
+          attempt: {
+            attemptId: admittedAttemptId,
+            workItemId: admittedWorkItemId,
+            attemptOrdinal: PositiveInt.make(1),
+            bindingId: admittedBindingId,
+            childThreadId: admittedThreadId,
+            launchMode: "idle_standalone",
+            parentRunId: null,
+            delegatedTaskId: null,
+            runId: null,
+            executionSnapshotId: null,
+            phase: "accepted",
+            terminalOutcome: null,
+            result: null,
+            failureReason: null,
+            isArchivedLateResult: false,
+            version: EntityVersion.make(1),
+            createdAt: IsoDateTime.make(at),
+            updatedAt: IsoDateTime.make(at),
+          },
+          workerBindingId: admittedBindingId,
+          childThreadId: admittedThreadId,
+          projectGrantGranted: false,
+        },
       },
-      { attemptId: null, nativeCommands: [] },
-    );
+    };
+    yield* insertReceipt(sql, fingerprintRequest(envelope), admittedReceipt, {
+      attemptId: null,
+      nativeCommands: [],
+    });
 
     // Also test restoring a receiptless unknown delivery from its durable Worker attempt.
     const restoredRule = yield* seedWake("unknown-restored", true);
@@ -666,7 +732,12 @@ it.effect("settles an unknown observation wake from a durable receipt or executi
         .map((row) => ({
           id: row.id,
           status: row.id === unproven.id ? "unknown" : "admitted",
-          executionRef: row.id === restoredDelivery.id ? seededWork.attempt.attemptId : null,
+          executionRef:
+            row.id === admitted.id
+              ? admittedAttemptId
+              : row.id === restoredDelivery.id
+                ? seededWork.attempt.attemptId
+                : null,
         }))
         .sort((l, r) => (l.id < r.id ? -1 : l.id > r.id ? 1 : 0)),
     );
@@ -730,22 +801,76 @@ it.effect(
       }
       const envelope = {
         requestId: RequestId.make(`observation:${admittedId}`),
-        command: "exodus.work.startWorker",
-        expectedVersion: null,
+        command: WorkStartWorkerCommand,
         payload: {},
       };
-      yield* insertReceipt(
-        sql,
-        envelope.command,
-        fingerprintRequest(envelope),
-        {
-          requestId: envelope.requestId,
-          receiptId: ReceiptId.make("receipt:pr-watch-admitted"),
-          createdAt: at,
-          outcome: { kind: "success", value: null },
+      const prAttemptId = WorkAttemptId.make(`attempt:${admittedId}`);
+      const prWorkItemId = WorkItemId.make(`work:${admittedId}`);
+      const prBindingId = BindingId.make(`binding:${admittedId}`);
+      const prThreadId = ThreadId.make(`thread:${admittedId}`);
+      const prReceipt: CommandReceipt<typeof WorkStartWorkerCommand> = {
+        requestId: envelope.requestId,
+        receiptId: ReceiptId.make("receipt:pr-watch-admitted"),
+        command: WorkStartWorkerCommand,
+        createdAt: IsoDateTime.make(at),
+        outcome: {
+          kind: "success",
+          value: {
+            workItem: {
+              workItemId: prWorkItemId,
+              title: null,
+              goal: "PR watch recovery",
+              completionCondition: "Report PR watch",
+              origin: {
+                conversationId: null,
+                bindingId: null,
+                messageId: null,
+                initiator: {
+                  kind: "automation",
+                  deliveryId: ObservationDeliveryId.make(admittedId),
+                },
+                audience: { kind: "bot_private", botId },
+              },
+              responsibleBotId: botId,
+              projectId: null,
+              currentAttemptId: prAttemptId,
+              result: null,
+              artifacts: [],
+              version: EntityVersion.make(1),
+              createdAt: IsoDateTime.make(at),
+              updatedAt: IsoDateTime.make(at),
+              status: "running",
+            },
+            attempt: {
+              attemptId: prAttemptId,
+              workItemId: prWorkItemId,
+              attemptOrdinal: PositiveInt.make(1),
+              bindingId: prBindingId,
+              childThreadId: prThreadId,
+              launchMode: "idle_standalone",
+              parentRunId: null,
+              delegatedTaskId: null,
+              runId: null,
+              executionSnapshotId: null,
+              phase: "accepted",
+              terminalOutcome: null,
+              result: null,
+              failureReason: null,
+              isArchivedLateResult: false,
+              version: EntityVersion.make(1),
+              createdAt: IsoDateTime.make(at),
+              updatedAt: IsoDateTime.make(at),
+            },
+            workerBindingId: prBindingId,
+            childThreadId: prThreadId,
+            projectGrantGranted: false,
+          },
         },
-        { attemptId: null, nativeCommands: [] },
-      );
+      };
+      yield* insertReceipt(sql, fingerprintRequest(envelope), prReceipt, {
+        attemptId: null,
+        nativeCommands: [],
+      });
       const startedAt = "2026-11-26T00:00:05.000Z";
       yield* TestClock.setTime(Date.parse(startedAt));
       assert.include(yield* reconcileObservationSubscriptionsOnStartup(startedAt), {

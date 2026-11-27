@@ -15,7 +15,7 @@ import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ProviderRuntimeRecoveryService } from "../../../../src/orchestration-v2/reactions/ProviderRuntimeRecoveryService.ts";
 import { admitRoomMessage, readRoomCommandReplay } from "../../../../src/exodus/rooms/admission/roomAdmission.ts";
-import { roomDeliveryCommandHandlers } from "../../../../src/exodus/rooms/delivery/roomDeliveryCommands.ts";
+import { dispatchRoomDeliveryCommand } from "../../../../src/exodus/rooms/delivery/roomDeliveryCommands.ts";
 import {
   listRoomTimelineMessages,
   selectOfficialRoomHistoryForContext,
@@ -272,10 +272,9 @@ it.live.each(crashWindows)("recovers a real SIGKILL %s", (phase) =>
         assert.equal(cedarDelivery?.status, "unknown");
         assert.equal(cedarDelivery?.effectStatus, "cancelled");
         assert.equal(cedarDelivery?.attemptCount, 1);
-        const retry = yield* roomDeliveryCommandHandlers.get(RoomRetryDeliveryCommand)!({
+        const retry = yield* dispatchRoomDeliveryCommand({
           command: RoomRetryDeliveryCommand,
           requestId: RequestId.make("recover-lazy-room-delivery"),
-          expectedVersion: null,
           payload: { roomId, deliveryId: cedarDelivery!.deliveryId },
         });
         assert.equal(retry.outcome.kind, "success");
