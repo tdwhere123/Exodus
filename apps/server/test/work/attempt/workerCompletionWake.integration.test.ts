@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
 import { SetBotSkillsConfigCommand } from "@exodus/contracts/bot";
-import { ExecutionSnapshotId, type OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import { ExecutionSnapshotId, ToolId, type OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import {
   BindingId, CommandId, MessageId, ObservationDeliveryId, PositiveInt, ProjectId, RequestId,
   Revision, ThreadId, type BotId,
@@ -18,14 +18,16 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
+import { resolveExecutionWorkspace } from "../../../src/execution/binding/executionStart.ts";
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
 import { readWorkAttemptByChildThreadInTx } from "../../../src/work/item/workStore.ts";
+import { ManagedProjectFolders } from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
-import { grantProject } from "../../access/session/Authorization.testkit.ts";
+import { grantProject, insertBinding } from "../../access/session/Authorization.testkit.ts";
 import { productionPiLayer } from "../../testkit/execution/executionRuntime.testkit.ts";
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "../../testkit/pi/piTestHarness.ts";
 
@@ -69,11 +71,15 @@ const waitForWork = Effect.fn("WorkerCompletionTest.waitForWork")(
   Effect.timeout("15 seconds"),
 );
 
-const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (pi: PiHarness) {
+const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
+  pi: PiHarness,
+  projectless: boolean,
+) {
   const orchestration = yield* OrchestratorV2;
   const bots = yield* BotService;
   const projects = yield* ProjectService;
   const sql = yield* SqlClient.SqlClient;
+  const managed = yield* ManagedProjectFolders;
   const model = { instanceId: pi.instanceId, model: "local-contract/baseline", effort: "off" } as const;
   yield* projects.create({
     projectId, workspaceRoot: pi.cwd, title: "Completion project",
@@ -84,23 +90,33 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (pi:
   });
   const conversationId = mainConversation.conversationId;
   yield* grantProject("completion-grant", { botId: bot.botId, projectId });
+  const snapshotId = ExecutionSnapshotId.make("completion-parent-snapshot");
+  const originProjectId = projectless ? null : projectId;
+  const nativeProjectId = projectless ? (yield* managed.ensureScratchProject).projectId : projectId;
+  yield* orchestration.dispatch({
+    type: "thread.create", commandId: CommandId.make("create-completion-thread"),
+    threadId, projectId: nativeProjectId, title: "Completion Main", modelSelection: model,
+    runtimeMode: "full-access", interactionMode: "default", branch: null, worktreePath: null,
+    createdBy: "user", creationSource: "web",
+  });
+  const { thread } = yield* orchestration.getThreadProjection(threadId);
+  const { workspaceIdentity } = yield* resolveExecutionWorkspace(
+    { snapshotId, bindingId, t3ThreadId: threadId, projectId: originProjectId, modelSelection: model },
+    thread,
+    managed.isScratchProject,
+  );
   yield* sql`
     INSERT INTO exodus_execution_bindings (
       binding_id, conversation_id, bot_id, kind, generation, project_id, cwd, thread_id,
       status, version, created_at, updated_at
-    ) VALUES (${bindingId}, ${conversationId}, ${bot.botId}, 'bot_main', 1, ${projectId},
-      ${pi.cwd}, ${threadId}, 'valid', 1, ${now}, ${now})
+    ) VALUES (${bindingId}, ${conversationId}, ${bot.botId}, 'bot_main', 1, ${originProjectId},
+      ${workspaceIdentity.cwd}, ${threadId}, 'valid', 1, ${now}, ${now})
   `;
   yield* sql`
     INSERT INTO exodus_current_bindings
       (binding_id, conversation_id, bot_id, binding_kind, scope_project_id, version, updated_at)
     VALUES (${bindingId}, ${conversationId}, ${bot.botId}, 'bot_main', NULL, 1, ${now})
   `;
-  yield* orchestration.dispatch({
-    type: "thread.create", commandId: CommandId.make("create-completion-thread"),
-    threadId, projectId, title: "Completion Main", modelSelection: model, runtimeMode: "full-access",
-    interactionMode: "default", branch: null, worktreePath: null, createdBy: "user", creationSource: "web",
-  });
   const admission = yield* CommandAdmission;
   const receipt = yield* admission.admit({
     command: SetBotSkillsConfigCommand,
@@ -111,9 +127,8 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (pi:
     effects: [{
       threadId,
       snapshot: {
-        snapshotId: ExecutionSnapshotId.make("completion-parent-snapshot"),
-        bindingId, bindingGeneration: PositiveInt.make(1), conversationId, projectId, t3ThreadId: threadId,
-        modelSelection: model, workspaceIdentity: { cwd: pi.cwd, cwdSource: "projectRoot", trackedRoots: [], extraRoots: [] },
+        snapshotId, bindingId, bindingGeneration: PositiveInt.make(1), conversationId,
+        projectId: originProjectId, t3ThreadId: threadId, modelSelection: model, workspaceIdentity,
         allowedToolIds: [], allowedSkillIds: [], toolPolicyRevision: Revision.make(1), createdAt: now,
       },
       request: {
@@ -172,15 +187,21 @@ const admitAutomationWorker = Effect.fn("WorkerCompletionTest.admitAutomation")(
   return yield* decodeWorker(receipt.outcome.value);
 });
 
+const wakeScenarios = [
+  "single", "coalesced", "clear", "resume", "archived bot", "archived conversation", "automation",
+  "switched Main segment", "projectless origin", "revoked cross-project grant",
+] as const;
+
 const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* (
-  scenario: "single" | "coalesced" | "clear" | "resume" | "archived bot" | "archived conversation" | "automation",
+  scenario: (typeof wakeScenarios)[number],
   pi: PiHarness,
   parentEntered: Promise<void>,
   workersEntered: Promise<void>,
   releaseParent: () => void,
   releaseWorkers: () => void,
 ) {
-  const bot = yield* startParent(pi);
+  const projectless = scenario === "projectless origin" || scenario === "revoked cross-project grant";
+  const bot = yield* startParent(pi, projectless);
   yield* runDaemonWithOptions({ concurrency: 8 }).pipe(Effect.forkScoped);
   yield* Effect.promise(() => parentEntered).pipe(Effect.timeout("15 seconds"));
   const orchestration = yield* OrchestratorV2;
@@ -226,17 +247,36 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
       WHERE thread_id = ${threadId}
     `;
   }
+  if (scenario === "switched Main segment") {
+    const nextBindingId = BindingId.make("next-completion-binding");
+    yield* insertBinding({
+      bindingId: nextBindingId, conversationId: caller.conversationId, botId: bot.botId,
+      kind: "bot_main", generation: 2, projectId, threadId: ThreadId.make("next-main-segment"),
+    });
+    yield* sql`
+      UPDATE exodus_current_bindings SET binding_id = ${nextBindingId}, version = version + 1
+      WHERE binding_id = ${bindingId}
+    `;
+  }
+  if (scenario === "revoked cross-project grant") {
+    yield* sql`
+      UPDATE exodus_bot_project_grants SET status = 'revoked', revision = revision + 1
+      WHERE bot_id = ${bot.botId} AND project_id = ${projectId}
+    `;
+  }
   releaseWorkers();
   for (const child of children) {
     yield* waitForWork(child);
   }
   const wakes = (state: Effect.Success<typeof readParent>) =>
     state.messages.filter((message) => message.delegatedCompletion !== undefined);
-  if (archived || scenario === "automation") {
-    const terminal = archived
+  const disposed = archived || scenario === "revoked cross-project grant";
+  if (disposed || scenario === "automation") {
+    const terminal = disposed
       ? yield* waitForParent((state) => state.subagents[0]?.completionDelivery?.state === "disposed")
       : yield* readParent;
     expect(wakes(terminal)).toHaveLength(0);
+    expect(terminal.runs.map((run) => run.id)).toEqual([parent.id]);
     if (scenario === "automation") expect(terminal.subagents).toHaveLength(0);
     expect(pi.endpoint.requests).toHaveLength(children.length + 1);
     releaseParent();
@@ -275,11 +315,16 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     state.runs.some((run) => run.userMessageId === wakeId && run.status === "completed"));
   expect(wakes(finished)).toHaveLength(1);
   const wake = finished.runs.find((run) => run.userMessageId === wakeId)!;
-  expect((yield* readExecutionSnapshot({ runId: wake.id }))?.bindingId).toBe(bindingId);
+  const snapshot = yield* readExecutionSnapshot({ runId: wake.id });
+  expect(snapshot?.bindingId).toBe(bindingId);
+  if (projectless) {
+    expect(snapshot?.projectId).toBeNull();
+    expect(snapshot?.allowedToolIds).toContain(ToolId.make("mcp__exodus__task_status"));
+  }
   expect(pi.endpoint.requests).toHaveLength(children.length + 2);
 });
 
-it.live.each(["single", "coalesced", "clear", "resume", "archived bot", "archived conversation", "automation"] as const)(
+it.live.each(wakeScenarios)(
   "delivers Worker completion through native Pi for %s",
   (scenario) => Effect.gen(function* () {
     const parentEntered = Promise.withResolvers<void>();

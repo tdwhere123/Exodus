@@ -645,8 +645,13 @@ export const appendRetryAttempt = Effect.fn("ExodusWorkState.appendRetryAttempt"
     const { workItem, existingAttempts, now } = input;
     yield* validateVersion(input.expectedVersion, workItem.version);
     if (
+      workItem.currentAttemptId === null ||
+      (workItem.status === "waiting" && workItem.waitingReason === "project_grant_approval") ||
       isTerminalWorkItemStatus(workItem.status) ||
-      !canTransitionWorkItemStatus(workItem.status, "open")
+      !canTransitionWorkItemStatus(workItem.status, "open") ||
+      !existingAttempts.some((attempt) =>
+        attempt.workItemId === workItem.workItemId && attempt.attemptId === workItem.currentAttemptId
+      )
     ) {
       return yield* failState({ _tag: "target_invalidated" });
     }

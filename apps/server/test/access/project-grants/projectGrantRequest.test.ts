@@ -13,13 +13,15 @@ import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
+  BindingId,
   EntityVersion,
   ProjectId,
   ProviderInstanceId,
   RequestId,
   RunId,
+  ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import { StartWorkerCommandResult } from "@exodus/contracts/work";
+import { StartWorkerCommandResult, WorkRetryCommand } from "@exodus/contracts/work";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -32,6 +34,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { verifyHumanReadPrincipal } from "../../../src/access/session/HumanPrincipal.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { layerWorkBotParticipant } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
+import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import { RuntimePolicyV2 } from "../../../src/execution/engine/projects/RuntimePolicy.ts";
 import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
@@ -44,6 +47,8 @@ import { ManagedProjectFolders } from "../../../src/workspace/project/store/Mana
 import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStore.ts";
 import {
   botId,
+  grantProject,
+  insertBinding,
   insertBot,
   insertConversation,
   layerWithManagedFolders,
@@ -63,7 +68,7 @@ const decodeGrantRequest = Schema.decodeUnknownSync(ProjectGrantRequest);
 const piInstanceId = ProviderInstanceId.make("pi-main");
 const fixtureTime = "2026-11-26T00:00:00.000Z";
 
-const runtimeTestLayer = Layer.unwrap(
+const makeRuntimeTestLayer = (grantChange?: "active" | "revoked") => Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "grant-req-state-" });
@@ -155,7 +160,31 @@ const runtimeTestLayer = Layer.unwrap(
     );
 
     const authAndSql = layerWithManagedFolders(folders);
-    return workLayer.pipe(
+    const worker = grantChange === undefined ? workLayer : workLayer.pipe(
+      Layer.provide(Layer.effect(CommandAdmission, Effect.gen(function* () {
+        const admission = yield* CommandAdmission;
+        const sql = yield* SqlClient.SqlClient;
+        let nextGrantStatus: typeof grantChange | undefined = grantChange;
+        return CommandAdmission.of({
+          ...admission,
+          admitInternal: (request, write) => Effect.gen(function* () {
+            const status = nextGrantStatus;
+            nextGrantStatus = undefined;
+            if (status !== undefined) {
+              yield* sql`
+                INSERT INTO exodus_bot_project_grants
+                  (bot_id, project_id, status, revision, created_at, updated_at)
+                VALUES (${botId}, ${projectB}, ${status}, 1, ${fixtureTime}, ${fixtureTime})
+                ON CONFLICT(bot_id, project_id) DO UPDATE
+                SET status = excluded.status, revision = revision + 1
+              `.pipe(Effect.orDie);
+            }
+            return yield* admission.admitInternal(request, write);
+          }),
+        });
+      }))),
+    );
+    return worker.pipe(
       Layer.provide(infra),
       Layer.provide(authAndSql),
       Layer.provideMerge(infra),
@@ -163,6 +192,8 @@ const runtimeTestLayer = Layer.unwrap(
     );
   }),
 ).pipe(Layer.provide(NodeServices.layer));
+
+const runtimeTestLayer = makeRuntimeTestLayer();
 
 const seedBotAndProject = Effect.fn("GrantRequestTest.seedBotAndProject")(function* (input?: {
   readonly includeInitialMainBinding?: boolean;
@@ -363,7 +394,7 @@ it.effect(
 );
 
 it.effect(
-  "resumes Worker dispatch as idle_standalone after origin Run completion and rejects Worker requests without granting access",
+  "resumes Worker dispatch under its completed origin Run and rejects Worker requests without granting access",
   () =>
     Effect.gen(function* () {
       yield* seedBotAndProject();
@@ -423,7 +454,6 @@ it.effect(
         yield* sql`SELECT attempt_id FROM exodus_work_attempts WHERE work_item_id = ${toRejectPending.workItem.workItemId}`,
       ).toEqual([]);
 
-      // Complete the parent Run while the remaining request waits, then approve: falls back cleanly to idle_standalone.
       yield* sql`
         UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = ${parentRunId}
       `;
@@ -441,10 +471,129 @@ it.effect(
       const attempt = yield* readWorkAttemptInTx(approved.resumedWorkItem!.currentAttemptId!);
       expect(attempt).toMatchObject({
         attemptOrdinal: 1,
-        launchMode: "idle_standalone",
-        parentRunId: null,
+        launchMode: "parent_run_delegation",
+        parentRunId,
       });
     }).pipe(Effect.provide(runtimeTestLayer)),
+);
+
+it.effect("keeps Attempt 1 behind the pending Worker grant decision after an independent grant", () =>
+  Effect.gen(function* () {
+    yield* seedBotAndProject();
+    const parentRunId = RunId.make("pending-worker-origin");
+    yield* seedMainOriginRun(parentRunId);
+    const sql = yield* SqlClient.SqlClient;
+    const work = yield* WorkService;
+    const receipt = yield* startUngrantedWorker(work, "pending-worker", parentRunId);
+    if (receipt.outcome.kind !== "success") return yield* Effect.die(receipt.outcome);
+    const pending = decodeStartResult(receipt.outcome.value);
+    if (!("kind" in pending)) return yield* Effect.die("Expected a pending Worker grant request.");
+
+    expect((yield* grantProject("independent-project-grant", { projectId: projectB })).outcome.kind)
+      .toBe("success");
+    const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+    const retry = yield* Effect.result(dispatch({
+      requestId: RequestId.make("retry-before-grant-decision"),
+      command: WorkRetryCommand,
+      expectedVersion: null,
+      payload: { workItemId: pending.workItem.workItemId, expectedVersion: pending.workItem.version },
+    }));
+    expect(retry).toMatchObject({ _tag: "Failure", failure: { _tag: "target_invalidated" } });
+    expect(yield* readWorkItemInTx(pending.workItem.workItemId)).toMatchObject({
+      status: "waiting", waitingReason: "project_grant_approval", currentAttemptId: null,
+    });
+    expect(yield* sql`
+      SELECT attempt_id FROM exodus_work_attempts WHERE work_item_id = ${pending.workItem.workItemId}
+    `).toEqual([]);
+    expect(yield* sql`
+      SELECT status FROM exodus_project_grant_requests WHERE request_id = ${pending.request.requestId}
+    `).toEqual([{ status: "pending" }]);
+  }).pipe(Effect.provide(runtimeTestLayer)),
+);
+
+it.effect.each(["active", "revoked"] as const)(
+  "reconciles a grant becoming %s between Worker preflight and admission",
+  (status) => Effect.gen(function* () {
+    yield* seedBotAndProject();
+    const parentRunId = RunId.make("grant-race-origin");
+    yield* seedMainOriginRun(parentRunId);
+    if (status === "revoked") {
+      expect((yield* grantProject("initial-project-grant", { projectId: projectB })).outcome.kind)
+        .toBe("success");
+    }
+    const work = yield* WorkService;
+    const sql = yield* SqlClient.SqlClient;
+    const requestId = "worker-grant-race";
+    const receipt = yield* startUngrantedWorker(work, requestId, parentRunId);
+    expect(receipt.outcome.kind).toBe("success");
+    if (receipt.outcome.kind !== "success") return;
+    const result = decodeStartResult(receipt.outcome.value);
+    if (status === "active") {
+      expect(result).toMatchObject({ attempt: { attemptOrdinal: 1, parentRunId } });
+      expect(yield* sql`SELECT request_id FROM exodus_project_grant_requests`).toEqual([]);
+    } else {
+      expect(result).toMatchObject({
+        kind: "project_grant_pending",
+        workItem: { waitingReason: "project_grant_approval", currentAttemptId: null },
+      });
+      expect(yield* sql`SELECT attempt_id FROM exodus_work_attempts`).toEqual([]);
+    }
+    expect(yield* startUngrantedWorker(work, requestId, parentRunId)).toEqual(receipt);
+    expect(yield* sql`
+      SELECT json_extract(outcome_json, '$.kind') AS outcome
+      FROM exodus_command_receipts WHERE request_id = ${requestId}
+    `).toEqual([{ outcome: "success" }]);
+  }).pipe(Effect.provide(makeRuntimeTestLayer(status))),
+);
+
+it.effect("supersedes a pending Main switch when the user changes from reuse to creating a segment", () =>
+  Effect.gen(function* () {
+    yield* seedBotAndProject({ includeInitialMainBinding: false });
+    const existingBindingId = BindingId.make("previous-project-segment");
+    yield* insertBinding({
+      bindingId: existingBindingId, conversationId: mainCaller.conversationId, botId,
+      kind: "bot_main", projectId: projectB, threadId: ThreadId.make("previous-project-thread"),
+    });
+    const sql = yield* SqlClient.SqlClient;
+    const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+    const switchProject = (createNew: boolean) => dispatch({
+      requestId: RequestId.make(`switch-create-new-${createNew}`),
+      command: SegmentSwitchProjectCommand,
+      expectedVersion: null,
+      payload: { botId, projectId: projectB, createNew },
+    });
+    const first = yield* switchProject(false);
+    const second = yield* switchProject(true);
+    if (first.outcome.kind !== "success" || second.outcome.kind !== "success") {
+      return yield* Effect.die("Expected both switch intents to enter grant approval.");
+    }
+    const superseded = decodeSegmentSwitch(first.outcome.value);
+    const latest = decodeSegmentSwitch(second.outcome.value);
+    if (superseded.kind !== "project_grant_pending" || latest.kind !== "project_grant_pending") {
+      return yield* Effect.die("Expected two project grant requests.");
+    }
+    expect(latest.request.requestId).not.toBe(superseded.request.requestId);
+    expect(yield* sql`
+      SELECT status, reason, version FROM exodus_project_grant_requests
+      WHERE request_id = ${superseded.request.requestId}
+    `).toEqual([{ status: "cancelled", reason: "Superseded by updated project switch request", version: 2 }]);
+    expect(yield* sql`
+      SELECT json_extract(pending_payload_json, '$.createNew') AS createNew
+      FROM exodus_project_grant_requests WHERE request_id = ${latest.request.requestId}
+    `).toEqual([{ createNew: 1 }]);
+    const approved = yield* dispatch({
+      requestId: RequestId.make("approve-updated-switch"),
+      command: ApproveProjectGrantRequestCommand,
+      payload: { requestId: latest.request.requestId, expectedVersion: latest.request.version },
+    });
+    if (approved.outcome.kind !== "success") return yield* Effect.die(approved.outcome);
+    const result = decodeApproveResult(approved.outcome.value);
+    expect(result.resumedSegmentBindingId).not.toBeNull();
+    expect(result.resumedSegmentBindingId).not.toBe(existingBindingId);
+    expect(yield* sql`
+      SELECT binding_id FROM exodus_current_bindings WHERE conversation_id = ${mainCaller.conversationId}
+    `).toEqual([{ binding_id: result.resumedSegmentBindingId }]);
+  }).pipe(Effect.provide(runtimeTestLayer)),
 );
 
 it.effect(

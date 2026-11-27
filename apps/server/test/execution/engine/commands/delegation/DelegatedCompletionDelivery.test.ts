@@ -2507,6 +2507,56 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
 it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
   "subagent follow-ups",
   (it) => {
+    it.effect("clears an open Worker completion cohort before its continuation enters the queue", () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("unmaterialized-worker-parent");
+        const runId = RunId.make("unmaterialized-worker-origin");
+        const taskId = IdAllocator.derive.delegatedTaskNode({
+          commandId: workerDelegationCommandId(ExecutionSnapshotId.make("worker:unmaterialized")),
+        });
+        yield* seedParentWithTerminalTask({
+          threadId, runId, taskId, projectId: ProjectId.make("unmaterialized-worker-project"),
+          rootNodeId: NodeId.make("unmaterialized-worker-root"), deliveryState: "pending",
+          completionWake: "always", parentRunStatus: "completed", now,
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.stop", commandId: CommandId.make("pause-before-worker-continuation"), threadId,
+        });
+        yield* orchestrator.dispatch({
+          type: "delegated_task.completion-delivery.acknowledge",
+          commandId: CommandId.make("offer-unmaterialized-worker"),
+          parentThreadId: threadId, taskId, observedByRunId: null,
+        });
+        const continuation = yield* requests.take;
+        const completion = continuation.delegatedCompletion!;
+        const before = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(before.runs[0]!.delegatedCompletion?.disposition, "open");
+        assert.equal(before.runs[0]!.delegatedCompletion?.delivery?.messageId, completion.messageId);
+        assert.lengthOf(before.runs, 1);
+        yield* orchestrator.dispatch({
+          type: "queue.clear", commandId: CommandId.make("clear-before-worker-continuation"),
+          threadId, expectedPauseVersion: before.thread.queuePause!.version,
+        });
+        const cleared = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(cleared.runs[0]!.delegatedCompletion?.disposition, "disposed");
+        assert.equal(cleared.subagents[0]!.completionDelivery?.state, "disposed");
+        yield* orchestrator.dispatch({
+          type: "message.dispatch", commandId: CommandId.make("dispatch-stale-worker-continuation"),
+          threadId, messageId: completion.messageId, text: "Worker completed",
+          attachments: [], dispatchMode: { type: "queue_after_active" },
+          createdBy: "agent", creationSource: "server",
+          delegatedCompletion: {
+            parentRunId: runId, generation: completion.generation, taskIds: [taskId],
+          },
+        }).pipe(Effect.flip);
+        yield* orchestrator.resumeQueuedRuns;
+        assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 1);
+      }),
+    );
+
     it.effect("a late unobserved read wakes a pending result without restarting", () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;

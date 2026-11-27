@@ -173,8 +173,13 @@ const make = Effect.gen(function* () {
           attached.workItem.currentAttemptId === attempt.attemptId &&
           (attached.workItem.status === "running" || attached.workItem.status === "waiting");
         const [pending] = active
-          ? yield* sql`
-            SELECT 1 FROM orchestration_v2_projection_runtime_requests request
+          ? yield* sql<{ hasAnyPendingRequest: number; needsHumanDecision: 0 | 1 }>`
+            SELECT count(*) AS hasAnyPendingRequest, COALESCE(MAX(
+              request.kind <> 'user_input'
+              OR ${attached.workItem.origin.initiator.kind} <> 'bot'
+              OR json_extract(request.payload_json, '$.escalatedToUserAt') IS NOT NULL
+            ), 0) AS needsHumanDecision
+            FROM orchestration_v2_projection_runtime_requests request
             JOIN orchestration_v2_projection_nodes node ON node.node_id = request.node_id
             WHERE request.thread_id = ${threadId} AND node.run_id = ${runId}
               AND request.status = 'pending'
@@ -183,14 +188,13 @@ const make = Effect.gen(function* () {
                 request.kind = 'user_input'
                 AND json_extract(request.payload_json, '$.responseCapability.type') = 'message'
               ))
-            LIMIT 1
           `
           : [];
-        if (!terminal || pending !== undefined) {
+        if (!terminal || (pending?.hasAnyPendingRequest ?? 0) > 0) {
           const requestChanges = active
             ? (yield* markWorkItemWaitingUserDecisionInTx({
                 workItemId: attempt.workItemId,
-                pending: pending !== undefined,
+                pending: pending?.needsHumanDecision === 1,
               })).changes
             : [];
           return {

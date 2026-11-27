@@ -10,10 +10,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 import {
   checkWorkerWakeBudget, MAX_COMPLETION_WAKES_PER_CAUSAL_ROOT, MAX_WORKER_CAUSAL_DEPTH,
-  MAX_WORKER_CAUSAL_FAN_OUT, readParentWorkerCausality,
+  MAX_WORKER_CAUSAL_FAN_OUT, readParentWorkerCausality, readWorkerFanOut,
 } from "../../../src/execution/binding/workerCausality.ts";
 import { reserveWorkerCausalityInTx } from "../../../src/work/attempt/workCausalGuards.ts";
-import { createWorkItemWithInitialAttemptInTx } from "../../../src/work/item/workStore.ts";
+import {
+  appendRetryAttemptInTx,
+  createWorkItemWithInitialAttemptInTx,
+  recordAttemptTerminalInTx,
+} from "../../../src/work/item/workStore.ts";
 import { insertBinding, insertBot, insertConversation } from "../../access/session/Authorization.testkit.ts";
 
 const sqlite = NodeSqliteClient.layer({ filename: ":memory:" });
@@ -35,7 +39,7 @@ const setup = Effect.fn("WorkerCausalityTest.setup")(function* () {
   yield* insertBinding({ bindingId, conversationId, botId, kind: "bot_main", projectId: null, threadId });
 });
 
-const create = Effect.fn("WorkerCausalityTest.create")(function* (id: string, parentRunId = root) {
+const seedAttempt = Effect.fn("WorkerCausalityTest.seedAttempt")(function* (id: string) {
   const sql = yield* SqlClient.SqlClient;
   const childBinding = BindingId.make(`binding-${id}`);
   const childThreadId = ThreadId.make(`thread-${id}`);
@@ -50,12 +54,19 @@ const create = Effect.fn("WorkerCausalityTest.create")(function* (id: string, pa
       'snapshotId', ${snapshotId}, 'bindingId', ${childBinding}, 'bindingGeneration', 1,
       't3ThreadId', ${childThreadId}))
   `;
+  return {
+    bindingId: childBinding, childThreadId, executionSnapshotId: snapshotId,
+    attemptId: WorkAttemptId.make(`attempt-${id}`), delegatedTaskId: null, now,
+  };
+});
+
+const create = Effect.fn("WorkerCausalityTest.create")(function* (id: string, parentRunId = root) {
+  const sql = yield* SqlClient.SqlClient;
+  const attempt = yield* seedAttempt(id);
   return yield* sql.withTransaction(createWorkItemWithInitialAttemptInTx({
     workItemId: WorkItemId.make(`work-${id}`), title: null, goal: "Do work",
     completionCondition: "Report", origin, responsibleBotId: botId, projectId: null,
-    bindingId: childBinding, childThreadId, launchMode: "parent_run_delegation", parentRunId,
-    delegatedTaskId: null, executionSnapshotId: snapshotId,
-    attemptId: WorkAttemptId.make(`attempt-${id}`), now,
+    ...attempt, launchMode: "parent_run_delegation", parentRunId,
   }));
 });
 
@@ -68,7 +79,9 @@ it.effect("inherits root and depth from the actual parent wake and stops at the 
     const wakeRun = RunId.make("parent-wake");
     yield* sql`
       UPDATE exodus_execution_snapshots
-      SET snapshot_json = json_set(snapshot_json, '$.workerCausality.depth', ${MAX_WORKER_CAUSAL_DEPTH})
+      SET snapshot_json = json_set(snapshot_json,
+        '$.workerCausality.depth', ${MAX_WORKER_CAUSAL_DEPTH},
+        '$.workerCausality.roots[0].depth', ${MAX_WORKER_CAUSAL_DEPTH})
       WHERE snapshot_id = ${first.attempt.executionSnapshotId}
     `;
     yield* sql`
@@ -92,9 +105,97 @@ it.effect("inherits root and depth from the actual parent wake and stops at the 
       VALUES ('wake-message', ${threadId}, ${wakeRun}, 'user', 0, ${now}, ${now},
         '{"delegatedCompletion":{"taskIds":["first-worker"]}}')
     `;
-    expect(yield* readParentWorkerCausality(wakeRun)).toEqual({ rootId: root, depth: MAX_WORKER_CAUSAL_DEPTH });
+    expect(yield* readParentWorkerCausality(wakeRun))
+      .toEqual([{ rootId: root, depth: MAX_WORKER_CAUSAL_DEPTH }]);
     const child = yield* create("recursive", wakeRun);
     expect((yield* reserveWorkerCausalityInTx(child.workItem, child.attempt, now)).value).toContain("depth");
+  }).pipe(Effect.provide(sqlite)),
+);
+
+it.effect("preserves a Bot Worker's causal reservation across a standalone retry", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* setup();
+    const first = yield* create("initial");
+    expect((yield* reserveWorkerCausalityInTx(first.workItem, first.attempt, now)).value)
+      .toBeUndefined();
+    yield* sql.withTransaction(recordAttemptTerminalInTx({
+      attemptId: first.attempt.attemptId, outcome: "failed", result: null, now,
+    }));
+    const prepared = yield* seedAttempt("standalone-retry");
+    const retry = yield* sql.withTransaction(appendRetryAttemptInTx({
+      ...prepared, workItemId: first.workItem.workItemId, expectedVersion: null,
+      launchMode: "idle_standalone", parentRunId: null,
+    }));
+    expect((yield* reserveWorkerCausalityInTx(retry.workItem, retry.attempt, now)).value)
+      .toBeUndefined();
+    expect(yield* sql`
+      SELECT json_extract(snapshot_json, '$.workerCausality.rootId') AS rootId,
+        json_extract(snapshot_json, '$.workerCausality.depth') AS depth
+      FROM exodus_execution_snapshots WHERE snapshot_id = ${prepared.executionSnapshotId}
+    `).toEqual([{ rootId: root, depth: 1 }]);
+    expect(yield* readWorkerFanOut(root)).toBe(1);
+  }).pipe(Effect.provide(sqlite)),
+);
+
+it.effect("charges a coalesced dispatch to every root and rejects it when a secondary root is full", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* setup();
+    const secondary = RunId.make("secondary-root");
+    const wakeRun = RunId.make("coalesced-wake");
+    const secondaryWorker = yield* create("secondary-only", secondary);
+    expect((yield* reserveWorkerCausalityInTx(secondaryWorker.workItem, secondaryWorker.attempt, now)).value)
+      .toBeUndefined();
+    for (let index = 2; index < MAX_WORKER_CAUSAL_FAN_OUT; index++) {
+      const worker = yield* create(`secondary-${index}`, secondary);
+      expect((yield* reserveWorkerCausalityInTx(worker.workItem, worker.attempt, now)).value)
+        .toBeUndefined();
+    }
+    yield* sql`
+      INSERT INTO exodus_execution_snapshots (snapshot_id, snapshot_json, run_id)
+      VALUES ('coalesced-snapshot', json_object(
+        'snapshotId', 'coalesced-snapshot', 'bindingId', ${bindingId},
+        'bindingGeneration', 1, 't3ThreadId', ${threadId},
+        'workerWakeRoots', json_array(
+          json_object('rootId', ${root}, 'depth', 2),
+          json_object('rootId', ${secondary}, 'depth', 1)
+        )), ${wakeRun})
+    `;
+    const child = yield* create("coalesced-child", wakeRun);
+    expect((yield* reserveWorkerCausalityInTx(child.workItem, child.attempt, now)).value)
+      .toBeUndefined();
+    expect(yield* readWorkerFanOut(root)).toBe(1);
+    expect(yield* readWorkerFanOut(secondary)).toBe(MAX_WORKER_CAUSAL_FAN_OUT);
+    expect(yield* sql`
+      SELECT json_extract(snapshot_json, '$.workerCausality.rootId') AS rootId,
+        json_array_length(snapshot_json, '$.workerCausality.roots') AS roots
+      FROM exodus_execution_snapshots WHERE snapshot_id = ${child.attempt.executionSnapshotId}
+    `).toEqual([{ rootId: root, roots: 2 }]);
+    const excess = yield* create("coalesced-excess", wakeRun);
+    expect((yield* reserveWorkerCausalityInTx(excess.workItem, excess.attempt, now)).value)
+      .toContain("fan-out");
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_subagents
+        (subagent_id, thread_id, run_id, parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
+      VALUES ('secondary-worker', ${threadId}, ${secondary}, 'root', 'pi',
+        ${secondaryWorker.attempt.childThreadId}, 'app_owned', 'completed', ${now},
+        '{"completionWake":"always"}'),
+        ('coalesced-worker', ${threadId}, ${wakeRun}, 'root', 'pi',
+        ${child.attempt.childThreadId}, 'app_owned', 'completed', ${now}, '{"completionWake":"always"}')
+    `;
+    expect(yield* checkWorkerWakeBudget(threadId, "new-coalesced-wake", ["coalesced-worker"]))
+      .toEqual({ allowed: true, roots: [{ rootId: root, depth: 3 }, { rootId: secondary, depth: 2 }] });
+    for (let index = 0; index < MAX_COMPLETION_WAKES_PER_CAUSAL_ROOT; index++) {
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_messages
+          (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
+        VALUES (${`secondary-wake-${index}`}, ${threadId}, 'user', 0, ${now}, ${now},
+          '{"delegatedCompletion":{"taskIds":["secondary-worker"]}}')
+      `;
+    }
+    expect(yield* checkWorkerWakeBudget(threadId, "new-coalesced-wake", ["coalesced-worker"]))
+      .toEqual({ allowed: false, reason: "Worker wake exceeded its causal budget." });
   }).pipe(Effect.provide(sqlite)),
 );
 

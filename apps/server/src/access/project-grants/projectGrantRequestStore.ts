@@ -232,7 +232,12 @@ export const createProjectGrantRequestInTx = Effect.fn("ProjectGrantRequestStore
     ) {
       return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
     }
+    const rawPayloadJson = yield* encodePendingPayload(input.pendingPayload).pipe(
+      Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
+    );
     const existing = yield* findExistingPendingRequestInTx(input);
+    const now = yield* resolveNow(input.now);
+    const changes: DomainProjectionChange[] = [];
     if (existing !== undefined) {
       if (
         existing.request.botId !== input.botId ||
@@ -242,19 +247,24 @@ export const createProjectGrantRequestInTx = Effect.fn("ProjectGrantRequestStore
       ) {
         return yield* Effect.fail({ _tag: "target_invalidated" } as const);
       }
-      return {
-        request: existing.request,
-        rawPayloadJson: existing.pendingPayloadJson,
-        changes: [] as const,
-      };
+      if (existing.pendingPayloadJson === rawPayloadJson) {
+        return { request: existing.request, rawPayloadJson, changes };
+      }
+      if (input.targetKind === "worker_dispatch") {
+        return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+      }
+      const cancelled = yield* decidePendingRequestInTx({
+        requestId: existing.request.requestId,
+        expectedVersion: existing.request.version,
+        status: "cancelled",
+        reason: "Superseded by updated project switch request",
+        now,
+      });
+      changes.push(...cancelled.changes);
     }
 
     const sql = yield* SqlClient.SqlClient;
-    const now = yield* resolveNow(input.now);
     const requestId = input.requestId ?? ProjectGrantRequestId.make(uuidV4Unsafe());
-    const rawPayloadJson = yield* encodePendingPayload(input.pendingPayload).pipe(
-      Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
-    );
     const [row] = yield* sql<ProjectGrantRequestRow>`
       INSERT INTO exodus_project_grant_requests (
         request_id, target_kind, bot_id, project_id, conversation_id, work_item_id,
@@ -271,7 +281,7 @@ export const createProjectGrantRequestInTx = Effect.fn("ProjectGrantRequestStore
     return {
       request,
       rawPayloadJson,
-      changes: [projectGrantRequestChange(request)] as const,
+      changes: [...changes, projectGrantRequestChange(request)],
     };
   },
 );
@@ -279,7 +289,7 @@ export const createProjectGrantRequestInTx = Effect.fn("ProjectGrantRequestStore
 const decidePendingRequestInTx = Effect.fnUntraced(function* (input: {
   readonly requestId: ProjectGrantRequestId;
   readonly expectedVersion: EntityVersion;
-  readonly status: "approved" | "rejected";
+  readonly status: "approved" | "rejected" | "cancelled";
   readonly reason: string | null;
   readonly now?: IsoDateTime;
 }): Effect.fn.Return<

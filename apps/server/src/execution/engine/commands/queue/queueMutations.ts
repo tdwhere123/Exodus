@@ -20,6 +20,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
+import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 import { isActiveRun } from "../../policy/CommandPolicy.ts";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import type {
@@ -248,6 +249,42 @@ function queueDispositionBlockReason(
   }
   return undefined;
 }
+
+const clearQueuedDeliveries = Effect.fn("Orchestrator.clearQueuedDeliveries")(function* (
+  command: UserStopDispositionCommand,
+  events: CommandDispatchContext["events"],
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "runs" | "messages" | "nodes" | "attempts" | "subagents"
+  >,
+  now: DateTime.Utc,
+  disposeDelegatedCompletionCohort: QueueMutationCommandDeps["disposeDelegatedCompletionCohort"],
+  emitQueuedRunCancellation: QueueMutationCommandDeps["emitQueuedRunCancellation"],
+) {
+  const queuedRuns = queuedRunsInDeliveryOrder(projection);
+  const queuedMessages = new Set(queuedRuns.map((run) => run.userMessageId));
+  for (const parentRun of projection.runs) {
+    const cohort = parentRun.delegatedCompletion;
+    const delivery = cohort?.delivery;
+    if (cohort?.disposition !== "open" || delivery == null) continue;
+    if (!queuedMessages.has(delivery.messageId) && !delivery.taskIds.some(isWorkerDelegationId)) {
+      continue;
+    }
+    yield* disposeDelegatedCompletionCohort({
+      command,
+      events,
+      projection,
+      parentRunId: parentRun.id,
+      disposition: "disposed",
+      now,
+      cancelQueuedDelivery: false,
+    });
+  }
+  for (const run of queuedRuns) {
+    yield* emitQueuedRunCancellation({ command, events, projection, run, now });
+  }
+  return new Set(queuedRuns.map((run) => run.id));
+});
 
 export function makeQueueMutationCommands({
   projectionStore,
@@ -496,24 +533,16 @@ export function makeQueueMutationCommands({
         reconciledSteerIds.add(item.id);
       }
     }
-    const cancelledRuns = new Set<RunId>();
-    if (clear) {
-      for (const run of queuedRunsInDeliveryOrder(projection)) {
-        for (const { parentRun } of completionCohortsForMessage(projection.runs, run.userMessageId)) {
-          yield* disposeDelegatedCompletionCohort({
-            command,
-            events,
-            projection,
-            parentRunId: parentRun.id,
-            disposition: "disposed",
-            now,
-            cancelQueuedDelivery: false,
-          });
-        }
-        yield* emitQueuedRunCancellation({ command, events, projection, run, now });
-        cancelledRuns.add(run.id);
-      }
-    }
+    const cancelledRuns = clear
+      ? yield* clearQueuedDeliveries(
+          command,
+          events,
+          projection,
+          now,
+          disposeDelegatedCompletionCohort,
+          emitQueuedRunCancellation,
+        )
+      : new Set<RunId>();
     const queuePause = { version: pause.version + 1, hold: null };
     yield* emit(
       events,

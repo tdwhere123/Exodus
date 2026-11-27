@@ -285,6 +285,14 @@ export function resolveToolExposureTier(
     return "deferred";
   }
   if (PROJECT_SCOPED_CATEGORIES.has(entry.category)) {
+    if (
+      toolName === "task_status" &&
+      PERSONA_BEARING_KINDS.has(session.kind) &&
+      session.projectId === null &&
+      session.allowedToolIds !== undefined
+    ) {
+      return "direct";
+    }
     return session.projectId !== null && session.hasActiveProjectGrant ? "deferred" : "forbidden";
   }
   return "forbidden";

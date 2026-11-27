@@ -16,6 +16,20 @@ const rebuildWorkItems = Effect.gen(function* () {
     FROM exodus_work_items
   `;
 
+  yield* sql`
+    UPDATE exodus_work_attempts
+    SET phase = 'result_committed', terminal_outcome = 'cancelled',
+        failure_reason = 'Retired user-initiated Worker cancelled during migration',
+        version = version + 1
+    WHERE phase <> 'result_committed' AND work_item_id IN (
+      SELECT work_item_id FROM exodus_work_items_backup WHERE origin_initiator_kind = 'user'
+    )
+  `;
+  yield* sql`
+    UPDATE exodus_work_items_backup
+    SET status = 'cancelled', waiting_reason = NULL, version = version + 1
+    WHERE origin_initiator_kind = 'user' AND status IN ('open', 'running', 'waiting')
+  `;
   yield* sql`DROP TABLE exodus_work_items`;
 
   yield* sql`

@@ -243,6 +243,7 @@ describe("toolExposurePolicy", () => {
       kind: "bot_main",
       projectId: null,
       isMainBot: true,
+      allowedToolIds: new Set([...ALL_MCP_CEILING].filter((id) => id !== "mcp__exodus__task_status")),
     });
     expect(
       resolveToolExposureTier(PRODUCTION_CATALOG, mainProjectless, "update_self_agreement"),
@@ -315,6 +316,20 @@ describe("toolExposurePolicy", () => {
       expect(resolveToolExposureTier(PRODUCTION_CATALOG, restricted, "exodus_start_worker")).toBe(
         "deferred",
       );
+    }
+  });
+
+  it("exposes task status directly on a projectless Bot wake with the frozen tool grant", () => {
+    for (const [allowedToolIds, tier] of [
+      [undefined, "forbidden"],
+      [new Set(["mcp__exodus__send_to_user"]), "forbidden"],
+      [new Set(["mcp__exodus__task_status"]), "direct"],
+    ] as const) {
+      const session = makeSession({ allowedToolIds });
+      expect(resolveToolExposureTier(PRODUCTION_CATALOG, session, "task_status")).toBe(tier);
+      expect(isToolListedByPolicy(PRODUCTION_CATALOG, session, "task_status", {
+        mode: "deferred", isDeferredLoaded: false,
+      })).toBe(tier === "direct");
     }
   });
 

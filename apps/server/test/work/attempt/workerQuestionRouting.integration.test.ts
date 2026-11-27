@@ -30,6 +30,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -51,12 +52,14 @@ import * as ProjectionStore from "../../../src/execution/engine/projection/Proje
 import * as QuestionReactor from "../../../src/execution/engine/reactions/DelegatedTaskQuestionReactor.ts";
 import * as ThreadSearch from "../../../src/execution/engine/streams/ThreadSearch.ts";
 import { McpInvocationContext } from "../../../src/protocol/command/McpInvocationContext.ts";
+import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import {
   layerInProcessMcpServer,
   layerThreadToolkit,
 } from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import { McpSessionRegistry } from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
+import { readWorkItemInTx } from "../../../src/work/item/workStore.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { grantProject } from "../../access/session/Authorization.testkit.ts";
 import { productionPiLayer } from "../../testkit/execution/executionRuntime.testkit.ts";
@@ -424,7 +427,7 @@ it.live("queues a protected Worker question under a hold and records its origin 
     expect(pause.hold).not.toBeNull();
     expect(pi.endpoint.requests).toHaveLength(2);
     expect((yield* readExecutionSnapshot({ runId: wake.id }))?.allowedToolIds)
-      .toContain(ToolId.make("mcp__exodus__pending_request"));
+      .toContain(ToolId.make("mcp__exodus__exodus_pending_request"));
 
     const settled = yield* waitForThread(parent.threadId, ({ thread }) => {
       const status = thread.queuePause?.hold?.steerClear.status;
@@ -545,7 +548,7 @@ it.live("delivers a human override to the active Worker and preserves the Bot's 
 
 it.live("escalates once, cancels the queued Bot wake, and lets the user answer", () =>
   withScenario("escalate", Effect.fn("WorkerQuestionTest.escalate")(function* (pi: PiHarness, controls: ScenarioControls) {
-    const { parent, parentRunId, parentState, childThreadId, orchestration } = yield* startScenario(pi, "bot", controls);
+    const { parent, parentRunId, parentState, childThreadId, worker, orchestration } = yield* startScenario(pi, "bot", controls);
     const question = yield* appendDurableQuestion(childThreadId);
     const reactor = yield* QuestionReactor.DelegatedTaskQuestionReactor;
     yield* reactor.handle(question);
@@ -567,6 +570,8 @@ it.live("escalates once, cancels the queued Bot wake, and lets the user answer",
     const readRequest = orchestration.getThreadProjection(childThreadId).pipe(
       Effect.map(({ runtimeRequests }) => runtimeRequests.find(({ id }) => id === target.requestId)),
     );
+    const readWorkItem = readWorkItemInTx(worker.workItem.workItemId);
+    expect(yield* readWorkItem).toMatchObject({ status: "running" });
     const reason = "The task did not specify a color.";
     expect((yield* call({ ...target, action: "escalate", reason })).isError).not.toBe(true);
     const escalated = yield* readRequest;
@@ -574,6 +579,16 @@ it.live("escalates once, cancels the queued Bot wake, and lets the user answer",
       status: "pending", escalatedByBotId: parent.bot.botId,
       escalatedToUserAt: expect.any(String), escalationReason: reason,
     });
+    const humanAttention = yield* Effect.gen(function* () {
+      const events = yield* OrchestrationEventStore;
+      const { commits } = yield* events.subscribeExodusCommits;
+      while (true) {
+        const item = yield* readWorkItem;
+        if (item?.status === "waiting" && item.waitingReason === "user_decision") return item;
+        yield* PubSub.take(commits);
+      }
+    }).pipe(Effect.scoped, Effect.timeout("15 seconds"));
+    expect(humanAttention.currentAttemptId).toBe(worker.attempt.attemptId);
     expect(questionWake(yield* parentState)?.status).toBe("cancelled");
     expect((yield* call({ ...target, action: "escalate", reason: "Duplicate" })).isError).not.toBe(true);
     expect(yield* readRequest).toEqual(escalated);

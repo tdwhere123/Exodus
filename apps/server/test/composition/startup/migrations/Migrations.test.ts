@@ -1825,21 +1825,59 @@ describe("migration 019 worker dispatch and automation reports", () => {
           INSERT INTO exodus_work_items (
             work_item_id, goal, completion_condition, origin_conversation_id, origin_binding_id,
             origin_initiator_kind, origin_audience_json, responsible_bot_id,
-            status, version, created_at, updated_at
+            status, waiting_reason, version, created_at, updated_at
           ) VALUES (
             'work-legacy-user', 'Legacy task', 'Done', 'conv-main', 'bind-main',
             'user', '{"kind":"bot_private","botId":"bot-1"}', 'bot-1',
-            'running', 1, ${now}, ${now}
+            'waiting', 'user_decision', 1, ${now}, ${now}
+          ), (
+            'work-legacy-completed', 'Completed task', 'Done', 'conv-main', 'bind-main',
+            'user', '{"kind":"bot_private","botId":"bot-1"}', 'bot-1',
+            'completed', NULL, 1, ${now}, ${now}
           )
+        `;
+        yield* sql`
+          INSERT INTO exodus_work_attempts (
+            attempt_id, work_item_id, attempt_ordinal, binding_id, child_thread_id,
+            launch_mode, phase, terminal_outcome, version, created_at, updated_at
+          ) VALUES (
+            'attempt-legacy-user', 'work-legacy-user', 1, 'bind-main', 'child-legacy-user',
+            'idle_standalone', 'accepted', NULL, 1, ${now}, ${now}
+          ), (
+            'attempt-legacy-completed', 'work-legacy-completed', 1, 'bind-main', 'child-legacy-completed',
+            'idle_standalone', 'result_committed', 'completed', 1, ${now}, ${now}
+          )
+        `;
+        yield* sql`
+          UPDATE exodus_work_items SET current_attempt_id =
+            CASE work_item_id WHEN 'work-legacy-user' THEN 'attempt-legacy-user'
+              ELSE 'attempt-legacy-completed' END
         `;
 
         assert.deepStrictEqual(yield* runMigrations(), [[19, "WorkerDispatchAndReports"]]);
         assert.deepEqual(
           yield* sql`
-            SELECT origin_initiator_kind, origin_initiator_bot_id, causal_depth
-            FROM exodus_work_items WHERE work_item_id = 'work-legacy-user'
+            SELECT origin_initiator_kind, origin_initiator_bot_id, causal_root_id, causal_depth,
+              status, waiting_reason, version
+            FROM exodus_work_items ORDER BY work_item_id
           `,
-          [{ origin_initiator_kind: "bot", origin_initiator_bot_id: "bot-1", causal_depth: 0 }],
+          [
+            { origin_initiator_kind: "bot", origin_initiator_bot_id: "bot-1", causal_root_id: null,
+              causal_depth: 0, status: "completed", waiting_reason: null, version: 1 },
+            { origin_initiator_kind: "bot", origin_initiator_bot_id: "bot-1", causal_root_id: null,
+              causal_depth: 0, status: "cancelled", waiting_reason: null, version: 2 },
+          ],
+        );
+        assert.deepEqual(
+          yield* sql`
+            SELECT phase, terminal_outcome, failure_reason, version
+            FROM exodus_work_attempts ORDER BY attempt_id
+          `,
+          [
+            { phase: "result_committed", terminal_outcome: "completed", failure_reason: null, version: 1 },
+            { phase: "result_committed", terminal_outcome: "cancelled",
+              failure_reason: "Retired user-initiated Worker cancelled during migration", version: 2 },
+          ],
         );
         assert.deepEqual(
           yield* sql`SELECT owner_bot_id FROM exodus_source_refs WHERE source_id = 'src-bot-priv'`,

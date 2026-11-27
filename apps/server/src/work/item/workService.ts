@@ -28,6 +28,7 @@ import type {
   CommandReceipt,
 } from "@exodus/contracts/protocol/command";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -73,6 +74,7 @@ import {
   revalidateWorkerTarget,
   verifyWorkerExplicitSources,
   verifyWorkflowStepRunningInTx,
+  workerGrantChanged,
   type PreparedWorkerAttempt,
   type WorkerActor,
 } from "../attempt/workAdmission.ts";
@@ -90,6 +92,9 @@ export { rejectWorkItemForProjectGrantInTx } from "./workStore.ts";
 const invalidated = { _tag: "target_invalidated" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
 const internalFault = { _tag: "internal_fault" } as const;
+const isWorkerGrantChanged = (cause: Cause.Cause<unknown>) =>
+  cause.reasons.length === 1 &&
+  cause.reasons.some((reason) => Cause.isDieReason(reason) && reason.defect === workerGrantChanged);
 
 export const InternalStartWorkerCommand = "internal.work.startWorker" as const;
 
@@ -235,7 +240,7 @@ const make = Effect.gen(function* () {
     yield* requireActiveBot(payload.responsibleBotId, preflight.botVersion);
     const parent = yield* resolveParent(origin, actor, preflight.parent?.runId ?? null, false);
     if (yield* hasWorkerGrant(payload.responsibleBotId, payload.projectId)) {
-      return yield* Effect.fail(invalidated);
+      return yield* Effect.die(workerGrantChanged);
     }
     yield* verifyWorkflowStepRunningInTx(actor);
     yield* revalidateWorkerTarget(
@@ -406,6 +411,39 @@ const make = Effect.gen(function* () {
     return resolveCommandReplayImpl(envelope);
   }
 
+  const admitStartWorker = Effect.fn("WorkService.admitStart")(function* (
+    requestId: RequestId,
+    payload: StartWorkerPayload,
+    actor: WorkerActor,
+  ) {
+    const prepared = yield* prepareWorkerExecution(payload, actor, false).pipe(
+      Effect.provide(runtime),
+      provideBotParticipant,
+      Effect.catchTags({ SqlError: () => Effect.fail(internalFault) }),
+    );
+    return yield* admission.admitInternal(
+      {
+        requestId,
+        command: InternalStartWorkerCommand,
+        payload,
+        encodeValue: encodeStartWorkerResultJson,
+      },
+      Effect.gen(function* () {
+        if (Result.isFailure(prepared)) return yield* Effect.fail(prepared.failure);
+        const plan = prepared.success;
+        if (plan.kind === "pending_grant") {
+          return yield* admitPendingGrantWorkerInTx(payload, plan.actor, plan.preflight);
+        }
+        return yield* admitWorkerAttempt(
+          payload,
+          actor,
+          plan.kind === "ready" ? plan.attempt : undefined,
+          authorization,
+        );
+      }).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) })),
+    );
+  });
+
   const startWorker: WorkService["Service"]["startWorker"] = Effect.fn("WorkService.startWorker")(
     function* (request, actor) {
       const payload = yield* decodePayload(StartWorkerPayload, request.payload);
@@ -427,31 +465,9 @@ const make = Effect.gen(function* () {
       const replay = yield* resolveStartWorkerReplay(request, payload);
       if (replay !== undefined) return replay;
 
-      const prepared = yield* prepareWorkerExecution(payload, actor, false).pipe(
-        Effect.provide(runtime),
-        provideBotParticipant,
-        Effect.catchTags({ SqlError: () => Effect.fail(internalFault) }),
-      );
-      const receipt = yield* admission.admitInternal(
-        {
-          requestId: request.requestId,
-          command: InternalStartWorkerCommand,
-          payload,
-          encodeValue: encodeStartWorkerResultJson,
-        },
-        Effect.gen(function* () {
-          if (Result.isFailure(prepared)) return yield* Effect.fail(prepared.failure);
-          const plan = prepared.success;
-          if (plan.kind === "pending_grant") {
-            return yield* admitPendingGrantWorkerInTx(payload, plan.actor, plan.preflight);
-          }
-          return yield* admitWorkerAttempt(
-            payload,
-            actor,
-            plan.kind === "ready" ? plan.attempt : undefined,
-            authorization,
-          );
-        }).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) })),
+      const receipt = yield* admitStartWorker(request.requestId, payload, actor).pipe(
+        Effect.catchCauseIf(isWorkerGrantChanged, () => admitStartWorker(request.requestId, payload, actor)),
+        Effect.catchCauseIf(isWorkerGrantChanged, () => Effect.fail(invalidated)),
       );
       return yield* toStartWorkerReceipt(receipt);
     },
@@ -555,19 +571,23 @@ const make = Effect.gen(function* () {
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.mapError(() => internalFault),
     );
-    if (item === undefined) return yield* Effect.fail(invalidated);
+    if (
+      item === undefined ||
+      item.currentAttemptId === null ||
+      (item.status === "waiting" && item.waitingReason === "project_grant_approval")
+    ) {
+      return yield* Effect.fail(invalidated);
+    }
     if (item.origin.conversationId === null) {
       return yield* Effect.fail({ _tag: "permission_denied" } as const);
     }
-    const previous =
-      item.currentAttemptId === null
-        ? undefined
-        : yield* readWorkAttemptInTx(item.currentAttemptId).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.mapError(() => internalFault),
-          );
+    const previous = yield* readWorkAttemptInTx(item.currentAttemptId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(() => internalFault),
+    );
+    if (previous === undefined) return yield* Effect.fail(invalidated);
     const frozen =
-      previous?.executionSnapshotId == null
+      previous.executionSnapshotId == null
         ? undefined
         : yield* readExecutionSnapshot({ snapshotId: previous.executionSnapshotId }).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
@@ -603,22 +623,21 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         if (Result.isFailure(prepared)) return yield* Effect.fail(prepared.failure);
         const currentItem = yield* readWorkItemInTx(payload.workItemId);
-        if (currentItem === undefined) return yield* Effect.fail(invalidated);
+        if (
+          currentItem === undefined ||
+          currentItem.currentAttemptId === null ||
+          (currentItem.status === "waiting" && currentItem.waitingReason === "project_grant_approval")
+        ) {
+          return yield* Effect.fail(invalidated);
+        }
         yield* requireExpectedVersion(payload.expectedVersion, currentItem.version);
-        const admitted = yield* admitWorkerAttempt(
+        return yield* admitWorkerAttempt(
           retryStartPayload,
           retryActor,
           prepared.success.kind === "ready" ? prepared.success.attempt : undefined,
           authorization,
           currentItem,
         );
-        if ("kind" in admitted.value) {
-          return yield* Effect.fail({ _tag: "permission_denied" } as const);
-        }
-        return {
-          ...admitted,
-          value: admitted.value,
-        };
       }).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) })),
     );
   });

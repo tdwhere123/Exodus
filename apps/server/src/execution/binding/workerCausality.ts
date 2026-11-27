@@ -1,4 +1,4 @@
-import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { RunId, ThreadId, WorkItemId } from "@exodus/contracts/protocol/identity";
 import { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import * as Effect from "effect/Effect";
@@ -16,13 +16,27 @@ const workerDelegationPrefix = derive.delegatedTaskNode({
 export const isWorkerDelegationId = (taskId: string): boolean =>
   taskId.startsWith(workerDelegationPrefix);
 
+type WorkerCausalRoot = { readonly rootId: string; readonly depth: number };
+
 export const readParentWorkerCausality = Effect.fn("WorkerCausality.readParent")(function* (
   parentRunId: RunId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [parent] = yield* sql<{ rootId: string; depth: number }>`
-    SELECT work.causal_root_id AS rootId,
-      COALESCE(json_extract(frozen.snapshot_json, '$.workerCausality.depth'), work.causal_depth) AS depth
+  const frozenRoots = yield* sql<WorkerCausalRoot>`
+    SELECT json_extract(root.value, '$.rootId') AS rootId,
+      MAX(json_extract(root.value, '$.depth')) AS depth
+    FROM exodus_execution_snapshots snapshot, json_each(COALESCE(
+      json_extract(snapshot.snapshot_json, '$.workerWakeRoots'),
+      json_extract(snapshot.snapshot_json, '$.workerCausality.roots')
+    )) root
+    WHERE snapshot.run_id = ${parentRunId}
+    GROUP BY rootId ORDER BY depth DESC, rootId
+  `;
+  if (frozenRoots.length > 0) return frozenRoots;
+  const inherited = yield* sql<WorkerCausalRoot>`
+    SELECT COALESCE(json_extract(causal.value, '$.rootId'), work.causal_root_id) AS rootId,
+      MAX(COALESCE(json_extract(causal.value, '$.depth'),
+        json_extract(frozen.snapshot_json, '$.workerCausality.depth'), work.causal_depth)) AS depth
     FROM exodus_execution_snapshots snapshot
     JOIN orchestration_v2_projection_runs run ON run.run_id = snapshot.run_id
     LEFT JOIN orchestration_v2_projection_messages message
@@ -41,17 +55,41 @@ export const readParentWorkerCausality = Effect.fn("WorkerCausality.readParent")
       )
     JOIN exodus_work_items work ON work.work_item_id = attempt.work_item_id
     LEFT JOIN exodus_execution_snapshots frozen ON frozen.snapshot_id = attempt.execution_snapshot_id
+    LEFT JOIN json_each(frozen.snapshot_json, '$.workerCausality.roots') causal
     WHERE snapshot.run_id = ${parentRunId} AND work.causal_root_id IS NOT NULL
-    ORDER BY depth DESC, work.causal_root_id
-    LIMIT 1
+    GROUP BY rootId ORDER BY depth DESC, rootId
   `;
-  return parent ?? { rootId: parentRunId, depth: 0 };
+  return inherited.length === 0 ? [{ rootId: parentRunId, depth: 0 }] : inherited;
+});
+
+export const readReservedWorkerCausality = Effect.fn("WorkerCausality.readReserved")(function* (
+  workItemId: WorkItemId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<WorkerCausalRoot>`
+    SELECT COALESCE(json_extract(root.value, '$.rootId'),
+      json_extract(snapshot.snapshot_json, '$.workerCausality.rootId')) AS rootId,
+      MAX(COALESCE(json_extract(root.value, '$.depth'),
+        json_extract(snapshot.snapshot_json, '$.workerCausality.depth'))) AS depth
+    FROM exodus_work_attempts attempt
+    JOIN exodus_execution_snapshots snapshot ON snapshot.snapshot_id = attempt.execution_snapshot_id
+    LEFT JOIN json_each(snapshot.snapshot_json, '$.workerCausality.roots') root
+    WHERE attempt.work_item_id = ${workItemId}
+      AND json_extract(snapshot.snapshot_json, '$.workerCausality.rootId') IS NOT NULL
+    GROUP BY rootId
+  `;
 });
 
 export const readWorkerFanOut = Effect.fn("WorkerCausality.readFanOut")(function* (rootId: string) {
   const sql = yield* SqlClient.SqlClient;
   const [count] = yield* sql<{ total: number }>`
-    SELECT count(*) AS total FROM exodus_work_items WHERE causal_root_id = ${rootId}
+    SELECT count(*) AS total FROM exodus_work_items work
+    WHERE work.causal_root_id = ${rootId} OR EXISTS (
+      SELECT 1 FROM exodus_work_attempts attempt
+      JOIN exodus_execution_snapshots snapshot ON snapshot.snapshot_id = attempt.execution_snapshot_id
+      JOIN json_each(snapshot.snapshot_json, '$.workerCausality.roots') root
+      WHERE attempt.work_item_id = work.work_item_id AND json_extract(root.value, '$.rootId') = ${rootId}
+    )
   `;
   return count?.total ?? 0;
 });
@@ -69,7 +107,12 @@ const readWorkerWakeCount = Effect.fn("WorkerCausality.readWakeCount")(function*
       AND task.run_id = attempt.parent_run_id AND task.origin = 'app_owned'
     JOIN exodus_execution_bindings binding ON binding.binding_id = work.origin_binding_id
     JOIN orchestration_v2_projection_messages message ON message.thread_id = binding.thread_id
-    WHERE work.causal_root_id = ${rootId} AND message.message_id <> ${excludingMessageId}
+    LEFT JOIN exodus_execution_snapshots frozen ON frozen.snapshot_id = attempt.execution_snapshot_id
+    WHERE message.message_id <> ${excludingMessageId}
+      AND (work.causal_root_id = ${rootId} OR EXISTS (
+        SELECT 1 FROM json_each(frozen.snapshot_json, '$.workerCausality.roots') root
+        WHERE json_extract(root.value, '$.rootId') = ${rootId}
+      ))
       AND task.subagent_id IN (
         SELECT value FROM json_each(message.payload_json, '$.delegatedCompletion.taskIds')
         UNION ALL
@@ -86,25 +129,42 @@ export const checkWorkerWakeBudget = Effect.fn("WorkerCausality.checkWakeBudget"
   taskIds: ReadonlyArray<string>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const workers = yield* sql<{ taskId: string; rootId: string | null; depth: number }>`
-    SELECT task.subagent_id AS taskId, work.causal_root_id AS rootId,
-      COALESCE(json_extract(frozen.snapshot_json, '$.workerCausality.depth'), work.causal_depth) AS depth
+  const workers = yield* sql<{
+    taskId: string;
+    rootId: string | null;
+    depth: number;
+    hasTargetAccess: 0 | 1;
+  }>`
+    SELECT task.subagent_id AS taskId,
+      CASE WHEN work.causal_root_id IS NOT NULL
+        THEN COALESCE(json_extract(root.value, '$.rootId'), work.causal_root_id) END AS rootId,
+      COALESCE(json_extract(root.value, '$.depth'),
+        json_extract(frozen.snapshot_json, '$.workerCausality.depth'), work.causal_depth) AS depth,
+      (worker.status = 'valid' AND (work.project_id IS NULL OR EXISTS (
+        SELECT 1 FROM exodus_bot_project_grants grant_row
+        WHERE grant_row.bot_id = work.responsible_bot_id AND grant_row.project_id = work.project_id
+          AND grant_row.status = 'active'
+      ))) AS hasTargetAccess
     FROM orchestration_v2_projection_subagents task
     JOIN exodus_work_attempts attempt ON attempt.child_thread_id = task.child_thread_id
       AND attempt.parent_run_id = task.run_id
     JOIN exodus_work_items work ON work.current_attempt_id = attempt.attempt_id
+    JOIN exodus_execution_bindings worker ON worker.binding_id = attempt.binding_id
     JOIN exodus_execution_snapshots frozen ON frozen.snapshot_id = attempt.execution_snapshot_id
+    LEFT JOIN json_each(frozen.snapshot_json, '$.workerCausality.roots') root
     JOIN exodus_execution_bindings origin ON origin.binding_id = work.origin_binding_id
     WHERE origin.thread_id = ${threadId} AND work.origin_initiator_kind = 'bot'
       AND task.origin = 'app_owned'
       AND json_extract(task.payload_json, '$.completionWake') = 'always'
       AND task.subagent_id IN ${sql.in(taskIds)}
   `;
-  if (workers.length !== taskIds.length) {
+  if (new Set(workers.map((worker) => worker.taskId)).size !== taskIds.length) {
     return { allowed: false, reason: "Worker wake no longer has an admitted attempt." } as const;
   }
   const roots = new Map<string, number>();
   for (const worker of workers) {
+    if (worker.hasTargetAccess !== 1)
+      return { allowed: false, reason: "Worker target project access was revoked." } as const;
     if (worker.rootId === null || worker.depth > MAX_WORKER_CAUSAL_DEPTH)
       return { allowed: false, reason: "Worker wake exceeded its causal depth." } as const;
     roots.set(worker.rootId, Math.max(worker.depth, roots.get(worker.rootId) ?? 0));

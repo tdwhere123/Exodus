@@ -100,6 +100,8 @@ export class WorkBotParticipant extends Context.Reference<WorkBotParticipantShap
 
 const invalidated = { _tag: "target_invalidated" } as const;
 const denied = { _tag: "permission_denied" } as const;
+// This signal rolls back stale preflight without recording an admission failure receipt.
+export const workerGrantChanged = Symbol("WorkerGrantChanged");
 const unavailable = { _tag: "configuration_unavailable" } as const;
 const decodeBinding = Schema.decodeUnknownEffect(ExecutionBindingProjection);
 const decodeModel = Schema.decodeUnknownEffect(ExplicitPiModelSelection);
@@ -389,20 +391,18 @@ const resolveResumeParent = Effect.fn("WorkerAdmission.resolveResumeParent")(fun
 ): Effect.fn.Return<ParentContext, typeof invalidated | SqlError, SqlClient.SqlClient> {
   if (origin === null || expectedParentRunId == null) return null;
   const sql = yield* SqlClient.SqlClient;
-  const [active] = yield* sql<{
+  const [parent] = yield* sql<{
     readonly runId: RunId;
     readonly rootNodeId: NodeId | null;
     readonly messageId: string | null;
   }>`
     SELECT run_id AS runId, json_extract(payload_json, '$.rootNodeId') AS rootNodeId,
       json_extract(payload_json, '$.userMessageId') AS messageId
-    FROM orchestration_v2_projection_runs WHERE thread_id = ${origin.threadId}
-      AND status IN ('preparing', 'starting', 'running', 'waiting')
-    ORDER BY ordinal DESC LIMIT 1
+    FROM orchestration_v2_projection_runs
+    WHERE thread_id = ${origin.threadId} AND run_id = ${expectedParentRunId}
+      AND status IN ('preparing', 'starting', 'running', 'waiting', 'completed')
   `;
-  return active !== undefined && active.runId === expectedParentRunId && active.rootNodeId !== null
-    ? active
-    : null;
+  return parent?.rootNodeId == null ? null : parent;
 });
 
 const prepareAttemptWithResolvedContext = Effect.fn("WorkerAdmission.prepareWithContext")(function* (
@@ -746,11 +746,10 @@ export const admitWorkerAttempt = Effect.fn("WorkerAdmission.admitAttempt")(func
   const needsGrant =
     payload.projectId !== null && !(yield* hasWorkerGrant(payload.responsibleBotId, payload.projectId));
   if (needsGrant) {
-    return {
-      value: { kind: "project_grant_required" as const, botId: payload.responsibleBotId, projectId: payload.projectId! },
-      changes: [] as const,
-      effects: [] as const,
-    };
+    if (actor.kind === "bot" || actor.kind === "workflow_step") {
+      return yield* Effect.die(workerGrantChanged);
+    }
+    return yield* Effect.fail(denied);
   }
   if (prepared === undefined) return yield* Effect.fail(unavailable);
   return yield* admitPreparedWorkerInTx({

@@ -73,7 +73,7 @@ const readWakeBinding = Effect.fn("ExodusSystemWake.readBinding")(function* (
   }>`
     SELECT binding.binding_id AS bindingId, binding.bot_id AS botId, binding.generation,
       COALESCE(
-        binding.status = 'valid' AND current.binding_id IS NOT NULL
+        binding.status = 'valid'
         AND binding.kind IN ('bot_main', 'bot_fork', 'room_member')
         AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
         AND conversation.conversation_id IS NOT NULL
@@ -94,7 +94,6 @@ const readWakeBinding = Effect.fn("ExodusSystemWake.readBinding")(function* (
         )), 0
       ) AS available
     FROM exodus_execution_bindings binding
-    LEFT JOIN exodus_current_bindings current ON current.binding_id = binding.binding_id
     LEFT JOIN exodus_bots bot ON bot.bot_id = binding.bot_id
     LEFT JOIN exodus_conversations conversation ON conversation.conversation_id = binding.conversation_id
     LEFT JOIN orchestration_v2_projection_threads thread ON thread.thread_id = binding.thread_id
@@ -202,7 +201,7 @@ export const prepareSystemWakeExecutionSnapshot = Effect.fn("ExodusSystemWake.pr
               ...baseline.allowedToolIds,
               ToolId.make(
                 command.delegatedCompletion === undefined
-                  ? "mcp__exodus__pending_request"
+                  ? "mcp__exodus__exodus_pending_request"
                   : "mcp__exodus__task_status",
               ),
             ]),

@@ -2,15 +2,24 @@ import { EntityVersion } from "@exodus/contracts/protocol/identity";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import type { WorkAttempt, WorkItem } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   MAX_WORKER_CAUSAL_DEPTH,
   MAX_WORKER_CAUSAL_FAN_OUT,
   readParentWorkerCausality,
+  readReservedWorkerCausality,
   readWorkerFanOut,
 } from "../../execution/binding/workerCausality.ts";
 import { readWorkItemInTx } from "../item/workStore.ts";
+
+const Root = Schema.Struct({ rootId: Schema.String, depth: Schema.Number });
+const encodeCausality = Schema.encodeEffect(Schema.fromJsonString(Schema.Struct({
+  rootId: Schema.String,
+  depth: Schema.Number,
+  roots: Schema.Array(Root),
+})));
 
 export const reserveWorkerCausalityInTx = Effect.fn("WorkerCausality.reserveDispatch")(function* (
   work: WorkItem,
@@ -19,10 +28,6 @@ export const reserveWorkerCausalityInTx = Effect.fn("WorkerCausality.reserveDisp
 ) {
   const changes: DomainProjectionChange[] = [];
   if (work.origin.initiator.kind !== "bot") return { value: undefined, changes };
-  // A retry can run independently after its original parent settled.
-  if (attempt.parentRunId === null) {
-    return { value: undefined, changes };
-  }
   const sql = yield* SqlClient.SqlClient;
   const current = yield* readWorkItemInTx(work.workItemId);
   if (
@@ -32,31 +37,49 @@ export const reserveWorkerCausalityInTx = Effect.fn("WorkerCausality.reserveDisp
   ) {
     return { value: "Worker attempt is no longer current.", changes };
   }
-  const parent = yield* readParentWorkerCausality(attempt.parentRunId);
-  const causalRootId = current.causalRootId ?? parent.rootId;
-  const causalDepth = parent.depth + 1;
-  if (current.causalRootId != null && current.causalRootId !== parent.rootId &&
-    attempt.attemptOrdinal === 1) {
+  const parentRoots = attempt.parentRunId === null
+    ? [{ rootId: current.causalRootId ?? work.workItemId, depth: Math.max(1, current.causalDepth ?? 0) }]
+    : (yield* readParentWorkerCausality(attempt.parentRunId))
+        .map(({ rootId, depth }) => ({ rootId, depth: depth + 1 }));
+  if (
+    current.causalRootId != null && attempt.attemptOrdinal === 1 &&
+    !parentRoots.some(({ rootId }) => rootId === current.causalRootId)
+  ) {
     return { value: "Worker dispatch has inconsistent causal lineage.", changes };
   }
-  if (causalDepth > MAX_WORKER_CAUSAL_DEPTH) {
-    return { value: "Worker dispatch exceeded its causal depth.", changes };
+  const priorRoots = yield* readReservedWorkerCausality(work.workItemId);
+  const reservedIds = new Set(priorRoots.map(({ rootId }) => rootId));
+  const depths = new Map(priorRoots.map(({ rootId, depth }) => [rootId, depth]));
+  if (current.causalRootId != null) {
+    reservedIds.add(current.causalRootId);
+    depths.set(current.causalRootId, Math.max(current.causalDepth ?? 0, depths.get(current.causalRootId) ?? 0));
   }
-  const alreadyReserved = current.causalRootId === causalRootId;
-  const count = yield* readWorkerFanOut(causalRootId);
-  if (count + (alreadyReserved ? 0 : 1) > MAX_WORKER_CAUSAL_FAN_OUT) {
-    return { value: "Worker dispatch exceeded its causal fan-out.", changes };
+  for (const { rootId, depth } of parentRoots) {
+    depths.set(rootId, Math.max(depth, depths.get(rootId) ?? 0));
   }
+  const roots = [...depths].map(([rootId, depth]) => ({ rootId, depth }))
+    .sort((left, right) => right.depth - left.depth || left.rootId.localeCompare(right.rootId));
+  for (const { rootId, depth } of roots) {
+    if (depth > MAX_WORKER_CAUSAL_DEPTH) {
+      return { value: "Worker dispatch exceeded its causal depth.", changes };
+    }
+    const count = yield* readWorkerFanOut(rootId);
+    if (count + (reservedIds.has(rootId) ? 0 : 1) > MAX_WORKER_CAUSAL_FAN_OUT) {
+      return { value: "Worker dispatch exceeded its causal fan-out.", changes };
+    }
+  }
+  const primary = roots[0]!;
+  const causality = yield* encodeCausality({ ...primary, roots });
   // WorkItem depth is immutable once admitted. Freeze the verified depth on the execution
   // snapshot before native dispatch, so follow-up wakes can inherit it from the actual attempt.
   yield* sql`
     UPDATE exodus_execution_snapshots
-    SET snapshot_json = json_set(snapshot_json, '$.workerCausality',
-      json_object('rootId', ${causalRootId}, 'depth', ${causalDepth}))
+    SET snapshot_json = json_set(snapshot_json, '$.workerCausality', json(${causality}))
     WHERE snapshot_id = ${attempt.executionSnapshotId} AND run_id IS NULL
       AND json_extract(snapshot_json, '$.workerCausality') IS NULL
   `;
-  if (alreadyReserved) return { value: undefined, changes };
+  if (current.causalRootId != null) return { value: undefined, changes };
+  const causalRootId = primary.rootId;
   const next: WorkItem = {
     ...current,
     causalRootId,
