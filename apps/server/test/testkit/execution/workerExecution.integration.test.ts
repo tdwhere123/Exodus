@@ -671,14 +671,64 @@ it.live("runs protected Workers in a granted target project from active and idle
         creationSource: "web",
       });
       const idleParentRunId = RunId.make("worker-idle-parent-run");
-      yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
-          run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
-        ) VALUES (
-          ${idleParentRunId}, ${idleThreadId}, 1, 'pi', 'running', ${timestamp},
-          '{"rootNodeId":"worker-idle-parent-root"}', ${pi.instanceId}
-        )
-      `;
+      const idleRootNodeId = NodeId.make("worker-idle-parent-root");
+      const idleNow = yield* DateTime.now;
+      const eventSink = yield* EventSinkV2;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("worker-idle-parent-run-created"),
+            type: "run.updated",
+            threadId: idleThreadId,
+            runId: idleParentRunId,
+            providerInstanceId: pi.instanceId,
+            occurredAt: idleNow,
+            payload: {
+              id: idleParentRunId,
+              threadId: idleThreadId,
+              ordinal: PositiveInt.make(1),
+              providerInstanceId: pi.instanceId,
+              modelSelection: initial.thread.modelSelection,
+              providerThreadId: null,
+              userMessageId: MessageId.make("worker-idle-parent-message"),
+              rootNodeId: idleRootNodeId,
+              activeAttemptId: null,
+              status: "running",
+              requestedAt: idleNow,
+              startedAt: idleNow,
+              completedAt: null,
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          },
+          {
+            id: EventId.make("worker-idle-parent-root-node"),
+            type: "node.updated",
+            threadId: idleThreadId,
+            runId: idleParentRunId,
+            nodeId: idleRootNodeId,
+            providerInstanceId: pi.instanceId,
+            occurredAt: idleNow,
+            payload: {
+              id: idleRootNodeId,
+              threadId: idleThreadId,
+              runId: idleParentRunId,
+              parentNodeId: null,
+              rootNodeId: idleRootNodeId,
+              kind: "root_turn",
+              status: "running",
+              countsForRun: true,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              runtimeRequestId: null,
+              checkpointScopeId: null,
+              startedAt: idleNow,
+              completedAt: null,
+            },
+          },
+        ],
+      });
       const idleCaller = {
         ...caller,
         bindingId: idleBindingId,
@@ -791,7 +841,6 @@ it.live("runs protected Workers in a granted target project from active and idle
       const requestId = RuntimeRequestId.make("worker-restart-question");
       const nodeId = NodeId.make("worker-restart-question-node");
       const itemId = TurnItemId.make("worker-restart-question-item");
-      const eventSink = yield* EventSinkV2;
       yield* eventSink.write({
         events: [
           {

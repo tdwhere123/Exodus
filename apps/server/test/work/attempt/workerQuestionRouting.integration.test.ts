@@ -399,8 +399,7 @@ const withScenario = <E, R>(
       releaseParent: parent.resolve,
       releaseWorker: worker.resolve,
     }).pipe(
-      Effect.provide(layerQuestions),
-      Effect.provide(productionPiLayer(pi)),
+      Effect.provide(layerQuestions.pipe(Layer.provideMerge(productionPiLayer(pi)))),
     );
   }).pipe(Effect.provide(piTestServices));
 
