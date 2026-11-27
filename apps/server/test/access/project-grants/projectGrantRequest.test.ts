@@ -263,8 +263,8 @@ it.effect(
       expect(pendingReceipt.outcome.kind).toBe("success");
       if (pendingReceipt.outcome.kind !== "success") return;
       const pending = decodeStartResult(pendingReceipt.outcome.value);
-      expect(pending.kind).toBe("project_grant_pending");
-      if (pending.kind !== "project_grant_pending") return;
+      expect("kind" in pending && pending.kind === "project_grant_pending").toBe(true);
+      if (!("kind" in pending) || pending.kind !== "project_grant_pending") return;
 
       const beforeSeq = yield* events.latestExodusSequence;
       const approveReceipt = yield* dispatch({
@@ -378,13 +378,19 @@ it.effect(
       expect(postTurnReceipt.outcome.kind).toBe("success");
       if (postTurnReceipt.outcome.kind !== "success") return;
       const postTurnPending = decodeStartResult(postTurnReceipt.outcome.value);
-      if (postTurnPending.kind !== "project_grant_pending") return;
+      expect("kind" in postTurnPending && postTurnPending.kind === "project_grant_pending").toBe(
+        true,
+      );
+      if (!("kind" in postTurnPending) || postTurnPending.kind !== "project_grant_pending") return;
 
       const toRejectReceipt = yield* startUngrantedWorker(work, "req-to-reject", parentRunId);
       expect(toRejectReceipt.outcome.kind).toBe("success");
       if (toRejectReceipt.outcome.kind !== "success") return;
       const toRejectPending = decodeStartResult(toRejectReceipt.outcome.value);
-      if (toRejectPending.kind !== "project_grant_pending") return;
+      expect("kind" in toRejectPending && toRejectPending.kind === "project_grant_pending").toBe(
+        true,
+      );
+      if (!("kind" in toRejectPending) || toRejectPending.kind !== "project_grant_pending") return;
 
       // Rejecting before granting marks both request and WorkItem rejected without writing a grant or attempt.
       const rejectReceipt = yield* dispatch({

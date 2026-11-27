@@ -373,6 +373,16 @@ export const verifyWorkerExplicitSources = Effect.fn("WorkerAdmission.verifyExpl
   },
 );
 
+const expectedResumeParentRunId = (
+  payload: StartWorkerPayload,
+  actor: FrozenWorkerDispatchActor,
+): RunId | null =>
+  payload.parentRunId !== undefined
+    ? payload.parentRunId
+    : actor.kind === "bot"
+      ? actor.runId
+      : null;
+
 const resolveResumeParent = Effect.fn("WorkerAdmission.resolveResumeParent")(function* (
   origin: OriginContext | null,
   expectedParentRunId: RunId | null | undefined,
@@ -482,7 +492,7 @@ export const prepareWorkerAttemptForGrantResume = Effect.fn(
 )(function* (payload: StartWorkerPayload, actor: FrozenWorkerDispatchActor) {
   const origin =
     payload.origin.conversationId === null ? null : yield* readWorkerOrigin(payload.origin, actor);
-  const parent = yield* resolveResumeParent(origin, payload.parentRunId);
+  const parent = yield* resolveResumeParent(origin, expectedResumeParentRunId(payload, actor));
   return yield* prepareAttemptWithResolvedContext(payload, actor, origin, parent);
 });
 
@@ -772,7 +782,7 @@ export const admitResumedWorkerAttemptInTx = Effect.fn("WorkerAdmission.admitRes
     const origin =
       payload.origin.conversationId === null ? null : yield* readWorkerOrigin(payload.origin, actor);
     yield* requireActiveBot(payload.responsibleBotId, prepared.botVersion);
-    const parent = yield* resolveResumeParent(origin, payload.parentRunId);
+    const parent = yield* resolveResumeParent(origin, expectedResumeParentRunId(payload, actor));
     if ((parent?.runId ?? null) !== (prepared.parent?.runId ?? null)) return yield* Effect.fail(invalidated);
     if (payload.projectId !== null && !(yield* hasWorkerGrant(payload.responsibleBotId, payload.projectId))) {
       return yield* Effect.fail(denied);

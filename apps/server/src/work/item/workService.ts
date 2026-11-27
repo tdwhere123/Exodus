@@ -282,6 +282,41 @@ const make = Effect.gen(function* () {
     };
   });
 
+  type PreparedWorkerState =
+    | { readonly kind: "ready"; readonly attempt: PreparedWorkerAttempt }
+    | { readonly kind: "grant_required" }
+    | {
+        readonly kind: "pending_grant";
+        readonly actor: FrozenWorkerDispatchActor;
+        readonly preflight: PendingGrantWorkerPreflight;
+      };
+
+  const prepareWorkerState = Effect.fn("WorkService.prepareState")(function* (
+    ready: boolean,
+    payload: StartWorkerPayload,
+    actor: WorkerActor,
+    retry: boolean,
+  ) {
+    if (ready) {
+      const state: PreparedWorkerState = {
+        kind: "ready",
+        attempt: yield* prepareWorkerAttempt(payload, actor, retry),
+      };
+      return state;
+    }
+    if (actor.kind === "automation" || actor.kind === "retry" || retry) {
+      const state: PreparedWorkerState = { kind: "grant_required" };
+      return state;
+    }
+    const frozenActor: FrozenWorkerDispatchActor = actor;
+    const state: PreparedWorkerState = {
+      kind: "pending_grant",
+      actor: frozenActor,
+      preflight: yield* preparePendingGrantWorkerPreflight(payload, frozenActor),
+    };
+    return state;
+  });
+
   const prepareWorkerExecution = Effect.fn("WorkService.prepare")(function* (
     payload: StartWorkerPayload,
     actor: WorkerActor,
@@ -290,26 +325,7 @@ const make = Effect.gen(function* () {
     const ready =
       payload.projectId === null ||
       (yield* hasWorkerGrant(payload.responsibleBotId, payload.projectId));
-    if (ready) {
-      return yield* Effect.result(
-        prepareWorkerAttempt(payload, actor, retry).pipe(
-          Effect.map((attempt) => ({ kind: "ready" as const, attempt })),
-        ),
-      );
-    }
-    if (actor.kind === "automation" || actor.kind === "retry" || retry) {
-      return Result.succeed({ kind: "grant_required" as const });
-    }
-    const frozenActor: FrozenWorkerDispatchActor = actor;
-    return yield* Effect.result(
-      preparePendingGrantWorkerPreflight(payload, frozenActor).pipe(
-        Effect.map((preflight) => ({
-          kind: "pending_grant" as const,
-          actor: frozenActor,
-          preflight,
-        })),
-      ),
-    );
+    return yield* Effect.result(prepareWorkerState(ready, payload, actor, retry));
   });
 
   type PrepareContext = Effect.Services<ReturnType<typeof prepareWorkerExecution>>;

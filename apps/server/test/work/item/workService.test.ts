@@ -571,8 +571,8 @@ it.effect(
       expect(pendingReceipt.outcome.kind).toBe("success");
       if (pendingReceipt.outcome.kind !== "success") return;
       const pending = decodeStartWorkerCommandResult(pendingReceipt.outcome.value);
-      expect(pending.kind).toBe("project_grant_pending");
-      if (pending.kind !== "project_grant_pending") return;
+      expect("kind" in pending && pending.kind === "project_grant_pending").toBe(true);
+      if (!("kind" in pending) || pending.kind !== "project_grant_pending") return;
       expect(pending.request).toMatchObject({
         targetKind: "worker_dispatch",
         botId: mainCaller.botId,

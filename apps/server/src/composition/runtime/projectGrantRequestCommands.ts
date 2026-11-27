@@ -48,7 +48,7 @@ const internalFault = { _tag: "internal_fault" } as const;
 
 const decodeApprovePayload = Schema.decodeUnknownEffect(ApproveProjectGrantRequestPayload);
 const decodeRejectPayload = Schema.decodeUnknownEffect(RejectProjectGrantRequestPayload);
-const approvalGrantReason = Schema.decodeUnknownSync(TrimmedNonEmptyString)(
+const approvalGrantReason = Schema.decodeSync(TrimmedNonEmptyString)(
   "Approved pending project grant request",
 );
 
