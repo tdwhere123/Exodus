@@ -1,4 +1,7 @@
-import { layerSnapshotPersonaVersions } from "../../../src/composition/runtime/runtimePorts.ts";
+import {
+  layerSnapshotPersonaVersions,
+  layerWorkerSnapshotAccess,
+} from "../../../src/composition/runtime/runtimePorts.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -37,6 +40,7 @@ export const layer = Layer.unwrap(
     return Layer.mergeAll(
       documents,
       snapshotPersonas,
+      layerWorkerSnapshotAccess,
       layerCommandHandlers.pipe(Layer.provide(documents)),
       ContextAssembler.layer.pipe(
         Layer.provide(PersonaLoader.layer),
