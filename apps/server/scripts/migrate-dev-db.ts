@@ -22,7 +22,12 @@ import { Command, Flag } from "effect/cli";
 
 import * as ProjectionStore from "../src/execution/engine/projection/ProjectionStore.ts";
 import { rebuildMessageSearch } from "../src/execution/engine/history/messageSearchIndex.ts";
-import { migrationHistoryConflicts, runMigrations } from "../src/composition/startup/migrations/Migrations.ts";
+import {
+  layerSqliteMigrator,
+  migrationHistoryConflicts,
+  runMigrations,
+} from "../src/composition/startup/migrations/Migrations.ts";
+import { layerDatabaseOwnershipLock } from "../src/host/connection/service/serverOwnership.ts";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 
 export class MigrateDevDbNotInWorktreeError extends Schema.TaggedError<MigrateDevDbNotInWorktreeError>()(
@@ -604,7 +609,9 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
       yield* sql.unsafe("PRAGMA foreign_keys = ON").unprepared;
       return yield* runMigrations();
     }).pipe(
-      Effect.provide(NodeSqliteClient.layer({ filename: snapshotPath })),
+      Effect.provide(
+        Layer.merge(NodeSqliteClient.layer({ filename: snapshotPath }), layerSqliteMigrator),
+      ),
       wrapPhase("migrate", snapshotPath),
     );
 
@@ -713,7 +720,9 @@ export const migrateDevDbCommand = Command.make(
 
 if (import.meta.main) {
   Command.run(migrateDevDbCommand, { version: "0.0.0" }).pipe(
-    Effect.provide(NodeServices.layer),
+    Effect.provide(
+      Layer.mergeAll(NodeServices.layer, layerSqliteMigrator, layerDatabaseOwnershipLock),
+    ),
     NodeRuntime.runMain,
   );
 }

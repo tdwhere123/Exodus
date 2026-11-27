@@ -22,7 +22,12 @@ import {
   workloadControlGroup,
   type ResourceSample,
 } from "../perception/telemetry/HostResources.ts";
-import { tryReserveOperationWorkspace } from "../../workspace/files/leases/workspaceLease.ts";
+
+export class OperationWorkspaceReservation extends Context.Reference<
+  ((path: Path.Path, canonicalCwd: string) => Effect.Effect<void> | null) | undefined
+>("@exodus/server/host/admission/resourceAdmission/OperationWorkspaceReservation", {
+  defaultValue: () => undefined,
+}) {}
 import {
   capOperationScope,
   drainOperationScope,
@@ -298,6 +303,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const reserveWorkspace = yield* OperationWorkspaceReservation;
   const host = (yield* HostResources).perception;
   const epoch = NodeCrypto.randomUUID();
   const guard = yield* Semaphore.make(1);
@@ -631,7 +637,11 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
         if (req.action === "launch" && op.phase === "reserved") {
           const canonical = yield* fs.realPath(req.cwd).pipe(Effect.orElseSucceed(() => null));
           const workspace =
-            canonical === null ? null : tryReserveOperationWorkspace(path, canonical);
+            canonical === null
+              ? null
+              : reserveWorkspace === undefined
+                ? Effect.void
+                : reserveWorkspace(path, canonical);
           if (workspace === null || canonical === null) {
             transition(op, "draining", "workspace_conflict");
             yield* drain(op);

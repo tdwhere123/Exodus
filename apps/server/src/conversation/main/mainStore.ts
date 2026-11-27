@@ -169,19 +169,7 @@ export const readMainRunBindingInTx = Effect.fn("ExodusMainStore.readRunBinding"
   return row === undefined ? undefined : { ...row, kind: "bot_main" as const };
 });
 
-export const hasActiveProjectGrantInTx = Effect.fn("ExodusMainStore.hasActiveGrant")(function* (
-  botId: BotId,
-  projectId: ProjectId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ readonly present: number }>`
-      SELECT 1 AS present
-      FROM exodus_bot_project_grants
-      WHERE bot_id = ${botId} AND project_id = ${projectId} AND status = 'active'
-      LIMIT 1
-    `;
-  return rows.length > 0;
-});
+export { hasActiveProjectGrantInTx } from "../../access/project-grants/ProjectGrants.ts";
 
 export const insertMainBindingInTx = Effect.fn("ExodusMainStore.insertBinding")(function* (input: {
   readonly bindingId: BindingId;

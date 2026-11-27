@@ -35,7 +35,12 @@ import { RICH_CONTENT_CHANNEL_SELECTION } from "../toolkits/content/html/tools.t
 import { BotService } from "../../../bot/identity/BotService.ts";
 import * as PersonaDocuments from "../../../bot/persona/storage/PersonaDocuments.ts";
 import { ExodusUiToolName } from "../../../content/rich/richContentService.ts";
-import { ExodusToolCategoryTag } from "../../../access/tool-policy/toolExposurePolicy.ts";
+import {
+  ExodusToolCategoryTag,
+  StartWorkerToolName,
+} from "../../../access/tool-policy/toolExposurePolicy.ts";
+
+export { StartWorkerToolName };
 
 const enabledForExecution = (toolName: string, { allowWorker }: { allowWorker: boolean }) =>
   McpToolAccess.onlyFromCallingThreadWhen(() => {
@@ -112,7 +117,6 @@ const CreateBotsTool = Tool.make(CreateBotsToolName, {
   .annotate(ExodusToolCategoryTag, "bot_management")
   .annotate(McpSchema.EnabledWhen, enabledForExecution(CreateBotsToolName, { allowWorker: false }));
 
-export const StartWorkerToolName = "exodus_start_worker";
 export const WorkerGrantRequired = Schema.Struct({
   kind: Schema.Literal("project_grant_required"),
   botId: BotId,

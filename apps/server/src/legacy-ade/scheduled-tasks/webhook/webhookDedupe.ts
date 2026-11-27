@@ -4,7 +4,9 @@ import { ScheduledTask, ScheduledTaskError } from "@exodus/contracts/legacy-ade"
 import type { ScheduledTaskId } from "@exodus/contracts/protocol/identity";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import { renderWebhookPrompt, type WebhookRequest } from "./webhookTemplate.ts";
 
@@ -309,3 +311,128 @@ export const preparePendingWebhookEntry = Effect.fn(
 
 export const dedupeError = (cause: unknown) =>
   new ScheduledTaskError({ message: "Could not persist webhook dedupe state.", cause });
+
+export const WEBHOOK_RATE_LIMIT_PER_MINUTE = 60;
+const WEBHOOK_DEDUPE_LOG_PER_MINUTE = 10;
+const WEBHOOK_FILTERED_LOG_PER_MINUTE = 10;
+
+interface RateWindow {
+  readonly accepted: ReadonlyArray<{ readonly at: number }>;
+  readonly rejectedLogged: boolean;
+}
+
+export const makeWebhookRateState = Effect.gen(function* () {
+  const webhookPermits = yield* Ref.make<ReadonlyMap<ScheduledTaskId, Semaphore.Semaphore>>(
+    new Map(),
+  );
+  const webhookRateWindows = yield* Ref.make<ReadonlyMap<string, RateWindow>>(new Map());
+  const webhookRejectedRateWindows = yield* Ref.make<ReadonlyMap<string, RateWindow>>(new Map());
+  const webhookDedupeLogWindows = yield* Ref.make<ReadonlyMap<ScheduledTaskId, ReadonlyArray<number>>>(
+    new Map(),
+  );
+  const webhookFilteredLogWindows = yield* Ref.make<
+    ReadonlyMap<ScheduledTaskId, ReadonlyArray<number>>
+  >(new Map());
+
+  const takeRateSlot = (
+    id: string,
+    nowMs: number,
+    rateWindows = webhookRateWindows,
+    reservation = { at: nowMs },
+  ) =>
+    Ref.modify(
+      rateWindows,
+      (
+        windows,
+      ): readonly [
+        "allowed" | "first_rejected" | "rejected",
+        ReadonlyMap<string, RateWindow>,
+      ] => {
+        const current = windows.get(id);
+        const recent = (current?.accepted ?? []).filter((entry) => nowMs - entry.at < 60_000);
+        if (recent.length >= WEBHOOK_RATE_LIMIT_PER_MINUTE) {
+          const first = current?.rejectedLogged !== true;
+          return [
+            first ? "first_rejected" : "rejected",
+            new Map(windows).set(id, { accepted: recent, rejectedLogged: true }),
+          ];
+        }
+        return [
+          "allowed",
+          new Map(windows).set(id, { accepted: [...recent, reservation], rejectedLogged: false }),
+        ];
+      },
+    );
+
+  const refundRejectedRateSlot = (id: string, reservation: { readonly at: number }) =>
+    Ref.update(webhookRejectedRateWindows, (windows) => {
+      const current = windows.get(id);
+      if (current === undefined) return windows;
+      return new Map(windows).set(id, {
+        ...current,
+        accepted: current.accepted.filter((entry) => entry !== reservation),
+      });
+    });
+
+  const takeDedupeLogSlot = (id: ScheduledTaskId, nowMs: number) =>
+    Ref.modify(webhookDedupeLogWindows, (windows) => {
+      const recent = (windows.get(id) ?? []).filter((at) => nowMs - at < 60_000);
+      return recent.length >= WEBHOOK_DEDUPE_LOG_PER_MINUTE
+        ? ([false, windows] as const)
+        : ([true, new Map(windows).set(id, [...recent, nowMs])] as const);
+    });
+
+  const takeFilteredLogSlot = (id: ScheduledTaskId, nowMs: number) =>
+    Ref.modify(
+      webhookFilteredLogWindows,
+      (windows): readonly [boolean, ReadonlyMap<ScheduledTaskId, ReadonlyArray<number>>] => {
+        const recent = (windows.get(id) ?? []).filter((at) => nowMs - at < 60_000);
+        return recent.length >= WEBHOOK_FILTERED_LOG_PER_MINUTE
+          ? [false, windows]
+          : [true, new Map(windows).set(id, [...recent, nowMs])];
+      },
+    );
+
+  const webhookPermit = Effect.fn("ScheduledTaskService.webhookPermit")(function* (
+    id: ScheduledTaskId,
+  ) {
+    const existing = (yield* Ref.get(webhookPermits)).get(id);
+    if (existing !== undefined) return existing;
+    const created = yield* Semaphore.make(1);
+    return yield* Ref.modify(webhookPermits, (permits) => {
+      const raced = permits.get(id);
+      return raced === undefined
+        ? [created, new Map(permits).set(id, created)]
+        : [raced, permits];
+    });
+  });
+
+  const forgetWebhookTask = (id: ScheduledTaskId) =>
+    Effect.forEach(
+      [
+        webhookRateWindows,
+        webhookRejectedRateWindows,
+        webhookDedupeLogWindows,
+        webhookFilteredLogWindows,
+        webhookPermits,
+      ],
+      (ref) =>
+        Ref.update(ref as Ref.Ref<ReadonlyMap<string, unknown>>, (entries) => {
+          const next = new Map(entries);
+          next.delete(id);
+          return next;
+        }),
+      { discard: true },
+    );
+
+  return {
+    webhookRateWindows,
+    webhookRejectedRateWindows,
+    takeRateSlot,
+    refundRejectedRateSlot,
+    takeDedupeLogSlot,
+    takeFilteredLogSlot,
+    webhookPermit,
+    forgetWebhookTask,
+  };
+});

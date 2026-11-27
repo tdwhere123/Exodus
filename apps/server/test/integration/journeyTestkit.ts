@@ -61,6 +61,7 @@ import {
 import * as PullRequestSharedObservation from "../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
 import * as CommandAdmission from "../../src/execution/binding/CommandAdmission.ts";
 import {
+  layerCommandDispatcher,
   layerCommandHandlers,
   layerRoomDeliveryDispatch,
   makeCommandDispatch,
@@ -74,6 +75,10 @@ import * as ContextAssembler from "../../src/execution/context/ContextAssembler.
 import * as PersonaLoader from "../../src/bot/persona/service/personaLoader.ts";
 import * as ForkService from "../../src/conversation/fork/forkService.ts";
 import * as LifecycleService from "../../src/bot/lifecycle/lifecycleService.ts";
+import {
+  layerBotLifecycleParticipants,
+  layerWorkBotParticipant,
+} from "../../src/composition/runtime/botLifecycleParticipants.ts";
 import * as MainService from "../../src/conversation/main/MainService.ts";
 import * as MilestoneDeepLink from "../../src/observation/awareness/milestoneDeepLink.ts";
 import { layerAutomationGrants } from "../../src/automation/grant/automationGrants.ts";
@@ -570,9 +575,14 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
         layerRoomDeliveryDispatch,
         WorkService.layer,
         ForkService.layer,
-      ).pipe(Layer.provideMerge(domain));
+      ).pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(domain, layerBotLifecycleParticipants, layerWorkBotParticipant),
+        ),
+      );
+      const dispatchLayer = layerCommandDispatcher.pipe(Layer.provide(services));
       return Layer.mergeAll(
-        MainService.layer,
+        MainService.layer.pipe(Layer.provide(dispatchLayer)),
         WorkReconciler.layer,
         ExodusRecoveryService.layer,
       ).pipe(Layer.provideMerge(services));

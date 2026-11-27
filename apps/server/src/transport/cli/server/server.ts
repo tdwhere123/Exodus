@@ -9,9 +9,13 @@ import * as CliError from "effect/cli/CliError";
 import { awaitServiceLauncherStop } from "../../../host/connection/service/launcher/serviceLauncherClient.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import { awaitLauncherLoss } from "../../../host/connection/service/launcherWatch.ts";
-import * as DatabaseMaintenance from "../../../composition/runtime/maintenance/DatabaseMaintenance.ts";
+import * as DatabaseMaintenance from "../../../host/diagnostics/maintenancePorts.ts";
 import * as ProcessRunner from "../../../platform/process/processRunner.ts";
 import * as AutomaticPort from "./automaticPort.ts";
+import {
+  CliDatabaseMaintenanceLayer,
+  CliRunServer,
+} from "../runtime/cliCompositionPorts.ts";
 import { type CliServerFlags, resolveServerConfig, sharedServerCommandFlags } from "../runtime/config.ts";
 
 const encodeCommand = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
@@ -25,7 +29,9 @@ const runServerCommand = Effect.fn("server.runServerCommand")(function* (
   },
 ) {
   // Before config resolution, which claims a port and creates directories.
-  const { runServer } = yield* Effect.promise(() => import("../../../composition/startup/server.ts"));
+  const runServer = yield* CliRunServer;
+  const loadMaintenanceLayer = yield* CliDatabaseMaintenanceLayer;
+  const maintenanceLayer = yield* loadMaintenanceLayer();
   const logLevel = yield* GlobalFlag.LogLevel;
   const selectAutomaticPort = yield* AutomaticPort.make.pipe(Effect.provide(ProcessRunner.layer));
   const config = yield* resolveServerConfig(flags, logLevel, { ...options, selectAutomaticPort });
@@ -36,7 +42,7 @@ const runServerCommand = Effect.fn("server.runServerCommand")(function* (
     // Settings' Reclaim stops the server; repair once the database is closed, before the restart.
     Effect.ensuring(
       DatabaseMaintenance.runRequestedReclaim(config.dbPath).pipe(
-        Effect.provide(DatabaseMaintenance.layer),
+        Effect.provide(maintenanceLayer),
       ),
     ),
   );

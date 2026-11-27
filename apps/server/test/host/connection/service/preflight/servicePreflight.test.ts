@@ -6,11 +6,11 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
+import { databaseMigrationHead } from "../../../../../src/platform/sqlite/databaseMigrationHead.ts";
 import {
   BUILD_MIGRATION_HEAD,
-  databaseMigrationHead,
-} from "../../../../../src/platform/sqlite/databaseMigrationHead.ts";
-import { migrationManifest } from "../../../../../src/composition/startup/migrations/Migrations.ts";
+  migrationManifest,
+} from "../../../../../src/composition/startup/migrations/Migrations.ts";
 
 import { runServicePreflight } from "../../../../../src/host/connection/service/preflight/servicePreflight.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "../../../../../src/host/connection/service/launcher/serviceProtocol.ts";

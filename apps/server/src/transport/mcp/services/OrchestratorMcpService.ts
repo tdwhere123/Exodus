@@ -34,7 +34,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProviderAdapterRegistry from "../../../execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ThreadLaunchService from "../../../execution/engine/threads/ThreadLaunchService.ts";
@@ -42,16 +41,16 @@ import * as ThreadManagementService from "../../../execution/engine/threads/Thre
 import * as RemoteDelegation from "../../../host/connection/peer/RemoteDelegation.ts";
 import * as ProjectService from "../../../workspace/project/store/ProjectService.ts";
 import * as ProviderRegistry from "../../../execution/provider/registry/ProviderRegistry.ts";
-import * as ScheduledTaskService from "../../../legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import * as SecretRequests from "../../../access/secrets/SecretRequests.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as GitVcsDriver from "../../../workspace/source-control/git/driver/GitVcsDriver.ts";
 import { makeCallerContext } from "../access/callerContext.ts";
+import { LegacyOrchestratorScheduledTaskMcpExtension } from "../access/legacyExtensions.ts";
 import type { McpInvocationScope } from "../../../protocol/command/McpInvocationContext.ts";
 import { makeCapabilities } from "../orchestrator/capabilities.ts";
 import { makeDelegation } from "../orchestrator/delegation.ts";
 import { makeDelegationStatus } from "../orchestrator/delegationStatus.ts";
-import { makeScheduledTasks } from "../../../legacy-ade/scheduled-tasks/schedule/scheduledTasks.ts";
+import { makeRequestSecret } from "../orchestrator/requestSecret.ts";
 import { makeThreadControl } from "../orchestrator/threadControl.ts";
 import { makeThreadCreation } from "../orchestrator/threadCreation.ts";
 import { makeThreadRead } from "../orchestrator/threadRead.ts";
@@ -134,31 +133,13 @@ const make = Effect.gen(function* () {
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
-  const scheduledTaskService = yield* ScheduledTaskService.ScheduledTaskService;
+  const scheduledTaskExtension = yield* LegacyOrchestratorScheduledTaskMcpExtension;
   const projects = yield* ProjectService.ProjectService;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const secretRequests = yield* SecretRequests.SecretRequests;
-  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-  const withCapturedSql = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> =>
-    Option.isNone(sql)
-      ? effect
-      : Effect.serviceOption(SqlClient.SqlClient).pipe(
-          Effect.flatMap((active) =>
-            Option.isSome(active)
-              ? effect
-              : Effect.provideService(effect, SqlClient.SqlClient, sql.value),
-          ),
-        );
-  const wrapWithCapturedSql = <Args extends ReadonlyArray<unknown>, A, E>(
-    fn: (...args: Args) => Effect.Effect<A, E>,
-  ) =>
-    // Untraced: the wrapped scheduled-task method already establishes its own operation span.
-    Effect.fnUntraced(function* (...args: Args) {
-      return yield* withCapturedSql(fn(...args));
-    });
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -251,20 +232,10 @@ const make = Effect.gen(function* () {
     loadTasks,
   });
 
-  const {
-    scheduleTask,
-    listScheduledTasks,
-    updateScheduledTask,
-    deleteScheduledTask,
-    requestSecret,
-  } = makeScheduledTasks({
+  const requestSecret = makeRequestSecret({
     threadManagement,
     callerContext,
-    scheduledTasks: scheduledTaskService,
-    gitDriver,
-    serverSettings,
     secretRequests,
-    requireProject,
     requestKey,
   });
 
@@ -274,10 +245,10 @@ const make = Effect.gen(function* () {
     taskStatus,
     cancelTask,
     createThreads,
-    scheduleTask: wrapWithCapturedSql(scheduleTask),
-    listScheduledTasks: wrapWithCapturedSql(listScheduledTasks),
-    updateScheduledTask: wrapWithCapturedSql(updateScheduledTask),
-    deleteScheduledTask: wrapWithCapturedSql(deleteScheduledTask),
+    scheduleTask: scheduledTaskExtension.scheduleTask,
+    listScheduledTasks: scheduledTaskExtension.listScheduledTasks,
+    updateScheduledTask: scheduledTaskExtension.updateScheduledTask,
+    deleteScheduledTask: scheduledTaskExtension.deleteScheduledTask,
     requestSecret,
     listThreads,
     readThread,
@@ -296,7 +267,6 @@ export const layer: Layer.Layer<
   | GitVcsDriver.GitVcsDriver
   | ProviderRegistry.ProviderRegistry
   | ProviderAdapterRegistry.ProviderAdapterRegistryV2
-  | ScheduledTaskService.ScheduledTaskService
   | ProjectService.ProjectService
   | SecretRequests.SecretRequests
   | ServerSettings.ServerSettingsService

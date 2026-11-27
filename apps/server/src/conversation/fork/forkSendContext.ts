@@ -37,7 +37,7 @@ import { ProviderInstanceRegistry } from "../../execution/provider/registry/Prov
 import type { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
 import { evaluateBotModelReadiness } from "../../bot/readiness/botModelReadiness.ts";
 import { readBotSkillConfigs, resolveBotSkills } from "../../bot/identity/botSkills.ts";
-import { StartWorkerToolName } from "../../transport/mcp/exodus/tools.ts";
+import { StartWorkerToolName } from "../../access/tool-policy/toolExposurePolicy.ts";
 import {
   executionDispatchSelection,
   resolveExecutionWorkspace,

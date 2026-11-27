@@ -31,7 +31,6 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
 import * as ThreadSearch from "../../../../../execution/engine/streams/ThreadSearch.ts";
-import * as ScheduledTaskService from "../../../../../legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import * as ThreadManagementService from "../../../../../execution/engine/threads/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 
@@ -245,7 +244,7 @@ const ScheduledTaskRunTool = Tool.make("run_scheduled_task_now", {
     runCount: NonNegativeInt,
     nextRunAt: ScheduledTask.fields.nextRunAt,
   }),
-  dependencies: [...commandTool.dependencies, ScheduledTaskService.ScheduledTaskService],
+  dependencies: [...commandTool.dependencies],
 })
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true)

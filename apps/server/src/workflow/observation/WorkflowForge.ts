@@ -25,7 +25,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as IssueService from "../../workspace/source-control/issue/IssueService.ts";
 import * as ProjectService from "../../workspace/project/store/ProjectService.ts";
 import * as PullRequestService from "../../workspace/source-control/pull-request/core/PullRequestService.ts";
-import { sourceControlDefinitions } from "../../composition/drivers/sourceControlDefinitions.ts";
+import { builtInSourceControlDefinitions as sourceControlDefinitions } from "@exodus/source-control-definitions/registry";
 import {
   normalizeThreadPullRequestKey,
   threadPullRequestsOf,

@@ -89,10 +89,12 @@ import {
   insertBinding,
 } from "../../../access/session/Authorization.testkit.ts";
 import * as LifecycleService from "../../../../src/bot/lifecycle/lifecycleService.ts";
+import { layerBotLifecycleParticipants } from "../../../../src/composition/runtime/botLifecycleParticipants.ts";
 import { insertDeletionJobInTx } from "../../../../src/bot/lifecycle/lifecycleStore.ts";
 import * as MilestoneDeepLink from "../../../../src/observation/awareness/milestoneDeepLink.ts";
 import { layerObservationCrud } from "../../../../src/automation/rule/observationCrudService.ts";
 import { layerAutomationGrants } from "../../../../src/automation/grant/automationGrants.ts";
+import * as CommandDispatch from "../../../../src/composition/runtime/CommandDispatch.ts";
 import * as ObservationQuery from "../../../../src/observation/awareness/observationQuery.ts";
 import { RichContentService } from "../../../../src/content/rich/richContentService.ts";
 import { layer as personaRuntimeLayer } from "../../../testkit/persona/personaRuntime.testkit.ts";
@@ -197,18 +199,29 @@ const basePhysicalProjectionLayer = physicalResourceProjectionLayer.pipe(
   Layer.provideMerge(Layer.merge(baseHostResourcesLayer, basePhysicalAdmissionLayer)),
 );
 
-const serviceLayer = Layer.mergeAll(
-  RichContentService.layer,
-  ObservationQuery.layer,
-  UsageAttribution.layer,
-  MilestoneDeepLink.layer,
-  layerAutomationGrants,
-  layerObservationCrud,
-  basePhysicalProjectionLayer,
-  LifecycleService.layer.pipe(
-    Layer.provide(Layer.mergeAll(RichContentService.layer, nativeLayer, IdAllocator.layer)),
+const serviceLayer = CommandDispatch.layerCommandDispatcher.pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(
+      RichContentService.layer,
+      ObservationQuery.layer,
+      UsageAttribution.layer,
+      MilestoneDeepLink.layer,
+      layerAutomationGrants,
+      layerObservationCrud,
+      basePhysicalProjectionLayer,
+      LifecycleService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            RichContentService.layer,
+            layerBotLifecycleParticipants,
+            nativeLayer,
+            IdAllocator.layer,
+          ),
+        ),
+      ),
+    ).pipe(Layer.provideMerge(personaRuntimeLayer)),
   ),
-).pipe(Layer.provideMerge(personaRuntimeLayer));
+);
 
 const expectUnauthorized = <A, E extends { readonly _tag: string }, R>(
   effect: Effect.Effect<A, E, R>,

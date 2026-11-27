@@ -28,6 +28,7 @@ import {
   type CommandReceipt,
   type ExodusCommandTag,
 } from "@exodus/contracts/protocol/command";
+import { CommandDispatcher } from "../../protocol/command/CommandDispatcher.ts";
 import { GrantBotProjectCommand, RevokeBotProjectCommand } from "@exodus/contracts/access";
 import { ObservationHumanCommands } from "@exodus/contracts/observation";
 import { ReceiptId, type RequestId } from "@exodus/contracts/protocol/identity";
@@ -559,3 +560,8 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
   }
   return dispatch;
 });
+
+export const layerCommandDispatcher = Layer.effect(
+  CommandDispatcher,
+  Effect.map(makeCommandDispatch(), (dispatch) => CommandDispatcher.of({ dispatch })),
+);

@@ -39,7 +39,10 @@ import * as Tool from "effect/ai/Tool";
 import { withExecutedModelNote } from "@exodus/provider-core/server/subagentProjection";
 
 import type * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
-import { ProjectToolkit } from "../../../transport/mcp/toolkits/workspace/project/tools.ts";
+import {
+  RemoteProjectListTool,
+  RemoteThreadLaunchTool,
+} from "../../../protocol/command/remoteProjectTools.ts";
 import {
   resolveInteractionMode,
   resolveRuntimeMode,
@@ -208,8 +211,8 @@ const make = Effect.gen(function* () {
     const matches: Array<{ readonly id: ProjectId; readonly title: string }> = [];
     let cursor: number | null = 0;
     while (cursor !== null) {
-      const listed: Tool.Success<typeof ProjectToolkit.tools.exodus_project_list> =
-        yield* forwarding.call(scope, ProjectToolkit.tools.exodus_project_list, environmentId, {
+      const listed: Tool.Success<typeof RemoteProjectListTool> =
+        yield* forwarding.call(scope, RemoteProjectListTool, environmentId, {
           cursor,
           limit: 100,
         });
@@ -389,7 +392,7 @@ const make = Effect.gen(function* () {
       const title = input.title ?? parent.thread.title;
       const launched = yield* forwarding.call(
         scope,
-        ProjectToolkit.tools.exodus_thread_launch,
+        RemoteThreadLaunchTool,
         target.environmentId,
         {
           projectId,

@@ -1,20 +1,24 @@
 import {
   ScheduledTaskError,
   ScheduledTaskWebhookDeliveryId,
+  type ScheduledTask,
   type ScheduledTaskGetWebhookDeliveryInput,
   type ScheduledTaskGetWebhookDeliveryResult,
   type ScheduledTaskListWebhookDeliveriesInput,
   type ScheduledTaskListWebhookDeliveriesResult,
+  type ScheduledTaskRotateWebhookTokenInput,
   type ScheduledTaskWebhookDeliveryOutcome,
 } from "@exodus/contracts/legacy-ade";
 import { ScheduledTaskId } from "@exodus/contracts/protocol/identity";
 import { splitsSurrogatePair } from "@exodus/shared/assistantCitations";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 
+import { iso, localNow } from "../schedule/scheduledTaskStore.ts";
 import { dedupeError } from "./webhookDedupe.ts";
 import {
   redactHeaders,
@@ -281,4 +285,46 @@ export function makeWebhookDeliveryLog(sql: SqlClient.SqlClient) {
     markDeliveryFailed,
     markDeliveryRendered,
   };
+}
+
+export const makeWebhookToken = (random: SecureRandom.SecureRandom["Service"]) =>
+  random.randomBytes(32).pipe(
+    Effect.map((bytes) => Buffer.from(bytes).toString("base64url")),
+    Effect.mapError((cause) => new ScheduledTaskError({ message: "Could not generate webhook token.", cause })),
+  );
+
+export function makeWebhookTokenRotator(deps: {
+  readonly sql: SqlClient.SqlClient;
+  readonly random: SecureRandom.SecureRandom["Service"];
+  readonly loadTask: (id: ScheduledTaskId) => Effect.Effect<ScheduledTask, ScheduledTaskError>;
+  readonly notifyChanged: Effect.Effect<void>;
+}) {
+  const { sql, random, loadTask, notifyChanged } = deps;
+  return Effect.fn("ScheduledTaskService.rotateWebhookToken")(function* (
+    input: ScheduledTaskRotateWebhookTokenInput,
+  ) {
+    const task = yield* loadTask(input.id);
+    if (task.schedule.type !== "webhook") {
+      return yield* logError("Only webhook tasks have a URL token.", { taskId: input.id });
+    }
+    const token = yield* makeWebhookToken(random);
+    const now = yield* localNow;
+    // Matching created_at keeps a rotation from landing on a task deleted
+    // and recreated under the same id since it was loaded.
+    const updated = yield* sql<{ task_id: string }>`
+        UPDATE scheduled_tasks
+        SET webhook_token = ${token}, updated_at = ${iso(now)}
+        WHERE task_id = ${input.id} AND created_at = ${task.createdAt}
+        RETURNING task_id
+      `.pipe(
+      Effect.mapError((cause) =>
+        logError("Could not rotate webhook token.", { taskId: input.id, cause }),
+      ),
+    );
+    if (updated.length === 0) {
+      return yield* logError("Schedule task was deleted or replaced.", { taskId: input.id });
+    }
+    yield* notifyChanged;
+    return { task: yield* loadTask(input.id) };
+  });
 }

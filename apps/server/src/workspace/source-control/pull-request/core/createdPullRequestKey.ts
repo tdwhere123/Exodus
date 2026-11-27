@@ -1,7 +1,7 @@
 import type { GitRunStackedActionResult } from "@exodus/contracts/workspace";
 import type { RepositoryIdentity } from "@exodus/contracts/host";
 
-import { sourceControlDefinitions } from "../../../../composition/drivers/sourceControlDefinitions.ts";
+import { sourceControlDefinitions } from "../../forge/sourceControlDefinitions.ts";
 
 export interface CreatedPullRequestKey {
   readonly host: string;

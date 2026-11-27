@@ -54,16 +54,18 @@ import {
   isModelSelectionProviderEnabled,
 } from "@exodus/shared/serverSettings";
 import * as ServerSecretStore from "../../access/secrets/ServerSecretStore.ts";
-import { secretProviderDefinitions } from "../../composition/drivers/secretProviderDefinitions.ts";
 import { watchDirectoryReplacements } from "../../platform/filesystem/watchDirectoryReplacements.ts";
 import {
-  readSecretFieldValues,
-  sourceControlHostSecretName,
-} from "../../workspace/source-control/forge/sourceControlHostSecrets.ts";
+  getDefaultSettingsDriverMetadata,
+  SettingsDriverMetadataRef,
+  type SettingsDriverMetadata,
+} from "./settingsDriverMetadata.ts";
 
 import {
   mapSettingsSecrets,
   mapSettingsSecretValues,
+  readSecretFieldValues,
+  sourceControlHostSecretName,
   withoutRemovedSecretProviderReferences,
   withoutRedirectedSimlockTokens,
   SECRET_REDACTED,
@@ -141,41 +143,58 @@ const normalizeServerSettings = (
 export function redactServerSettingsForClient(
   settings: ServerSettings,
   client: { readonly secretReferences: boolean },
+  metadata: SettingsDriverMetadata = getDefaultSettingsDriverMetadata(),
 ): ServerSettings {
-  const redacted = mapSettingsSecrets(settings, (secret) =>
-    secret.sensitive
-      ? { value: "", redacted: secret.redacted || secret.value.length > 0 }
-      : { value: secret.value, redacted: false },
+  const redacted = mapSettingsSecrets(
+    settings,
+    (secret) =>
+      secret.sensitive
+        ? { value: "", redacted: secret.redacted || secret.value.length > 0 }
+        : { value: secret.value, redacted: false },
+    metadata,
   );
   // Older clients decode secret fields as strings and fail on a reference, so they see a saved secret.
   const shaped = client.secretReferences
     ? redacted
-    : mapSettingsSecretValues(redacted, (value) =>
-        isSecretReference(value) ? SECRET_REDACTED : value,
+    : mapSettingsSecretValues(
+        redacted,
+        (value) => (isSecretReference(value) ? SECRET_REDACTED : value),
+        metadata,
       );
-  return { ...shaped, secretProviders: withoutUnknownSecretProviderConfigs(shaped) };
+  return { ...shaped, secretProviders: withoutUnknownSecretProviderConfigs(shaped, metadata) };
 }
 
 /** A client shown a reference as a saved secret sends that marker back; it keeps the reference. */
-function withEchoedSecretReferences(current: ServerSettings, next: ServerSettings): ServerSettings {
+function withEchoedSecretReferences(
+  current: ServerSettings,
+  next: ServerSettings,
+  metadata: SettingsDriverMetadata = getDefaultSettingsDriverMetadata(),
+): ServerSettings {
   const references = new Map<string, SecretReference>();
-  mapSettingsSecretValues(current, (value, secretName) => {
-    if (isSecretReference(value)) references.set(secretName, value);
-    return value;
-  });
+  mapSettingsSecretValues(
+    current,
+    (value, secretName) => {
+      if (isSecretReference(value)) references.set(secretName, value);
+      return value;
+    },
+    metadata,
+  );
   if (references.size === 0) return next;
-  return mapSettingsSecretValues(next, (value, secretName) =>
-    value === SECRET_REDACTED ? (references.get(secretName) ?? value) : value,
+  return mapSettingsSecretValues(
+    next,
+    (value, secretName) => (value === SECRET_REDACTED ? (references.get(secretName) ?? value) : value),
+    metadata,
   );
 }
 
 // A newer kind's config may hold credentials this build cannot recognize, so it never leaves the server.
 function withoutUnknownSecretProviderConfigs(
   settings: ServerSettings,
+  metadata: SettingsDriverMetadata = getDefaultSettingsDriverMetadata(),
 ): ServerSettings["secretProviders"] {
   return Object.fromEntries(
     Object.entries(settings.secretProviders).map(([id, entry]) => {
-      if (secretProviderConfigGuards.has(entry.kind)) return [id, entry];
+      if (metadata.secretProviderConfigGuards.has(entry.kind)) return [id, entry];
       const { config: _config, ...envelope } = entry;
       return [id, envelope];
     }),
@@ -195,21 +214,15 @@ export function applyProviderInstanceMutation(
   return { ...settings, providerInstances };
 }
 
-const secretProviderConfigGuards = new Map(
-  secretProviderDefinitions.definitions.map((definition) => [
-    definition.kind as string,
-    Schema.is(definition.configSchema),
-  ]),
-);
-
 // Rejects a kind this server has not loaded rather than storing a config it cannot check.
 function ensureSecretProviderWritesAllowed(
   patch: ServerSettingsPatch,
   settingsPath: string,
+  metadata: SettingsDriverMetadata = getDefaultSettingsDriverMetadata(),
 ): Effect.Effect<void, ServerSettingsError> {
   for (const [id, entry] of Object.entries(patch.secretProviders ?? {})) {
     if (entry === null) continue;
-    const isConfig = secretProviderConfigGuards.get(entry.kind);
+    const isConfig = metadata.secretProviderConfigGuards.get(entry.kind);
     const problem =
       isConfig === undefined
         ? `Unsupported secret provider kind: ${entry.kind}.`
@@ -1333,23 +1346,30 @@ const make = Effect.gen(function* () {
     start,
     ready: Deferred.await(startedDeferred),
     getSettings: getMaterializedSettings,
-    updateSettings: (patch) =>
-      updateAndPersistSettings(patch, (current) =>
-        ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(
+    updateSettings: Effect.fn("ServerSettings.updateSettings")(function* (patch) {
+      const metadata = yield* SettingsDriverMetadataRef;
+      return yield* updateAndPersistSettings(patch, (current) =>
+        ensureSecretProviderWritesAllowed(patch, settingsPath, metadata).pipe(
           Effect.andThen(ensureProviderInstanceWritesAllowed(current, patch, settingsPath)),
           Effect.as(applyServerSettingsPatch(current, patch)),
         ),
-      ),
-    updateProviderInstance: (mutation, patch = {}) =>
-      updateAndPersistSettings(patch, (current) =>
+      );
+    }),
+    updateProviderInstance: Effect.fn("ServerSettings.updateProviderInstance")(function* (
+      mutation,
+      patch = {},
+    ) {
+      const metadata = yield* SettingsDriverMetadataRef;
+      return yield* updateAndPersistSettings(patch, (current) =>
         Effect.gen(function* () {
-          yield* ensureSecretProviderWritesAllowed(patch, settingsPath);
+          yield* ensureSecretProviderWritesAllowed(patch, settingsPath, metadata);
           yield* ensureProviderInstanceWritesAllowed(current, patch, settingsPath);
           yield* ensureProviderInstanceMutationAllowed(current, mutation, settingsPath);
           const patched = applyServerSettingsPatch(current, patch);
           return applyProviderInstanceMutation(patched, mutation);
         }),
-      ),
+      );
+    }),
     withSettingsSnapshot,
     get streamChanges() {
       return materializeChanges(Stream.fromPubSub(changesPubSub));

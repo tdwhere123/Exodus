@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../../platform/config/ServerConfig.ts";
-import { isWithinRoot } from "../../workspace/files/fs/WorkspacePaths.ts";
+import { isWithinRoot } from "../../platform/filesystem/rootPath.ts";
 
 /** Builds a check for the server's own state files, which client file reads do not serve. */
 export const makeIsServerInternalPath = Effect.gen(function* () {

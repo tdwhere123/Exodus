@@ -65,6 +65,7 @@ import * as RemoteOpenTargets from "../../../../src/host/connection/endpoints/Re
 import * as ServerEnvironment from "../../../../src/host/connection/endpoints/ServerEnvironment.ts";
 import * as EnvironmentTheme from "../../../../src/host/settings/environmentTheme.ts";
 import { CommandAdmission } from "../../../../src/execution/binding/CommandAdmission.ts";
+import { CommandDispatcher } from "../../../../src/protocol/command/CommandDispatcher.ts";
 import * as LifecycleService from "../../../../src/bot/lifecycle/lifecycleService.ts";
 import * as MilestoneDeepLink from "../../../../src/observation/awareness/milestoneDeepLink.ts";
 import { AutomationGrants } from "../../../../src/automation/grant/automationGrants.ts";
@@ -127,6 +128,7 @@ import * as ScheduledTasks from "../../../../src/legacy-ade/scheduled-tasks/sche
 import * as SecretCheck from "../../../../src/access/secrets/SecretCheck.ts";
 import * as SecretRequests from "../../../../src/access/secrets/SecretRequests.ts";
 import * as ServerLifecycleEvents from "../../../../src/platform/lifecycle/serverLifecycleEvents.ts";
+import * as LegacyTransportHandlers from "../../../../src/composition/legacy/legacyTransportHandlers.ts";
 import * as ServerRuntimeStartup from "../../../../src/composition/startup/serverRuntimeStartup.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as SourceControlDiscovery from "../../../../src/workspace/source-control/forge/SourceControlDiscovery.ts";
@@ -157,6 +159,7 @@ import { layerWsRpc } from "../../../../src/transport/ws/ws.ts";
 
 const layerBaseMocks = Layer.mergeAll(
   Layer.mock(CommandAdmission)({}),
+  Layer.mock(CommandDispatcher)({}),
   Layer.mock(AutomationGrants)({}),
   Layer.mock(LifecycleService.LifecycleService)({}),
   Layer.mock(MilestoneDeepLink.MilestoneDeepLink)({}),
@@ -539,6 +542,7 @@ it.effect(
         RpcTest.makeClient(subsetGroup).pipe(
           Effect.provide(
             makeComposedHandlersLayer({ ...testSession, scopes: [...scopes] }).pipe(
+              Layer.provide(LegacyTransportHandlers.layerLegacyWsExtensions),
               Layer.provide(services),
               Layer.merge(RpcAuthorization.layer(scopes)),
               Layer.merge(rpcInstrumentationLayer),

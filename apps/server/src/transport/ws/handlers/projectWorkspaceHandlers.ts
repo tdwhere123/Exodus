@@ -5,7 +5,7 @@ import {
   PersistChatAttachmentsError,
   SOURCE_CONTROL_MEDIA_ASSET,
 } from "@exodus/contracts/content";
-import { CommandId, type MessageId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import { CommandId, type MessageId, type ProjectId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   FilesystemBrowseError,
   ProjectListEntriesError,
@@ -23,6 +23,7 @@ import {
 import { OrchestrationDispatchCommandError } from "@exodus/contracts/execution";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { isNetworkPath } from "@exodus/shared/path";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -52,8 +53,7 @@ import * as ProjectEnrichmentService from "../../../workspace/project/store/Proj
 import { mutateProjectWithClone } from "../../../workspace/project/store/ProjectMutation.ts";
 import * as ProjectService from "../../../workspace/project/store/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../../workspace/project/store/RepositoryIdentityResolver.ts";
-import * as ScratchThreadPromotion from "../../../legacy-ade/threads/ScratchThreadPromotion.ts";
-import * as ServerRuntimeStartup from "../../../composition/startup/serverRuntimeStartup.ts";
+import * as ServerRuntimeStartup from "../../../host/diagnostics/serverRuntimeStartupPort.ts";
 import type * as KnownWorkspaces from "../../../workspace/files/fs/KnownWorkspaces.ts";
 import * as TaskFolders from "../../../workspace/files/fs/TaskFolders.ts";
 import * as WorkspaceEntries from "../../../workspace/files/fs/WorkspaceEntries.ts";
@@ -256,13 +256,29 @@ function projectFileFailureContext(
   }
 }
 
+export const LegacyScratchThreadPromotionExtension = Context.Reference<
+  (input: {
+    readonly threadId: ThreadId;
+  }) => Effect.Effect<{ readonly projectId: ProjectId }, OrchestrationDispatchCommandError>
+>(
+  "@exodus/server/transport/ws/handlers/projectWorkspaceHandlers/LegacyScratchThreadPromotionExtension",
+  {
+    defaultValue: () => () =>
+      Effect.fail(
+        new OrchestrationDispatchCommandError({
+          message: "Scratch thread promotion is not registered in this runtime.",
+        }),
+      ),
+  },
+);
+
 export const makeProjectWorkspaceHandlers = Effect.fn("ws.handlers.projectWorkspace")(
   function* (deps: { readonly refreshGitStatus: (cwd: string) => Effect.Effect<void> }) {
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const projectService = yield* ProjectService.ProjectService;
     const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
-    const scratchThreadPromotion = yield* ScratchThreadPromotion.ScratchThreadPromotion;
+    const promoteScratchThread = yield* LegacyScratchThreadPromotionExtension;
     const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
     const repositoryIdentityResolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
     const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
@@ -330,14 +346,7 @@ export const makeProjectWorkspaceHandlers = Effect.fn("ws.handlers.projectWorksp
               (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
             ),
           ),
-      [WS_METHODS.projectsCreateFromThread]: (input) =>
-        scratchThreadPromotion
-          .promote(input)
-          .pipe(
-            Effect.mapError(
-              (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
-            ),
-          ),
+      [WS_METHODS.projectsCreateFromThread]: (input) => promoteScratchThread(input),
       [WS_METHODS.projectCloneCancel]: (input) =>
         projectCloneTracker.cancel(input.projectId).pipe(Effect.map((applied) => ({ applied }))),
       [WS_METHODS.projectCloneRetry]: (input) =>

@@ -19,6 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
+import { layerWebhookObservationConnector } from "../../../src/composition/connectors/webhookObservationConnector.ts";
 import { traceSqlRouting } from "../../testkit/sqlite/SqliteRouting.ts";
 import * as Scheduler from "../../../src/platform/clock/Scheduler.ts";
 import * as ManagedProjectFolders from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
@@ -391,7 +392,11 @@ const seedWebhook = Effect.fn("ObservationFixture.seedWebhook")(function* (hookI
     nextDueAt: null,
   }));
 });
-const webhookLayer = Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layer);
+const webhookLayer = Layer.mergeAll(
+  SqlitePersistence.layerMemory,
+  NodeCrypto.layer,
+  layerWebhookObservationConnector,
+);
 const webhookIngressLayer = ScheduledTasksTestkit.layer.pipe(
   Layer.provide(Layer.mergeAll(
     Scheduler.layer,

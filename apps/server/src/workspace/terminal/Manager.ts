@@ -63,10 +63,13 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
+import type {
+  ProviderInstanceConfigMap,
+  ProviderInstanceEnvironment,
+} from "@exodus/contracts/protocol/identity";
+import type { ServerSettings as ServerSettingsContract } from "@exodus/contracts/host";
 import packageJson from "../../../package.json" with { type: "json" };
 import * as ServerConfig from "../../platform/config/ServerConfig.ts";
-import { resolveInstanceTerminalEnvironment } from "@exodus/provider-pi/server/usage";
-import type { deriveProviderInstanceConfigMap } from "../../execution/provider/registry/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettings from "../../host/settings/serverSettings.ts";
 import { increment, terminalSessionsTotal } from "../../platform/observability/Metrics.ts";
 import { expandHomeVariable } from "@exodus/provider-core/server/pathExpansion";
@@ -1705,10 +1708,23 @@ interface TerminalManagerOptions {
   >;
 }
 
+export interface TerminalProviderEnvironmentConfig {
+  readonly deriveProviderInstanceConfigMap: (
+    settings: ServerSettingsContract,
+  ) => ProviderInstanceConfigMap;
+  readonly resolveInstanceTerminalEnvironment: (
+    driver: string,
+    instanceEnvironment: ProviderInstanceEnvironment | undefined,
+    baseDir: string,
+    path: Path.Path,
+    overlay?: Record<string, string>,
+  ) => Effect.Effect<NodeJS.ProcessEnv>;
+}
+
 export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
   "terminal.resolveProviderInstanceTerminalEnvironment",
 )(function* (input: {
-  readonly deriveProviderInstanceConfigMap: typeof deriveProviderInstanceConfigMap;
+  readonly providerEnvironment: TerminalProviderEnvironmentConfig;
   readonly serverSettings: ServerSettings.ServerSettingsService["Service"];
   readonly path: Path.Path;
   readonly rawProviderInstanceId: string;
@@ -1719,12 +1735,12 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
   const settings = yield* input.serverSettings.getSettings.pipe(
     Effect.mapError((cause) => new TerminalProviderEnvironmentError({ providerInstanceId, cause })),
   );
-  const instance = input.deriveProviderInstanceConfigMap(settings)[providerInstanceId];
+  const instance = input.providerEnvironment.deriveProviderInstanceConfigMap(settings)[providerInstanceId];
   if (instance === undefined) {
     return yield* new TerminalProviderInstanceNotFoundError({ providerInstanceId });
   }
 
-  const resolved = yield* resolveInstanceTerminalEnvironment(
+  const resolved = yield* input.providerEnvironment.resolveInstanceTerminalEnvironment(
     instance.driver,
     instance.environment,
     input.baseDir,
@@ -1739,7 +1755,7 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
 
 /** @public */
 export const make = Effect.fn("TerminalManager.make")(function* (
-  deriveConfigMap: typeof deriveProviderInstanceConfigMap,
+  providerEnvironment: TerminalProviderEnvironmentConfig,
 ) {
   const { terminalLogsDir, providerStatusCacheDir, baseDir } = yield* ServerConfig.ServerConfig;
   const ptyAdapter = yield* PtyAdapter.PtyAdapter;
@@ -1751,7 +1767,7 @@ export const make = Effect.fn("TerminalManager.make")(function* (
     "terminal.resolveProviderInstanceEnvironment",
   )((rawProviderInstanceId: string, env: Record<string, string> | undefined) =>
     resolveProviderInstanceTerminalEnvironment({
-      deriveProviderInstanceConfigMap: deriveConfigMap,
+      providerEnvironment,
       serverSettings,
       path,
       rawProviderInstanceId,
@@ -3942,5 +3958,5 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   });
 });
 
-export const layer = (deriveConfigMap: typeof deriveProviderInstanceConfigMap) =>
-  Layer.effect(TerminalManager, make(deriveConfigMap)).pipe(Layer.provide(ProcessRunner.layer));
+export const layer = (providerEnvironment: TerminalProviderEnvironmentConfig) =>
+  Layer.effect(TerminalManager, make(providerEnvironment)).pipe(Layer.provide(ProcessRunner.layer));

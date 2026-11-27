@@ -60,9 +60,7 @@ import * as ProviderInstallationGate from "../../execution/provider/installation
 import * as ProjectService from "../../workspace/project/store/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../../workspace/project/worktrees/ProjectSetupScriptRunner.ts";
 import * as PullRequestSharedObservation from "../../workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
-import { writePullRequestWatchFactsInTx } from "../../legacy-ade/pull-request-watch/pullRequestWatchDelivery.ts";
 import * as ManagedProjectFolders from "../../workspace/project/store/ManagedProjectFolders.ts";
-import * as ScratchThreadPromotion from "../../legacy-ade/threads/ScratchThreadPromotion.ts";
 import * as CheckpointCaptureService from "../../execution/engine/checkpoints/CheckpointCaptureService.ts";
 import * as CheckpointService from "../../execution/engine/checkpoints/CheckpointService.ts";
 import * as CheckpointRollbackService from "../../execution/engine/checkpoints/CheckpointRollbackService.ts";
@@ -77,10 +75,6 @@ import * as ThreadViewers from "../../execution/engine/live/ThreadViewers.ts";
 import * as EventStore from "../../execution/engine/journal/EventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Orchestrator from "../../execution/engine/commands/router/Orchestrator.ts";
-import {
-  PullRequestWatchFactCommitError,
-  PullRequestWatchFactCommitParticipant,
-} from "../../legacy-ade/pull-request-watch/pullRequestWatchFacts.ts";
 import * as ProjectionStore from "../../execution/engine/projection/ProjectionStore.ts";
 import * as ProjectionMaintenance from "../../execution/engine/projection/ProjectionMaintenance.ts";
 import * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
@@ -99,7 +93,6 @@ import * as ProviderTurnStartService from "../../execution/engine/execution/Prov
 import { layerThreadWorktreeRestore } from "../../workspace/files/leases/restoreMissingWorktree.ts";
 import * as RunExecutionService from "../../execution/engine/execution/RunExecutionService.ts";
 import * as RunFinalizationService from "../../execution/engine/execution/RunFinalizationService.ts";
-import * as ResourceCleanupService from "../../execution/engine/reactions/ResourceCleanupService.ts";
 import * as RuntimePolicy from "../../execution/engine/projects/RuntimePolicy.ts";
 import * as RuntimeRequestService from "../../execution/engine/execution/RuntimeRequestService.ts";
 import * as ThreadManagementService from "../../execution/engine/threads/ThreadManagementService.ts";
@@ -109,11 +102,28 @@ import * as WorkflowRuntime from "../../workflow/run/WorkflowRuntime.ts";
 import * as ThreadLaunchService from "../../execution/engine/threads/ThreadLaunchService.ts";
 import * as ThreadForkService from "../../execution/engine/continuity/ThreadForkService.ts";
 import * as TurnItemPositionStore from "../../execution/engine/journal/TurnItemPositionStore.ts";
-import * as ScheduledTaskService from "../../legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import * as SecretRequests from "../../access/secrets/SecretRequests.ts";
 import * as WorkspaceFolders from "../../workspace/files/fs/WorkspaceFolders.ts";
+import { tryReserveOperationWorkspace } from "../../workspace/files/leases/workspaceLease.ts";
 import * as TaskFolderStore from "../../workspace/files/fs/TaskFolderStore.ts";
+import * as ServerOwnership from "../../host/connection/service/serverOwnership.ts";
+import { layerSettingsDriverMetadata } from "../drivers/driverMetadata.ts";
+import { layerProviderDrivers } from "../drivers/providerBuiltInDrivers.ts";
+import { layerSecretProviderDrivers } from "../drivers/secretProviderDefinitions.ts";
 import { layerObservationCollectors, layerObservationSources } from "../connectors/observationCollectors.ts";
+import * as Migrations from "../startup/migrations/Migrations.ts";
+import {
+  layerBotLifecycleParticipants,
+  layerWorkBotParticipant,
+} from "./botLifecycleParticipants.ts";
+
+const layerRuntimeDefaults = Layer.mergeAll(
+  Migrations.layerSqliteMigrator,
+  ServerOwnership.layerDatabaseOwnershipLock,
+  layerSettingsDriverMetadata,
+  layerProviderDrivers,
+  layerSecretProviderDrivers,
+);
 
 export const layerEventInfrastructure = Layer.mergeAll(
   OrchestrationEventStore.layer,
@@ -177,7 +187,7 @@ export const layerProjectService = ProjectService.layer.pipe(
     Layer.mergeAll(ProjectStore.layer, ProjectionStore.layer, layerEventSink, IdAllocator.layer),
   ),
 );
-const layerManagedProjectFoldersProvided = ManagedProjectFolders.layer.pipe(
+export const layerManagedProjectFoldersProvided = ManagedProjectFolders.layer.pipe(
   Layer.provide(layerProjectService),
 );
 export const layerSourceAuthorization = Layer.effect(
@@ -320,21 +330,6 @@ const layerRunFinalizationServiceProvided = RunFinalizationService.layer.pipe(
   Layer.provide(Layer.merge(layerCheckpointCaptureServiceProvided, ProjectionStore.layer)),
 );
 
-const layerPullRequestWatchFactCommit = Layer.effect(
-  PullRequestWatchFactCommitParticipant,
-  Effect.map(
-    OrchestrationEventStore.OrchestrationEventStore,
-    ({ notifyExodusCommitted }): typeof PullRequestWatchFactCommitParticipant.Service =>
-      (events, batch) =>
-        writePullRequestWatchFactsInTx(events, batch, notifyExodusCommitted).pipe(
-          Effect.catchTags({
-            ObservationWriteConflict: (error) =>
-              Effect.fail(new PullRequestWatchFactCommitError({ message: error.message })),
-          }),
-        ),
-  ),
-).pipe(Layer.provide(layerEventInfrastructure));
-
 const layerOrchestratorProvided = Orchestrator.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -344,7 +339,6 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
       layerEventSink,
       layerCommandReceiptStoreProvided,
       layerContextHandoffServiceProvided,
-      layerPullRequestWatchFactCommit,
       IdAllocator.layer,
       ProjectStore.layer,
       TaskFolderStore.layer,
@@ -361,7 +355,7 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
   ),
 );
 
-const layerThreadManagementProvided = ThreadManagementService.layerWithWorktreeRestore.pipe(
+export const layerThreadManagementProvided = ThreadManagementService.layerWithWorktreeRestore.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerOrchestratorProvided,
@@ -372,7 +366,15 @@ const layerThreadManagementProvided = ThreadManagementService.layerWithWorktreeR
   ),
 );
 const layerPhysicalAdmission = PhysicalResourceAdmission.layer.pipe(
-  Layer.provide(HostResources.layer),
+  Layer.provide(
+    Layer.merge(
+      HostResources.layer,
+      Layer.succeed(
+        PhysicalResourceAdmission.OperationWorkspaceReservation,
+        tryReserveOperationWorkspace,
+      ),
+    ),
+  ),
 );
 const layerPhysicalResourceProjection = PhysicalResourceProjection.layer.pipe(
   Layer.provide(Layer.merge(layerPhysicalAdmission, HostResources.layer)),
@@ -383,7 +385,7 @@ export const layerProjectSetupScriptRunner = ProjectSetupScriptRunner.layer.pipe
   // Whether a thread came from a linked environment, which skips setup.
   Layer.provide(ProjectionStore.layer),
 );
-const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
+export const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerProjectSetupScriptRunner,
@@ -395,7 +397,7 @@ const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
     ).pipe(Layer.provideMerge(layerProjectService)),
   ),
 );
-const layerSecretRequestsProvided = SecretRequests.layer.pipe(
+export const layerSecretRequestsProvided = SecretRequests.layer.pipe(
   Layer.provide(layerThreadManagementProvided),
 );
 const layerProviderContinuationWorkerProvided = ProviderContinuationService.layer.pipe(
@@ -417,7 +419,9 @@ const layerThreadTitleRegenerationProvided = ThreadTitleRegenerationService.laye
   ),
 );
 const layerWorkerReconciler = WorkerReconciler.layer.pipe(
-  Layer.provide(Layer.merge(layerThreadManagementProvided, layerEventInfrastructure)),
+  Layer.provide(
+    Layer.mergeAll(layerThreadManagementProvided, layerEventInfrastructure, layerWorkBotParticipant),
+  ),
 );
 const layerEffectExecutorProvided = EffectWorker.layerExecutor.pipe(
   Layer.provide(
@@ -473,6 +477,7 @@ const layerWorkService = WorkerService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerCommandAdmission,
+      layerWorkBotParticipant,
       layerThreadManagementProvided,
       layerRuntimePolicyProvided,
       ProjectStore.layer,
@@ -506,6 +511,7 @@ const layerLifecycleService = LifecycleService.layer.pipe(
     Layer.mergeAll(
       layerCommandAdmission,
       layerPersonaDocuments,
+      layerBotLifecycleParticipants,
       layerProviderSessionManagerProvided,
       layerThreadManagementProvided,
       layerEventSink,
@@ -516,30 +522,43 @@ const layerLifecycleService = LifecycleService.layer.pipe(
     ),
   ),
 );
-const layerExodusMain = MainService.layer.pipe(
-  Layer.provideMerge(
-    ExodusRuntimeAdapter.layer.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          layerThreadManagementProvided,
-          layerRuntimePolicyProvided,
-          layerWorkspaceFoldersProvided,
-          ProjectStore.layer,
-        ),
-      ),
+const layerExodusRuntimeAdapter = ExodusRuntimeAdapter.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerCommandAdmission,
+      layerThreadManagementProvided,
+      layerRuntimePolicyProvided,
+      layerWorkspaceFoldersProvided,
+      ProjectStore.layer,
     ),
   ),
+);
+const layerAutomationGrantsProvided = layerAutomationGrants.pipe(
+  Layer.provide(Layer.merge(layerCommandAdmission, layerEventInfrastructure)),
+);
+const layerObservationCrudProvided = layerObservationCrud.pipe(
+  Layer.provide(Layer.merge(layerCommandAdmission, layerEventInfrastructure)),
+);
+const layerCommandDispatcher = CommandDispatch.layerCommandDispatcher.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerCommandAdmission,
       layerCommandHandlers,
+      layerBotLifecycleParticipants,
+      layerExodusRuntimeAdapter,
       layerWorkService,
       layerForkService,
       layerLifecycleService,
       layerRoomDeliveryDispatch,
       RichContentService.layer,
+      layerAutomationGrantsProvided,
+      layerObservationCrudProvided,
     ),
   ),
+);
+const layerExodusMain = MainService.layer.pipe(
+  Layer.provideMerge(layerExodusRuntimeAdapter),
+  Layer.provide(layerCommandDispatcher),
 );
 
 const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
@@ -561,28 +580,6 @@ export const layerObservationExecutionAdmission = Layer.effect(
     return { work: { startWorker: work.startWorker }, workflows: { start: workflows.start } };
   }),
 ).pipe(Layer.provide(Layer.merge(layerWorkflowsProvided, layerWorkService)));
-const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      layerThreadLaunchProvided,
-      layerThreadManagementProvided,
-      layerSecretRequestsProvided,
-      layerObservationExecutionAdmission,
-      layerEventInfrastructure,
-    ),
-  ),
-  Layer.provide(layerSourceAuthorization),
-  Layer.provide(layerManagedProjectFoldersProvided),
-);
-const layerScratchThreadPromotionProvided = ScratchThreadPromotion.layer.pipe(
-  Layer.provide(
-    Layer.merge(layerThreadManagementProvided, layerScheduledTaskProvided).pipe(
-      Layer.provideMerge(layerProjectService),
-    ),
-  ),
-  Layer.provide(layerManagedProjectFoldersProvided),
-);
-
 const layerStartupScheduler = Layer.effect(
   Scheduler.Scheduler,
   Effect.gen(function* () {
@@ -597,6 +594,44 @@ const layerStartupScheduler = Layer.effect(
     });
   }),
 ).pipe(Layer.provide(Layer.merge(Scheduler.layer, layerPhysicalAdmission)));
+
+const layerCoreRuntimeServices = Layer.mergeAll(
+  layerEventSink,
+  IdAllocator.layer,
+  ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
+  ThreadCommandExecutor.layer,
+);
+const layerScheduleDueHint = Layer.sync(ScheduleDueHint, DueHint.make);
+const layerObservationStreamSinks = Layer.merge(
+  ObservationFactSinkLive.layer,
+  ObservationFeedLive.layer,
+);
+
+/**
+ * Shared runtime infrastructure required across core Exodus layers and optional
+ * composition extensions. Exporting one transformer ensures Effect layer memoization
+ * reuses singletons (scheduler, due hints, project service, event sink) everywhere.
+ */
+export const withRuntimeInfrastructure = <A, E, R>(target: Layer.Layer<A, E, R>) =>
+  target.pipe(
+    Layer.provideMerge(layerRoomContextProvider),
+    Layer.provideMerge(layerSourceAuthorization),
+    Layer.provideMerge(layerContextAssembler),
+    Layer.provideMerge(layerManagedProjectFoldersProvided),
+    Layer.provideMerge(layerProjectService),
+    Layer.provideMerge(layerRuntimePolicyProvided),
+    Layer.provideMerge(ProjectStore.layer),
+    // External session imports share the live orchestration services, including its thread locks.
+    Layer.provideMerge(layerCoreRuntimeServices),
+    Layer.provideMerge(layerStartupScheduler),
+    Layer.provide(layerScheduleDueHint),
+    Layer.provideMerge(layerObservationStreamSinks),
+    Layer.provideMerge(layerObservationSources),
+    Layer.provideMerge(layerBotLifecycleParticipants),
+    Layer.provideMerge(layerWorkBotParticipant),
+    Layer.provideMerge(layerEventInfrastructure),
+    Layer.provideMerge(layerRuntimeDefaults),
+  );
 
 export const layerProduction = Layer.mergeAll(
   layerPhysicalAdmission,
@@ -617,6 +652,7 @@ export const layerProduction = Layer.mergeAll(
   layerWorkService,
   layerWorkerReconciler,
   layerForkService,
+  layerCommandDispatcher,
   layerExodusMain,
   BotService.layer.pipe(Layer.provide(layerPersonaDocuments)),
   RichContentService.layer,
@@ -624,17 +660,15 @@ export const layerProduction = Layer.mergeAll(
   ObservationQuery.layer,
   FormalSourceCatalog.layer,
   layerObservationExecutionAdmission,
-  Layer.merge(layerAutomationGrants, layerObservationCrud).pipe(
-    Layer.provide(Layer.merge(layerCommandAdmission, layerEventInfrastructure)),
-  ),
+  layerAutomationGrantsProvided,
+  layerObservationCrudProvided,
   WorktreeBranchSync.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
   ),
   layer,
   layerThreadLaunchProvided,
-  layerScheduledTaskProvided,
+  layerThreadManagementProvided,
   layerWorkflowsProvided,
-  layerScratchThreadPromotionProvided,
   layerSecretRequestsProvided,
   // Both PR reactors and the mutation coordinator receive this production context.
   PullRequestSharedObservation.layer,
@@ -657,28 +691,4 @@ export const layerProduction = Layer.mergeAll(
     )),
   ),
   EffectOutbox.layerPruneWorker.pipe(Layer.provide(EffectOutbox.layer)),
-).pipe(
-  Layer.provide(ResourceCleanupService.layer.pipe(Layer.provide(layerScheduledTaskProvided))),
-  // Cleanup constructs the scheduler and its orchestration dependencies in the same MemoMap.
-  Layer.provideMerge(layerRoomContextProvider),
-  Layer.provideMerge(layerSourceAuthorization),
-  Layer.provideMerge(layerContextAssembler),
-  Layer.provideMerge(layerManagedProjectFoldersProvided),
-  Layer.provideMerge(layerProjectService),
-  Layer.provideMerge(layerRuntimePolicyProvided),
-  Layer.provideMerge(ProjectStore.layer),
-  // External session imports share the live orchestration services, including its thread locks.
-  Layer.provideMerge(
-    Layer.mergeAll(
-      layerEventSink,
-      IdAllocator.layer,
-      ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
-      ThreadCommandExecutor.layer,
-    ),
-  ),
-  Layer.provide(layerStartupScheduler),
-  Layer.provide(Layer.sync(ScheduleDueHint, DueHint.make)),
-  Layer.provideMerge(Layer.merge(ObservationFactSinkLive.layer, ObservationFeedLive.layer)),
-  Layer.provideMerge(layerObservationSources),
-  Layer.provideMerge(layerEventInfrastructure),
-);
+).pipe(withRuntimeInfrastructure);

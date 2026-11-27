@@ -25,7 +25,7 @@ import {
 import * as HostProcess from "@exodus/shared/HostProcess";
 
 import * as ProcessRunner from "../process/processRunner.ts";
-import { isExactServiceVersion, parseServiceState, SERVICE_STATE_FILE } from "../../host/connection/service/launcher/serviceProtocol.ts";
+import { isExactServiceVersion, parseServiceState, SERVICE_STATE_FILE } from "./serviceStateProtocol.ts";
 
 const PINNED_RUNTIME_DIR = "runtime";
 const PINNED_RUNTIME_INSTALL_TIMEOUT = Duration.minutes(10);

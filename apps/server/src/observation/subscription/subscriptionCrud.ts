@@ -15,14 +15,19 @@ import {
   type ObservationSubscriptionResumeCommand,
   type ObservationSubscriptionUpdateCommand,
 } from "@exodus/contracts/observation";
-import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type {
+  CommandEnvelope,
+} from "@exodus/contracts/protocol/command";
+import type { RequestId } from "@exodus/contracts/protocol/identity";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS, type EnvironmentSourceRegistry } from "@exodus/observation-core/source";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import { nextScheduledRunAt } from "../../host/perception/scheduleClockPrimitives.ts";
 import {
@@ -34,12 +39,32 @@ import {
   workflowMilestoneSubscriptionPrefix,
   workflowTriggerSubscriptionPrefixes,
 } from "../truth/observationStore.ts";
-import { denyPendingRuleDeliveriesInTx } from "../../automation/rule/automationRuleCrud.ts";
 import {
   canonicalObservationSourceKind,
   isSupportedObservationSourceKind,
   unsupportedSourceKindError,
 } from "./sourceKindSupport.ts";
+
+export type SubscriptionRuleUnbindHook = (
+  ruleId: ObservationRuleId,
+  reason: string,
+  now: ObservationInstant,
+  requestId: RequestId,
+) => Effect.Effect<
+  void,
+  | SqlError
+  | Schema.SchemaError
+  | { readonly _tag: "internal_fault" }
+  | { readonly _tag: "target_invalidated" }
+  | { readonly _tag: "configuration_unavailable" },
+  SqlClient.SqlClient
+>;
+
+export class SubscriptionDeletionParticipant extends Context.Reference<
+  SubscriptionRuleUnbindHook | undefined
+>("@exodus/server/observation/subscription/subscriptionCrud/SubscriptionDeletionParticipant", {
+  defaultValue: () => undefined,
+}) {}
 
 type Registry = EnvironmentSourceRegistry["Service"] | undefined;
 const invalidated = { _tag: "target_invalidated" } as const;
@@ -340,8 +365,10 @@ export const setSubscriptionStatus = Effect.fn("ObservationCrud.setSubscriptionS
 export const deleteSubscription = Effect.fn("ObservationCrud.deleteSubscription")(function* (
   envelope: CommandEnvelope<typeof ObservationSubscriptionDeleteCommand>,
   now: ObservationInstant,
+  onRuleUnboundInTx?: SubscriptionRuleUnbindHook,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const denyPendingRuleDeliveries = onRuleUnboundInTx ?? (yield* SubscriptionDeletionParticipant);
   const current = yield* readForMutation(envelope);
   const subscription: ObservationSubscription = {
     ...current,
@@ -367,7 +394,9 @@ export const deleteSubscription = Effect.fn("ObservationCrud.deleteSubscription"
       now,
       envelope.requestId,
     );
-    yield* denyPendingRuleDeliveriesInTx(ruleId, "Subscription deleted", now, envelope.requestId);
+    if (denyPendingRuleDeliveries !== undefined) {
+      yield* denyPendingRuleDeliveries(ruleId, "Subscription deleted", now, envelope.requestId);
+    }
   }
   return { subscription, invalidatedRuleIds };
 });

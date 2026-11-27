@@ -26,10 +26,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import type { CommandWrite } from "../../execution/binding/CommandAdmission.ts";
 import { readBotById } from "../identity/botStore.ts";
-import {
-  listBotObservationDependenciesInTx,
-  pauseBotObservationRulesInTx,
-} from "../../automation/rule/ruleLifecycle.ts";
+import { BotLifecycleParticipants } from "./botLifecycleParticipants.ts";
 import {
   archiveBotRecordInTx,
   invalidateBotBindingsInTx,
@@ -160,7 +157,10 @@ export const buildArchiveImpact = Effect.fn("ExodusLifecycle.buildArchiveImpact"
   const coordinatorRoomIds = yield* listCoordinatorRoomIdsInTx(bot.botId);
   const activeWorkItemIds = yield* listActiveWorkItemIdsInTx(bot.botId);
   const pendingRoomDeliveries = yield* listPendingRoomDeliveryTargetsInTx(bot.botId);
-  const observationDeps = yield* listBotObservationDependenciesInTx(bot.botId);
+  const participants = yield* BotLifecycleParticipants;
+  const observationDeps = yield* participants.onArchiveInTx.inspectObservationDependencies(
+    bot.botId,
+  );
 
   const isSoleActiveBot = otherActiveBotIds.length === 0;
   const blockers: Array<BotArchiveBlocker> = [];
@@ -302,7 +302,8 @@ export const archiveBotInTx = Effect.fn("ExodusLifecycle.archiveBot")(function* 
         "bot_archived",
         now,
       );
-      yield* pauseBotObservationRulesInTx(input.botId);
+      const participants = yield* BotLifecycleParticipants;
+      yield* participants.onArchiveInTx.pauseObservationRules(input.botId);
 
       const result = yield* decodeArchiveResult({
         bot: archivedBot,

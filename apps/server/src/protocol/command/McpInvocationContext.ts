@@ -1,8 +1,9 @@
 import type { AuthMcpClientAccess, ExecutionCallerContext } from "@exodus/contracts/access";
-import type {
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
+import {
+  CommandId,
+  type EnvironmentId,
+  type ProviderInstanceId,
+  type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import {
   McpCapabilityUnavailableError,
@@ -267,3 +268,41 @@ export const requireThreadScope = (scope: McpInvocationScope, operation: string)
   scope.thread === undefined
     ? Effect.fail(threadCallerRequired(operation))
     : Effect.succeed(scope as McpThreadInvocationScope);
+
+export interface McpCallerLimits {
+  readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: ProviderInteractionMode;
+}
+
+export function mcpFailure(
+  code: OrchestratorMcpFailure["code"],
+  message: string,
+): OrchestratorMcpFailure {
+  return new OrchestratorMcpFailure({ code, message });
+}
+
+export function mcpErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function stableCommandPart(value: string): string {
+  return encodeURIComponent(value);
+}
+
+export function stableMcpCommandId(input: {
+  readonly scope: McpInvocationScope;
+  readonly requestKey: string;
+  readonly operation: string;
+  readonly index?: number;
+}): CommandId {
+  return CommandId.make(
+    [
+      "command",
+      "mcp",
+      stableCommandPart(input.scope.requestNamespace),
+      stableCommandPart(input.operation),
+      stableCommandPart(input.requestKey),
+      ...(input.index === undefined ? [] : [String(input.index)]),
+    ].join(":"),
+  );
+}

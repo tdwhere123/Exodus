@@ -27,6 +27,10 @@ import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as DesktopAppUpdate from "../../identity/DesktopAppUpdate.ts";
 import * as DesktopUpdateMarker from "../../identity/DesktopUpdateMarker.ts";
 import { databaseMigrationHead } from "../../../platform/sqlite/databaseMigrationHead.ts";
+import {
+  getDefaultSqliteMigrator,
+  SqliteMigrator,
+} from "../../../platform/sqlite/SqliteMigrationSupport.ts";
 import * as ProcessRunner from "../../../platform/process/processRunner.ts";
 import {
   ensurePinnedRuntimeInstalled,
@@ -152,12 +156,16 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       ? new ServerSelfUpdateError({ reason })
       : new ServerSelfUpdateError({ reason, cause });
 
+  const migrator = (yield* SqliteMigrator) ?? getDefaultSqliteMigrator();
   const crossesTrackUnsafely = (input: ServerSelfUpdateInput) =>
     trackSwitchBlockReason({
       serverVersion: packageJson.version,
       targetVersion: input.targetVersion,
       targetDatabaseMigration: input.targetDatabaseMigration,
-      databaseMigration: () => databaseMigrationHead(serverConfig.dbPath),
+      databaseMigration: () =>
+        migrator === undefined
+          ? undefined
+          : databaseMigrationHead(serverConfig.dbPath, migrator.buildMigrationHead),
     });
 
   const update: ServerSelfUpdate["Service"]["update"] = Effect.fn(

@@ -34,6 +34,8 @@ import { OtlpTracer, OtlpSerialization } from "effect/observability";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import { ASSET_ROUTE_PREFIX, readPreviewHtml, resolveAsset } from "../../../content/media/AssetAccess.ts";
 import { sourceControlMediaResponse } from "../../../content/media/sourceControlMediaResponse.ts";
+import { SourceControlDrivers } from "../../../workspace/source-control/forge/SourceControlDrivers.ts";
+import * as RepositoryIdentityResolver from "../../../workspace/project/store/RepositoryIdentityResolver.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "../../../content/media/MediaFile.ts";
 import {
   ATTACHMENT_UPLOAD_ROUTE_PREFIX,
@@ -420,7 +422,23 @@ export const layerAssetRoute = HttpRouter.add(
       });
     }
     if (asset.kind === "source-control-media") {
-      return yield* sourceControlMediaResponse(asset, request.headers).pipe(
+      const drivers = yield* SourceControlDrivers;
+      const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
+      return yield* sourceControlMediaResponse(asset, request.headers, (kind) => {
+        const fetchMedia = drivers.find(({ driver }) => driver.kind === kind)?.instance.fetchMedia;
+        if (fetchMedia === undefined) return Effect.succeed(null);
+        return Effect.succeed({
+          fetchMedia,
+          resolveRepository: (cwd, providerKind) =>
+            identities.resolve(cwd).pipe(
+              Effect.map((identity) =>
+                identity?.provider === providerKind && identity.owner && identity.name
+                  ? `${identity.owner}/${identity.name}`
+                  : undefined,
+              ),
+            ),
+        });
+      }).pipe(
         Effect.tapError((cause) =>
           // The URL can carry a token in its query string, and the error keeps the request it
           // failed on; the host and the failure kind are enough to diagnose.

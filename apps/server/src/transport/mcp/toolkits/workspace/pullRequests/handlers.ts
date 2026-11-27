@@ -21,7 +21,7 @@ import { listCursors, readCursors, type ReadCursor } from "./pagination.ts";
 import * as GitManager from "../../../../../workspace/source-control/git/workflows/GitManager.ts";
 import * as Orchestrator from "../../../../../execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectService from "../../../../../workspace/project/store/ProjectService.ts";
-import * as PullRequestWatchService from "../../../../../legacy-ade/pull-request-watch/PullRequestWatchService.ts";
+import { LegacyPullRequestWatchMcpExtension } from "../../../access/legacyExtensions.ts";
 import { resolveTarget, type ResolvedTarget } from "../../../../../workspace/source-control/pull-request/core/pullRequestTarget.ts";
 import * as PullRequestReviewGuideService from "../../../../../workspace/source-control/pull-request/review/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../../../../../workspace/source-control/pull-request/core/PullRequestService.ts";
@@ -30,7 +30,7 @@ import {
   ownPullRequestRepositories,
   pullRequestSyncKey,
 } from "../../../../../workspace/source-control/pull-request/core/pullRequestSyncKey.ts";
-import { sourceControlDefinitions } from "../../../../../composition/drivers/sourceControlDefinitions.ts";
+import { sourceControlDefinitions } from "../../../../../workspace/source-control/forge/sourceControlDefinitions.ts";
 import {
   normalizeThreadPullRequestKey,
   resolveThreadPullRequestChains,
@@ -220,7 +220,7 @@ function projectForPullRequest(
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
-  const watches = yield* PullRequestWatchService.PullRequestWatchService;
+  const watches = yield* LegacyPullRequestWatchMcpExtension;
   const pullRequests = yield* PullRequestService.PullRequestService;
   const git = yield* GitManager.GitManager;
 

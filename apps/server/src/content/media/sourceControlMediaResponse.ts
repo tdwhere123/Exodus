@@ -1,12 +1,10 @@
+import { builtInSourceControlDefinitions as sourceControlDefinitions } from "@exodus/source-control-definitions/registry";
+import type { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import * as Mime from "effect/http/Mime";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { HttpServerResponse } from "effect/http";
-
-import * as RepositoryIdentityResolver from "../../workspace/project/store/RepositoryIdentityResolver.ts";
-import * as BuiltInDrivers from "../../composition/drivers/sourceControlBuiltInDrivers.ts";
-import { sourceControlDefinitions } from "../../composition/drivers/sourceControlDefinitions.ts";
 
 const FORWARDED_REQUEST_HEADERS = ["range", "if-range"] as const;
 const FORWARDED_RESPONSE_HEADERS = [
@@ -23,9 +21,29 @@ const SVG_CONTENT_TYPE = "image/svg+xml";
 // body cannot run script against this origin.
 const SVG_CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 
+export interface SourceControlMediaFetchResult<E = never, R = never> {
+  readonly fetchMedia: (input: {
+    readonly url: string;
+    readonly headers: Readonly<Record<string, string>>;
+    readonly repository?: string;
+  }) => Effect.Effect<
+    {
+      readonly status: number;
+      readonly headers: Readonly<Record<string, string | undefined>>;
+      readonly stream: import("effect/Stream").Stream<Uint8Array, unknown>;
+    } | null,
+    E,
+    R
+  >;
+  readonly resolveRepository: (
+    cwd: string,
+    kind: SourceControlProviderKind,
+  ) => Effect.Effect<string | undefined>;
+}
+
 export const sourceControlMediaResponse = Effect.fn(
   "SourceControlMediaResponse.sourceControlMediaResponse",
-)(function* (
+)(function* <E = never, R = never>(
   asset: {
     readonly url: string;
     readonly cwd: string;
@@ -33,6 +51,9 @@ export const sourceControlMediaResponse = Effect.fn(
     readonly expiresAt: number;
   },
   requestHeaders: Record<string, string | undefined>,
+  resolveHost: (
+    kind: SourceControlProviderKind,
+  ) => Effect.Effect<SourceControlMediaFetchResult<E, R> | null>,
 ) {
   const remainingSeconds = Math.floor((asset.expiresAt - (yield* Clock.currentTimeMillis)) / 1000);
   const headers: Record<string, string> = {
@@ -41,10 +62,8 @@ export const sourceControlMediaResponse = Effect.fn(
     "x-content-type-options": "nosniff",
   };
   const media = sourceControlDefinitions.mediaUrl(asset.url);
-  const drivers = yield* BuiltInDrivers.SourceControlDrivers;
-  const fetchMedia = drivers.find(({ driver }) => driver.kind === media?.definition.kind)?.instance
-    .fetchMedia;
-  if (media === null || fetchMedia === undefined) {
+  const host = media === null ? null : yield* resolveHost(media.definition.kind);
+  if (media === null || host === null) {
     return HttpServerResponse.empty({ status: 404, headers });
   }
   const forwarded: Record<string, string> = {};
@@ -53,15 +72,8 @@ export const sourceControlMediaResponse = Effect.fn(
     if (value !== undefined) forwarded[name] = value;
   }
   // Clients that predate `repository` fall back to the repository checked out at `cwd`.
-  let repository = asset.repository;
-  if (repository === undefined) {
-    const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
-    const identity = yield* identities.resolve(asset.cwd);
-    if (identity?.provider === media.definition.kind && identity.owner && identity.name) {
-      repository = `${identity.owner}/${identity.name}`;
-    }
-  }
-  const response = yield* fetchMedia({
+  const repository = asset.repository ?? (yield* host.resolveRepository(asset.cwd, media.definition.kind));
+  const response = yield* host.fetchMedia({
     url: asset.url,
     headers: forwarded,
     ...(repository === undefined ? {} : { repository }),

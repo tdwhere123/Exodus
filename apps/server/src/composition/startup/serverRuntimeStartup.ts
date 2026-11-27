@@ -16,7 +16,7 @@ import { formatHostForUrl, isWildcardHost } from "@exodus/shared/hostClassificat
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import * as Cause from "effect/Cause";
 import * as Console from "effect/Console";
-import * as Context from "effect/Context";
+import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -27,9 +27,13 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
 
+import { sweepStalePendingAttachments } from "../../content/attachment/attachmentStore.ts";
 import * as ServerConfig from "../../platform/config/ServerConfig.ts";
+import {
+  ServerRuntimeStartup,
+  ServerRuntimeStartupError,
+} from "../../host/diagnostics/serverRuntimeStartupPort.ts";
 import * as ServiceLauncherClient from "../../host/connection/service/launcher/serviceLauncherClient.ts";
 import { flushCompileCache } from "../../transport/cli/runtime/compileCache.ts";
 import * as Keybindings from "../../host/settings/keybindings.ts";
@@ -53,30 +57,7 @@ import * as ServerEnvironment from "../../host/connection/endpoints/ServerEnviro
 import * as EnvironmentAuth from "../../access/session/EnvironmentAuth.ts";
 import { formatHeadlessServeOutput, issueHeadlessServeAccessInfo } from "../../host/connection/endpoints/startupAccess.ts";
 
-export class ServerRuntimeStartupError extends Schema.TaggedError<ServerRuntimeStartupError>()(
-  "ServerRuntimeStartupError",
-  {
-    mode: ServerConfig.RuntimeMode,
-    host: Schema.NullOr(Schema.String),
-    port: Schema.Number,
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return "Server runtime startup failed before command readiness.";
-  }
-}
-
-export class ServerRuntimeStartup extends Context.Service<
-  ServerRuntimeStartup,
-  {
-    readonly awaitCommandReady: Effect.Effect<void, ServerRuntimeStartupError>;
-    readonly markHttpListening: Effect.Effect<void>;
-    readonly enqueueCommand: <A, E>(
-      effect: Effect.Effect<A, E>,
-    ) => Effect.Effect<A, E | ServerRuntimeStartupError>;
-  }
->()("@exodus/server/composition/startup/serverRuntimeStartup") {}
+export { ServerRuntimeStartup, ServerRuntimeStartupError };
 
 interface QueuedCommand {
   readonly run: Effect.Effect<void, never>;
@@ -484,6 +465,22 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* <E, R>(
             cause: error.cause,
           }),
         ),
+      ),
+    );
+
+    yield* forkParked(
+      Clock.currentTimeMillis.pipe(
+        Effect.flatMap((nowMs) => {
+          const swept = sweepStalePendingAttachments({
+            attachmentsDir: serverConfig.attachmentsDir,
+            nowMs,
+          });
+          return swept.deleted > 0
+            ? Effect.logInfo("Removed expired attachment uploads on startup.", {
+                deleted: swept.deleted,
+              })
+            : Effect.void;
+        }),
       ),
     );
 

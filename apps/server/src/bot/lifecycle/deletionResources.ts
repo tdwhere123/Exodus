@@ -3,13 +3,11 @@ import {
   NonNegativeInt,
   type ProviderSessionId,
   type RunId,
-  type ScheduledTaskId,
   type ThreadId,
   type BotId,
 } from "@exodus/contracts/protocol/identity";
 import type { BotDeletionJob } from "@exodus/contracts/bot";
 import { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
-import { resolvePiAgentDirectories } from "@exodus/provider-pi/server/usage";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -24,10 +22,10 @@ import { EventSinkV2 } from "../../execution/engine/commit/EventSink.ts";
 import { ProjectionStoreV2 } from "../../execution/engine/projection/ProjectionStore.ts";
 import { ProviderSessionManagerV2 } from "../../execution/engine/sessions/ProviderSessionManager.ts";
 import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
-import { isWithinRoot } from "../../workspace/files/fs/WorkspacePaths.ts";
+import { isWithinRoot } from "../../platform/filesystem/rootPath.ts";
 import { readBotById } from "../identity/botStore.ts";
-import { retireScheduledTaskObservationInTx } from "../../automation/delivery/scheduledTaskObservation.ts";
 import { findProtectedAttachmentIdsForThreadSegments } from "../../content/rich/richContentStore.ts";
+import { BotLifecycleParticipants } from "./botLifecycleParticipants.ts";
 
 const privateBindings = (sql: SqlClient.SqlClient, botId: BotId) => sql`
   FROM exodus_execution_bindings AS binding
@@ -52,17 +50,14 @@ const cleanupPrivateRecordsInTx = Effect.fn("ExodusLifecycle.cleanupPrivateRecor
 ) {
   const sql = yield* SqlClient.SqlClient;
   const now = DateTime.formatIso(yield* DateTime.now);
+  const participants = yield* BotLifecycleParticipants;
   const bindings = sql`SELECT binding.binding_id ${privateBindings(sql, botId)}`;
   // Startup resumes deletion before the outbox can replay scheduled-tasks.cleanup.
-  const ownedThreads = sql`SELECT binding.thread_id ${privateBindings(sql, botId)}`;
-  yield* sql`
-    DELETE FROM scheduled_task_webhook_deliveries
-    WHERE task_id IN (SELECT task_id FROM scheduled_tasks WHERE thread_id IN (${ownedThreads}))
-  `;
-  const removedTasks = yield* sql<{ task_id: ScheduledTaskId }>`
-    DELETE FROM scheduled_tasks WHERE thread_id IN (${ownedThreads}) RETURNING task_id
-  `;
-  for (const { task_id } of removedTasks) yield* retireScheduledTaskObservationInTx(task_id, now);
+  const owned = yield* privateThreads(sql, botId);
+  yield* participants.onDeleteInTx.cleanupScheduledTasks(
+    owned.map(({ threadId }) => threadId),
+    now,
+  );
   yield* sql`DELETE FROM exodus_current_bindings WHERE binding_id IN (${bindings})`;
   yield* sql`
       UPDATE exodus_forks
@@ -256,7 +251,11 @@ export const deletePrivateSessions = Effect.fn("ExodusLifecycle.deletePrivateSes
     `;
   if (files.length > 0) {
     const config = yield* ServerConfig;
-    const managedPiSessions = resolvePiAgentDirectories({}, config.baseDir, path).sessionDir;
+    const participants = yield* BotLifecycleParticipants;
+    const managedSessionDirs = participants.onDeleteResources.resolveSessionDirectories(
+      config.baseDir,
+      path,
+    );
     const workspaceRows = yield* sql<{ cwd: string }>`
         SELECT workspace_root AS cwd FROM projection_projects WHERE deleted_at IS NULL
       `;
@@ -265,7 +264,9 @@ export const deletePrivateSessions = Effect.fn("ExodusLifecycle.deletePrivateSes
     )).filter((cwd) => cwd !== undefined);
     for (const { sessionFile } of files) {
       if (path.extname(sessionFile) !== ".jsonl") continue;
-      yield* removeManagedFile(sessionFile, config.baseDir, managedPiSessions, workspaces);
+      for (const managedDir of managedSessionDirs) {
+        yield* removeManagedFile(sessionFile, config.baseDir, managedDir, workspaces);
+      }
     }
   }
 

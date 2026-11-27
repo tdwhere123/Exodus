@@ -1,20 +1,37 @@
-import * as SecretResolverCore from "@exodus/secret-provider-core/server/SecretResolver";
 import type { ServerSettings } from "@exodus/contracts/host";
+import type { SecretProviderDriver } from "@exodus/secret-provider-core/server/driver";
+import * as SecretResolverCore from "@exodus/secret-provider-core/server/SecretResolver";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import { BUILT_IN_SECRET_PROVIDER_DRIVER_LIST } from "../../composition/drivers/secretProviderDefinitions.ts";
-import * as Settings from "../../host/settings/serverSettings.ts";
+let defaultSecretProviderDrivers: ReadonlyArray<SecretProviderDriver> = [];
+
+export function registerDefaultSecretProviderDrivers(
+  drivers: ReadonlyArray<SecretProviderDriver>,
+): void {
+  defaultSecretProviderDrivers = drivers;
+}
+
+export class SecretProviderDriversRef extends Context.Reference<
+  ReadonlyArray<SecretProviderDriver>
+>("@exodus/server/access/secrets/SecretResolver/SecretProviderDriversRef", {
+  defaultValue: () => defaultSecretProviderDrivers,
+}) {}
+
+export class SecretProviderSettingsRef extends Context.Reference<
+  Effect.Effect<ServerSettings["secretProviders"]>
+>("@exodus/server/access/secrets/SecretResolver/SecretProviderSettingsRef", {
+  defaultValue: () => Effect.succeed({}),
+}) {}
 
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
-    const serverSettings = yield* Settings.ServerSettingsService;
+    const drivers = yield* SecretProviderDriversRef;
+    const secretProviders = yield* SecretProviderSettingsRef;
     return SecretResolverCore.layer({
-      drivers: BUILT_IN_SECRET_PROVIDER_DRIVER_LIST,
-      secretProviders: serverSettings.getSettings.pipe(
-        Effect.map((settings) => settings.secretProviders),
-        Effect.orElseSucceed((): ServerSettings["secretProviders"] => ({})),
-      ),
+      drivers,
+      secretProviders,
     });
   }),
 );

@@ -24,7 +24,6 @@ import type {
 import { resolveWorktreeCleanup } from "@exodus/shared/projectSettings";
 import { resolveWorktreeT3Home } from "@exodus/shared/devHome";
 import { makeDrainableWorker } from "@exodus/shared/DrainableWorker";
-import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Layer from "effect/Layer";
 import * as Clock from "effect/Clock";
@@ -43,6 +42,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { parse as parseYaml } from "yaml";
 
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
+import { StorageCleanup } from "../../../host/diagnostics/maintenancePorts.ts";
 import * as GitManager from "../../../workspace/source-control/git/workflows/GitManager.ts";
 import * as GitWorkflowService from "../../../workspace/source-control/git/workflows/GitWorkflowService.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
@@ -312,15 +312,7 @@ export function storageCleanupPullRequestMerged(
   );
 }
 
-export class StorageCleanup extends Context.Service<
-  StorageCleanup,
-  {
-    readonly runNow: Effect.Effect<StorageCleanupReport, ServerSettingsError>;
-    readonly latestReport: Effect.Effect<StorageCleanupReport | null>;
-    readonly reports: Stream.Stream<StorageCleanupReport | null>;
-    readonly drain: Effect.Effect<void>;
-  }
->()("@exodus/server/composition/runtime/maintenance/storageCleanup") {}
+export { StorageCleanup };
 
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;

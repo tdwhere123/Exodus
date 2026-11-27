@@ -28,7 +28,7 @@ import * as CheckpointDiffQuery from "../../../execution/engine/checkpoint-diff/
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import type * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
 import { rpcAuthorizationError } from "../../../access/session/RpcAuthorization.ts";
-import { makeCommandDispatch } from "../../../composition/runtime/CommandDispatch.ts";
+import { CommandDispatcher } from "../../../protocol/command/CommandDispatcher.ts";
 import {
   verifyHumanOperatePrincipal,
   verifyHumanReadPrincipal,
@@ -54,7 +54,7 @@ import {
 import * as OrchestrationEventStore from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import * as DocumentText from "../../../content/attachment/DocumentText.ts";
 import * as SecretRequests from "../../../access/secrets/SecretRequests.ts";
-import * as ServerRuntimeStartup from "../../../composition/startup/serverRuntimeStartup.ts";
+import * as ServerRuntimeStartup from "../../../host/diagnostics/serverRuntimeStartupPort.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import type { ServerExodusCommandRpcGroup, ServerOrchestrationRpcGroup } from "../session/rpcSessionSetup.ts";
 import { enrichProjectShells, subscribeOrchestrationV2Shell } from "../streams/shellStreams.ts";
@@ -63,7 +63,7 @@ import { resolveVerifiedHostWsSession } from "./exodusQueryHandlers.ts";
 
 export const makeExodusCommandHandlers = Effect.fn("ws.handlers.exodusCommandDispatch")(
   function* (options?: { readonly currentSession?: EnvironmentAuth.AuthenticatedSession }) {
-    const dispatchExodusCommand = yield* makeCommandDispatch();
+    const commandDispatcher = yield* CommandDispatcher;
     const dispatch = Effect.fn("ws.handlers.orchestration.dispatchCommand")(function* (
       envelope: CommandEnvelope,
     ) {
@@ -73,10 +73,10 @@ export const makeExodusCommandHandlers = Effect.fn("ws.handlers.exodusCommandDis
         if (operatePrincipal === undefined) {
           return yield* rpcAuthorizationError(AuthOrchestrationOperateScope);
         }
-        return yield* dispatchExodusCommand(envelope, { principal: operatePrincipal });
+        return yield* commandDispatcher.dispatch(envelope, { principal: operatePrincipal });
       }
       const readPrincipal = verifyHumanReadPrincipal(session);
-      return yield* dispatchExodusCommand(
+      return yield* commandDispatcher.dispatch(
         envelope,
         readPrincipal === undefined ? undefined : { principal: readPrincipal },
       );

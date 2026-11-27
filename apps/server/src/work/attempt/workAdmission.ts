@@ -7,15 +7,20 @@ import {
   ExecutionBindingProjection,
   Revision,
   WorkAttemptId,
+  type Bot,
+  type BotId,
   type NodeId,
   type RunId,
 } from "@exodus/contracts/protocol/identity";
+import type { BotModelReadiness } from "@exodus/contracts/bot";
+import type { ServerProvider } from "@exodus/contracts/host";
 import { GrantBotProjectCommand, type ExecutionCallerContext } from "@exodus/contracts/access";
 import { MessageId as OriginMessageId } from "@exodus/contracts/conversation";
 import {
   ToolId,
   ExplicitPiModelSelection,
   type ExecutionDisclosureRef,
+  type SkillId,
 } from "@exodus/contracts/execution";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
@@ -27,6 +32,8 @@ import type {
 } from "@exodus/contracts/work";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import { canonicalizeToolId } from "@exodus/provider-core/server/toolCeiling";
+import type { DiscoveredBotSkill } from "@exodus/shared/exodusSkills";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -34,6 +41,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 import { executionCallerConversationId } from "../../access/disclosure/SourceAuthorization.ts";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
@@ -45,9 +53,6 @@ import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegi
 import { requireActiveBot } from "../../protocol/command/CommandPreconditions.ts";
 import { grantBotProject } from "../../access/project-grants/ProjectGrants.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
-import { evaluateBotModelReadiness } from "../../bot/readiness/botModelReadiness.ts";
-import { readBotSkillConfigs, resolveBotSkills } from "../../bot/identity/botSkills.ts";
-import { readBotById } from "../../bot/identity/botStore.ts";
 import { workerDelegationCommandId, workerSnapshotId } from "../../execution/binding/DispatchEffect.ts";
 import {
   executionDispatchSelection,
@@ -61,6 +66,44 @@ import {
   appendRetryAttemptInTx,
   createWorkItemWithInitialAttemptInTx,
 } from "../item/workStore.ts";
+
+export interface WorkBotParticipantShape {
+  readonly readBotById: (
+    sql: SqlClient.SqlClient,
+    botId: BotId,
+  ) => Effect.Effect<
+    Pick<Bot, "botId" | "lifecycle" | "version" | "defaultModel"> | undefined,
+    SqlError
+  >;
+  readonly evaluateBotModelReadiness: (
+    bot: Pick<Bot, "botId" | "defaultModel">,
+    providers: ReadonlyArray<ServerProvider>,
+    cwd?: string | null,
+    defaultEffort?: "medium" | "off",
+  ) => BotModelReadiness;
+  readonly resolveAllowedSkillIds: (input: {
+    readonly sql: SqlClient.SqlClient;
+    readonly discovered: ReadonlyArray<DiscoveredBotSkill>;
+    readonly botId: BotId;
+    readonly targetProjectId: ProjectId | null;
+  }) => Effect.Effect<ReadonlyArray<SkillId>, SqlError>;
+}
+
+const defaultWorkBotParticipant: WorkBotParticipantShape = {
+  readBotById: () => Effect.undefined,
+  evaluateBotModelReadiness: (bot) => ({
+    botId: bot.botId,
+    status: "unready",
+    model: null,
+    reason: "unconfigured",
+  }),
+  resolveAllowedSkillIds: () => Effect.succeed([]),
+};
+
+export class WorkBotParticipant extends Context.Reference<WorkBotParticipantShape>(
+  "@exodus/server/work/attempt/workAdmission/WorkBotParticipant",
+  { defaultValue: () => defaultWorkBotParticipant },
+) {}
 
 const invalidated = { _tag: "target_invalidated" } as const;
 const denied = { _tag: "permission_denied" } as const;
@@ -202,8 +245,9 @@ export function workerToolPolicy(
 const prepareIsolatedWorkerWorkspace = Effect.fn("WorkerAdmission.prepareIsolatedWorkspace")(
   function* (
     attemptId: WorkAttemptId,
-    bot: NonNullable<Effect.Success<ReturnType<typeof readBotById>>>,
+    bot: Pick<Bot, "botId" | "defaultModel">,
     payloadModelSelection: StartWorkerPayload["modelSelection"],
+    botParticipant: WorkBotParticipantShape,
   ) {
     const providers = yield* ProviderRegistry;
     const providerInstances = yield* ProviderInstanceRegistry;
@@ -220,7 +264,7 @@ const prepareIsolatedWorkerWorkspace = Effect.fn("WorkerAdmission.prepareIsolate
           return yield* fsOpt.value.realPath(rawIsolatedCwd);
         }).pipe(Effect.mapError(() => unavailable))
       : rawIsolatedCwd;
-    const readiness = evaluateBotModelReadiness(
+    const readiness = botParticipant.evaluateBotModelReadiness(
       { ...bot, defaultModel: payloadModelSelection ?? bot.defaultModel },
       yield* providers.getProviders,
       cwd,
@@ -258,9 +302,10 @@ const prepareProjectWorkerWorkspace = Effect.fn("WorkerAdmission.prepareProjectW
     readonly childThreadId: ThreadId;
     readonly title: string;
     readonly actor: WorkerActor;
-    readonly bot: NonNullable<Effect.Success<ReturnType<typeof readBotById>>>;
+    readonly bot: Pick<Bot, "botId" | "defaultModel">;
     readonly payloadModelSelection: StartWorkerPayload["modelSelection"];
     readonly now: Effect.Success<typeof DateTime.now>;
+    readonly botParticipant: WorkBotParticipantShape;
   }) {
     const managed = yield* ManagedProjectFolders;
     const providers = yield* ProviderRegistry;
@@ -273,7 +318,7 @@ const prepareProjectWorkerWorkspace = Effect.fn("WorkerAdmission.prepareProjectW
     if (Option.isNone(project) || project.value.archivedAt !== null) {
       return yield* Effect.fail(invalidated);
     }
-    const readiness = evaluateBotModelReadiness(
+    const readiness = input.botParticipant.evaluateBotModelReadiness(
       { ...input.bot, defaultModel: input.payloadModelSelection ?? input.bot.defaultModel },
       yield* providers.getProviders,
       project.value.workspaceRoot,
@@ -363,7 +408,11 @@ export const prepareWorkerAttempt = Effect.fn("WorkerAdmission.prepareAttempt")(
     }
   }
   const parent = yield* resolveParent(origin, actor, payload.parentRunId, retry);
-  const bot = yield* readBotById(payload.responsibleBotId);
+  const botParticipant = yield* WorkBotParticipant;
+  const bot = yield* botParticipant.readBotById(
+    yield* SqlClient.SqlClient,
+    payload.responsibleBotId,
+  );
   if (bot?.lifecycle !== "active") return yield* Effect.fail(invalidated);
 
   const attemptId = WorkAttemptId.make(uuidV4Unsafe());
@@ -379,7 +428,7 @@ export const prepareWorkerAttempt = Effect.fn("WorkerAdmission.prepareAttempt")(
 
   const preparedEnv =
     payload.projectId === null
-      ? yield* prepareIsolatedWorkerWorkspace(attemptId, bot, payload.modelSelection)
+      ? yield* prepareIsolatedWorkerWorkspace(attemptId, bot, payload.modelSelection, botParticipant)
       : yield* prepareProjectWorkerWorkspace({
           projectId: payload.projectId,
           snapshotId,
@@ -389,6 +438,7 @@ export const prepareWorkerAttempt = Effect.fn("WorkerAdmission.prepareAttempt")(
           bot,
           payloadModelSelection: payload.modelSelection,
           now,
+          botParticipant,
         });
 
   const bindingId = BindingId.make(`worker-${attemptId}`);
@@ -561,7 +611,7 @@ const commitAdmittedWorkerAttemptInTx = Effect.fn("WorkerAdmission.commitAdmitte
       | undefined;
     readonly pinnedDisclosures: ReadonlyArray<ExecutionDisclosureRef>;
     readonly resolvedAudience: WorkOrigin["audience"];
-    readonly allowedSkillIds: ReturnType<typeof resolveBotSkills>["allowedSkillIds"];
+    readonly allowedSkillIds: ReadonlyArray<SkillId>;
     readonly needsGrant: boolean;
     readonly changes: ReadonlyArray<DomainProjectionChange>;
     readonly retry: WorkItem | undefined;
@@ -697,14 +747,17 @@ export const admitWorkerAttempt = Effect.fn("WorkerAdmission.admitAttempt")(func
   const changes: DomainProjectionChange[] = needsGrant
     ? yield* confirmWorkerGrant(envelope, payload.responsibleBotId, payload.projectId)
     : [];
+  const botParticipant = yield* WorkBotParticipant;
+  const sql = yield* SqlClient.SqlClient;
   const allowedSkillIds =
     payload.projectId === null
       ? []
-      : resolveBotSkills({
+      : (yield* botParticipant.resolveAllowedSkillIds({
+          sql,
           discovered: prepared.discovered,
-          configs: yield* readBotSkillConfigs(prepared.skillBotId),
+          botId: prepared.skillBotId,
           targetProjectId: payload.projectId,
-        }).allowedSkillIds.filter((id) => payload.allowedSkillIds?.includes(id) ?? true);
+        })).filter((id) => payload.allowedSkillIds?.includes(id) ?? true);
   const resolvedAudience =
     origin === null || payload.origin.conversationId === null
       ? payload.origin.audience

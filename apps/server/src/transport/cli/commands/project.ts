@@ -19,20 +19,13 @@ import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http";
 
 import * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
-import * as ServerSecretStore from "../../../access/secrets/ServerSecretStore.ts";
 
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
-import * as SqlitePersistence from "../../../platform/sqlite/Sqlite.ts";
-import type * as RuntimeLayer from "../../../composition/runtime/runtimeLayer.ts";
-import * as ProjectEnrichmentService from "../../../workspace/project/store/ProjectEnrichmentService.ts";
-import * as ProjectFaviconResolver from "../../../workspace/project/store/ProjectFaviconResolver.ts";
-import * as RepositoryIdentityResolver from "../../../workspace/project/store/RepositoryIdentityResolver.ts";
 import * as ProjectService from "../../../workspace/project/store/ProjectService.ts";
 import { projectMutationOperation } from "../../../workspace/project/store/ProjectMutation.ts";
-import * as ExodusProjectFileLoader from "../../../workspace/project/store/ExodusProjectFileLoader.ts";
-import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import { discoverFolders, mergeProjectFolders } from "../../../workspace/files/fs/WorkspaceFolders.ts";
 import * as WorkspacePaths from "../../../workspace/files/fs/WorkspacePaths.ts";
+import { CliProjectServiceLayer } from "../runtime/cliCompositionPorts.ts";
 import { type CliAuthLocationFlags, projectLocationFlags, resolveCliAuthConfig } from "../runtime/config.ts";
 import * as RunningServer from "../server/runningServer.ts";
 
@@ -193,22 +186,6 @@ const projectCommandUuid = SecureRandom.SecureRandom.pipe(
   ),
 );
 
-const makeProjectCliRuntimeLayer = (layerProjectService: typeof RuntimeLayer.layerProjectService) =>
-  layerProjectService.pipe(
-    Layer.provideMerge(ProjectEnrichmentService.layer),
-    Layer.provideMerge(RepositoryIdentityResolver.layer),
-    Layer.provideMerge(
-      ProjectFaviconResolver.layer.pipe(
-        Layer.provide(WorkspacePaths.layer),
-        Layer.provide(ExodusProjectFileLoader.layer),
-      ),
-    ),
-    Layer.provideMerge(WorkspacePaths.layer),
-    Layer.provideMerge(ServerSettings.layer.pipe(Layer.provide(ServerSecretStore.layer))),
-    // Built after acquireServerOwnership; layerCliConfig would contend with this process's own lock.
-    Layer.provideMerge(SqlitePersistence.layerConfig),
-  );
-
 const normalizeWorkspaceRootForProjectCommand = Effect.fn(
   "normalizeWorkspaceRootForProjectCommand",
 )(function* (workspaceRoot: string) {
@@ -314,6 +291,7 @@ const runProjectMutation = Effect.fn("runProjectMutation")(function* (
   const minimumLogLevel = config.logLevel;
 
   return yield* Effect.gen(function* () {
+    const loadProjectServiceLayer = yield* CliProjectServiceLayer;
     const output = yield* RunningServer.changeState({
       scopes: AuthStandardClientScopes,
       viaServer: Effect.fn("project.viaServer")(function* (client) {
@@ -325,8 +303,8 @@ const runProjectMutation = Effect.fn("runProjectMutation")(function* (
             >[0]),
         });
       }, Effect.mapError(projectCommandErrorFromServerAnswer)),
-      locally: Effect.promise(() => import("../../../composition/runtime/runtimeLayer.ts")).pipe(
-        Effect.flatMap(({ layerProjectService }) =>
+      locally: loadProjectServiceLayer(config).pipe(
+        Effect.flatMap((layerProject) =>
           Effect.gen(function* () {
             const projects = yield* ProjectService.ProjectService;
             return yield* run({
@@ -334,14 +312,7 @@ const runProjectMutation = Effect.fn("runProjectMutation")(function* (
               dispatch: (command) =>
                 projectMutationOperation(projects, command).pipe(Effect.asVoid),
             });
-          }).pipe(
-            Effect.provide(
-              makeProjectCliRuntimeLayer(layerProjectService).pipe(
-                Layer.provide(ServerConfig.layer(config)),
-                Layer.provide(Layer.succeed(References.MinimumLogLevel, minimumLogLevel)),
-              ),
-            ),
-          ),
+          }).pipe(Effect.provide(layerProject)),
         ),
       ),
     });

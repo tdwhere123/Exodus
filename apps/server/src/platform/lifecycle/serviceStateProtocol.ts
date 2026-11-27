@@ -1,0 +1,170 @@
+import type { ServerSelfUpdateOutcome } from "@exodus/contracts/host";
+
+// Protocol 4 launchers coordinate selection writes and reconcile the unit. A remote update
+// replaces only the child, so an installed protocol-3 launcher stays until a local update or
+// service install restarts the service.
+export const SERVICE_LAUNCHER_PROTOCOL = 4 as const;
+
+/** Launchers this runtime runs under. Protocol 3 has the same IPC and durable format, and
+    refusing it stops every remote update until someone opens a shell on the host. */
+export type SupportedLauncherProtocol = 3 | typeof SERVICE_LAUNCHER_PROTOCOL;
+
+export const isSupportedLauncherProtocol = (
+  protocol: unknown,
+): protocol is SupportedLauncherProtocol =>
+  protocol === 3 || protocol === SERVICE_LAUNCHER_PROTOCOL;
+
+export const SERVICE_STATE_FILE = "service-state.json";
+
+export interface PendingServiceUpdate {
+  readonly id: string;
+  readonly fromVersion: string;
+  readonly targetVersion: string;
+  readonly dbPath: string;
+  readonly status: "pending";
+}
+
+export type ServiceUpdateRecord = PendingServiceUpdate | ServerSelfUpdateOutcome;
+
+export interface ServiceState {
+  readonly protocol: typeof SERVICE_LAUNCHER_PROTOCOL;
+  readonly activeVersion: string;
+  readonly update?: ServiceUpdateRecord;
+}
+
+const SEMVER_NUMBER = "(?:0|[1-9]\\d*)";
+const SEMVER_PRERELEASE = `(?:${SEMVER_NUMBER}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)`;
+const EXACT_SERVICE_VERSION = new RegExp(
+  `^${SEMVER_NUMBER}\\.${SEMVER_NUMBER}\\.${SEMVER_NUMBER}(?:-${SEMVER_PRERELEASE}(?:\\.${SEMVER_PRERELEASE})*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$`,
+);
+
+export const isExactServiceVersion = (version: string): boolean =>
+  EXACT_SERVICE_VERSION.test(version);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+export function decodeServiceUpdate(value: unknown): ServiceUpdateRecord | undefined {
+  if (!isRecord(value)) return undefined;
+  const { id, fromVersion, targetVersion, status } = value;
+  if (
+    typeof id !== "string" ||
+    id.trim() === "" ||
+    typeof fromVersion !== "string" ||
+    !isExactServiceVersion(fromVersion) ||
+    typeof targetVersion !== "string" ||
+    !isExactServiceVersion(targetVersion)
+  ) {
+    return undefined;
+  }
+  if (status === "pending") {
+    return typeof value.dbPath === "string" && value.dbPath.trim() !== ""
+      ? { id, fromVersion, targetVersion, dbPath: value.dbPath, status }
+      : undefined;
+  }
+  if (
+    (status === "committed" || status === "rolled-back" || status === "failed") &&
+    (value.reason === undefined || (typeof value.reason === "string" && value.reason.trim() !== ""))
+  ) {
+    return {
+      id,
+      fromVersion,
+      targetVersion,
+      status,
+      ...(typeof value.reason === "string" ? { reason: value.reason } : {}),
+    };
+  }
+  return undefined;
+}
+
+export function compareExactServiceVersions(left: string, right: string): number {
+  const parse = (version: string) => {
+    const withoutBuild = version.split("+", 1)[0] ?? version;
+    const separator = withoutBuild.indexOf("-");
+    const core = separator === -1 ? withoutBuild : withoutBuild.slice(0, separator);
+    const prerelease = separator === -1 ? undefined : withoutBuild.slice(separator + 1);
+    const [major = "0", minor = "0", patch = "0"] = core.split(".");
+    return {
+      core: [BigInt(major), BigInt(minor), BigInt(patch)] as const,
+      prerelease: prerelease?.split(".") ?? [],
+    };
+  };
+  const a = parse(left);
+  const b = parse(right);
+  for (let index = 0; index < 3; index += 1) {
+    const x = a.core[index] ?? 0n;
+    const y = b.core[index] ?? 0n;
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  if (a.prerelease.length === 0 || b.prerelease.length === 0) {
+    return a.prerelease.length === b.prerelease.length ? 0 : a.prerelease.length === 0 ? 1 : -1;
+  }
+  const count = Math.max(a.prerelease.length, b.prerelease.length);
+  for (let index = 0; index < count; index += 1) {
+    const x = a.prerelease[index];
+    const y = b.prerelease[index];
+    if (x === undefined || y === undefined) return x === undefined ? -1 : 1;
+    if (x === y) continue;
+    const xNumeric = /^\d+$/.test(x);
+    const yNumeric = /^\d+$/.test(y);
+    if (xNumeric && yNumeric) return BigInt(x) < BigInt(y) ? -1 : 1;
+    if (xNumeric !== yNumeric) return xNumeric ? -1 : 1;
+    return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
+export function decodeServiceState(value: unknown): ServiceState | undefined {
+  if (!isRecord(value)) return undefined;
+  const update = value.update === undefined ? undefined : decodeServiceUpdate(value.update);
+  if (
+    // A protocol-3 installer can select a protocol-4 runtime.
+    !isSupportedLauncherProtocol(value.protocol) ||
+    typeof value.activeVersion !== "string" ||
+    !isExactServiceVersion(value.activeVersion) ||
+    (value.update !== undefined && update === undefined) ||
+    (update !== undefined &&
+      compareExactServiceVersions(update.targetVersion, update.fromVersion) <= 0) ||
+    (update?.status === "pending" && update.fromVersion !== value.activeVersion) ||
+    (update?.status === "committed" && update.targetVersion !== value.activeVersion) ||
+    ((update?.status === "rolled-back" || update?.status === "failed") &&
+      update.fromVersion !== value.activeVersion)
+  ) {
+    return undefined;
+  }
+  return {
+    protocol: SERVICE_LAUNCHER_PROTOCOL,
+    activeVersion: value.activeVersion,
+    ...(update === undefined ? {} : { update }),
+  };
+}
+
+export function parseServiceState(value: string): ServiceState | undefined {
+  try {
+    return decodeServiceState(JSON.parse(value) as unknown);
+  } catch {
+    return undefined;
+  }
+}
+
+export function serviceStateHasPendingUpdate(value: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return isRecord(parsed) && isRecord(parsed.update) && parsed.update.status === "pending";
+  } catch {
+    return false;
+  }
+}
+
+export function serviceStateActiveVersion(value: string): string | undefined {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return isRecord(parsed) &&
+      typeof parsed.activeVersion === "string" &&
+      isExactServiceVersion(parsed.activeVersion)
+      ? parsed.activeVersion
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}

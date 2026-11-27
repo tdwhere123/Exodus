@@ -3,8 +3,11 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import packageJson from "../../../../../package.json" with { type: "json" };
-import { BUILD_MIGRATION_HEAD, recordedMigrations } from "../../../../platform/sqlite/databaseMigrationHead.ts";
-import { migrationHistoryConflicts } from "../../../../composition/startup/migrations/Migrations.ts";
+import { recordedMigrations } from "../../../../platform/sqlite/databaseMigrationHead.ts";
+import {
+  requireDefaultSqliteMigrator,
+  type SqliteMigratorContract,
+} from "../../../../platform/sqlite/SqliteMigrationSupport.ts";
 import type * as ProcessRunner from "../../../../platform/process/processRunner.ts";
 import {
   pinnedRuntimeCommand,
@@ -39,6 +42,10 @@ export function runServicePreflight(input: {
   readonly databasePath: string;
   readonly launcherProtocol: number;
   readonly version?: string;
+  readonly migrations?: Pick<
+    SqliteMigratorContract,
+    "buildMigrationHead" | "migrationHistoryConflicts"
+  >;
 }): ServicePreflightResult {
   const version = input.version ?? packageJson.version;
   const { launcherProtocol } = input;
@@ -65,7 +72,8 @@ export function runServicePreflight(input: {
       reason: `Could not read this database to confirm exodus@${version} supports it.`,
     };
   }
-  const incompatible = migrationHistoryConflicts(recorded);
+  const migrations = input.migrations ?? requireDefaultSqliteMigrator();
+  const incompatible = migrations.migrationHistoryConflicts(recorded);
   if (incompatible.length > 0) {
     return {
       status: "blocked",
@@ -75,7 +83,7 @@ export function runServicePreflight(input: {
   }
 
   const newer = recorded
-    .filter(({ id }) => id > BUILD_MIGRATION_HEAD)
+    .filter(({ id }) => id > migrations.buildMigrationHead)
     .map(({ id, name }) => `${id}_${name}`);
   if (newer.length > 0) {
     return {

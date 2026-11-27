@@ -51,8 +51,8 @@ import { parseUrl } from "@exodus/shared/url";
 import * as IssueTrackerBindings from "./IssueTrackerBindings.ts";
 import * as ProjectService from "../../project/store/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../project/store/RepositoryIdentityResolver.ts";
-import { sourceControlDefinitions } from "../../../composition/drivers/sourceControlDefinitions.ts";
-import * as IssueTrackerRegistry from "../../../composition/drivers/IssueTrackerRegistry.ts";
+import { sourceControlDefinitions } from "../forge/sourceControlDefinitions.ts";
+import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
 
 const DEFAULT_LIST_LIMIT = 50;
 const SCOPE_CONCURRENCY = 4;

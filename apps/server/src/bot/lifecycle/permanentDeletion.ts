@@ -17,7 +17,6 @@ import {
   resolveArchiveSuccessor,
 } from "./archiveLifecycle.ts";
 import {
-  cancelDeletionWorkInTx,
   insertDeletionJobInTx,
   invalidateBotBindingsInTx,
   listDeletionStepsForJobInTx,
@@ -26,6 +25,7 @@ import {
   revokeDeletionGrantsInTx,
   setDeletionBarrierInTx,
 } from "./lifecycleStore.ts";
+import { BotLifecycleParticipants } from "./botLifecycleParticipants.ts";
 
 /** @public Lifecycle admission persists the returned projection changes with its command receipt. */
 export const establishDeletionBarrierInTx = Effect.fn("ExodusLifecycle.establishDeletionBarrier")(
@@ -87,9 +87,8 @@ export const establishDeletionBarrierInTx = Effect.fn("ExodusLifecycle.establish
         for (const value of yield* revokeDeletionGrantsInTx(bot.botId, now)) {
           changes.push({ kind: "upsert", entity: { entity: "grant", value } });
         }
-        const workChanges = yield* cancelDeletionWorkInTx(bot.botId, now).pipe(
-          Effect.catchIf((error) => error._tag !== "SqlError", Effect.die),
-        );
+        const participants = yield* BotLifecycleParticipants;
+        const workChanges = yield* participants.onDeleteInTx.cancelDeletionWork(bot.botId, now);
         changes.push(...workChanges);
         const job = yield* insertDeletionJobInTx(
           BotDeletionJobId.make(uuidV4Unsafe()),

@@ -1,4 +1,4 @@
-import { CommandId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { CommandId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
 import type {
   PullRequestChecksState,
@@ -11,7 +11,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SourceAuthorization from "../../access/disclosure/SourceAuthorization.ts";
@@ -29,33 +28,17 @@ import {
   threadPullRequestKeysEqual,
   threadPullRequestsOf,
 } from "../../workspace/source-control/forge/threadPullRequests.ts";
+import {
+  PullRequestWatchFailedError,
+  PullRequestWatchFromSubagentError,
+  PullRequestWatchThreadNotFoundError,
+} from "../../workspace/source-control/pull-request/observation/pullRequestWatchEvaluation.ts";
 
-export class PullRequestWatchFailedError extends Schema.TaggedError<PullRequestWatchFailedError>()(
-  "PullRequestWatchFailedError",
-  { cause: Schema.Defect() },
-) {
-  override get message(): string {
-    return "Could not change whether the pull request is watched.";
-  }
-}
-
-export class PullRequestWatchFromSubagentError extends Schema.TaggedError<PullRequestWatchFromSubagentError>()(
-  "PullRequestWatchFromSubagentError",
-  {},
-) {
-  override get message(): string {
-    return "This thread is a subagent, so it cannot watch pull requests. Its parent thread owns the pull request: finish your task and report back instead.";
-  }
-}
-
-export class PullRequestWatchThreadNotFoundError extends Schema.TaggedError<PullRequestWatchThreadNotFoundError>()(
-  "PullRequestWatchThreadNotFoundError",
-  { threadId: ThreadId },
-) {
-  override get message(): string {
-    return `Thread ${this.threadId} was not found.`;
-  }
-}
+export {
+  PullRequestWatchFailedError,
+  PullRequestWatchFromSubagentError,
+  PullRequestWatchThreadNotFoundError,
+};
 
 export class PullRequestWatchService extends Context.Service<
   PullRequestWatchService,

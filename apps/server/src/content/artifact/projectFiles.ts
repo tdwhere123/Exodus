@@ -14,7 +14,7 @@ import * as ServerConfig from "../../platform/config/ServerConfig.ts";
 import * as SourceAuthorization from "../../access/disclosure/SourceAuthorization.ts";
 import * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
 import * as ManagedProjectFolders from "../../workspace/project/store/ManagedProjectFolders.ts";
-import { isWithinRoot } from "../../workspace/files/fs/WorkspacePaths.ts";
+import { isWithinRoot } from "../../platform/filesystem/rootPath.ts";
 
 export class HtmlRenderPathDeniedError extends Schema.TaggedError<HtmlRenderPathDeniedError>()(
   "HtmlRenderPathDeniedError",

@@ -1,6 +1,6 @@
 import { makeThreadPullRequests } from "@exodus/source-control-core/shared/threadPullRequests";
 
-import { sourceControlDefinitions } from "../../../composition/drivers/sourceControlDefinitions.ts";
+import { sourceControlDefinitions } from "./sourceControlDefinitions.ts";
 
 export { visibleThreadPullRequests } from "@exodus/shared/threadPullRequests";
 

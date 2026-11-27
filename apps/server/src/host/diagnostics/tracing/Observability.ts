@@ -17,7 +17,7 @@ import * as ResourceAttribution from "../../perception/telemetry/ResourceAttribu
 import * as ServerLogger from "../../../platform/observability/serverLogger.ts";
 import * as BrowserTraceCollector from "./BrowserTraceCollector.ts";
 import * as HeapAttribution from "../metrics/HeapAttribution.ts";
-import * as OtlpExportFailures from "./OtlpExportFailures.ts";
+import * as OtlpExportFailures from "../../../platform/observability/OtlpExportFailures.ts";
 
 export const layer = Layer.unwrap(
   Effect.gen(function* () {

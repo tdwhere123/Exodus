@@ -47,7 +47,10 @@ import { layerReaderDatabase } from "../../testkit/sqlite/SqliteRouting.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { PullRequestService } from "../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
 import { PullRequestSharedObservation } from "../../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
-import { ScheduledTaskService } from "../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
+import {
+  ScheduledTaskService,
+  layer as scheduledTaskServiceLayer,
+} from "../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import * as Scheduler from "../../../src/platform/clock/Scheduler.ts";
 import * as WorkflowAgentThreads from "../../../src/workflow/step/WorkflowAgentThreads.ts";
 import { WorkflowAgents } from "../../../src/workflow/step/WorkflowAgents.ts";
@@ -464,7 +467,9 @@ const withPi = <A, E, R>(test: (pi: Pi) => Effect.Effect<A, E, R>) =>
     return yield* Effect.gen(function* () {
       yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
       return yield* test(pi);
-    }).pipe(Effect.provide(productionPiLayer(pi)));
+    }).pipe(
+      Effect.provide(scheduledTaskServiceLayer.pipe(Layer.provideMerge(productionPiLayer(pi)))),
+    );
   }).pipe(Effect.provide(piTestServices));
 
 it.live("keeps unread private and project facts out of an ordinary Pi request", () =>

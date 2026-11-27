@@ -21,6 +21,7 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
+import * as LegacyTransportHandlers from "../../../src/composition/legacy/legacyTransportHandlers.ts";
 import { idleThreadProjection, liveThreadShell } from "../../transport/mcp/access/McpToolAccess.testkit.ts";
 import { IssuesToolkit } from "../../../src/transport/mcp/toolkits/workspace/issues/tools.ts";
 import * as IssuesHandlers from "../../../src/transport/mcp/toolkits/workspace/issues/handlers.ts";
@@ -366,6 +367,7 @@ it.live(
       });
       const http = yield* makeExecutionHttp(
         Layer.merge(McpHttpServer.layerOrchestratorToolkit, McpHttpServer.layerThreadToolkit).pipe(
+          Layer.provide(LegacyTransportHandlers.layerLegacyMcpExtensions),
           Layer.provide(Layer.mergeAll(layerTargets, threadLayer, Layer.succeedContext(services))),
         ),
       );

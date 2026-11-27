@@ -5,7 +5,7 @@ import type {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { sourceControlDefinitions } from "../../../../composition/drivers/sourceControlDefinitions.ts";
+import { sourceControlDefinitions } from "../../forge/sourceControlDefinitions.ts";
 import { normalizeThreadPullRequestKey } from "../../forge/threadPullRequests.ts";
 
 export interface PullRequestTarget {

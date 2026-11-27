@@ -20,7 +20,11 @@ import { vi } from "vite-plus/test";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as ProcessRunner from "../../../src/platform/process/processRunner.ts";
 import * as ServerOwnership from "../../../src/host/connection/service/serverOwnership.ts";
-import { migrationManifest, runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
+import {
+  layerSqliteMigrator,
+  migrationManifest,
+  runMigrations,
+} from "../../../src/composition/startup/migrations/Migrations.ts";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 
 const workerData = vi.hoisted((): Array<unknown> => []);
@@ -231,6 +235,10 @@ it.effect("opens a fresh baseline beside a pre-release legacy database", () =>
 );
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig", (it) => {
+  const layerCliConfigProvided = SqlitePersistence.layerCliConfig.pipe(
+    Layer.provide(Layer.merge(layerSqliteMigrator, ServerOwnership.layerDatabaseOwnershipLock)),
+  );
+
   it.effect("does not migrate a T3 home a running server owns", () =>
     Effect.gen(function* () {
       const recorded = migrationManifest.at(-2)![0];
@@ -238,7 +246,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
       yield* ownT3Home();
 
       const opened = yield* Effect.void.pipe(
-        Effect.provide(SqlitePersistence.layerCliConfig),
+        Effect.provide(layerCliConfigProvided),
         Effect.result,
       );
 
@@ -255,7 +263,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
       yield* migrateTo();
       yield* ownT3Home();
 
-      yield* Effect.void.pipe(Effect.provide(SqlitePersistence.layerCliConfig));
+      yield* Effect.void.pipe(Effect.provide(layerCliConfigProvided));
     }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
   );
 });

@@ -33,7 +33,10 @@ import * as Orchestrator from "../../../../../execution/engine/commands/router/O
 import * as ThreadManagementService from "../../../../../execution/engine/threads/ThreadManagementService.ts";
 import * as GitManager from "../../../../../workspace/source-control/git/workflows/GitManager.ts";
 import * as ProjectService from "../../../../../workspace/project/store/ProjectService.ts";
-import * as PullRequestWatchService from "../../../../../legacy-ade/pull-request-watch/PullRequestWatchService.ts";
+import {
+  PullRequestWatchFailedError,
+  PullRequestWatchFromSubagentError,
+} from "../../../../../workspace/source-control/pull-request/observation/pullRequestWatchEvaluation.ts";
 import {
   PullRequestUrlInvalidError,
   PullRequestTargetIncompleteError,
@@ -57,7 +60,7 @@ const guideDependencies = [
   PullRequestReviewGuideService.PullRequestReviewGuideService,
 ];
 
-const watchDependencies = [...dependencies, PullRequestWatchService.PullRequestWatchService];
+const watchDependencies = [...dependencies];
 
 interface PullRequestToolHints {
   readonly title: string;
@@ -209,9 +212,9 @@ export const PullRequestToolError = Schema.Union([
   PullRequestLinkFailedError,
   PullRequestUnlinkFailedError,
   PullRequestListFailedError,
-  PullRequestWatchService.PullRequestWatchFailedError,
+  PullRequestWatchFailedError,
   PullRequestUnavailableError,
-  PullRequestWatchService.PullRequestWatchFromSubagentError,
+  PullRequestWatchFromSubagentError,
   PullRequestProjectNotFoundError,
   PullRequestGuideFailedError,
   PullRequestForgeError,

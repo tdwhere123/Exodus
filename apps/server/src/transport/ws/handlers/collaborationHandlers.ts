@@ -1,9 +1,27 @@
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { WorkflowRequestError } from "@exodus/contracts/workflow";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type { RpcGroup } from "effect/rpc";
 
+import {
+  ScheduledTaskError,
+  type ScheduledTaskDeleteInput,
+  type ScheduledTaskDeleteResult,
+  type ScheduledTaskGetWebhookDeliveryInput,
+  type ScheduledTaskGetWebhookDeliveryResult,
+  type ScheduledTaskListInput,
+  type ScheduledTaskListResult,
+  type ScheduledTaskListWebhookDeliveriesInput,
+  type ScheduledTaskListWebhookDeliveriesResult,
+  type ScheduledTaskMutationResult,
+  type ScheduledTaskRotateWebhookTokenInput,
+  type ScheduledTaskRunNowInput,
+  type ScheduledTaskRunNowResult,
+  type ScheduledTaskSetEnabledInput,
+  type ScheduledTaskUpsertInput,
+} from "@exodus/contracts/legacy-ade";
 import type * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
 import * as IssueService from "../../../workspace/source-control/issue/IssueService.ts";
 import * as IssueTrackerConnections from "../../../workspace/source-control/issue/IssueTrackerConnections.ts";
@@ -14,18 +32,71 @@ import * as PeerLinks from "../../../host/connection/peer/PeerLinks.ts";
 import * as PeerThreadRelay from "../../../host/connection/peer/PeerThreadRelay.ts";
 import * as RepositoryIdentityResolver from "../../../workspace/project/store/RepositoryIdentityResolver.ts";
 import * as PullRequestMutationCoordinator from "../../../workspace/source-control/pull-request/core/PullRequestMutationCoordinator.ts";
-import * as ScheduledTasks from "../../../legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import * as SourceControlRepositoryService from "../../../workspace/source-control/forge/SourceControlRepositoryService.ts";
 import * as SourceControlSignIn from "../../../workspace/source-control/forge/SourceControlSignIn.ts";
 import * as WorkflowRuntime from "../../../workflow/run/WorkflowRuntime.ts";
 import * as Workflows from "../../../workflow/run/Workflows.ts";
-import { type ServerCollaborationRpcGroup, withVisibleWebhookUrls } from "../session/rpcSessionSetup.ts";
+import type { ServerCollaborationRpcGroup } from "../session/rpcSessionSetup.ts";
+
+export interface LegacyCollaborationRpcHandlers {
+  readonly [WS_METHODS.scheduledTasksSubscribe]: (
+    input: ScheduledTaskListInput,
+  ) => Stream.Stream<ScheduledTaskListResult, ScheduledTaskError>;
+  readonly [WS_METHODS.scheduledTasksUpsert]: (
+    input: ScheduledTaskUpsertInput,
+  ) => Effect.Effect<ScheduledTaskMutationResult, ScheduledTaskError>;
+  readonly [WS_METHODS.scheduledTasksSetEnabled]: (
+    input: ScheduledTaskSetEnabledInput,
+  ) => Effect.Effect<ScheduledTaskMutationResult, ScheduledTaskError>;
+  readonly [WS_METHODS.scheduledTasksDelete]: (
+    input: ScheduledTaskDeleteInput,
+  ) => Effect.Effect<ScheduledTaskDeleteResult, ScheduledTaskError>;
+  readonly [WS_METHODS.scheduledTasksRunNow]: (
+    input: ScheduledTaskRunNowInput,
+  ) => Effect.Effect<ScheduledTaskRunNowResult, ScheduledTaskError>;
+  readonly [WS_METHODS.scheduledTasksRotateWebhookToken]: (
+    input: ScheduledTaskRotateWebhookTokenInput,
+  ) => Effect.Effect<ScheduledTaskMutationResult, ScheduledTaskError>;
+  readonly [WS_METHODS.scheduledTasksListWebhookDeliveries]: (
+    input: ScheduledTaskListWebhookDeliveriesInput,
+  ) => Effect.Effect<ScheduledTaskListWebhookDeliveriesResult, ScheduledTaskError>;
+  readonly [WS_METHODS.scheduledTasksGetWebhookDelivery]: (
+    input: ScheduledTaskGetWebhookDeliveryInput,
+  ) => Effect.Effect<ScheduledTaskGetWebhookDeliveryResult, ScheduledTaskError>;
+}
+
+const scheduledTaskRpcUnavailable = Effect.fail(
+  new ScheduledTaskError({ message: "Scheduled tasks are not registered in this runtime." }),
+);
+
+export const LegacyCollaborationRpcExtension = Context.Reference<
+  (deps: {
+    readonly currentSession: EnvironmentAuth.AuthenticatedSession;
+  }) => Effect.Effect<LegacyCollaborationRpcHandlers>
+>(
+  "@exodus/server/transport/ws/handlers/collaborationHandlers/LegacyCollaborationRpcExtension",
+  {
+    defaultValue: () => () =>
+      Effect.succeed({
+        [WS_METHODS.scheduledTasksSubscribe]: () => Stream.fromEffect(scheduledTaskRpcUnavailable),
+        [WS_METHODS.scheduledTasksUpsert]: () => scheduledTaskRpcUnavailable,
+        [WS_METHODS.scheduledTasksSetEnabled]: () => scheduledTaskRpcUnavailable,
+        [WS_METHODS.scheduledTasksDelete]: () => scheduledTaskRpcUnavailable,
+        [WS_METHODS.scheduledTasksRunNow]: () => scheduledTaskRpcUnavailable,
+        [WS_METHODS.scheduledTasksRotateWebhookToken]: () => scheduledTaskRpcUnavailable,
+        [WS_METHODS.scheduledTasksListWebhookDeliveries]: () => scheduledTaskRpcUnavailable,
+        [WS_METHODS.scheduledTasksGetWebhookDelivery]: () => scheduledTaskRpcUnavailable,
+      }),
+  },
+);
 
 export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(function* (deps: {
   readonly currentSession: EnvironmentAuth.AuthenticatedSession;
   readonly refreshGitStatus: (cwd: string) => Effect.Effect<void>;
 }) {
-  const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
+  const legacyHandlers = yield* (yield* LegacyCollaborationRpcExtension)({
+    currentSession: deps.currentSession,
+  });
   const workflows = yield* Workflows.Workflows;
   const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
   // The service's messages are built from its own attributes, so they are safe to send.
@@ -79,35 +150,7 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
     [WS_METHODS.workflowsSaveDefinition]: (input) =>
       workflowDefinitions.save(input.name, input.source),
     [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
-    [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
-      scheduledTasks
-        .subscribeList()
-        .pipe(Stream.map((result) => withVisibleWebhookUrls(deps.currentSession.scopes, result))),
-    [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),
-    [WS_METHODS.scheduledTasksSetEnabled]: (input) =>
-      Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
-        Effect.andThen(scheduledTasks.setEnabled(input)),
-      ),
-    [WS_METHODS.scheduledTasksDelete]: (input) =>
-      Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
-        Effect.andThen(scheduledTasks.delete(input)),
-      ),
-    [WS_METHODS.scheduledTasksRunNow]: (input) =>
-      Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
-        Effect.andThen(scheduledTasks.runNow(input)),
-      ),
-    [WS_METHODS.scheduledTasksRotateWebhookToken]: (input) =>
-      Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
-        Effect.andThen(scheduledTasks.rotateWebhookToken(input)),
-      ),
-    [WS_METHODS.scheduledTasksListWebhookDeliveries]: (input) =>
-      Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
-        Effect.andThen(scheduledTasks.listWebhookDeliveries(input)),
-      ),
-    [WS_METHODS.scheduledTasksGetWebhookDelivery]: (input) =>
-      Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
-        Effect.andThen(scheduledTasks.getWebhookDelivery(input)),
-      ),
+    ...legacyHandlers,
     [WS_METHODS.peerLinksList]: (_input) => peerLinks.list.pipe(Effect.map((links) => ({ links }))),
     [WS_METHODS.peerLinksNames]: (_input) =>
       peerLinks.names.pipe(Effect.map((links) => ({ links }))),

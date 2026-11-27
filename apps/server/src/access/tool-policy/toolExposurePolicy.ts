@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 export const TOOL_SEARCH_NAME = "tool_search";
+export const StartWorkerToolName = "exodus_start_worker";
 export const EXODUS_DIRECT_TOOLS_HEADER = "x-exodus-direct-tools";
 
 export type ToolExposureTier = "direct" | "deferred" | "forbidden";

@@ -6,7 +6,7 @@ import type {
 } from "@exodus/contracts/workspace";
 import type { RepositoryIdentity } from "@exodus/contracts/host";
 import { canonicalRepositoryPath } from "@exodus/shared/git";
-import { sourceControlDefinitions } from "../../../../composition/drivers/sourceControlDefinitions.ts";
+import { sourceControlDefinitions } from "../../forge/sourceControlDefinitions.ts";
 import {
   normalizeThreadPullRequestKey,
   threadPullRequestKeyOf,

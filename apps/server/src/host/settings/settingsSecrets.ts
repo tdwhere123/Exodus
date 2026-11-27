@@ -8,19 +8,56 @@ import {
 } from "@exodus/contracts/host";
 import { EasDeviceHostConfig, SimlockDeviceHostConfig } from "@exodus/contracts/workspace";
 import type { ProviderInstanceConfig } from "@exodus/contracts/protocol/identity";
-import { piClient } from "@exodus/provider-pi/client";
 import {
-  readSecretFieldValues,
-  SOURCE_CONTROL_HOST_SECRET_FIELDS,
-  sourceControlHostSecretName,
-  writeSecretFieldValues,
-} from "../../workspace/source-control/forge/sourceControlHostSecrets.ts";
+  getDefaultSettingsDriverMetadata,
+  type SettingsDriverMetadata,
+} from "./settingsDriverMetadata.ts";
 
 export const SECRET_REDACTED = "\u2022\u2022\u2022\u2022\u2022\u2022";
 
-const providerSecretFields = new Map([
-  [piClient.driverKind, secretSettingsFields(piClient.settingsSchema)],
-]);
+export interface SourceControlHostSecretSlot {
+  readonly kind: string;
+  readonly field: string;
+  readonly serverHost: string | null;
+}
+
+/** The secret store entry for one slot; names stay stable across releases. */
+export function sourceControlHostSecretName(slot: SourceControlHostSecretSlot): string {
+  const encodeValue = (value: string) => Buffer.from(value, "utf8").toString("base64url");
+  return slot.serverHost === null
+    ? `source-control-${encodeValue(slot.kind)}-${encodeValue(slot.field)}`
+    : `source-control-${encodeValue(slot.kind)}-${encodeValue(slot.field)}-${encodeValue(slot.serverHost.trim().toLowerCase())}`;
+}
+
+export function readSecretFieldValues(
+  value: unknown,
+): ReadonlyArray<readonly [serverHost: string | null, value: string]> {
+  if (typeof value === "string") return [[null, value]];
+  if (isSecretReference(value)) return [];
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return [];
+  return Object.entries(value).flatMap(([serverHost, entry]) =>
+    typeof entry === "string" ? [[serverHost.trim().toLowerCase(), entry] as const] : [],
+  );
+}
+
+export function writeSecretFieldValues(
+  original: unknown,
+  values: ReadonlyArray<readonly [serverHost: string | null, value: string]>,
+): unknown {
+  if (typeof original === "string") return values[0]?.[1] ?? "";
+  if (isSecretReference(original)) return original;
+  const sources =
+    original !== null && typeof original === "object" && !Array.isArray(original)
+      ? Object.entries(original).flatMap(([serverHost, entry]) =>
+          isSecretReference(entry) ? [[serverHost.trim().toLowerCase(), entry] as const] : [],
+        )
+      : [];
+  return Object.fromEntries([
+    ...sources,
+    ...values.map(([serverHost, value]) => [serverHost ?? "", value] as const),
+  ]);
+}
+
 const textGeneratorSecretFields = secretSettingsFields(TextGeneratorConfig);
 const voiceSecretFields = secretSettingsFields(CloudSpeechCredentials);
 const easDeviceHostSecretFields = secretSettingsFields(EasDeviceHostConfig);
@@ -49,6 +86,7 @@ type ProviderEnvironment = NonNullable<ProviderInstanceConfig["environment"]>;
 export function mapSettingsSecrets(
   settings: ServerSettings,
   map: (secret: SettingsSecret) => SecretValue,
+  metadata: SettingsDriverMetadata = getDefaultSettingsDriverMetadata(),
 ): ServerSettings {
   const mapFields: SecretFieldsMapper = (fields, secretFields, name) => {
     const next = { ...fields };
@@ -71,27 +109,31 @@ export function mapSettingsSecrets(
     return next;
   };
 
-  return mapSecretFieldGroups(settings, mapFields, (instanceId, environment) =>
-    environment.map((variable) => {
-      const { valueRedacted: _omit, ...rest } = variable;
-      // A secret reference is not itself secret; storage sees the value cleared.
-      const reference = typeof variable.value === "string" ? undefined : variable.value;
-      const result = map({
-        secretName: `provider-env-${encode(instanceId)}-${encode(variable.name)}`,
-        kind: "environment",
-        value: typeof variable.value === "string" ? variable.value : "",
-        redacted: reference === undefined && variable.valueRedacted === true,
-        sensitive: variable.sensitive,
-        providerInstanceId: instanceId,
-        environmentVariable: variable.name,
-      });
-      if (reference !== undefined) return { ...rest, value: reference };
-      return {
-        ...rest,
-        value: result.value,
-        ...(result.redacted ? { valueRedacted: true } : {}),
-      };
-    }),
+  return mapSecretFieldGroups(
+    settings,
+    mapFields,
+    (instanceId, environment) =>
+      environment.map((variable) => {
+        const { valueRedacted: _omit, ...rest } = variable;
+        // A secret reference is not itself secret; storage sees the value cleared.
+        const reference = typeof variable.value === "string" ? undefined : variable.value;
+        const result = map({
+          secretName: `provider-env-${encode(instanceId)}-${encode(variable.name)}`,
+          kind: "environment",
+          value: typeof variable.value === "string" ? variable.value : "",
+          redacted: reference === undefined && variable.valueRedacted === true,
+          sensitive: variable.sensitive,
+          providerInstanceId: instanceId,
+          environmentVariable: variable.name,
+        });
+        if (reference !== undefined) return { ...rest, value: reference };
+        return {
+          ...rest,
+          value: result.value,
+          ...(result.redacted ? { valueRedacted: true } : {}),
+        };
+      }),
+    metadata,
   );
 }
 
@@ -102,29 +144,35 @@ export function mapSettingsSecrets(
 export function mapSettingsSecretValues(
   settings: ServerSettings,
   map: (value: SettingsSecretValue, secretName: string) => SettingsSecretValue,
+  metadata: SettingsDriverMetadata = getDefaultSettingsDriverMetadata(),
 ): ServerSettings {
   const mapValue = (value: unknown, secretName: string) =>
     typeof value === "string" || isSecretReference(value) ? map(value, secretName) : value;
-  return mapSecretFieldGroups(settings, (fields, secretFields, name) => {
-    const next = { ...fields };
-    for (const field of secretFields) {
-      if (!(field in next)) continue;
-      const value = next[field];
-      next[field] =
-        value !== null &&
-        typeof value === "object" &&
-        !Array.isArray(value) &&
-        !isSecretReference(value)
-          ? Object.fromEntries(
-              Object.entries(value).map(([serverHost, entry]) => [
-                serverHost,
-                mapValue(entry, name(field, serverHost.trim().toLowerCase())),
-              ]),
-            )
-          : mapValue(value, name(field, null));
-    }
-    return next;
-  });
+  return mapSecretFieldGroups(
+    settings,
+    (fields, secretFields, name) => {
+      const next = { ...fields };
+      for (const field of secretFields) {
+        if (!(field in next)) continue;
+        const value = next[field];
+        next[field] =
+          value !== null &&
+          typeof value === "object" &&
+          !Array.isArray(value) &&
+          !isSecretReference(value)
+            ? Object.fromEntries(
+                Object.entries(value).map(([serverHost, entry]) => [
+                  serverHost,
+                  mapValue(entry, name(field, serverHost.trim().toLowerCase())),
+                ]),
+              )
+            : mapValue(value, name(field, null));
+      }
+      return next;
+    },
+    undefined,
+    metadata,
+  );
 }
 
 function mapSecretFieldGroups(
@@ -134,6 +182,7 @@ function mapSecretFieldGroups(
     _instanceId,
     environment,
   ) => environment,
+  metadata: SettingsDriverMetadata = getDefaultSettingsDriverMetadata(),
 ): ServerSettings {
   const providerInstances = Object.fromEntries(
     Object.entries(settings.providerInstances).map(([instanceId, instance]) => {
@@ -146,7 +195,7 @@ function mapSecretFieldGroups(
             ? {
                 config: mapFields(
                   config as Record<string, unknown>,
-                  providerSecretFields.get(instance.driver) ?? [],
+                  metadata.providerSecretFields.get(instance.driver) ?? [],
                   (field, serverHost) =>
                     `provider-config-${encode(instanceId)}-${encode(instance.driver)}-${encode(field)}` +
                     (serverHost === null ? "" : `-${encode(serverHost)}`),
@@ -164,8 +213,10 @@ function mapSecretFieldGroups(
   const sourceControlHosts = Object.fromEntries(
     Object.entries(settings.sourceControlHosts).map(([kind, fields]) => [
       kind,
-      mapFields(fields, SOURCE_CONTROL_HOST_SECRET_FIELDS.get(kind) ?? [], (field, serverHost) =>
-        sourceControlHostSecretName({ kind, field, serverHost }),
+      mapFields(
+        fields,
+        metadata.sourceControlHostSecretFields.get(kind) ?? [],
+        (field, serverHost) => sourceControlHostSecretName({ kind, field, serverHost }),
       ),
     ]),
   ) as ServerSettings["sourceControlHosts"];

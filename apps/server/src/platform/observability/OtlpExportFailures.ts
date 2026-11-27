@@ -7,7 +7,7 @@ import { HttpClient } from "effect/http";
 import type { HttpBody } from "effect/http";
 import { OtlpSerialization } from "effect/observability";
 
-import { otlpExportAttemptFailuresTotal } from "../../../platform/observability/Metrics.ts";
+import { otlpExportAttemptFailuresTotal } from "./Metrics.ts";
 
 /**
  * Re-provides the HttpClient and OtlpSerialization one OTLP exporter uses, counting its failed

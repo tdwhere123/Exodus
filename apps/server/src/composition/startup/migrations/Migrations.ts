@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
@@ -6,6 +7,11 @@ import {
   DATABASE_MIGRATIONS_FINISHED_MESSAGE,
   DATABASE_MIGRATIONS_STARTED_MESSAGE,
 } from "@exodus/shared/databaseMigrationLog";
+import {
+  registerDefaultSqliteMigrator,
+  SqliteMigrator,
+  type SqliteMigratorContract,
+} from "../../../platform/sqlite/SqliteMigrationSupport.ts";
 
 import EngineBaselineV2 from "./001_EngineBaselineV2.ts";
 import WorkflowsBaseline from "./002_WorkflowsBaseline.ts";
@@ -142,3 +148,16 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   );
   return executed;
 });
+
+export const BUILD_MIGRATION_HEAD = migrationHead;
+
+export const sqliteMigrator: SqliteMigratorContract = {
+  buildMigrationHead: BUILD_MIGRATION_HEAD,
+  migrationHistoryConflicts,
+  hasPendingMigrations,
+  runMigrations,
+};
+
+registerDefaultSqliteMigrator(sqliteMigrator);
+
+export const layerSqliteMigrator = Layer.succeed(SqliteMigrator, sqliteMigrator);

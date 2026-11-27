@@ -2053,10 +2053,32 @@ describe("AssetAccess", () => {
       });
       if (asset?.kind !== "source-control-media") return;
 
-      const response = yield* sourceControlMediaResponse(asset, {
-        range: "bytes=0-4",
-        cookie: "session",
-      });
+      const drivers = yield* BuiltInDrivers.SourceControlDrivers;
+      const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
+      const resolveHost = (kind: string) => {
+        const fetchMedia = drivers.find(({ driver }) => driver.kind === kind)?.instance.fetchMedia;
+        if (fetchMedia === undefined) return Effect.succeed(null);
+        return Effect.succeed({
+          fetchMedia,
+          resolveRepository: (cwd: string, providerKind: string) =>
+            identities.resolve(cwd).pipe(
+              Effect.map((identity) =>
+                identity?.provider === providerKind && identity.owner && identity.name
+                  ? `${identity.owner}/${identity.name}`
+                  : undefined,
+              ),
+            ),
+        });
+      };
+
+      const response = yield* sourceControlMediaResponse(
+        asset,
+        {
+          range: "bytes=0-4",
+          cookie: "session",
+        },
+        resolveHost,
+      );
       expect(fetched).toEqual([
         { url: media.fetchUrl, headers: { range: "bytes=0-4" }, repository: "owner/repo" },
       ]);
@@ -2066,7 +2088,7 @@ describe("AssetAccess", () => {
       expect(response.headers["content-length"]).toBe("5");
 
       // A pull request's own repository wins over the checkout it is shown in.
-      yield* sourceControlMediaResponse({ ...asset, repository: "enterprise/private" }, {});
+      yield* sourceControlMediaResponse({ ...asset, repository: "enterprise/private" }, {}, resolveHost);
       expect(fetched.at(-1)?.repository).toBe("enterprise/private");
     }).pipe(Effect.provide(Layer.mergeAll(layerTest, layerDrivers, layerIdentities)));
   });

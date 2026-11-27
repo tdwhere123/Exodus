@@ -38,6 +38,7 @@ import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization
 import { fingerprintRequest, isCommandReceiptFor, readReceipt } from "../../protocol/command/CommandReceipts.ts";
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
 import {
+  WorkBotParticipant,
   admitWorkerAttempt,
   hasWorkerGrant,
   invalidateWorkerBindingInTx,
@@ -94,6 +95,9 @@ const make = Effect.gen(function* () {
   const admission = yield* CommandAdmission;
   const threads = yield* ThreadManagementService;
   const authorization = yield* SourceAuthorization;
+  const workBotParticipant = yield* WorkBotParticipant;
+  const provideBotParticipant = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.provideService(effect, WorkBotParticipant, workBotParticipant);
   const user = { kind: "user" } as const;
 
   const runPreflightImpl = Effect.fn("WorkService.prepare")(function* (
@@ -228,6 +232,7 @@ const make = Effect.gen(function* () {
       if (replay !== undefined) return replay;
       return yield* runPreflight(envelope, payload, actor).pipe(
         Effect.provide(runtime),
+        provideBotParticipant,
         Effect.catchTags({ SqlError: () => Effect.fail(internalFault) }),
       );
     },
@@ -448,7 +453,7 @@ const make = Effect.gen(function* () {
     envelope: CommandEnvelope<K>,
   ): Effect.Effect<CommandReceipt<K>, CommandError>;
   function dispatch(envelope: CommandEnvelope<WorkCommandTag>) {
-    return dispatchImpl(envelope);
+    return dispatchImpl(envelope).pipe(provideBotParticipant);
   }
 
   return WorkService.of({ startWorker, dispatch });

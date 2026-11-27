@@ -167,6 +167,20 @@ const revokeBotProject = Effect.fn("ExodusProjectGrants.revoke")(function* (
   };
 });
 
+export const hasActiveProjectGrantInTx = Effect.fn("ExodusProjectGrants.hasActive")(function* (
+  botId: BotId,
+  projectId: ProjectId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ readonly present: number }>`
+    SELECT 1 AS present
+    FROM exodus_bot_project_grants
+    WHERE bot_id = ${botId} AND project_id = ${projectId} AND status = 'active'
+    LIMIT 1
+  `;
+  return rows.length > 0;
+});
+
 export function buildProjectGrantCommandWrite<K extends ProjectGrantCommandTag>(
   envelope: CommandEnvelope<K>,
 ): CommandWrite<K>;

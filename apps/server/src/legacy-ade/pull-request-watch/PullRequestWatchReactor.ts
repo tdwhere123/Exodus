@@ -12,7 +12,7 @@ import { commandIndicatesFailure } from "@exodus/shared/toolOutput";
 import {
   changeRequestsClosedBy,
   isChangeRequestCloseCommand,
-} from "../../composition/drivers/sourceControlDefinitions.ts";
+} from "../../workspace/source-control/forge/sourceControlDefinitions.ts";
 import {
   normalizeThreadPullRequestKey,
   threadPullRequestKeyOf,

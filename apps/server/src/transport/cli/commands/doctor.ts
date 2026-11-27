@@ -7,7 +7,8 @@ import * as Option from "effect/Option";
 import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
 
 import * as BootService from "../../../host/connection/service/launcher/bootService.ts";
-import * as DatabaseMaintenance from "../../../composition/runtime/maintenance/DatabaseMaintenance.ts";
+import * as DatabaseMaintenance from "../../../host/diagnostics/maintenancePorts.ts";
+import { CliDatabaseMaintenanceLayer } from "../runtime/cliCompositionPorts.ts";
 import * as ServerOwnership from "../../../host/connection/service/serverOwnership.ts";
 import {
   isProcessAlive,
@@ -177,8 +178,10 @@ export const doctorCommand = Command.make("doctor", {
     Effect.gen(function* () {
       const logLevel = yield* GlobalFlag.LogLevel;
       const config = yield* resolveCliAuthConfig(flags, logLevel);
+      const loadMaintenanceLayer = yield* CliDatabaseMaintenanceLayer;
+      const maintenanceLayer = yield* loadMaintenanceLayer();
       yield* runDoctor(config, { fix: flags.fix, dryRun: flags.dryRun }).pipe(
-        Effect.provide(Layer.merge(DatabaseMaintenance.layer, CliService.layer(config))),
+        Effect.provide(Layer.merge(maintenanceLayer, CliService.layer(config))),
       );
     }),
   ),

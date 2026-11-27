@@ -16,7 +16,14 @@ import * as Schedule from "effect/Schedule";
 import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ProjectToolkit } from "../../transport/mcp/toolkits/workspace/project/tools.ts";
+import {
+  ProjectCreateSuccess,
+  ProjectCreateToolName,
+  ProjectListSuccess,
+  ProjectListToolName,
+  ThreadLaunchSuccess,
+  ThreadLaunchToolName,
+} from "../../protocol/command/remoteProjectTools.ts";
 import * as PeerLinks from "../../host/connection/peer/PeerLinks.ts";
 import * as PeerMcpClient from "../../host/connection/peer/PeerMcpClient.ts";
 import { isProjectPath } from "../definition/options.ts";
@@ -110,12 +117,10 @@ export const make = Effect.gen(function* () {
   ) {
     let cursor: number | null = 0;
     while (cursor !== null) {
-      const page: Schema.Schema.Type<
-        typeof ProjectToolkit.tools.exodus_project_list.successSchema
-      > = yield* call(
+      const page: Schema.Schema.Type<typeof ProjectListSuccess> = yield* call(
         environment,
-        "exodus_project_list",
-        ProjectToolkit.tools.exodus_project_list.successSchema,
+        ProjectListToolName,
+        ProjectListSuccess,
         { cursor, limit: 100 },
       );
       const found = page.projects.find((project) => project.workspaceRoot === path);
@@ -139,8 +144,8 @@ export const make = Effect.gen(function* () {
     const title = path.split("/").findLast((part) => part.length > 0) ?? path;
     const created = yield* call(
       environment,
-      "exodus_project_create",
-      ProjectToolkit.tools.exodus_project_create.successSchema,
+      ProjectCreateToolName,
+      ProjectCreateSuccess,
       { title, workspaceRoot: path },
     ).pipe(Effect.result);
     if (Result.isSuccess(created)) return created.success.id;
@@ -240,8 +245,8 @@ export const make = Effect.gen(function* () {
       : input.project;
     const launched = yield* call(
       environment,
-      "exodus_thread_launch",
-      ProjectToolkit.tools.exodus_thread_launch.successSchema,
+      ThreadLaunchToolName,
+      ThreadLaunchSuccess,
       {
         projectId,
         title: input.title,

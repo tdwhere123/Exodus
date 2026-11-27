@@ -42,7 +42,6 @@ import { withSocketHeartbeat } from "./session/socketHeartbeat.ts";
 import { withOutputWindow } from "../../workspace/terminal/OutputProtocol.ts";
 import * as SourceControlDiscovery from "../../workspace/source-control/forge/SourceControlDiscovery.ts";
 import * as SourceControlProviderRegistry from "../../workspace/source-control/forge/SourceControlProviderRegistry.ts";
-import * as SourceControlBuiltInDrivers from "../../composition/drivers/sourceControlBuiltInDrivers.ts";
 import * as GitVcsDriver from "../../workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../../workspace/source-control/git/driver/VcsDriverRegistry.ts";
 import * as VcsProjectConfig from "../../workspace/source-control/git/driver/VcsProjectConfig.ts";
@@ -225,7 +224,6 @@ export const layer = Layer.unwrap(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(
                     SourceControlProviderRegistry.layer.pipe(
-                      Layer.provide(SourceControlBuiltInDrivers.layer),
                       Layer.provideMerge(GitVcsDriver.layer),
                       Layer.provide(
                         VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer)),

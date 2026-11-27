@@ -1,3 +1,4 @@
+import "../../../../src/composition/drivers/providerBuiltInDrivers.ts";
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
 import * as ServerEnvironment from "../../../../src/host/connection/endpoints/ServerEnvironment.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";

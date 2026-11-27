@@ -14,8 +14,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
-import * as BuiltInDrivers from "../../../composition/drivers/sourceControlBuiltInDrivers.ts";
-import { sourceControlDefinitions } from "../../../composition/drivers/sourceControlDefinitions.ts";
+import * as BuiltInDrivers from "./SourceControlDrivers.ts";
+import { sourceControlDefinitions } from "./sourceControlDefinitions.ts";
 import * as SourceControlProvider from "@exodus/source-control-core/server/SourceControlProvider";
 import {
   probeSourceControlProvider,

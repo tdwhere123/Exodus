@@ -1,29 +1,10 @@
-import { McpAttachmentInput } from "../../content/attachment/input.ts";
 import {
-  clampedPositiveInt,
-  OrchestratorMcpClientRequestId,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
 } from "@exodus/contracts/legacy-ade";
-import {
-  NonNegativeInt,
-  TrimmedNonEmptyString,
-  ThreadId,
-  RunId,
-  ProjectId,
-} from "@exodus/contracts/protocol/identity";
-import {
-  ModelSelection,
-  OrchestrationV2DelegatedFrom,
-  OrchestrationV2WorkflowOrigin,
-  OrchestrationV2RunStatus,
-  OrchestrationV2ThreadLaunchWorkspaceStrategy,
-  RuntimeMode,
-  ProviderInteractionMode,
-} from "@exodus/contracts/execution";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   Project,
-  ProjectCreatePayload,
   ProjectUpdatePayload,
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
@@ -46,6 +27,20 @@ import * as SourceControlRepositoryService from "../../../../../workspace/source
 import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
 import * as GitVcsDriver from "../../../../../workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
+import {
+  ProjectCreateDescription,
+  ProjectCreateParameters,
+  ProjectCreateSuccess,
+  ProjectCreateToolName,
+  ProjectListDescription,
+  ProjectListParameters,
+  ProjectListSuccess,
+  ProjectListToolName,
+  ThreadLaunchDescription,
+  ThreadLaunchParameters,
+  ThreadLaunchSuccess,
+  ThreadLaunchToolName,
+} from "../../../../../protocol/command/remoteProjectTools.ts";
 
 const shared = {
   success: Project,
@@ -59,18 +54,11 @@ const shared = {
     SecureRandom.SecureRandom,
   ],
 };
-const ProjectListTool = Tool.make("exodus_project_list", {
+const ProjectListTool = Tool.make(ProjectListToolName, {
   ...shared,
-  description: "List projects. Pages can shift.",
-  parameters: Schema.Struct({
-    environmentId: OrchestratorMcpEnvironmentTarget,
-    cursor: Schema.optional(NonNegativeInt),
-    limit: Schema.optional(clampedPositiveInt(100)),
-  }),
-  success: Schema.Struct({
-    projects: Schema.Array(Project),
-    nextCursor: Schema.NullOr(NonNegativeInt),
-  }),
+  description: ProjectListDescription,
+  parameters: ProjectListParameters,
+  success: ProjectListSuccess,
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
@@ -86,16 +74,11 @@ const ProjectReadTool = Tool.make("exodus_project_read", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(ExodusToolCategoryTag, "project_repository");
-const ProjectCreateTool = Tool.make("exodus_project_create", {
+const ProjectCreateTool = Tool.make(ProjectCreateToolName, {
   ...shared,
-  description:
-    "Register a project folder. `createWorkspaceRootIfMissing` creates it; a registered folder is rejected. No `workspaceRoot`: makes a git repo from `title` with README, icon, first commit (`commitError` on failure; project still exists). Clone first with `exodus_project_clone` if needed.",
-  parameters: Schema.Struct({
-    environmentId: OrchestratorMcpEnvironmentTarget,
-    ...ProjectCreatePayload.fields,
-    workspaceRoot: Schema.optional(ProjectCreatePayload.fields.workspaceRoot),
-  }),
-  success: Schema.Struct({ ...Project.fields, commitError: Schema.optional(Schema.String) }),
+  description: ProjectCreateDescription,
+  parameters: ProjectCreateParameters,
+  success: ProjectCreateSuccess,
   dependencies: [...shared.dependencies, ManagedProjectFolders.ManagedProjectFolders],
 })
   .annotate(Tool.Destructive, true)
@@ -144,55 +127,11 @@ const ProjectCloneTool = Tool.make("exodus_project_clone", {
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true)
   .annotate(ExodusToolCategoryTag, "project_repository");
-const ThreadLaunchTool = Tool.make("exodus_thread_launch", {
+const ThreadLaunchTool = Tool.make(ThreadLaunchToolName, {
   ...shared,
-  description:
-    "Create a top-level thread in its workspace before starting. Task in `message`. Omit `projectId`, model and modes to inherit yours (outside a thread, pass `projectId` or `scratch`); modes cannot exceed yours. On error or lost reply, reuse `clientRequestId`. Follow it with `exodus_thread_read` or `exodus_thread_wait`. Mention it with its `link`.",
-  parameters: Schema.Struct({
-    environmentId: OrchestratorMcpEnvironmentTarget,
-    projectId: Schema.optional(ProjectId),
-    scratch: Schema.optional(
-      Schema.Boolean.annotate({
-        description:
-          "No project: a new Scratch folder. Not with `projectId` or `workspaceStrategy`.",
-      }),
-    ),
-    title: TrimmedNonEmptyString,
-    generateTitle: Schema.optional(Schema.Boolean),
-    modelSelection: Schema.optional(ModelSelection),
-    runtimeMode: Schema.optional(RuntimeMode),
-    interactionMode: Schema.optional(ProviderInteractionMode),
-    workspaceStrategy: Schema.optional(
-      OrchestrationV2ThreadLaunchWorkspaceStrategy.annotate({
-        description:
-          "'worktree': new checkout from `baseRef`. Honor a requested base. Otherwise, independent work uses the default branch as `remote/branch` (e.g. `origin/main`) with `startFromOrigin: true`; with no remote, use the local default branch. Required unpublished commits and dependent or stacked work use their local base with `startFromOrigin: false`. 'existing_worktree': bind `worktreePath`, a project worktree. 'root': project checkout, the default, not your worktree. Uncommitted edits are not copied.",
-      }),
-    ),
-    message: Schema.optional(
-      Schema.String.check(Schema.isMaxLength(120000)).annotate({
-        description: "First prompt. Omit it and `attachments` for idle.",
-      }),
-    ),
-    attachments: Schema.optional(Schema.Array(McpAttachmentInput).check(Schema.isMaxLength(8))),
-    outputSchema: Schema.optional(
-      Schema.Record(Schema.String, Schema.Json).annotate({
-        description: "As in `exodus_thread_send`. Needs `message`.",
-      }),
-    ),
-    clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
-    /** Set by a linked environment launching its agent's delegated task here; ignored otherwise. */
-    delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
-    /** Set by a linked environment whose workflow run this thread is a step of; ignored otherwise. */
-    workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
-  }),
-  success: Schema.Struct({
-    threadId: ThreadId,
-    link: Schema.optional(Schema.String),
-    projectId: ProjectId,
-    modelSelection: ModelSelection,
-    runId: Schema.NullOr(RunId),
-    status: Schema.NullOr(OrchestrationV2RunStatus),
-  }),
+  description: ThreadLaunchDescription,
+  parameters: ThreadLaunchParameters,
+  success: ThreadLaunchSuccess,
   dependencies: [
     ...shared.dependencies,
     ThreadLaunchService.ThreadLaunchService,

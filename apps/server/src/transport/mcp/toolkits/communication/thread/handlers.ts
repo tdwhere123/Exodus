@@ -15,16 +15,13 @@ import { modelSelectionCommandType } from "@exodus/shared/model";
 import { topOfPinnedRunOrderKey } from "@exodus/shared/pinOrderKey";
 
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
+import { LegacyThreadScheduledTaskMcpExtension } from "../../../access/legacyExtensions.ts";
 import * as McpToolAccess from "../../../access/McpToolAccess.ts";
 import {
-  authorizeScheduledTask,
-  readScheduledTaskCaller,
   authorizeTarget,
   targetVisible,
 } from "../../../../../access/session/McpAccess.ts";
 import {
-  assertFullAccess,
-  assertTargetWithinLimits,
   dispatchFailure,
   newCommandId,
   readCaller,
@@ -38,7 +35,6 @@ import {
 } from "../../../../../execution/engine/commands/thread/runtimeRequests.ts";
 import type * as ThreadManagement from "../../../../../execution/engine/threads/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../../../execution/engine/streams/ThreadSearch.ts";
-import * as ScheduledTasks from "../../../../../legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import { queuedRunsInDeliveryOrder } from "../../../../../execution/engine/policy/QueuedRunOrder.ts";
 import { ThreadToolkit } from "./tools.ts";
 
@@ -160,53 +156,14 @@ const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A,
   handle: (params: P) => Effect.Effect<A, E, R>,
 ) => McpToolAccess.writesThreads((params: P) => [params.threadId], handle);
 
-export const layer = McpToolAccess.toLayer(ThreadToolkit, {
-  run_scheduled_task_now: McpToolAccess.writes((input) =>
-    Effect.gen(function* () {
-      const caller = yield* readCaller();
-      const { scope } = caller;
-      const owner = yield* readScheduledTaskCaller(scope);
-      if (owner === undefined) {
-        yield* assertFullAccess(
-          caller,
-          "Changing projects or environment settings needs a live full-access/default calling thread or a full-access client.",
-        );
-      }
-      const scheduler = yield* ScheduledTasks.ScheduledTaskService;
-      const { tasks } = yield* scheduler.list().pipe(Effect.mapError(unavailable));
-      const target = tasks.find((task) => task.id === input.taskId);
-      if (target === undefined)
-        return yield* new OrchestratorMcpFailure({
-          code: "invalid_request",
-          message: "The scheduled task was not found.",
-        });
-      yield* authorizeScheduledTask(scope, target, scheduler.readObservation);
-      if (owner !== undefined) {
-        yield* assertTargetWithinLimits(caller.limits, { ...target, id: owner.threadId });
-      }
-      const { task, threadId } = yield* scheduler
-        .runNow({ id: input.taskId }, target)
-        .pipe(
-          Effect.mapError(
-            (error) =>
-              new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
-          ),
-        );
-      return {
-        taskId: task.id,
-        threadId,
-        ...(threadId === null
-          ? {}
-          : {
-              link: McpInvocationContext.threadLinkFor(scope, threadId),
-            }),
-        lastRunStatus: task.lastRunStatus,
-        lastRunError: task.lastRunError,
-        runCount: task.runCount,
-        nextRunAt: task.nextRunAt,
-      };
-    }),
-  ),
+export const layer = McpToolAccess.toLayer(
+  ThreadToolkit,
+  Effect.gen(function* () {
+    const legacyScheduledTaskExtension = yield* LegacyThreadScheduledTaskMcpExtension;
+    return {
+      run_scheduled_task_now: McpToolAccess.writes((input) =>
+        legacyScheduledTaskExtension.runScheduledTaskNow(input),
+      ),
   exodus_thread_search: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const { caller, scope } = yield* readCaller();
@@ -518,4 +475,6 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       return { sequence: result.sequence };
     }),
   ),
-});
+    };
+  }),
+);

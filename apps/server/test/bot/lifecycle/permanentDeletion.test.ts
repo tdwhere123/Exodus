@@ -69,6 +69,7 @@ import {
   readDeletionJobInTx,
 } from "../../../src/bot/lifecycle/lifecycleStore.ts";
 import { establishDeletionBarrierInTx } from "../../../src/bot/lifecycle/permanentDeletion.ts";
+import { layerBotLifecycleParticipants } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
 const providerInstanceId = ProviderInstanceId.make("pi");
@@ -87,6 +88,7 @@ const testLayer = Layer.unwrap(
     const domains = Layer.mergeAll(
       admissionLayer,
       Persona.layer,
+      layerBotLifecycleParticipants,
       native,
       IdAllocator.layer,
       RichContentService.layer.pipe(Layer.provideMerge(authorization)),

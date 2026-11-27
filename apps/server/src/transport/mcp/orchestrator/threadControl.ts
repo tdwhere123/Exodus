@@ -1,5 +1,4 @@
 import {
-  CommandId,
   MessageId,
   type NodeId,
   type ThreadId,
@@ -25,7 +24,12 @@ import { runOutcome } from "../../../execution/engine/policy/messages/RestartBac
 import type * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
 import { userFacingDispatchErrorMessage } from "../../../execution/engine/policy/messages/UserFacingErrors.ts";
 import type { makeCallerContext } from "../access/callerContext.ts";
-import { type McpInvocationScope, threadLinkFor } from "../../../protocol/command/McpInvocationContext.ts";
+import {
+  type McpInvocationScope,
+  stableCommandPart,
+  stableMcpCommandId,
+  threadLinkFor,
+} from "../../../protocol/command/McpInvocationContext.ts";
 import {
   assertTargetWithinLimits,
   errorMessage,
@@ -48,27 +52,9 @@ export function agentStopReason(reason: string | undefined): string {
   return reason === undefined ? "Stopped by an agent" : `Stopped by an agent: ${reason}`;
 }
 
-export function stablePart(value: string): string {
-  return encodeURIComponent(value);
-}
+export const stablePart = stableCommandPart;
 
-export function stableCommandId(input: {
-  readonly scope: McpInvocationScope;
-  readonly requestKey: string;
-  readonly operation: string;
-  readonly index?: number;
-}): CommandId {
-  return CommandId.make(
-    [
-      "command",
-      "mcp",
-      stablePart(input.scope.requestNamespace),
-      stablePart(input.operation),
-      stablePart(input.requestKey),
-      ...(input.index === undefined ? [] : [String(input.index)]),
-    ].join(":"),
-  );
-}
+export const stableCommandId = stableMcpCommandId;
 
 function stableOperationMessageId(input: {
   readonly scope: McpInvocationScope;

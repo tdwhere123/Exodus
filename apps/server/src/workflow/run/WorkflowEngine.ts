@@ -1,5 +1,7 @@
 // The workflow service on Effect's workflow engine. Loaded only when workflows are enabled: the
 // engine's modules are not worth their load time on a server that registers none.
+// @effect-diagnostics nodeBuiltinImport:off -- Constant-time token verification uses synchronous crypto digest comparison.
+import * as NodeCrypto from "node:crypto";
 import * as Cause from "effect/Cause";
 import {
   ClusterWorkflowEngine,
@@ -26,7 +28,6 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import { DurableDeferred, WorkflowEngine } from "effect/workflow";
 
-import { constantTimeEquals } from "@exodus/connector-webhook/verification";
 import { ObservationChangeFeed } from "@exodus/observation-core/feed";
 import { AuthorizedObservationWorkflow } from "../../observation/fact-sink/workflowAdmissionPort.ts";
 import { isMissedFixedTimeRun } from "../../host/perception/scheduleClockPrimitives.ts";
@@ -76,6 +77,12 @@ import { workflowTargetProblem } from "../signal/workflowTargetValidation.ts";
 import { makeWorkflowCausality } from "../signal/workflowCausality.ts";
 import { makeWorkflowSignals } from "../signal/workflowSignals.ts";
 import { makePullRequestWaitSweep } from "../observation/pullRequestFeedWait.ts";
+
+function constantTimeEquals(left: string, right: string): boolean {
+  const leftDigest = NodeCrypto.createHash("sha256").update(left, "utf8").digest();
+  const rightDigest = NodeCrypto.createHash("sha256").update(right, "utf8").digest();
+  return NodeCrypto.timingSafeEqual(leftDigest, rightDigest);
+}
 
 const SWEEP_EVERY = Duration.seconds(15);
 const LOOK_EVERY = Duration.minutes(1);

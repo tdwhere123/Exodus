@@ -12,8 +12,8 @@ import {
 import { OtlpSerialization } from "effect/observability";
 import { describe } from "vite-plus/test";
 
-import { otlpExportAttemptFailuresTotal } from "../../../../src/platform/observability/Metrics.ts";
-import * as OtlpExportFailures from "../../../../src/host/diagnostics/tracing/OtlpExportFailures.ts";
+import { otlpExportAttemptFailuresTotal } from "../../../src/platform/observability/Metrics.ts";
+import * as OtlpExportFailures from "../../../src/platform/observability/OtlpExportFailures.ts";
 
 const failures = (reason: string) =>
   Metric.value(

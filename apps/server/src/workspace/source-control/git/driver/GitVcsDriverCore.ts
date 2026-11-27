@@ -70,7 +70,7 @@ import {
 } from "../status/remoteRefs.ts";
 import { makeIsServerInternalPath } from "../../../../access/session/serverInternalPaths.ts";
 import * as ServerConfig from "../../../../platform/config/ServerConfig.ts";
-import { sourceControlDefinitions } from "../../../../composition/drivers/sourceControlDefinitions.ts";
+import { sourceControlDefinitions } from "../../forge/sourceControlDefinitions.ts";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 /** T3's record of the branch, named as on the host, that a branch was cut from. */

@@ -21,6 +21,10 @@ import { resolveServerSelfUpdateCapability } from "../update/selfUpdate.ts";
 import { resolveServiceLauncherMode } from "../service/launcher/serviceLauncherClient.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import { databaseMigrationHead } from "../../../platform/sqlite/databaseMigrationHead.ts";
+import {
+  getDefaultSqliteMigrator,
+  SqliteMigrator,
+} from "../../../platform/sqlite/SqliteMigrationSupport.ts";
 import * as ProcessRunner from "../../../platform/process/processRunner.ts";
 import { isSpeechPlatformSupported } from "../../../platform/lifecycle/speechPlatform.ts";
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
@@ -207,7 +211,11 @@ export const make = Effect.gen(function* () {
     serverConfig.desktopAppUpdate === true &&
     serverConfig.desktopTelemetryControlFd !== undefined;
 
-  const databaseMigration = databaseMigrationHead(serverConfig.dbPath);
+  const migrator = (yield* SqliteMigrator) ?? getDefaultSqliteMigrator();
+  const databaseMigration =
+    migrator === undefined
+      ? undefined
+      : databaseMigrationHead(serverConfig.dbPath, migrator.buildMigrationHead);
   const descriptor: ExecutionEnvironmentDescriptor = {
     environmentId,
     label,

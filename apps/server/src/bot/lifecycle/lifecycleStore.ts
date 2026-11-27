@@ -6,7 +6,6 @@ import {
   ExecutionBindingProjection,
   RoomId,
   WorkItemId,
-  type WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
 import {
   BotDeletionJob,
@@ -14,20 +13,12 @@ import {
   BotDeletionStep,
   type BotDeletionJobId,
 } from "@exodus/contracts/bot";
-import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { BotRow } from "../identity/botStore.ts";
-import { blockedEffectReason, teardownEffects } from "../../execution/recovery/startupBarriers.ts";
-import {
-  markAttemptDispatchUnknownInTx,
-  readWorkItemInTx,
-  settleUnstartedCancellationInTx,
-  workAttemptChange,
-} from "../../work/item/workStore.ts";
 
 const decodeBot = Schema.decodeUnknownEffect(Bot);
 const decodeBinding = Schema.decodeUnknownEffect(ExecutionBindingProjection);
@@ -236,64 +227,6 @@ export const revokeDeletionGrantsInTx = Effect.fn("ExodusLifecycleStore.revokeDe
     `;
     const decodeGrant = Schema.decodeUnknownEffect(BotProjectGrant);
     return yield* Effect.forEach(rows, (row) => decodeGrant(row).pipe(Effect.orDie));
-  },
-);
-
-export const cancelDeletionWorkInTx = Effect.fn("ExodusLifecycleStore.cancelDeletionWork")(
-  function* (botId: BotId, now: string) {
-    const sql = yield* SqlClient.SqlClient;
-    const items = yield* sql<{ workItemId: WorkItemId }>`
-      UPDATE exodus_work_items
-      SET status = 'cancelled', waiting_reason = NULL, updated_at = ${now}, version = version + 1
-      WHERE responsible_bot_id = ${botId} AND status IN ('open', 'running', 'waiting')
-      RETURNING work_item_id AS workItemId
-    `;
-    yield* sql`
-      UPDATE orchestration_v2_effect_outbox
-      SET status = 'cancelled', outcome_code = 'cancelled', updated_at = ${now},
-          completed_at = ${now}, lease_owner = NULL, lease_expires_at = NULL,
-          last_error = ${blockedEffectReason}
-      WHERE status = 'pending' AND attempt_count = 0 AND effect_type NOT IN ${sql.in(teardownEffects)}
-        AND thread_id IN (
-        SELECT thread_id FROM exodus_execution_bindings WHERE bot_id = ${botId}
-        UNION
-        SELECT attempt.child_thread_id FROM exodus_work_attempts attempt
-        JOIN exodus_work_items work ON work.work_item_id = attempt.work_item_id
-        WHERE work.responsible_bot_id = ${botId}
-      )
-    `;
-    const changes: DomainProjectionChange[] = [];
-    for (const { workItemId } of items) {
-      const item = yield* readWorkItemInTx(workItemId);
-      if (item === undefined) return yield* Effect.die("Cancelled WorkItem is missing");
-      changes.push({ kind: "upsert", entity: { entity: "work_item", value: item } });
-    }
-    const attempts = yield* sql<{ attemptId: WorkAttemptId; possiblyStarted: 0 | 1 }>`
-      SELECT attempt.attempt_id AS attemptId, (
-        EXISTS (
-          SELECT 1 FROM exodus_execution_snapshots snapshot
-          WHERE snapshot.snapshot_id = attempt.execution_snapshot_id AND snapshot.run_id IS NOT NULL
-        ) OR EXISTS (
-          SELECT 1 FROM orchestration_v2_effect_outbox effect
-          WHERE effect.thread_id = attempt.child_thread_id AND effect.effect_type = 'exodus.native.dispatch'
-            AND json_extract(effect.payload_json, '$.message.worker.attemptId') = attempt.attempt_id
-            AND (effect.attempt_count > 0 OR effect.status IN ('running', 'succeeded'))
-        )
-      ) AS possiblyStarted
-      FROM exodus_work_attempts attempt
-      JOIN exodus_work_items work ON work.work_item_id = attempt.work_item_id
-      WHERE work.responsible_bot_id = ${botId} AND work.status = 'cancelled'
-        AND attempt.phase = 'accepted'
-    `;
-    for (const { attemptId, possiblyStarted } of attempts) {
-      if (possiblyStarted === 1) {
-        changes.push(...(yield* markAttemptDispatchUnknownInTx({ attemptId, now })).changes);
-      } else {
-        const attempt = yield* settleUnstartedCancellationInTx(attemptId, now);
-        if (attempt !== null) changes.push(workAttemptChange(attempt));
-      }
-    }
-    return changes;
   },
 );
 

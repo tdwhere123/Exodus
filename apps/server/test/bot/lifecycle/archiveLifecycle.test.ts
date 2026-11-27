@@ -60,6 +60,7 @@ import { createRoomInTx } from "../../../src/conversation/room/crud/roomStore.ts
 import { createFormalSource } from "../../../src/source/reader/sourceStore.ts";
 import { seedExecutionRun } from "../../testkit/access/executionHttpTestkit.ts";
 import { createWorkItemWithInitialAttemptInTx } from "../../../src/work/item/workStore.ts";
+import { layerBotLifecycleParticipants } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
 import {
   BotArchiveBlockedError,
   archiveBotInTx,
@@ -97,6 +98,7 @@ const makeTestLayer = () =>
         authorizationLayer.pipe(Layer.provide(foldersLayer)),
         admissionLayer,
         PersonaDocuments.layer,
+        layerBotLifecycleParticipants,
       ).pipe(
         Layer.provideMerge(EventStore.layer),
         Layer.provideMerge(dbLayer),

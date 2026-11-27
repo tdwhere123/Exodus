@@ -23,7 +23,7 @@ import {
 import type { RepositoryIdentity } from "@exodus/contracts/host";
 import type { ReviewGuideStackLayer } from "@exodus/provider-core/server/textGeneration";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
-import { sourceControlDefinitions } from "../../../../composition/drivers/sourceControlDefinitions.ts";
+import { sourceControlDefinitions } from "../../forge/sourceControlDefinitions.ts";
 
 import * as ServerConfig from "../../../../platform/config/ServerConfig.ts";
 import * as PullRequestReviewGuides from "./PullRequestReviewGuides.ts";

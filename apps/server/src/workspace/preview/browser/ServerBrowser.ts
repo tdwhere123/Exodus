@@ -82,7 +82,7 @@ import type {
   Page,
 } from "playwright-core";
 
-import { PENDING_ATTACHMENT_THREAD_SEGMENT } from "../../../content/attachment/attachmentStore.ts";
+import { PENDING_ATTACHMENT_THREAD_SEGMENT } from "../../../platform/filesystem/rootPath.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import { resolveRootCliCommand } from "../../../platform/lifecycle/invocation.ts";
 import * as ServerEnvironment from "../../../host/connection/endpoints/ServerEnvironment.ts";

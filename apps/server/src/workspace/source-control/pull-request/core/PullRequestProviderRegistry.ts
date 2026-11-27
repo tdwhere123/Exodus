@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type { SourceControlProviderKind } from "@exodus/contracts/workspace";
 
-import * as BuiltInDrivers from "../../../../composition/drivers/sourceControlBuiltInDrivers.ts";
+import * as BuiltInDrivers from "../../forge/SourceControlDrivers.ts";
 import type { PullRequestProviderApi } from "@exodus/source-control-core/server/PullRequestProvider";
 
 export class PullRequestProviderRegistry extends Context.Service<
@@ -30,6 +30,4 @@ export const make = Effect.gen(function* () {
   return fromProviders(drivers.flatMap(({ instance }) => instance.pullRequests ?? []));
 });
 
-export const layer = Layer.effect(PullRequestProviderRegistry, make).pipe(
-  Layer.provide(BuiltInDrivers.layer),
-);
+export const layer = Layer.effect(PullRequestProviderRegistry, make);

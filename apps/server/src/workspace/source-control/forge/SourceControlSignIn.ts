@@ -11,7 +11,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import * as SourceControlBuiltInDrivers from "../../../composition/drivers/sourceControlBuiltInDrivers.ts";
+import * as SourceControlBuiltInDrivers from "./SourceControlDrivers.ts";
 
 /** Signs the server in to a forge through the forge's own app, and reads what its account did. */
 export class SourceControlSignIn extends Context.Service<

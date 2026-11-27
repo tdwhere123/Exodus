@@ -20,7 +20,13 @@ import * as Option from "effect/Option";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { ScheduleDueHint } from "../../observation/subscription/ScheduleDueHint.ts";
 import { notifyObservationCommitted } from "../../observation/truth/observationStore.ts";
-import { createRule, revokeRule, setRuleStatus, updateRule } from "./automationRuleCrud.ts";
+import {
+  createRule,
+  denyPendingRuleDeliveriesInTx,
+  revokeRule,
+  setRuleStatus,
+  updateRule,
+} from "./automationRuleCrud.ts";
 import { canonicalObservationSourceKind } from "../../observation/subscription/sourceKindSupport.ts";
 import {
   createSubscription,
@@ -45,7 +51,7 @@ const writeInTx = Effect.fn("ObservationCrud.write")(function* (
     case "observation.subscription.resume":
       return yield* setSubscriptionStatus(envelope, now, registry);
     case "observation.subscription.delete":
-      return yield* deleteSubscription(envelope, now);
+      return yield* deleteSubscription(envelope, now, denyPendingRuleDeliveriesInTx);
     case "automation.rule.create":
       return yield* createRule(envelope, now, registry);
     case "automation.rule.update":

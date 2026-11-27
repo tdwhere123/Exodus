@@ -18,7 +18,11 @@ import * as Stream from "effect/Stream";
 
 import * as Settings from "../../../host/settings/serverSettings.ts";
 import * as SecretResolver from "../../../access/secrets/SecretResolver.ts";
-import { BUILT_IN_DRIVERS } from "../../../composition/drivers/providerBuiltInDrivers.ts";
+import {
+  getDefaultProviderDrivers,
+  ProviderDriversRef,
+  type RegisteredProviderDriver,
+} from "./ProviderDrivers.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import * as ProviderOrchestrationAdapterInfrastructure from "./ProviderOrchestrationAdapterInfrastructure.ts";
@@ -26,10 +30,11 @@ import * as ProviderHostLive from "../host/ProviderHostLive.ts";
 
 export const deriveProviderInstanceConfigMap = (
   settings: ServerSettings,
+  drivers: ReadonlyArray<RegisteredProviderDriver> = getDefaultProviderDrivers(),
 ): ProviderInstanceConfigMap => {
   const merged: Record<string, ProviderInstanceConfig> = { ...settings.providerInstances };
 
-  for (const driver of BUILT_IN_DRIVERS) {
+  for (const driver of drivers) {
     if (driver.metadata.hasDefaultInstance === false) continue;
     const instanceId = defaultInstanceIdForDriver(driver.driverKind);
     if (instanceId in merged) continue;
@@ -75,6 +80,7 @@ export const layerSettingsWatcher = (
   settingsChanges: Stream.Stream<ServerSettings>,
   // The settings the registry was built from: a change queued during startup differs from these.
   initialSettings: ServerSettings | undefined,
+  drivers: ReadonlyArray<RegisteredProviderDriver> = getDefaultProviderDrivers(),
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -88,7 +94,7 @@ export const layerSettingsWatcher = (
           serverSettings.getSettings.pipe(
             Effect.flatMap((current) =>
               Effect.gen(function* () {
-                yield* mutator.reconcile(deriveProviderInstanceConfigMap(current));
+                yield* mutator.reconcile(deriveProviderInstanceConfigMap(current, drivers));
                 // Reconcile leaves instances parked on an unreadable secret alone,
                 // and a corrected secret provider is what can make them readable.
                 const next = vaultConfigs(current);
@@ -110,6 +116,7 @@ export const layerSettingsWatcher = (
 
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
+    const drivers = yield* ProviderDriversRef;
     const serverSettings = yield* Settings.ServerSettingsService;
     // Subscribe before the seed read so saves during registry construction are queued.
     const settingsChanges = yield* serverSettings.subscribeChanges;
@@ -119,10 +126,10 @@ export const layer = Layer.unwrap(
     const initialConfigMap =
       initialSettings === undefined
         ? ({} as ProviderInstanceConfigMap)
-        : deriveProviderInstanceConfigMap(initialSettings);
+        : deriveProviderInstanceConfigMap(initialSettings, drivers);
 
     const layerMutable = ProviderInstanceRegistry.layer({
-      drivers: BUILT_IN_DRIVERS,
+      drivers,
       configMap: initialConfigMap,
     }).pipe(
       Layer.provide(ProviderOrchestrationAdapterInfrastructure.layer),
@@ -130,7 +137,7 @@ export const layer = Layer.unwrap(
       Layer.provide(SecretResolver.layer),
     );
 
-    return layerSettingsWatcher(settingsChanges, initialSettings).pipe(
+    return layerSettingsWatcher(settingsChanges, initialSettings, drivers).pipe(
       Layer.provideMerge(layerMutable),
     );
   }),

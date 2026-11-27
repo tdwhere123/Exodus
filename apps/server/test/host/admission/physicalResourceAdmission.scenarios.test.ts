@@ -20,13 +20,17 @@ import {
 } from "../../../src/host/perception/telemetry/HostResources.ts";
 import {
   __testing,
+  OperationWorkspaceReservation,
   PhysicalResourceAdmission,
   classifyAuthorizedOperation,
   decideReservation,
   type ResourceRequest,
 } from "../../../src/host/admission/resourceAdmission.ts";
 import { isHeavyGitCommand } from "../../../src/workspace/source-control/git/admission/gitResourceAdmission.ts";
-import { withCheckpointRestoreReservation } from "../../../src/workspace/files/leases/workspaceLease.ts";
+import {
+  tryReserveOperationWorkspace,
+  withCheckpointRestoreReservation,
+} from "../../../src/workspace/files/leases/workspaceLease.ts";
 import {
   PhysicalResourceProjection,
   layer as physicalResourceProjectionLayer,
@@ -182,6 +186,7 @@ function makeScenarioHarness(options: {
       PhysicalResourceAdmission,
       __testing.make(acquire, drainScope),
     ).pipe(
+      Layer.provide(Layer.succeed(OperationWorkspaceReservation, tryReserveOperationWorkspace)),
       Layer.provideMerge(hostLayer),
       Layer.provideMerge(controlledFsLayer),
       Layer.provideMerge(NodeServices.layer),

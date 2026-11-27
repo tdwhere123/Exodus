@@ -83,6 +83,7 @@ import * as SecretRequests from "../../../../src/access/secrets/SecretRequests.t
 import * as RemoteDelegation from "../../../../src/host/connection/peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "../../../../src/protocol/command/McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "../access/McpToolAccess.testkit.ts";
+import * as LegacyTransportHandlers from "../../../../src/composition/legacy/legacyTransportHandlers.ts";
 import * as OrchestratorMcpService from "../../../../src/transport/mcp/services/OrchestratorMcpService.ts";
 import { resolveRuntimeMode } from "../../../../src/protocol/command/delegatedTaskModes.ts";
 import type { ProjectionRecordFilter } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -91,6 +92,7 @@ import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdap
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
 const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
+  Layer.provide(LegacyTransportHandlers.layerOrchestratorScheduledTaskMcpExtension),
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
 );
@@ -3952,6 +3954,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       saved: ScheduledTask = tasks[0]!,
     ) =>
       OrchestratorMcpService.layer.pipe(
+        Layer.provide(LegacyTransportHandlers.layerOrchestratorScheduledTaskMcpExtension),
         Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
         Layer.provide(
           Layer.mock(GitVcsDriver.GitVcsDriver)({
@@ -4195,6 +4198,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       } = { project: existing.modelSelection },
     ) =>
       OrchestratorMcpService.layer.pipe(
+        Layer.provide(LegacyTransportHandlers.layerOrchestratorScheduledTaskMcpExtension),
         Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
         Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)(git)),
         Layer.provide(

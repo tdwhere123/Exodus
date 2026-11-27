@@ -63,11 +63,11 @@ import { findThemeBackground } from "../../host/settings/environmentTheme.ts";
 import * as Orchestrator from "../../execution/engine/commands/router/Orchestrator.ts";
 import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";
 import * as ProjectFaviconResolver from "../../workspace/project/store/ProjectFaviconResolver.ts";
-import { isWithinRoot } from "../../workspace/files/fs/KnownWorkspaces.ts";
+import { isWithinRoot } from "../../platform/filesystem/rootPath.ts";
 import * as WorkspacePaths from "../../workspace/files/fs/WorkspacePaths.ts";
 import { toHostDrivePath } from "../../workspace/files/fs/hostDrivePath.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
-import { sourceControlDefinitions } from "../../composition/drivers/sourceControlDefinitions.ts";
+import { builtInSourceControlDefinitions as sourceControlDefinitions } from "@exodus/source-control-definitions/registry";
 import { extractIcnsPng } from "./icns.ts";
 import {
   mediaFileRevision,

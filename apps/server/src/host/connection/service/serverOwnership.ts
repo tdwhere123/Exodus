@@ -9,6 +9,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
@@ -28,6 +29,13 @@ import {
   serviceStateActiveVersion,
 } from "./launcher/serviceProtocol.ts";
 import * as ProcessRunner from "../../../platform/process/processRunner.ts";
+import {
+  DatabaseOwnershipLock,
+  DatabaseOwnershipLockError,
+  registerDefaultDatabaseOwnershipLock,
+  ServerOwnsDatabaseError,
+  type DatabaseOwnershipLockFn,
+} from "../../../platform/sqlite/SqliteMigrationSupport.ts";
 import {
   clearPersistedServerRuntimeState,
   persistServerRuntimeState,
@@ -205,6 +213,32 @@ export const holdServerOwnershipLock = Effect.fn("holdServerOwnershipLock")(func
   );
 });
 
+export const holdDatabaseOwnershipLock: DatabaseOwnershipLockFn = Effect.fn(
+  "ServerOwnership.holdDatabaseOwnershipLock",
+)(function* (statePath: string) {
+  yield* holdServerOwnershipLock(statePath).pipe(
+    Effect.catchTags({
+      ServerAlreadyRunningError: ({ stateDir }) =>
+        Effect.fail(new ServerOwnsDatabaseError({ stateDir })),
+      ServerOwnershipError: ({ stateDir, cause }) =>
+        Effect.fail(new DatabaseOwnershipLockError({ stateDir, cause })),
+    }),
+  );
+});
+
+registerDefaultDatabaseOwnershipLock(holdDatabaseOwnershipLock);
+
+export const layerDatabaseOwnershipLock = Layer.succeed(
+  DatabaseOwnershipLock,
+  holdDatabaseOwnershipLock,
+);
+
+export interface ServerOwnershipLease {
+  readonly publish: (
+    state: PersistedServerRuntimeState,
+  ) => ReturnType<typeof persistServerRuntimeState>;
+}
+
 /** Hold an exclusive lock on the state directory until the scope closes. */
 export const acquireServerOwnership = Effect.fn("acquireServerOwnership")(function* (
   statePath: string,
@@ -268,5 +302,5 @@ export const acquireServerOwnership = Effect.fn("acquireServerOwnership")(functi
   return {
     publish: (state: PersistedServerRuntimeState) =>
       persistServerRuntimeState({ path: statePath, state: { ...state, ownerId } }),
-  };
+  } satisfies ServerOwnershipLease;
 });

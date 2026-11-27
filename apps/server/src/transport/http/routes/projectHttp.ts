@@ -10,7 +10,7 @@ import {
   requireEnvironmentScope,
 } from "../auth/authHttp.ts";
 import { traceLocalHandlerWork } from "../../../platform/http/traceRelayRequest.ts";
-import * as ServerRuntimeStartup from "../../../composition/startup/serverRuntimeStartup.ts";
+import * as ServerRuntimeStartup from "../../../host/diagnostics/serverRuntimeStartupPort.ts";
 import * as ProjectCloneTracker from "../../../workspace/project/clone/ProjectCloneTracker.ts";
 import * as ProjectService from "../../../workspace/project/store/ProjectService.ts";
 import { mutateProjectWithClone } from "../../../workspace/project/store/ProjectMutation.ts";

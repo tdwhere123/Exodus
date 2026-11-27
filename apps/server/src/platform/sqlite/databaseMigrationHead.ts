@@ -2,9 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodeSqlite from "node:sqlite";
 
-import { migrationManifest } from "../../composition/startup/migrations/Migrations.ts";
-
-export const BUILD_MIGRATION_HEAD = Math.max(...migrationManifest.map(([id]) => id));
+import { requireDefaultSqliteMigrator } from "./SqliteMigrationSupport.ts";
 
 /** Migrations the database records, read-only. A missing or new database records none; one that
  * exists but cannot be read is null, since its history is unknown. */
@@ -41,9 +39,12 @@ export function recordedMigrations(
 
 /** Highest migration the database holds once this build's startup migrations have run. A newer
  * build may have recorded more than this build knows. Undefined when the database is unreadable. */
-export function databaseMigrationHead(databasePath: string): number | undefined {
+export function databaseMigrationHead(
+  databasePath: string,
+  buildMigrationHead = requireDefaultSqliteMigrator().buildMigrationHead,
+): number | undefined {
   const recorded = recordedMigrations(databasePath);
   return recorded === null
     ? undefined
-    : Math.max(BUILD_MIGRATION_HEAD, ...recorded.map(({ id }) => id));
+    : Math.max(buildMigrationHead, ...recorded.map(({ id }) => id));
 }

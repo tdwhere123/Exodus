@@ -1,3 +1,5 @@
+import * as Migrations from "./migrations/Migrations.ts";
+import "../drivers/driverMetadata.ts";
 import { doctorCommand } from "../../transport/cli/commands/doctor.ts";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -8,7 +10,17 @@ import { Argument, Command } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 
 import * as NetService from "@exodus/shared/Net";
+import * as References from "effect/References";
+import { FetchHttpClient } from "effect/http";
 import packageJson from "../../../package.json" with { type: "json" };
+import * as ServerOwnership from "../../host/connection/service/serverOwnership.ts";
+import * as ServerConfig from "../../platform/config/ServerConfig.ts";
+import {
+  CliCompositionRuntimeError,
+  CliDatabaseMaintenanceLayer,
+  CliProjectServiceLayer,
+  CliRunServer,
+} from "../../transport/cli/runtime/cliCompositionPorts.ts";
 import { authCommand } from "../../transport/cli/auth/auth.ts";
 import { environmentCommand } from "../../transport/cli/runtime/environment.ts";
 import { appCommand } from "../../transport/cli/runtime/app.ts";
@@ -38,7 +50,85 @@ import { themeCommand } from "../../transport/cli/commands/theme.ts";
 import { traceCommand } from "../../transport/cli/commands/trace.ts";
 import { connectCommand, statusCommand, upCommand } from "../../transport/cli/server/up.ts";
 
-const layerCliRuntime = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer);
+const layerCliBaseRuntime = Layer.mergeAll(
+  NodeServices.layer,
+  NodeCrypto.layer,
+  NetService.layer,
+  Migrations.layerSqliteMigrator,
+  ServerOwnership.layerDatabaseOwnershipLock,
+);
+
+const layerCliCompositionPorts = Layer.mergeAll(
+  Layer.succeed(CliDatabaseMaintenanceLayer, () =>
+    Effect.promise(() => import("../runtime/maintenance/DatabaseMaintenance.ts")).pipe(
+      Effect.map(({ layer }) => layer.pipe(Layer.provide(NodeServices.layer))),
+    ),
+  ),
+  Layer.succeed(
+    CliRunServer,
+    Effect.promise(() => import("./server.ts")).pipe(
+      Effect.flatMap(({ runServer }) => runServer.pipe(Effect.provide(layerCliBaseRuntime))),
+      Effect.mapError((cause) => new CliCompositionRuntimeError({ operation: "runServer", cause })),
+    ),
+  ),
+  Layer.succeed(CliProjectServiceLayer, (config) =>
+    Effect.promise(() =>
+      Promise.all([
+        import("../runtime/runtimeLayer.ts"),
+        import("../../workspace/project/store/ProjectService.ts"),
+        import("../../workspace/project/store/ProjectEnrichmentService.ts"),
+        import("../../workspace/project/store/RepositoryIdentityResolver.ts"),
+        import("../../workspace/project/store/ProjectFaviconResolver.ts"),
+        import("../../workspace/files/fs/WorkspacePaths.ts"),
+        import("../../workspace/project/store/ExodusProjectFileLoader.ts"),
+        import("../../host/settings/serverSettings.ts"),
+        import("../../access/secrets/ServerSecretStore.ts"),
+        import("../../platform/sqlite/Sqlite.ts"),
+      ]),
+    ).pipe(
+      Effect.map(
+        ([
+          RuntimeLayer,
+          ProjectService,
+          ProjectEnrichmentService,
+          RepositoryIdentityResolver,
+          ProjectFaviconResolver,
+          WorkspacePaths,
+          ExodusProjectFileLoader,
+          ServerSettings,
+          ServerSecretStore,
+          SqlitePersistence,
+        ]) =>
+          RuntimeLayer.layerProjectService.pipe(
+            Layer.provide(ProjectEnrichmentService.layer),
+            Layer.provide(RepositoryIdentityResolver.layer),
+            Layer.provide(
+              ProjectFaviconResolver.layer.pipe(
+                Layer.provide(WorkspacePaths.layer),
+                Layer.provide(ExodusProjectFileLoader.layer),
+              ),
+            ),
+            Layer.provide(WorkspacePaths.layer),
+            Layer.provide(ServerSettings.layer.pipe(Layer.provide(ServerSecretStore.layer))),
+            // Built after acquireServerOwnership; layerCliConfig would contend with this process's own lock.
+            Layer.provide(SqlitePersistence.layerConfig),
+            Layer.provide(ServerConfig.layer(config)),
+            Layer.provide(Layer.succeed(References.MinimumLogLevel, config.logLevel)),
+            Layer.provide(FetchHttpClient.layer),
+            Layer.provide(layerCliBaseRuntime),
+            Layer.catch((cause) =>
+              Layer.effect(
+                ProjectService.ProjectService,
+                Effect.fail(new CliCompositionRuntimeError({ operation: "projectRuntime", cause })),
+              ),
+            ),
+          ),
+      ),
+    ),
+  ),
+);
+
+export const layerCliRuntime = Layer.merge(layerCliBaseRuntime, layerCliCompositionPorts);
 
 const connectPublicConfigMissingMessage =
   "T3 Connect commands are unavailable: this build is missing T3 Connect public configuration.";

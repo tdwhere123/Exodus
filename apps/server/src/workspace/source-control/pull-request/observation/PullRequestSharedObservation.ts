@@ -29,8 +29,9 @@ import * as Stream from "effect/Stream";
 
 import {
   evaluatePullRequestWatch,
+  type PullRequestWakeSuppression,
   type PullRequestWatchChange,
-} from "../../../../legacy-ade/pull-request-watch/pullRequestWatch.ts";
+} from "./pullRequestWatchEvaluation.ts";
 import {
   pullRequestSharedReadKey,
   type PullRequestReadFilterInput,
@@ -45,7 +46,6 @@ import {
   type PullRequestSharedReadCache,
   type PullRequestSharedReadCacheOptions,
 } from "./PullRequestSharedReadCache.ts";
-import type { PullRequestWakeSuppression } from "../../../../legacy-ade/pull-request-watch/PullRequestWakeAuthorization.ts";
 
 const DEFAULT_MAX_OBSERVATION_SUBSCRIBERS = 1_024;
 const DEFAULT_MAX_BASELINE_ENTRIES = 1_024;

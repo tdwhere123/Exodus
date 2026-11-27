@@ -13,14 +13,9 @@ import * as Exit from "effect/Exit";
 import type * as SqlClient from "effect/sql/SqlClient";
 
 import type * as SourceAuthorization from "../../access/disclosure/SourceAuthorization.ts";
+import type { PullRequestWakeSuppression } from "../../workspace/source-control/pull-request/observation/pullRequestWatchEvaluation.ts";
 
-export interface PullRequestWakeSuppression {
-  readonly threadId: ThreadId;
-  readonly projectId: ProjectId;
-  readonly pullRequestKey: string;
-  readonly reason: string;
-  readonly suppressedAt: string;
-}
+export type { PullRequestWakeSuppression };
 
 export type PullRequestWakeAuthorization =
   | { readonly allowed: true; readonly subject: "native" | "exodus" }

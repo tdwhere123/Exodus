@@ -177,6 +177,7 @@ export default mergeConfig(
       setupFiles: [
         "./test/testkit/harness/gitConfig.setup.ts",
         "./test/testkit/harness/managedServiceEnv.setup.ts",
+        "./test/testkit/harness/compositionDefaults.setup.ts",
       ],
       hookTimeout: 120_000,
       testTimeout: 120_000,

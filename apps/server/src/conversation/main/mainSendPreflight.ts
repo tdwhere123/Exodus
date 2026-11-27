@@ -37,7 +37,7 @@ import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import { hasUnsafeHandoffReplay } from "../handoff/handoffEvidence.ts";
-import { StartWorkerToolName } from "../../transport/mcp/exodus/tools.ts";
+import { StartWorkerToolName } from "../../access/tool-policy/toolExposurePolicy.ts";
 
 import { isActiveRun } from "../../execution/engine/policy/CommandPolicy.ts";
 import { isProjectionStoreThreadNotFoundError } from "../../execution/engine/projection/errors.ts";

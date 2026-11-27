@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { readBotById } from "../../bot/identity/botStore.ts";
-import { hasActiveProjectGrantInTx } from "../../conversation/main/mainStore.ts";
+import { hasActiveProjectGrantInTx } from "../../access/project-grants/ProjectGrants.ts";
 import type { IssueAddress } from "./runReferences.ts";
 
 export class WorkflowAgentError extends Schema.TaggedError<WorkflowAgentError>()(

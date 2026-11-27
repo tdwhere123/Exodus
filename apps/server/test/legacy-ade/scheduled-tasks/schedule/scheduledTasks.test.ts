@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import {
+  BindingId,
   EnvironmentId,
   MessageId,
   NodeId,
@@ -8,23 +9,16 @@ import {
   ProviderInstanceId,
   RunId,
   ScheduledTaskId,
-  SecretRef,
   ThreadId,
-  TurnItemId,
-  BindingId,
 } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import type { Project } from "@exodus/contracts/workspace";
 import type { ScheduledTask, ScheduledTaskUpsertInput } from "@exodus/contracts/legacy-ade";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
-import * as Ref from "effect/Ref";
-import * as TestClock from "effect/testing/TestClock";
 
 import { makeCallerContext } from "../../../../src/transport/mcp/access/callerContext.ts";
+import { threadManagementFailure } from "../../../../src/transport/mcp/access/threadAccess.ts";
 import type { McpInvocationScope } from "../../../../src/protocol/command/McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "../../../transport/mcp/access/McpToolAccess.testkit.ts";
 import { makeScheduledTasks } from "../../../../src/legacy-ade/scheduled-tasks/schedule/scheduledTasks.ts";
@@ -142,10 +136,9 @@ describe("scheduledTasks", () => {
       const service = makeScheduledTasks({
         threadManagement: {
           getThreadShell: () => Effect.succeed(null),
-          getThreadRecords: () => Effect.succeed(parent),
-          dispatch: () => Effect.succeed({ sequence: 1, storedEvents: [] } as never),
         },
         callerContext,
+        mapThreadManagementError: threadManagementFailure,
         scheduledTasks: {
           list: () => Effect.succeed({ tasks: [] }),
           upsert: (input) => {
@@ -161,13 +154,7 @@ describe("scheduledTasks", () => {
           resolveDefaultBranchName: () => Effect.succeed("main"),
         },
         serverSettings: { getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS) },
-        secretRequests: {
-          savePasted: () => Effect.succeed("/tmp/secret"),
-          saveToFile: () => Effect.succeed({ file: "/tmp/secret" }),
-          savedRef: () => Effect.succeedNone,
-        },
         requireProject: () => Effect.succeed(makeProject(projectDefault)),
-        requestKey: (key) => Effect.succeed(key ?? "generated-key"),
       });
 
       const protectedScope: McpInvocationScope = {
@@ -221,127 +208,5 @@ describe("scheduledTasks", () => {
       assert.isUndefined(createdReadOnly.webhookUrl);
       assert.equal(upserts[0]?.workspaceStrategy.type, "worktree");
     }),
-  );
-
-  it.effect(
-    "requestSecret never leaks pasted or saved secret values and closes cards on timeout",
-    () =>
-      Effect.gen(function* () {
-        const parent = activeParentProjection();
-        const recordedStatuses: Array<string> = [];
-        let secretItemStatus: "pending" | "saved" | "declined" = "pending";
-        const pendingTurnItems = yield* Ref.make<OrchestrationV2ThreadProjection["turnItems"]>([]);
-        const callerContext = makeCallerContext({
-          getThreadRecords: () => Effect.succeed(parent),
-          getThreadShell: () => Effect.succeed(null),
-          getProjectThreadRecords: () => Effect.succeed(parent),
-        });
-        const cardOpened = yield* Deferred.make<void>();
-        const service = makeScheduledTasks({
-          threadManagement: {
-            getThreadShell: () => Effect.succeed(null),
-            getThreadRecords: () =>
-              Ref.get(pendingTurnItems).pipe(
-                Effect.map((turnItems) => ({
-                  ...parent,
-                  turnItems,
-                })),
-              ),
-            dispatch: (command) => {
-              if (command.type !== "secret_request.record") {
-                return Effect.die("unexpected command");
-              }
-              recordedStatuses.push(command.secretStatus);
-              const item = {
-                id: command.turnItemId,
-                type: "secret_request" as const,
-                secretStatus:
-                  secretItemStatus === "pending" ? command.secretStatus : secretItemStatus,
-                label: command.label,
-                reason: command.reason,
-              };
-              return Ref.set(pendingTurnItems, [item as never]).pipe(
-                Effect.andThen(
-                  command.secretStatus === "pending"
-                    ? Deferred.succeed(cardOpened, undefined)
-                    : Effect.void,
-                ),
-                Effect.as({ sequence: 1, storedEvents: [] } as never),
-              );
-            },
-          },
-          callerContext,
-          scheduledTasks: {
-            list: () => Effect.succeed({ tasks: [] }),
-            upsert: () => Effect.succeed({ task: makeTask() }),
-            delete: () =>
-              Effect.succeed({ id: ScheduledTaskId.make("scheduled-task:unit-1"), deleted: true }),
-          },
-          gitDriver: {
-            resolveCommit: () => Effect.succeed({ commitSha: "abc123" }),
-            resolvePrimaryRemoteName: () => Effect.succeed("origin"),
-            resolveDefaultBranchName: () => Effect.succeed("main"),
-          },
-          serverSettings: { getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS) },
-          secretRequests: {
-            savePasted: () => Effect.succeed("/tmp/pasted-secret"),
-            saveToFile: () => Effect.succeed({ file: "/tmp/saved-secret" }),
-            savedRef: () => Effect.succeedSome(SecretRef.make("secret-ref:1")),
-          },
-          requireProject: () => Effect.succeed(makeProject({ instanceId, model: "gpt-5.4" })),
-          requestKey: (key) => Effect.succeed(key ?? "generated-key"),
-        });
-
-        const pastedReject = yield* service
-          .requestSecret(threadScope, {
-            label: "API key",
-            reason: "Needed for deploy",
-            value: "super-secret-raw-value",
-            delivery: "secretRef",
-          })
-          .pipe(Effect.flip);
-        assert.equal(pastedReject.code, "invalid_request");
-
-        const pastedResult = yield* service.requestSecret(threadScope, {
-          label: "API key",
-          reason: "Needed for deploy",
-          value: "super-secret-raw-value",
-        });
-        assert.deepEqual(pastedResult, { status: "saved", file: "/tmp/pasted-secret" });
-        assert.notInclude(JSON.stringify(pastedResult), "super-secret-raw-value");
-
-        const timedOutFiber = yield* service
-          .requestSecret(threadScope, {
-            label: "Token",
-            reason: "Authenticate",
-            timeoutMs: 1_000,
-          })
-          .pipe(Effect.forkChild);
-        yield* Deferred.await(cardOpened);
-        yield* TestClock.adjust(Duration.millis(1_000));
-        const timedOut = yield* Fiber.join(timedOutFiber);
-        assert.equal(timedOut.status, "timed_out");
-        assert.deepEqual(recordedStatuses, ["pending", "cancelled"]);
-
-        secretItemStatus = "saved";
-        yield* Ref.set(pendingTurnItems, [
-          {
-            id: TurnItemId.make(
-              `turn-item:secret-request:${encodeURIComponent(threadId)}:${encodeURIComponent(`${runId}:saved-key`)}`,
-            ),
-            type: "secret_request",
-            secretStatus: "saved",
-          } as never,
-        ]);
-        const savedRefResult = yield* service.requestSecret(threadScope, {
-          label: "Token",
-          reason: "Authenticate",
-          clientRequestId: "saved-key",
-        });
-        assert.deepEqual(savedRefResult, {
-          status: "saved",
-          secretRef: SecretRef.make("secret-ref:1"),
-        });
-      }),
   );
 });

@@ -51,7 +51,11 @@ import { ProviderRegistry } from "../../../src/execution/provider/registry/Provi
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
-import { layerCommandHandlers, makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
+import {
+  layerCommandDispatcher,
+  layerCommandHandlers,
+  makeCommandDispatch,
+} from "../../../src/composition/runtime/CommandDispatch.ts";
 import * as SourceAuthorization from "../../../src/access/disclosure/SourceAuthorization.ts";
 import * as BotService from "../../../src/bot/identity/BotService.ts";
 import * as PersonaDocuments from "../../../src/bot/persona/storage/PersonaDocuments.ts";
@@ -185,7 +189,10 @@ const makeUnitLayer = (options: {
     Layer.succeed(ExecutionSkillCatalog, options.catalog ?? []),
   );
   const adapterLayer = runtimeAdapterLayer.pipe(Layer.provideMerge(shared));
-  return Layer.mergeAll(BotService.layer, mainServiceLayer).pipe(Layer.provideMerge(adapterLayer));
+  const dispatcherLayer = layerCommandDispatcher.pipe(Layer.provide(adapterLayer));
+  return Layer.mergeAll(BotService.layer, mainServiceLayer.pipe(Layer.provide(dispatcherLayer))).pipe(
+    Layer.provideMerge(adapterLayer),
+  );
 };
 
 describe("main runtime unit and control contracts", () => {
@@ -536,9 +543,12 @@ describe("main runtime unit and control contracts", () => {
           threadMgmtLayer,
           Layer.succeed(ExecutionSkillCatalog, []),
         );
-        const layer = Layer.mergeAll(BotService.layer, mainServiceLayer).pipe(
-          Layer.provideMerge(runtimeAdapterLayer.pipe(Layer.provideMerge(shared))),
-        );
+        const runtimeAdapter = runtimeAdapterLayer.pipe(Layer.provideMerge(shared));
+        const dispatcherLayer = layerCommandDispatcher.pipe(Layer.provide(runtimeAdapter));
+        const layer = Layer.mergeAll(
+          BotService.layer,
+          mainServiceLayer.pipe(Layer.provide(dispatcherLayer)),
+        ).pipe(Layer.provideMerge(runtimeAdapter));
 
         yield* Effect.gen(function* () {
           const bots = yield* BotService.BotService;

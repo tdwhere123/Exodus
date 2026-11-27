@@ -4,17 +4,35 @@ import {
   type ScheduledTask,
   type ScheduledTaskThreadMode,
   type ScheduledTaskUpsertInput,
+  type ScheduledTaskWebhookFilter,
 } from "@exodus/contracts/legacy-ade";
 import type { ProjectId, ScheduledTaskId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 
+import type * as SourceAuthorization from "../../../access/disclosure/SourceAuthorization.ts";
+import { retireScheduledTaskObservationInTx } from "../../../automation/delivery/scheduledTaskObservation.ts";
 import { OrchestratorDispatchError } from "../../../execution/engine/commands/router/errors.ts";
 import { userFacingDispatchErrorMessage } from "../../../execution/engine/policy/messages/UserFacingErrors.ts";
 import type { ThreadManagementService } from "../../../execution/engine/threads/ThreadManagementService.ts";
+import {
+  RUN_TARGET_CHANGED,
+  type ScheduledTaskRow,
+  type WebhookOrigin,
+  decodeRow,
+  decodeScheduleJson,
+  iso,
+  localNow,
+  nextRunAt,
+  requireFutureOnce,
+  taskScanColumns,
+  type makeScheduledTaskStore,
+} from "./scheduledTaskStore.ts";
 
 const isOrchestratorDispatchError = Schema.is(OrchestratorDispatchError);
 
@@ -151,3 +169,186 @@ export const verifyScheduledDestinationThread = Effect.fn(
     yield* requireUnprotectedDestinationThread(sql, threadId, taskId);
   }
 });
+
+const webhookFilters = (filters: ReadonlyArray<ScheduledTaskWebhookFilter> | undefined) =>
+  filters?.length ? { filters } : {};
+
+export function normalizeUpsertSchedule(
+  inputSchedule: ScheduledTaskUpsertInput["schedule"],
+  existingSchedule: ScheduledTask["schedule"] | undefined,
+): ScheduledTask["schedule"] {
+  if (inputSchedule.type === "webhook") {
+    return {
+      type: "webhook",
+      signature:
+        inputSchedule.signature == null
+          ? null
+          : {
+              header: inputSchedule.signature.header.toLowerCase(),
+              encoding: inputSchedule.signature.encoding,
+              prefix: inputSchedule.signature.prefix,
+            },
+      maxDeliveryAgeMinutes: inputSchedule.maxDeliveryAgeMinutes ?? null,
+      ...(inputSchedule.dedupe === undefined
+        ? existingSchedule?.type === "webhook" && existingSchedule.dedupe !== undefined
+          ? { dedupe: existingSchedule.dedupe }
+          : {}
+        : { dedupe: inputSchedule.dedupe }),
+      ...webhookFilters(
+        // Omitted keeps the stored filters, so a client that predates
+        // them can re-save a task without clearing them.
+        inputSchedule.filters ??
+          (existingSchedule?.type === "webhook" ? existingSchedule.filters : undefined),
+      ),
+    };
+  }
+  return inputSchedule.type === "once"
+    ? { type: "once", runAt: DateTime.formatIso(DateTime.toUtc(DateTime.makeUnsafe(inputSchedule.runAt))) }
+    : inputSchedule;
+}
+
+const isScheduledTaskError = Schema.is(ScheduledTaskError);
+
+export function makeScheduledTaskLifecycleStore(deps: {
+  readonly sql: SqlClient.SqlClient;
+  readonly store: ReturnType<typeof makeScheduledTaskStore>;
+  readonly readWebhookOrigin: Effect.Effect<WebhookOrigin>;
+  readonly notifyChanged: Effect.Effect<void>;
+  readonly provideObservation: <A, E>(
+    effect: Effect.Effect<A, E, SqlClient.SqlClient | SourceAuthorization.SourceAuthorization>,
+  ) => Effect.Effect<A, E>;
+}) {
+  const { sql, store, readWebhookOrigin, notifyChanged, provideObservation } = deps;
+  const { getRows, targetMatches, advanceRetargetedOccurrence } = store;
+
+  const deleteRow = (id: ScheduledTaskId, expectedTarget?: ScheduledTaskTarget) =>
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const deleted = yield* sql`
+            DELETE FROM scheduled_tasks WHERE task_id = ${id} AND ${targetMatches(expectedTarget)}
+            RETURNING task_id
+          `;
+          if (expectedTarget !== undefined && deleted.length === 0) {
+            return yield* taskError("The authorized schedule task target changed.", { taskId: id });
+          }
+          yield* sql`DELETE FROM scheduled_task_webhook_deliveries WHERE task_id = ${id}`;
+          yield* provideObservation(retireScheduledTaskObservationInTx(id, iso(yield* localNow)));
+        }),
+      )
+      .pipe(
+        Effect.mapError((cause) =>
+          isScheduledTaskError(cause)
+            ? cause
+            : taskError("Could not delete schedule task.", { taskId: id, cause }),
+        ),
+      );
+
+  const setEnabled = Effect.fn("ScheduledTaskService.setEnabled")(function* (input: {
+    readonly id: ScheduledTaskId;
+    readonly enabled: boolean;
+  }) {
+    const origin = yield* readWebhookOrigin;
+    const result = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const [existingRow] = yield* getRows(input.id);
+          if (existingRow === undefined) {
+            return yield* taskError("Schedule task not found.", { taskId: input.id });
+          }
+          const existing = yield* decodeRow(existingRow, origin);
+          if (existing.enabled === input.enabled) return { task: existing, changed: false };
+          const now = yield* localNow;
+          yield* requireFutureOnce({ enabled: input.enabled, schedule: existing.schedule }, now, input.id);
+          const next = nextRunAt({ enabled: input.enabled, schedule: existing.schedule }, now);
+          const [updated] = yield* sql<ScheduledTaskRow>`
+            UPDATE scheduled_tasks
+            SET enabled = ${input.enabled ? 1 : 0},
+                next_run_at = ${next},
+                updated_at = ${iso(now)}
+            WHERE task_id = ${input.id}
+            RETURNING ${taskScanColumns(sql)}
+          `.pipe(
+            Effect.mapError((cause) =>
+              taskError("Could not update schedule task.", { taskId: input.id, cause }),
+            ),
+          );
+          if (updated === undefined) {
+            return yield* taskError("Schedule task not found.", { taskId: input.id });
+          }
+          return { task: yield* decodeRow(updated, origin), changed: true };
+        }),
+      )
+      .pipe(
+        Effect.catchTags({
+          SqlError: (cause) =>
+            taskError("Could not update schedule task.", { taskId: input.id, cause }),
+        }),
+      );
+    if (result.changed) yield* notifyChanged;
+    return { task: result.task };
+  });
+
+  const deleteTasksForThread = (threadId: ThreadId) =>
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* sql`
+          DELETE FROM scheduled_task_webhook_deliveries
+          WHERE task_id IN (SELECT task_id FROM scheduled_tasks WHERE thread_id = ${threadId})
+        `;
+          const deleted = yield* sql<{ task_id: ScheduledTaskId }>`
+          DELETE FROM scheduled_tasks WHERE thread_id = ${threadId} RETURNING task_id
+        `;
+          const now = iso(yield* localNow);
+          for (const { task_id } of deleted)
+            yield* provideObservation(retireScheduledTaskObservationInTx(task_id, now));
+          return deleted;
+        }),
+      )
+      .pipe(
+        Effect.mapError((cause) =>
+          taskError("Could not delete thread's schedule tasks.", { cause }),
+        ),
+      );
+
+  const moveThreadTasks = Effect.fn("ScheduledTaskService.moveThreadTasks")(function* (input: {
+    readonly threadIds: ReadonlyArray<ThreadId>;
+    readonly projectId: ProjectId;
+  }) {
+    if (input.threadIds.length === 0) return;
+    const destination = sql`project_id != ${input.projectId} AND thread_id IN ${sql.in(input.threadIds)}`;
+    const moved = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const now = yield* localNow;
+          const running = yield* sql<
+            Pick<ScheduledTaskRow, "task_id" | "next_run_at" | "last_run_at" | "enabled" | "schedule_json">
+          >`
+            SELECT task_id, next_run_at, last_run_at, enabled, schedule_json FROM scheduled_tasks
+            WHERE ${destination} AND last_run_status = 'running' AND next_run_at IS NOT NULL
+          `;
+          for (const row of running) {
+            const schedule = yield* Effect.option(decodeScheduleJson(row.schedule_json));
+            if (Option.isSome(schedule))
+              yield* advanceRetargetedOccurrence(row, schedule.value, now);
+          }
+          return yield* sql<{ task_id: ScheduledTaskId }>`
+            UPDATE scheduled_tasks SET project_id = ${input.projectId},
+              last_run_status = CASE WHEN last_run_status = 'running' THEN 'failed' ELSE last_run_status END,
+              last_run_error = CASE WHEN last_run_status = 'running' THEN ${RUN_TARGET_CHANGED} ELSE last_run_error END
+            WHERE ${destination}
+            RETURNING task_id
+          `;
+        }),
+      )
+      .pipe(
+        Effect.mapError((cause) =>
+          taskError("Could not move the thread's schedule tasks.", { cause }),
+        ),
+      );
+    if (moved.length > 0) yield* notifyChanged;
+  });
+
+  return { deleteRow, setEnabled, deleteTasksForThread, moveThreadTasks };
+}

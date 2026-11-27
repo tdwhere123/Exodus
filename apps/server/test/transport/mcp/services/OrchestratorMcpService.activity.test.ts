@@ -38,10 +38,12 @@ import * as RemoteDelegation from "../../../../src/host/connection/peer/RemoteDe
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import type * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";
+import * as LegacyTransportHandlers from "../../../../src/composition/legacy/legacyTransportHandlers.ts";
 import * as OrchestratorMcpService from "../../../../src/transport/mcp/services/OrchestratorMcpService.ts";
 import { liveThreadShell } from "../access/McpToolAccess.testkit.ts";
 
 const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
+  Layer.provide(LegacyTransportHandlers.layerOrchestratorScheduledTaskMcpExtension),
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
 );

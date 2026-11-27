@@ -26,7 +26,7 @@ import * as ServerSecretStore from "../../../access/secrets/ServerSecretStore.ts
 import * as IssueTrackerBindings from "./IssueTrackerBindings.ts";
 import * as IssueService from "./IssueService.ts";
 import { issueTrackerSecretName } from "./IssueTrackerHostLive.ts";
-import * as IssueTrackerRegistry from "../../../composition/drivers/IssueTrackerRegistry.ts";
+import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
 
 const encoder = new TextEncoder();
 

@@ -1,6 +1,5 @@
 import { DatabaseReclaimError, type DatabaseStorageStatus } from "@exodus/contracts/host";
 import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -9,37 +8,24 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
-import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { resolveHostCliCommand } from "../../../platform/lifecycle/invocation.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as ProjectionMaintenance from "../../../execution/engine/projection/ProjectionMaintenance.ts";
-import * as DatabaseMaintenance from "./DatabaseMaintenance.ts";
+import * as DatabaseMaintenance from "../../../host/diagnostics/maintenancePorts.ts";
+import {
+  DatabaseStorage,
+  ServerRestart,
+} from "../../../host/diagnostics/maintenancePorts.ts";
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
+
+export { DatabaseStorage, ServerRestart };
 
 // Bound each reclaim pass to one minute of churn.
 const RECLAIM_PAGES_PER_PASS = 1024;
 const COMPACTION_INTERVAL = Duration.hours(6);
-
-export class DatabaseStorage extends Context.Service<
-  DatabaseStorage,
-  {
-    /** Return free pages to the filesystem on databases with incremental auto_vacuum. */
-    readonly reclaim: Effect.Effect<void>;
-    /** Current file accounting, re-published after each maintenance pass. Null until first read. */
-    readonly status: Stream.Stream<DatabaseStorageStatus | null>;
-    /** Checks free space, then stops the server; its shutdown runs the offline repair. */
-    readonly requestReclaim: Effect.Effect<void, DatabaseReclaimError>;
-  }
->()("@exodus/server/composition/runtime/maintenance/DatabaseStorage") {}
-
-/** Stops this server so its desktop app or background service starts it again; null when run by hand. */
-export const ServerRestart = Context.Reference<Effect.Effect<void> | null>(
-  "@exodus/server/composition/runtime/maintenance/DatabaseStorage/ServerRestart",
-  { defaultValue: () => null },
-);
 
 const formatGiB = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
 

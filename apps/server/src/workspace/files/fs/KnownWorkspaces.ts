@@ -14,7 +14,7 @@ import * as ProjectStore from "../../project/store/ProjectStore.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as GitVcsDriver from "../../source-control/git/driver/GitVcsDriver.ts";
 import { isFilesystemRoot, managedWorktreesDirectories } from "../leases/worktreesDirectory.ts";
-import { isWithinRoot } from "./WorkspacePaths.ts";
+import { isWithinRoot } from "../../../platform/filesystem/rootPath.ts";
 
 export { isWithinRoot };
 

@@ -1,4 +1,5 @@
-import { deriveProviderInstanceConfigMap } from "../../../src/execution/provider/registry/ProviderInstanceRegistryHydration.ts";
+import { terminalProviderEnvironment } from "../../../src/composition/drivers/providerTerminalEnvironment.ts";
+import { layerSettingsDriverMetadata } from "../../../src/composition/drivers/driverMetadata.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -32,7 +33,7 @@ import * as SchemaAST from "effect/SchemaAST";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as ServerSecretStore from "../../../src/access/secrets/ServerSecretStore.ts";
-import { sourceControlHostSecretName } from "../../../src/workspace/source-control/forge/sourceControlHostSecrets.ts";
+import { sourceControlHostSecretName } from "../../../src/host/settings/settingsSecrets.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 import { writeFileStringAtomically } from "@exodus/shared/atomicWrite";
@@ -47,6 +48,7 @@ const decodeServerSettingsPatch = Schema.decodeUnknownEffect(ServerSettingsPatch
 
 const layerServerSettings = () =>
   ServerSettingsModule.layer.pipe(
+    Layer.provide(layerSettingsDriverMetadata),
     Layer.provide(ServerSecretStore.layer),
     Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
     Layer.provideMerge(
@@ -60,6 +62,7 @@ const layerServerSettings = () =>
 
 const layerServerSettingsWithSecrets = () =>
   ServerSettingsModule.layer.pipe(
+    Layer.provide(layerSettingsDriverMetadata),
     Layer.provideMerge(ServerSecretStore.layer),
     Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
     Layer.provideMerge(
@@ -1960,7 +1963,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       });
 
       const environment = yield* resolveProviderInstanceTerminalEnvironment({
-        deriveProviderInstanceConfigMap,
+        providerEnvironment: terminalProviderEnvironment,
         serverSettings,
         path,
         rawProviderInstanceId: instanceId,
@@ -1993,7 +1996,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       });
 
       const environment = yield* resolveProviderInstanceTerminalEnvironment({
-        deriveProviderInstanceConfigMap,
+        providerEnvironment: terminalProviderEnvironment,
         serverSettings,
         path,
         rawProviderInstanceId: instanceId,

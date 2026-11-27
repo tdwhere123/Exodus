@@ -10,11 +10,7 @@ import {
   type ProviderInstanceId,
 } from "@exodus/contracts/protocol/identity";
 import { OrchestratorMcpFailure } from "@exodus/contracts/legacy-ade";
-import type {
-  ProviderInteractionMode,
-  RuntimeMode,
-  OrchestrationV2ThreadShell,
-} from "@exodus/contracts/execution";
+import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
 import {
   hasThreadLinks,
   parseThreadLinkHref,
@@ -31,6 +27,11 @@ import * as ThreadManagement from "../../../execution/engine/threads/ThreadManag
 import { resolveInteractionMode, resolveRuntimeMode } from "../../../protocol/command/delegatedTaskModes.ts";
 import { fencingLinkOrigin } from "../../../protocol/command/linkOriginPolicy.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
+import {
+  mcpErrorMessage,
+  mcpFailure,
+  type McpCallerLimits,
+} from "../../../protocol/command/McpInvocationContext.ts";
 import { authorizeTarget, targetVisible } from "../../../access/session/McpAccess.ts";
 
 const delegatedTaskPrefix = "thread:delegated-task:";
@@ -115,12 +116,7 @@ export const threadNotFound = Effect.fn("OrchestratorMcpService.threadNotFound")
 
 export const isThreadManagementError = Schema.is(ThreadManagement.ThreadManagementError);
 
-export function failure(
-  code: OrchestratorMcpFailure["code"],
-  message: string,
-): OrchestratorMcpFailure {
-  return new OrchestratorMcpFailure({ code, message });
-}
+export const failure = mcpFailure;
 
 export function threadManagementFailure(error: unknown): OrchestratorMcpFailure {
   if (!isThreadManagementError(error)) return failure("orchestration_error", errorMessage(error));
@@ -150,9 +146,7 @@ export function threadManagementFailure(error: unknown): OrchestratorMcpFailure 
   }
 }
 
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+export const errorMessage = mcpErrorMessage;
 
 export const unavailable = () =>
   new OrchestratorMcpFailure({
@@ -176,10 +170,7 @@ export const dispatchFailure = (
         })
       : unavailable();
 
-export interface CallerLimits {
-  readonly runtimeMode: RuntimeMode;
-  readonly interactionMode: ProviderInteractionMode;
-}
+export type CallerLimits = McpCallerLimits;
 
 export interface Caller {
   readonly scope: McpInvocationContext.McpInvocationScope;

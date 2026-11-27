@@ -4,7 +4,6 @@ import {
   type OrchestratorMcpDeleteScheduledTaskInput,
   type OrchestratorMcpFailure,
   type OrchestratorMcpListScheduledTasksInput,
-  type OrchestratorMcpRequestSecretInput,
   type OrchestratorMcpScheduledTask,
   type OrchestratorMcpScheduleTaskInput,
   type OrchestratorMcpUpdateScheduledTaskInput,
@@ -12,45 +11,30 @@ import {
   type ScheduledTaskUpsertInput,
 } from "@exodus/contracts/legacy-ade";
 import type { Project } from "@exodus/contracts/workspace";
-import {
-  TurnItemId,
-  type ProjectId,
-  type RunId,
-  type ThreadId,
-} from "@exodus/contracts/protocol/identity";
-import { SECRET_REQUEST_UNSAVED_NOTE } from "@exodus/contracts/access";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 
 import * as ExodusMcpAccess from "../../../access/session/McpAccess.ts";
-import * as Metrics from "../../../platform/observability/Metrics.ts";
-import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
+import type * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
 import type { ScheduledTaskService } from "./ScheduledTaskService.ts";
-import type { SecretRequests } from "../../../access/secrets/SecretRequests.ts";
 import type { ServerSettingsService } from "../../../host/settings/serverSettings.ts";
 import type { GitVcsDriver } from "../../../workspace/source-control/git/driver/GitVcsDriver.ts";
-import type { makeCallerContext } from "../../../transport/mcp/access/callerContext.ts";
 import {
   interactionModeRank,
   resolveInteractionMode,
   resolveRuntimeMode,
   runtimeModeRank,
 } from "../../../protocol/command/delegatedTaskModes.ts";
-import type { McpInvocationScope } from "../../../protocol/command/McpInvocationContext.ts";
 import {
-  type CallerLimits,
-  errorMessage,
-  failure,
-  threadManagementFailure,
-} from "../../../transport/mcp/access/threadAccess.ts";
-import { stableCommandId, stablePart } from "../../../transport/mcp/orchestrator/threadControl.ts";
-
-const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
-const MAX_SECRET_REQUEST_TIMEOUT_MS = 60 * 60 * 1_000;
-const SECRET_REQUEST_POLL_INTERVAL_MS = 500;
+  mcpErrorMessage,
+  mcpFailure,
+  stableMcpCommandId,
+  type McpCallerLimits,
+  type McpInvocationScope,
+} from "../../../protocol/command/McpInvocationContext.ts";
 
 function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): OrchestratorMcpScheduledTask {
   return {
@@ -74,15 +58,15 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
   };
 }
 
-const withinLimits = (limits: CallerLimits, modes: CallerLimits) =>
+const withinLimits = (limits: McpCallerLimits, modes: McpCallerLimits) =>
   runtimeModeRank(modes.runtimeMode) <= runtimeModeRank(limits.runtimeMode) &&
   interactionModeRank(modes.interactionMode) <= interactionModeRank(limits.interactionMode);
 
 const orchestrationFailure = (prefix?: string) =>
   Effect.mapError((error: unknown) =>
-    failure(
+    mcpFailure(
       "orchestration_error",
-      prefix === undefined ? errorMessage(error) : `${prefix}: ${errorMessage(error)}`,
+      prefix === undefined ? mcpErrorMessage(error) : `${prefix}: ${mcpErrorMessage(error)}`,
     ),
   );
 
@@ -95,7 +79,7 @@ function assertBindableToCurrentThread(
     return Effect.void;
   }
   return Effect.fail(
-    failure(
+    mcpFailure(
       "invalid_request",
       parent === undefined
         ? "bindToCurrentThread needs an agent running inside an Exodus thread."
@@ -104,12 +88,42 @@ function assertBindableToCurrentThread(
   );
 }
 
-interface ScheduledTasksDependencies {
+interface ScheduledTasksCallerContext {
+  readonly loadCaller: <K extends "runs">(
+    scope: McpInvocationScope,
+    fields: ReadonlyArray<K>,
+  ) => Effect.Effect<
+    {
+      readonly parent:
+        | Pick<OrchestrationV2ThreadProjection, "thread" | K>
+        | undefined;
+      readonly limits: McpCallerLimits;
+    },
+    OrchestratorMcpFailure
+  >;
+  readonly resolveProjectTarget: (
+    parent: Pick<OrchestrationV2ThreadProjection, "thread"> | undefined,
+    projectId: ProjectId | undefined,
+    missingMessage?: string,
+  ) => Effect.Effect<ProjectId, OrchestratorMcpFailure>;
+  readonly assertLiveCaller: (
+    scope: McpInvocationScope,
+    parent: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+  ) => Effect.Effect<void, OrchestratorMcpFailure>;
+  readonly assertLiveCallerForOtherProject: (
+    scope: McpInvocationScope,
+    parent: Pick<OrchestrationV2ThreadProjection, "thread" | "runs"> | undefined,
+    projectId: ProjectId,
+  ) => Effect.Effect<void, OrchestratorMcpFailure>;
+}
+
+export interface ScheduledTasksDependencies {
   readonly threadManagement: Pick<
     ThreadManagementService.ThreadManagementService["Service"],
-    "getThreadShell" | "getThreadRecords" | "dispatch"
+    "getThreadShell"
   >;
-  readonly callerContext: ReturnType<typeof makeCallerContext>;
+  readonly callerContext: ScheduledTasksCallerContext;
+  readonly mapThreadManagementError: (error: unknown) => OrchestratorMcpFailure;
   readonly scheduledTasks: Pick<
     ScheduledTaskService["Service"],
     "list" | "upsert" | "delete" | "readObservation"
@@ -119,201 +133,8 @@ interface ScheduledTasksDependencies {
     "resolveCommit" | "resolvePrimaryRemoteName" | "resolveDefaultBranchName"
   >;
   readonly serverSettings: Pick<ServerSettingsService["Service"], "getSettings">;
-  readonly secretRequests: Pick<
-    SecretRequests["Service"],
-    "savePasted" | "saveToFile" | "savedRef"
-  >;
   readonly requireProject: (projectId: ProjectId) => Effect.Effect<Project, OrchestratorMcpFailure>;
-  readonly requestKey: (clientRequestId: string | undefined) => Effect.Effect<string>;
 }
-
-const readSecretRecords = <K extends "runs" | "turnItems">(
-  threadManagement: ScheduledTasksDependencies["threadManagement"],
-  threadId: ThreadId,
-  fields: ReadonlyArray<K>,
-) =>
-  threadManagement
-    .getThreadRecords(threadId, fields, { turnItemTypes: ["secret_request"], messageRoles: [] })
-    .pipe(orchestrationFailure("Unable to read the secret request"));
-
-// Shares OrchestratorMcpService.requestSecret's span while waiting for a user decision.
-const awaitSecretRequestCard = Effect.fnUntraced(function* (
-  threadManagement: ScheduledTasksDependencies["threadManagement"],
-  threadId: ThreadId,
-  runId: RunId,
-  nodeId: NonNullable<OrchestrationV2ThreadProjection["runs"][number]["rootNodeId"]>,
-  turnItemId: TurnItemId,
-  requestedTimeoutMs: number | undefined,
-  record: (status: "pending" | "cancelled") => Effect.Effect<unknown, OrchestratorMcpFailure>,
-) {
-  const closeCard = record("cancelled").pipe(
-    Effect.catch((error) =>
-      Effect.logWarning("Could not close a secret request card", { error: error.message }),
-    ),
-  );
-  const timeoutMs = Math.min(
-    requestedTimeoutMs ?? DEFAULT_SECRET_REQUEST_TIMEOUT_MS,
-    MAX_SECRET_REQUEST_TIMEOUT_MS,
-  );
-  const answered = yield* Effect.gen(function* () {
-    while (true) {
-      const projection = yield* readSecretRecords(threadManagement, threadId, [
-        "runs",
-        "turnItems",
-      ]);
-      const item = projection.turnItems.find((candidate) => candidate.id === turnItemId);
-      if (item?.type === "secret_request" && item.secretStatus !== "pending") {
-        return item.secretStatus;
-      }
-      const current = projection.runs.find((candidate) => candidate.id === runId);
-      // Stop waiting when the run finishes or a steering restart replaces its root node.
-      if (
-        current === undefined ||
-        ThreadManagementService.isTerminalRunStatus(current.status) ||
-        current.rootNodeId !== nodeId
-      ) {
-        yield* record("cancelled");
-        return "cancelled" as const;
-      }
-      yield* Effect.sleep(Duration.millis(SECRET_REQUEST_POLL_INTERVAL_MS));
-    }
-  }).pipe(
-    Effect.timeoutOption(Duration.millis(timeoutMs)),
-    Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : closeCard)),
-  );
-  if (Option.isSome(answered)) return answered.value;
-  yield* closeCard;
-  return yield* readSecretRecords(threadManagement, threadId, ["turnItems"]).pipe(
-    Effect.map((records) => {
-      const item = records.turnItems.find((candidate) => candidate.id === turnItemId);
-      return item?.type === "secret_request" &&
-        (item.secretStatus === "saved" || item.secretStatus === "declined")
-        ? item.secretStatus
-        : ("timed_out" as const);
-    }),
-    Effect.orElseSucceed(() => "timed_out" as const),
-  );
-});
-
-/** Only status (plus file path or secretRef when saved) reaches the agent, never the secret value. */
-const makeRequestSecret = (
-  deps: Pick<
-    ScheduledTasksDependencies,
-    "threadManagement" | "callerContext" | "secretRequests" | "requestKey"
-  >,
-) => {
-  const { threadManagement, callerContext, secretRequests } = deps;
-  const requestSecret = Effect.fn("OrchestratorMcpService.requestSecret")(function* (
-    scope: McpInvocationScope,
-    input: OrchestratorMcpRequestSecretInput,
-  ) {
-    const { scope: threadScope, parent } = yield* callerContext.loadThreadCaller(
-      scope,
-      "request_secret",
-    );
-    const threadId = threadScope.thread.threadId;
-    const run = ThreadManagementService.latestActiveRun(parent);
-    if (
-      run === undefined ||
-      run.rootNodeId === null ||
-      run.providerInstanceId !== threadScope.thread.providerInstanceId
-    ) {
-      return yield* failure(
-        "parent_not_active",
-        "Asking for a secret requires an active run owned by this MCP provider session.",
-      );
-    }
-    if (
-      input.fields !== undefined &&
-      (input.value !== undefined || input.delivery === "secretRef")
-    ) {
-      return yield* failure(
-        "invalid_request",
-        '`fields` values are saved as files. Leave out `value` and `delivery: "secretRef"`.',
-      );
-    }
-    const delivery = input.fields === undefined ? input.delivery : "file";
-    // A secret the user already pasted needs no card: it goes straight to a file.
-    if (input.value !== undefined) {
-      if (input.delivery === "secretRef") {
-        return yield* failure(
-          "invalid_request",
-          'A pasted `value` is saved as a file. Leave out `delivery: "secretRef"`.',
-        );
-      }
-      const file = yield* secretRequests
-        .savePasted({
-          threadId,
-          requestNamespace: scope.requestNamespace,
-          requestKey: yield* deps.requestKey(input.clientRequestId),
-          value: input.value,
-        })
-        .pipe(orchestrationFailure());
-      yield* Effect.annotateCurrentSpan({ "secret_request.status": "saved_pasted" });
-      yield* Metrics.increment(Metrics.secretRequestsTotal, { status: "saved_pasted" });
-      return { status: "saved" as const, file };
-    }
-    const runId = run.id;
-    const nodeId = run.rootNodeId;
-    const key = `${runId}:${yield* deps.requestKey(input.clientRequestId)}`;
-    const turnItemId = TurnItemId.make(
-      `turn-item:secret-request:${stablePart(threadId)}:${stablePart(key)}`,
-    );
-    const record = (secretStatus: "pending" | "cancelled") =>
-      threadManagement
-        .dispatch({
-          type: "secret_request.record",
-          commandId: stableCommandId({
-            scope,
-            requestKey: key,
-            operation: `secret-${secretStatus}`,
-          }),
-          threadId,
-          runId,
-          nodeId,
-          turnItemId,
-          label: input.label,
-          reason: input.reason,
-          ...(input.url === undefined ? {} : { url: input.url }),
-          ...(input.placeholder === undefined ? {} : { placeholder: input.placeholder }),
-          ...(delivery === "file" ? { delivery: "file" as const } : {}),
-          ...(input.fields === undefined ? {} : { fields: input.fields }),
-          secretStatus,
-        })
-        .pipe(orchestrationFailure("Could not record the secret request"));
-    yield* record("pending");
-    // Only this call can hand the agent its ref, so the card must not
-    // outlive it: a timeout, a failed wait or an aborted call closes it as cancelled.
-    const status = yield* awaitSecretRequestCard(
-      threadManagement,
-      threadId,
-      runId,
-      nodeId,
-      turnItemId,
-      input.timeoutMs,
-      record,
-    );
-    yield* Effect.annotateCurrentSpan({ "secret_request.status": status });
-    yield* Metrics.increment(Metrics.secretRequestsTotal, { status });
-    if (status !== "saved") return { status, note: SECRET_REQUEST_UNSAVED_NOTE[status] };
-    if (delivery === "file") {
-      const saved = yield* secretRequests
-        .saveToFile({ threadId, turnItemId })
-        .pipe(orchestrationFailure());
-      return { status, ...saved };
-    }
-    const secretRef = yield* secretRequests.savedRef({ threadId, turnItemId });
-    if (Option.isNone(secretRef)) {
-      return yield* failure(
-        "orchestration_error",
-        "The user saved the secret, but it could not be read. Ask again with a new clientRequestId.",
-      );
-    }
-    return { status, secretRef: secretRef.value };
-  });
-
-  return requestSecret;
-};
 
 const refExists = (
   gitDriver: ScheduledTasksDependencies["gitDriver"],
@@ -359,12 +180,12 @@ const projectDefaultModelSelection = Effect.fn(
   "OrchestratorMcpService.projectDefaultModelSelection",
 )(function* (serverSettings: ScheduledTasksDependencies["serverSettings"], project: Project) {
   const settings = yield* serverSettings.getSettings.pipe(
-    Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+    Effect.mapError(() => mcpFailure("orchestration_error", "Unable to read server settings.")),
   );
   const selection = resolveProjectSettings(settings, project.id, project).settings
     .defaultModelSelection;
   if (selection === null) {
-    return yield* failure(
+    return yield* mcpFailure(
       "invalid_request",
       `Project ${project.id} has no default model, so this caller cannot pick one for it.`,
     );
@@ -389,7 +210,7 @@ const scheduledTaskWorkspaceStrategy = Effect.fn(
 });
 
 export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
-  const { threadManagement, callerContext, scheduledTasks } = deps;
+  const { threadManagement, callerContext, mapThreadManagementError, scheduledTasks } = deps;
 
   const scheduledTaskRunModes = Effect.fn("OrchestratorMcpService.scheduledTaskRunModes")(
     function* (task: ScheduledTask) {
@@ -397,7 +218,7 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
       if (task.threadId === null) return modes;
       const bound = yield* threadManagement
         .getThreadShell(task.threadId)
-        .pipe(Effect.mapError(threadManagementFailure));
+        .pipe(Effect.mapError(mapThreadManagementError));
       return bound === null || bound.deletedAt !== null ? modes : [...modes, bound];
     },
   );
@@ -410,7 +231,7 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     function* (
       scope: McpInvocationScope,
       parent: Pick<OrchestrationV2ThreadProjection, "thread" | "runs"> | undefined,
-      limits: CallerLimits,
+      limits: McpCallerLimits,
       task: ScheduledTask,
     ) {
       const live =
@@ -433,14 +254,17 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
   const loadScheduledTask = Effect.fn("OrchestratorMcpService.loadScheduledTask")(function* (
     scope: McpInvocationScope,
     scheduledTaskId: ScheduledTask["id"],
-    limits: CallerLimits,
+    limits: McpCallerLimits,
   ) {
     const { tasks } = yield* scheduledTasks
       .list()
       .pipe(orchestrationFailure("Could not load scheduled task"));
     const task = tasks.find((candidate) => candidate.id === scheduledTaskId);
     if (task === undefined) {
-      return yield* failure("task_not_found", `Scheduled task ${scheduledTaskId} was not found.`);
+      return yield* mcpFailure(
+        "task_not_found",
+        `Scheduled task ${scheduledTaskId} was not found.`,
+      );
     }
     const owner = yield* authorizeSchedule(scope, task);
     if (owner !== undefined) return { task, owner };
@@ -476,7 +300,7 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
       observation.subscription.status !== "active" ||
       observation.subscription.projectId !== task.projectId
     ) {
-      return yield* failure(
+      return yield* mcpFailure(
         "capability_denied",
         "The caller does not own this Automation schedule.",
       );
@@ -506,7 +330,7 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
         input.bindToCurrentThread !== undefined ||
         input.freshSession !== undefined)
     ) {
-      return yield* failure(
+      return yield* mcpFailure(
         "capability_denied",
         "Bot schedules use Automation Workers in the caller's authorized project.",
       );
@@ -525,7 +349,7 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     const commandId =
       input.clientRequestId === undefined
         ? undefined
-        : stableCommandId({
+        : stableMcpCommandId({
             scope,
             requestKey: input.clientRequestId,
             operation: "schedule-task",
@@ -612,7 +436,7 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
       input.freshSession === true &&
       existing.threadId !== null
     ) {
-      return yield* failure(
+      return yield* mcpFailure(
         "invalid_request",
         "To move this task to a new thread with fresh sessions, first unbind it with bindToCurrentThread: false, then set freshSession: true in a second call.",
       );
@@ -629,7 +453,7 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
       owner !== undefined &&
       (input.bindToCurrentThread !== undefined || input.freshSession !== undefined)
     ) {
-      return yield* failure(
+      return yield* mcpFailure(
         "capability_denied",
         "Bot schedules cannot bind or reset a native conversation.",
       );
@@ -698,6 +522,5 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     listScheduledTasks,
     updateScheduledTask,
     deleteScheduledTask,
-    requestSecret: makeRequestSecret(deps),
   };
 };

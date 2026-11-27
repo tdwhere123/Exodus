@@ -7,7 +7,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 
-import { CLOUD_REPLAY_MARKER_PREFIXES } from "../../../host/connection/relay/CloudLink.ts";
+import { CLOUD_REPLAY_MARKER_PREFIXES } from "../../../platform/http/replayMarkerPrefixes.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
 import { DPOP_REPLAY_MARKER_PREFIX } from "./dpop.ts";

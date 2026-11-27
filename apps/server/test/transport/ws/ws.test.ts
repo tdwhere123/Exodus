@@ -74,6 +74,7 @@ import * as RpcTest from "effect/rpc/RpcTest";
 import * as Socket from "effect/socket/Socket";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
+import * as TestSourceControlHost from "@exodus/source-control-testing/TestSourceControlHost";
 import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";
 import { vi } from "vite-plus/test";
 
@@ -83,6 +84,7 @@ import * as PreviewAutomationBroker from "../../../src/workspace/preview/session
 import * as ServerBrowser from "../../../src/workspace/preview/browser/ServerBrowser.ts";
 import * as BackgroundPolicy from "../../../src/host/perception/BackgroundPolicy.ts";
 import * as CheckpointDiffQuery from "../../../src/execution/engine/checkpoint-diff/CheckpointDiffQuery.ts";
+import { CommandDispatcher } from "../../../src/protocol/command/CommandDispatcher.ts";
 import * as CommandOutputHub from "../../../src/execution/engine/sessions/CommandOutputHub.ts";
 import * as ThreadViewers from "../../../src/execution/engine/live/ThreadViewers.ts";
 import * as DeviceService from "../../../src/workspace/device/service/DeviceService.ts";
@@ -138,6 +140,7 @@ import * as ServerSelfUpdate from "../../../src/host/connection/update/selfUpdat
 import * as NpmRelease from "../../../src/host/connection/update/npmRelease.ts";
 import * as SessionStore from "../../../src/access/session/store/SessionStore.ts";
 import * as SourceControlDiscovery from "../../../src/workspace/source-control/forge/SourceControlDiscovery.ts";
+import * as SourceControlDrivers from "../../../src/workspace/source-control/forge/SourceControlDrivers.ts";
 import * as SourceControlRepositoryService from "../../../src/workspace/source-control/forge/SourceControlRepositoryService.ts";
 import * as SourceControlSignIn from "../../../src/workspace/source-control/forge/SourceControlSignIn.ts";
 import * as StorageCleanup from "../../../src/composition/runtime/maintenance/storageCleanup.ts";
@@ -832,6 +835,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(BackgroundPolicy.BackgroundPolicy)({}),
   Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
   Layer.mock(CommandOutputHub.CommandOutputHub)({}),
+  Layer.mock(CommandDispatcher)({}),
   ThreadViewers.layer,
   Layer.mock(DeviceService.DeviceService)({}),
   Layer.mock(EnvironmentTheme.EnvironmentThemeService)({}),
@@ -894,6 +898,8 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(NpmRelease.NpmRelease)({}),
   Layer.mock(SessionStore.SessionStore)({ cookieName: "config-test", legacyCookieName: undefined }),
   Layer.mock(SourceControlDiscovery.SourceControlDiscovery)({}),
+  Layer.succeed(SourceControlDrivers.SourceControlDrivers, []),
+  TestSourceControlHost.layer(),
   Layer.mock(SourceControlRepositoryService.SourceControlRepositoryService)({}),
   Layer.mock(SourceControlSignIn.SourceControlSignIn)({}),
   Layer.mock(StorageCleanup.StorageCleanup)({}),

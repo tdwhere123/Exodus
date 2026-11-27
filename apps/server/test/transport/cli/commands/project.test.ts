@@ -16,7 +16,6 @@ import {
   type ProjectId,
 } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
-import * as NetService from "@exodus/shared/Net";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -29,7 +28,7 @@ import { FetchHttpClient } from "effect/http";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
-import { cli } from "../../../../src/composition/startup/binCli.ts";
+import * as CliRuntime from "../../../../src/composition/startup/binCli.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as EventStore from "../../../../src/execution/engine/journal/EventStore.ts";
@@ -48,9 +47,10 @@ import {
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as WorkspacePaths from "../../../../src/workspace/files/fs/WorkspacePaths.ts";
 
-const layerCliRuntime = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer);
 const runCli = (args: ReadonlyArray<string>) =>
-  Command.runWith(cli, { version: "0.0.0" })(args).pipe(Effect.provide(layerCliRuntime));
+  Command.runWith(CliRuntime.cli, { version: "0.0.0" })(args).pipe(
+    Effect.provide(CliRuntime.layerCliRuntime),
+  );
 
 const makeConfig = (baseDir: string) =>
   Effect.gen(function* () {

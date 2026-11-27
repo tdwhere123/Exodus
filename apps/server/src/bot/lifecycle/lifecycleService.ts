@@ -34,9 +34,9 @@ import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import type { OrchestrationEventStoreError } from "../../platform/sqlite/Errors.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
-import { cleanupBotObservationsOnDeleteInTx } from "../../automation/rule/ruleLifecycle.ts";
 import { PersonaDocuments } from "../persona/storage/PersonaDocuments.ts";
 import { RichContentService } from "../../content/rich/richContentService.ts";
+import { BotLifecycleParticipants } from "./botLifecycleParticipants.ts";
 import {
   BotLifecycleTargetError,
   applyArchiveBotCommand,
@@ -137,8 +137,11 @@ const make = Effect.gen(function* () {
   const admission = yield* CommandAdmission;
   const persona = yield* PersonaDocuments;
   const richContent = yield* RichContentService;
+  const participants = yield* BotLifecycleParticipants;
   const jobs = yield* KeyedLock.make<BotDeletionJobId>();
   const provideSql = Effect.provideService(SqlClient.SqlClient, sql);
+  const provideParticipants = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.provideService(effect, BotLifecycleParticipants, participants);
 
   const deletePersona = (botId: BotId) =>
     persona.deleteBotPersona(botId).pipe(Effect.andThen(persona.gcUnreferencedFiles()), provideSql);
@@ -152,7 +155,7 @@ const make = Effect.gen(function* () {
         yield* stopActiveRuns(job);
         return;
       case "cleanup_observation_rules":
-        yield* cleanupBotObservationsOnDeleteInTx(job.botId).pipe(provideSql);
+        yield* participants.onDeleteInTx.cleanupObservations(job.botId).pipe(provideSql);
         yield* events.notifyExodusCommitted;
         return;
       case "cleanup_rich_content": {
@@ -220,6 +223,7 @@ const make = Effect.gen(function* () {
       step === "finalize_tombstone"
         ? finishStep(job, step, null)
         : runStep(job, step).pipe(
+            provideParticipants,
             Effect.provideContext(cleanupContext),
             Effect.andThen(finishStep(job, step, null)),
           );
@@ -267,14 +271,20 @@ const make = Effect.gen(function* () {
   ): Effect.fn.Return<CommandReceipt<LifecycleCommandTag>, CommandError> {
     switch (envelope.command) {
       case BotArchiveCommand:
-        return yield* admission.admit(envelope, applyArchiveBotCommand(envelope));
+        return yield* admission.admit(
+          envelope,
+          applyArchiveBotCommand(envelope).pipe(provideParticipants),
+        );
       case BotRestoreCommand:
         return yield* admission.admit(envelope, applyRestoreBotCommand(envelope));
       case BotPermanentDeleteCommand:
       case BotResumeDeletionCleanupCommand: {
         const receipt =
           envelope.command === BotPermanentDeleteCommand
-            ? yield* admission.admit(envelope, applyPermanentDeleteCommand(envelope))
+            ? yield* admission.admit(
+                envelope,
+                applyPermanentDeleteCommand(envelope).pipe(provideParticipants),
+              )
             : yield* admission.admit(envelope, applyResumeDeletionCommand(envelope));
         if (receipt.outcome.kind === "success") {
           const { job } = yield* decodeProgress(receipt.outcome.value).pipe(Effect.orDie);
@@ -318,7 +328,7 @@ const make = Effect.gen(function* () {
 
   return LifecycleService.of({
     inspectArchiveImpact: Effect.fn("LifecycleService.inspectArchiveImpact")((botId) =>
-      inspectArchiveImpactInTx(botId).pipe(provideSql),
+      inspectArchiveImpactInTx(botId).pipe(provideSql, provideParticipants),
     ),
     getDeletionJobProgress,
     dispatch,

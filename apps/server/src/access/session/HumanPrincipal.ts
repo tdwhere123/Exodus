@@ -3,18 +3,12 @@ import {
   AuthOrchestrationReadScope,
   type AuthEnvironmentScope,
 } from "@exodus/contracts/access";
+import {
+  VERIFIED_HUMAN_PRINCIPAL_BRAND,
+  type VerifiedHumanPrincipal,
+} from "../../protocol/command/CommandDispatcher.ts";
 
-const VERIFIED_HUMAN_PRINCIPAL_BRAND: unique symbol = Symbol.for(
-  "@exodus/server/exodus/authorization/VerifiedHumanPrincipal",
-);
-
-export interface VerifiedHumanPrincipal {
-  readonly [VERIFIED_HUMAN_PRINCIPAL_BRAND]: true;
-  readonly kind: "verified_human";
-  readonly sessionId: string;
-  readonly subject: string;
-  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
-}
+export type { VerifiedHumanPrincipal };
 
 interface HumanSessionInput {
   readonly sessionId: string;

@@ -1,19 +1,28 @@
 import type { MessageId, ScheduledTaskId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { ScheduledTask } from "@exodus/contracts/legacy-ade";
+import { ScheduledTaskError, type ScheduledTask } from "@exodus/contracts/legacy-ade";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import type * as SqlClient from "effect/sql/SqlClient";
 import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
 import { latestRootProviderFailure } from "@exodus/shared/orchestrationV2ThreadError";
 import { taskError, type ScheduledTaskTarget } from "./scheduledTaskExecutionGuards.ts";
 import {
+  type ScheduledTaskRow,
   type WebhookOrigin,
+  decodeRow,
   iso,
   localNow,
   nextRunAfterRun,
-  decodeRow,
+  nextRunAt,
+  taskScanColumns,
   type makeScheduledTaskStore,
 } from "./scheduledTaskStore.ts";
 
+const isScheduledTaskError = Schema.is(ScheduledTaskError);
 const RUN_OUTCOME_WAIT_MS = 24 * 60 * 60 * 1_000;
 export const HELD_OCCURRENCE_ERROR =
   "A previous occurrence is held in the thread queue. Resume or remove it to run this task again.";
@@ -208,5 +217,215 @@ export const makeOccurrenceRecorder = (
       `;
     if (updated.length > 0) yield* notifyChanged;
   });
-  return { markRunning, markCompleted, releaseStuckRun, bindThread, recordRunOutcome };
+
+  const rescheduleMissedRun = Effect.fn("ScheduledTaskService.rescheduleMissedRun")(function* (
+    task: ScheduledTask,
+    now: DateTime.DateTime,
+    reason = "missed",
+    runError?: string,
+  ) {
+    const next = nextRunAt(task, now);
+    yield* Effect.logInfo("Skipping schedule task run", {
+      taskId: task.id,
+      reason,
+      missedRunAt: task.nextRunAt,
+      rescheduledTo: next,
+    });
+    const updated = yield* sql`
+      UPDATE scheduled_tasks
+      SET next_run_at = ${next},
+          updated_at = ${iso(now)}
+          ${
+            runError === undefined
+              ? sql``
+              : sql`, last_run_status = CASE
+                  WHEN last_run_status IS ${task.lastRunStatus} AND last_run_error IS ${task.lastRunError}
+                  THEN 'failed' ELSE last_run_status END,
+                last_run_error = CASE
+                  WHEN last_run_status IS ${task.lastRunStatus} AND last_run_error IS ${task.lastRunError}
+                  THEN ${runError} ELSE last_run_error END`
+          }
+      WHERE task_id = ${task.id}
+        AND next_run_at IS ${task.nextRunAt}
+        AND last_run_at IS ${task.lastRunAt}
+      RETURNING task_id
+    `.pipe(
+      Effect.mapError((cause) =>
+        taskError("Could not reschedule missed schedule task run.", { taskId: task.id, cause }),
+      ),
+    );
+    if (updated.length > 0) yield* notifyChanged;
+  });
+
+  // Recover crash-left running rows that the due-task filter would otherwise skip forever.
+  const recoverInterruptedRuns = Effect.gen(function* () {
+    const stuck = yield* sql<ScheduledTaskRow>`
+      SELECT ${taskScanColumns(sql)} FROM scheduled_tasks WHERE last_run_status = 'running'
+      ORDER BY created_at DESC, task_id ASC
+    `.pipe(NodeSqliteClient.readOnly);
+    if (stuck.length === 0) return;
+    const now = yield* localNow;
+    yield* Effect.forEach(
+      stuck,
+      (row) =>
+        Effect.gen(function* () {
+          const decoded = yield* Effect.result(decodeRow(row));
+          if (Result.isSuccess(decoded)) {
+            yield* sql`
+              UPDATE scheduled_tasks
+              SET last_run_status = 'failed',
+                  last_run_error = 'Run was interrupted by a server restart.',
+                  next_run_at = ${nextRunAfterRun(decoded.success, now)},
+                  updated_at = ${iso(now)},
+                  run_count = run_count + CASE WHEN EXISTS (
+                    SELECT 1 FROM scheduled_task_webhook_pending
+                    WHERE task_id IS ${row.task_id} AND state = 'running'
+                      AND delivery_id = scheduled_tasks.last_run_webhook_delivery_id
+                  ) THEN 0 ELSE 1 END
+              WHERE task_id IS ${row.task_id} AND last_run_status = 'running'
+            `;
+            return;
+          }
+          yield* Effect.logWarning(
+            "Recovering undecodable schedule task row without rescheduling",
+            { taskId: row.task_id, cause: decoded.failure },
+          );
+          yield* sql`
+            UPDATE scheduled_tasks
+            SET last_run_status = 'failed',
+                last_run_error = 'Run was interrupted by a server restart.',
+                updated_at = ${iso(now)},
+                run_count = run_count + CASE WHEN EXISTS (
+                  SELECT 1 FROM scheduled_task_webhook_pending
+                  WHERE task_id IS ${row.task_id} AND state = 'running'
+                      AND delivery_id = scheduled_tasks.last_run_webhook_delivery_id
+                ) THEN 0 ELSE 1 END
+            WHERE task_id IS ${row.task_id} AND last_run_status = 'running'
+          `;
+        }),
+      { concurrency: 1, discard: true },
+    );
+    yield* notifyChanged;
+  }).pipe(
+    Effect.catch((cause) =>
+      Effect.logWarning("Could not reset interrupted schedule task runs", { cause }),
+    ),
+  );
+
+  const persistCompletedRun = Effect.fnUntraced(function* (input: {
+    readonly taskId: ScheduledTaskId;
+    readonly active: ScheduledTask;
+    readonly target: ScheduledTaskTarget;
+    readonly expectedTarget: ScheduledTaskTarget | undefined;
+    readonly startedAtTime: DateTime.DateTime;
+    readonly startedAtIso: string;
+    readonly messageId: MessageId;
+    readonly webhookDeliveryId: string | undefined;
+    readonly runSucceeded: boolean;
+    readonly threadId: ThreadId | null;
+    readonly lastRunError: string | null;
+    readonly serviceScope: Scope.Scope;
+  }) {
+    const {
+      taskId,
+      active,
+      target,
+      expectedTarget,
+      startedAtTime,
+      startedAtIso,
+      messageId,
+      webhookDeliveryId,
+      runSucceeded,
+      threadId,
+      lastRunError,
+      serviceScope,
+    } = input;
+    const completedAt = yield* localNow;
+    const lastRunStatus = runSucceeded ? ("succeeded" as const) : ("failed" as const);
+    const origin = yield* readWebhookOrigin;
+    const record = Effect.gen(function* () {
+      const [row] = yield* getRows(taskId, target);
+      if (row === undefined && expectedTarget !== undefined) {
+        return yield* taskError("The authorized schedule task target changed.", { taskId });
+      }
+      const current = row === undefined ? null : yield* decodeRow(row, origin);
+      const scheduleSource = current ?? active;
+      const completed: ScheduledTask = {
+        ...scheduleSource,
+        updatedAt: iso(completedAt),
+        lastRunAt: startedAtIso,
+        // A manual run that starts before a one-time run must not use it up.
+        nextRunAt: nextRunAt(
+          scheduleSource,
+          scheduleSource.schedule.type === "once" ? startedAtTime : completedAt,
+        ),
+        lastRunStatus,
+        lastRunError,
+        runCount: scheduleSource.runCount + 1,
+      };
+      // startedAtIso in the guard ensures this writes only to the row this run marked as running.
+      const completion = markCompleted({
+        id: taskId,
+        completedAtIso: completed.updatedAt,
+        nextRunAtIso: completed.nextRunAt,
+        status: lastRunStatus,
+        error: lastRunError,
+        startedAtIso,
+        target,
+      });
+      let written = false;
+      if (webhookDeliveryId === undefined) written = yield* completion;
+      else {
+        const pending =
+          yield* sql`SELECT 1 FROM scheduled_task_webhook_pending WHERE delivery_id = ${webhookDeliveryId}`;
+        if (pending.length === 0) written = yield* completion;
+        else {
+          const counted =
+            yield* sql`UPDATE scheduled_task_webhook_pending SET state = ${runSucceeded ? "completed" : "failed"}
+            WHERE delivery_id = ${webhookDeliveryId} AND state NOT IN ('completed', 'failed') RETURNING delivery_id`;
+          if (counted.length > 0) written = yield* completion;
+        }
+      }
+      if (!written && expectedTarget !== undefined) {
+        return yield* taskError("The authorized schedule task run changed.", { taskId });
+      }
+      return { recorded: written ? completed : (current ?? completed), written };
+    });
+    const { recorded, written } = yield* sql
+      .withTransaction(record)
+      .pipe(
+        Effect.mapError((cause) =>
+          isScheduledTaskError(cause)
+            ? cause
+            : taskError(
+                webhookDeliveryId === undefined
+                  ? "Could not record schedule task run."
+                  : "Could not record webhook completion.",
+                { taskId, cause },
+              ),
+        ),
+      );
+    if (written) yield* notifyChanged;
+    if (written && threadId !== null) {
+      yield* recordRunOutcome(active.id, startedAtIso, threadId, messageId).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not record scheduled run outcome", {
+            taskId: active.id,
+            cause,
+          }),
+        ),
+        Effect.forkIn(serviceScope),
+      );
+    }
+    return recorded;
+  });
+
+  return {
+    markRunning,
+    releaseStuckRun,
+    bindThread,
+    persistCompletedRun,
+    rescheduleMissedRun,
+    recoverInterruptedRuns,
+  };
 };

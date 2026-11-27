@@ -27,6 +27,7 @@ import * as Secrets from "../../../../src/access/secrets/SecretRequests.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as Git from "../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import type { McpInvocationScope } from "../../../../src/protocol/command/McpInvocationContext.ts";
+import * as LegacyTransportHandlers from "../../../../src/composition/legacy/legacyTransportHandlers.ts";
 import * as Mcp from "../../../../src/transport/mcp/services/OrchestratorMcpService.ts";
 import { idleThreadProjection, liveThreadShell } from "../access/McpToolAccess.testkit.ts";
 
@@ -50,6 +51,10 @@ const dependencies = Layer.mergeAll(
   Layer.mock(Secrets.SecretRequests)({}),
   Layer.mock(RemoteDelegation.RemoteDelegation)({}),
   Layer.mock(Scheduler.Scheduler)({ register: () => Effect.void }),
+);
+
+const layerOrchestratorMcp = Mcp.layer.pipe(
+  Layer.provide(LegacyTransportHandlers.layerOrchestratorScheduledTaskMcpExtension),
 );
 
 const client: McpInvocationScope = {
@@ -111,7 +116,7 @@ it.effect("refuses protected schedule writes before loading the caller or task",
       ]) {
         expect((yield* write.pipe(Effect.flip)).code).toBe("capability_denied");
       }
-    }).pipe(Effect.provide(Mcp.layer));
+    }).pipe(Effect.provide(layerOrchestratorMcp));
     expect(yield* schedules.list()).toEqual(before);
   }).pipe(Effect.provide(layer)),
 );
@@ -127,7 +132,7 @@ it.effect("an MCP edit cannot recreate a concurrently deleted schedule", () =>
       Effect.flatMap((mcp) =>
         mcp.updateScheduledTask(client, { scheduledTaskId: id, enabled: false }),
       ),
-      Effect.provide(Mcp.layer),
+      Effect.provide(layerOrchestratorMcp),
       Effect.provideService(Schedules.ScheduledTaskService, editing),
       Effect.result,
     );
@@ -174,7 +179,7 @@ it.effect.each(["edit", "delete"] as const)(
                 .pipe(Effect.asVoid)
             : mcp.deleteScheduledTask(scope, { scheduledTaskId: id }).pipe(Effect.asVoid),
         ),
-        Effect.provide(Mcp.layer),
+        Effect.provide(layerOrchestratorMcp),
         Effect.provideService(Schedules.ScheduledTaskService, moving),
         Effect.provide(
           Layer.mock(Threads.ThreadManagementService)({

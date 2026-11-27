@@ -77,7 +77,7 @@ import {
 } from "@exodus/contracts/workspace";
 import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
-import { sourceControlDefinitions } from "../../../../composition/drivers/sourceControlDefinitions.ts";
+import { sourceControlDefinitions } from "../../forge/sourceControlDefinitions.ts";
 
 import * as ProjectService from "../../../project/store/ProjectService.ts";
 import * as ServerSettings from "../../../../host/settings/serverSettings.ts";

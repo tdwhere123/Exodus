@@ -54,6 +54,7 @@ import { ThreadManagementService } from "../../../src/execution/engine/threads/T
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import { WorkService, layer as workLayer } from "../../../src/work/item/workService.ts";
+import { layerWorkBotParticipant } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
 import {
   appendRetryAttemptInTx,
   attachAttemptRunIdInTx,
@@ -290,6 +291,7 @@ it.effect("reserves a Worker answer key and commits a single native outbox effec
             Layer.mock(ProviderInstanceRegistry)({}),
             Layer.mock(ProviderRegistry)({}),
             layerNoScratchProjects,
+            layerWorkBotParticipant,
             NodeServices.layer,
           ),
         ),
@@ -472,6 +474,7 @@ it.effect(
                 getProviders: Effect.succeed([piProvider]),
               }),
               layerNoScratchProjects,
+              layerWorkBotParticipant,
               NodeServices.layer,
             );
             return workLayer.pipe(

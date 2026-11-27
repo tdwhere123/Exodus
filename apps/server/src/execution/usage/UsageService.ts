@@ -34,9 +34,9 @@ import { formatMalformedUsageWarning } from "@exodus/shared/usageFormat";
 import * as ServerConfig from "../../platform/config/ServerConfig.ts";
 import * as ServerSettings from "../../host/settings/serverSettings.ts";
 import {
-  BUILT_IN_USAGE_DRIVERS,
-  type BuiltInUsageReadersEnv,
-} from "../../composition/drivers/providerBuiltInDrivers.ts";
+  UsageDriversRef,
+  type ProviderUsageDriverEnv,
+} from "../provider/registry/ProviderDrivers.ts";
 import type { ProviderDriver } from "@exodus/provider-core/server/driver";
 import type {
   ProviderUsageInstance,
@@ -89,20 +89,6 @@ const MAX_HOURLY_WINDOW_MS = 24 * 60 * 60 * 1000;
 const STALE_TEMP_DIRECTORY_MS = 60 * 60 * 1000;
 
 const TRANSCRIPT_READ_CONCURRENCY = 4;
-
-const transcriptReaders = BUILT_IN_USAGE_DRIVERS.flatMap((driver) =>
-  driver.usage?.kind === "transcripts" ? [{ driver, reader: driver.usage }] : [],
-);
-
-const providerRateModels = new Map(
-  BUILT_IN_USAGE_DRIVERS.flatMap(({ usage }) =>
-    usage?.rateModel === undefined ? [] : [[usage.provider, usage.rateModel] as const],
-  ),
-);
-
-const transcriptFormats = new Map(
-  transcriptReaders.map(({ reader }) => [reader.provider, reader.format] as const),
-);
 
 interface TranscriptSource {
   readonly provider: UsageProviderKind;
@@ -169,7 +155,19 @@ const make = Effect.gen(function* () {
       return id;
     });
   const hostname = yield* HostProcess.Hostname;
-  const readerContext = yield* Effect.context<BuiltInUsageReadersEnv>();
+  const usageDrivers = yield* UsageDriversRef;
+  const transcriptReaders = usageDrivers.flatMap((driver) =>
+    driver.usage?.kind === "transcripts" ? [{ driver, reader: driver.usage }] : [],
+  );
+  const providerRateModels = new Map(
+    usageDrivers.flatMap(({ usage }) =>
+      usage?.rateModel === undefined ? [] : [[usage.provider, usage.rateModel] as const],
+    ),
+  );
+  const transcriptFormats = new Map(
+    transcriptReaders.map(({ reader }) => [reader.provider, reader.format] as const),
+  );
+  const readerContext = yield* Effect.context<ProviderUsageDriverEnv>();
 
   const fileCache: ScanCache = new Map();
   const sourceCache = new Map<string, typeof CachedSource.Type>();

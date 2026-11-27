@@ -3,25 +3,22 @@ import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
-import * as Schema from "effect/Schema";
+import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 
-import { hasPendingMigrations, runMigrations } from "../../composition/startup/migrations/Migrations.ts";
 import * as ServerConfig from "../config/ServerConfig.ts";
-import * as ServerOwnership from "../../host/connection/service/serverOwnership.ts";
+import {
+  DatabaseOwnershipLock,
+  DatabaseOwnershipLockError,
+  ServerOwnsDatabaseError,
+  SqliteMigrator,
+} from "./SqliteMigrationSupport.ts";
+
+export { DatabaseOwnershipLockError, ServerOwnsDatabaseError, SqliteMigrator, DatabaseOwnershipLock };
 
 const WAL_SIZE_LIMIT_BYTES = 128 * 1024 * 1024;
-
-export class ServerOwnsDatabaseError extends Schema.TaggedError<ServerOwnsDatabaseError>()(
-  "ServerOwnsDatabaseError",
-  { stateDir: Schema.String },
-) {
-  override get message(): string {
-    return `Another Exodus process, usually a running server, owns ${this.stateDir}, and this CLI would change its database schema. Use the \`exodus\` that matches the running server, or stop that server, then retry. The database was not changed.`;
-  }
-}
 
 // SQLITE_CORRUPT and SQLITE_NOTADB; node:sqlite reports extended codes whose low byte is the primary code.
 const DAMAGED_SQLITE_CODES = new Set([11, 26]);
@@ -49,18 +46,34 @@ const damagedDatabaseError = (dbPath: string, cause: SqlError.SqlError) =>
     }),
   });
 
+const runMigrationsFromContext = Effect.fn("SqlitePersistence.runMigrations")(function* () {
+  const migrator = yield* SqliteMigrator;
+  if (migrator === undefined) {
+    return yield* new Migrator.MigrationError({
+      kind: "BadState",
+      message: "SqliteMigrator is not provided or registered.",
+    });
+  }
+  return yield* migrator.runMigrations();
+});
+
 // CLI commands open the server's database from another process; migrating behind its owner changes the schema it runs on.
 const runMigrationsAsOwner = Effect.fn("SqlitePersistence.runMigrationsAsOwner")(function* () {
+  const migrator = yield* SqliteMigrator;
+  if (migrator === undefined) {
+    return yield* new Migrator.MigrationError({
+      kind: "BadState",
+      message: "SqliteMigrator is not provided or registered.",
+    });
+  }
   // With nothing pending, runMigrations only validates the recorded history and writes nothing.
-  if (!(yield* hasPendingMigrations)) return yield* runMigrations();
+  if (!(yield* migrator.hasPendingMigrations)) return yield* migrator.runMigrations();
   const { serverRuntimeStatePath } = yield* ServerConfig.ServerConfig;
-  yield* ServerOwnership.holdServerOwnershipLock(serverRuntimeStatePath).pipe(
-    Effect.catchTags({
-      ServerAlreadyRunningError: ({ stateDir }) =>
-        Effect.fail(new ServerOwnsDatabaseError({ stateDir })),
-    }),
-  );
-  yield* runMigrations();
+  const acquireOwnershipLock = yield* DatabaseOwnershipLock;
+  if (acquireOwnershipLock !== undefined) {
+    yield* acquireOwnershipLock(serverRuntimeStatePath);
+  }
+  yield* migrator.runMigrations();
 }, Effect.scoped);
 
 const makeLayerSetup = <E, R>(migrate: Effect.Effect<unknown, E, R>) =>
@@ -97,7 +110,7 @@ const makeLayerSetup = <E, R>(migrate: Effect.Effect<unknown, E, R>) =>
     }).pipe(Effect.withSpan("Sqlite.setup")),
   );
 
-const layerSetup = makeLayerSetup(runMigrations());
+const layerSetup = makeLayerSetup(runMigrationsFromContext());
 
 const makeLayerFromPath = <E, R>(makeSetup: (dbPath: string) => Layer.Layer<never, E, R>) =>
   Effect.fn("makeSqlitePersistenceLive")(function* (dbPath: string) {

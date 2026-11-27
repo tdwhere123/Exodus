@@ -15,7 +15,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import * as ProcessRunner from "../../../platform/process/processRunner.ts";
-import { sourceControlDefinitions } from "../../../composition/drivers/sourceControlDefinitions.ts";
+import { sourceControlDefinitions } from "../../source-control/forge/sourceControlDefinitions.ts";
 import { explicitBareRepositoryEnv, unsetInheritedRepositoryEnv } from "../../source-control/git/driver/VcsProcess.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
 

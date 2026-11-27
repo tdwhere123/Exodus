@@ -42,7 +42,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
 import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
-import { makeCommandDispatch } from "../../composition/runtime/CommandDispatch.ts";
+import { CommandDispatcher } from "../../protocol/command/CommandDispatcher.ts";
 import { evaluateBotModelReadiness } from "../../bot/readiness/botModelReadiness.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";
 import { ExodusRuntimeAdapter } from "./ExodusRuntimeAdapter.ts";
@@ -161,7 +161,7 @@ const decodeUpdateModelResult = Schema.decodeUnknownEffect(MainUpdateModelResult
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const runtime = yield* ExodusRuntimeAdapter;
-  const commandDispatch = yield* makeCommandDispatch();
+  const commandDispatcher = yield* CommandDispatcher;
   const providerRegistry = yield* Effect.serviceOption(ProviderRegistry);
   const managedFolders = yield* Effect.serviceOption(ManagedProjectFolders);
 
@@ -303,13 +303,15 @@ const make = Effect.gen(function* () {
       botId: input.botId,
       defaultModel: input.defaultModel,
     }).pipe(Effect.mapError(() => mapCommandErrorToMainError({ _tag: "target_invalidated" })));
-    const receipt = yield* commandDispatch({
-      requestId: makeRequestId(input.requestId),
-      expectedVersion:
-        input.expectedVersion == null ? null : EntityVersion.make(input.expectedVersion),
-      command: MainUpdateModelCommand,
-      payload: decodedPayload,
-    }).pipe(Effect.mapError(mapCommandErrorToMainError));
+    const receipt = yield* commandDispatcher
+      .dispatch({
+        requestId: makeRequestId(input.requestId),
+        expectedVersion:
+          input.expectedVersion == null ? null : EntityVersion.make(input.expectedVersion),
+        command: MainUpdateModelCommand,
+        payload: decodedPayload,
+      })
+      .pipe(Effect.mapError(mapCommandErrorToMainError));
     if (receipt.outcome.kind === "error") {
       return yield* mapCommandErrorToMainError(receipt.outcome.error);
     }
@@ -320,7 +322,7 @@ const make = Effect.gen(function* () {
   });
 
   const dispatchImpl = Effect.fn("ExodusMainService.dispatch")((envelope: CommandEnvelope) =>
-    commandDispatch(envelope),
+    commandDispatcher.dispatch(envelope),
   );
   const dispatch: MainService["Service"]["dispatch"] = <E extends CommandEnvelope>(envelope: E) =>
     dispatchImpl(envelope).pipe(

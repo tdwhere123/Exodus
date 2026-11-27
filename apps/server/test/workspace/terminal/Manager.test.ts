@@ -45,7 +45,7 @@ import * as ProcessRunner from "../../../src/platform/process/processRunner.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../../../src/workspace/project/worktrees/ProjectSetupScriptRunner.ts";
-import { deriveProviderInstanceConfigMap } from "../../../src/execution/provider/registry/ProviderInstanceRegistryHydration.ts";
+import { terminalProviderEnvironment } from "../../../src/composition/drivers/providerTerminalEnvironment.ts";
 import * as TerminalManager from "../../../src/workspace/terminal/Manager.ts";
 import * as GitWorkflowService from "../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
 import { makePrepareTerminalLaunch } from "../../../src/workspace/files/leases/restoreMissingWorktree.ts";
@@ -2678,7 +2678,7 @@ it.layer(
         env: ambient,
         resolveProviderInstanceEnvironment: (rawProviderInstanceId, env) =>
           TerminalManager.resolveProviderInstanceTerminalEnvironment({
-            deriveProviderInstanceConfigMap,
+            providerEnvironment: terminalProviderEnvironment,
             serverSettings,
             path,
             baseDir,

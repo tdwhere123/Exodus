@@ -19,6 +19,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { describe, expect, it } from "vite-plus/test";
 
+import "../../../../src/composition/drivers/providerBuiltInDrivers.ts";
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../../../../src/host/perception/BackgroundPolicy.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";

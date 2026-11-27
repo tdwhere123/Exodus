@@ -28,7 +28,6 @@ import * as HtmlRender from "../../../content/artifact/HtmlRender.ts";
 import { MCP_HTTP_PATH } from "../../../platform/http/httpCors.ts";
 import * as MilestoneEvents from "../../../execution/engine/milestones/MilestoneEvents.ts";
 import * as ThreadCommandExecutor from "../../../execution/engine/commit/ThreadCommandExecutor.ts";
-import * as PullRequestWatchService from "../../../legacy-ade/pull-request-watch/PullRequestWatchService.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
 import * as McpToolAccess from "../access/McpToolAccess.ts";
@@ -289,7 +288,7 @@ export const layerAttachmentToolkit = toolkitRegistration(
 export const layerPullRequestsToolkit = toolkitRegistration(
   PullRequestsToolkit,
   PullRequestsHandlers.layer,
-).pipe(Layer.provide(PullRequestWatchService.layer));
+);
 
 const layerIssuesToolkit = toolkitRegistration(IssuesToolkit, IssuesHandlers.layer);
 
