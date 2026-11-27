@@ -25,7 +25,7 @@ import {
   memoryLedger,
   readCounts,
   seedSubscription,
-} from "../../exodus/observation/core/observationLedger.testkit.ts";
+} from "../../observation/truth/observationLedger.testkit.ts";
 
 const utc = (at: string) => DateTime.makeZonedUnsafe(at, { timeZone: "UTC" });
 const eastern = (at: string) => DateTime.makeZonedUnsafe(at, { timeZone: "America/New_York" });

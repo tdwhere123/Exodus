@@ -666,7 +666,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
         "utf8",
       );
       const cliInstallSource = await NodeFSP.readFile(
-        NodePath.join(repoRoot, "apps/server/src/cli/install.ts"),
+        NodePath.join(repoRoot, "apps/server/src/transport/cli/commands/install.ts"),
         "utf8",
       );
       const docCommand =

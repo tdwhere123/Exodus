@@ -394,7 +394,7 @@ export default defineConfig({
         },
       },
       {
-        files: ["apps/server/src/mcp/McpHttpServer.ts"],
+        files: ["apps/server/src/transport/mcp/server/McpHttpServer.ts"],
         rules: { "exodus/no-raw-mcp-registration": "off" },
       },
       {

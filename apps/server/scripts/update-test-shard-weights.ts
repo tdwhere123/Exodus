@@ -17,7 +17,7 @@ interface VitestJsonReport {
 }
 
 const serverDir = NodeURL.fileURLToPath(new URL("..", import.meta.url));
-const weightsPath = NodePath.join(serverDir, "test/testUtils/shardWeights.json");
+const weightsPath = NodePath.join(serverDir, "test/testkit/harness/shardWeights.json");
 const reportDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-server-test-report-"));
 const reportPath = NodePath.join(reportDir, "report.json");
 

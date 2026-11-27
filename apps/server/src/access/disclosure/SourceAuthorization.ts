@@ -1,0 +1,746 @@
+import {
+  ConversationId,
+  type ProjectId,
+  type ProviderInstanceId,
+  type ThreadId,
+  type BindingId,
+  type BotId,
+  type ObservationRuleId,
+  type RoomId,
+  type SourceDisclosureId,
+  type WorkItemId,
+} from "@exodus/contracts/protocol/identity";
+import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
+import { CreateBotsToolName } from "@exodus/contracts/bot";
+import {
+  ExecutionCallerContext,
+  type AuthorizationDecision,
+  type AuthorizationDenyReason,
+  type ThreadOrProjectTarget,
+} from "@exodus/contracts/access";
+import type { InternalFault } from "@exodus/contracts/protocol/command";
+import type { SourceRef } from "@exodus/contracts/source";
+import type { ToolId } from "@exodus/contracts/execution";
+import { canonicalizeToolId } from "@exodus/provider-core/server/toolCeiling";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
+
+import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
+import { readWorkAttemptByChildThreadInTx, readWorkItemInTx } from "../../work/item/workStore.ts";
+import * as ManagedProjectFolders from "../../workspace/project/store/ManagedProjectFolders.ts";
+import {
+  verifyCallerUserPrivateDisclosureInTx,
+  verifyWorkItemDisclosuresLiveInTx,
+} from "./sourceDisclosureStore.ts";
+import { isVerifiedHumanPrincipal, type VerifiedHumanPrincipal } from "../session/HumanPrincipal.ts";
+
+export type SourceReadPrincipal = ExecutionCallerContext | VerifiedHumanPrincipal;
+
+export interface SourceReadAuthorizationOptions {
+  readonly ruleId?: ObservationRuleId;
+  readonly disclosureId?: SourceDisclosureId;
+}
+
+const decodeCaller = Schema.decodeUnknownEffect(ExecutionCallerContext);
+
+const deny = (reason: AuthorizationDenyReason): AuthorizationDecision => ({
+  decision: "deny",
+  reason,
+});
+
+const allowExodus: AuthorizationDecision = { decision: "allow", subject: "exodus" };
+const allowNative: AuthorizationDecision = { decision: "allow", subject: "native" };
+
+const asFault = (cause: unknown) =>
+  Effect.logError("Exodus authorization lookup failed", cause).pipe(
+    Effect.andThen(Effect.fail({ _tag: "internal_fault" } as const)),
+  );
+
+type LiveCaller = {
+  readonly caller: ExecutionCallerContext;
+  readonly hasConversation: boolean;
+  readonly status: string;
+  readonly lifecycle: string;
+  readonly isMain: number;
+  readonly deletionBarrierAt: string | null;
+};
+
+type CallerRow = {
+  readonly bindingId: string;
+  readonly conversationId: string | null;
+  readonly botId: string;
+  readonly kind: string;
+  readonly generation: number;
+  readonly projectId: string | null;
+  readonly threadId: string;
+  readonly status: string;
+  readonly lifecycle: string;
+  readonly isMain: number;
+  readonly deletionBarrierAt: string | null;
+};
+
+export function executionCallerConversationId(bindingId: string, conversationId: string | null) {
+  return ConversationId.make(conversationId ?? `detached:${bindingId}`);
+}
+
+const loadLiveCaller = Effect.fn("ExodusSourceAuthorization.loadLiveCaller")(function* (
+  rows: ReadonlyArray<CallerRow>,
+) {
+  const row = rows[0];
+  if (row === undefined) return undefined;
+  const { status, lifecycle, isMain, deletionBarrierAt, conversationId, ...rest } = row;
+  if (conversationId === null && row.kind !== "ephemeral_worker") {
+    return undefined;
+  }
+  const normalizedConversationId = executionCallerConversationId(row.bindingId, conversationId);
+  return {
+    caller: yield* decodeCaller({ ...rest, conversationId: normalizedConversationId }).pipe(
+      Effect.orDie,
+    ),
+    hasConversation: conversationId !== null,
+    status,
+    lifecycle,
+    isMain,
+    deletionBarrierAt,
+  } satisfies LiveCaller;
+});
+
+const loadLiveCallerWhere = Effect.fn("ExodusSourceAuthorization.loadLiveCallerWhere")(function* (
+  target: { readonly bindingId: BindingId } | { readonly threadId: ThreadId },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<CallerRow>`
+    SELECT b.binding_id AS bindingId, b.conversation_id AS conversationId, b.bot_id AS botId,
+           b.kind, b.generation, b.project_id AS projectId, b.thread_id AS threadId,
+           b.status, bot.lifecycle, bot.is_main AS isMain, bot.deletion_barrier_at AS deletionBarrierAt
+    FROM exodus_execution_bindings AS b
+    JOIN exodus_bots AS bot ON bot.bot_id = b.bot_id
+    WHERE ${"bindingId" in target ? sql`b.binding_id = ${target.bindingId}` : sql`b.thread_id = ${target.threadId}`}
+  `;
+  return yield* loadLiveCaller(rows);
+});
+
+const loadLiveCallerByBinding = (bindingId: BindingId) => loadLiveCallerWhere({ bindingId });
+const loadLiveCallerByThread = (threadId: ThreadId) => loadLiveCallerWhere({ threadId });
+
+type CallerCheck =
+  | ({ readonly ok: true } & Pick<LiveCaller, "caller" | "hasConversation">)
+  | { readonly ok: false; readonly decision: AuthorizationDecision };
+
+const requireLiveCaller = (
+  live: LiveCaller | undefined,
+  expected?: ExecutionCallerContext,
+): CallerCheck => {
+  if (
+    live === undefined ||
+    live.status !== "valid" ||
+    (expected !== undefined &&
+      (live.caller.generation !== expected.generation ||
+        live.caller.botId !== expected.botId ||
+        live.caller.conversationId !== expected.conversationId ||
+        live.caller.kind !== expected.kind ||
+        live.caller.projectId !== expected.projectId ||
+        live.caller.threadId !== expected.threadId))
+  ) {
+    return { ok: false, decision: deny("binding_invalidated") };
+  }
+  if (live.lifecycle !== "active") return { ok: false, decision: deny("bot_not_active") };
+  return { ok: true, caller: live.caller, hasConversation: live.hasConversation };
+};
+
+const authorizeGrant = Effect.fn("ExodusSourceAuthorization.authorizeGrant")(function* (
+  botId: BotId,
+  projectId: ProjectId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ readonly status: string }>`
+    SELECT status FROM exodus_bot_project_grants
+    WHERE bot_id = ${botId} AND project_id = ${projectId}
+  `;
+  if (row === undefined) return deny("project_grant_missing");
+  if (row.status !== "active") return deny("project_grant_revoked");
+  return allowExodus;
+});
+
+const recordBindingProjectDependency = Effect.fn(
+  "ExodusSourceAuthorization.recordBindingProjectDependency",
+)(function* (bindingId: BindingId, projectId: ProjectId) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO exodus_binding_source_dependencies (binding_id, project_id, recorded_at)
+    VALUES (${bindingId}, ${projectId}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    ON CONFLICT (project_id, binding_id) DO NOTHING
+  `;
+});
+
+const authorizeProjectScope = Effect.fn("ExodusSourceAuthorization.authorizeProjectScope")(
+  function* (caller: ExecutionCallerContext, targetProjectId: ProjectId) {
+    if (caller.kind === "bot_fork" && caller.projectId !== targetProjectId) {
+      return deny("fork_scope_denied");
+    }
+    if (caller.kind === "ephemeral_worker" && caller.projectId !== targetProjectId) {
+      return deny("worker_scope_denied");
+    }
+    if (caller.kind === "room_member" && caller.projectId !== targetProjectId) {
+      return deny("source_scope_denied");
+    }
+    const decision = yield* authorizeGrant(caller.botId, targetProjectId);
+    if (decision.decision === "deny") return decision;
+    yield* recordBindingProjectDependency(caller.bindingId, targetProjectId);
+    return decision;
+  },
+);
+
+const authorizeProjectAccess = Effect.fn("ExodusSourceAuthorization.authorizeProjectAccess")(
+  function* (identity: ExecutionCallerContext, targetProjectId: ProjectId) {
+    const live = requireLiveCaller(yield* loadLiveCallerByBinding(identity.bindingId), identity);
+    if (!live.ok) return live.decision;
+    return yield* authorizeProjectScope(live.caller, targetProjectId);
+  },
+);
+
+const authorizeBotPrivateSource = Effect.fn("ExodusSourceAuthorization.authorizeBotPrivateSource")(
+  function* (identity: ExecutionCallerContext, ownerBotId: BotId) {
+    const live = requireLiveCaller(yield* loadLiveCallerByBinding(identity.bindingId), identity);
+    if (!live.ok) return live.decision;
+    if (live.caller.kind === "room_member" || live.caller.botId !== ownerBotId) {
+      return deny("source_scope_denied");
+    }
+    return allowExodus;
+  },
+);
+
+const authorizeRoomSource = Effect.fn("ExodusSourceAuthorization.authorizeRoomSource")(function* (
+  identity: ExecutionCallerContext,
+  roomId: RoomId,
+  requireMembership: boolean,
+) {
+  const live = requireLiveCaller(yield* loadLiveCallerByBinding(identity.bindingId), identity);
+  if (!live.ok) return live.decision;
+  if (!live.hasConversation || live.caller.kind !== "room_member") {
+    return deny("room_membership_denied");
+  }
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql`
+    SELECT 1 FROM exodus_conversations AS conversation
+    WHERE conversation.conversation_id = ${live.caller.conversationId}
+      AND conversation.room_id = ${roomId}
+      AND (${requireMembership ? 1 : 0} = 0 OR EXISTS (
+        SELECT 1 FROM exodus_room_members AS member
+        WHERE member.room_id = conversation.room_id
+          AND member.bot_id = ${live.caller.botId} AND member.status = 'active'
+      ))
+  `;
+  if (row === undefined) return deny("room_membership_denied");
+  return allowExodus;
+});
+
+// New resources can outlive the Room delivery binding that originally made them visible.
+const requiresRoomMembership = (source: SourceRef) =>
+  source.locator.kind === "environment_event" || source.metadata !== undefined;
+
+const authorizeUserPrivateSource = Effect.fn(
+  "ExodusSourceAuthorization.authorizeUserPrivateSource",
+)(function* (
+  identity: ExecutionCallerContext,
+  source: SourceRef,
+  options?: SourceReadAuthorizationOptions,
+) {
+  const denied = deny("source_scope_denied");
+  const live = requireLiveCaller(yield* loadLiveCallerByBinding(identity.bindingId), identity);
+  if (!live.ok) return denied;
+  const allowed = yield* verifyCallerUserPrivateDisclosureInTx({
+    caller: live.caller,
+    source,
+    ...(options?.ruleId === undefined ? {} : { ruleId: options.ruleId }),
+    ...(options?.disclosureId === undefined ? {} : { disclosureId: options.disclosureId }),
+  });
+  return allowed ? allowExodus : denied;
+});
+
+const authorizeRestrictedWorkSource = Effect.fn(
+  "ExodusSourceAuthorization.authorizeRestrictedWorkSource",
+)(function* (identity: ExecutionCallerContext, workItemId: WorkItemId, source: SourceRef) {
+  const denied = deny("source_scope_denied");
+  const live = requireLiveCaller(yield* loadLiveCallerByBinding(identity.bindingId), identity);
+  if (!live.ok) return denied;
+
+  const work = yield* readWorkItemInTx(workItemId);
+  if (work === undefined) return denied;
+  const { caller } = live;
+  if (caller.kind === "ephemeral_worker") {
+    const attempt = yield* readWorkAttemptByChildThreadInTx(caller.threadId);
+    if (attempt?.workItemId !== workItemId || attempt.bindingId !== caller.bindingId) return denied;
+  } else {
+    if (!live.hasConversation) return denied;
+    const { audience, conversationId } = work.origin;
+    const isBotPrivateOwner =
+      audience.kind === "bot_private" &&
+      caller.botId === audience.botId &&
+      (caller.kind === "bot_main" || caller.kind === "bot_fork");
+    if (conversationId === null) {
+      if (!isBotPrivateOwner) return denied;
+    } else {
+      if (caller.conversationId !== conversationId) return denied;
+      if (audience.kind === "bot_private") {
+        if (!isBotPrivateOwner) return denied;
+      } else if (audience.kind === "room") {
+        const roomDecision = yield* authorizeRoomSource(
+          caller,
+          audience.roomId,
+          requiresRoomMembership(source),
+        );
+        if (
+          roomDecision.decision === "deny" ||
+          (work.projectId !== null && caller.projectId !== work.projectId)
+        ) {
+          return denied;
+        }
+      } else {
+        return denied;
+      }
+    }
+    if (!(yield* verifyWorkItemDisclosuresLiveInTx(workItemId, caller.botId))) {
+      return denied;
+    }
+  }
+
+  const grantDenied =
+    caller.projectId !== null &&
+    (yield* authorizeGrant(caller.botId, caller.projectId)).decision === "deny";
+  if (grantDenied) return denied;
+  const { locator } = source;
+  switch (locator.kind) {
+    case "work_artifact":
+      if (locator.workItemId !== workItemId) return denied;
+      break;
+    case "thread_message": {
+      const resultAttempt = yield* readWorkAttemptByChildThreadInTx(locator.threadId);
+      if (resultAttempt?.workItemId !== workItemId) return denied;
+      break;
+    }
+    case "project_file":
+      return locator.projectId === work.projectId &&
+        (yield* authorizeProjectScope(caller, locator.projectId)).decision === "allow"
+        ? allowExodus
+        : denied;
+    case "room_message":
+      return denied;
+    case "environment_event":
+      break;
+  }
+  if (work.projectId !== null) {
+    const workProjectDenied =
+      caller.projectId !== work.projectId &&
+      (yield* authorizeGrant(caller.botId, work.projectId)).decision === "deny";
+    if (workProjectDenied) return denied;
+    yield* recordBindingProjectDependency(caller.bindingId, work.projectId);
+  }
+  return allowExodus;
+});
+
+const authorizeSourceOwner = Effect.fn("ExodusSourceAuthorization.authorizeSourceOwner")(function* (
+  identity: ExecutionCallerContext,
+  source: SourceRef,
+  options?: SourceReadAuthorizationOptions,
+) {
+  switch (source.owner.kind) {
+    case "user_private":
+      return yield* authorizeUserPrivateSource(identity, source, options);
+    case "bot_private":
+      return yield* authorizeBotPrivateSource(identity, source.owner.botId);
+    case "project":
+      return yield* authorizeProjectAccess(identity, source.owner.projectId);
+    case "room":
+      return yield* authorizeRoomSource(
+        identity,
+        source.owner.roomId,
+        requiresRoomMembership(source),
+      );
+    case "restricted_work":
+      return yield* authorizeRestrictedWorkSource(identity, source.owner.workItemId, source);
+  }
+});
+
+const authorizeSourceRead = Effect.fn("ExodusSourceAuthorization.authorizeSourceRead")(function* (
+  identity: ExecutionCallerContext,
+  source: SourceRef,
+  options?: SourceReadAuthorizationOptions,
+) {
+  const audience = yield* authorizeSourceOwner(identity, source, options);
+  const location = source.metadata?.location;
+  if (
+    audience.decision === "deny" ||
+    location?.kind !== "project_relative" ||
+    (source.owner.kind === "project" && source.owner.projectId === location.projectId)
+  ) {
+    return audience;
+  }
+  return yield* authorizeProjectAccess(identity, location.projectId);
+});
+
+const authorizeHumanSourceRead = Effect.fn("ExodusSourceAuthorization.authorizeHumanSourceRead")(
+  function* (principal: VerifiedHumanPrincipal, source: SourceRef) {
+    if (!isVerifiedHumanPrincipal(principal)) {
+      return deny("source_scope_denied");
+    }
+    if (source.owner.kind === "bot_private") {
+      const sql = yield* SqlClient.SqlClient;
+      const [bot] = yield* sql<{ readonly lifecycle: string; readonly barrier: string | null }>`
+        SELECT lifecycle, deletion_barrier_at AS barrier
+        FROM exodus_bots WHERE bot_id = ${source.owner.botId} LIMIT 1
+      `;
+      if (bot !== undefined && (bot.lifecycle === "deleted" || bot.barrier !== null)) {
+        return deny("bot_not_active");
+      }
+    }
+    return allowExodus;
+  },
+);
+
+const authorizePrincipalSourceRead = Effect.fn(
+  "ExodusSourceAuthorization.authorizePrincipalSourceRead",
+)(function* (
+  principal: SourceReadPrincipal,
+  source: SourceRef,
+  options?: SourceReadAuthorizationOptions,
+) {
+  if (isVerifiedHumanPrincipal(principal)) {
+    return yield* authorizeHumanSourceRead(principal, source);
+  }
+  if ((principal as { readonly kind?: string }).kind === "verified_human") {
+    return deny("source_scope_denied");
+  }
+  return yield* authorizeSourceRead(principal, source, options);
+});
+
+type ScratchProjectCheck =
+  ManagedProjectFolders.ManagedProjectFolders["Service"]["isScratchProject"];
+
+const authorizeScratchBinding = Effect.fn("ExodusSourceAuthorization.authorizeScratchBinding")(
+  function* (
+    threadId: ThreadId,
+    isScratchProject: ScratchProjectCheck,
+    targetProjectId?: ProjectId,
+  ) {
+    const sql = yield* SqlClient.SqlClient;
+    const [thread] = yield* sql<{ projectId: ProjectId }>`
+      SELECT project_id AS projectId FROM orchestration_v2_projection_threads
+      WHERE thread_id = ${threadId} AND deleted_at IS NULL
+    `;
+    return thread !== undefined &&
+      (targetProjectId === undefined || targetProjectId === thread.projectId) &&
+      (yield* isScratchProject(thread.projectId))
+      ? allowExodus
+      : deny("binding_invalidated");
+  },
+);
+
+const authorizeThreadOrProjectTool = Effect.fn(
+  "ExodusSourceAuthorization.authorizeThreadOrProjectTool",
+)(function* (
+  callerThreadId: ThreadId,
+  target: ThreadOrProjectTarget,
+  isScratchProject: ScratchProjectCheck,
+) {
+  const live = yield* loadLiveCallerByThread(callerThreadId);
+  if (live === undefined) {
+    return "threadId" in target && (yield* loadLiveCallerByThread(target.threadId)) !== undefined
+      ? deny("cross_conversation_denied")
+      : allowNative;
+  }
+  const current = requireLiveCaller(live);
+  if (!current.ok) return current.decision;
+  if ("threadId" in target && target.threadId === callerThreadId) {
+    const { projectId } = current.caller;
+    if (projectId === null) {
+      return yield* authorizeScratchBinding(callerThreadId, isScratchProject, target.projectId);
+    }
+    if (target.projectId !== undefined && target.projectId !== projectId) {
+      return deny("source_scope_denied");
+    }
+    return yield* authorizeProjectScope(current.caller, projectId);
+  }
+  if ("threadId" in target) {
+    const peer = yield* loadLiveCallerByThread(target.threadId);
+    if (peer !== undefined && !requireLiveCaller(peer).ok) return deny("binding_invalidated");
+    if (
+      peer !== undefined &&
+      (peer.caller.botId !== current.caller.botId ||
+        peer.caller.conversationId !== current.caller.conversationId)
+    ) {
+      return deny("cross_conversation_denied");
+    }
+    if (
+      peer?.caller.projectId != null &&
+      target.projectId !== undefined &&
+      peer.caller.projectId !== target.projectId
+    ) {
+      return deny("source_scope_denied");
+    }
+    const projectId = target.projectId ?? peer?.caller.projectId;
+    return projectId == null
+      ? deny("source_scope_denied")
+      : yield* authorizeProjectScope(current.caller, projectId);
+  }
+  return yield* authorizeProjectScope(current.caller, target.projectId);
+});
+
+type ExecutionCredential = {
+  readonly threadId: ThreadId;
+  readonly providerInstanceId?: ProviderInstanceId;
+  readonly execution?: ExecutionRunIdentity;
+};
+
+type MaintenanceCredential = ExecutionCredential & {
+  readonly execution: ExecutionRunIdentity;
+  readonly maintenanceOperationId: string;
+};
+
+const authorizeProjectlessWorkerBinding = Effect.fn(
+  "ExodusSourceAuthorization.authorizeProjectlessWorkerBinding",
+)(function* (threadId: ThreadId, bindingId: BindingId, isScratchProject: ScratchProjectCheck) {
+  const scratch = yield* authorizeScratchBinding(threadId, isScratchProject);
+  if (scratch.decision === "allow") return scratch;
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ readonly cwd: string | null; readonly worktreePath: string | null }>`
+    SELECT json_extract(snapshot.snapshot_json, '$.workspaceIdentity.cwd') AS cwd,
+           thread.worktree_path AS worktreePath
+    FROM exodus_execution_snapshots AS snapshot
+    JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = snapshot.thread_id
+    WHERE snapshot.binding_id = ${bindingId}
+      AND snapshot.thread_id = ${threadId}
+      AND thread.deleted_at IS NULL
+      AND json_extract(snapshot.snapshot_json, '$.projectId') IS NULL
+      AND json_extract(snapshot.snapshot_json, '$.workspaceIdentity.cwdSource') = 'override'
+      AND json_array_length(COALESCE(json_extract(snapshot.snapshot_json, '$.workspaceIdentity.trackedRoots'), '[]')) = 0
+    ORDER BY snapshot.rowid DESC
+    LIMIT 1
+  `;
+  return row !== undefined && row.cwd !== null && row.worktreePath === row.cwd
+    ? allowExodus
+    : deny("binding_invalidated");
+});
+
+const authorizeCallerScope = (
+  threadId: ThreadId,
+  caller: ExecutionCallerContext,
+  isScratchProject: ScratchProjectCheck,
+) =>
+  caller.projectId === null
+    ? caller.kind === "ephemeral_worker"
+      ? authorizeProjectlessWorkerBinding(threadId, caller.bindingId, isScratchProject)
+      : authorizeScratchBinding(threadId, isScratchProject)
+    : authorizeGrant(caller.botId, caller.projectId);
+
+const authorizeBoundRun = Effect.fn("ExodusSourceAuthorization.authorizeBoundRun")(function* (
+  { threadId, providerInstanceId, execution }: ExecutionCredential,
+  mode: "execution" | "maintenance",
+  isScratchProject: ScratchProjectCheck,
+) {
+  if (providerInstanceId === undefined || execution === undefined) {
+    return deny("binding_invalidated");
+  }
+  const active = requireLiveCaller(yield* loadLiveCallerByThread(threadId));
+  if (!active.ok) return active.decision;
+  const { caller } = active;
+  if (
+    caller.bindingId !== execution.bindingId ||
+    caller.generation !== execution.bindingGeneration
+  ) {
+    return deny("binding_invalidated");
+  }
+  const sql = yield* SqlClient.SqlClient;
+  const [run] = yield* sql<{ readonly run_id: string }>`
+    SELECT run.run_id
+    FROM orchestration_v2_projection_runs AS run
+    JOIN exodus_execution_snapshots AS snapshot ON snapshot.run_id = run.run_id
+    JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = run.thread_id
+    WHERE thread.deleted_at IS NULL AND thread.archived_at IS NULL
+      AND snapshot.binding_id = ${execution.bindingId}
+      AND snapshot.binding_generation = ${execution.bindingGeneration}
+      AND snapshot.thread_id = ${threadId}
+      AND json_extract(snapshot.snapshot_json, '$.projectId') IS ${caller.projectId}
+      AND run.provider_instance_id = ${providerInstanceId}
+      AND json_extract(snapshot.snapshot_json, '$.modelSelection.instanceId') = ${providerInstanceId}
+      AND ${
+        mode === "execution"
+          ? sql`run.run_id = (
+              SELECT run_id FROM orchestration_v2_projection_runs
+              WHERE thread_id = ${threadId} AND status IN ('starting', 'running', 'waiting')
+              ORDER BY ordinal DESC LIMIT 1
+            )
+            AND run.status IN ('starting', 'running', 'waiting')
+            AND run.run_id = ${execution.runId}`
+          : sql`run.run_id = ${execution.runId}
+            AND run.thread_id = ${threadId}
+            AND run.status = 'completed' AND run.completed_at IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_runs AS contender
+              WHERE contender.thread_id = run.thread_id
+                AND (contender.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+                  OR (contender.ordinal > run.ordinal
+                    AND (contender.status <> 'cancelled'
+                      OR json_extract(contender.payload_json, '$.startedAt') IS NOT NULL)))
+            )`
+      }
+  `;
+  if (run === undefined) return deny("binding_invalidated");
+  return yield* authorizeCallerScope(threadId, caller, isScratchProject);
+});
+
+const authorizeExecution = Effect.fn("ExodusSourceAuthorization.authorizeExecution")(function* (
+  credential: ExecutionCredential,
+  isScratchProject: ScratchProjectCheck,
+) {
+  if (credential.execution === undefined) {
+    return (yield* loadLiveCallerByThread(credential.threadId)) === undefined
+      ? allowNative
+      : deny("binding_invalidated");
+  }
+  return yield* authorizeBoundRun(credential, "execution", isScratchProject);
+});
+
+const authorizeMaintenance = Effect.fn("ExodusSourceAuthorization.authorizeMaintenance")(function* (
+  credential: MaintenanceCredential,
+  isScratchProject: ScratchProjectCheck,
+) {
+  if (credential.maintenanceOperationId.length === 0) {
+    return deny("binding_invalidated");
+  }
+  return yield* authorizeBoundRun(credential, "maintenance", isScratchProject);
+});
+
+export class SourceAuthorization extends Context.Service<
+  SourceAuthorization,
+  {
+    readonly authorizeProjectAccess: (
+      caller: ExecutionCallerContext,
+      targetProjectId: ProjectId,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly authorizeSourceRead: (
+      caller: ExecutionCallerContext,
+      source: SourceRef,
+      options?: SourceReadAuthorizationOptions,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly authorizeHumanSourceRead?: (
+      principal: VerifiedHumanPrincipal,
+      source: SourceRef,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly authorizePrincipalSourceRead?: (
+      principal: SourceReadPrincipal,
+      source: SourceRef,
+      options?: SourceReadAuthorizationOptions,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly authorizeThreadOrProjectTool: (
+      callerThreadId: ThreadId,
+      target: ThreadOrProjectTarget,
+      credential?: ExecutionCredential,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly authorizeExecution: (
+      credential: ExecutionCredential,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly authorizeMaintenance?: (
+      credential: MaintenanceCredential,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly readAuthorizedToolIds: (
+      credential: ExecutionCredential & { readonly execution: ExecutionRunIdentity },
+    ) => Effect.Effect<ReadonlyArray<ToolId> | undefined, InternalFault>;
+    readonly readLiveCallerByThread: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ExecutionCallerContext | undefined, InternalFault>;
+    readonly isWorkerThread?: (threadId: ThreadId) => Effect.Effect<boolean, InternalFault>;
+  }
+>()("@exodus/server/access/disclosure/SourceAuthorization") {}
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const { isScratchProject } = yield* ManagedProjectFolders.ManagedProjectFolders;
+  const run = <A>(
+    effect: Effect.Effect<A, SqlError | Schema.SchemaError | InternalFault, SqlClient.SqlClient>,
+  ) =>
+    sql
+      .withTransaction(effect)
+      .pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.catchTags({ SqlError: asFault, SchemaError: asFault }),
+      );
+  return SourceAuthorization.of({
+    isWorkerThread: Effect.fn("SourceAuthorization.isWorkerThread")((threadId) =>
+      run(
+        Effect.map(
+          loadLiveCallerByThread(threadId),
+          (live) => live?.caller.kind === "ephemeral_worker",
+        ),
+      ).pipe(NodeSqliteClient.readOnly),
+    ),
+    authorizeProjectAccess: Effect.fn("SourceAuthorization.authorizeProjectAccess")(
+      (caller, projectId) => run(authorizeProjectAccess(caller, projectId)),
+    ),
+    authorizeSourceRead: Effect.fn("SourceAuthorization.authorizeSourceRead")(
+      (caller, source, options) => run(authorizeSourceRead(caller, source, options)),
+    ),
+    authorizeHumanSourceRead: Effect.fn("SourceAuthorization.authorizeHumanSourceRead")(
+      (principal, source) => run(authorizeHumanSourceRead(principal, source)),
+    ),
+    authorizePrincipalSourceRead: Effect.fn("SourceAuthorization.authorizePrincipalSourceRead")(
+      (principal, source, options) => run(authorizePrincipalSourceRead(principal, source, options)),
+    ),
+    authorizeThreadOrProjectTool: Effect.fn("SourceAuthorization.authorizeThreadOrProjectTool")(
+      (threadId, target, credential) =>
+        run(
+          Effect.gen(function* () {
+            if (credential !== undefined) {
+              if (credential.threadId !== threadId) return deny("binding_invalidated");
+              const caller = yield* authorizeExecution(credential, isScratchProject);
+              if (caller.decision === "deny") return caller;
+            }
+            return yield* authorizeThreadOrProjectTool(threadId, target, isScratchProject);
+          }),
+        ),
+    ),
+    authorizeExecution: Effect.fn("SourceAuthorization.authorizeExecution")((credential) =>
+      run(authorizeExecution(credential, isScratchProject)).pipe(NodeSqliteClient.readOnly),
+    ),
+    authorizeMaintenance: Effect.fn("SourceAuthorization.authorizeMaintenance")((credential) =>
+      run(authorizeMaintenance(credential, isScratchProject)).pipe(NodeSqliteClient.readOnly),
+    ),
+    readAuthorizedToolIds: Effect.fn("SourceAuthorization.readAuthorizedToolIds")((credential) =>
+      run(
+        Effect.gen(function* () {
+          const decision = yield* authorizeExecution(credential, isScratchProject);
+          if (decision.decision === "deny") return undefined;
+          const snapshot = yield* readExecutionSnapshot({ runId: credential.execution.runId }).pipe(
+            Effect.catchTags({ SchemaError: asFault }),
+          );
+          const tools = snapshot?.allowedToolIds;
+          const createBotsId = canonicalizeToolId(CreateBotsToolName);
+          if (tools === undefined || !tools.some((id) => canonicalizeToolId(id) === createBotsId)) {
+            return tools;
+          }
+          const live = yield* loadLiveCallerByBinding(credential.execution.bindingId);
+          return live?.isMain === 1 &&
+            live.deletionBarrierAt === null &&
+            live.caller.kind !== "ephemeral_worker"
+            ? tools
+            : tools.filter((id) => canonicalizeToolId(id) !== createBotsId);
+        }),
+      ).pipe(NodeSqliteClient.readOnly),
+    ),
+    readLiveCallerByThread: Effect.fn("SourceAuthorization.readLiveCallerByThread")((threadId) =>
+      run(
+        Effect.gen(function* () {
+          const current = requireLiveCaller(yield* loadLiveCallerByThread(threadId));
+          return current.ok ? current.caller : undefined;
+        }),
+      ).pipe(NodeSqliteClient.readOnly),
+    ),
+  });
+});
+
+export const layer = Layer.effect(SourceAuthorization, make);

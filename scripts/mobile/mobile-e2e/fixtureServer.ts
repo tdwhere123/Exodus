@@ -139,7 +139,7 @@ function startServerProcess(
   return NodeChildProcess.spawn(
     NodeProcess.execPath,
     [
-      "apps/server/src/bin.ts",
+      "apps/server/src/composition/startup/bin.ts",
       "serve",
       "--host",
       SERVER_HOST,

@@ -1,0 +1,259 @@
+import { assert, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  CommandId,
+  IsoDateTime,
+  MessageId,
+  EntityVersion,
+  ReceiptId,
+  RequestId,
+  WorkAttemptId,
+} from "@exodus/contracts/protocol/identity";
+import { SkillId } from "@exodus/contracts/execution";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+
+import { EffectOutboxV2 } from "../../../src/execution/engine/journal/EffectOutbox.ts";
+import { OrchestrationEffectWorkerV2 } from "../../../src/execution/engine/effects/EffectWorker.ts";
+import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import * as ProjectionMaintenance from "../../../src/execution/engine/projection/ProjectionMaintenance.ts";
+import { traceSqlRouting } from "../../testkit/sqlite/SqliteRouting.ts";
+import { admitFixture, botId, envelope, threadId } from "./Admission.testkit.ts";
+import { recoveryLayer } from "./AdmissionRecovery.testkit.ts";
+import { makeEvidenceQuery } from "../../../src/execution/binding/EvidenceQuery.ts";
+
+const testLayer = Layer.unwrap(
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-evidence-" });
+    return ProjectionMaintenance.layer.pipe(
+      Layer.provideMerge(recoveryLayer(path.join(directory, "state.sqlite"))),
+    );
+  }),
+).pipe(Layer.provide(NodeServices.layer));
+
+it.effect(
+  "reads the same admitted request before dispatch, after native acceptance, and after pruning",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const worker = yield* OrchestrationEffectWorkerV2;
+      const outbox = yield* EffectOutboxV2;
+      const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+      const orchestrator = yield* OrchestratorV2;
+      const query = yield* makeEvidenceQuery();
+      const routing = traceSqlRouting();
+      const attemptId = WorkAttemptId.make("attempt:evidence");
+      const prompt = "private message sent to the fixture";
+      const secret = "private authorization header kept in the outcome";
+      const receipt = yield* admitFixture(envelope, {
+        message: prompt,
+        attemptId,
+        response: [
+          {
+            botId,
+            skillId: SkillId.make(`${prompt}:${secret}`),
+            enabled: true,
+            version: EntityVersion.make(1),
+            updatedAt: IsoDateTime.make("2026-11-20T00:00:00.000Z"),
+          },
+        ],
+      });
+      const effectId = `${receipt.receiptId}:0`;
+      const read = query({ kind: "request", requestId: receipt.requestId });
+      const fields = {
+        kind: "found",
+        requestId: receipt.requestId,
+        receiptId: receipt.receiptId,
+        attemptId,
+        receiptOutcome: "success",
+      } as const;
+      const pending = yield* routing.trace(read);
+      assert.deepEqual(pending, {
+        ...fields,
+        effects: [{ effectId, status: "pending" }],
+        native: [],
+      });
+      assert.isNotEmpty(routing.queries);
+      assert.isTrue(routing.queries.every(({ connection }) => connection === "reader"));
+
+      assert.isTrue(yield* worker.runOnce());
+      const accepted = yield* routing.trace(read);
+      assert.isTrue(routing.queries.every(({ connection }) => connection === "reader"));
+      const { runs } = yield* orchestrator.getThreadProjection(threadId);
+      assert.lengthOf(runs, 1);
+      const runId = runs[0]!.id;
+      const create = {
+        commandId: CommandId.make(`server:exodus:create:${threadId}`),
+        threadId,
+        runId: null,
+      };
+      const dispatch = {
+        commandId: CommandId.make(`server:exodus:dispatch:${effectId}`),
+        threadId,
+        runId,
+      };
+      assert.deepEqual(accepted, {
+        ...fields,
+        effects: [{ effectId, status: "succeeded" }],
+        native: [create, dispatch],
+      });
+      assert.deepEqual(yield* query({ kind: "receipt", receiptId: receipt.receiptId }), accepted);
+      assert.deepEqual(yield* query({ kind: "attempt", attemptId }), accepted);
+      assert.notInclude(JSON.stringify(accepted), prompt);
+      assert.notInclude(JSON.stringify(accepted), secret);
+
+      const cancelled = yield* admitFixture({
+        ...envelope,
+        requestId: RequestId.make("request:cancelled"),
+      });
+      assert.deepEqual(
+        yield* outbox.cancelUnsettled({
+          threadId,
+          effectTypes: ["exodus.native.dispatch"],
+          reason: secret,
+        }),
+        [`${cancelled.receiptId}:0`],
+      );
+      assert.deepEqual(yield* query({ kind: "request", requestId: cancelled.requestId }), {
+        kind: "found",
+        requestId: cancelled.requestId,
+        receiptId: cancelled.receiptId,
+        attemptId: null,
+        receiptOutcome: "success",
+        effects: [{ effectId: `${cancelled.receiptId}:0`, status: "cancelled" }],
+        native: [],
+      });
+
+      // Advance the native thread stream so maintenance may remove the dispatch events.
+      yield* orchestrator.dispatch({
+        type: "thread.visit",
+        commandId: CommandId.make("command:evidence-visit"),
+        threadId,
+        visitedAt: IsoDateTime.make("2026-11-20T00:00:00.000Z"),
+        opened: true,
+      });
+      yield* maintenance.pruneEventStore();
+      yield* TestClock.adjust("8 days");
+      assert.equal(yield* outbox.pruneSettled, 2);
+      assert.isAbove((yield* maintenance.pruneEventStore()).deletedEventCount, 0);
+      assert.deepEqual(
+        yield* sql`
+      SELECT command_id FROM orchestration_events WHERE command_id = ${dispatch.commandId}
+    `,
+        [],
+      );
+      assert.deepEqual(yield* read, {
+        ...fields,
+        effects: [],
+        native: [create, { ...dispatch, runId: null }],
+      });
+      assert.deepEqual(yield* query({ kind: "receipt", receiptId: ReceiptId.make("missing") }), {
+        kind: "not_found",
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("links a user dispatch to its own run when sending releases the held queue", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* OrchestratorV2;
+    const worker = yield* OrchestrationEffectWorkerV2;
+    const sql = yield* SqlClient.SqlClient;
+    const query = yield* makeEvidenceQuery();
+
+    yield* admitFixture();
+    assert.isTrue(yield* worker.runOnce());
+    const queuedMessageId = MessageId.make("message:queued-before-stop");
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("command:queue-before-stop"),
+      threadId,
+      messageId: queuedMessageId,
+      text: "Queued before Stop",
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "system",
+      creationSource: "server",
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make("command:hold-queue"),
+      threadId,
+    });
+    const stopped = yield* orchestrator.getThreadProjection(threadId);
+    const held = stopped.runs.find((run) => run.userMessageId === queuedMessageId)!;
+    assert.equal(held.status, "queued");
+    assert.isDefined(stopped.thread.queuePause?.hold);
+
+    const incomingMessageId = MessageId.make("message:releases-held-queue");
+    const receipt = yield* admitFixture(
+      { ...envelope, requestId: RequestId.make("request:releases-held-queue") },
+      {
+        dispatch: {
+          messageId: incomingMessageId,
+          createdBy: "user",
+          creationSource: "web",
+          heldQueueDisposition: {
+            action: "clear_and_send",
+            expectedPauseVersion: stopped.thread.queuePause!.version,
+          },
+        },
+      },
+    );
+    assert.isTrue(yield* worker.runOnce());
+
+    const projection = yield* orchestrator.getThreadProjection(threadId);
+    const incoming = projection.runs.find((run) => run.userMessageId === incomingMessageId)!;
+    const commandId = CommandId.make(`server:exodus:dispatch:${receipt.receiptId}:0`);
+    assert.deepEqual(
+      yield* sql`
+        SELECT event_type AS type, payload_json ->> '$.id' AS runId
+        FROM orchestration_events
+        WHERE command_id = ${commandId} AND event_type IN ('run.updated', 'run.created')
+        ORDER BY sequence LIMIT 2
+      `,
+      [
+        { type: "run.updated", runId: held.id },
+        { type: "run.created", runId: incoming.id },
+      ],
+    );
+    const evidence = yield* query({ kind: "request", requestId: receipt.requestId });
+    assert(evidence.kind === "found");
+    assert.deepEqual(
+      evidence.native.find((record) => record.commandId === commandId),
+      {
+        commandId,
+        threadId,
+        runId: incoming.id,
+      },
+    );
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect.each([{ secret: "x" }, 123] as const)(
+  "ignores untyped attempt IDs in receipt outcomes (%j)",
+  (attemptId) =>
+    Effect.gen(function* () {
+      const query = yield* makeEvidenceQuery();
+      const receipt = yield* admitFixture(envelope, {
+        enqueue: false,
+        response: { attemptId } as never,
+      });
+      const expected = {
+        kind: "found",
+        requestId: receipt.requestId,
+        receiptId: receipt.receiptId,
+        attemptId: null,
+        receiptOutcome: "success",
+        effects: [],
+        native: [],
+      } as const;
+      assert.deepEqual(yield* query({ kind: "request", requestId: receipt.requestId }), expected);
+      assert.deepEqual(yield* query({ kind: "receipt", receiptId: receipt.receiptId }), expected);
+    }).pipe(Effect.provide(testLayer)),
+);

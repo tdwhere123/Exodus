@@ -276,7 +276,7 @@ export const mirroredTestDir = (dir: string): string | undefined => {
 // Tests that read a doc; a changed doc has no test beside it to select them.
 export const docReaderTests = (files: ReadonlyArray<string>) =>
   files.includes("docs/user/t3-connect-troubleshooting.md")
-    ? ["apps/server/src/cloud/ConnectReachability.test.ts"]
+    ? ["apps/server/test/host/connection/service/preflight/ConnectReachability.test.ts"]
     : [];
 
 const checkChanged = Effect.fn("checkChanged")(function* (input: {
@@ -375,16 +375,6 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   const packages = readWorkspace();
   const { affected, outputs } = decide(files, packages, false);
 
-  const resolveDualLayoutPath = Effect.fnUntraced(function* (candidate: string) {
-    if (yield* fs.exists(inRoot(candidate))) return candidate;
-    const mirror = mirroredTestDir(path.dirname(candidate));
-    if (mirror !== undefined) {
-      const mirroredPath = path.join(mirror, path.basename(candidate));
-      if (yield* fs.exists(inRoot(mirroredPath))) return mirroredPath;
-    }
-    return candidate;
-  });
-
   // Changed test files, and the test files beside a changed source file
   // (foo.ts -> foo.test.ts, foo.browser.test.tsx) under either `src/` or mirrored `test/`.
   // Vitest's import-graph `related` reaches most of a package: one leaf server file pulled in
@@ -402,10 +392,10 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       }
     }
   }
-  for (const test of docReaderTests(files)) tests.add(yield* resolveDualLayoutPath(test));
+  for (const test of docReaderTests(files)) tests.add(test);
   // It reads files other than the ones beside it, so no changed file selects it.
   if (affected.includes("@exodus/server"))
-    tests.add(yield* resolveDualLayoutPath("apps/server/src/provider/host/AgentContextBudget.test.ts"));
+    tests.add("apps/server/test/execution/provider/host/AgentContextBudget.test.ts");
   const { vitestTests, nodeTests } = splitTests(tests);
 
   // React Compiler coverage compiles every client source file, so run only the

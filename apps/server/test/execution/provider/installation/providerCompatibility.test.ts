@@ -1,0 +1,292 @@
+import { assert, describe, it } from "@effect/vitest";
+import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
+import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
+import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
+import * as ModelManifest from "../../../../src/execution/provider/catalog/ModelManifest.ts";
+import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
+import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
+import * as ProviderInstanceRegistry from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
+import * as ProviderInstanceRegistryMutator from "../../../../src/execution/provider/registry/ProviderInstanceRegistryMutator.ts";
+import type { ProviderInstance } from "@exodus/provider-core/server/driver";
+import { makeManualOnlyProviderMaintenanceCapabilities } from "@exodus/provider-core/server/maintenanceResolver";
+import * as Schema from "effect/Schema";
+import {
+  applyProviderCompatibility,
+  ProviderCompatibilityPolicy,
+  resolveProviderCompatibility,
+} from "../../../../src/execution/provider/installation/providerCompatibility.ts";
+
+const driver = ProviderDriverKind.make("fixture-provider");
+const policy: ProviderCompatibilityPolicy = {
+  driver,
+  t3CodeRange: ">=0.0.0",
+  recommendedVersion: "2.0.0",
+  recommendedRange: ">=2.0.0 <3.0.0",
+  ranges: [
+    { range: "<1.0.0", status: "broken" },
+    { range: ">=1.0.0 <1.5.0", status: "unsupported" },
+    { range: ">=1.5.0 <2.0.0", status: "graceful" },
+    { range: ">=2.0.0 <3.0.0", status: "supported" },
+  ],
+};
+const provider: ServerProvider = {
+  driver,
+  instanceId: ProviderInstanceId.make("fixture-work"),
+  enabled: true,
+  installed: true,
+  version: "0.9.0",
+  status: "error",
+  message: "Authentication failed",
+  checkedAt: "2026-09-22T00:00:00Z",
+  auth: { status: "unauthenticated" },
+  models: [],
+  skills: [],
+  slashCommands: [],
+};
+
+describe("provider compatibility", () => {
+  it("rates Pi versions from the bundled manifest", () => {
+    const pi = ProviderDriverKind.make("pi");
+    const { compatibility, currentModels, providers } = ModelManifest.BUNDLED_MODEL_MANIFEST;
+    assert.deepEqual(
+      compatibility?.map((entry) => entry.driver),
+      [pi],
+    );
+    assert.deepEqual(currentModels, {});
+    assert.deepEqual(providers, {});
+    assert.isUndefined(resolveProviderCompatibility(compatibility, pi, "1.0.0", "0.0.45"));
+    const supported = resolveProviderCompatibility(compatibility, pi, "0.84.3");
+    assert.strictEqual(supported?.status, "supported");
+    assert.strictEqual(supported?.recommendedRange, ">=1.0.0");
+    assert.strictEqual(resolveProviderCompatibility(compatibility, pi, "0.84.2")?.status, "broken");
+  });
+
+  it("compares dated build versions without treating semver prereleases as stable", () => {
+    const dated = ProviderDriverKind.make("datedcli");
+    const datedPolicy: ProviderCompatibilityPolicy = {
+      driver: dated,
+      t3CodeRange: policy.t3CodeRange,
+      versionPattern: "^(\\d{4}\\.\\d{2}\\.\\d{2})-[a-f0-9]+$",
+      ranges: [
+        { range: "<2026.05.09", status: "unsupported" },
+        { range: ">=2026.05.09", status: "supported" },
+      ],
+    };
+    for (const [version, expected] of [
+      ["2026.05.08-a1b2c3d", "unsupported"],
+      ["2026.05.09-a1b2c3d", "supported"],
+      ["2026.09.22-f2b0fcd", "supported"],
+      ["2026.05.09", "supported"],
+      ["2026.05.09-beta.1", "unknown"],
+    ] as const) {
+      assert.strictEqual(
+        resolveProviderCompatibility([datedPolicy], dated, version)?.status,
+        expected,
+      );
+    }
+    assert.strictEqual(
+      resolveProviderCompatibility([policy], driver, "2.0.0-a1b2c3d")?.status,
+      "unknown",
+    );
+  });
+
+  it("classifies boundaries and treats unlisted versions and release tags as unknown", () => {
+    for (const [version, expected] of [
+      ["0.9.9", "broken"],
+      ["1.0.0", "unsupported"],
+      ["1.5.0", "graceful"],
+      ["2.0.0", "supported"],
+      ["v2.0.0", "supported"],
+      ["3.0.0", "unknown"],
+      ["2.0.0-beta.1", "unknown"],
+      [null, "unknown"],
+    ] as const) {
+      assert.strictEqual(resolveProviderCompatibility([policy], driver, version)?.status, expected);
+    }
+  });
+
+  it("selects the policy for the running release", () => {
+    const policies: ProviderCompatibilityPolicy[] = [
+      { ...policy, t3CodeRange: ">=0.0.42 <0.1.0" },
+      {
+        driver,
+        t3CodeRange: ">=0.1.0",
+        recommendedRange: ">=0.9.0",
+        ranges: [{ range: ">=0.9.0", status: "supported" }],
+      },
+    ];
+    for (const version of ["0.0.42", "0.0.45"]) {
+      assert.strictEqual(
+        resolveProviderCompatibility(policies, driver, "0.9.0", version)?.status,
+        "broken",
+      );
+    }
+    assert.isUndefined(resolveProviderCompatibility(policies, driver, "0.9.0", "0.0.41"));
+    assert.strictEqual(
+      resolveProviderCompatibility(policies, driver, "0.9.0", "0.1.0")?.status,
+      "supported",
+    );
+  });
+
+  it("relaxes remote policy without losing probe errors, and falls back when a policy is omitted", () => {
+    const broken = applyProviderCompatibility(provider, [], [policy]);
+    assert.strictEqual(broken.compatibilityAdvisory?.status, "broken");
+    const relaxed = { ...policy, ranges: [{ range: ">=0.0.0", status: "supported" as const }] };
+    const supported = applyProviderCompatibility(broken, [relaxed], [policy]);
+    assert.strictEqual(supported.compatibilityAdvisory?.status, "supported");
+    assert.strictEqual(supported.status, "error");
+    assert.strictEqual(supported.message, "Authentication failed");
+    assert.strictEqual(
+      applyProviderCompatibility(supported, [{ ...policy, t3CodeRange: "<0.0.0" }], [policy])
+        .compatibilityAdvisory?.status,
+      "broken",
+    );
+    const removed = applyProviderCompatibility(supported, [], []);
+    assert.isUndefined(removed.compatibilityAdvisory);
+    assert.strictEqual(removed.status, "error");
+    assert.strictEqual(removed.message, "Authentication failed");
+    assert.isUndefined(
+      applyProviderCompatibility({ ...broken, enabled: false }, [], [policy]).compatibilityAdvisory,
+    );
+    assert.isUndefined(
+      applyProviderCompatibility({ ...broken, installed: false }, [], [policy])
+        .compatibilityAdvisory,
+    );
+  });
+
+  it("rejects invalid ranges and recommendations outside the first supported match", () => {
+    const decode = Schema.decodeUnknownSync(ProviderCompatibilityPolicy);
+    assert.doesNotThrow(() => decode(policy));
+    const prefixed = decode({
+      ...policy,
+      t3CodeRange: ">=v0.0.42 <v0.1",
+      recommendedRange: "^v2",
+      ranges: [{ range: ">=v2.0 <v3", status: "supported" }],
+    });
+    assert.strictEqual(
+      resolveProviderCompatibility([prefixed], driver, "2.0.0", "0.0.45")?.status,
+      "supported",
+    );
+    assert.strictEqual(
+      resolveProviderCompatibility([prefixed], driver, "3.0.0", "0.0.45")?.status,
+      "unknown",
+    );
+    for (const invalid of [
+      { ...policy, t3CodeRange: "*" },
+      { ...policy, recommendedVersion: "3.0.0" },
+      { ...policy, ranges: [{ range: ">=2.0.0 garbage", status: "supported" }] },
+      { ...policy, recommendedVersion: "2.0.0; echo unsafe" },
+      { ...policy, ranges: [{ range: ">=0.0.0", status: "broken" }, ...policy.ranges] },
+    ])
+      assert.throws(() => decode(invalid));
+  });
+});
+
+it.effect("a remote policy refresh preserves a newer health result on the registry stream", () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    const health = yield* Ref.make<ServerProvider>({
+      ...provider,
+      status: "ready" as ServerProvider["status"],
+      message: "Healthy",
+    });
+    const manifest = yield* Ref.make<ModelManifest.ModelManifestData>({
+      version: 1,
+      currentModels: {},
+      compatibility: [policy],
+    });
+    const instance: ProviderInstance = {
+      instanceId: provider.instanceId,
+      driverKind: driver,
+      enabled: true,
+      displayName: undefined,
+      continuationIdentity: { driverKind: driver, continuationKey: "fixture-account" },
+      snapshot: {
+        getSnapshot: Ref.get(health),
+        refresh: Ref.get(health),
+        streamChanges: Stream.empty,
+        applyUsageLimits: () => Effect.void,
+        resolveMaintenance: () =>
+          Effect.succeed(
+            makeManualOnlyProviderMaintenanceCapabilities({ provider: driver, packageName: null }),
+          ),
+      },
+      orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
+      textGeneration: {} as ProviderInstance["textGeneration"],
+    };
+    const refresh = Deferred.succeed(started, undefined).pipe(
+      Effect.andThen(Deferred.await(release)),
+      Effect.andThen(
+        Ref.updateAndGet(manifest, (current) => ({
+          ...current,
+          compatibility: [
+            { ...policy, ranges: [{ range: ">=0.0.0", status: "supported" as const }] },
+          ],
+        })),
+      ),
+    );
+    const layerDependencies = Layer.mergeAll(
+      ProviderLatestVersions.layer,
+      Layer.succeed(ModelManifest.ModelManifest, {
+        current: Ref.get(manifest),
+        refresh,
+        forceRefresh: refresh,
+        refreshOnDemand: refresh,
+        refreshInBackground: Effect.void,
+      }),
+      Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+        getInstance: (id) => Effect.succeed(id === instance.instanceId ? instance : undefined),
+        listInstances: Effect.succeed([instance]),
+        listUnavailable: Effect.succeed([]),
+        streamChanges: Stream.empty,
+        subscribeChanges: Effect.flatMap(PubSub.unbounded<void>(), PubSub.subscribe),
+      }),
+      ServerConfig.layerTest(process.cwd(), { prefix: "compatibility-registry-test" }).pipe(
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const registry = yield* ProviderRegistry.ProviderRegistry;
+      yield* Deferred.await(started);
+      assert.strictEqual(
+        (yield* registry.getProviders)[0]?.compatibilityAdvisory?.status,
+        "broken",
+      );
+      yield* Ref.set(health, provider);
+      const latestHealth = yield* registry.refreshInstance(provider.instanceId);
+      assert.strictEqual(latestHealth[0]?.message, "Authentication failed");
+      const supported = yield* Stream.toPull(
+        registry.streamChanges.pipe(
+          Stream.filter((snapshots) => snapshots[0]?.compatibilityAdvisory?.status === "supported"),
+        ),
+      );
+      const subscribed = yield* supported.pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* Deferred.succeed(release, undefined);
+      const updated = (yield* Fiber.join(subscribed))[0]?.[0];
+      assert.strictEqual(updated?.compatibilityAdvisory?.status, "supported");
+      assert.strictEqual(updated?.status, "error");
+      assert.strictEqual(updated?.message, "Authentication failed");
+    }).pipe(
+      Effect.provide(
+        ProviderRegistry.layer.pipe(
+          Layer.provide(layerDependencies),
+          Layer.provide(
+            Layer.mock(ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator)({}),
+          ),
+        ),
+      ),
+      // A login shell that prints nothing, so the refresh never takes PATH from the developer's profile.
+      Effect.provideService(HostProcess.Environment, { ...process.env, SHELL: "/usr/bin/true" }),
+    );
+  }),
+);

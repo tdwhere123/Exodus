@@ -32,7 +32,7 @@ const runSecondServer = Effect.fn("scenario.secondServer")(function* (
     cwd: APP_DIR,
     command: node,
     args: [
-      "apps/server/src/bin.ts",
+      "apps/server/src/composition/startup/bin.ts",
       "serve",
       "--host",
       "127.0.0.1",

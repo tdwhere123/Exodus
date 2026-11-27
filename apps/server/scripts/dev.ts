@@ -5,7 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 const serverDir = NodePath.resolve(import.meta.dirname, "..");
-const entry = "src/bin.ts";
+const entry = "src/composition/startup/bin.ts";
 const packageDirs = [
   serverDir,
   ...NodeFS.globSync("../../packages/*/package.json", { cwd: serverDir }).map((file) =>

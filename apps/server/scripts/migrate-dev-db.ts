@@ -20,9 +20,9 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Command, Flag } from "effect/cli";
 
-import * as ProjectionStore from "../src/orchestration-v2/projection/ProjectionStore.ts";
-import { rebuildMessageSearch } from "../src/orchestration-v2/history/messageSearchIndex.ts";
-import { migrationHistoryConflicts, runMigrations } from "../src/persistence/Migrations.ts";
+import * as ProjectionStore from "../src/execution/engine/projection/ProjectionStore.ts";
+import { rebuildMessageSearch } from "../src/execution/engine/history/messageSearchIndex.ts";
+import { migrationHistoryConflicts, runMigrations } from "../src/composition/startup/migrations/Migrations.ts";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 
 export class MigrateDevDbNotInWorktreeError extends Schema.TaggedError<MigrateDevDbNotInWorktreeError>()(

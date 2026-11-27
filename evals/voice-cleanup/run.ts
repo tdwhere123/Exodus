@@ -10,9 +10,9 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
-import * as ServerConfig from "../../apps/server/src/config.ts";
+import * as ServerConfig from "../../apps/server/src/platform/config/ServerConfig.ts";
 
-import { buildTranscriptionPostProcessingPrompt } from "../../apps/server/src/textGeneration/TranscriptionPostProcessing.ts";
+import { buildTranscriptionPostProcessingPrompt } from "../../apps/server/src/execution/provider/text-generation/TranscriptionPostProcessing.ts";
 import { cases } from "./cases.ts";
 import { evalPiEnvironment } from "../shared/piEnvironment.ts";
 

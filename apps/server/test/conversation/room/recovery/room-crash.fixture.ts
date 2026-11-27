@@ -1,0 +1,123 @@
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
+import { EventId, type DeliveryId, type RoomId } from "@exodus/contracts/protocol/identity";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { EventSinkV2 } from "../../../../src/execution/engine/commit/EventSink.ts";
+import { admitRoomMessage } from "../../../../src/conversation/room/admission/roomAdmission.ts";
+import { readRoomDelivery } from "../../../../src/conversation/room/delivery/roomDeliveryControl.ts";
+import { beginRoomReply, updatePublishingRoomReply } from "../../../../src/conversation/room/timeline/roomReplyPublisher.ts";
+import {
+  cedar,
+  crashWindows,
+  partialReply,
+  recoveryLayer,
+  requestId,
+  roomSend,
+  runRoomEffect,
+  seedRoom,
+} from "./roomRecovery.testkit.ts";
+
+const [directory, phase] = process.argv.slice(2);
+if (!directory || !crashWindows.some((window) => window === phase) || !process.send) {
+  throw new Error("Expected a fixture directory, crash window, and IPC.");
+}
+
+const pauseForKill = Effect.sync(() => process.send?.(phase)).pipe(Effect.andThen(Effect.never));
+
+const pauseBeforeCommit = Effect.fn("RoomCrashFixture.pauseBeforeCommit")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const withTransaction = sql.withTransaction;
+  const instrumented: typeof withTransaction = (effect) =>
+    withTransaction(
+      Effect.gen(function* () {
+        const result = yield* effect;
+        const [staged] = yield* sql`
+        SELECT 1 FROM exodus_command_receipts
+        WHERE request_id = ${requestId} AND json_extract(outcome_json, '$.kind') = 'success'
+      `;
+        // Only the outer admission transaction can see the staged receipt and all preceding writes.
+        if (staged !== undefined) return yield* pauseForKill;
+        return result;
+      }),
+    );
+  Object.assign(sql, { withTransaction: instrumented });
+});
+
+const publishPartialReply = Effect.fn("RoomCrashFixture.publishPartialReply")(function* (
+  roomId: RoomId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ deliveryId: DeliveryId }>`
+    SELECT delivery_id AS deliveryId FROM exodus_recipient_deliveries WHERE recipient_bot_id = ${cedar}
+  `;
+  if (row === undefined) return yield* Effect.die("Cedar did not receive the message");
+  const delivery = yield* readRoomDelivery({ roomId, deliveryId: row.deliveryId });
+  if (!delivery?.nativeThreadId || !delivery.nativeRunId) {
+    return yield* Effect.die("Cedar's delivery did not reach native acceptance");
+  }
+  const orchestrator = yield* OrchestratorV2;
+  const { runs } = yield* orchestrator.getThreadProjection(delivery.nativeThreadId);
+  const run = runs.find(({ id }) => id === delivery.nativeRunId);
+  if (run === undefined) return yield* Effect.die("Expected a persisted native run");
+  const eventSink = yield* EventSinkV2;
+  const now = yield* DateTime.now;
+  // Model a provider that has started producing output and is still live at the crash.
+  yield* eventSink.write({
+    events: [
+      {
+        id: EventId.make("room-crash-reply-run-waiting"),
+        type: "run.updated",
+        threadId: delivery.nativeThreadId,
+        runId: run.id,
+        occurredAt: now,
+        payload: { ...run, status: "waiting", startedAt: now },
+      },
+    ],
+  });
+  const author = {
+    roomId,
+    botId: cedar,
+    bindingId: delivery.bindingId,
+    bindingGeneration: delivery.frozenInput.bindingGeneration,
+  };
+  const begun = yield* beginRoomReply({
+    ...author,
+    nativeThreadId: delivery.nativeThreadId,
+    nativeRunId: delivery.nativeRunId,
+    nativeMessageId: null,
+    replyToMessageId: delivery.messageId,
+  });
+  if (begun.kind !== "published") return yield* Effect.die(begun);
+  const updated = yield* updatePublishingRoomReply({
+    ...author,
+    messageId: begun.message.messageId,
+    bodyText: partialReply,
+  });
+  if (updated.kind !== "updated") return yield* Effect.die(updated);
+});
+
+NodeRuntime.runMain(
+  Effect.gen(function* () {
+    const roomId = yield* seedRoom();
+    if (phase === "before-admission-commit") yield* pauseBeforeCommit();
+    const receipt = yield* admitRoomMessage(roomSend(roomId));
+    if (receipt.outcome.kind !== "success") return yield* Effect.die(receipt.outcome);
+    if (phase === "after-admission-commit") return yield* pauseForKill;
+    const worked = yield* runRoomEffect({
+      afterNative: (command) =>
+        (phase === "after-native-dispatch" && command.type === "message.dispatch") ||
+        (phase === "after-lazy-thread-creation" && command.type === "thread.create")
+          ? pauseForKill
+          : Effect.void,
+    });
+    if (!worked) return yield* Effect.die("No Room outbox effect was claimed");
+    if (phase === "between-recipients") return yield* pauseForKill;
+    if (phase === "during-reply-publication") {
+      yield* publishPartialReply(roomId);
+      return yield* pauseForKill;
+    }
+    return yield* Effect.die("The fixture missed the requested crash checkpoint");
+  }).pipe(Effect.provide(recoveryLayer(directory))),
+);

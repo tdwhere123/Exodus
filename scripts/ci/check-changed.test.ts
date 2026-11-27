@@ -60,7 +60,7 @@ describe("check:changed", () => {
       decide(["docs/user/t3-connect-troubleshooting.md"], packages, false).outputs.test_server,
     );
     assert.deepStrictEqual(docReaderTests(["docs/user/t3-connect-troubleshooting.md"]), [
-      "apps/server/src/cloud/ConnectReachability.test.ts",
+      "apps/server/test/host/connection/service/preflight/ConnectReachability.test.ts",
     ]);
     assert.deepStrictEqual(decide(["docs/user/install.md"], packages, false).affected, []);
   });

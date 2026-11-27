@@ -9,8 +9,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { conventionalCommitsTextGenerationPolicy } from "../../apps/server/src/textGeneration/TextGenerationPresets.ts";
-import * as ServerConfig from "../../apps/server/src/config.ts";
+import { conventionalCommitsTextGenerationPolicy } from "../../apps/server/src/execution/provider/text-generation/TextGenerationPresets.ts";
+import * as ServerConfig from "../../apps/server/src/platform/config/ServerConfig.ts";
 import { gradePrContent, hasConventionalCommitPrefix } from "./grade.ts";
 import { evalPiEnvironment } from "../shared/piEnvironment.ts";
 

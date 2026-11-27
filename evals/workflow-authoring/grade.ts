@@ -11,16 +11,16 @@ import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
-import WorkflowsMigration from "../../apps/server/src/persistence/Migrations/002_WorkflowsBaseline.ts";
-import type { WorkflowDefinition } from "../../apps/server/src/workflows/workflow.ts";
+import WorkflowsMigration from "../../apps/server/src/composition/startup/migrations/002_WorkflowsBaseline.ts";
+import type { WorkflowDefinition } from "../../apps/server/src/workflow/definition/workflow.ts";
 import {
   type AgentResult,
   WorkflowAgents,
-} from "../../apps/server/src/workflows/WorkflowAgents.ts";
-import * as WorkflowEngine from "../../apps/server/src/workflows/WorkflowEngine.ts";
-import { loadDefinitions } from "../../apps/server/src/workflows/WorkflowRuntime.ts";
-import * as Workflows from "../../apps/server/src/workflows/Workflows.ts";
-import type { WorkflowRun } from "../../apps/server/src/workflows/WorkflowStore.ts";
+} from "../../apps/server/src/workflow/step/WorkflowAgents.ts";
+import * as WorkflowEngine from "../../apps/server/src/workflow/run/WorkflowEngine.ts";
+import { loadDefinitions } from "../../apps/server/src/workflow/run/WorkflowRuntime.ts";
+import * as Workflows from "../../apps/server/src/workflow/run/Workflows.ts";
+import type { WorkflowRun } from "../../apps/server/src/workflow/run/WorkflowStore.ts";
 
 export type AgentTurnInput = Parameters<WorkflowAgents["Service"]["start"]>[0];
 

@@ -19,7 +19,7 @@ import {
   memoryLedger,
   readCounts,
   seedSubscription,
-} from "../../exodus/observation/core/observationLedger.testkit.ts";
+} from "../../observation/truth/observationLedger.testkit.ts";
 
 const subscriptionId = ObservationSubscriptionId.make("local-host");
 const observedAt = DateTime.makeUnsafe("2026-11-26T01:00:00.000Z");

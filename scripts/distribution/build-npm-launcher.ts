@@ -52,7 +52,7 @@ const latestServerMigrationId = Effect.fn("latestServerMigrationId")(function* (
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const dir = yield* path.fromFileUrl(
-    new URL("../../apps/server/src/persistence/Migrations/", import.meta.url),
+    new URL("../../apps/server/src/composition/startup/migrations/", import.meta.url),
   );
   const ids = (yield* fs.readDirectory(dir)).flatMap((name) => {
     const id = /^(\d+)_\w+\.ts$/.exec(name)?.[1];

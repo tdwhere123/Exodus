@@ -1,0 +1,844 @@
+import { expect, it } from "@effect/vitest";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+} from "@exodus/contracts/access";
+import {
+  NonNegativeInt,
+  PositiveInt,
+  AutomationGrantId,
+  EntityVersion,
+  ObservationDeliveryId,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+  RequestId,
+  Revision,
+  SourceDisclosureId,
+} from "@exodus/contracts/protocol/identity";
+import { ToolId } from "@exodus/contracts/execution";
+import type {
+  CommandEnvelope,
+  CommandPayloadFor,
+  CommandReceipt,
+  CommandResultFor,
+} from "@exodus/contracts/protocol/command";
+import { ObservationChangeFeed, ObservationTruthQuery } from "@exodus/observation-core/feed";
+import { ObservationFactSink } from "@exodus/observation-core/sink";
+import {
+  BUILTIN_OBSERVATION_SOURCE_KINDS,
+  defineEnvironmentSource,
+  layerFromDefinitions,
+  ObservationSourceKind,
+} from "@exodus/observation-core/source";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+
+import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
+import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
+import { layerAutomationGrants } from "../../../src/automation/grant/automationGrants.ts";
+import { layerObservationCrud } from "../../../src/automation/rule/observationCrudService.ts";
+import { ScheduleDueHint } from "../../../src/observation/subscription/ScheduleDueHint.ts";
+import { makeObservationExecution } from "../../../src/automation/delivery/observationExecution.ts";
+import { makeScheduledObservation } from "../../../src/automation/delivery/scheduledObservation.ts";
+import * as ObservationQuery from "../../../src/observation/awareness/observationQuery.ts";
+import {
+  createRuleInTx,
+  createSubscriptionInTx,
+  listDueSubscriptionsInTx,
+  readObservationDeliveryInTx,
+  recordDeliveryInTx,
+} from "../../../src/observation/truth/observationStore.ts";
+import { canonicalJsonDigest } from "../../../src/protocol/command/CommandReceipts.ts";
+import * as DueHint from "../../../src/platform/clock/DueHint.ts";
+import { botId, layer as authorizationLayer, seedMainBot } from "../../access/session/Authorization.testkit.ts";
+import {
+  batch,
+  ledger,
+  ledgerSourceRegistry,
+  observedAt,
+  readCounts,
+  seedSubscription,
+} from "../truth/observationLedger.testkit.ts";
+
+const services = Layer.mergeAll(
+  layerObservationCrud,
+  layerAutomationGrants,
+  ObservationQuery.layer,
+).pipe(Layer.provideMerge(ledger), Layer.provideMerge(authorizationLayer));
+
+const principal = verifyHumanOperatePrincipal({
+  sessionId: "crud-session",
+  subject: "owner",
+  scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+});
+const subscriptionId = ObservationSubscriptionId.make("crud-subscription");
+const ruleId = ObservationRuleId.make("crud-rule");
+const grantId = AutomationGrantId.make("crud-grant");
+const version = (value: number) => EntityVersion.make(value);
+const request = (value: string) => RequestId.make(value);
+const audience = { kind: "bot_private", botId } as const;
+const toolSearch = ToolId.make("tool_search");
+const action = {
+  schemaVersion: 1,
+  executorKind: "bot_worker",
+  subject: "Inspect observation",
+  params: {},
+  toolIds: [],
+  audience,
+} as const;
+const createSub = {
+  command: "observation.subscription.create",
+  requestId: request("create-sub"),
+  payload: {
+    subscriptionId,
+    sourceKind: "webhook",
+    targetKey: "target",
+    credentialScopeKey: "credential",
+    filterDigest: "all",
+    ownerKind: "bot_private",
+    ownerId: botId,
+    projectId: null,
+  },
+} as const satisfies CommandEnvelope<"observation.subscription.create">;
+
+const createRule = {
+  command: "automation.rule.create",
+  requestId: request("create-rule"),
+  payload: {
+    ruleId, subscriptionId, grantId, action,
+    executorKind: "bot_worker",
+    responsibleBotId: botId,
+    targetProjectId: null,
+    workflowName: null,
+    maxWakesPerWindow: PositiveInt.make(2),
+  },
+} as const satisfies CommandEnvelope<"automation.rule.create">;
+
+function confirmationFor(
+  rule: CommandResultFor<"automation.rule.update">["rule"],
+): CommandEnvelope<"automation.confirmProposal"> {
+  const proposal = rule.pendingProposal;
+  if (proposal === null) throw new Error("Expected pending proposal");
+  return {
+    command: "automation.confirmProposal",
+    requestId: request(`confirm:${proposal.requestId}`),
+    expectedVersion: rule.version,
+    payload: {
+      subscriptionId: rule.subscriptionId,
+      ruleId: rule.ruleId,
+      grantId,
+      expectedGrantRevision: Revision.make(1),
+      proposalDigest: proposal.proposalDigest,
+      proposalRequestId: proposal.requestId,
+    },
+  };
+}
+
+function success<R extends CommandReceipt>(receipt: R): CommandResultFor<R["command"]> {
+  expect(receipt.outcome.kind).toBe("success");
+  if (receipt.outcome.kind !== "success") throw new Error("Expected successful CRUD receipt");
+  return receipt.outcome.value as CommandResultFor<R["command"]>;
+}
+
+it.effect.each(["computed", "explicit"] as const)(
+  "keeps a workflow-owned schedule off the independent clock on resume with %s due time",
+  (dueTime) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const dispatch = yield* makeCommandDispatch(principal);
+      const targetKey = JSON.stringify(["sync", "schedule", "every:60000"]);
+      const subscriptionId = ObservationSubscriptionId.make(JSON.stringify([targetKey, null]));
+      const sub = yield* createSubscriptionInTx({
+        subscriptionId, sourceKind: "schedule", targetKey, filterDigest: targetKey,
+        credentialScopeKey: "workflow", ownerKind: "user_private", ownerId: "user",
+        projectId: null, exclusiveBotId: null, schedule: { type: "interval", everyMs: 60_000 },
+        nextDueAt: null, status: "paused", createdAt: observedAt, updatedAt: observedAt,
+      });
+      const resumed = success(yield* dispatch<"observation.subscription.resume">({
+        command: "observation.subscription.resume",
+        requestId: request("resume-workflow-schedule"),
+        expectedVersion: sub.version,
+        payload: { subscriptionId, ...(dueTime === "explicit" ? { nextDueAt: observedAt } : {}) },
+      }));
+      expect(resumed.subscription).toMatchObject({ status: "active", nextDueAt: null });
+      const update = yield* dispatch({
+        command: "observation.subscription.update",
+        requestId: request("update-workflow-schedule"),
+        expectedVersion: resumed.subscription.version,
+        payload: { subscriptionId, nextDueAt: observedAt },
+      });
+      expect(update.outcome).toEqual({ kind: "error", error: { _tag: "target_invalidated" } });
+      expect(yield* listDueSubscriptionsInTx(observedAt, { limit: 10 })).toEqual([]);
+      expect(yield* listDueSubscriptionsInTx(observedAt, { limit: 10, botlessScheduleOnly: true })).toEqual([]);
+
+      // Persisted values left by older versions can still be due on the generic list.
+      yield* sql`
+        UPDATE exodus_observation_subscriptions SET next_due_at = ${observedAt}
+        WHERE subscription_id = ${subscriptionId}
+      `;
+      expect((yield* listDueSubscriptionsInTx(observedAt, { limit: 10 })).map((sub) =>
+        sub.subscriptionId)).toEqual([subscriptionId]);
+      expect(yield* listDueSubscriptionsInTx(observedAt, { limit: 10, botlessScheduleOnly: true })).toEqual([]);
+    }).pipe(Effect.provide(services)),
+);
+
+it.effect("invalidates the scheduler's idle hint on schedule create, update and resume", () =>
+  Effect.gen(function* () {
+    const hint = DueHint.make();
+    const runner = makeScheduledObservation();
+    const dispatch = yield* makeCommandDispatch(principal);
+    const run = runner.runDueWork().pipe(Effect.provideService(ScheduleDueHint, hint));
+    const at = Date.parse(observedAt);
+    const next = (offset: number) => DateTime.formatIso(DateTime.makeUnsafe(at + offset));
+    yield* TestClock.setTime(at);
+    yield* run;
+    expect(yield* hint.isIdle(at)).toBe(true);
+
+    const created = success(yield* dispatch<"observation.subscription.create">({
+      command: "observation.subscription.create", requestId: request("schedule-create"),
+      payload: {
+        ...createSub.payload, sourceKind: "schedule", ownerKind: "user_private", ownerId: "user",
+        schedule: { type: "once", runAt: next(0) }, nextDueAt: next(0),
+      },
+    }).pipe(Effect.provideService(ScheduleDueHint, hint))).subscription;
+    expect(yield* hint.isIdle(at)).toBe(false);
+    yield* run;
+    expect(yield* hint.isIdle(at)).toBe(true);
+
+    const sql = yield* SqlClient.SqlClient;
+    const [first] = yield* sql<{ version: number }>`
+      SELECT version FROM exodus_observation_subscriptions WHERE subscription_id = ${subscriptionId}
+    `;
+    yield* TestClock.setTime(at + 1_000);
+    success(yield* dispatch<"observation.subscription.update">({
+      command: "observation.subscription.update", requestId: request("schedule-update"),
+      expectedVersion: version(first?.version ?? created.version),
+      payload: {
+        subscriptionId, schedule: { type: "once", runAt: next(1_000) }, nextDueAt: next(1_000),
+      },
+    }).pipe(Effect.provideService(ScheduleDueHint, hint)));
+    expect(yield* hint.isIdle(at + 1_000)).toBe(false);
+    yield* run;
+    expect(yield* hint.isIdle(at + 1_000)).toBe(true);
+
+    const [second] = yield* sql<{ version: number }>`
+      SELECT version FROM exodus_observation_subscriptions WHERE subscription_id = ${subscriptionId}
+    `;
+    const paused = success(yield* dispatch<"observation.subscription.pause">({
+      command: "observation.subscription.pause", requestId: request("schedule-pause"),
+      expectedVersion: version(second!.version), payload: { subscriptionId },
+    })).subscription;
+    yield* TestClock.setTime(at + 2_000);
+    success(yield* dispatch<"observation.subscription.resume">({
+      command: "observation.subscription.resume", requestId: request("schedule-resume"),
+      expectedVersion: paused.version, payload: { subscriptionId, nextDueAt: next(2_000) },
+    }).pipe(Effect.provideService(ScheduleDueHint, hint)));
+    expect(yield* hint.isIdle(at + 2_000)).toBe(false);
+    yield* run;
+    expect(yield* sql`
+      SELECT occurred_at FROM exodus_observation_events
+      WHERE subscription_id = ${subscriptionId}
+      ORDER BY occurred_at
+    `).toEqual([0, 1_000, 2_000].map((offset) => ({ occurred_at: next(offset) })));
+  }).pipe(Effect.provide(services)),
+);
+
+const seedGrant = Effect.fn("ObservationCrudTest.seedGrant")(function* (sourceKind = "webhook") {
+  const dispatch = yield* makeCommandDispatch(principal);
+  success(yield* dispatch<"automation.putGrant">({
+    command: "automation.putGrant",
+    requestId: request("put-grant"),
+    expectedVersion: null,
+    payload: {
+      grantId, botId, projectId: null,
+      ceiling: {
+        schemaVersion: 1,
+        sourceSelectors: [
+          { ownerKind: "bot_private", botId },
+          { ownerKind: "user_private" },
+        ],
+        triggers: [sourceKind],
+        allowedActions: [
+          { schemaVersion: 1, executorKind: "bot_worker", toolIds: [toolSearch], audience },
+          { schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience: { kind: "user_private" } },
+        ],
+        allowedAudiences: [audience, { kind: "user_private" }],
+        allowedToolIds: [toolSearch],
+        runtimeCeiling: { maxRuntimeMode: "approval-required" },
+        minIntervalMs: 0,
+        quotaWindowMs: PositiveInt.make(1_000),
+        maxRunsPerWindow: PositiveInt.make(10),
+        maxCostUnitsPerWindow: null,
+        maxConcurrency: PositiveInt.make(1),
+        maxDepth: 0,
+        maxFanOut: PositiveInt.make(1),
+        allowWebhook: true,
+        allowOfflineCatchup: true,
+      },
+    },
+  }));
+});
+
+const createActiveRule = Effect.fn("ObservationCrudTest.createActiveRule")(function* (
+  payload: CommandPayloadFor<"automation.rule.create"> = createRule.payload,
+) {
+  const dispatch = yield* makeCommandDispatch(principal);
+  const result = success(yield* dispatch<"automation.rule.create">({
+    ...createRule,
+    requestId: request(`create-rule:${payload.ruleId}`),
+    payload,
+  }));
+  expect(result.approvalRequired).toBe(false);
+  expect(result.rule.status).toBe("active");
+  return result.rule;
+});
+
+const seedPendingDelivery = Effect.fn("ObservationCrudTest.seedPendingDelivery")(function* (
+  rule: Pick<CommandResultFor<"automation.rule.create">["rule"],
+    "ruleId" | "subscriptionId" | "version" | "grantId" | "grantRevision">,
+) {
+  const deliveryId = ObservationDeliveryId.make(`pending:${rule.ruleId}`);
+  yield* recordDeliveryInTx({
+    deliveryId,
+    subscriptionId: rule.subscriptionId,
+    ruleId: rule.ruleId,
+    ruleVersion: rule.version,
+    grantId: rule.grantId,
+    grantRevision: rule.grantRevision,
+    channel: "worker_execution",
+    coalesceKey: deliveryId,
+    eventIds: [],
+    sourceRefs: [],
+    sealedAction: null,
+    timingGeneration: null,
+    dueMonoMs: null,
+    claimGeneration: null,
+    claimedMonoMs: null,
+    status: "pending",
+    executionRef: null,
+    reason: null,
+    createdAt: observedAt,
+    updatedAt: observedAt,
+  });
+  return deliveryId;
+});
+
+it.effect("rejects unverified callers and replays verified subscription CRUD receipts", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    const noPrincipal = yield* makeCommandDispatch();
+    expect(yield* Effect.flip(noPrincipal(createSub))).toEqual({ _tag: "permission_denied" });
+    const dispatch = yield* makeCommandDispatch(principal);
+    const query = yield* ObservationQuery.ObservationQuery;
+    expect(yield* query.getSubscription({ subscriptionId })).toEqual({
+      subscription: null, cursor: null, supported: false,
+    });
+    const receipt = yield* dispatch<"observation.subscription.create">(createSub);
+    const { subscription } = success(receipt);
+    expect(yield* dispatch(createSub)).toEqual(receipt);
+    expect(yield* query.getSubscription({ subscriptionId })).toEqual({
+      subscription, cursor: null, supported: true,
+    });
+    expect((yield* query.listSubscriptions({ botId, sourceKind: "webhook" })).subscriptions).toEqual([subscription]);
+
+    const paused = success(yield* dispatch<"observation.subscription.pause">({
+      command: "observation.subscription.pause", requestId: request("pause-sub"),
+      expectedVersion: version(1), payload: { subscriptionId },
+    }));
+    expect(paused.subscription).toMatchObject({ status: "paused", nextDueAt: null, version: 2 });
+    const resume = {
+      command: "observation.subscription.resume", requestId: request("resume-sub"),
+      expectedVersion: version(1), payload: { subscriptionId, nextDueAt: observedAt },
+    } as const;
+    expect((yield* dispatch(resume)).outcome).toEqual({
+      kind: "error", error: { _tag: "version_conflict", expectedVersion: 1, actualVersion: 2 },
+    });
+    const resumed = success(yield* dispatch<"observation.subscription.resume">({
+      ...resume, requestId: request("resume-latest-sub"), expectedVersion: version(2),
+    }));
+    expect(resumed.subscription).toMatchObject({ status: "active", nextDueAt: observedAt, version: 3 });
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("records an identity-change coverage boundary and retains immutable facts on deletion", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* seedGrant();
+    const dispatch = yield* makeCommandDispatch(principal);
+    const query = yield* ObservationQuery.ObservationQuery;
+    const sink = yield* ObservationFactSink;
+    const truth = yield* ObservationTruthQuery;
+    success(yield* dispatch<"observation.subscription.create">(createSub));
+    const sourceKind = BUILTIN_OBSERVATION_SOURCE_KINDS.webhook;
+    yield* sink.commit({
+      ...batch(["original"], 1, { subscriptionId, sourceKind }),
+      baselineSnapshot: {
+        baselineId: "initial", capturedAt: observedAt, replacesPriorBaseline: true,
+        entities: [{ entityKey: "page", state: "initial", observedAt }],
+      },
+    }, null);
+    const before = yield* readCounts;
+    expect(before?.entities).toBe(1);
+    const changed = success(yield* dispatch<"observation.subscription.update">({
+      command: "observation.subscription.update", requestId: request("rotate-credentials"),
+      expectedVersion: version(1), payload: { subscriptionId, credentialScopeKey: "rotated" },
+    }));
+    expect(changed.baselineReset).toBe(true);
+    expect(changed.coverageBoundaryReason).toBe("Subscription identity or credential scope changed; new baseline required");
+    expect((yield* query.getSubscription({ subscriptionId })).cursor).toMatchObject({
+      version: 2, cursorValue: null, coverageMode: "history_gap", gapReason: changed.coverageBoundaryReason,
+    });
+    const reset = yield* truth.readTruthSnapshot({ subscriptionId });
+    expect(reset.baseline).toBeNull();
+    expect(reset.entities).toEqual([]);
+    expect(reset.coverage.intervals).toEqual(expect.arrayContaining([
+      expect.objectContaining({ cursorVersion: 2, intervalOrdinal: 0, historyGap: expect.objectContaining({ reason: changed.coverageBoundaryReason }) }),
+    ]));
+
+    const active = yield* createActiveRule();
+    const pausedRuleId = ObservationRuleId.make("crud-paused");
+    yield* createActiveRule({ ...createRule.payload, ruleId: pausedRuleId });
+    const revokedRuleId = ObservationRuleId.make("crud-revoked");
+    yield* createActiveRule({ ...createRule.payload, ruleId: revokedRuleId });
+    const revoked = success(yield* dispatch<"automation.rule.revoke">({
+      command: "automation.rule.revoke", requestId: request("revoke-dependent"),
+      expectedVersion: version(1), payload: { subscriptionId, ruleId: revokedRuleId },
+    })).rule;
+    const paused = success(yield* dispatch<"automation.rule.pause">({
+      command: "automation.rule.pause", requestId: request("pause-dependent"),
+      expectedVersion: version(1), payload: { subscriptionId, ruleId: pausedRuleId },
+    })).rule;
+    const pending = yield* Effect.all([seedPendingDelivery(active), seedPendingDelivery(paused)]);
+    const deleted = success(yield* dispatch<"observation.subscription.delete">({
+      command: "observation.subscription.delete", requestId: request("delete-sub"),
+      expectedVersion: version(2), payload: { subscriptionId },
+    }));
+    expect(deleted.subscription).toMatchObject({ status: "deleted", nextDueAt: null, version: 3 });
+    expect(deleted.invalidatedRuleIds).toEqual([pausedRuleId, ruleId]);
+    expect(yield* query.listSubscriptions({})).toEqual({ subscriptions: [] });
+    expect(yield* query.listSubscriptions({ status: "deleted", includeDeleted: true })).toEqual({
+      subscriptions: [deleted.subscription],
+    });
+    expect((yield* query.getSubscription({ subscriptionId })).subscription).toEqual(deleted.subscription);
+    expect(yield* listDueSubscriptionsInTx(observedAt, { limit: 10 })).toEqual([]);
+    const unbound = yield* query.listRules({ subscriptionId, status: "unbound" });
+    expect(unbound.rules.map((rule) => rule.ruleId)).toEqual([pausedRuleId, ruleId]);
+    expect((yield* query.getRule({ ruleId: revokedRuleId })).rule).toEqual(revoked);
+    for (const deliveryId of pending) {
+      expect(yield* readObservationDeliveryInTx(deliveryId)).toMatchObject({
+        status: "denied_auth", reason: "Subscription deleted",
+      });
+    }
+    expect(yield* Effect.flip(sink.commit(
+      batch(["too-late"], 3, { subscriptionId, sourceKind }), version(2),
+    ))).toMatchObject({ _tag: "subscription_inactive", status: "deleted" });
+    const after = yield* readCounts;
+    expect(after?.events).toBe(before?.events);
+    expect(after?.sources).toBe(before?.sources);
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("keeps widened actions pending, resumes at the head, and makes revocation terminal", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* seedGrant();
+    const dispatch = yield* makeCommandDispatch(principal);
+    const query = yield* ObservationQuery.ObservationQuery;
+    const { subscription } = success(yield* dispatch<"observation.subscription.create">(createSub));
+    yield* createActiveRule();
+
+    const direct = success(yield* dispatch<"automation.rule.update">({
+      command: "automation.rule.update", requestId: request("reduce-quota"),
+      expectedVersion: version(1), payload: { subscriptionId, ruleId, maxWakesPerWindow: PositiveInt.make(1) },
+    }));
+    expect(direct).toMatchObject({ approvalRequired: false, rule: { maxWakesPerWindow: 1, version: 2 } });
+    const proposedAction = { ...action, toolIds: [toolSearch] };
+    const pending = success(yield* dispatch<"automation.rule.update">({
+      command: "automation.rule.update", requestId: request("add-tool"),
+      expectedVersion: version(2),
+      payload: { subscriptionId, ruleId, action: proposedAction, maxWakesPerWindow: PositiveInt.make(4) },
+    }));
+    expect(pending).toMatchObject({
+      approvalRequired: true, rule: {
+        version: 3, status: "active", action, maxWakesPerWindow: 1,
+        pendingProposal: {
+          expectedRuleVersion: 3, expectedGrantRevision: 1, proposedAction,
+          proposedPolicy: { maxWakesPerWindow: 4 },
+        },
+      },
+    });
+    const confirmed = success(yield* dispatch<"automation.confirmProposal">(confirmationFor(pending.rule)));
+    expect(confirmed).toEqual({ ruleId, version: version(4) });
+    expect((yield* query.getRule({ ruleId })).rule).toMatchObject({
+      version: 4, status: "active", action: proposedAction, maxWakesPerWindow: 4, pendingProposal: null,
+    });
+    const payload = { subscriptionId, ruleId };
+    const paused = success(yield* dispatch<"automation.rule.pause">({
+      command: "automation.rule.pause", requestId: request("pause-rule"),
+      expectedVersion: version(4), payload,
+    }));
+    expect(paused.rule.status).toBe("paused");
+    const resumed = success(yield* dispatch<"automation.rule.resume">({
+      command: "automation.rule.resume", requestId: request("resume-rule"),
+      expectedVersion: version(5), payload,
+    }));
+    expect(resumed.rule.status).toBe("active");
+    expect(resumed.rule.resumeAfterSequence).toBeGreaterThan(0);
+    const deliveryId = yield* seedPendingDelivery(resumed.rule);
+    const revoked = success(yield* dispatch<"automation.rule.revoke">({
+      command: "automation.rule.revoke", requestId: request("revoke-rule"),
+      expectedVersion: version(6), payload,
+    }));
+    expect(revoked.rule).toMatchObject({
+      status: "revoked", pendingProposal: null, grantId: null, grantRevision: null, version: 7,
+    });
+    expect(yield* readObservationDeliveryInTx(deliveryId)).toMatchObject({
+      status: "denied_auth", reason: "Automation rule revoked",
+    });
+    for (const command of [
+      "automation.rule.update", "automation.rule.pause", "automation.rule.resume", "automation.rule.revoke",
+    ] as const) {
+      expect((yield* dispatch({
+        command, requestId: request(`terminal:${command}`), expectedVersion: version(7), payload,
+      })).outcome).toEqual({ kind: "error", error: { _tag: "target_invalidated" } });
+    }
+    expect(yield* query.getRule({ ruleId })).toEqual({ rule: revoked.rule });
+    expect((yield* query.getSubscription({ subscriptionId })).subscription).toEqual(subscription);
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("excludes paused grant peers on create, update, confirmation, and both resume commands", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* seedGrant();
+    const dispatch = yield* makeCommandDispatch(principal);
+    success(yield* dispatch(createSub));
+    const peer = yield* createActiveRule();
+    const other = yield* createActiveRule({ ...createRule.payload, ruleId: ObservationRuleId.make("other-rule") });
+    const peerTarget = { subscriptionId, ruleId: peer.ruleId };
+    const otherTarget = { subscriptionId, ruleId: other.ruleId };
+    const paused = success(yield* dispatch<"automation.rule.pause">({
+      command: "automation.rule.pause", requestId: request("pause-peer"),
+      expectedVersion: peer.version, payload: peerTarget,
+    })).rule;
+
+    const otherSubscriptionId = ObservationSubscriptionId.make("other-subscription");
+    success(yield* dispatch({
+      ...createSub, requestId: request("create-other-subscription"),
+      payload: { ...createSub.payload, subscriptionId: otherSubscriptionId, targetKey: "other-target" },
+    }));
+    const waiting = success(yield* dispatch<"automation.rule.create">({
+      ...createRule, requestId: request("create-with-paused-peer"),
+      payload: { ...createRule.payload, subscriptionId: otherSubscriptionId, ruleId: ObservationRuleId.make("waiting-rule") },
+    }));
+    expect(waiting).toMatchObject({ approvalRequired: true, rule: { status: "awaiting_approval", grantId: null } });
+    const updatedWaiting = success(yield* dispatch<"automation.rule.update">({
+      command: "automation.rule.update", requestId: request("activate-with-paused-peer"),
+      expectedVersion: waiting.rule.version,
+      payload: { subscriptionId: otherSubscriptionId, ruleId: waiting.rule.ruleId, grantId },
+    }));
+    expect(updatedWaiting).toMatchObject({ approvalRequired: true, rule: { status: "awaiting_approval", grantId: null } });
+    const confirm = confirmationFor(updatedWaiting.rule);
+    const denied = { kind: "error", error: { _tag: "permission_denied" } };
+    expect((yield* dispatch(confirm)).outcome).toEqual(denied);
+
+    const edit = success(yield* dispatch<"automation.rule.update">({
+      command: "automation.rule.update", requestId: request("edit-with-paused-peer"),
+      expectedVersion: other.version, payload: { ...otherTarget, maxWakesPerWindow: PositiveInt.make(1) },
+    }));
+    expect(edit).toMatchObject({ approvalRequired: true, rule: { status: "active", maxWakesPerWindow: 2 } });
+    const toggle = success(yield* dispatch<"automation.setPaused">({
+      command: "automation.setPaused", requestId: request("pause-other"),
+      expectedVersion: edit.rule.version, payload: { ...otherTarget, paused: true },
+    }));
+    const resume = {
+      command: "automation.setPaused", requestId: request("resume-other"),
+      expectedVersion: toggle.version, payload: { ...otherTarget, paused: false },
+    } as const;
+    expect((yield* dispatch(resume)).outcome).toEqual(denied);
+    expect((yield* dispatch({
+      command: "automation.rule.resume", requestId: request("resume-other-via-crud"),
+      expectedVersion: toggle.version, payload: otherTarget,
+    })).outcome).toEqual(denied);
+    const query = yield* ObservationQuery.ObservationQuery;
+    expect((yield* query.getRule({ ruleId: other.ruleId })).rule).toMatchObject({
+      status: "paused", version: toggle.version, pendingProposal: { expectedRuleVersion: toggle.version },
+    });
+    success(yield* dispatch({
+      command: "automation.rule.revoke", requestId: request("revoke-peer"),
+      expectedVersion: paused.version, payload: peerTarget,
+    }));
+    const resumed = success(yield* dispatch<"automation.setPaused">({
+      ...resume, requestId: request("resume-after-peer-revoke"),
+    }));
+    const result = (yield* query.getRule({ ruleId: other.ruleId })).rule;
+    expect(result).toMatchObject({
+      status: "active", version: resumed.version, pendingProposal: { expectedRuleVersion: resumed.version },
+    });
+    expect(result?.resumeAfterSequence).toBeGreaterThan(0);
+    success(yield* dispatch({ ...confirm, requestId: request("confirm-after-peer-revoke") }));
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect.each(["subject", "params", "coalesceWindowMs"] as const)(
+  "requires confirmation to change executable %s",
+  (field) => Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* seedGrant();
+    const dispatch = yield* makeCommandDispatch(principal);
+    success(yield* dispatch(createSub));
+    const baseAction = { ...action, params: { config: { a: 1, b: 2 } } };
+    const active = yield* createActiveRule({ ...createRule.payload, action: baseAction, coalesceWindowMs: 100 });
+    const direct = success(yield* dispatch<"automation.rule.update">({
+      command: "automation.rule.update", requestId: request("reorder-params"),
+      expectedVersion: active.version,
+      payload: { subscriptionId, ruleId, action: { ...baseAction, params: { config: { b: 2, a: 1 } } } },
+    }));
+    expect(direct.approvalRequired).toBe(false);
+    const proposedAction = field === "subject"
+      ? { ...baseAction, subject: "Inspect the revised scope" }
+      : field === "params" ? { ...baseAction, params: { ...baseAction.params, prompt: "Check the status" } } : baseAction;
+    const coalesceWindowMs = NonNegativeInt.make(field === "coalesceWindowMs" ? 50 : 100);
+    const proposedPolicy = {
+      coalesceWindowMs, offlineCatchupEnabled: false, maxWakesPerWindow: 2, quotaWindowMs: 3_600_000,
+    };
+    const pending = success(yield* dispatch<"automation.rule.update">({
+      command: "automation.rule.update", requestId: request("change-executable-rule"),
+      expectedVersion: direct.rule.version,
+      payload: { subscriptionId, ruleId, action: proposedAction, coalesceWindowMs },
+    }));
+    expect(pending).toMatchObject({
+      approvalRequired: true, rule: {
+        status: "active", action: baseAction, coalesceWindowMs: 100,
+        pendingProposal: { proposedAction, proposedPolicy, proposalDigest: canonicalJsonDigest({ action: proposedAction, policy: proposedPolicy }) },
+      },
+    });
+    const confirmed = success(yield* dispatch<"automation.confirmProposal">(confirmationFor(pending.rule)));
+    const query = yield* ObservationQuery.ObservationQuery;
+    expect((yield* query.getRule({ ruleId })).rule).toMatchObject({
+      ...proposedPolicy, action: proposedAction, version: confirmed.version, status: "active", pendingProposal: null,
+    });
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("reports caller version conflict separately from a stale proposal binding", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* seedGrant();
+    const dispatch = yield* makeCommandDispatch(principal);
+    success(yield* dispatch(createSub));
+    const active = yield* createActiveRule();
+    const { rule } = success(yield* dispatch<"automation.rule.update">({
+      command: "automation.rule.update", requestId: request("propose-for-cas"),
+      expectedVersion: active.version,
+      payload: { subscriptionId, ruleId, action: { ...action, subject: "A revised goal" } },
+    }));
+    const confirm = confirmationFor(rule);
+    expect((yield* dispatch({ ...confirm, expectedVersion: active.version })).outcome).toEqual({
+      kind: "error", error: { _tag: "version_conflict", expectedVersion: active.version, actualVersion: rule.version },
+    });
+    const invalidated = { kind: "error", error: { _tag: "target_invalidated" } };
+    for (const [binding, patch] of [
+      ["digest", { proposalDigest: "different-digest" }],
+      ["request", { proposalRequestId: request("different-proposal") }],
+      ["grant", { expectedGrantRevision: Revision.make(2) }],
+    ] as const) {
+      expect((yield* dispatch({
+        ...confirm, requestId: request(`confirm-different-${binding}`), payload: { ...confirm.payload, ...patch },
+      })).outcome).toEqual(invalidated);
+    }
+
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      UPDATE exodus_observation_rules
+      SET pending_proposal_json = json_set(pending_proposal_json, '$.proposedPolicy.coalesceWindowMs', 100)
+      WHERE rule_id = ${ruleId}
+    `;
+    expect((yield* dispatch({ ...confirm, requestId: request("confirm-changed-policy") })).outcome).toEqual(invalidated);
+
+    yield* sql`
+      UPDATE exodus_observation_rules SET version = version + 1,
+        pending_proposal_json = json_set(pending_proposal_json, '$.proposedPolicy.coalesceWindowMs', 0)
+      WHERE rule_id = ${ruleId}
+    `;
+    const currentVersion = version(rule.version + 1);
+    expect((yield* dispatch({
+      ...confirm, requestId: request("confirm-stale-proposal-version"), expectedVersion: currentVersion,
+    })).outcome).toEqual(invalidated);
+    const query = yield* ObservationQuery.ObservationQuery;
+    expect((yield* query.getRule({ ruleId })).rule).toEqual({ ...rule, version: currentVersion });
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("requires live subscription disclosure for private Automation grants", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* seedGrant();
+    const dispatch = yield* makeCommandDispatch(principal);
+    success(yield* dispatch<"observation.subscription.create">({
+      ...createSub, payload: { ...createSub.payload, ownerKind: "user_private", ownerId: "user" },
+    }));
+    const waiting = success(yield* dispatch<"automation.rule.create">(createRule));
+    expect(waiting).toMatchObject({
+      approvalRequired: true,
+      rule: { status: "awaiting_approval", grantId: null, pendingProposal: { expectedGrantRevision: 1 } },
+    });
+    const disclosureId = SourceDisclosureId.make("subscription-disclosure");
+    const disclosure = success(yield* dispatch<"disclosure.grant">({
+      command: "disclosure.grant",
+      requestId: request("grant-subscription-disclosure"),
+      payload: { disclosureId, targetBotId: botId, subscriptionId },
+    }));
+    const ready = yield* createActiveRule({ ...createRule.payload, ruleId: ObservationRuleId.make("disclosed-rule") });
+    success(yield* dispatch<"disclosure.revoke">({
+      command: "disclosure.revoke", requestId: request("revoke-subscription-disclosure"),
+      expectedVersion: disclosure.revision, payload: { disclosureId },
+    }));
+    const result = success(yield* dispatch<"automation.rule.update">({
+      command: "automation.rule.update", requestId: request("update-without-disclosure"),
+      expectedVersion: version(1), payload: {
+        subscriptionId,
+        ruleId: ready.ruleId,
+        action: { ...action, audience: { kind: "user_private" } },
+      },
+    }));
+    expect(result).toMatchObject({
+      approvalRequired: true,
+      rule: { action, pendingProposal: { proposedAction: { audience: { kind: "user_private" } } } },
+    });
+    const payload = { subscriptionId, ruleId: ready.ruleId };
+    const paused = success(yield* dispatch<"automation.rule.pause">({
+      command: "automation.rule.pause", requestId: request("pause-after-disclosure-revoke"),
+      expectedVersion: result.rule.version, payload,
+    }));
+    expect((yield* dispatch({
+      command: "automation.setPaused", requestId: request("resume-without-disclosure"),
+      expectedVersion: paused.rule.version, payload: { ...payload, paused: false },
+    })).outcome).toEqual({ kind: "error", error: { _tag: "permission_denied" } });
+    const query = yield* ObservationQuery.ObservationQuery;
+    expect((yield* query.getRule({ ruleId: ready.ruleId })).rule).toEqual(paused.rule);
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("inspects unknown sources while rejecting activation and execution with typed unsupported detail", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    const unknown = ObservationSourceKind.make("connector.legacy-rss");
+    yield* seedSubscription(subscriptionId, unknown);
+    const sink = yield* ObservationFactSink;
+    yield* sink
+      .commit(batch(["archived"], 1, { subscriptionId, sourceKind: unknown }), null)
+      .pipe(Effect.provide(ledgerSourceRegistry(unknown)));
+    const query = yield* ObservationQuery.ObservationQuery;
+    const truth = yield* ObservationTruthQuery;
+    const feed = yield* ObservationChangeFeed;
+    const counts = yield* readCounts;
+    expect(yield* query.getSubscription({ subscriptionId })).toMatchObject({
+      supported: false, subscription: { sourceKind: unknown }, cursor: { version: 1 },
+    });
+    expect((yield* query.listSubscriptions({ sourceKind: unknown })).subscriptions).toHaveLength(1);
+    expect((yield* query.snapshot({ subscriptionId })).subscriptions).toHaveLength(1);
+    expect((yield* query.queryHistory({ subscriptionId, kind: "events" })).items).toHaveLength(1);
+    expect((yield* truth.readTruthSnapshot({ subscriptionId })).recentFacts).toHaveLength(1);
+    expect((yield* feed.readAfter({
+      consumer: "automation", consumerId: "crud-reader", subscriptionId,
+    }, null, PositiveInt.make(8))).facts).toHaveLength(1);
+    expect(yield* readCounts).toEqual(counts);
+
+    const dispatch = yield* makeCommandDispatch(principal);
+    const unsupported = {
+      kind: "error", error: { _tag: "configuration_unavailable", detail: { _tag: "unsupported", sourceKind: unknown } },
+    };
+    const attempts = [
+      { ...createSub, payload: { ...createSub.payload, sourceKind: unknown } },
+      { command: "observation.subscription.resume", requestId: request("resume-unknown"), expectedVersion: version(1), payload: { subscriptionId } },
+      createRule,
+    ] as const;
+    for (const envelope of attempts) expect((yield* dispatch(envelope)).outcome).toEqual(unsupported);
+
+    yield* seedGrant(unknown);
+    success(yield* dispatch<"disclosure.grant">({
+      command: "disclosure.grant", requestId: request("disclose-legacy-subscription"),
+      payload: { targetBotId: botId, subscriptionId },
+    }));
+    const oldRule = yield* createRuleInTx({
+      ...createRule.payload,
+      creatorKind: "user",
+      grantId, grantRevision: Revision.make(1), pendingProposal: null, resumeAfterSequence: null,
+      coalesceWindowMs: 0, offlineCatchupEnabled: true, quotaWindowMs: PositiveInt.make(1_000),
+      status: "active", createdAt: observedAt, updatedAt: observedAt,
+    });
+    const deliveryId = yield* seedPendingDelivery(oldRule);
+    const execution = makeObservationExecution({
+      work: { startWorker: () => Effect.die("Unknown source attempted Worker execution") },
+    });
+    yield* execution.dispatch(deliveryId);
+    expect(yield* readObservationDeliveryInTx(deliveryId)).toMatchObject({
+      status: "unsupported_source",
+      reason: "unsupported: source kind 'connector.legacy-rss' is not supported",
+    });
+    const payload = { subscriptionId, ruleId };
+    const { rule: paused } = success(yield* dispatch<"automation.rule.pause">({
+      command: "automation.rule.pause", requestId: request("pause-legacy-source"),
+      expectedVersion: oldRule.version, payload,
+    }));
+    expect((yield* dispatch({
+      command: "automation.setPaused", requestId: request("resume-legacy-source"),
+      expectedVersion: paused.version, payload: { ...payload, paused: false },
+    })).outcome).toEqual(unsupported);
+    expect((yield* query.getRule({ ruleId })).rule).toEqual(paused);
+  }).pipe(Effect.provide(services)),
+);
+
+const registeredKind = ObservationSourceKind.make("connector.registered-feed");
+const registry = layerFromDefinitions([defineEnvironmentSource({
+  kind: registeredKind,
+  trustTier: "external_untrusted",
+  configVersion: PositiveInt.make(1),
+  configSchema: Schema.String,
+  supportedCoverageModes: ["latest_snapshot"],
+  normalizeTarget: (config) => config,
+  normalizeFilter: () => "all",
+})]);
+
+it.effect("recognizes configured namespaced sources for creation, inspection, and rule resume", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* seedGrant(registeredKind);
+    const dispatch = yield* makeCommandDispatch(principal);
+    const { subscription } = success(yield* dispatch<"observation.subscription.create">({
+      ...createSub, payload: { ...createSub.payload, sourceKind: registeredKind },
+    }));
+    const query = yield* ObservationQuery.ObservationQuery;
+    expect(yield* query.getSubscription({ subscriptionId })).toEqual({
+      subscription, cursor: null, supported: true,
+    });
+    const active = yield* createActiveRule();
+    const payload = { subscriptionId, ruleId };
+    const { rule: paused } = success(yield* dispatch<"automation.rule.pause">({
+      command: "automation.rule.pause", requestId: request("pause-registered-source"),
+      expectedVersion: active.version, payload,
+    }));
+    const { subscription: pausedSubscription } = success(yield* dispatch<"observation.subscription.pause">({
+      command: "observation.subscription.pause", requestId: request("pause-registered-subscription"),
+      expectedVersion: subscription.version, payload: { subscriptionId },
+    }));
+    const resume = {
+      command: "automation.setPaused", requestId: request("resume-with-paused-subscription"),
+      expectedVersion: paused.version, payload: { ...payload, paused: false },
+    } as const;
+    expect((yield* dispatch(resume)).outcome).toEqual({ kind: "error", error: { _tag: "permission_denied" } });
+    success(yield* dispatch({
+      command: "observation.subscription.resume", requestId: request("resume-registered-subscription"),
+      expectedVersion: pausedSubscription.version, payload: { subscriptionId },
+    }));
+    const resumed = success(yield* dispatch<"automation.setPaused">({
+      ...resume, requestId: request("resume-registered-source"),
+    }));
+    expect((yield* query.getRule({ ruleId })).rule).toMatchObject({ status: "active", version: resumed.version });
+  }).pipe(Effect.provide(services.pipe(Layer.provide(registry)))),
+);

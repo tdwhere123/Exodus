@@ -74,7 +74,7 @@ async function issuePairUrl(
   const { stdout } = await run(
     NodeProcess.execPath,
     [
-      "apps/server/src/bin.ts",
+      "apps/server/src/composition/startup/bin.ts",
       "auth",
       "pairing",
       "create",

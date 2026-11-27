@@ -72,7 +72,7 @@ const waitForPort = Effect.fn("environment.waitForPort")(function* (port: number
 const runCli = (args: ReadonlyArray<string>) =>
   Effect.try({
     try: () => {
-      const result = NodeChildProcess.spawnSync("node", ["apps/server/src/bin.ts", ...args], {
+      const result = NodeChildProcess.spawnSync("node", ["apps/server/src/composition/startup/bin.ts", ...args], {
         cwd: REPO_ROOT,
         encoding: "utf8",
       });
@@ -141,7 +141,7 @@ export const startEnvironment = Effect.fn("environment.start")(function* (input:
       NodeChildProcess.spawn(
         "node",
         [
-          "apps/server/src/bin.ts",
+          "apps/server/src/composition/startup/bin.ts",
           "serve",
           "--host",
           "0.0.0.0",

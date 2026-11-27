@@ -57,7 +57,7 @@ test(
       run(
         process.execPath,
         [
-          "apps/server/src/bin.ts",
+          "apps/server/src/composition/startup/bin.ts",
           "thread",
           "start",
           project,

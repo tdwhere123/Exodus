@@ -51,19 +51,19 @@ import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { HttpRouter, HttpServer } from "effect/http";
 import { Rpc, RpcGroup, RpcServer, RpcSerialization } from "effect/rpc";
-import * as ServerEnvironment from "../src/environment/ServerEnvironment.ts";
-import * as SqlitePersistence from "../src/persistence/Sqlite.ts";
-import * as OrchestrationEventStore from "../src/persistence/OrchestrationEventStore.ts";
-import * as EventStore from "../src/orchestration-v2/journal/EventStore.ts";
-import * as EventSink from "../src/orchestration-v2/commit/EventSink.ts";
-import * as ProjectionStore from "../src/orchestration-v2/projection/ProjectionStore.ts";
-import * as ThreadManagementService from "../src/orchestration-v2/threads/ThreadManagementService.ts";
-import * as ProjectStore from "../src/orchestration-v2/projects/ProjectStore.ts";
-import * as ProjectService from "../src/project/ProjectService.ts";
-import * as ProjectEnrichmentService from "../src/project/ProjectEnrichmentService.ts";
-import * as OrchestrationHttp from "../src/orchestration-v2/transport/http.ts";
-import * as ServerHttp from "../src/http/http.ts";
-import { subscribeOrchestrationV2Thread, subscribeOrchestrationV2Shell } from "../src/ws/ws.ts";
+import * as ServerEnvironment from "../src/host/connection/endpoints/ServerEnvironment.ts";
+import * as SqlitePersistence from "../src/platform/sqlite/Sqlite.ts";
+import * as OrchestrationEventStore from "../src/platform/sqlite/OrchestrationEventStore.ts";
+import * as EventStore from "../src/execution/engine/journal/EventStore.ts";
+import * as EventSink from "../src/execution/engine/commit/EventSink.ts";
+import * as ProjectionStore from "../src/execution/engine/projection/ProjectionStore.ts";
+import * as ThreadManagementService from "../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ProjectStore from "../src/workspace/project/store/ProjectStore.ts";
+import * as ProjectService from "../src/workspace/project/store/ProjectService.ts";
+import * as ProjectEnrichmentService from "../src/workspace/project/store/ProjectEnrichmentService.ts";
+import * as OrchestrationHttp from "../src/transport/http/routes/orchestrationHttp.ts";
+import * as ServerHttp from "../src/transport/http/routes/http.ts";
+import { subscribeOrchestrationV2Thread, subscribeOrchestrationV2Shell } from "../src/transport/ws/ws.ts";
 import {
   measureHttpGet,
   openMeasuredWsClient,

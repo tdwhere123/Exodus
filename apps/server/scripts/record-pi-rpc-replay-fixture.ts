@@ -17,14 +17,14 @@ import {
   PI_REPLAY_ANY,
   PI_RPC_REPLAY_PROTOCOL,
   PiOrchestratorReplayHarness,
-} from "../test/orchestration-v2/testkit/PiAdapterV2.testkit.ts";
-import * as PiAdapterV2Testkit from "../test/orchestration-v2/testkit/PiAdapterV2.testkit.ts";
+} from "../test/testkit/provider/PiAdapterV2.testkit.ts";
+import * as PiAdapterV2Testkit from "../test/testkit/provider/PiAdapterV2.testkit.ts";
 import { PI_PROVIDER } from "@exodus/provider-pi/server";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import { provideDeterministicTestRuntime } from "../test/orchestration-v2/testkit/DeterministicRuntime.ts";
-import { ORCHESTRATOR_REPLAY_FIXTURES } from "../test/orchestration-v2/testkit/fixtures/index.ts";
-import { materializeFixtureInput } from "../test/orchestration-v2/testkit/fixtures/shared.ts";
-import { runOrchestratorV2ProviderReplayScenario } from "../test/orchestration-v2/testkit/ProviderReplayHarness.ts";
+import { provideDeterministicTestRuntime } from "../test/testkit/execution/DeterministicRuntime.ts";
+import { ORCHESTRATOR_REPLAY_FIXTURES } from "../test/testkit/provider/replays/index.ts";
+import { materializeFixtureInput } from "../test/testkit/provider/replays/shared.ts";
+import { runOrchestratorV2ProviderReplayScenario } from "../test/testkit/provider/ProviderReplayHarness.ts";
 import {
   checkpointWorkspace,
   makeCheckpointWorkspace,

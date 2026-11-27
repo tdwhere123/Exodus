@@ -8,7 +8,7 @@ import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version.ts";
 import rootPackageJson from "../../package.json" with { type: "json" };
 import packageJson from "./package.json" with { type: "json" };
-import { WeightedShardSequencer } from "./test/testUtils/weightedShardSequencer.ts";
+import { WeightedShardSequencer } from "./test/testkit/harness/weightedShardSequencer.ts";
 
 // NSIS install time tracks file count, not bytes.
 import {
@@ -112,7 +112,10 @@ export default mergeConfig(
         },
       ],
       // SEA embeds one entry; expose the history worker as a hidden subcommand.
-      entry: packBootstrap ? ["src/bin.ts"] : packExecutable ? ["src/binMain.ts"] : ["src/bin.ts"],
+      entry:
+        packExecutable && !packBootstrap
+          ? { binMain: "src/composition/startup/binMain.ts" }
+          : { bin: "src/composition/startup/bin.ts" },
       outDir: packBootstrap ? "dist-exe" : packExecutable ? cliAssetDir : "dist",
       sourcemap: !packExecutable,
       clean: true,
@@ -172,8 +175,8 @@ export default mergeConfig(
       fileParallelism: false,
       sequence: { sequencer: WeightedShardSequencer },
       setupFiles: [
-        "./test/testUtils/gitConfig.setup.ts",
-        "./test/testUtils/managedServiceEnv.setup.ts",
+        "./test/testkit/harness/gitConfig.setup.ts",
+        "./test/testkit/harness/managedServiceEnv.setup.ts",
       ],
       hookTimeout: 120_000,
       testTimeout: 120_000,
