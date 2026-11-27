@@ -12,7 +12,7 @@ All server-side legacy ADE runtime modules are isolated in this directory and as
 - [`PullRequestWatchService.ts`](./pull-request-watch/PullRequestWatchService.ts) — Stateful service managing `watch_pull_request` / `unwatch_pull_request` state per thread.
 - [`pullRequestWatch.ts`](./pull-request-watch/pullRequestWatch.ts) — Legacy PR watch formatting helpers and re-exports over workspace evaluation logic.
 - [`pullRequestWatchDelivery.ts`](./pull-request-watch/pullRequestWatchDelivery.ts) — Transaction helper writing legacy PR watch facts into the orchestration event store.
-- [`pullRequestWatchFacts.ts`](./pull-request-watch/pullRequestWatchFacts.ts) — `PullRequestWatchFactCommitParticipant` `Context.Reference` port and error types for transactional PR watch fact commits.
+- [`pullRequestWatchFacts.ts`](./pull-request-watch/pullRequestWatchFacts.ts) provides the fact batch passed to the transactional PR watch writer.
 
 ### `scheduled-tasks/schedule/` (7 modules)
 - [`Schedule.ts`](./scheduled-tasks/schedule/Schedule.ts) — Cron and interval next-run schedule computation.
@@ -39,11 +39,11 @@ All server-side legacy ADE runtime modules are isolated in this directory and as
 
 ## Active Consumers
 - **`composition/legacy/`** (server composition isolation boundary):
-  - [`legacyLayers.ts`](../composition/legacy/legacyLayers.ts) — Wires legacy orchestrator/worker hooks (`layerPullRequestWatchFactCommit`, `layerResourceCleanupProvided`), `layerScheduledTaskProvided`, `layerScratchThreadPromotionProvided`, `layerScheduledTaskWebhookOrigin`, `layerPullRequestWatch`, `layerPullRequestWatchReactor`, and `layerRelayDeliveryProof` onto server runtime startup.
+  - [`legacyLayers.ts`](../composition/legacy/legacyLayers.ts) wires PR watch facts and its reactor, scheduled tasks, scratch thread promotion, and resource cleanup into startup.
   - [`legacyRoutes.ts`](../composition/legacy/legacyRoutes.ts) — Registers `WebhookRoute.layer` with `RelayDeliveryProof.layer`.
   - [`legacyTransportHandlers.ts`](../composition/legacy/legacyTransportHandlers.ts) — Populates `transport/ws/` (`LegacyCollaborationRpcExtension`, `LegacyScratchThreadPromotionExtension`) and `transport/mcp/` (`LegacyOrchestratorScheduledTaskMcpExtension`, `LegacyThreadScheduledTaskMcpExtension`, `LegacyPullRequestWatchMcpExtension`) optional `Context.Reference` extension ports.
 - **`execution/engine/`** (legacy ADE thread/reaction runtime adapters):
-  - `Orchestrator.ts`, `commandRouter.ts`, `threadStop.ts`, `pullRequestLinks.ts` (`PullRequestWatchFactCommitParticipant`, `PullRequestWakeAuthorization`, `pullRequestWatch`)
+  - `Orchestrator.ts`, `commandRouter.ts`, `threadStop.ts`, `pullRequestLinks.ts` (`PullRequestWatchPort`)
   - `ResourceCleanupService.ts` (`ScheduledTaskService` optional cleanup extension)
 - **Pre-`F1i` `apps/web` & `packages/client-runtime`**:
   - `apps/web/src/components/settings/ScheduledTasksSettings.tsx`, `scheduledTasksSettings.logic.ts`
@@ -63,5 +63,5 @@ All server-side legacy ADE runtime modules are isolated in this directory and as
    - `apps/server/src/composition/legacy/**`
    - `apps/server/src/legacy-ade/**`
    - Optional legacy extension ports in `apps/server/src/transport/{ws,mcp}/` (`LegacyCollaborationRpcExtension`, `LegacyScratchThreadPromotionExtension`, `transport/mcp/access/legacyExtensions.ts`)
-   - Legacy `execution/engine/` hooks (`PullRequestWatchFactCommitParticipant`, `PullRequestWakeAuthorization`, `ResourceCleanupService` scheduled-task branch)
+   - Legacy `execution/engine/` hooks (`PullRequestWatchPort`, `ResourceCleanupService` scheduled-task branch)
    - `@exodus/contracts/legacy-ade` package contracts

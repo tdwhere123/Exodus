@@ -41,7 +41,6 @@ export {
   ThreadManagementError,
   type ThreadManagementServiceShape,
   ACTIVE_RUN_STATUSES,
-  isActiveRun,
   isTerminalRunStatus,
   latestRun,
   latestActiveRun,

@@ -40,13 +40,6 @@ export type TerminalRunStatus = Extract<
   "completed" | "failed" | "cancelled" | "interrupted" | "rolled_back"
 >;
 
-export const ACTIVE_RUN_STATUSES = [
-  "preparing",
-  "starting",
-  "running",
-  "waiting",
-] as const;
-
 export function isProviderSignOutPrompt(message: {
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;

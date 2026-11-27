@@ -1,10 +1,10 @@
 import { CommandId, ThreadId } from "@exodus/contracts/protocol/identity";
-import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import {
+  OrchestratorMcpFailure,
   type ThreadMetadataMcpAction,
   type ThreadMetadataMcpUpdateInput,
   type ThreadMetadataMcpUpdateResult,
-} from "@exodus/contracts/legacy-ade";
+} from "@exodus/contracts/protocol/mcp";
 import type { OrchestrationV2AppThread, OrchestrationV2Command } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";

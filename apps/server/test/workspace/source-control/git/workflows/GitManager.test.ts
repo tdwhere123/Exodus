@@ -1,4 +1,4 @@
-import { layerWorkspaceThreadRecords } from "../../../../../src/composition/runtime/runtimeLayer.ts";
+import { layerWorkspaceThreadRecords } from "../../../../../src/composition/runtime/runtimePorts.ts";
 import { WorkspaceTextGeneration } from "../../../../../src/workspace/source-control/forge/workspaceTextGeneration.ts";
 import * as BackgroundPolicy from "../../../../../src/host/perception/BackgroundPolicy.ts";
 import * as VcsStatusBroadcaster from "../../../../../src/workspace/source-control/git/status/VcsStatusBroadcaster.ts";

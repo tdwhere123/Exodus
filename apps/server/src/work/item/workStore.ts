@@ -13,22 +13,21 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import type { ExecutionSnapshotId } from "@exodus/contracts/execution";
-import { SourceOwner, SourceRevisionRef } from "@exodus/contracts/source";
-import {
+import type { SourceRevisionRef } from "@exodus/contracts/source";
+import type {
   WorkAttempt,
   WorkDeliveryProjection,
   WorkItem,
-  type WorkAttemptTerminalOutcome,
-  type WorkLaunchMode,
-  type WorkOrigin,
+  WorkAttemptTerminalOutcome,
+  WorkLaunchMode,
+  WorkOrigin,
 } from "@exodus/contracts/work";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+import type * as Schema from "effect/Schema";
 import type { SqlError } from "effect/sql/SqlError";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
-
 import {
   type WorkStateError,
   appendRetryAttempt,
@@ -44,82 +43,16 @@ import {
   waitForUnknownDispatch,
 } from "./workState.ts";
 import { blockedEffectReason, teardownEffects } from "../../execution/recovery/startupBarriers.ts";
-
-interface WorkItemRow {
-  readonly workItemId: string;
-  readonly title: string | null;
-  readonly goal: string;
-  readonly completionCondition: string;
-  readonly originConversationId: string | null;
-  readonly originBindingId: string | null;
-  readonly originMessageId: string | null;
-  readonly originInitiatorKind: string;
-  readonly originInitiatorBotId: string | null;
-  readonly originDeliveryId: string | null;
-  readonly workflowRunId: string | null;
-  readonly workflowStepName: string | null;
-  readonly originAudienceJson: string;
-  readonly responsibleBotId: string;
-  readonly projectId: string | null;
-  readonly status: string;
-  readonly waitingReason: string | null;
-  readonly currentAttemptId: string | null;
-  readonly resultSourceId: string | null;
-  readonly resultSourceRevision: number | null;
-  readonly artifactsJson: string;
-  readonly version: number;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-}
-
-interface WorkAttemptRow {
-  readonly attemptId: string;
-  readonly workItemId: string;
-  readonly attemptOrdinal: number;
-  readonly bindingId: string;
-  readonly childThreadId: string;
-  readonly launchMode: string;
-  readonly parentRunId: string | null;
-  readonly delegatedTaskId: string | null;
-  readonly runId: string | null;
-  readonly executionSnapshotId: string | null;
-  readonly phase: string;
-  readonly terminalOutcome: string | null;
-  readonly resultSourceId: string | null;
-  readonly resultSourceRevision: number | null;
-  readonly failureReason: string | null;
-  readonly isArchivedLateResult: number;
-  readonly version: number;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-}
-
-interface WorkDeliveryRow {
-  readonly deliveryId: string;
-  readonly workItemId: string;
-  readonly attemptId: string;
-  readonly targetConversationId: string | null;
-  readonly targetBindingId: string | null;
-  readonly kind: string;
-  readonly resultSourceId: string | null;
-  readonly resultSourceRevision: number | null;
-  readonly publishedAt: string;
-  readonly uiDeliveredAt: string | null;
-  readonly userViewedAt: string | null;
-  readonly observedByRunId: string | null;
-  readonly observedAt: string | null;
-  readonly version: number;
-}
-
-const SourceOwnerJson = Schema.fromJsonString(SourceOwner);
-const SourceArtifactsJson = Schema.fromJsonString(Schema.Array(SourceRevisionRef));
-const decodeAudienceJson = Schema.decodeUnknownEffect(SourceOwnerJson);
-const encodeAudienceJson = Schema.encodeEffect(SourceOwnerJson);
-const decodeArtifactsJson = Schema.decodeUnknownEffect(SourceArtifactsJson);
-const encodeArtifactsJson = Schema.encodeEffect(SourceArtifactsJson);
-const decodeWorkItem = Schema.decodeUnknownEffect(WorkItem);
-const decodeWorkAttempt = Schema.decodeUnknownEffect(WorkAttempt);
-const decodeWorkDelivery = Schema.decodeUnknownEffect(WorkDeliveryProjection);
+import {
+  encodeArtifactsJson,
+  encodeAudienceJson,
+  toWorkAttempt,
+  toWorkDelivery,
+  toWorkItem,
+  type WorkAttemptRow,
+  type WorkDeliveryRow,
+  type WorkItemRow,
+} from "./workRowCodec.ts";
 
 const WORK_ITEM_COLUMNS = `work_item_id AS workItemId, title, goal, completion_condition AS completionCondition, origin_conversation_id AS originConversationId, origin_binding_id AS originBindingId, origin_message_id AS originMessageId, origin_initiator_kind AS originInitiatorKind, origin_initiator_bot_id AS originInitiatorBotId, origin_delivery_id AS originDeliveryId, workflow_run_id AS workflowRunId, workflow_step_name AS workflowStepName, origin_audience_json AS originAudienceJson, responsible_bot_id AS responsibleBotId, project_id AS projectId, status, waiting_reason AS waitingReason, current_attempt_id AS currentAttemptId, result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision, artifacts_json AS artifactsJson, version, created_at AS createdAt, updated_at AS updatedAt`;
 
@@ -145,9 +78,6 @@ const workDeliveryChange = (value: WorkDeliveryProjection): DomainProjectionChan
 const resolveNow = (now?: IsoDateTime): Effect.Effect<IsoDateTime> =>
   now === undefined ? Effect.map(DateTime.now, DateTime.formatIso) : Effect.succeed(now);
 
-const toResultRef = (sourceId: string | null, revision: number | null) =>
-  sourceId === null ? null : { sourceId, revision };
-
 const requireEntity = <A>(value: A | undefined): Effect.Effect<A, WorkStateError> =>
   value === undefined
     ? Effect.fail({ _tag: "target_invalidated" as const })
@@ -159,56 +89,6 @@ const requireAttemptAndItem = Effect.fnUntraced(function* (attemptId: WorkAttemp
   const workItem = yield* requireEntity(yield* readWorkItemInTx(attempt.workItemId));
   return { attempt, workItem };
 });
-
-const toWorkItem = Effect.fn("ExodusWorkStore.toWorkItem")(function* (row: WorkItemRow) {
-  const audience = yield* decodeAudienceJson(row.originAudienceJson);
-  const artifacts = yield* decodeArtifactsJson(row.artifactsJson);
-  const { originInitiatorKind: kind } = row;
-  const initiator =
-    kind === "bot"
-      ? { kind, botId: row.originInitiatorBotId }
-      : kind === "automation"
-        ? { kind, deliveryId: row.originDeliveryId }
-        : kind === "workflow_step"
-          ? { kind, runId: row.workflowRunId, stepName: row.workflowStepName }
-          : { kind };
-  return yield* decodeWorkItem({
-    workItemId: row.workItemId,
-    title: row.title,
-    goal: row.goal,
-    completionCondition: row.completionCondition,
-    origin: {
-      conversationId: row.originConversationId,
-      bindingId: row.originBindingId,
-      messageId: row.originMessageId,
-      initiator,
-      audience,
-    },
-    responsibleBotId: row.responsibleBotId,
-    projectId: row.projectId,
-    currentAttemptId: row.currentAttemptId,
-    result: toResultRef(row.resultSourceId, row.resultSourceRevision),
-    artifacts,
-    status: row.status,
-    ...(row.status === "waiting" ? { waitingReason: row.waitingReason } : {}),
-    version: row.version,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  });
-}, Effect.orDie);
-
-const toWorkAttempt = (row: WorkAttemptRow) =>
-  decodeWorkAttempt({
-    ...row,
-    result: toResultRef(row.resultSourceId, row.resultSourceRevision),
-    isArchivedLateResult: row.isArchivedLateResult === 1,
-  }).pipe(Effect.orDie);
-
-const toWorkDelivery = (row: WorkDeliveryRow) =>
-  decodeWorkDelivery({
-    ...row,
-    result: toResultRef(row.resultSourceId, row.resultSourceRevision),
-  }).pipe(Effect.orDie);
 
 const insertWorkAttemptRow = Effect.fn("ExodusWorkStore.insertAttempt")(function* (
   attempt: WorkAttempt,

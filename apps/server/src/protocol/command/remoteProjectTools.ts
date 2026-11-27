@@ -114,14 +114,6 @@ export const RemoteProjectListTool = Tool.make(ProjectListToolName, {
   failureMode: "return" as const,
 });
 
-export const RemoteProjectCreateTool = Tool.make(ProjectCreateToolName, {
-  description: ProjectCreateDescription,
-  parameters: ProjectCreateParameters,
-  success: ProjectCreateSuccess,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return" as const,
-});
-
 export const RemoteThreadLaunchTool = Tool.make(ThreadLaunchToolName, {
   description: ThreadLaunchDescription,
   parameters: ThreadLaunchParameters,

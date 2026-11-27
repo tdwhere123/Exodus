@@ -49,7 +49,7 @@ function buildSecretProviderConfigGuards(): ReadonlyMap<string, (value: unknown)
   return guards;
 }
 
-export const settingsDriverMetadata: SettingsDriverMetadata = {
+const settingsDriverMetadata: SettingsDriverMetadata = {
   providerSecretFields: buildProviderSecretFields(),
   sourceControlHostSecretFields: buildSourceControlHostSecretFields(),
   secretProviderConfigGuards: buildSecretProviderConfigGuards(),

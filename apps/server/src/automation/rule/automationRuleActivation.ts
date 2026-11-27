@@ -18,7 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { listActiveSourceDisclosuresInTx } from "../../access/disclosure/sourceDisclosureStore.ts";
 import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
-import { workerToolPolicy } from "../../work/attempt/workAdmission.ts";
+import { workerToolPolicy } from "../../work/attempt/workerToolPolicy.ts";
 import { readSubscriptionInTx } from "../../observation/truth/observationStore.ts";
 import { isSupportedObservationSourceKind, unsupportedSourceKindError } from "../../observation/subscription/sourceKindSupport.ts";
 

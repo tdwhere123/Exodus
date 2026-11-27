@@ -19,9 +19,7 @@ import {
 import * as PullRequestWatchReactor from "../../legacy-ade/pull-request-watch/PullRequestWatchReactor.ts";
 import { writePullRequestWatchFactsInTx } from "../../legacy-ade/pull-request-watch/pullRequestWatchDelivery.ts";
 import { PullRequestWatchFactBatch } from "../../legacy-ade/pull-request-watch/pullRequestWatchFacts.ts";
-import * as PullRequestWatchService from "../../legacy-ade/pull-request-watch/PullRequestWatchService.ts";
 import * as ScheduledTaskService from "../../legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
-import * as RelayDeliveryProof from "../../legacy-ade/scheduled-tasks/webhook/RelayDeliveryProof.ts";
 import * as ScratchThreadPromotion from "../../legacy-ade/threads/ScratchThreadPromotion.ts";
 import * as OrchestrationEventStore from "../../platform/sqlite/OrchestrationEventStore.ts";
 import * as RuntimeLayer from "../runtime/runtimeLayer.ts";
@@ -59,7 +57,7 @@ export const layerPullRequestWatchFactCommit = Layer.effect(
   ),
 ).pipe(Layer.provide(RuntimeLayer.layerEventInfrastructure));
 
-export const layerScheduledTaskWebhookOrigin = Layer.effect(
+const layerScheduledTaskWebhookOrigin = Layer.effect(
   ScheduledTaskService.ScheduledTaskWebhookOrigin,
   Effect.gen(function* () {
     const secrets = yield* ServerSecretStore.ServerSecretStore;
@@ -82,7 +80,7 @@ export const layerScheduledTaskWebhookOrigin = Layer.effect(
   }),
 );
 
-export const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
+const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       RuntimeLayer.layerThreadLaunchProvided,
@@ -94,7 +92,7 @@ export const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
   RuntimeLayer.withRuntimeInfrastructure,
 );
 
-export const layerScratchThreadPromotionProvided = ScratchThreadPromotion.layer.pipe(
+const layerScratchThreadPromotionProvided = ScratchThreadPromotion.layer.pipe(
   Layer.provide(
     Layer.merge(RuntimeLayer.layerThreadManagementProvided, layerScheduledTaskProvided).pipe(
       Layer.provideMerge(RuntimeLayer.layerProjectService),
@@ -120,11 +118,9 @@ export const layerScheduledTaskCleanup = Layer.effect(
   ),
 );
 
-export const layerResourceCleanupProvided = ResourceCleanupService.layer.pipe(
+const layerResourceCleanupProvided = ResourceCleanupService.layer.pipe(
   Layer.provide(layerScheduledTaskCleanup.pipe(Layer.provide(layerScheduledTaskProvided))),
 );
-
-export const layerPullRequestWatch = PullRequestWatchService.layer;
 
 export const layerPullRequestWatchReactor = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -132,8 +128,6 @@ export const layerPullRequestWatchReactor = Layer.effectDiscard(
     yield* service.start();
   }),
 ).pipe(Layer.provide(PullRequestWatchReactor.layer));
-
-export const layerRelayDeliveryProof = RelayDeliveryProof.layer;
 
 export const layerProductionWithLegacy = RuntimeLayer.layerProduction.pipe(
   Layer.provideMerge(

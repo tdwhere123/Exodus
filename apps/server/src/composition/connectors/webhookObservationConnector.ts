@@ -26,7 +26,7 @@ const decodeWebhookConfig = Schema.decodeUnknownOption(
 );
 const webhookKind = BUILTIN_OBSERVATION_SOURCE_KINDS.webhook;
 
-export const webhookObservationConnector: WebhookObservationConnectorContract = {
+const webhookObservationConnector: WebhookObservationConnectorContract = {
   normalizeWebhookTarget: (hookId) => webhookSourceDefinition.normalizeTarget({ hookId }),
   evaluateSubscriptionDelivery: ({
     subscription,

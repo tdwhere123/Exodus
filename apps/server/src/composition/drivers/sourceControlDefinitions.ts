@@ -6,7 +6,6 @@ import * as GitLabDriver from "@exodus/source-control-gitlab/server/driver";
 
 export {
   changeRequestsClosedBy,
-  isChangeRequestCloseCommand,
   sourceControlDefinitions,
 } from "../../workspace/source-control/forge/sourceControlDefinitions.ts";
 

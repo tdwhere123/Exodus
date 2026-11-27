@@ -60,6 +60,7 @@ import * as RuntimePolicy from "../../../src/execution/engine/projects/RuntimePo
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as PullRequestSyncReactor from "../../../src/execution/engine/reactions/PullRequestSyncReactor.ts";
 import * as RuntimeLayer from "../../../src/composition/runtime/runtimeLayer.ts";
+import { layerWorkspaceThreadRecords } from "../../../src/composition/runtime/runtimePorts.ts";
 import { layerReaderDatabase } from "../sqlite/SqliteRouting.ts";
 import * as Preview from "../../../src/workspace/preview/session/Manager.ts";
 import * as ManagedProjectFolders from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
@@ -299,7 +300,7 @@ const wrapTrackedServices = Effect.fn("ProjectlessDeAde.makeInstrumentedRuntime"
     Layer.provideMerge(WorktreeSetupTracker.layer),
     Layer.provideMerge(Layer.mock(TextGeneration)({})),
     Layer.provideMerge(Layer.mock(WorkspaceTextGeneration)({ getProviders: Effect.succeed([]) })),
-    Layer.provideMerge(RuntimeLayer.layerWorkspaceThreadRecords),
+    Layer.provideMerge(layerWorkspaceThreadRecords),
     Layer.provideMerge(layerVcsCore),
   );
 

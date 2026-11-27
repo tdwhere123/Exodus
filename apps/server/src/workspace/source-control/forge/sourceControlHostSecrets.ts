@@ -1,7 +1,6 @@
 import {
   isSecretReference,
   secretReferencesInSettings,
-  secretSettingsFields,
   type ServerSettings,
 } from "@exodus/contracts/host";
 import type { SecretReference } from "@exodus/contracts/access";
@@ -9,31 +8,7 @@ import type * as SecretResolver from "@exodus/secret-provider-core/server/Secret
 import * as Effect from "effect/Effect";
 
 import { resolveSettingsSecrets } from "../../../access/secrets/settingsSecretValue.ts";
-import {
-  readSecretFieldValues,
-  sourceControlHostSecretName,
-  writeSecretFieldValues,
-  type SourceControlHostSecretSlot,
-} from "../../../host/settings/settingsSecrets.ts";
-
 import { sourceControlDefinitions } from "./sourceControlDefinitions.ts";
-
-export {
-  readSecretFieldValues,
-  sourceControlHostSecretName,
-  writeSecretFieldValues,
-  type SourceControlHostSecretSlot,
-};
-
-export const SOURCE_CONTROL_HOST_SECRET_FIELDS: ReadonlyMap<
-  string,
-  ReadonlyArray<string>
-> = new Map(
-  sourceControlDefinitions.definitions.flatMap((definition) => {
-    const fields = definition.settings ? secretSettingsFields(definition.settings) : [];
-    return fields.length > 0 ? [[definition.kind, fields] as const] : [];
-  }),
-);
 
 type SourceControlHostsSettings = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 

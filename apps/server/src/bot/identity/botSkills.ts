@@ -39,7 +39,7 @@ const toBotSkillConfig = (row: {
     updatedAt: row.updatedAt,
   }).pipe(Effect.orDie);
 
-export { discoveredSkillsFromProviders, readBotSkillCatalog } from "@exodus/shared/exodusSkills";
+export { discoveredSkillsFromProviders } from "@exodus/shared/exodusSkills";
 
 export function resolveBotSkills(input: {
   readonly discovered: ReadonlyArray<DiscoveredBotSkill>;

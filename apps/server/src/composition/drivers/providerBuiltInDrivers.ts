@@ -1,4 +1,4 @@
-import { PiDriver, type PiDriverEnv } from "@exodus/provider-pi/server";
+import { PiAdapterV2Driver, PiDriver, type PiDriverEnv } from "@exodus/provider-pi/server";
 import { resolvePiAgentDirectories } from "@exodus/provider-pi/server/usage";
 import type {
   AnyProviderDriver,
@@ -7,6 +7,7 @@ import type {
 import * as Layer from "effect/Layer";
 import type * as Path from "effect/Path";
 
+import { StrictForkCutProvider } from "../../execution/engine/continuity/StrictForkCutProvider.ts";
 import {
   ProviderDriversRef,
   UsageDriversRef,
@@ -52,3 +53,7 @@ export function resolveManagedProviderSessionDirectories(
 ): ReadonlyArray<string> {
   return [resolvePiAgentDirectories({}, baseDir, path).sessionDir];
 }
+
+export const layerStrictForkCutProvider = Layer.succeed(StrictForkCutProvider, {
+  proveStrictForkCut: PiAdapterV2Driver.proveStrictForkCut,
+});

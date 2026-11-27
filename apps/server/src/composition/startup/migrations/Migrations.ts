@@ -151,7 +151,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
 
 export const BUILD_MIGRATION_HEAD = migrationHead;
 
-export const sqliteMigrator: SqliteMigratorContract = {
+const sqliteMigrator: SqliteMigratorContract = {
   buildMigrationHead: BUILD_MIGRATION_HEAD,
   migrationHistoryConflicts,
   hasPendingMigrations,

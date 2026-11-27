@@ -74,7 +74,7 @@ import { Workflows } from "../../../src/workflow/run/Workflows.ts";
 import { TaskFolders } from "../../../src/workspace/files/fs/TaskFolders.ts";
 import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
 import { layerCommandHandlers } from "../../../src/composition/runtime/CommandDispatch.ts";
-import { layerWorkerSnapshotAccess } from "../../../src/composition/runtime/runtimeLayer.ts";
+import { layerWorkerSnapshotAccess } from "../../../src/composition/runtime/runtimePorts.ts";
 import {
   grantProject,
   mainCaller,

@@ -1,0 +1,110 @@
+import * as HostProcess from "@exodus/shared/HostProcess";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+
+import { HtmlPreviewBrowser } from "../../content/artifact/HtmlRender.ts";
+import { HtmlProjectFiles } from "../../content/artifact/projectFiles.ts";
+import { AssetFavicon, AssetTurnItems, AssetWorkspace } from "../../content/media/assetWorkspace.ts";
+import { SpeechTextGeneration } from "../../content/media/speech/lexicon/postProcessing.ts";
+import { OrchestratorV2 } from "../../execution/engine/commands/router/Orchestrator.ts";
+import * as ProviderRegistry from "../../execution/provider/registry/ProviderRegistry.ts";
+import * as TextGeneration from "../../execution/provider/text-generation/TextGeneration.ts";
+import * as ServerConfig from "../../platform/config/ServerConfig.ts";
+import { resolveRootCliCommand } from "../../platform/lifecycle/invocation.ts";
+import * as WorkspacePaths from "../../workspace/files/fs/WorkspacePaths.ts";
+import * as PreviewBrowser from "../../workspace/preview/browser/PreviewBrowser.ts";
+import * as PreviewBrowserHost from "../../workspace/preview/browser/PreviewBrowserHost.ts";
+import * as ManagedProjectFolders from "../../workspace/project/store/ManagedProjectFolders.ts";
+import * as ProjectFaviconResolver from "../../workspace/project/store/ProjectFaviconResolver.ts";
+import * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
+import { WorkspaceTextGeneration } from "../../workspace/source-control/forge/workspaceTextGeneration.ts";
+
+export const layerWorkspaceTextGeneration = Layer.effect(
+  WorkspaceTextGeneration,
+  Effect.gen(function* () {
+    const text = yield* TextGeneration.TextGeneration;
+    const providers = yield* ProviderRegistry.ProviderRegistry;
+    return {
+      getProviders: providers.getProviders,
+      generateCommitMessage: text.generateCommitMessage,
+      generatePrContent: text.generatePrContent,
+      generateReviewGuide: text.generateReviewGuide,
+    };
+  }),
+);
+
+export const layerSpeechTextGeneration = Layer.effect(
+  SpeechTextGeneration,
+  Effect.gen(function* () {
+    const text = yield* TextGeneration.TextGeneration;
+    const providers = yield* ProviderRegistry.ProviderRegistry;
+    return {
+      getProviders: providers.getProviders,
+      generateTranscriptionPostProcessing: text.generateTranscriptionPostProcessing,
+    };
+  }),
+);
+
+export const layerAssetTurnItems = Layer.effect(AssetTurnItems, OrchestratorV2);
+
+export const layerAssetFavicon = Layer.effect(
+  AssetFavicon,
+  ProjectFaviconResolver.ProjectFaviconResolver,
+);
+
+export const layerAssetWorkspace = Layer.effect(
+  AssetWorkspace,
+  Effect.gen(function* () {
+    const paths = yield* WorkspacePaths.WorkspacePaths;
+    return {
+      normalizeWorkspaceRoot: paths.normalizeWorkspaceRoot,
+      resolveRelativePathWithinRoot: paths.resolveRelativePathWithinRoot,
+      optionOnNotFound: ProjectFaviconResolver.optionOnNotFound,
+    };
+  }),
+);
+
+export const layerHtmlPreviewBrowser = Layer.effect(
+  HtmlPreviewBrowser,
+  Effect.gen(function* () {
+    const browser = yield* PreviewBrowser.PreviewBrowser;
+    const config = yield* ServerConfig.ServerConfig;
+    // Keep Chrome sandboxed unless explicitly disabled; sudo resets environment variables.
+    const noSandbox = PreviewBrowserHost.sandboxDisabled(yield* HostProcess.Environment);
+    const setupCommand = yield* resolveRootCliCommand(PreviewBrowserHost.SETUP_SUBCOMMAND, [
+      "--base-dir",
+      config.baseDir,
+    ]);
+    const services = yield* Effect.context<
+      Effect.Services<ReturnType<typeof PreviewBrowserHost.diagnoseLaunchFailure>>
+    >();
+    const diagnoseLaunchFailure = Effect.fn("HtmlPreviewBrowser.diagnoseLaunchFailure")(
+      (input: { readonly executable: string; readonly output: string }) =>
+        PreviewBrowserHost.diagnoseLaunchFailure({ ...input, setupCommand }).pipe(
+          Effect.provideContext(services),
+        ),
+    );
+    return {
+      installed: browser.installed,
+      executable: browser.executable,
+      noSandbox,
+      diagnoseLaunchFailure,
+    };
+  }),
+);
+
+export const layerHtmlProjectFiles = Layer.effect(
+  HtmlProjectFiles,
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const path = yield* Path.Path;
+    const projects = yield* ProjectStore.ProjectStoreV2;
+    const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+    return {
+      scratchRoot: ManagedProjectFolders.scratchFolderRoot(config.baseDir, path),
+      isScratchProject: folders.isScratchProject,
+      getProject: projects.get,
+    };
+  }),
+);

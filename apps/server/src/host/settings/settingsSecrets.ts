@@ -40,7 +40,7 @@ export function readSecretFieldValues(
   );
 }
 
-export function writeSecretFieldValues(
+function writeSecretFieldValues(
   original: unknown,
   values: ReadonlyArray<readonly [serverHost: string | null, value: string]>,
 ): unknown {

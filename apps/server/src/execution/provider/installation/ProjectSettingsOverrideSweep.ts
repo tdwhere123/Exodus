@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
 import * as Settings from "../../../host/settings/serverSettings.ts";
 
-export function deletedProjectOverridePatch(entry: ProjectSettingsOverrides | undefined) {
+function deletedProjectOverridePatch(entry: ProjectSettingsOverrides | undefined) {
   // Keep cleanup policy for deleted threads; omitting providerInstances would preserve obsolete references in the merge.
   return entry?.worktreeCleanup !== undefined
     ? { worktreeCleanup: entry.worktreeCleanup, providerInstances: {} }

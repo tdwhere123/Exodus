@@ -1,4 +1,4 @@
-import { layerSnapshotPersonaVersions } from "../../../src/composition/runtime/runtimeLayer.ts";
+import { layerSnapshotPersonaVersions } from "../../../src/composition/runtime/runtimePorts.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

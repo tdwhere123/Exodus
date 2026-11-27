@@ -20,7 +20,6 @@ export {
   SERVICE_STATE_FILE,
   compareExactServiceVersions,
   decodeServiceState,
-  decodeServiceUpdate,
   isExactServiceVersion,
   isSupportedLauncherProtocol,
   parseServiceState,

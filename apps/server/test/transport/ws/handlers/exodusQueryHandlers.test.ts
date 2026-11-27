@@ -1,4 +1,4 @@
-import { layerRichContentSources } from "../../../../src/composition/runtime/runtimeLayer.ts";
+import { layerRichContentSources } from "../../../../src/composition/runtime/runtimePorts.ts";
 import { assert, expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,

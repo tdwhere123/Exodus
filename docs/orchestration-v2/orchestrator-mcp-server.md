@@ -569,10 +569,10 @@ orchestration_error
 
 ## Code Ownership
 
-- Shared schemas: `packages/contracts/src/orchestration/orchestratorMcp.ts` and
-  `packages/contracts/src/orchestration/threadMetadataMcp.ts`
-- MCP services: `apps/server/src/mcp/OrchestratorMcpService.ts` and the focused
-  `apps/server/src/mcp/ThreadMetadataMcpService.ts`
+- Shared schemas live in `packages/contracts/src/protocol/mcp/`, including
+  `threadMetadataMcp.ts`.
+- The MCP services live in `apps/server/src/transport/mcp/services/`, including
+  `OrchestratorMcpService.ts` and `ThreadMetadataMcpService.ts`.
 - Tool definitions and handlers:
   `apps/server/src/mcp/toolkits/orchestrator/`
 - HTTP registration and authentication:

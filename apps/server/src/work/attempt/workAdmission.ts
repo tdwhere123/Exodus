@@ -17,23 +17,17 @@ import type { ServerProvider } from "@exodus/contracts/host";
 import { GrantBotProjectCommand, type ExecutionCallerContext } from "@exodus/contracts/access";
 import { MessageId as OriginMessageId } from "@exodus/contracts/conversation";
 import {
-  ToolId,
   ExplicitPiModelSelection,
   type ExecutionDisclosureRef,
   type SkillId,
 } from "@exodus/contracts/execution";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
-import type {
-  StartWorkerPayload,
-  WorkOrigin,
-  WorkLaunchMode,
-  WorkItem,
-} from "@exodus/contracts/work";
+import type { StartWorkerPayload, WorkItem, WorkLaunchMode, WorkOrigin } from "@exodus/contracts/work";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
-import { canonicalizeToolId } from "@exodus/provider-core/server/toolCeiling";
 import type { DiscoveredBotSkill } from "@exodus/shared/exodusSkills";
 import * as Context from "effect/Context";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -42,9 +36,11 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
-import { executionCallerConversationId } from "../../access/disclosure/SourceAuthorization.ts";
-import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
+import {
+  executionCallerConversationId,
+  type SourceAuthorization,
+} from "../../access/disclosure/SourceAuthorization.ts";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { ProjectStoreV2 } from "../../workspace/project/store/ProjectStore.ts";
 import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
@@ -52,7 +48,6 @@ import { ProviderInstanceRegistry } from "../../execution/provider/registry/Prov
 import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
 import { requireActiveBot } from "../../protocol/command/CommandPreconditions.ts";
 import { grantBotProject } from "../../access/project-grants/ProjectGrants.ts";
-import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { workerDelegationCommandId, workerSnapshotId } from "../../execution/binding/DispatchEffect.ts";
 import {
   executionDispatchSelection,
@@ -66,6 +61,7 @@ import {
   appendRetryAttemptInTx,
   createWorkItemWithInitialAttemptInTx,
 } from "../item/workStore.ts";
+import { workerToolPolicy } from "./workerToolPolicy.ts";
 
 export interface WorkBotParticipantShape {
   readonly readBotById: (
@@ -226,21 +222,6 @@ export const hasWorkerGrant = Effect.fn("WorkerAdmission.hasGrant")(function* (
   `;
   return grant !== undefined;
 });
-
-export function workerToolPolicy(
-  projectId: ProjectId | null,
-  requestedIds: readonly ToolId[] | undefined,
-) {
-  const allowedTools =
-    projectId === null
-      ? ["tool_search"]
-      : ["tool_search", "read", "write", "edit", "grep", "find", "ls", "bash"];
-  const requested = requestedIds?.map(canonicalizeToolId);
-
-  return allowedTools
-    .filter((id) => requested?.includes(canonicalizeToolId(id)) ?? true)
-    .map((id) => ToolId.make(id));
-}
 
 const prepareIsolatedWorkerWorkspace = Effect.fn("WorkerAdmission.prepareIsolatedWorkspace")(
   function* (
@@ -409,10 +390,7 @@ export const prepareWorkerAttempt = Effect.fn("WorkerAdmission.prepareAttempt")(
   }
   const parent = yield* resolveParent(origin, actor, payload.parentRunId, retry);
   const botParticipant = yield* WorkBotParticipant;
-  const bot = yield* botParticipant.readBotById(
-    yield* SqlClient.SqlClient,
-    payload.responsibleBotId,
-  );
+  const bot = yield* botParticipant.readBotById(yield* SqlClient.SqlClient, payload.responsibleBotId);
   if (bot?.lifecycle !== "active") return yield* Effect.fail(invalidated);
 
   const attemptId = WorkAttemptId.make(uuidV4Unsafe());

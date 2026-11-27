@@ -6,10 +6,10 @@ import {
   NonNegativeInt,
   ThreadId,
   TrimmedNonEmptyString,
-} from "../protocol/identity/baseSchemas.ts";
-import { ThreadLinkedPullRequest } from "../workspace/source-control/pull-request/threadPullRequest.ts";
-import { ThreadTitleRegeneration } from "../execution/engine/threads/threadTitle.ts";
-import { hasOnlyPairedSurrogates } from "../protocol/mcp/orchestratorMcpCommon.ts";
+} from "../identity/baseSchemas.ts";
+import { ThreadLinkedPullRequest } from "../../workspace/source-control/pull-request/threadPullRequest.ts";
+import { ThreadTitleRegeneration } from "../../execution/engine/threads/threadTitle.ts";
+import { hasOnlyPairedSurrogates } from "./orchestratorMcpCommon.ts";
 
 const ThreadMetadataTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512)).annotate({
   description: "New concise display title. Required only when action is rename.",
@@ -25,7 +25,7 @@ const ThreadMetadataClientRequestId = TrimmedNonEmptyString.check(Schema.isMaxLe
   )
   .annotate({ description: "Stable idempotency key to reuse when retrying this mutation." });
 
-export const ThreadMetadataMcpAction = Schema.Literals(["rename", "regenerate_title"]);
+const ThreadMetadataMcpAction = Schema.Literals(["rename", "regenerate_title"]);
 export type ThreadMetadataMcpAction = typeof ThreadMetadataMcpAction.Type;
 
 export const ThreadMetadataMcpUpdateInput = Schema.Struct({

@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 
-import { ThreadMetadataMcpUpdateInput } from "../../src/legacy-ade/threadMetadataMcp.ts";
+import { ThreadMetadataMcpUpdateInput } from "../../../src/protocol/mcp/threadMetadataMcp.ts";
 
 const decodeUpdate = Schema.decodeUnknownSync(ThreadMetadataMcpUpdateInput);
 

@@ -213,7 +213,7 @@ export const holdServerOwnershipLock = Effect.fn("holdServerOwnershipLock")(func
   );
 });
 
-export const holdDatabaseOwnershipLock: DatabaseOwnershipLockFn = Effect.fn(
+const holdDatabaseOwnershipLock: DatabaseOwnershipLockFn = Effect.fn(
   "ServerOwnership.holdDatabaseOwnershipLock",
 )(function* (statePath: string) {
   yield* holdServerOwnershipLock(statePath).pipe(

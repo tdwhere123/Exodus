@@ -53,7 +53,7 @@ export interface BotLifecycleParticipantsShape {
   };
 }
 
-export const defaultBotLifecycleParticipants: BotLifecycleParticipantsShape = {
+const defaultBotLifecycleParticipants: BotLifecycleParticipantsShape = {
   onArchiveInTx: {
     inspectObservationDependencies: () => Effect.succeed({ subscriptions: [], rules: [] }),
     pauseObservationRules: () => Effect.void,

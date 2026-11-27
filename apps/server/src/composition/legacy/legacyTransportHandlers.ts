@@ -39,7 +39,7 @@ import { withVisibleWebhookUrls } from "../../transport/ws/session/rpcSessionSet
 import * as ProjectService from "../../workspace/project/store/ProjectService.ts";
 import * as GitVcsDriver from "../../workspace/source-control/git/driver/GitVcsDriver.ts";
 
-export const layerLegacyCollaborationWsExtension = Layer.effect(
+const layerLegacyCollaborationWsExtension = Layer.effect(
   LegacyCollaborationRpcExtension,
   Effect.gen(function* () {
     const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
@@ -78,7 +78,7 @@ export const layerLegacyCollaborationWsExtension = Layer.effect(
   }),
 );
 
-export const layerLegacyScratchPromotionWsExtension = Layer.effect(
+const layerLegacyScratchPromotionWsExtension = Layer.effect(
   LegacyScratchThreadPromotionExtension,
   Effect.gen(function* () {
     const scratchThreadPromotion = yield* ScratchThreadPromotion.ScratchThreadPromotion;
@@ -224,7 +224,7 @@ export const layerThreadScheduledTaskMcpExtension = Layer.effect(
   }),
 );
 
-export const layerPullRequestWatchMcpExtension = Layer.effect(
+const layerPullRequestWatchMcpExtension = Layer.effect(
   LegacyPullRequestWatchMcpExtension,
   Effect.map(PullRequestWatchService.PullRequestWatchService, (service) => ({
     setWatching: service.setWatching,

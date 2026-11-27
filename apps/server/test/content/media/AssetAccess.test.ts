@@ -1,4 +1,4 @@
-import { layerAssetFavicon, layerAssetTurnItems, layerAssetWorkspace } from "../../../src/composition/startup/serverDependencies.ts";
+import { layerAssetFavicon, layerAssetTurnItems, layerAssetWorkspace } from "../../../src/composition/startup/startupPorts.ts";
 // @effect-diagnostics nodeBuiltinImport:off - tests inject swaps at the native open boundary.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";

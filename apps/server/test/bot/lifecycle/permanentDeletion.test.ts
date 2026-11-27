@@ -1,4 +1,4 @@
-import { layerRichContentSources, layerSnapshotPersonaVersions } from "../../../src/composition/runtime/runtimeLayer.ts";
+import { layerRichContentSources, layerSnapshotPersonaVersions } from "../../../src/composition/runtime/runtimePorts.ts";
 import { assert, it } from "@effect/vitest";
 import {
   EventId,

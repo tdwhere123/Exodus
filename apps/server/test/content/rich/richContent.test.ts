@@ -1,4 +1,4 @@
-import { layerRichContentSources } from "../../../src/composition/runtime/runtimeLayer.ts";
+import { layerRichContentSources } from "../../../src/composition/runtime/runtimePorts.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Check the exact synchronous SHA-256 digest against known JSON bytes.
 import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";

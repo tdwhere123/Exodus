@@ -24,7 +24,7 @@ export const isProviderAdapterOpenSessionError = Schema.is(
  * Exodus refuses these before it reads the prompt: launch preparation that cannot complete.
  * A refused prompt should keep the native session for the next turn.
  */
-export const PROMPT_REFUSAL_TAGS = ["ExodusTurnPrepareError"] as const;
+const PROMPT_REFUSAL_TAGS = ["ExodusTurnPrepareError"] as const;
 
 export const refusedBeforePrompt = (error: unknown): boolean =>
   PROMPT_REFUSAL_TAGS.some((tag) => Predicate.isTagged(error, tag)) ||

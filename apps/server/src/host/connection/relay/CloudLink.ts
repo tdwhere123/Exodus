@@ -118,10 +118,8 @@ import {
   CLOUD_HEALTH_NONCE_PREFIX,
   CLOUD_MINT_JTI_PREFIX,
   CLOUD_MINT_NONCE_PREFIX,
-  CLOUD_REPLAY_MARKER_PREFIXES,
 } from "../../../platform/http/replayMarkerPrefixes.ts";
 
-export { CLOUD_REPLAY_MARKER_PREFIXES };
 const MANAGED_ENDPOINT_PROVISION_REQUEST_TIMEOUT = Duration.minutes(2);
 const RELAY_CONFIG_FIELD_MESSAGES = {
   relayUrl: "Relay URL must be a secure absolute HTTPS URL.",

@@ -52,7 +52,7 @@ import { ProviderInstanceRegistry } from "../../../src/execution/provider/regist
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as CommandAdmission from "../../../src/execution/binding/CommandAdmission.ts";
 import { layerCommandHandlers, makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
-import { layerSnapshotPersonaVersions } from "../../../src/composition/runtime/runtimeLayer.ts";
+import { layerSnapshotPersonaVersions } from "../../../src/composition/runtime/runtimePorts.ts";
 import {
   botId,
   grantProject,

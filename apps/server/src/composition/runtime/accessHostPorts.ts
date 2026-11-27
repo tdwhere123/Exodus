@@ -325,14 +325,3 @@ export const layerAgentAwarenessRuntimePort = Layer.effect(
     });
   }),
 );
-
-export const layerAccessHostPorts = Layer.mergeAll(
-  layerSecretCheckProviderPort,
-  layerSecretRequestThreadPort,
-  layerMcpObservationRuleAuthorizer,
-  layerSourceAccessLookupPort,
-  layerPeerForwardingCallerPort,
-  layerPeerLinkThreadPort,
-  layerRemoteDelegationRuntimePort,
-  layerAgentAwarenessRuntimePort,
-);

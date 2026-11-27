@@ -1,27 +1,4 @@
-import { PiAdapterV2Driver } from "@exodus/provider-pi/server";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import { ContextHandoffPort } from "../../execution/engine/continuity/ContextHandoffPort.ts";
-import { StrictForkCutProvider } from "../../execution/engine/continuity/StrictForkCutProvider.ts";
-import { TurnStartContextParticipant, TurnStartSettlementParticipant } from "../../execution/engine/execution/turn-start/turnStartParticipants.ts";
-import { OutboxEffectHandlers } from "../../execution/engine/effects/outboxEffectHandlers.ts";
-import { OUTBOX_EFFECT_TIMEOUT } from "../../execution/engine/effects/EffectExecutor.ts";
-import { SnapshotPersonaVersions } from "../../execution/binding/executionSnapshots.ts";
-import { WorkerSnapshotAccess } from "../../execution/context/turnSession.ts";
-import { RichContentSources } from "../../content/rich/richContentSources.ts";
-import { makeNativeForkSettlement } from "../../conversation/fork/forkNativeSettlement.ts";
-import { prepareSegmentHandoffDelivery } from "../../conversation/handoff/handoffService.ts";
-import { reserveHandoffDelivery, settleHandoffDelivery } from "../../conversation/handoff/handoffEvidence.ts";
-import { makeRoomDeliveryDispatcher } from "../../conversation/room/delivery/roomDeliveryControl.ts";
-import { readToolExecutionCaller } from "../../source/reader/personaAccess.ts";
-import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
-import { verifyWorkerSnapshotAccessInTx } from "../../work/result/workResultPublication.ts";
-import { readWorkAttemptByChildThreadInTx, readWorkItemInTx } from "../../work/item/workStore.ts";
-import * as ServerSettings from "../../host/settings/serverSettings.ts";
-import { makeClearDeletedProjectOverrides } from "../../execution/provider/installation/ProjectSettingsOverrideSweep.ts";
-import { makeDeleteProjectThread } from "../../execution/engine/commands/thread/ThreadDeletion.ts";
-import { WorkspaceThreadRecords, WorkspaceThreadCommands, ProjectCommandPersistence } from "../../workspace/project/store/workspaceThreadPorts.ts";
+import { WorkspaceThreadCommands } from "../../workspace/project/store/workspaceThreadPorts.ts";
 import * as HostResources from "../../host/perception/telemetry/HostResources.ts";
 import * as PhysicalResourceAdmission from "../../host/admission/resourceAdmission.ts";
 import * as PhysicalResourceProjection from "../../host/admission/PhysicalResourceProjection.ts";
@@ -133,7 +110,7 @@ import { tryReserveOperationWorkspace } from "../../workspace/files/leases/works
 import * as TaskFolderStore from "../../workspace/files/fs/TaskFolderStore.ts";
 import * as ServerOwnership from "../../host/connection/service/serverOwnership.ts";
 import { layerSettingsDriverMetadata } from "../drivers/driverMetadata.ts";
-import { layerProviderDrivers } from "../drivers/providerBuiltInDrivers.ts";
+import { layerProviderDrivers, layerStrictForkCutProvider } from "../drivers/providerBuiltInDrivers.ts";
 import { layerSecretProviderDrivers } from "../drivers/secretProviderDefinitions.ts";
 import { layerObservationCollectors, layerObservationSources } from "../connectors/observationCollectors.ts";
 import * as Migrations from "../startup/migrations/Migrations.ts";
@@ -141,6 +118,7 @@ import {
   layerBotLifecycleParticipants,
   layerWorkBotParticipant,
 } from "./botLifecycleParticipants.ts";
+import * as RuntimePorts from "./runtimePorts.ts";
 
 const layerRuntimeDefaults = Layer.mergeAll(
   Migrations.layerSqliteMigrator,
@@ -207,39 +185,12 @@ export const layerEventSink = EventSink.layerFromStores.pipe(
 const layerProjectionMaintenanceProvided = ProjectionMaintenance.layer.pipe(
   Layer.provide(layerStores),
 );
-export const layerWorkspaceThreadRecords = Layer.effect(
-  WorkspaceThreadRecords,
-  ProjectionStore.ProjectionStoreV2,
-).pipe(Layer.provide(ProjectionStore.layer));
-
-export const layerProjectCommandPersistence = Layer.effect(
-  ProjectCommandPersistence,
-  Effect.gen(function* () {
-    const threadProjections = yield* ProjectionStore.ProjectionStoreV2;
-    const eventSink = yield* EventSink.EventSinkV2;
-    const idAllocator = yield* IdAllocator.IdAllocatorV2;
-    const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
-    const serverSettings = yield* ServerSettings.ServerSettingsService;
-    return {
-      commitProjectCommand: eventSink.commitProjectCommand,
-      commitRejectedProjectCommand: eventSink.commitRejectedProjectCommand,
-      deleteChildThread: makeDeleteProjectThread({
-        threadProjections,
-        eventSink,
-        idAllocator,
-        threadCommands,
-      }),
-      clearProjectSettingsOverrides: makeClearDeletedProjectOverrides(serverSettings),
-    } satisfies ProjectCommandPersistence["Service"];
-  }),
-);
-
 export const layerProjectService = ProjectService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       ProjectStore.layer,
-      layerWorkspaceThreadRecords,
-      layerProjectCommandPersistence.pipe(
+      RuntimePorts.layerWorkspaceThreadRecords,
+      RuntimePorts.layerProjectCommandPersistence.pipe(
         Layer.provide(
           Layer.mergeAll(ProjectionStore.layer, layerEventSink, IdAllocator.layer, ThreadCommandExecutor.layer),
         ),
@@ -253,14 +204,9 @@ export const layerManagedProjectFoldersProvided = ManagedProjectFolders.layer.pi
 );
 export const layerPersonaDocuments = PersonaDocuments.initializedLayer;
 
-export const layerSnapshotPersonaVersions = Layer.effect(
-  SnapshotPersonaVersions,
-  PersonaDocuments.PersonaDocuments,
-);
-
 const layerCommandAdmission = CommandAdmission.layer.pipe(
   Layer.provide(layerStores),
-  Layer.provide(layerSnapshotPersonaVersions.pipe(Layer.provide(layerPersonaDocuments))),
+  Layer.provide(RuntimePorts.layerSnapshotPersonaVersions.pipe(Layer.provide(layerPersonaDocuments))),
 );
 
 export const layerSourceAccessLookupPortProvided =
@@ -284,28 +230,6 @@ export const layerSourceAuthorization = Layer.effect(
     SourceAuthorization.layer.pipe(Layer.provide(layerSourceAccessLookupPortProvided)),
   ),
 );
-
-export const layerRichContentSources = Layer.succeed(RichContentSources, {
-  readToolExecutionCaller,
-  lookupFormalSource,
-  readWorkAttemptByChildThread: readWorkAttemptByChildThreadInTx,
-});
-
-export const layerWorkerSnapshotAccess = Layer.succeed(WorkerSnapshotAccess, {
-  verify: Effect.fn("WorkerSnapshotAccess.verify")(
-    function* (sql, threadId, now) {
-      const attempt = yield* readWorkAttemptByChildThreadInTx(threadId);
-      if (attempt === undefined) return false;
-      const workItem = yield* readWorkItemInTx(attempt.workItemId);
-      if (workItem === undefined) return false;
-      return yield* verifyWorkerSnapshotAccessInTx({ workItem, attempt, now });
-    },
-    (effect, sql) => effect.pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.orElseSucceed(() => false),
-    ),
-  ),
-});
 
 export const layerContextAssembler = ContextAssembler.layer.pipe(
   Layer.provide(PersonaLoader.layer),
@@ -379,68 +303,11 @@ const layerRoomContextProvider = RoomContextProvider.layer.pipe(
   Layer.provide(layerSourceAuthorization),
 );
 
-export const layerContextHandoffPort = Layer.effect(
-  ContextHandoffPort,
-  Effect.gen(function* () {
-    const authorization = yield* SourceAuthorization.SourceAuthorization;
-    const sql = yield* SqlClient.SqlClient;
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    return ContextHandoffPort.of({
-      forTurn: ({ snapshot, threadId, runId }) => {
-        type PreparedHandoff = Effect.Success<
-          ReturnType<typeof prepareSegmentHandoffDelivery>
-        >["handoffs"][number];
-        let handoffs: ReadonlyArray<PreparedHandoff> = [];
-        const prepareReferences = Effect.gen(function* () {
-          const caller = yield* authorization.readLiveCallerByThread(threadId);
-          if (
-            caller?.bindingId !== snapshot.bindingId ||
-            (caller.kind !== "bot_main" && caller.kind !== "bot_fork")
-          ) {
-            return [];
-          }
-          const prepared = yield* prepareSegmentHandoffDelivery(caller, runId, snapshot);
-          handoffs = prepared.handoffs;
-          return prepared.references;
-        }).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.provideService(SourceAuthorization.SourceAuthorization, authorization),
-          Effect.provideService(FileSystem.FileSystem, fileSystem),
-          Effect.provideService(Path.Path, path),
-        );
-
-        return {
-          prepareReferences,
-          reserve: (assemblyId) =>
-            Effect.suspend(() =>
-              reserveHandoffDelivery(snapshot.bindingId, runId, assemblyId, handoffs),
-            ).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-          settle: Effect.suspend(() => settleHandoffDelivery(runId, handoffs)).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          ),
-        };
-      },
-    });
-  }),
-);
-
-export const layerTurnStartSettlement = Layer.effect(
-  TurnStartSettlementParticipant,
-  Effect.flatMap(EventSink.EventSinkV2, makeNativeForkSettlement),
-);
-
-export const layerTurnStartContext = Layer.effect(TurnStartContextParticipant, RoomContextProvider);
-
-export const layerStrictForkCutProvider = Layer.succeed(StrictForkCutProvider, {
-  proveStrictForkCut: PiAdapterV2Driver.proveStrictForkCut,
-});
-
 const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerContextHandoffServiceProvided,
-      layerTurnStartSettlement.pipe(
+      RuntimePorts.layerTurnStartSettlement.pipe(
         Layer.provide(Layer.merge(layerEventSink, layerEventInfrastructure)),
       ),
       layerEventSink,
@@ -560,7 +427,7 @@ export const layerProjectSetupScriptRunner = ProjectSetupScriptRunner.layer.pipe
   Layer.provide(layerPhysicalAdmission),
   Layer.provide(layerProjectService),
   // Whether a thread came from a linked environment, which skips setup.
-  Layer.provide(layerWorkspaceThreadRecords),
+  Layer.provide(RuntimePorts.layerWorkspaceThreadRecords),
 );
 export const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
   Layer.provide(
@@ -604,18 +471,6 @@ const layerWorkerReconciler = WorkerReconciler.layer.pipe(
     Layer.mergeAll(layerThreadManagementProvided, layerEventInfrastructure, layerWorkBotParticipant),
   ),
 );
-export const layerOutboxEffectHandlers = Layer.effect(
-  OutboxEffectHandlers,
-  Effect.gen(function* () {
-    const threads = yield* ThreadManagementService.ThreadManagementService;
-    const worker = Option.getOrUndefined(yield* Effect.serviceOption(WorkerReconciler.WorkReconciler));
-    return {
-      dispatchWorker: worker?.dispatch,
-      dispatchRoom: yield* makeRoomDeliveryDispatcher(threads.dispatch, OUTBOX_EFFECT_TIMEOUT),
-    };
-  }),
-);
-
 const layerEffectExecutorProvided = EffectWorker.layerExecutor.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -628,7 +483,7 @@ const layerEffectExecutorProvided = EffectWorker.layerExecutor.pipe(
       layerRuntimeRequestServiceProvided,
       layerThreadTitleRegenerationProvided,
       layerThreadManagementProvided,
-      layerOutboxEffectHandlers.pipe(
+      RuntimePorts.layerOutboxEffectHandlers.pipe(
         Layer.provide(
           Layer.mergeAll(layerThreadManagementProvided, layerWorkerReconciler, layerEventInfrastructure),
         ),
@@ -810,16 +665,18 @@ export const withRuntimeInfrastructure = <A, E, R>(target: Layer.Layer<A, E, R>)
     // Thread commands memoize thread management, the orchestrator, and provider sessions.
     // Build them after source authorization and the turn ports are in context.
     Layer.provideMerge(layerWorkspaceThreadCommands),
-    Layer.provideMerge(layerTurnStartContext),
-    Layer.provideMerge(layerContextHandoffPort),
+    Layer.provideMerge(RuntimePorts.layerTurnStartContext),
+    Layer.provideMerge(RuntimePorts.layerContextHandoffPort),
     Layer.provideMerge(layerRoomContextProvider),
     Layer.provideMerge(layerSourceAuthorization),
     Layer.provideMerge(layerSourceAccessLookupPortProvided),
     Layer.provideMerge(AccessHostPorts.layerMcpObservationRuleAuthorizer),
     Layer.provideMerge(layerContextAssembler),
-    Layer.provideMerge(layerSnapshotPersonaVersions.pipe(Layer.provide(layerPersonaDocuments))),
-    Layer.provideMerge(layerRichContentSources),
-    Layer.provideMerge(layerWorkerSnapshotAccess),
+    Layer.provideMerge(
+      RuntimePorts.layerSnapshotPersonaVersions.pipe(Layer.provide(layerPersonaDocuments)),
+    ),
+    Layer.provideMerge(RuntimePorts.layerRichContentSources),
+    Layer.provideMerge(RuntimePorts.layerWorkerSnapshotAccess),
     Layer.provideMerge(layerManagedProjectFoldersProvided),
     Layer.provideMerge(layerProjectService),
     Layer.provideMerge(layerRuntimePolicyProvided),
@@ -837,62 +694,66 @@ export const withRuntimeInfrastructure = <A, E, R>(target: Layer.Layer<A, E, R>)
     Layer.provideMerge(layerRuntimeDefaults),
   );
 
-export const layerProduction = Layer.mergeAll(
-  layerPhysicalAdmission,
-  layerPhysicalResourceProjection,
-  layerCommandAdmission,
-  layerPersonaDocuments,
-  layerCommandHandlers,
-  layerLifecycleService,
-  layerRoomDeliveryDispatch,
-  RoomCrudService.layer.pipe(Layer.provide(layerThreadManagementProvided)),
-  RoomRecoveryService.layer.pipe(
-    Layer.provide(Layer.merge(EffectOutbox.layer, layerThreadManagementProvided)),
+export const layerProduction = Layer.merge(
+  Layer.mergeAll(
+    layerPhysicalAdmission,
+    layerPhysicalResourceProjection,
+    layerCommandAdmission,
+    layerPersonaDocuments,
+    layerCommandHandlers,
+    layerLifecycleService,
+    layerRoomDeliveryDispatch,
+    RoomCrudService.layer.pipe(Layer.provide(layerThreadManagementProvided)),
+    RoomRecoveryService.layer.pipe(
+      Layer.provide(Layer.merge(EffectOutbox.layer, layerThreadManagementProvided)),
+    ),
+    RoomEventObserver.layer,
+    ChapterService.layer,
+    TimelineQuery.layer,
+    CompactionSink.layer.pipe(Layer.provide(ChapterService.layer)),
+    layerWorkService,
+    layerWorkerReconciler,
+    layerForkService,
+    layerCommandDispatcher,
+    layerExodusMain,
+    BotService.layer.pipe(Layer.provide(layerPersonaDocuments)),
+    RichContentService.layer,
   ),
-  RoomEventObserver.layer,
-  ChapterService.layer,
-  TimelineQuery.layer,
-  CompactionSink.layer.pipe(Layer.provide(ChapterService.layer)),
-  layerWorkService,
-  layerWorkerReconciler,
-  layerForkService,
-  layerCommandDispatcher,
-  layerExodusMain,
-  BotService.layer.pipe(Layer.provide(layerPersonaDocuments)),
-  RichContentService.layer,
-  MilestoneDeepLink.layer,
-  ObservationQuery.layer,
-  FormalSourceCatalog.layer,
-  layerObservationExecutionAdmission,
-  layerAutomationGrantsProvided,
-  layerObservationCrudProvided,
-  WorktreeBranchSync.layer.pipe(
-    Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
-  ),
-  layer,
-  layerThreadLaunchProvided,
-  layerThreadManagementProvided,
-  layerWorkflowsProvided,
-  layerSecretRequestsProvided,
-  // Both PR reactors and the mutation coordinator receive this production context.
-  PullRequestSharedObservation.layer,
-  UsageAttribution.layer,
-  UsageLimitRecoveryWorker.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        ProjectionStore.layer,
-        layerThreadManagementProvided,
-        layerOrchestratorProvided,
+  Layer.mergeAll(
+    MilestoneDeepLink.layer,
+    ObservationQuery.layer,
+    FormalSourceCatalog.layer,
+    layerObservationExecutionAdmission,
+    layerAutomationGrantsProvided,
+    layerObservationCrudProvided,
+    WorktreeBranchSync.layer.pipe(
+      Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
+    ),
+    layer,
+    layerThreadLaunchProvided,
+    layerThreadManagementProvided,
+    layerWorkflowsProvided,
+    layerSecretRequestsProvided,
+    // Both PR reactors and the mutation coordinator receive this production context.
+    PullRequestSharedObservation.layer,
+    UsageAttribution.layer,
+    UsageLimitRecoveryWorker.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          ProjectionStore.layer,
+          layerThreadManagementProvided,
+          layerOrchestratorProvided,
+        ),
       ),
     ),
+    layerProviderContinuationWorkerProvided,
+    layerObservationCollectors.pipe(
+      Layer.provide(Layer.mergeAll(
+        layerPhysicalResourceProjection,
+        IssueTrackerBindings.layer,
+        RepositoryIdentityResolver.layer,
+      )),
+    ),
+    EffectOutbox.layerPruneWorker.pipe(Layer.provide(EffectOutbox.layer)),
   ),
-  layerProviderContinuationWorkerProvided,
-  layerObservationCollectors.pipe(
-    Layer.provide(Layer.mergeAll(
-      layerPhysicalResourceProjection,
-      IssueTrackerBindings.layer,
-      RepositoryIdentityResolver.layer,
-    )),
-  ),
-  EffectOutbox.layerPruneWorker.pipe(Layer.provide(EffectOutbox.layer)),
 ).pipe(withRuntimeInfrastructure);

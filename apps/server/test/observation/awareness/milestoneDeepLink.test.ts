@@ -1,4 +1,4 @@
-import { layerRichContentSources } from "../../../src/composition/runtime/runtimeLayer.ts";
+import { layerRichContentSources } from "../../../src/composition/runtime/runtimePorts.ts";
 import { expect, it } from "@effect/vitest";
 import { AuthOrchestrationReadScope, type ExecutionCallerContext } from "@exodus/contracts/access";
 import { IssueTrackerKind } from "@exodus/contracts/workspace";

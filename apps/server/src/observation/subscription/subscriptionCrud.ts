@@ -60,7 +60,7 @@ export type SubscriptionRuleUnbindHook = (
   SqlClient.SqlClient
 >;
 
-export class SubscriptionDeletionParticipant extends Context.Reference<
+class SubscriptionDeletionParticipant extends Context.Reference<
   SubscriptionRuleUnbindHook | undefined
 >("@exodus/server/observation/subscription/subscriptionCrud/SubscriptionDeletionParticipant", {
   defaultValue: () => undefined,

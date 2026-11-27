@@ -1,4 +1,4 @@
-import { layerRichContentSources, layerSnapshotPersonaVersions } from "../../src/composition/runtime/runtimeLayer.ts";
+import { layerRichContentSources, layerSnapshotPersonaVersions } from "../../src/composition/runtime/runtimePorts.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Deterministic digests and test identifiers require no network calls.
 import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";

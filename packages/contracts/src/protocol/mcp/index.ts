@@ -56,3 +56,9 @@ export {
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpUpdateScheduledTaskInput,
 } from "./orchestratorMcpMutations.ts";
+
+export {
+  type ThreadMetadataMcpAction,
+  ThreadMetadataMcpUpdateInput,
+  ThreadMetadataMcpUpdateResult,
+} from "./threadMetadataMcp.ts";

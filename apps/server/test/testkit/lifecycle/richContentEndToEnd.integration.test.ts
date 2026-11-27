@@ -1,6 +1,12 @@
 import { HtmlPreviewBrowser } from "../../../src/content/artifact/HtmlRender.ts";
-import { layerRichContentSources, layerSnapshotPersonaVersions } from "../../../src/composition/runtime/runtimeLayer.ts";
-import { layerAssetFavicon, layerAssetTurnItems, layerAssetWorkspace, layerHtmlPreviewBrowser, layerHtmlProjectFiles } from "../../../src/composition/startup/serverDependencies.ts";
+import { layerRichContentSources, layerSnapshotPersonaVersions } from "../../../src/composition/runtime/runtimePorts.ts";
+import {
+  layerAssetFavicon,
+  layerAssetTurnItems,
+  layerAssetWorkspace,
+  layerHtmlPreviewBrowser,
+  layerHtmlProjectFiles,
+} from "../../../src/composition/startup/startupPorts.ts";
 // @effect-diagnostics globalFetchInEffect:off nodeBuiltinImport:off - exercise real pinned Pi, SQLite, HtmlRender, and AssetAccess.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeFS from "node:fs";

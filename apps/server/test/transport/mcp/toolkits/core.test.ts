@@ -1,4 +1,4 @@
-import { layerHtmlPreviewBrowser } from "../../../../src/composition/startup/serverDependencies.ts";
+import { layerHtmlPreviewBrowser } from "../../../../src/composition/startup/startupPorts.ts";
 import * as AssetSigner from "../../../../src/content/media/AssetSigner.ts";
 import * as DocumentText from "../../../../src/content/attachment/DocumentText.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";

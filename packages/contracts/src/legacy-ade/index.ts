@@ -30,9 +30,3 @@ export {
 export type {
   ScheduledTaskWebhookFilterOp,
 } from "./scheduledTask.ts";
-
-export {
-  ThreadMetadataMcpAction,
-  ThreadMetadataMcpUpdateInput,
-  ThreadMetadataMcpUpdateResult,
-} from "./threadMetadataMcp.ts";
