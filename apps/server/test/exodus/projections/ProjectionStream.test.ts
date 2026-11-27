@@ -47,6 +47,7 @@ import {
 } from "../../../src/persistence/OrchestrationEventStore.ts";
 import { layerReaderDatabase } from "../../persistence/testkit/SqliteRouting.ts";
 import { admissionLayer, admitFixture, botId, envelope } from "../admission/Admission.testkit.ts";
+import { operatorPrincipal } from "../authorization/Authorization.testkit.ts";
 import {
   CommandHandlers,
   makeCommandDispatch,
@@ -190,7 +191,7 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
     const subscribe = yield* makeProjectionSubscription();
     const query = yield* makeEvidenceQuery();
     let writes = 0;
-    const dispatch = yield* makeCommandDispatch().pipe(
+    const dispatch = yield* makeCommandDispatch(operatorPrincipal).pipe(
       Effect.provideService(
         CommandHandlers,
         new Map([

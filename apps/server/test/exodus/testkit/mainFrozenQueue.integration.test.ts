@@ -29,6 +29,7 @@ import * as EffectWorker from "../../../src/orchestration-v2/effects/EffectWorke
 import { ManagedProjectFolders } from "../../../src/project/ManagedProjectFolders.ts";
 import * as ProjectService from "../../../src/project/ProjectService.ts";
 import { makeCommandDispatch } from "../../../src/exodus/admission/CommandDispatch.ts";
+import { operatorPrincipal } from "../authorization/Authorization.testkit.ts";
 import * as BotService from "../../../src/exodus/bots/BotService.ts";
 import { discoveredSkillsFromProviders } from "../../../src/exodus/bots/botSkills.ts";
 import { MainService } from "../../../src/exodus/main/MainService.ts";
@@ -436,7 +437,7 @@ describe("main frozen snapshot and barriers integration", () => {
           const bots = yield* BotService.BotService;
           const main = yield* MainService;
           const sql = yield* SqlClient.SqlClient;
-          const dispatch = yield* makeCommandDispatch();
+          const dispatch = yield* makeCommandDispatch(operatorPrincipal);
           const projects = yield* ProjectService.ProjectService;
           const orchestrator = yield* Orchestrator.OrchestratorV2;
           const fs = yield* FileSystem.FileSystem;

@@ -18,17 +18,15 @@ import {
   UpdateBotAvatarCommand,
   UpdateBotDefaultModelCommand,
 } from "./bots/bots.ts";
-import { CommandError } from "./commands/errors.ts";
 import {
-  type CommandDescriptor,
-  type CommandEnvelopeFields,
-  defineCommandDescriptor,
-  InternalFault,
-  makeCommandEnvelopeSchema,
-  makeCommandOutcomeSchema,
-  makeCommandReceiptSchema,
-  strictCommandStruct,
-} from "./commands/primitives.ts";
+  commandPolicy,
+  humanCommandPolicy,
+  PermissionDenied,
+  TargetInvalidated,
+  UnknownOutcome,
+  VersionConflict,
+} from "./commands/errors.ts";
+import { completeCommandDescriptors, makeCommandReceiptSchema } from "./commands/primitives.ts";
 import {
   ForkBringBackConclusionCommand,
   ForkClearQueueCommand,
@@ -86,6 +84,8 @@ import {
   EditAboutMeCommand,
   PersonaCommand,
   PersonaCommandDescriptors,
+  PersonaDocumentTooLargeError,
+  PersonaIntegrityError,
   ResetPersonaDocumentCommand,
   RevertPersonaDocumentCommand,
 } from "./persona.ts";
@@ -137,40 +137,114 @@ import {
   WorkStartWorkerCommand,
 } from "./work/work.ts";
 
-export {
-  type CommandDescriptor,
-  type CommandEnvelopeFields,
-  CommandError,
-  defineCommandDescriptor,
-  InternalFault,
-  makeCommandEnvelopeSchema,
-  makeCommandOutcomeSchema,
-  makeCommandReceiptSchema,
-  strictCommandStruct,
-};
+export { CommandError } from "./commands/errors.ts";
+export { InternalFault } from "./commands/primitives.ts";
 
-export const ExodusCommandCatalog = {
-  ...AuthorizationCommandDescriptors,
-  ...BotCommandDescriptors,
-  ...PersonaCommandDescriptors,
-  ...MainCommandDescriptors,
-  ...SegmentCommandDescriptors,
-  ...ChapterCommandDescriptors,
+const versionedHumanPolicy = humanCommandPolicy(TargetInvalidated, VersionConflict);
+const personaPolicy = humanCommandPolicy(
+  TargetInvalidated,
+  PersonaDocumentTooLargeError,
+  PersonaIntegrityError,
+);
+const mainMutationPolicy = commandPolicy(TargetInvalidated, PermissionDenied, VersionConflict);
+const mainControlPolicy = commandPolicy(
+  TargetInvalidated,
+  PermissionDenied,
+  VersionConflict,
+  UnknownOutcome,
+);
+const segmentPolicy = commandPolicy(TargetInvalidated, VersionConflict);
+const forkControlPolicy = commandPolicy(
+  TargetInvalidated,
+  PermissionDenied,
+  VersionConflict,
+  UnknownOutcome,
+);
+const workMutationPolicy = commandPolicy(TargetInvalidated, VersionConflict);
+
+const ExodusCommandCatalog = {
+  ...completeCommandDescriptors(AuthorizationCommandDescriptors, {
+    [GrantBotProjectCommand]: versionedHumanPolicy,
+    [RevokeBotProjectCommand]: versionedHumanPolicy,
+  }),
+  ...completeCommandDescriptors(BotCommandDescriptors, {
+    [CreateBotCommand]: personaPolicy,
+    [RenameBotCommand]: versionedHumanPolicy,
+    [UpdateBotAvatarCommand]: versionedHumanPolicy,
+    [UpdateBotDefaultModelCommand]: versionedHumanPolicy,
+    [SetMainBotCommand]: versionedHumanPolicy,
+    [RetryFailedBotBatchCommand]: humanCommandPolicy(TargetInvalidated),
+    [SetBotSkillEnabledCommand]: versionedHumanPolicy,
+    [SetBotSkillsConfigCommand]: versionedHumanPolicy,
+  }),
+  ...completeCommandDescriptors(PersonaCommandDescriptors, {
+    [EditAboutMeCommand]: personaPolicy,
+    [RevertPersonaDocumentCommand]: personaPolicy,
+    [ResetPersonaDocumentCommand]: personaPolicy,
+  }),
+  ...completeCommandDescriptors(MainCommandDescriptors, {
+    [MainSendCommand]: mainMutationPolicy,
+    [MainStopRunCommand]: mainControlPolicy,
+    [MainEditQueuedItemCommand]: mainControlPolicy,
+    [MainCancelQueuedItemCommand]: mainControlPolicy,
+    [MainPromoteQueuedItemToSteerCommand]: mainControlPolicy,
+    [MainResumeQueueCommand]: mainControlPolicy,
+    [MainClearQueueCommand]: mainControlPolicy,
+    [MainUpdateModelCommand]: mainMutationPolicy,
+  }),
+  ...completeCommandDescriptors(SegmentCommandDescriptors, {
+    [SegmentSwitchProjectCommand]: segmentPolicy,
+    [SegmentOpenNewCommand]: segmentPolicy,
+    [SegmentRestoreCommand]: segmentPolicy,
+    [SegmentRestartCommand]: segmentPolicy,
+    [SegmentConfirmRestartSummaryCommand]: segmentPolicy,
+  }),
+  ...completeCommandDescriptors(ChapterCommandDescriptors, {
+    [ChapterCreateMarkCommand]: commandPolicy(TargetInvalidated),
+    [ChapterRenameMarkCommand]: commandPolicy(TargetInvalidated, PermissionDenied, VersionConflict),
+    [ChapterDeleteMarkCommand]: commandPolicy(TargetInvalidated, PermissionDenied, VersionConflict),
+  }),
   ...RoomCommandDescriptors,
-  ...ForkCommandDescriptors,
-  ...WorkCommandDescriptors,
-  ...LifecycleCommandDescriptors,
-  ...RichContentCommandDescriptors,
+  ...completeCommandDescriptors(ForkCommandDescriptors, {
+    [ForkCreateNativeCommand]: commandPolicy(TargetInvalidated, PermissionDenied),
+    [ForkCreateSummaryContinuationCommand]: commandPolicy(TargetInvalidated, PermissionDenied),
+    [ForkUpdateModelOverrideCommand]: commandPolicy(TargetInvalidated, VersionConflict),
+    [ForkSendMessageCommand]: commandPolicy(TargetInvalidated, PermissionDenied),
+    [ForkBringBackConclusionCommand]: commandPolicy(TargetInvalidated, PermissionDenied),
+    [ForkStopRunCommand]: forkControlPolicy,
+    [ForkResumeQueueCommand]: forkControlPolicy,
+    [ForkClearQueueCommand]: forkControlPolicy,
+  }),
+  ...completeCommandDescriptors(WorkCommandDescriptors, {
+    [WorkStartWorkerCommand]: commandPolicy(TargetInvalidated, PermissionDenied),
+    [WorkCancelCommand]: workMutationPolicy,
+    [WorkRetryCommand]: commandPolicy(TargetInvalidated, PermissionDenied, VersionConflict),
+    [WorkMarkUiDeliveredCommand]: workMutationPolicy,
+    [WorkMarkUserViewedCommand]: workMutationPolicy,
+    [WorkAnswerRuntimeRequestCommand]: humanCommandPolicy(TargetInvalidated),
+  }),
+  ...completeCommandDescriptors(LifecycleCommandDescriptors, {
+    [BotArchiveCommand]: versionedHumanPolicy,
+    [BotRestoreCommand]: versionedHumanPolicy,
+    [BotPermanentDeleteCommand]: versionedHumanPolicy,
+    [BotResumeDeletionCleanupCommand]: humanCommandPolicy(TargetInvalidated),
+  }),
+  ...completeCommandDescriptors(RichContentCommandDescriptors, {
+    [RichViewActionCommand]: commandPolicy(TargetInvalidated, PermissionDenied, VersionConflict),
+  }),
   ...ObservationCommandDescriptors,
 } as const;
 
-export type ExodusCommandCatalog = typeof ExodusCommandCatalog;
+type ExodusCommandCatalog = typeof ExodusCommandCatalog;
 export type ExodusCommandTag = keyof ExodusCommandCatalog;
 
 export const ExodusCommandTags = Object.keys(ExodusCommandCatalog) as ReadonlyArray<ExodusCommandTag>;
 
-export function isExodusCommandTag(command: string): command is ExodusCommandTag {
-  return Object.hasOwn(ExodusCommandCatalog, command);
+export function commandRequiresHumanPrincipal(command: string): boolean {
+  return (
+    Object.hasOwn(ExodusCommandCatalog, command) &&
+    ExodusCommandCatalog[command as ExodusCommandTag].requiresHumanPrincipal
+  );
 }
 
 export const CommandEnvelope = Schema.Union([
@@ -193,255 +267,109 @@ type CommandEnvelopeByTag = {
 };
 export type CommandEnvelope<K extends ExodusCommandTag = ExodusCommandTag> =
   CommandEnvelopeByTag[K];
-export type CommandEnvelopeFor<K extends ExodusCommandTag = ExodusCommandTag> = CommandEnvelope<K>;
 export type CommandPayloadFor<K extends ExodusCommandTag = ExodusCommandTag> =
   ExodusCommandCatalog[K]["payload"]["Type"];
 export type CommandResultFor<K extends ExodusCommandTag = ExodusCommandTag> =
   ExodusCommandCatalog[K]["result"]["Type"];
 
-const AuthorizationCommandResult = Schema.Union([
-  AuthorizationCommandDescriptors[GrantBotProjectCommand].result,
-  AuthorizationCommandDescriptors[RevokeBotProjectCommand].result,
-]);
-const BotCommandResult = Schema.Union([
-  BotCommandDescriptors[CreateBotCommand].result,
-  BotCommandDescriptors[RenameBotCommand].result,
-  BotCommandDescriptors[UpdateBotAvatarCommand].result,
-  BotCommandDescriptors[UpdateBotDefaultModelCommand].result,
-  BotCommandDescriptors[SetMainBotCommand].result,
-  BotCommandDescriptors[RetryFailedBotBatchCommand].result,
-  BotCommandDescriptors[SetBotSkillEnabledCommand].result,
-  BotCommandDescriptors[SetBotSkillsConfigCommand].result,
-]);
-const PersonaCommandResult = Schema.Union([
-  PersonaCommandDescriptors[EditAboutMeCommand].result,
-  PersonaCommandDescriptors[RevertPersonaDocumentCommand].result,
-  PersonaCommandDescriptors[ResetPersonaDocumentCommand].result,
-]);
-const MainCommandResult = Schema.Union([
-  MainCommandDescriptors[MainSendCommand].result,
-  MainCommandDescriptors[MainStopRunCommand].result,
-  MainCommandDescriptors[MainEditQueuedItemCommand].result,
-  MainCommandDescriptors[MainCancelQueuedItemCommand].result,
-  MainCommandDescriptors[MainPromoteQueuedItemToSteerCommand].result,
-  MainCommandDescriptors[MainResumeQueueCommand].result,
-  MainCommandDescriptors[MainClearQueueCommand].result,
-  MainCommandDescriptors[MainUpdateModelCommand].result,
-]);
-const SegmentCommandResult = Schema.Union([
-  SegmentCommandDescriptors[SegmentSwitchProjectCommand].result,
-  SegmentCommandDescriptors[SegmentOpenNewCommand].result,
-  SegmentCommandDescriptors[SegmentRestoreCommand].result,
-  SegmentCommandDescriptors[SegmentRestartCommand].result,
-  SegmentCommandDescriptors[SegmentConfirmRestartSummaryCommand].result,
-]);
-const ChapterCommandResult = Schema.Union([
-  ChapterCommandDescriptors[ChapterCreateMarkCommand].result,
-  ChapterCommandDescriptors[ChapterRenameMarkCommand].result,
-  ChapterCommandDescriptors[ChapterDeleteMarkCommand].result,
-]);
-const RoomCommandResult = Schema.Union([
-  RoomCommandDescriptors[RoomCreateCommand].result,
-  RoomCommandDescriptors[RoomRenameCommand].result,
-  RoomCommandDescriptors[RoomAddMemberCommand].result,
-  RoomCommandDescriptors[RoomRemoveMemberCommand].result,
-  RoomCommandDescriptors[RoomChangeCoordinatorCommand].result,
-  RoomCommandDescriptors[RoomSetProjectCommand].result,
-  RoomCommandDescriptors[RoomSendMessageCommand].result,
-  RoomCommandDescriptors[RoomRetryDeliveryCommand].result,
-  RoomCommandDescriptors[RoomCancelDeliveryCommand].result,
-  RoomCommandDescriptors[RoomStopMemberRunCommand].result,
-  RoomCommandDescriptors[RoomResumeMemberQueueCommand].result,
-  RoomCommandDescriptors[RoomClearMemberQueueCommand].result,
-]);
-const ForkCommandResult = Schema.Union([
-  ForkCommandDescriptors[ForkCreateNativeCommand].result,
-  ForkCommandDescriptors[ForkCreateSummaryContinuationCommand].result,
-  ForkCommandDescriptors[ForkUpdateModelOverrideCommand].result,
-  ForkCommandDescriptors[ForkSendMessageCommand].result,
-  ForkCommandDescriptors[ForkBringBackConclusionCommand].result,
-  ForkCommandDescriptors[ForkStopRunCommand].result,
-  ForkCommandDescriptors[ForkResumeQueueCommand].result,
-  ForkCommandDescriptors[ForkClearQueueCommand].result,
-]);
-const WorkCommandResult = Schema.Union([
-  WorkCommandDescriptors[WorkStartWorkerCommand].result,
-  WorkCommandDescriptors[WorkCancelCommand].result,
-  WorkCommandDescriptors[WorkRetryCommand].result,
-  WorkCommandDescriptors[WorkMarkUiDeliveredCommand].result,
-  WorkCommandDescriptors[WorkMarkUserViewedCommand].result,
-  WorkCommandDescriptors[WorkAnswerRuntimeRequestCommand].result,
-]);
-const LifecycleCommandResult = Schema.Union([
-  LifecycleCommandDescriptors[BotArchiveCommand].result,
-  LifecycleCommandDescriptors[BotRestoreCommand].result,
-  LifecycleCommandDescriptors[BotPermanentDeleteCommand].result,
-  LifecycleCommandDescriptors[BotResumeDeletionCleanupCommand].result,
-]);
-const RichContentCommandResult = RichContentCommandDescriptors[RichViewActionCommand].result;
-const ObservationCommandResult = Schema.Union([
-  ObservationCommandDescriptors[ObservationSubscriptionCreateCommand].result,
-  ObservationCommandDescriptors[ObservationSubscriptionUpdateCommand].result,
-  ObservationCommandDescriptors[ObservationSubscriptionPauseCommand].result,
-  ObservationCommandDescriptors[ObservationSubscriptionResumeCommand].result,
-  ObservationCommandDescriptors[ObservationSubscriptionDeleteCommand].result,
-  ObservationCommandDescriptors[AutomationRuleCreateCommand].result,
-  ObservationCommandDescriptors[AutomationRuleUpdateCommand].result,
-  ObservationCommandDescriptors[AutomationRulePauseCommand].result,
-  ObservationCommandDescriptors[AutomationRuleResumeCommand].result,
-  ObservationCommandDescriptors[AutomationRuleRevokeCommand].result,
-  ObservationCommandDescriptors[AutomationPutGrantCommand].result,
-  ObservationCommandDescriptors[AutomationRevokeGrantCommand].result,
-  ObservationCommandDescriptors[AutomationConfirmProposalCommand].result,
-  ObservationCommandDescriptors[AutomationRejectProposalCommand].result,
-  ObservationCommandDescriptors[AutomationSetPausedCommand].result,
-  ObservationCommandDescriptors[GrantSourceDisclosureCommand].result,
-  ObservationCommandDescriptors[RevokeSourceDisclosureCommand].result,
-]);
-
-export const ExodusCommandResult = Schema.Union([
-  AuthorizationCommandResult,
-  BotCommandResult,
-  PersonaCommandResult,
-  MainCommandResult,
-  SegmentCommandResult,
-  ChapterCommandResult,
-  RoomCommandResult,
-  ForkCommandResult,
-  WorkCommandResult,
-  LifecycleCommandResult,
-  RichContentCommandResult,
-  ObservationCommandResult,
-]);
-export type ExodusCommandResult = typeof ExodusCommandResult.Type;
-
-export const CommandOutcome = makeCommandOutcomeSchema(ExodusCommandResult, CommandError);
-
 const AuthorizationCommandReceipt = Schema.Union([
-  makeCommandReceiptSchema(AuthorizationCommandDescriptors[GrantBotProjectCommand], CommandError),
-  makeCommandReceiptSchema(AuthorizationCommandDescriptors[RevokeBotProjectCommand], CommandError),
+  makeCommandReceiptSchema(ExodusCommandCatalog[GrantBotProjectCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RevokeBotProjectCommand]),
 ]);
 const BotCommandReceipt = Schema.Union([
-  makeCommandReceiptSchema(BotCommandDescriptors[CreateBotCommand], CommandError),
-  makeCommandReceiptSchema(BotCommandDescriptors[RenameBotCommand], CommandError),
-  makeCommandReceiptSchema(BotCommandDescriptors[UpdateBotAvatarCommand], CommandError),
-  makeCommandReceiptSchema(BotCommandDescriptors[UpdateBotDefaultModelCommand], CommandError),
-  makeCommandReceiptSchema(BotCommandDescriptors[SetMainBotCommand], CommandError),
-  makeCommandReceiptSchema(BotCommandDescriptors[RetryFailedBotBatchCommand], CommandError),
-  makeCommandReceiptSchema(BotCommandDescriptors[SetBotSkillEnabledCommand], CommandError),
-  makeCommandReceiptSchema(BotCommandDescriptors[SetBotSkillsConfigCommand], CommandError),
+  makeCommandReceiptSchema(ExodusCommandCatalog[CreateBotCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RenameBotCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[UpdateBotAvatarCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[UpdateBotDefaultModelCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[SetMainBotCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RetryFailedBotBatchCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[SetBotSkillEnabledCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[SetBotSkillsConfigCommand]),
 ]);
 const PersonaCommandReceipt = Schema.Union([
-  makeCommandReceiptSchema(PersonaCommandDescriptors[EditAboutMeCommand], CommandError),
-  makeCommandReceiptSchema(PersonaCommandDescriptors[RevertPersonaDocumentCommand], CommandError),
-  makeCommandReceiptSchema(PersonaCommandDescriptors[ResetPersonaDocumentCommand], CommandError),
+  makeCommandReceiptSchema(ExodusCommandCatalog[EditAboutMeCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RevertPersonaDocumentCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[ResetPersonaDocumentCommand]),
 ]);
 const MainCommandReceipt = Schema.Union([
-  makeCommandReceiptSchema(MainCommandDescriptors[MainSendCommand], CommandError),
-  makeCommandReceiptSchema(MainCommandDescriptors[MainStopRunCommand], CommandError),
-  makeCommandReceiptSchema(MainCommandDescriptors[MainEditQueuedItemCommand], CommandError),
-  makeCommandReceiptSchema(MainCommandDescriptors[MainCancelQueuedItemCommand], CommandError),
-  makeCommandReceiptSchema(MainCommandDescriptors[MainPromoteQueuedItemToSteerCommand], CommandError),
-  makeCommandReceiptSchema(MainCommandDescriptors[MainResumeQueueCommand], CommandError),
-  makeCommandReceiptSchema(MainCommandDescriptors[MainClearQueueCommand], CommandError),
-  makeCommandReceiptSchema(MainCommandDescriptors[MainUpdateModelCommand], CommandError),
+  makeCommandReceiptSchema(ExodusCommandCatalog[MainSendCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[MainStopRunCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[MainEditQueuedItemCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[MainCancelQueuedItemCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[MainPromoteQueuedItemToSteerCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[MainResumeQueueCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[MainClearQueueCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[MainUpdateModelCommand]),
 ]);
 const SegmentCommandReceipt = Schema.Union([
-  makeCommandReceiptSchema(SegmentCommandDescriptors[SegmentSwitchProjectCommand], CommandError),
-  makeCommandReceiptSchema(SegmentCommandDescriptors[SegmentOpenNewCommand], CommandError),
-  makeCommandReceiptSchema(SegmentCommandDescriptors[SegmentRestoreCommand], CommandError),
-  makeCommandReceiptSchema(SegmentCommandDescriptors[SegmentRestartCommand], CommandError),
-  makeCommandReceiptSchema(
-    SegmentCommandDescriptors[SegmentConfirmRestartSummaryCommand],
-    CommandError,
-  ),
+  makeCommandReceiptSchema(ExodusCommandCatalog[SegmentSwitchProjectCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[SegmentOpenNewCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[SegmentRestoreCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[SegmentRestartCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[SegmentConfirmRestartSummaryCommand]),
 ]);
 const ChapterCommandReceipt = Schema.Union([
-  makeCommandReceiptSchema(ChapterCommandDescriptors[ChapterCreateMarkCommand], CommandError),
-  makeCommandReceiptSchema(ChapterCommandDescriptors[ChapterRenameMarkCommand], CommandError),
-  makeCommandReceiptSchema(ChapterCommandDescriptors[ChapterDeleteMarkCommand], CommandError),
+  makeCommandReceiptSchema(ExodusCommandCatalog[ChapterCreateMarkCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[ChapterRenameMarkCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[ChapterDeleteMarkCommand]),
 ]);
 const RoomCommandReceipt = Schema.Union([
-  makeCommandReceiptSchema(RoomCommandDescriptors[RoomCreateCommand], CommandError),
-  makeCommandReceiptSchema(RoomCommandDescriptors[RoomRenameCommand], CommandError),
-  makeCommandReceiptSchema(RoomCommandDescriptors[RoomAddMemberCommand], CommandError),
-  makeCommandReceiptSchema(RoomCommandDescriptors[RoomRemoveMemberCommand], CommandError),
-  makeCommandReceiptSchema(RoomCommandDescriptors[RoomChangeCoordinatorCommand], CommandError),
-  makeCommandReceiptSchema(RoomCommandDescriptors[RoomSetProjectCommand], CommandError),
-  makeCommandReceiptSchema(RoomCommandDescriptors[RoomSendMessageCommand], CommandError),
-  makeCommandReceiptSchema(RoomCommandDescriptors[RoomRetryDeliveryCommand], CommandError),
-  makeCommandReceiptSchema(RoomCommandDescriptors[RoomCancelDeliveryCommand], CommandError),
-  makeCommandReceiptSchema(RoomCommandDescriptors[RoomStopMemberRunCommand], CommandError),
-  makeCommandReceiptSchema(RoomCommandDescriptors[RoomResumeMemberQueueCommand], CommandError),
-  makeCommandReceiptSchema(RoomCommandDescriptors[RoomClearMemberQueueCommand], CommandError),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RoomCreateCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RoomRenameCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RoomAddMemberCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RoomRemoveMemberCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RoomChangeCoordinatorCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RoomSetProjectCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RoomSendMessageCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RoomRetryDeliveryCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RoomCancelDeliveryCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RoomStopMemberRunCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RoomResumeMemberQueueCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RoomClearMemberQueueCommand]),
 ]);
 const ForkCommandReceipt = Schema.Union([
-  makeCommandReceiptSchema(ForkCommandDescriptors[ForkCreateNativeCommand], CommandError),
-  makeCommandReceiptSchema(
-    ForkCommandDescriptors[ForkCreateSummaryContinuationCommand],
-    CommandError,
-  ),
-  makeCommandReceiptSchema(ForkCommandDescriptors[ForkUpdateModelOverrideCommand], CommandError),
-  makeCommandReceiptSchema(ForkCommandDescriptors[ForkSendMessageCommand], CommandError),
-  makeCommandReceiptSchema(ForkCommandDescriptors[ForkBringBackConclusionCommand], CommandError),
-  makeCommandReceiptSchema(ForkCommandDescriptors[ForkStopRunCommand], CommandError),
-  makeCommandReceiptSchema(ForkCommandDescriptors[ForkResumeQueueCommand], CommandError),
-  makeCommandReceiptSchema(ForkCommandDescriptors[ForkClearQueueCommand], CommandError),
+  makeCommandReceiptSchema(ExodusCommandCatalog[ForkCreateNativeCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[ForkCreateSummaryContinuationCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[ForkUpdateModelOverrideCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[ForkSendMessageCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[ForkBringBackConclusionCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[ForkStopRunCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[ForkResumeQueueCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[ForkClearQueueCommand]),
 ]);
 const WorkCommandReceipt = Schema.Union([
-  makeCommandReceiptSchema(WorkCommandDescriptors[WorkStartWorkerCommand], CommandError),
-  makeCommandReceiptSchema(WorkCommandDescriptors[WorkCancelCommand], CommandError),
-  makeCommandReceiptSchema(WorkCommandDescriptors[WorkRetryCommand], CommandError),
-  makeCommandReceiptSchema(WorkCommandDescriptors[WorkMarkUiDeliveredCommand], CommandError),
-  makeCommandReceiptSchema(WorkCommandDescriptors[WorkMarkUserViewedCommand], CommandError),
-  makeCommandReceiptSchema(WorkCommandDescriptors[WorkAnswerRuntimeRequestCommand], CommandError),
+  makeCommandReceiptSchema(ExodusCommandCatalog[WorkStartWorkerCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[WorkCancelCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[WorkRetryCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[WorkMarkUiDeliveredCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[WorkMarkUserViewedCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[WorkAnswerRuntimeRequestCommand]),
 ]);
 const LifecycleCommandReceipt = Schema.Union([
-  makeCommandReceiptSchema(LifecycleCommandDescriptors[BotArchiveCommand], CommandError),
-  makeCommandReceiptSchema(LifecycleCommandDescriptors[BotRestoreCommand], CommandError),
-  makeCommandReceiptSchema(LifecycleCommandDescriptors[BotPermanentDeleteCommand], CommandError),
-  makeCommandReceiptSchema(
-    LifecycleCommandDescriptors[BotResumeDeletionCleanupCommand],
-    CommandError,
-  ),
+  makeCommandReceiptSchema(ExodusCommandCatalog[BotArchiveCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[BotRestoreCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[BotPermanentDeleteCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[BotResumeDeletionCleanupCommand]),
 ]);
-const RichContentCommandReceipt = makeCommandReceiptSchema(
-  RichContentCommandDescriptors[RichViewActionCommand],
-  CommandError,
-);
+const RichContentCommandReceipt = makeCommandReceiptSchema(ExodusCommandCatalog[RichViewActionCommand]);
 const ObservationCommandReceipt = Schema.Union([
-  makeCommandReceiptSchema(ObservationCommandDescriptors[ObservationSubscriptionCreateCommand], CommandError),
-  makeCommandReceiptSchema(ObservationCommandDescriptors[ObservationSubscriptionUpdateCommand], CommandError),
-  makeCommandReceiptSchema(ObservationCommandDescriptors[ObservationSubscriptionPauseCommand], CommandError),
-  makeCommandReceiptSchema(ObservationCommandDescriptors[ObservationSubscriptionResumeCommand], CommandError),
-  makeCommandReceiptSchema(ObservationCommandDescriptors[ObservationSubscriptionDeleteCommand], CommandError),
-  makeCommandReceiptSchema(ObservationCommandDescriptors[AutomationRuleCreateCommand], CommandError),
-  makeCommandReceiptSchema(ObservationCommandDescriptors[AutomationRuleUpdateCommand], CommandError),
-  makeCommandReceiptSchema(ObservationCommandDescriptors[AutomationRulePauseCommand], CommandError),
-  makeCommandReceiptSchema(ObservationCommandDescriptors[AutomationRuleResumeCommand], CommandError),
-  makeCommandReceiptSchema(ObservationCommandDescriptors[AutomationRuleRevokeCommand], CommandError),
-  makeCommandReceiptSchema(ObservationCommandDescriptors[AutomationPutGrantCommand], CommandError),
-  makeCommandReceiptSchema(
-    ObservationCommandDescriptors[AutomationRevokeGrantCommand],
-    CommandError,
-  ),
-  makeCommandReceiptSchema(
-    ObservationCommandDescriptors[AutomationConfirmProposalCommand],
-    CommandError,
-  ),
-  makeCommandReceiptSchema(
-    ObservationCommandDescriptors[AutomationRejectProposalCommand],
-    CommandError,
-  ),
-  makeCommandReceiptSchema(ObservationCommandDescriptors[AutomationSetPausedCommand], CommandError),
-  makeCommandReceiptSchema(
-    ObservationCommandDescriptors[GrantSourceDisclosureCommand],
-    CommandError,
-  ),
-  makeCommandReceiptSchema(
-    ObservationCommandDescriptors[RevokeSourceDisclosureCommand],
-    CommandError,
-  ),
+  makeCommandReceiptSchema(ExodusCommandCatalog[ObservationSubscriptionCreateCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[ObservationSubscriptionUpdateCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[ObservationSubscriptionPauseCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[ObservationSubscriptionResumeCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[ObservationSubscriptionDeleteCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[AutomationRuleCreateCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[AutomationRuleUpdateCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[AutomationRulePauseCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[AutomationRuleResumeCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[AutomationRuleRevokeCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[AutomationPutGrantCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[AutomationRevokeGrantCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[AutomationConfirmProposalCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[AutomationRejectProposalCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[AutomationSetPausedCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[GrantSourceDisclosureCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RevokeSourceDisclosureCommand]),
 ]);
 
 export const CommandReceipt = Schema.Union([
@@ -464,8 +392,6 @@ type CommandReceiptByTag = {
 };
 export type CommandOutcome<K extends ExodusCommandTag = ExodusCommandTag> =
   | { readonly kind: "success"; readonly value: CommandResultFor<K> }
-  | { readonly kind: "error"; readonly error: CommandError };
-export type CommandOutcomeFor<K extends ExodusCommandTag = ExodusCommandTag> = CommandOutcome<K>;
+  | { readonly kind: "error"; readonly error: ExodusCommandCatalog[K]["businessError"]["Type"] };
 export type CommandReceipt<K extends ExodusCommandTag = ExodusCommandTag> =
   CommandReceiptByTag[K];
-export type CommandReceiptFor<K extends ExodusCommandTag = ExodusCommandTag> = CommandReceipt<K>;

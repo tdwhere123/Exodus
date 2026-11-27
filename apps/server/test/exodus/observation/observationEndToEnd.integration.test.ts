@@ -61,6 +61,8 @@ import { agent } from "../../../src/workflows/workflowAgent.ts";
 import { SourceAuthorization } from "../../../src/exodus/authorization/SourceAuthorization.ts";
 import { BotService } from "../../../src/exodus/bots/BotService.ts";
 import { MainService } from "../../../src/exodus/main/MainService.ts";
+import { makeCommandDispatch } from "../../../src/exodus/admission/CommandDispatch.ts";
+import { operatorPrincipal } from "../authorization/Authorization.testkit.ts";
 import * as MilestoneDeepLink from "../../../src/exodus/notifications/milestoneDeepLink.ts";
 import { lookupFormalSource } from "../../../src/exodus/sources/SourceReader.ts";
 import { productionPiLayer } from "../testkit/executionRuntime.testkit.ts";
@@ -176,7 +178,7 @@ it.effect(
 const observationMain = Effect.fn("ObservationFixture.main")(function* (pi: Pi) {
   const bots = yield* BotService;
   const projects = yield* ProjectService;
-  const main = yield* MainService;
+  const dispatch = yield* makeCommandDispatch(operatorPrincipal);
   const orchestrator = yield* OrchestratorV2;
   const sql = yield* SqlClient.SqlClient;
   const projectId = ProjectId.make("project:observations");
@@ -203,8 +205,8 @@ const observationMain = Effect.fn("ObservationFixture.main")(function* (pi: Pi) 
     const payload = { botId, projectId, reason: "Observation fixture" };
     const receipt =
       command === GrantBotProjectCommand
-        ? yield* main.dispatch({ requestId, command, expectedVersion: null, payload })
-        : yield* main.dispatch({ requestId, command, expectedVersion: Revision.make(1), payload });
+        ? yield* dispatch({ requestId, command, expectedVersion: null, payload })
+        : yield* dispatch({ requestId, command, expectedVersion: Revision.make(1), payload });
     expect(receipt.outcome.kind).toBe("success");
     return receipt;
   });

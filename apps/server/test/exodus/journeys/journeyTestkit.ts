@@ -15,6 +15,7 @@ import {
 import {
   BotId,
   type CommandEnvelope,
+  commandRequiresHumanPrincipal,
   type ExodusCommandTag,
   type PiModelSelection,
   RequestId,
@@ -63,6 +64,7 @@ import {
   makeCommandDispatch,
 } from "../../../src/exodus/admission/CommandDispatch.ts";
 import * as HumanPrincipal from "../../../src/exodus/authorization/HumanPrincipal.ts";
+import { operatorPrincipal } from "../authorization/Authorization.testkit.ts";
 import * as SourceAuthorization from "../../../src/exodus/authorization/SourceAuthorization.ts";
 import * as BotService from "../../../src/exodus/bots/BotService.ts";
 import * as ChapterService from "../../../src/exodus/chapters/chapterService.ts";
@@ -254,7 +256,9 @@ export function makeHumanReadPrincipal(
 
 export const dispatchAsHuman = <K extends ExodusCommandTag>(
   envelope: CommandEnvelope<K>,
-  principal = makeHumanReadPrincipal(),
+  principal = commandRequiresHumanPrincipal(envelope.command)
+    ? operatorPrincipal
+    : makeHumanReadPrincipal(),
 ) => makeCommandDispatch(principal).pipe(Effect.flatMap((dispatch) => dispatch(envelope)));
 
 export const seedProject = Effect.fn("JourneyTestkit.seedProject")(function* (input: {

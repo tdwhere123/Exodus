@@ -54,6 +54,7 @@ import { runDaemonWithOptions } from "../../../src/orchestration-v2/effects/Effe
 import * as EffectOutbox from "../../../src/orchestration-v2/journal/EffectOutbox.ts";
 import { ProjectService } from "../../../src/project/ProjectService.ts";
 import { makeCommandDispatch } from "../../../src/exodus/admission/CommandDispatch.ts";
+import { operatorPrincipal } from "../authorization/Authorization.testkit.ts";
 import { SourceAuthorization } from "../../../src/exodus/authorization/SourceAuthorization.ts";
 import { BotService } from "../../../src/exodus/bots/BotService.ts";
 import { listAllBots, readBotById } from "../../../src/exodus/bots/botStore.ts";
@@ -171,10 +172,10 @@ it.live("routes Main archive and restore through lifecycle admission without wak
     yield* pi.instance.snapshot.refresh;
     yield* Effect.gen(function* () {
       const bots = yield* BotService;
-      const main = yield* MainService;
+      const dispatch = yield* makeCommandDispatch(operatorPrincipal);
       const primary = (yield* bots.createBot({ name: "Primary", identityColor: "sage" })).bot;
       expect(
-        (yield* main.dispatch(
+        (yield* dispatch(
           command("archive-sole-main", BotArchiveCommand, {
             botId: primary.botId,
           }),
@@ -182,7 +183,7 @@ it.live("routes Main archive and restore through lifecycle admission without wak
       ).toBe("success");
       expect(yield* listAllBots()).toMatchObject([{ lifecycle: "archived", isMain: false }]);
       expect(
-        (yield* main.dispatch(
+        (yield* dispatch(
           command("restore-sole-main", BotRestoreCommand, {
             botId: primary.botId,
           }),
@@ -195,7 +196,7 @@ it.live("routes Main archive and restore through lifecycle admission without wak
       yield* bots.setMainBot({ botId: primary.botId });
       const sibling = (yield* bots.createBot({ name: "Sibling", identityColor: "blue" })).bot;
       expect(
-        (yield* main.dispatch(
+        (yield* dispatch(
           command("no-successor", BotArchiveCommand, {
             botId: primary.botId,
           }),
@@ -207,7 +208,7 @@ it.live("routes Main archive and restore through lifecycle admission without wak
         memberBotIds: [sibling.botId],
       })).result;
       expect(
-        (yield* main.dispatch(
+        (yield* dispatch(
           command("still-coordinator", BotArchiveCommand, {
             botId: primary.botId,
             successorMainBotId: sibling.botId,
@@ -215,7 +216,7 @@ it.live("routes Main archive and restore through lifecycle admission without wak
         )).outcome.kind,
       ).toBe("error");
       expect(
-        (yield* main.dispatch(
+        (yield* dispatch(
           command("transfer-coordinator", "room.changeCoordinator", {
             roomId: room.roomId,
             coordinatorBotId: sibling.botId,
@@ -224,7 +225,7 @@ it.live("routes Main archive and restore through lifecycle admission without wak
         )).outcome.kind,
       ).toBe("success");
       expect(
-        (yield* main.dispatch(
+        (yield* dispatch(
           command("with-successor", BotArchiveCommand, {
             botId: primary.botId,
             successorMainBotId: sibling.botId,
@@ -236,7 +237,7 @@ it.live("routes Main archive and restore through lifecycle admission without wak
         isMain: true,
       });
       expect(
-        (yield* main.dispatch(
+        (yield* dispatch(
           command("restore-primary", BotRestoreCommand, {
             botId: primary.botId,
           }),
@@ -288,7 +289,7 @@ it.live(
         const sessionsDir = path.join(config.baseDir, "pi", "agent", "sessions");
         yield* fs.makeDirectory(sessionsDir, { recursive: true });
         yield* Effect.gen(function* () {
-          const dispatch = yield* makeCommandDispatch();
+          const dispatch = yield* makeCommandDispatch(operatorPrincipal);
           const model = {
             instanceId: pi.instanceId,
             model: "local-contract/baseline",
@@ -558,7 +559,7 @@ const provisionObservationMain = Effect.fn("LifecycleRecoveryFixture.provisionOb
   function* (pi: Effect.Success<ReturnType<typeof makePiTestHarness>>) {
     const bots = yield* BotService;
     const projects = yield* ProjectService;
-    const main = yield* MainService;
+    const dispatch = yield* makeCommandDispatch(operatorPrincipal);
     const orchestrator = yield* OrchestratorV2;
     const sql = yield* SqlClient.SqlClient;
     const projectId = ProjectId.make("boot-observation");
@@ -578,7 +579,7 @@ const provisionObservationMain = Effect.fn("LifecycleRecoveryFixture.provisionOb
       defaultModel: { instanceId: pi.instanceId, model, effort: "off" },
     });
     expect(
-      (yield* main.dispatch({
+      (yield* dispatch({
         requestId: RequestId.make("boot-grant"),
         command: GrantBotProjectCommand,
         expectedVersion: null,
@@ -778,13 +779,14 @@ it.live(
         const registry = yield* Barriers.StartupBarrierRegistry;
         yield* Deferred.succeed(liveRegistry, registry);
         const main = yield* MainService;
+        const dispatch = yield* makeCommandDispatch(operatorPrincipal);
         const bots = yield* BotService;
         const orchestrator = yield* OrchestratorV2;
         const caller = yield* provisionObservationMain(pi);
         const lostRequests = yield* seedRuntimeRequests(caller.threadId);
         const work = yield* seedInterruptedWork(caller);
         expect(
-          (yield* main.dispatch(
+          (yield* dispatch(
             command("archive-with-active-work", BotArchiveCommand, {
               botId: caller.botId,
             }),
@@ -804,7 +806,7 @@ it.live(
           text: "Blocked ghost wake",
         });
         expect(
-          (yield* main.dispatch(
+          (yield* dispatch(
             command("archive-ghost-owner", BotArchiveCommand, {
               botId: archived.botId,
             }),

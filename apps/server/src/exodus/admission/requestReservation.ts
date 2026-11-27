@@ -1,10 +1,9 @@
 import { EventId } from "@exodus/contracts";
 import {
-  CommandOutcome,
   ReceiptId,
   type CommandEnvelope,
   type CommandError,
-  type CommandOutcome as CommandOutcomeFor,
+  type CommandOutcome,
   type CommandReceipt,
   type CommandResultFor,
   type DomainProjectionChange,
@@ -23,6 +22,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import type { OrchestrationEventStore } from "../../persistence/OrchestrationEventStore.ts";
 import type { NativeCommandReference } from "../effects/DispatchEffect.ts";
 import {
+  encodeReceiptOutcome,
   fingerprintRequest,
   insertReceipt,
   isCommandReceiptFor,
@@ -41,7 +41,6 @@ type ReservedWrite<K extends ExodusCommandTag = ExodusCommandTag> = Effect.Effec
 >;
 
 const internalFault = { _tag: "internal_fault" } as const;
-const encodeOutcome = Schema.encodeEffect(Schema.fromJsonString(CommandOutcome));
 const encodeIntent = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
 const decodeIntent = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
 
@@ -116,15 +115,16 @@ const settleReservation = Effect.fn("ExodusCommandReservation.settle")(function*
   if ((yield* readReservedIntent(sql, requestId)) === undefined) return { receipt, changed: false };
 
   const result = yield* Effect.result(sql.withTransaction(write));
-  let outcome: CommandOutcomeFor;
+  let outcome: CommandOutcome;
   if (Result.isSuccess(result)) {
-    outcome = { kind: "success", value: result.success.value } as CommandOutcomeFor;
+    outcome = { kind: "success", value: result.success.value };
   } else {
     if (result.failure._tag === "SqlError") return yield* result.failure;
     outcome = { kind: "error", error: result.failure };
   }
   const changes = Result.isSuccess(result) ? result.success.changes : [];
-  const outcomeJson = yield* encodeOutcome(outcome);
+  const settledReceipt = { ...receipt, outcome } as CommandReceipt;
+  const outcomeJson = yield* encodeReceiptOutcome(settledReceipt);
   if (changes.length > 0) {
     const occurredAt = DateTime.formatIso(yield* DateTime.now);
     yield* events
@@ -148,7 +148,7 @@ const settleReservation = Effect.fn("ExodusCommandReservation.settle")(function*
     WHERE request_id = ${requestId} AND receipt_id = ${receiptId}
   `;
   return {
-    receipt: { ...receipt, outcome } as CommandReceipt,
+    receipt: settledReceipt,
     changed: changes.length > 0,
   };
 });

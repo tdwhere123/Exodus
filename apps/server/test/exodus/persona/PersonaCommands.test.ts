@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 
 import { ServerConfig } from "../../../src/config.ts";
 import { admissionLayer } from "../admission/Admission.testkit.ts";
+import { operatorPrincipal } from "../authorization/Authorization.testkit.ts";
 import { layerCommandHandlers, makeCommandDispatch } from "../../../src/exodus/admission/CommandDispatch.ts";
 import { buildPersonaCommandWrite } from "../../../src/exodus/persona/PersonaCommands.ts";
 import { layer } from "./Persona.testkit.ts";
@@ -37,7 +38,7 @@ const makePersonaEnvelope = <K extends PersonaCommand["command"]>(
 describe("persona command handlers", () => {
   it.effect("replays a committed edit receipt without republishing the blob", () =>
     Effect.gen(function* () {
-      const dispatch = yield* makeCommandDispatch();
+      const dispatch = yield* makeCommandDispatch(operatorPrincipal);
       const request = makePersonaEnvelope(EditAboutMeCommand, {
         expectedRevision: null,
         content: "remember",

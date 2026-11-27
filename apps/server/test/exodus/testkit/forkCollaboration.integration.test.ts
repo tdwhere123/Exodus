@@ -62,6 +62,7 @@ import * as EffectWorker from "../../../src/orchestration-v2/effects/EffectWorke
 import { OrchestrationEventStore } from "../../../src/persistence/OrchestrationEventStore.ts";
 import { ProjectService } from "../../../src/project/ProjectService.ts";
 import { makeCommandDispatch } from "../../../src/exodus/admission/CommandDispatch.ts";
+import { operatorPrincipal } from "../authorization/Authorization.testkit.ts";
 import { BotService } from "../../../src/exodus/bots/BotService.ts";
 import {
   insertCompactionRecordInTx,
@@ -248,7 +249,7 @@ it.live(
 
       yield* Effect.gen(function* () {
         yield* EffectWorker.runDaemonWithOptions({ concurrency: 2 }).pipe(Effect.forkScoped);
-        const dispatch = yield* makeCommandDispatch();
+        const dispatch = yield* makeCommandDispatch(operatorPrincipal);
         const bots = yield* BotService;
         const main = yield* MainService;
         const projects = yield* ProjectService;
@@ -690,7 +691,7 @@ it.live(
 
       yield* Effect.gen(function* () {
         yield* EffectWorker.runDaemonWithOptions({ concurrency: 2 }).pipe(Effect.forkScoped);
-        const dispatch = yield* makeCommandDispatch();
+        const dispatch = yield* makeCommandDispatch(operatorPrincipal);
         const bots = yield* BotService;
         const main = yield* MainService;
         const projects = yield* ProjectService;
@@ -1042,7 +1043,7 @@ it.live(
 
       yield* Effect.gen(function* () {
         yield* EffectWorker.runDaemonWithOptions({ concurrency: 2 }).pipe(Effect.forkScoped);
-        const dispatch = yield* makeCommandDispatch();
+        const dispatch = yield* makeCommandDispatch(operatorPrincipal);
         const bots = yield* BotService;
         const main = yield* MainService;
         const projects = yield* ProjectService;

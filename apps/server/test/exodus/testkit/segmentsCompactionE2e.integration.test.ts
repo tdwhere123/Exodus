@@ -4,6 +4,7 @@ import { assert, expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthSessionId,
   AuthorizedExodusCommandRpcGroup,
   AuthorizedExodusQueryRpcGroup,
   CommandId,
@@ -117,7 +118,15 @@ const waitForCompletedRun = Effect.fn("SegmentsCompactionE2e.waitForCompletedRun
 });
 
 const makeRpcClient = Effect.fn("SegmentsCompactionE2e.makeRpcClient")(function* () {
-  const commandHandlers = yield* makeExodusCommandHandlers();
+  const scopes = [AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
+  const commandHandlers = yield* makeExodusCommandHandlers({
+    currentSession: {
+      sessionId: AuthSessionId.make("segments-compaction-operator"),
+      subject: "human-owner",
+      method: "browser-session-cookie",
+      scopes,
+    },
+  });
   const queryHandlers = yield* makeExodusQueryHandlers();
   const group = AuthorizedExodusCommandRpcGroup.merge(AuthorizedExodusQueryRpcGroup);
   const layer = Layer.merge(
@@ -125,12 +134,7 @@ const makeRpcClient = Effect.fn("SegmentsCompactionE2e.makeRpcClient")(function*
     AuthorizedExodusQueryRpcGroup.toLayer(queryHandlers),
   );
   return yield* RpcTest.makeClient(group).pipe(
-    Effect.provide(
-      Layer.merge(
-        layer,
-        RpcAuthorization.layer([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]),
-      ),
-    ),
+    Effect.provide(Layer.merge(layer, RpcAuthorization.layer(scopes))),
   );
 });
 

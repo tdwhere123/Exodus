@@ -10,6 +10,7 @@ import {
   BotId,
   CommandEnvelope,
   CommandError,
+  type CommandOutcome,
   CommandReceipt,
   Conversation,
   ConversationId,
@@ -25,6 +26,8 @@ import {
   ReceiptId,
   RecipientDelivery,
   RequestId,
+  RevokeSourceDisclosureCommand,
+  RichViewActionCommand,
   RoomId,
   SourceDisclosureId,
   SourceId,
@@ -178,6 +181,15 @@ describe("Exodus contracts", () => {
     } as const;
     expectRoundTrip(CommandEnvelope, revokeCommand);
 
+    const revokeDisclosure = {
+      requestId: "request-revoke-disclosure",
+      command: RevokeSourceDisclosureCommand,
+      payload: { disclosureId: "disclosure-1" },
+    } as const;
+    expectRoundTrip(CommandEnvelope, { ...revokeDisclosure, expectedVersion: 1 });
+    expect(() => decodeCommand(revokeDisclosure)).toThrow();
+    expect(() => decodeCommand({ ...revokeDisclosure, expectedVersion: null })).toThrow();
+
     expectRoundTrip(CommandReceipt, {
       requestId: "request-1",
       receiptId: "receipt-success-1",
@@ -316,15 +328,39 @@ describe("Exodus contracts", () => {
     ] as const;
     for (const error of errors) {
       expectRoundTrip(CommandError, error);
+      if (error._tag === "unknown_outcome") {
+        expectRoundTrip(CommandReceipt, {
+          requestId: "request-1",
+          receiptId: "receipt-reserved",
+          command: "main.stopRun",
+          outcome: { kind: "error", error },
+          createdAt: timestamp,
+        });
+        continue;
+      }
       expectRoundTrip(CommandReceipt, {
         requestId: "request-1",
         receiptId: "receipt-1",
-        command: "bot.create",
+        command: RichViewActionCommand,
         outcome: { kind: "error", error },
         createdAt: timestamp,
       });
     }
     expect(() => decodeCommandError({ _tag: "version_conflict" })).toThrow();
+    expect(() =>
+      decodeCommandReceipt({
+        requestId: "request-1",
+        receiptId: "receipt-1",
+        command: "bot.create",
+        outcome: {
+          kind: "error",
+          error: { _tag: "version_conflict", expectedVersion: 1, actualVersion: 2 },
+        },
+        createdAt: timestamp,
+      }),
+    ).toThrow();
+    type CreateBotError = Extract<CommandOutcome<"bot.create">, { kind: "error" }>["error"];
+    expectTypeOf<Extract<CreateBotError, { _tag: "version_conflict" }>>().toEqualTypeOf<never>();
   });
 
   it("round-trips snapshots, versioned removals, and expired cursor responses", () => {

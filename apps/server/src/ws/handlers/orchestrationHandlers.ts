@@ -14,8 +14,8 @@ import {
 } from "@exodus/contracts";
 import {
   type CommandEnvelope,
+  commandRequiresHumanPrincipal,
   EXODUS_WS_METHODS,
-  ObservationHumanCommands,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -60,8 +60,6 @@ import { enrichProjectShells, subscribeOrchestrationV2Shell } from "../shellStre
 import { subscribeOrchestrationV2Thread } from "../threadStreams.ts";
 import { resolveVerifiedHostWsSession } from "./exodusQueryHandlers.ts";
 
-const observationHumanCommands = new Set<string>(ObservationHumanCommands);
-
 export const makeExodusCommandHandlers = Effect.fn("ws.handlers.exodusCommandDispatch")(
   function* (options?: { readonly currentSession?: EnvironmentAuth.AuthenticatedSession }) {
     const dispatchExodusCommand = yield* makeCommandDispatch();
@@ -69,7 +67,7 @@ export const makeExodusCommandHandlers = Effect.fn("ws.handlers.exodusCommandDis
       envelope: CommandEnvelope,
     ) {
       const session = yield* resolveVerifiedHostWsSession(options);
-      if (observationHumanCommands.has(envelope.command)) {
+      if (commandRequiresHumanPrincipal(envelope.command)) {
         const operatePrincipal = verifyHumanOperatePrincipal(session);
         if (operatePrincipal === undefined) {
           return yield* rpcAuthorizationError(AuthOrchestrationOperateScope);

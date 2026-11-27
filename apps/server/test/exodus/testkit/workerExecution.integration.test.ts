@@ -58,9 +58,11 @@ import {
 import { ProjectService } from "../../../src/project/ProjectService.ts";
 import { OrchestrationEventStore } from "../../../src/persistence/OrchestrationEventStore.ts";
 import { CommandAdmission } from "../../../src/exodus/admission/CommandAdmission.ts";
+import { makeCommandDispatch } from "../../../src/exodus/admission/CommandDispatch.ts";
 import {
   grantProject,
   insertBinding,
+  operatorPrincipal,
   revokeProject,
 } from "../authorization/Authorization.testkit.ts";
 import { SourceAuthorization } from "../../../src/exodus/authorization/SourceAuthorization.ts";
@@ -162,6 +164,7 @@ it.live("runs protected Workers in a granted target project from active and idle
 
     yield* Effect.gen(function* () {
       const main = yield* MainService;
+      const dispatch = yield* makeCommandDispatch(operatorPrincipal);
       const bots = yield* BotService;
       const auth = yield* SourceAuthorization;
       const projects = yield* ProjectService;
@@ -470,19 +473,17 @@ it.live("runs protected Workers in a granted target project from active and idle
         },
       } satisfies CommandEnvelope;
       const [answered, repeated] = yield* Effect.all(
-        [main.dispatch(humanAnswer), main.dispatch(humanAnswer)],
+        [dispatch(humanAnswer), dispatch(humanAnswer)],
         { concurrency: "unbounded" },
       );
       expect(answered.outcome.kind).toBe("success");
       expect(repeated).toEqual(answered);
-      const conflict = yield* main
-        .dispatch({
-          ...humanAnswer,
-          payload: { ...humanAnswer.payload, response: { kind: "approval", decision: "decline" } },
-        })
-        .pipe(Effect.flip);
+      const conflict = yield* dispatch({
+        ...humanAnswer,
+        payload: { ...humanAnswer.payload, response: { kind: "approval", decision: "decline" } },
+      }).pipe(Effect.flip);
       expect(conflict).toEqual({ _tag: "request_conflict", requestId: humanAnswer.requestId });
-      expect(yield* main.dispatch(humanAnswer)).toEqual(answered);
+      expect(yield* dispatch(humanAnswer)).toEqual(answered);
       const terminal = yield* waitForWork(delegated.childThreadId);
       expect(terminal).toMatchObject({ terminalOutcome: "completed", parentRunId: run.id });
       const targetThread = yield* orchestration.getThreadProjection(delegated.childThreadId);
@@ -835,7 +836,7 @@ it.live("runs protected Workers in a granted target project from active and idle
         colors,
         (color) =>
           Effect.result(
-            main.dispatch({
+            dispatch({
               command: WorkAnswerRuntimeRequestCommand,
               requestId: answerId,
               payload: {

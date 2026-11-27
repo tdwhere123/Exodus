@@ -3,7 +3,6 @@ import * as NodeCrypto from "node:crypto";
 import { IsoDateTime } from "@exodus/contracts";
 import {
   CommandError,
-  CommandOutcome,
   CommandReceipt,
   ReceiptId,
   RequestId,
@@ -17,18 +16,20 @@ import type * as SqlClient from "effect/sql/SqlClient";
 
 import { NativeCommandReference } from "../effects/DispatchEffect.ts";
 
+const StoredOutcomeJson = Schema.fromJsonString(Schema.Unknown);
 const StoredReceiptRow = Schema.Struct({
   requestId: RequestId,
   receiptId: ReceiptId,
   command: Schema.String,
-  outcome: Schema.fromJsonString(Schema.Unknown),
+  outcome: StoredOutcomeJson,
   createdAt: IsoDateTime,
   requestDigest: Schema.String,
   payloadHash: Schema.String,
 });
 const decodeStoredRow = Schema.decodeUnknownEffect(StoredReceiptRow);
 const decodeCommandReceipt = Schema.decodeUnknownEffect(CommandReceipt);
-const encodeOutcome = Schema.encodeEffect(Schema.fromJsonString(CommandOutcome));
+const encodeCommandReceipt = Schema.encodeEffect(CommandReceipt);
+const encodeStoredOutcome = Schema.encodeEffect(StoredOutcomeJson);
 const encodeInternalOutcome = Schema.encodeEffect(
   Schema.fromJsonString(
     Schema.Union([
@@ -62,6 +63,14 @@ export function isCommandReceiptFor<K extends ExodusCommandTag>(
 ): receipt is CommandReceipt<K> {
   return receipt.command === command;
 }
+
+export const encodeReceiptOutcome = Effect.fn("ExodusCommandReceipts.encodeOutcome")(function* (
+  receipt: CommandReceipt,
+): Effect.fn.Return<string, Schema.SchemaError> {
+  // The command literal selects the result and error codecs before serialization.
+  const { outcome } = yield* encodeCommandReceipt(receipt);
+  return yield* encodeStoredOutcome(outcome);
+});
 
 const decodeReceipt = Effect.fn("ExodusCommandReceipts.decode")(function* (
   row: unknown,
@@ -142,7 +151,7 @@ export const insertReceipt = Effect.fn("ExodusCommandReceipts.insert")(function*
     readonly nativeCommands: ReadonlyArray<NativeCommandReference>;
   },
 ) {
-  const outcome = yield* encodeOutcome(receipt.outcome);
+  const outcome = yield* encodeReceiptOutcome(receipt);
   const nativeCommands = yield* encodeNativeCommands(metadata.nativeCommands);
   yield* sql`
     INSERT INTO exodus_command_receipts

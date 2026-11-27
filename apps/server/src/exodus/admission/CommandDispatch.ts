@@ -7,6 +7,7 @@ import {
   type CommandEnvelope,
   type CommandError,
   type CommandReceipt,
+  commandRequiresHumanPrincipal,
   DisclosureHumanCommands,
   EditAboutMeCommand,
   type ExodusCommandTag,
@@ -385,16 +386,12 @@ const interruptRemovedMemberWithRuntime = Effect.fn(
 const dispatchObservationHumanCommand = Effect.fn("ExodusCommandDispatch.observationHuman")(
   function* (input: {
     readonly envelope: CommandEnvelope<ObservationHumanCommandTag>;
-    readonly principal: VerifiedHumanPrincipal | undefined;
     readonly admission: CommandAdmission["Service"];
     readonly automationGrants: AutomationGrants["Service"] | undefined;
     readonly observationCrud: ObservationCrud["Service"] | undefined;
     readonly sql: SqlClient.SqlClient | undefined;
     readonly events: OrchestrationEventStore["Service"] | undefined;
   }): Effect.fn.Return<CommandReceipt<ObservationHumanCommandTag>, CommandError> {
-    if (!isVerifiedHumanOperatePrincipal(input.principal)) {
-      return yield* Effect.fail({ _tag: "permission_denied" } as const);
-    }
     if (observationCrudCommands.has(input.envelope.command)) {
       return yield* input.observationCrud === undefined
         ? Effect.fail({ _tag: "configuration_unavailable" } as const)
@@ -429,6 +426,32 @@ const dispatchObservationHumanCommand = Effect.fn("ExodusCommandDispatch.observa
   },
 );
 
+const dispatchRichViewAction = Effect.fn("ExodusCommandDispatch.richViewAction")(function* (
+  richContent: RichContentService["Service"] | undefined,
+  envelope: CommandEnvelope<typeof RichViewActionCommand>,
+  principal: VerifiedHumanPrincipal | undefined,
+): Effect.fn.Return<CommandReceipt<typeof RichViewActionCommand>, CommandError> {
+  if (richContent === undefined) {
+    return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
+  }
+  const payload = yield* decodeRichViewActionPayload(envelope.payload).pipe(
+    Effect.mapError(() => ({ _tag: "configuration_unavailable" }) as const),
+  );
+  const actionReceipt = yield* richContent
+    .submitAction({
+      envelope: payload.envelope,
+      ...(principal === undefined ? {} : { principal }),
+    })
+    .pipe(Effect.mapError(mapRichViewActionError(envelope.requestId)));
+  return {
+    requestId: envelope.requestId,
+    receiptId: ReceiptId.make(actionReceipt.actionId),
+    command: RichViewActionCommand,
+    outcome: { kind: "success", value: actionReceipt },
+    createdAt: actionReceipt.acceptedAt,
+  };
+});
+
 export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(function* (
   principal?: VerifiedHumanPrincipal,
 ) {
@@ -454,6 +477,12 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
     callOptions?: { readonly principal?: VerifiedHumanPrincipal },
   ): Effect.fn.Return<CommandReceipt, CommandError> {
     const effectivePrincipal = callOptions?.principal ?? principal;
+    if (
+      commandRequiresHumanPrincipal(envelope.command) &&
+      !isVerifiedHumanOperatePrincipal(effectivePrincipal)
+    ) {
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
+    }
     if (isLifecycleCommand(envelope.command)) {
       return yield* lifecycle === undefined
         ? Effect.fail({ _tag: "configuration_unavailable" } as const)
@@ -470,7 +499,6 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
     if (isObservationHumanCommand(envelope.command)) {
       return yield* dispatchObservationHumanCommand({
         envelope: envelope as CommandEnvelope<ObservationHumanCommandTag>,
-        principal: effectivePrincipal,
         admission,
         automationGrants,
         observationCrud,
@@ -482,28 +510,7 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
       return yield* dispatchSegment(envelope as CommandEnvelope<SegmentDispatchCommandTag>);
     }
     if (envelope.command === RichViewActionCommand) {
-      if (richContent === undefined) {
-        return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
-      }
-      const payload = yield* decodeRichViewActionPayload(envelope.payload).pipe(
-        Effect.mapError(() => ({ _tag: "configuration_unavailable" }) as const),
-      );
-      const actionReceipt = yield* richContent
-        .submitAction({
-          envelope: payload.envelope,
-          ...(effectivePrincipal === undefined ? {} : { principal: effectivePrincipal }),
-        })
-        .pipe(Effect.mapError(mapRichViewActionError(envelope.requestId)));
-      return {
-        requestId: envelope.requestId,
-        receiptId: ReceiptId.make(actionReceipt.actionId),
-        command: RichViewActionCommand,
-        outcome: {
-          kind: "success",
-          value: actionReceipt,
-        },
-        createdAt: actionReceipt.acceptedAt,
-      };
+      return yield* dispatchRichViewAction(richContent, envelope, effectivePrincipal);
     }
     if (isRoomDeliveryCommand(envelope.command)) {
       return yield* roomDelivery === undefined

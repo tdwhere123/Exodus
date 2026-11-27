@@ -159,6 +159,26 @@ it.effect(
         }),
       ).toEqual({ decision: "deny", reason: "disclosure_expired" });
 
+      const staleRevoke = {
+        command: RevokeSourceDisclosureCommand,
+        requestId: RequestId.make("req-revoke-disc-stale"),
+        expectedVersion: Revision.make(2),
+        payload: { disclosureId },
+      } as const;
+      const rejected = yield* dispatchDisclosureCommand(staleRevoke);
+      expect(rejected.outcome).toEqual({
+        kind: "error",
+        error: { _tag: "version_conflict", expectedVersion: 2, actualVersion: 1 },
+      });
+      expect(yield* dispatchDisclosureCommand(staleRevoke)).toEqual(rejected);
+      expect(
+        yield* verifyLiveSourceDisclosureInTx({
+          targetBotId: botId,
+          source: { ...privateSource, deletedAt: null },
+          now,
+        }),
+      ).toMatchObject({ decision: "allow" });
+
       // Terminal revocation denies immediately and emits observation event.
       const revokeReceipt = yield* dispatchDisclosureCommand({
         command: RevokeSourceDisclosureCommand,

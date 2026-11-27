@@ -7,9 +7,11 @@ import {
   AutomationPutGrantCommand,
   BotId,
   CommandEnvelope,
+  GrantBotProjectCommand,
   GrantSourceDisclosureCommand,
   RequestId,
   Revision,
+  RevokeBotProjectCommand,
   RichViewActionCommand,
   RichViewServerActionEnvelope,
   SourceId,
@@ -27,6 +29,13 @@ import { AutomationGrants } from "../../../src/exodus/observation/automationGran
 import { RichContentService } from "../../../src/exodus/rich-content/richContentService.ts";
 import { CommandAdmission } from "../../../src/exodus/admission/CommandAdmission.ts";
 import { makeCommandDispatch } from "../../../src/exodus/admission/CommandDispatch.ts";
+import {
+  botId,
+  layer as authorizationLayer,
+  operatorPrincipal,
+  projectA,
+  seedMainBot,
+} from "../authorization/Authorization.testkit.ts";
 
 const decodeServerEnvelope = Schema.decodeUnknownSync(RichViewServerActionEnvelope);
 const decodeCommandEnvelope = Schema.decodeUnknownSync(CommandEnvelope);
@@ -123,6 +132,50 @@ it.effect("preserves the stale view reason and the identity of a conflicting act
       ),
     ),
   ),
+);
+
+it.effect(
+  "requires a verified operator before writing or replaying project grant commands",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      const unauthenticated = yield* makeCommandDispatch();
+      const operator = yield* makeCommandDispatch(operatorPrincipal);
+      const readOnly = yield* makeCommandDispatch(
+        verifyHumanReadPrincipal({
+          sessionId: "project-grant-reader",
+          subject: "owner",
+          scopes: [AuthOrchestrationReadScope],
+        }),
+      );
+      const commands = [
+        {
+          command: GrantBotProjectCommand,
+          requestId: RequestId.make("dispatch-project-grant"),
+          expectedVersion: null,
+          payload: { botId, projectId: projectA, reason: "Grant project access" },
+        },
+        {
+          command: RevokeBotProjectCommand,
+          requestId: RequestId.make("dispatch-project-revoke"),
+          expectedVersion: Revision.make(1),
+          payload: { botId, projectId: projectA, reason: "Revoke project access" },
+        },
+      ] as const satisfies ReadonlyArray<CommandEnvelope>;
+
+      for (const envelope of commands) {
+        expect(yield* Effect.flip(unauthenticated(envelope))).toEqual({
+          _tag: "permission_denied",
+        });
+        const receipt = yield* operator(envelope);
+        expect(receipt.outcome.kind).toBe("success");
+        expect(yield* Effect.flip(unauthenticated(envelope))).toEqual({
+          _tag: "permission_denied",
+        });
+        expect(yield* Effect.flip(readOnly(envelope))).toEqual({ _tag: "permission_denied" });
+        expect(yield* operator(envelope)).toEqual(receipt);
+      }
+    }).pipe(Effect.provide(authorizationLayer)),
 );
 
 it.effect(

@@ -59,6 +59,7 @@ const decodeGrantPayload = Schema.decodeUnknownEffect(GrantSourceDisclosurePaylo
 const decodeRevokePayload = Schema.decodeUnknownEffect(RevokeSourceDisclosurePayload, {
   onExcessProperty: "error",
 });
+const decodeDisclosureRevision = Schema.decodeUnknownEffect(Revision);
 
 const invalidated = { _tag: "target_invalidated" } as const;
 
@@ -314,7 +315,7 @@ export const revokeSourceDisclosureInTx = Effect.fn("SourceDisclosureStore.revok
   function* (input: {
     readonly disclosureId: SourceDisclosureId;
     readonly commandRequestId: RequestId;
-    readonly expectedRevision?: Revision | null;
+    readonly expectedRevision?: Revision;
     readonly now?: ObservationInstant;
   }): Effect.fn.Return<
     {
@@ -331,11 +332,7 @@ export const revokeSourceDisclosureInTx = Effect.fn("SourceDisclosureStore.revok
     if (existing === undefined) {
       return yield* Effect.fail(invalidated);
     }
-    if (
-      input.expectedRevision !== undefined &&
-      input.expectedRevision !== null &&
-      existing.revision !== input.expectedRevision
-    ) {
+    if (input.expectedRevision !== undefined && existing.revision !== input.expectedRevision) {
       return yield* Effect.fail({
         _tag: "version_conflict",
         expectedVersion: input.expectedRevision,
@@ -555,8 +552,7 @@ const prepareDisclosureCommandWrite = Effect.fn("SourceDisclosureStore.prepareCo
       });
     }
     const input = yield* decodeRevokePayload(envelope.payload);
-    const expectedRevision =
-      envelope.expectedVersion === null ? null : Revision.make(envelope.expectedVersion);
+    const expectedRevision = yield* decodeDisclosureRevision(envelope.expectedVersion);
     return Effect.gen(function* () {
       const revoked = yield* revokeSourceDisclosureInTx({
         disclosureId: input.disclosureId,

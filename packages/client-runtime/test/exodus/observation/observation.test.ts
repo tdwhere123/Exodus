@@ -1218,19 +1218,20 @@ describe("client-runtime observation projections and selectors", () => {
     expect(
       makeRevokeSourceDisclosureEnvelope({
         requestId: "req-strip-excess",
+        expectedVersion: Revision.make(1),
         disclosureId,
         ...({ actor: { kind: "user" }, caller: { kind: "bot_main" } } as Record<string, unknown>),
       } as never),
     ).toEqual({
       requestId: RequestId.make("req-strip-excess"),
-      expectedVersion: null,
+      expectedVersion: 1,
       command: "disclosure.revoke",
       payload: { disclosureId },
     });
     expect(() =>
       makeCommandEnvelope({
         requestId: "req-spoof-actor",
-        expectedVersion: null,
+        expectedVersion: Revision.make(1),
         command: "disclosure.revoke",
         payload: { disclosureId, actor: { kind: "user" } } as never,
       }),
@@ -1238,8 +1239,15 @@ describe("client-runtime observation projections and selectors", () => {
     expect(() =>
       makeRevokeSourceDisclosureEnvelope({
         requestId: "req-invalid-id",
+        expectedVersion: Revision.make(1),
         disclosureId: "" as never,
       }),
+    ).toThrow();
+    expect(() =>
+      makeRevokeSourceDisclosureEnvelope({
+        requestId: "req-missing-revision",
+        disclosureId,
+      } as never),
     ).toThrow();
     expect(() =>
       makeGrantSourceDisclosureEnvelope({

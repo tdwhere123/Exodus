@@ -67,6 +67,7 @@ import {
   insertBinding,
   insertConversation,
   insertSource,
+  operatorPrincipal,
   projectA,
   projectB,
 } from "../authorization/Authorization.testkit.ts";
@@ -284,7 +285,7 @@ it.effect(
   "creates first Bot as Main with main conversation and persona seed, supports CRUD and atomic setMain",
   () =>
     Effect.gen(function* () {
-      const dispatch = yield* makeCommandDispatch();
+      const dispatch = yield* makeCommandDispatch(operatorPrincipal);
       const documents = yield* PersonaDocuments.PersonaDocuments;
       const bots = yield* BotService.BotService;
       const sql = yield* SqlClient.SqlClient;
@@ -500,7 +501,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const bots = yield* BotService.BotService;
-      const dispatch = yield* makeCommandDispatch();
+      const dispatch = yield* makeCommandDispatch(operatorPrincipal);
       const sql = yield* SqlClient.SqlClient;
 
       const main = yield* bots.createBot({ name: "Main", identityColor: "green" });
@@ -694,7 +695,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const bots = yield* BotService.BotService;
-      const dispatch = yield* makeCommandDispatch();
+      const dispatch = yield* makeCommandDispatch(operatorPrincipal);
       const events = yield* EventStore.OrchestrationEventStore;
 
       const bot = (yield* bots.createBot({ name: "SkillBot", identityColor: "sage" })).bot;

@@ -31,6 +31,7 @@ import { ManagedProjectFolders } from "../../../../src/project/ManagedProjectFol
 import { ProviderInstanceRegistry } from "../../../../src/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../../src/provider/registry/ProviderRegistry.ts";
 import { admissionLayer } from "../../admission/Admission.testkit.ts";
+import { operatorPrincipal } from "../../authorization/Authorization.testkit.ts";
 import { CommandAdmission } from "../../../../src/exodus/admission/CommandAdmission.ts";
 import {
   layerCommandHandlers,
@@ -544,7 +545,9 @@ it.effect(
         ),
         roomDispatchLayer,
       );
-      const dispatch = yield* makeCommandDispatch().pipe(Effect.provide(handlersLayer));
+      const dispatch = yield* makeCommandDispatch(operatorPrincipal).pipe(
+        Effect.provide(handlersLayer),
+      );
       const created = yield* dispatch(
         commandEnvelope("req-dispatch-room-create", RoomCreateCommand, {
           name: "Dispatched Room",

@@ -37,7 +37,7 @@ export const strictCommandStruct = <Fields extends Schema.Struct.Fields>(
 export const InternalFault = Schema.TaggedStruct("internal_fault", {});
 export type InternalFault = typeof InternalFault.Type;
 
-export interface CommandDescriptor<
+interface CommandDefinition<
   Tag extends string = string,
   Precondition extends Schema.Struct.Fields = Schema.Struct.Fields,
   Payload extends Schema.Top = Schema.Top,
@@ -49,21 +49,32 @@ export interface CommandDescriptor<
   readonly result: Result;
 }
 
+interface CommandPolicy {
+  readonly requiresHumanPrincipal: boolean;
+  readonly businessError: Schema.Top;
+}
+
 export function defineCommandDescriptor<
-  const Tag extends string,
-  const Precondition extends Schema.Struct.Fields,
-  const Payload extends Schema.Top,
-  const Result extends Schema.Top,
->(descriptor: {
-  readonly command: Tag;
-  readonly precondition: Precondition;
-  readonly payload: Payload;
-  readonly result: Result;
-}): CommandDescriptor<Tag, Precondition, Payload, Result> {
+  const Descriptor extends CommandDefinition & Partial<CommandPolicy>,
+>(descriptor: Descriptor): Descriptor {
   return descriptor;
 }
 
-export type CommandEnvelopeFields<
+export function completeCommandDescriptors<
+  const Definitions extends Readonly<Record<string, CommandDefinition>>,
+  const Policies extends { readonly [K in keyof Definitions]: CommandPolicy },
+>(definitions: Definitions, policies: Policies): {
+  readonly [K in keyof Definitions]: Definitions[K] & Policies[K];
+} {
+  return Object.fromEntries(
+    Object.entries(definitions).map(([tag, definition]) => [
+      tag,
+      defineCommandDescriptor({ ...definition, ...policies[tag as keyof Definitions] }),
+    ]),
+  ) as { readonly [K in keyof Definitions]: Definitions[K] & Policies[K] };
+}
+
+type CommandEnvelopeFields<
   Tag extends string,
   Precondition extends Schema.Struct.Fields,
   Payload extends Schema.Top,
@@ -78,7 +89,7 @@ export function makeCommandEnvelopeSchema<
   const Precondition extends Schema.Struct.Fields,
   const Payload extends Schema.Top,
 >(
-  descriptor: CommandDescriptor<Tag, Precondition, Payload, Schema.Top>,
+  descriptor: CommandDefinition<Tag, Precondition, Payload>,
 ): Schema.Struct<CommandEnvelopeFields<Tag, Precondition, Payload>> {
   return strictCommandStruct({
     requestId: RequestId,
@@ -88,7 +99,7 @@ export function makeCommandEnvelopeSchema<
   }) as unknown as Schema.Struct<CommandEnvelopeFields<Tag, Precondition, Payload>>;
 }
 
-export function makeCommandOutcomeSchema<
+function makeCommandOutcomeSchema<
   const Result extends Schema.Top,
   const Err extends Schema.Top,
 >(result: Result, errorSchema: Err) {
@@ -103,14 +114,15 @@ export function makeCommandReceiptSchema<
   const Result extends Schema.Top,
   const Err extends Schema.Top,
 >(
-  descriptor: CommandDescriptor<Tag, Schema.Struct.Fields, Schema.Top, Result>,
-  errorSchema: Err,
+  descriptor: CommandDefinition<Tag, Schema.Struct.Fields, Schema.Top, Result> & {
+    readonly businessError: Err;
+  },
 ) {
   return Schema.Struct({
     requestId: RequestId,
     receiptId: ReceiptId,
     command: Schema.Literal(descriptor.command),
-    outcome: makeCommandOutcomeSchema(descriptor.result, errorSchema),
+    outcome: makeCommandOutcomeSchema(descriptor.result, descriptor.businessError),
     createdAt: IsoDateTime,
   });
 }

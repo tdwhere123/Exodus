@@ -18,6 +18,7 @@ import { OrchestratorV2 } from "../../../src/orchestration-v2/commands/Orchestra
 import * as EffectWorker from "../../../src/orchestration-v2/effects/EffectWorker.ts";
 import { ProjectService } from "../../../src/project/ProjectService.ts";
 import { makeCommandDispatch } from "../../../src/exodus/admission/CommandDispatch.ts";
+import { operatorPrincipal } from "../authorization/Authorization.testkit.ts";
 import { BotService } from "../../../src/exodus/bots/BotService.ts";
 import { productionPiLayer } from "../testkit/executionRuntime.testkit.ts";
 import { makePiTestHarness, piTestServices } from "../testkit/piTestHarness.ts";
@@ -69,7 +70,7 @@ it.live("retains webhook facts without dispatching to a Bot whose execution gran
         command: K,
         expectedVersion: CommandEnvelope<K>["expectedVersion"],
       ) =>
-        Effect.flatMap(makeCommandDispatch(), (dispatch) =>
+        Effect.flatMap(makeCommandDispatch(operatorPrincipal), (dispatch) =>
           dispatch(
             command === GrantBotProjectCommand
               ? {

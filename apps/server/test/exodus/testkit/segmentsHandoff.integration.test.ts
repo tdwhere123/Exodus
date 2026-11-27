@@ -44,6 +44,8 @@ import {
   readHandoffEvidenceByBinding,
 } from "../../../src/exodus/chapters/chapterStore.ts";
 import { MainService } from "../../../src/exodus/main/MainService.ts";
+import { makeCommandDispatch } from "../../../src/exodus/admission/CommandDispatch.ts";
+import { operatorPrincipal } from "../authorization/Authorization.testkit.ts";
 import { listExecutionAdoptions } from "../../../src/exodus/runtime/executionAdoption.ts";
 import { lookupFormalSource } from "../../../src/exodus/sources/SourceReader.ts";
 import { mainMessageSourceId } from "../../../src/exodus/sources/mainMessageSources.ts";
@@ -179,6 +181,7 @@ it.live(
         yield* EffectWorker.runDaemonWithOptions({ concurrency: 4 }).pipe(Effect.forkScoped);
         const bots = yield* BotService.BotService;
         const main = yield* MainService;
+        const dispatchCommand = yield* makeCommandDispatch(operatorPrincipal);
         const projects = yield* ProjectService;
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const sql = yield* SqlClient.SqlClient;
@@ -222,7 +225,7 @@ it.live(
             "botId"
           >,
         ) =>
-          main.dispatch({
+          dispatchCommand<K>({
             requestId: RequestId.make(name),
             expectedVersion,
             command,

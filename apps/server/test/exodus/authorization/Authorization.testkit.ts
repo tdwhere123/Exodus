@@ -1,4 +1,9 @@
-import { ProjectId, ThreadId } from "@exodus/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  ProjectId,
+  ThreadId,
+} from "@exodus/contracts";
 import {
   BindingId,
   BotId,
@@ -18,6 +23,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { admissionLayer } from "../admission/Admission.testkit.ts";
 import { makeCommandDispatch } from "../../../src/exodus/admission/CommandDispatch.ts";
+import { verifyHumanOperatePrincipal } from "../../../src/exodus/authorization/HumanPrincipal.ts";
 import { layerReaderDatabase } from "../../persistence/testkit/SqliteRouting.ts";
 import * as ManagedProjectFolders from "../../../src/project/ManagedProjectFolders.ts";
 import * as SourceAuthorization from "../../../src/exodus/authorization/SourceAuthorization.ts";
@@ -225,8 +231,14 @@ export const workerCaller = caller({
   threadId: workerThreadId,
 });
 
+export const operatorPrincipal = verifyHumanOperatePrincipal({
+  sessionId: "authorization-fixture",
+  subject: "owner",
+  scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+});
+
 const dispatch = Effect.fn("AuthorizationFixture.dispatch")(function* (envelope: CommandEnvelope) {
-  const run = yield* makeCommandDispatch();
+  const run = yield* makeCommandDispatch(operatorPrincipal);
   return yield* run(envelope);
 });
 

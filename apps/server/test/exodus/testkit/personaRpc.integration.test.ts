@@ -35,7 +35,7 @@ import * as Stream from "effect/Stream";
 
 import * as RpcAuthorization from "../../../src/auth/RpcAuthorization.ts";
 import { makeCommandDispatch } from "../../../src/exodus/admission/CommandDispatch.ts";
-import { botId, seedMainBot } from "../authorization/Authorization.testkit.ts";
+import { botId, operatorPrincipal, seedMainBot } from "../authorization/Authorization.testkit.ts";
 import { PersonaDocuments } from "../../../src/exodus/persona/PersonaDocuments.ts";
 import { makePersonaQuery } from "../../../src/exodus/persona/PersonaQuery.ts";
 import { layer as personaRuntimeLayer } from "./personaRuntime.testkit.ts";
@@ -61,7 +61,7 @@ const envelope = <K extends PersonaRpcCommandTag>(
 const clients = Effect.fn("PersonaRpc.clients")(function* () {
   yield* seedMainBot();
   const query = yield* makePersonaQuery(yield* PersonaDocuments);
-  const dispatch = yield* makeCommandDispatch();
+  const dispatch = yield* makeCommandDispatch(operatorPrincipal);
   const group = ExodusRpcGroup.middleware(RpcScopeAuthorization);
   const handlers = group.toLayer({
     [EXODUS_WS_METHODS.subscribeProjection]: () => Stream.fail({ _tag: "internal_fault" as const }),

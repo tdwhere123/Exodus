@@ -43,7 +43,10 @@ import { ProviderInstanceRegistry } from "../../../../src/provider/registry/Prov
 import { ProviderRegistry } from "../../../../src/provider/registry/ProviderRegistry.ts";
 import * as EventStore from "../../../../src/persistence/OrchestrationEventStore.ts";
 import { makeCommandDispatch } from "../../../../src/exodus/admission/CommandDispatch.ts";
-import { layer as authTestLayer } from "../../authorization/Authorization.testkit.ts";
+import {
+  layer as authTestLayer,
+  operatorPrincipal,
+} from "../../authorization/Authorization.testkit.ts";
 import { layer as workLayer } from "../../../../src/exodus/work/workService.ts";
 import * as RoomCrudService from "../../../../src/exodus/rooms/crud/roomCrudService.ts";
 import * as RoomEventObserver from "../../../../src/exodus/rooms/runtime/roomEventObserver.ts";
@@ -115,7 +118,7 @@ const testLayer = baseLayer.pipe(
 
 const grantProject = (botId: BotId, projectId: ProjectId, requestId: string) =>
   Effect.gen(function* () {
-    const dispatch = yield* makeCommandDispatch();
+    const dispatch = yield* makeCommandDispatch(operatorPrincipal);
     const receipt = yield* dispatch({
       command: GrantBotProjectCommand,
       requestId: RequestId.make(requestId),
@@ -434,7 +437,7 @@ it.effect("blocks Room posting when responsible member is removed or grant is re
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const rooms = yield* RoomCrudService.RoomCrudService;
-    const dispatch = yield* makeCommandDispatch();
+    const dispatch = yield* makeCommandDispatch(operatorPrincipal);
     const fixture = yield* seedRoomWorkerFixture();
 
     // Grant-revoked case

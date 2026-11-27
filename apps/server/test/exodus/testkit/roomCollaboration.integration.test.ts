@@ -38,6 +38,7 @@ import { runDaemonWithOptions } from "../../../src/orchestration-v2/effects/Effe
 import { OrchestrationEventStore } from "../../../src/persistence/OrchestrationEventStore.ts";
 import { ProjectService } from "../../../src/project/ProjectService.ts";
 import { makeCommandDispatch } from "../../../src/exodus/admission/CommandDispatch.ts";
+import { operatorPrincipal } from "../authorization/Authorization.testkit.ts";
 import { BotService } from "../../../src/exodus/bots/BotService.ts";
 import { MainService } from "../../../src/exodus/main/MainService.ts";
 import { StartWorkerToolName } from "../../../src/exodus/mcp/tools.ts";
@@ -489,7 +490,7 @@ it.live(
 
       yield* Effect.gen(function* () {
         yield* runDaemonWithOptions({ concurrency: 4 }).pipe(Effect.forkScoped);
-        const dispatch = yield* makeCommandDispatch();
+        const dispatch = yield* makeCommandDispatch(operatorPrincipal);
         const projects = yield* ProjectService;
         const bots = yield* BotService;
         const registry = yield* McpSessionRegistry;

@@ -203,15 +203,15 @@ export const makeGrantSourceDisclosureEnvelope = (input: {
 
 export const makeRevokeSourceDisclosureEnvelope = (input: {
   readonly requestId: string;
-  readonly expectedVersion?: Revision | null;
+  readonly expectedVersion: Revision;
   readonly disclosureId: SourceDisclosureId;
 }): CommandEnvelope<typeof RevokeSourceDisclosureCommand> => {
   const decoded = decodeRevokeDisclosurePayload({
     disclosureId: input.disclosureId,
   });
-  return makeCommandEnvelope({
+  return makeCommandEnvelope<typeof RevokeSourceDisclosureCommand>({
     requestId: input.requestId,
-    expectedVersion: input.expectedVersion ?? null,
+    expectedVersion: input.expectedVersion,
     command: RevokeSourceDisclosureCommand,
     payload: encodeRevokeDisclosurePayload(decoded),
   });
