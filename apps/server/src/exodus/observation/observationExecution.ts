@@ -19,6 +19,7 @@ import {
   type ObservationRule,
   type ObservationSubscription,
 } from "@exodus/contracts/exodus";
+import { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -37,6 +38,7 @@ import {
   WORKFLOW_ADMISSION_DENIED,
   type WorkflowStartPort,
 } from "./core/workflowAdmissionPort.ts";
+import { isSupportedObservationSourceKind } from "./crud/sourceKindSupport.ts";
 import {
   appendObservationDeliveryInTx,
   listObservationRulesInTx,
@@ -313,9 +315,16 @@ const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (deliver
   const sql = yield* SqlClient.SqlClient;
   const delivery = yield* readObservationDeliveryInTx(deliveryId);
   if (delivery?.status !== "pending" || delivery.ruleId === null) return;
+  const subscription = yield* readSubscriptionInTx(delivery.subscriptionId);
+  const registry = Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry));
+  if (
+    subscription !== undefined &&
+    !isSupportedObservationSourceKind(subscription.sourceKind, registry)
+  ) {
+    return refused("failed", `unsupported: source kind '${subscription.sourceKind}' is not supported`);
+  }
   const ms = monotonicNow();
   if (delivery.timingGeneration === generation && (delivery.dueMonoMs ?? 0) > ms) return;
-  const subscription = yield* readSubscriptionInTx(delivery.subscriptionId);
   const rule = (yield* listObservationRulesInTx(delivery.subscriptionId)).find(
     (candidate) => candidate.ruleId === delivery.ruleId,
   );
@@ -343,7 +352,7 @@ const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (deliver
     return refused("suppressed_offline", "Offline catch-up is disabled");
   const target = yield* authorizeObservationRuleTarget(subscription, rule);
   if (target === undefined) return refused("denied_auth", "Execution authority is unavailable");
-  if (subscription.sourceKind === "workflow")
+  if (subscription.sourceKind === "workflow" || subscription.sourceKind === "builtin.workflow")
     return refused("denied_auth", "The workflow fact has no trusted causal ancestry");
   const now = DateTime.toEpochMillis(yield* DateTime.now);
   const { ceiling } = target.grant;

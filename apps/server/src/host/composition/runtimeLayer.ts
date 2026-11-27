@@ -27,6 +27,7 @@ import { layerAutomationGrants } from "../../exodus/observation/automationGrants
 import * as ObservationFactSinkLive from "../../exodus/observation/core/ObservationFactSinkLive.ts";
 import * as ObservationFeedLive from "../../exodus/observation/core/ObservationFeedLive.ts";
 import { Workflows } from "../../workflows/Workflows.ts";
+import { layerObservationCrud } from "../../exodus/observation/crud/observationCrudService.ts";
 import * as ObservationQuery from "../../exodus/observation/observationQuery.ts";
 import * as PersonaDocuments from "../../exodus/persona/PersonaDocuments.ts";
 import * as UsageAttribution from "../../exodus/usage/UsageAttribution.ts";
@@ -618,7 +619,7 @@ export const layerProduction = Layer.mergeAll(
   ObservationFeedLive.layer,
   FormalSourceCatalog.layer,
   layerObservationExecutionAdmission,
-  layerAutomationGrants.pipe(
+  Layer.merge(layerAutomationGrants, layerObservationCrud).pipe(
     Layer.provide(Layer.merge(layerCommandAdmission, layerEventInfrastructure)),
   ),
   WorktreeBranchSync.layer.pipe(

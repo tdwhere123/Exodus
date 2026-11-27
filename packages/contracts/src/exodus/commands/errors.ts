@@ -16,11 +16,14 @@ import { InternalFault } from "./primitives.ts";
 export const CommandError = Schema.Union([
   Schema.TaggedStruct("configuration_unavailable", {
     detail: Schema.optionalKey(
-      Schema.TaggedStruct("rich_view_invalid_action", {
-        viewId: RichViewId,
-        componentId: RichComponentId,
-        reason: RichViewInvalidActionReason,
-      }),
+      Schema.Union([
+        Schema.TaggedStruct("rich_view_invalid_action", {
+          viewId: RichViewId,
+          componentId: RichComponentId,
+          reason: RichViewInvalidActionReason,
+        }),
+        Schema.TaggedStruct("unsupported", { sourceKind: Schema.String }),
+      ]),
     ),
   }),
   Schema.TaggedStruct("target_invalidated", {

@@ -1,6 +1,8 @@
+import { EXODUS_OBSERVATION_QUERY_METHODS } from "@exodus/contracts/exodus";
 import type { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { createEnvironmentRpcCommand } from "../state/runtime.ts";
 import { getExodusEnvironmentStreams, type ExodusEnvironmentStreams } from "./subscriptions.ts";
 
 function bindQuery<K extends keyof ExodusEnvironmentStreams>(key: K) {
@@ -18,3 +20,18 @@ export const createExodusUsageQueryCommand = bindQuery("usageQuery");
 export const createExodusArchiveImpactQueryCommand = bindQuery("lifecycleArchiveImpact");
 export const createExodusDeletionJobQueryCommand = bindQuery("lifecycleDeletionJob");
 export const createExodusPhysicalResourceSnapshotCommand = bindQuery("physicalResourceSnapshot");
+
+function bindObservationQuery<
+  K extends "subscriptionGet" | "subscriptionList" | "ruleGet" | "ruleList",
+>(key: K) {
+  return <R, E>(runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>) =>
+    createEnvironmentRpcCommand(runtime, {
+      label: `environment-data:${EXODUS_OBSERVATION_QUERY_METHODS[key]}`,
+      tag: EXODUS_OBSERVATION_QUERY_METHODS[key],
+    });
+}
+
+export const createExodusObservationSubscriptionGetCommand = bindObservationQuery("subscriptionGet");
+export const createExodusObservationSubscriptionListCommand = bindObservationQuery("subscriptionList");
+export const createExodusAutomationRuleGetCommand = bindObservationQuery("ruleGet");
+export const createExodusAutomationRuleListCommand = bindObservationQuery("ruleList");

@@ -67,6 +67,11 @@ import {
   type AutomationGrantCommandTag,
 } from "../observation/automationGrants.ts";
 import {
+  ObservationCrud,
+  ObservationCrudCommands,
+  type ObservationCrudCommandTag,
+} from "../observation/crud/observationCrudService.ts";
+import {
   buildPersonaCommandWrite,
   preparePersonaCommand,
   type PersonaCommandTag,
@@ -100,6 +105,8 @@ import { CommandAdmission, type CommandWrite } from "./CommandAdmission.ts";
 const forkCommands = new Set<string>(ForkUserCommands);
 const lifecycleCommands = new Set<string>(LifecycleUserCommands);
 const workCommands = new Set<string>(WorkUserCommands);
+type ObservationHumanCommandTag = (typeof ObservationHumanCommands)[number];
+const observationCrudCommands = new Set<string>(ObservationCrudCommands);
 const automationHumanCommands = new Set<string>(AutomationHumanCommands);
 const disclosureHumanCommands = new Set<string>(DisclosureHumanCommands);
 const observationHumanCommands = new Set<string>(ObservationHumanCommands);
@@ -126,7 +133,7 @@ const isDisclosureHumanCommand = (
 ): command is typeof DisclosureHumanCommands[number] => disclosureHumanCommands.has(command);
 const isObservationHumanCommand = (
   command: ExodusCommandTag,
-): command is AutomationGrantCommandTag | (typeof DisclosureHumanCommands)[number] =>
+): command is ObservationHumanCommandTag =>
   observationHumanCommands.has(command);
 const isRoomDeliveryCommand = (command: ExodusCommandTag): command is RoomDeliveryCommandTag =>
   roomDeliveryCommands.has(command);
@@ -375,22 +382,25 @@ const interruptRemovedMemberWithRuntime = Effect.fn(
   ).pipe(Effect.mapError(() => ({ _tag: "internal_fault" }) as const));
 });
 
-const dispatchObservationHumanCommandImpl = Effect.fn("ExodusCommandDispatch.observationHuman")(
+const dispatchObservationHumanCommand = Effect.fn("ExodusCommandDispatch.observationHuman")(
   function* (input: {
-    readonly envelope: CommandEnvelope<
-      AutomationGrantCommandTag | (typeof DisclosureHumanCommands)[number]
-    >;
+    readonly envelope: CommandEnvelope<ObservationHumanCommandTag>;
     readonly principal: VerifiedHumanPrincipal | undefined;
     readonly admission: CommandAdmission["Service"];
     readonly automationGrants: AutomationGrants["Service"] | undefined;
+    readonly observationCrud: ObservationCrud["Service"] | undefined;
     readonly sql: SqlClient.SqlClient | undefined;
     readonly events: OrchestrationEventStore["Service"] | undefined;
-  }): Effect.fn.Return<
-    CommandReceipt<AutomationGrantCommandTag | (typeof DisclosureHumanCommands)[number]>,
-    CommandError
-  > {
+  }): Effect.fn.Return<CommandReceipt<ObservationHumanCommandTag>, CommandError> {
     if (!isVerifiedHumanOperatePrincipal(input.principal)) {
       return yield* Effect.fail({ _tag: "permission_denied" } as const);
+    }
+    if (observationCrudCommands.has(input.envelope.command)) {
+      return yield* input.observationCrud === undefined
+        ? Effect.fail({ _tag: "configuration_unavailable" } as const)
+        : input.observationCrud.dispatchCommand(
+            input.envelope as CommandEnvelope<ObservationCrudCommandTag>,
+          );
     }
     if (isAutomationHumanCommand(input.envelope.command)) {
       return yield* input.automationGrants === undefined
@@ -419,29 +429,6 @@ const dispatchObservationHumanCommandImpl = Effect.fn("ExodusCommandDispatch.obs
   },
 );
 
-function dispatchObservationHumanCommand<
-  K extends AutomationGrantCommandTag | (typeof DisclosureHumanCommands)[number],
->(input: {
-  readonly envelope: CommandEnvelope<K>;
-  readonly principal: VerifiedHumanPrincipal | undefined;
-  readonly admission: CommandAdmission["Service"];
-  readonly automationGrants: AutomationGrants["Service"] | undefined;
-  readonly sql: SqlClient.SqlClient | undefined;
-  readonly events: OrchestrationEventStore["Service"] | undefined;
-}): Effect.Effect<CommandReceipt<K>, CommandError>;
-function dispatchObservationHumanCommand(input: {
-  readonly envelope: CommandEnvelope<
-    AutomationGrantCommandTag | (typeof DisclosureHumanCommands)[number]
-  >;
-  readonly principal: VerifiedHumanPrincipal | undefined;
-  readonly admission: CommandAdmission["Service"];
-  readonly automationGrants: AutomationGrants["Service"] | undefined;
-  readonly sql: SqlClient.SqlClient | undefined;
-  readonly events: OrchestrationEventStore["Service"] | undefined;
-}) {
-  return dispatchObservationHumanCommandImpl(input);
-}
-
 export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(function* (
   principal?: VerifiedHumanPrincipal,
 ) {
@@ -452,6 +439,7 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
   const fork = Option.getOrUndefined(yield* Effect.serviceOption(ForkService));
   const lifecycle = Option.getOrUndefined(yield* Effect.serviceOption(LifecycleService));
   const automationGrants = Option.getOrUndefined(yield* Effect.serviceOption(AutomationGrants));
+  const observationCrud = Option.getOrUndefined(yield* Effect.serviceOption(ObservationCrud));
   const roomDelivery = Option.getOrUndefined(yield* Effect.serviceOption(RoomDeliveryDispatch));
   const richContent = Option.getOrUndefined(yield* Effect.serviceOption(RichContentService));
   const dispatchSegment = yield* makeSegmentDispatch();
@@ -481,12 +469,11 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
     }
     if (isObservationHumanCommand(envelope.command)) {
       return yield* dispatchObservationHumanCommand({
-        envelope: envelope as CommandEnvelope<
-          AutomationGrantCommandTag | (typeof DisclosureHumanCommands)[number]
-        >,
+        envelope: envelope as CommandEnvelope<ObservationHumanCommandTag>,
         principal: effectivePrincipal,
         admission,
         automationGrants,
+        observationCrud,
         sql: removalCleanup.sql,
         events: removalCleanup.events,
       });

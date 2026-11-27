@@ -3,6 +3,10 @@ import * as Schema from "effect/Schema";
 
 import {
   AutomationGrant,
+  CommandEnvelope,
+  LEGACY_OBSERVATION_SOURCE_KINDS,
+  ObservationCrudCommands,
+  ObservationSourceKind,
   ObservationCoverageInterval,
   ObservationCursor,
   ObservationDelivery,
@@ -314,4 +318,65 @@ it("round-trips automation grants, disclosure grants, rules, deliveries, and sco
       isLastPage: false,
     }),
   );
+});
+
+const decodeSourceKind = Schema.decodeUnknownSync(ObservationSourceKind);
+const decodeCrudEnvelope = Schema.decodeUnknownSync(CommandEnvelope);
+const encodeCrudEnvelope = Schema.encodeSync(CommandEnvelope);
+
+it("accepts legacy and namespaced observation source kinds", () => {
+  for (const kind of [...LEGACY_OBSERVATION_SOURCE_KINDS, "builtin.schedule", "connector.email", "unknown.feed"]) {
+    assert.equal(decodeSourceKind(kind), kind);
+  }
+  for (const kind of [
+    "email", "connector.Email", "connector.email.part", "connector.-email", "connector.email-",
+    "connector.email ", "connector_email", `a.${"b".repeat(127)}`,
+  ]) {
+    assert.throws(() => decodeSourceKind(kind));
+  }
+});
+
+it("round trips each observation CRUD envelope and rejects excess fields", () => {
+  const subscriptionId = "sub-crud";
+  const ruleId = "rule-crud";
+  const sub = { subscriptionId };
+  const rule = { subscriptionId, ruleId };
+  const payloads = {
+    "observation.subscription.create": {
+      ...sub, sourceKind: "unknown.feed", targetKey: "feed", credentialScopeKey: "identity",
+      filterDigest: "all", ownerKind: "user_private", ownerId: "user", projectId: null,
+    },
+    "observation.subscription.update": { ...sub, credentialScopeKey: "rotated", nextDueAt: null },
+    "observation.subscription.pause": sub,
+    "observation.subscription.resume": { ...sub, nextDueAt: now },
+    "observation.subscription.delete": sub,
+    "automation.rule.create": {
+      ...rule, executorKind: "bot_worker", responsibleBotId: "bot", targetProjectId: null,
+      workflowName: null,
+      action: {
+        schemaVersion: 1, executorKind: "bot_worker", subject: "Review observation", params: {},
+        toolIds: [], audience: { kind: "user_private" },
+      },
+    },
+    "automation.rule.update": { ...rule, grantId: null, maxWakesPerWindow: 1 },
+    "automation.rule.pause": rule,
+    "automation.rule.resume": rule,
+    "automation.rule.revoke": rule,
+  } satisfies Record<(typeof ObservationCrudCommands)[number], object>;
+  for (const command of ObservationCrudCommands) {
+    const creates = command.endsWith(".create");
+    const encoded = {
+      requestId: "req-crud",
+      command,
+      ...(creates ? {} : { expectedVersion: 1 }),
+      payload: payloads[command],
+    };
+    assert.deepEqual<unknown>(encodeCrudEnvelope(decodeCrudEnvelope(encoded)), encoded);
+    assert.throws(() => decodeCrudEnvelope({ ...encoded, actor: "user" }));
+    assert.throws(() => decodeCrudEnvelope({ ...encoded, payload: { ...encoded.payload, extra: true } }));
+    const { expectedVersion: _expectedVersion, ...withoutVersion } = encoded;
+    assert.throws(() =>
+      decodeCrudEnvelope(creates ? { ...encoded, expectedVersion: 1 } : withoutVersion),
+    );
+  }
 });

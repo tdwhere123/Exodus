@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
-import { ProjectId, TrimmedNonEmptyString } from "../../identity/baseSchemas.ts";
+import { NonNegativeInt, PositiveInt, ProjectId, TrimmedNonEmptyString } from "../../identity/baseSchemas.ts";
+import { ScheduledTaskSchedule } from "../../orchestration/scheduledTask.ts";
 import {
   defineCommandDescriptor,
   makeCommandEnvelopeSchema,
@@ -17,7 +18,38 @@ import {
   SourceDisclosureId,
   SourceId,
 } from "../ids.ts";
-import { AutomationGrantCeiling, ObservationInstant } from "./grants.ts";
+import { AutomationGrantCeiling, ObservationInstant, ObservationSourceKind } from "./grants.ts";
+import {
+  AutomationExecutorKind,
+  AutomationRuleAction,
+  ObservationRule,
+  ObservationSubscription,
+} from "./observation.ts";
+
+export const ObservationSubscriptionCreateCommand = "observation.subscription.create";
+export const ObservationSubscriptionUpdateCommand = "observation.subscription.update";
+export const ObservationSubscriptionPauseCommand = "observation.subscription.pause";
+export const ObservationSubscriptionResumeCommand = "observation.subscription.resume";
+export const ObservationSubscriptionDeleteCommand = "observation.subscription.delete";
+export const AutomationRuleCreateCommand = "automation.rule.create";
+export const AutomationRuleUpdateCommand = "automation.rule.update";
+export const AutomationRulePauseCommand = "automation.rule.pause";
+export const AutomationRuleResumeCommand = "automation.rule.resume";
+export const AutomationRuleRevokeCommand = "automation.rule.revoke";
+
+export const ObservationCrudCommands = [
+  ObservationSubscriptionCreateCommand,
+  ObservationSubscriptionUpdateCommand,
+  ObservationSubscriptionPauseCommand,
+  ObservationSubscriptionResumeCommand,
+  ObservationSubscriptionDeleteCommand,
+  AutomationRuleCreateCommand,
+  AutomationRuleUpdateCommand,
+  AutomationRulePauseCommand,
+  AutomationRuleResumeCommand,
+  AutomationRuleRevokeCommand,
+] as const;
+export type ObservationCrudCommandTag = (typeof ObservationCrudCommands)[number];
 
 export const AutomationPutGrantCommand = "automation.putGrant";
 export const AutomationRevokeGrantCommand = "automation.revokeGrant";
@@ -42,6 +74,7 @@ export const DisclosureHumanCommands = [
 ] as const;
 
 export const ObservationHumanCommands = [
+  ...ObservationCrudCommands,
   ...AutomationHumanCommands,
   ...DisclosureHumanCommands,
 ] as const;
@@ -159,7 +192,144 @@ export const RevokeSourceDisclosureResult = Schema.Struct({
 });
 export type RevokeSourceDisclosureResult = typeof RevokeSourceDisclosureResult.Type;
 
+const SubscriptionIdentity = { subscriptionId: ObservationSubscriptionId };
+const RuleIdentity = { ...SubscriptionIdentity, ruleId: ObservationRuleId };
+const SubscriptionSchedule = {
+  schedule: Schema.optionalKey(Schema.NullOr(ScheduledTaskSchedule)),
+  nextDueAt: Schema.optionalKey(Schema.NullOr(ObservationInstant)),
+};
+const RulePolicy = {
+  coalesceWindowMs: Schema.optionalKey(NonNegativeInt),
+  offlineCatchupEnabled: Schema.optionalKey(Schema.Boolean),
+  maxWakesPerWindow: Schema.optionalKey(PositiveInt),
+  quotaWindowMs: Schema.optionalKey(ObservationRule.fields.quotaWindowMs),
+};
+
+const ObservationSubscriptionCreatePayload = strictCommandStruct({
+  subscriptionId: Schema.optionalKey(ObservationSubscriptionId),
+  sourceKind: ObservationSourceKind,
+  targetKey: TrimmedNonEmptyString,
+  credentialScopeKey: TrimmedNonEmptyString,
+  filterDigest: TrimmedNonEmptyString,
+  ownerKind: ObservationSubscription.fields.ownerKind,
+  ownerId: TrimmedNonEmptyString,
+  projectId: Schema.NullOr(ProjectId),
+  exclusiveBotId: Schema.optionalKey(Schema.NullOr(BotId)),
+  ...SubscriptionSchedule,
+});
+const ObservationSubscriptionUpdatePayload = strictCommandStruct({
+  ...SubscriptionIdentity,
+  targetKey: Schema.optionalKey(TrimmedNonEmptyString),
+  credentialScopeKey: Schema.optionalKey(TrimmedNonEmptyString),
+  filterDigest: Schema.optionalKey(TrimmedNonEmptyString),
+  ...SubscriptionSchedule,
+});
+const ObservationSubscriptionPausePayload = strictCommandStruct(SubscriptionIdentity);
+const ObservationSubscriptionResumePayload = strictCommandStruct({
+  ...SubscriptionIdentity,
+  nextDueAt: SubscriptionSchedule.nextDueAt,
+});
+const ObservationSubscriptionDeletePayload = ObservationSubscriptionPausePayload;
+
+const RuleAction = strictCommandStruct(AutomationRuleAction.fields);
+const AutomationRuleCreatePayload = strictCommandStruct({
+  ruleId: Schema.optionalKey(ObservationRuleId),
+  ...SubscriptionIdentity,
+  executorKind: AutomationExecutorKind,
+  responsibleBotId: Schema.NullOr(BotId),
+  targetProjectId: Schema.NullOr(ProjectId),
+  workflowName: Schema.NullOr(TrimmedNonEmptyString),
+  grantId: Schema.optionalKey(Schema.NullOr(AutomationGrantId)),
+  action: RuleAction,
+  ...RulePolicy,
+});
+const AutomationRuleUpdatePayload = strictCommandStruct({
+  ...RuleIdentity,
+  action: Schema.optionalKey(RuleAction),
+  grantId: Schema.optionalKey(Schema.NullOr(AutomationGrantId)),
+  ...RulePolicy,
+});
+const AutomationRulePausePayload = strictCommandStruct(RuleIdentity);
+const AutomationRuleResumePayload = AutomationRulePausePayload;
+const AutomationRuleRevokePayload = AutomationRulePausePayload;
+
+const SubscriptionCrudResult = Schema.Struct({ subscription: ObservationSubscription });
+const SubscriptionUpdateCrudResult = Schema.Struct({
+  ...SubscriptionCrudResult.fields,
+  baselineReset: Schema.Boolean,
+  coverageBoundaryReason: Schema.NullOr(TrimmedNonEmptyString),
+});
+const SubscriptionDeleteCrudResult = Schema.Struct({
+  ...SubscriptionCrudResult.fields,
+  invalidatedRuleIds: Schema.Array(ObservationRuleId),
+});
+const RuleCrudResult = Schema.Struct({ rule: ObservationRule });
+const RuleApprovalCrudResult = Schema.Struct({
+  ...RuleCrudResult.fields,
+  approvalRequired: Schema.Boolean,
+});
+
 export const ObservationCommandDescriptors = {
+  [ObservationSubscriptionCreateCommand]: defineCommandDescriptor({
+    command: ObservationSubscriptionCreateCommand,
+    precondition: {},
+    payload: ObservationSubscriptionCreatePayload,
+    result: SubscriptionCrudResult,
+  }),
+  [ObservationSubscriptionUpdateCommand]: defineCommandDescriptor({
+    command: ObservationSubscriptionUpdateCommand,
+    precondition: { expectedVersion: EntityVersion },
+    payload: ObservationSubscriptionUpdatePayload,
+    result: SubscriptionUpdateCrudResult,
+  }),
+  [ObservationSubscriptionPauseCommand]: defineCommandDescriptor({
+    command: ObservationSubscriptionPauseCommand,
+    precondition: { expectedVersion: EntityVersion },
+    payload: ObservationSubscriptionPausePayload,
+    result: SubscriptionCrudResult,
+  }),
+  [ObservationSubscriptionResumeCommand]: defineCommandDescriptor({
+    command: ObservationSubscriptionResumeCommand,
+    precondition: { expectedVersion: EntityVersion },
+    payload: ObservationSubscriptionResumePayload,
+    result: SubscriptionCrudResult,
+  }),
+  [ObservationSubscriptionDeleteCommand]: defineCommandDescriptor({
+    command: ObservationSubscriptionDeleteCommand,
+    precondition: { expectedVersion: EntityVersion },
+    payload: ObservationSubscriptionDeletePayload,
+    result: SubscriptionDeleteCrudResult,
+  }),
+  [AutomationRuleCreateCommand]: defineCommandDescriptor({
+    command: AutomationRuleCreateCommand,
+    precondition: {},
+    payload: AutomationRuleCreatePayload,
+    result: RuleApprovalCrudResult,
+  }),
+  [AutomationRuleUpdateCommand]: defineCommandDescriptor({
+    command: AutomationRuleUpdateCommand,
+    precondition: { expectedVersion: EntityVersion },
+    payload: AutomationRuleUpdatePayload,
+    result: RuleApprovalCrudResult,
+  }),
+  [AutomationRulePauseCommand]: defineCommandDescriptor({
+    command: AutomationRulePauseCommand,
+    precondition: { expectedVersion: EntityVersion },
+    payload: AutomationRulePausePayload,
+    result: RuleCrudResult,
+  }),
+  [AutomationRuleResumeCommand]: defineCommandDescriptor({
+    command: AutomationRuleResumeCommand,
+    precondition: { expectedVersion: EntityVersion },
+    payload: AutomationRuleResumePayload,
+    result: RuleCrudResult,
+  }),
+  [AutomationRuleRevokeCommand]: defineCommandDescriptor({
+    command: AutomationRuleRevokeCommand,
+    precondition: { expectedVersion: EntityVersion },
+    payload: AutomationRuleRevokePayload,
+    result: RuleCrudResult,
+  }),
   [AutomationPutGrantCommand]: defineCommandDescriptor({
     command: AutomationPutGrantCommand,
     precondition: { expectedVersion: Schema.NullOr(Revision) },
@@ -205,6 +375,16 @@ export const ObservationCommandDescriptors = {
 } as const;
 
 export const ObservationCommand = Schema.Union([
+  makeCommandEnvelopeSchema(ObservationCommandDescriptors[ObservationSubscriptionCreateCommand]),
+  makeCommandEnvelopeSchema(ObservationCommandDescriptors[ObservationSubscriptionUpdateCommand]),
+  makeCommandEnvelopeSchema(ObservationCommandDescriptors[ObservationSubscriptionPauseCommand]),
+  makeCommandEnvelopeSchema(ObservationCommandDescriptors[ObservationSubscriptionResumeCommand]),
+  makeCommandEnvelopeSchema(ObservationCommandDescriptors[ObservationSubscriptionDeleteCommand]),
+  makeCommandEnvelopeSchema(ObservationCommandDescriptors[AutomationRuleCreateCommand]),
+  makeCommandEnvelopeSchema(ObservationCommandDescriptors[AutomationRuleUpdateCommand]),
+  makeCommandEnvelopeSchema(ObservationCommandDescriptors[AutomationRulePauseCommand]),
+  makeCommandEnvelopeSchema(ObservationCommandDescriptors[AutomationRuleResumeCommand]),
+  makeCommandEnvelopeSchema(ObservationCommandDescriptors[AutomationRuleRevokeCommand]),
   makeCommandEnvelopeSchema(ObservationCommandDescriptors[AutomationPutGrantCommand]),
   makeCommandEnvelopeSchema(ObservationCommandDescriptors[AutomationRevokeGrantCommand]),
   makeCommandEnvelopeSchema(ObservationCommandDescriptors[AutomationConfirmProposalCommand]),

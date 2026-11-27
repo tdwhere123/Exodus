@@ -1,10 +1,20 @@
 import {
+  type AutomationRuleGetRequest,
+  type AutomationRuleGetResponse,
+  type AutomationRuleListRequest,
+  type AutomationRuleListResponse,
   type BotId,
   type InternalFault,
   type ObservationDelivery,
   type ObservationEvent,
   ObservationInstant,
   type ObservationProjectionSnapshot,
+  type ObservationRule,
+  type ObservationRuleId,
+  type ObservationSubscriptionGetRequest,
+  type ObservationSubscriptionGetResponse,
+  type ObservationSubscriptionListRequest,
+  type ObservationSubscriptionListResponse,
   type ObservationProjectionStreamItem,
   type ObservationSnapshotPaginatedRequest,
   type ObservationSnapshotRequest,
@@ -12,6 +22,7 @@ import {
   type ObservationSubscriptionId,
   ProjectionCursor,
 } from "@exodus/contracts/exodus";
+import { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -21,6 +32,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Stream from "effect/Stream";
+import { isSupportedObservationSourceKind } from "./crud/sourceKindSupport.ts";
 import {
   readSubscriptionsInTx,
   readHistoryEventsInTx,
@@ -34,6 +46,12 @@ import {
   OBSERVATION_PROJECTION_STREAM_ID,
   makeObservationProjectionStream,
 } from "./observationProjectionStream.ts";
+
+import {
+  readCursorInTx,
+  readObservationRuleInTx,
+  readSubscriptionInTx,
+} from "./observationStore.ts";
 
 export {
   OBSERVATION_PROJECTION_STREAM_ID,
@@ -107,11 +125,93 @@ export class ObservationQuery extends Context.Service<
     readonly summary: (
       request?: ObservationSnapshotRequest,
     ) => Effect.Effect<ObservationLiveSummary, InternalFault>;
+    readonly getSubscription: (
+      request: typeof ObservationSubscriptionGetRequest.Type,
+    ) => Effect.Effect<typeof ObservationSubscriptionGetResponse.Type, InternalFault>;
+    readonly listSubscriptions: (
+      request: typeof ObservationSubscriptionListRequest.Type,
+    ) => Effect.Effect<typeof ObservationSubscriptionListResponse.Type, InternalFault>;
+    readonly getRule: (
+      request: typeof AutomationRuleGetRequest.Type,
+    ) => Effect.Effect<typeof AutomationRuleGetResponse.Type, InternalFault>;
+    readonly listRules: (
+      request: typeof AutomationRuleListRequest.Type,
+    ) => Effect.Effect<typeof AutomationRuleListResponse.Type, InternalFault>;
     readonly queryHistory: (
       request: ObservationHistoryQueryRequest,
     ) => Effect.Effect<ObservationHistoryQueryPage, InternalFault>;
   }
 >()("@exodus/server/exodus/observation/observationQuery") {}
+
+const makeCrudQueries = Effect.fn("ObservationQuery.makeCrudQueries")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const configuredRegistry = Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry));
+  const read = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+    sql.withTransaction(effect).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      NodeSqliteClient.readOnly,
+      Effect.catch(logAndFailInternalFault),
+    );
+
+  const getSubscription: ObservationQuery["Service"]["getSubscription"] = Effect.fn(
+    "ObservationQuery.getSubscription",
+  )(function* ({ subscriptionId }) {
+    const registry =
+      Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry)) ?? configuredRegistry;
+    return yield* read(Effect.gen(function* () {
+      const subscription = yield* readSubscriptionInTx(subscriptionId);
+      if (subscription === undefined) return { subscription: null, cursor: null, supported: false };
+      return {
+        subscription,
+        cursor: (yield* readCursorInTx(subscriptionId)) ?? null,
+        supported: isSupportedObservationSourceKind(subscription.sourceKind, registry),
+      };
+    }));
+  });
+
+  const listSubscriptions: ObservationQuery["Service"]["listSubscriptions"] = Effect.fn(
+    "ObservationQuery.listSubscriptions",
+  )((request) => read(Effect.gen(function* () {
+    const now = DateTime.formatIso(yield* DateTime.now);
+    const subscriptions = yield* readSubscriptionsInTx(sql, request, now, true);
+    return {
+      subscriptions: subscriptions.filter((sub) =>
+        (request.includeDeleted === true || sub.status !== "deleted") &&
+        (request.status === undefined || sub.status === request.status) &&
+        (request.sourceKind === undefined || sub.sourceKind === request.sourceKind),
+      ),
+    };
+  })));
+
+  const getRule: ObservationQuery["Service"]["getRule"] = Effect.fn(
+    "ObservationQuery.getRule",
+  )(({ ruleId }) => read(readObservationRuleInTx(ruleId).pipe(
+    Effect.map((rule) => ({ rule: rule ?? null })),
+  )));
+
+  const listRules: ObservationQuery["Service"]["listRules"] = Effect.fn(
+    "ObservationQuery.listRules",
+  )((request) => read(Effect.gen(function* () {
+    const rows = yield* sql<{ ruleId: ObservationRuleId }>`
+      SELECT rule_id AS ruleId FROM exodus_observation_rules WHERE 1 = 1
+        ${request.subscriptionId === undefined ? sql`` : sql`AND subscription_id = ${request.subscriptionId}`}
+        ${request.botId === undefined ? sql`` : sql`AND responsible_bot_id = ${request.botId}`}
+        ${request.status === undefined ? sql`` : sql`AND status = ${request.status}`}
+      ORDER BY rule_id
+    `;
+    const rules = yield* Effect.forEach(rows, ({ ruleId }) =>
+      readObservationRuleInTx(ruleId).pipe(
+        Effect.filterOrFail(
+          (rule): rule is ObservationRule => rule !== undefined,
+          () => ({ _tag: "internal_fault" }) as const,
+        ),
+      ),
+    );
+    return { rules };
+  })));
+
+  return { getSubscription, listSubscriptions, getRule, listRules };
+});
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -313,6 +413,7 @@ const make = Effect.gen(function* () {
   );
 
   return ObservationQuery.of({
+    ...(yield* makeCrudQueries()),
     snapshot,
     subscribeStream,
     summary,

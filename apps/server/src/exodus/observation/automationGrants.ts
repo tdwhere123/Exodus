@@ -153,7 +153,8 @@ export function evaluateAutomationGrant(input: {
     intervalMs >= ceiling.minIntervalMs &&
     rule.maxWakesPerWindow <= ceiling.maxRunsPerWindow &&
     rule.quotaWindowMs >= ceiling.quotaWindowMs &&
-    (subscription.sourceKind !== "webhook" || ceiling.allowWebhook) &&
+    ((subscription.sourceKind !== "webhook" && subscription.sourceKind !== "builtin.webhook") ||
+      ceiling.allowWebhook) &&
     (!rule.offlineCatchupEnabled || ceiling.allowOfflineCatchup);
   return { source, project, tools, execution, cadence };
 }
@@ -281,9 +282,15 @@ const confirmProposalInTx = Effect.fn("AutomationGrants.confirmProposal")(functi
     (proposal.expectedGrantRevision !== null &&
       proposal.expectedGrantRevision !== input.expectedGrantRevision) ||
     proposal.requestId !== input.proposalRequestId ||
-    proposal.proposalDigest !== input.proposalDigest ||
-    canonicalJsonDigest(proposal.proposedAction) !== proposal.proposalDigest
+    proposal.proposalDigest !== input.proposalDigest
   ) {
+    return yield* Effect.fail(invalidated);
+  }
+  const expectedDigest =
+    proposal.proposedPolicy === undefined
+      ? canonicalJsonDigest(proposal.proposedAction)
+      : canonicalJsonDigest({ action: proposal.proposedAction, policy: proposal.proposedPolicy });
+  if (expectedDigest !== proposal.proposalDigest) {
     return yield* Effect.fail(invalidated);
   }
   const grants = yield* listAutomationGrantsInTx(rule.responsibleBotId, rule.targetProjectId).pipe(
@@ -296,7 +303,11 @@ const confirmProposalInTx = Effect.fn("AutomationGrants.confirmProposal")(functi
     proposal.proposedAction.executorKind !== rule.executorKind
   )
     return yield* Effect.fail(invalidated);
-  const candidate = { ...rule, action: proposal.proposedAction };
+  const candidate = {
+    ...rule,
+    action: proposal.proposedAction,
+    ...proposal.proposedPolicy,
+  };
   const [pausedPeer] = yield* sql`
     SELECT 1 FROM exodus_observation_rules
     WHERE responsible_bot_id = ${rule.responsibleBotId} AND target_project_id IS ${rule.targetProjectId}
@@ -330,6 +341,10 @@ const confirmProposalInTx = Effect.fn("AutomationGrants.confirmProposal")(functi
     UPDATE exodus_observation_rules
     SET action_json = ${action}, grant_id = ${grant.grantId},
       grant_revision = ${grant.revision}, pending_proposal_json = NULL,
+      coalesce_window_ms = ${updated.coalesceWindowMs},
+      offline_catchup_enabled = ${Number(updated.offlineCatchupEnabled)},
+      max_wakes_per_window = ${updated.maxWakesPerWindow},
+      quota_window_ms = ${updated.quotaWindowMs},
       status = ${updated.status}, version = ${updated.version}, updated_at = ${now}
     WHERE rule_id = ${rule.ruleId} AND version = ${rule.version}
   `;

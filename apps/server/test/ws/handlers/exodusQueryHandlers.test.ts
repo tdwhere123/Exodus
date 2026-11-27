@@ -86,6 +86,7 @@ import {
 import * as LifecycleService from "../../../src/exodus/lifecycle/lifecycleService.ts";
 import { insertDeletionJobInTx } from "../../../src/exodus/lifecycle/lifecycleStore.ts";
 import * as MilestoneDeepLink from "../../../src/exodus/notifications/milestoneDeepLink.ts";
+import { layerObservationCrud } from "../../../src/exodus/observation/crud/observationCrudService.ts";
 import { layerAutomationGrants } from "../../../src/exodus/observation/automationGrants.ts";
 import * as ObservationQuery from "../../../src/exodus/observation/observationQuery.ts";
 import { RichContentService } from "../../../src/exodus/rich-content/richContentService.ts";
@@ -197,11 +198,22 @@ const serviceLayer = Layer.mergeAll(
   UsageAttribution.layer,
   MilestoneDeepLink.layer,
   layerAutomationGrants,
+  layerObservationCrud,
   basePhysicalProjectionLayer,
   LifecycleService.layer.pipe(
     Layer.provide(Layer.mergeAll(RichContentService.layer, nativeLayer, IdAllocator.layer)),
   ),
 ).pipe(Layer.provideMerge(personaRuntimeLayer));
+
+const expectUnauthorized = <A, E extends { readonly _tag: string }, R>(
+  effect: Effect.Effect<A, E, R>,
+) =>
+  effect.pipe(
+    Effect.flip,
+    Effect.map((denied) => {
+      expect(denied._tag).toBe("EnvironmentAuthorizationError");
+    }),
+  );
 
 const buildRpcClients = Effect.fn("ExodusQueryHandlersTest.clients")(function* () {
   const commandHandlers = yield* makeExodusCommandHandlers();
@@ -363,15 +375,6 @@ it.effect(
         yield* buildRpcClients();
 
       // Unscoped calls fail authorization cleanly across all 8 new RPCs.
-      const expectUnauthorized = <A, E extends { readonly _tag: string }, R>(
-        effect: Effect.Effect<A, E, R>,
-      ) =>
-        effect.pipe(
-          Effect.flip,
-          Effect.map((denied) => {
-            expect(denied._tag).toBe("EnvironmentAuthorizationError");
-          }),
-        );
       yield* expectUnauthorized(
         none[EXODUS_RICH_CONTENT_QUERY_METHODS.list]({ conversationId: mainCaller.conversationId }),
       );
@@ -1207,6 +1210,47 @@ it.effect(
       ]);
       assert.isTrue(MessageId.make("m1") !== undefined && RequestId.make("r1") !== undefined);
     }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("wires first-class observation queries and restricts CRUD to verified human operators", () =>
+  Effect.gen(function* () {
+    const { none, readOnly, unverifiedOperator, operator } = yield* buildRpcClients();
+    const { subscriptionGet, subscriptionList, ruleGet, ruleList } = EXODUS_OBSERVATION_QUERY_METHODS;
+    const subscriptionId = ObservationSubscriptionId.make("rpc-crud-subscription");
+    const ruleId = ObservationRuleId.make("rpc-crud-rule");
+    const command = {
+      command: "observation.subscription.create",
+      requestId: RequestId.make("rpc-crud-create"),
+      payload: {
+        subscriptionId,
+        sourceKind: "webhook",
+        targetKey: "incoming",
+        credentialScopeKey: "private",
+        filterDigest: "all",
+        ownerKind: "user_private",
+        ownerId: "user",
+        projectId: null,
+      },
+    } as const;
+
+    yield* expectUnauthorized(none[subscriptionGet]({ subscriptionId }));
+    yield* expectUnauthorized(none[subscriptionList]({}));
+    yield* expectUnauthorized(none[ruleGet]({ ruleId }));
+    yield* expectUnauthorized(none[ruleList]({}));
+    yield* expectUnauthorized(readOnly[EXODUS_WS_METHODS.dispatchCommand](command));
+    yield* expectUnauthorized(unverifiedOperator[EXODUS_WS_METHODS.dispatchCommand](command));
+    expect(yield* readOnly[subscriptionGet]({ subscriptionId })).toEqual({
+      subscription: null, cursor: null, supported: false,
+    });
+    expect((yield* operator[EXODUS_WS_METHODS.dispatchCommand](command)).outcome.kind).toBe("success");
+    const { subscription } = yield* readOnly[subscriptionGet]({ subscriptionId });
+    expect(subscription).toMatchObject({ subscriptionId, sourceKind: "webhook", status: "active" });
+    expect(yield* readOnly[subscriptionList]({ sourceKind: "webhook" })).toEqual({
+      subscriptions: [subscription],
+    });
+    expect(yield* readOnly[ruleGet]({ ruleId })).toEqual({ rule: null });
+    expect(yield* readOnly[ruleList]({ subscriptionId })).toEqual({ rules: [] });
+  }).pipe(Effect.provide(serviceLayer)),
 );
 
 it.effect("projects PhysicalResourceAdmission operations, waits, and bounded notices cleanly", () =>

@@ -32,6 +32,16 @@ import * as Schema from "effect/Schema";
 import { makeCommandEnvelope } from "../../../src/exodus/command.ts";
 import { buildObservationNotificationFeed, selectCorrelatedEventsForTarget, selectCorrelationsForEvent, selectRecentObservationEvents } from "../../../src/exodus/observation/feeds.ts";
 import {
+  makeCreateObservationSubscriptionEnvelope,
+  makeUpdateObservationSubscriptionEnvelope,
+  makePauseObservationSubscriptionEnvelope,
+  makeResumeObservationSubscriptionEnvelope,
+  makeDeleteObservationSubscriptionEnvelope,
+  makeCreateAutomationRuleEnvelope,
+  makeUpdateAutomationRuleEnvelope,
+  makePauseAutomationRuleEnvelope,
+  makeResumeAutomationRuleEnvelope,
+  makeRevokeAutomationRuleEnvelope,
   makeConfirmAutomationProposalEnvelope,
   makeGrantSourceDisclosureEnvelope,
   makePutAutomationGrantEnvelope,
@@ -1238,4 +1248,55 @@ describe("client-runtime observation projections and selectors", () => {
       }),
     ).toThrow();
   });
+});
+
+it("builds all ten observation CRUD envelopes with their command preconditions", () => {
+  const requestId = "crud-requests";
+  const subscriptionId = ObservationSubscriptionId.make("subscription:crud");
+  const ruleId = ObservationRuleId.make("rule:crud");
+  const sub = { requestId, subscriptionId };
+  const rule = { ...sub, ruleId };
+  const revision = { expectedVersion: 2 };
+  const createSub = makeCreateObservationSubscriptionEnvelope({
+    ...sub,
+    sourceKind: "connector.email",
+    targetKey: "mailbox",
+    credentialScopeKey: "credentials",
+    filterDigest: "all",
+    ownerKind: "user_private",
+    ownerId: "user",
+    projectId: null,
+  });
+  const createRule = makeCreateAutomationRuleEnvelope({
+    ...rule,
+    executorKind: "bot_worker",
+    responsibleBotId: botMain,
+    targetProjectId: null,
+    workflowName: null,
+    action: {
+      schemaVersion: 1, executorKind: "bot_worker", subject: "Review facts", params: {},
+      toolIds: [], audience: { kind: "user_private" },
+    },
+  });
+  expect(createSub).toMatchObject({
+    command: "observation.subscription.create", requestId,
+    payload: { sourceKind: "connector.email", subscriptionId },
+  });
+  expect(createRule).toMatchObject({ command: "automation.rule.create", requestId, payload: { ruleId } });
+  expect(createSub).not.toHaveProperty("expectedVersion");
+  expect(createRule).not.toHaveProperty("expectedVersion");
+
+  const mutations = [
+    [makeUpdateObservationSubscriptionEnvelope({ ...sub, ...revision, schedule: null }), "observation.subscription.update", { schedule: null }],
+    [makePauseObservationSubscriptionEnvelope({ ...sub, ...revision }), "observation.subscription.pause", {}],
+    [makeResumeObservationSubscriptionEnvelope({ ...sub, ...revision, nextDueAt: t1 }), "observation.subscription.resume", { nextDueAt: t1 }],
+    [makeDeleteObservationSubscriptionEnvelope({ ...sub, ...revision }), "observation.subscription.delete", {}],
+    [makeUpdateAutomationRuleEnvelope({ ...rule, ...revision, grantId: null }), "automation.rule.update", { ruleId, grantId: null }],
+    [makePauseAutomationRuleEnvelope({ ...rule, ...revision }), "automation.rule.pause", { ruleId }],
+    [makeResumeAutomationRuleEnvelope({ ...rule, ...revision }), "automation.rule.resume", { ruleId }],
+    [makeRevokeAutomationRuleEnvelope({ ...rule, ...revision }), "automation.rule.revoke", { ruleId }],
+  ] as const;
+  for (const [envelope, command, fields] of mutations) {
+    expect(envelope).toEqual({ requestId, command, ...revision, payload: { subscriptionId, ...fields } });
+  }
 });

@@ -31,12 +31,21 @@ export const ObservationInstant = Schema.String.check(
 );
 export type ObservationInstant = typeof ObservationInstant.Type;
 
-export const ObservationSourceKind = Schema.Literals([
+export const LEGACY_OBSERVATION_SOURCE_KINDS = [
   "schedule",
   "webhook",
   "pull_request",
   "issue",
   "workflow",
+  "host_perception",
+] as const;
+
+export const ObservationSourceKind = Schema.Union([
+  Schema.Literals(LEGACY_OBSERVATION_SOURCE_KINDS),
+  Schema.String.check(
+    Schema.isMaxLength(128),
+    Schema.isPattern(/^[a-z](?:[a-z0-9-]*[a-z0-9])?\.[a-z](?:[a-z0-9-]*[a-z0-9])?$/),
+  ),
 ]);
 export type ObservationSourceKind = typeof ObservationSourceKind.Type;
 

@@ -11,7 +11,7 @@ import { EnvironmentAuthorizationError } from "../identity/auth.ts";
 import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
 import { CommandEnvelope, CommandError, CommandReceipt, InternalFault } from "./command.ts";
 import { EvidenceQueryRequest, EvidenceQueryResponse } from "./evidence.ts";
-import { BotId, ObservationSubscriptionId } from "./ids.ts";
+import { BotId, ObservationRuleId, ObservationSubscriptionId } from "./ids.ts";
 import {
   BotArchiveImpact,
   BotArchiveImpactRequest,
@@ -20,13 +20,17 @@ import {
   LifecycleArchiveImpactError,
 } from "./lifecycle/lifecycle.ts";
 import { DeepLinkResolution, MilestoneDeepLinkOpenRequest } from "./notifications.ts";
+import { ObservationSourceKind } from "./observation/grants.ts";
 import {
+  ObservationCursor,
   ObservationDelivery,
   ObservationEvent,
   ObservationProjectionSnapshot,
   ObservationProjectionStreamItem,
   ObservationSnapshotRequest,
   ObservationSubscribeRequest,
+  ObservationRule,
+  ObservationSubscription,
 } from "./observation/observation.ts";
 import {
   PersonaCurrentQueryRequest,
@@ -80,6 +84,10 @@ export const EXODUS_OBSERVATION_QUERY_METHODS = {
   subscribe: "exodus.observation.subscribe",
   summary: "exodus.observation.summary",
   history: "exodus.observation.history",
+  subscriptionGet: "exodus.observation.subscription.get",
+  subscriptionList: "exodus.observation.subscription.list",
+  ruleGet: "exodus.automation.rule.get",
+  ruleList: "exodus.automation.rule.list",
 } as const;
 
 export const EXODUS_USAGE_QUERY_METHODS = {
@@ -122,6 +130,38 @@ export const ObservationSummaryResponse = Schema.Struct({
   disclosureGrantsActive: NonNegativeInt,
 });
 export type ObservationSummaryResponse = typeof ObservationSummaryResponse.Type;
+
+export const ObservationSubscriptionGetRequest = Schema.Struct({
+  subscriptionId: ObservationSubscriptionId,
+});
+export const ObservationSubscriptionGetResponse = Schema.Struct({
+  subscription: Schema.NullOr(ObservationSubscription),
+  cursor: Schema.NullOr(ObservationCursor),
+  supported: Schema.Boolean,
+});
+export const ObservationSubscriptionListRequest = Schema.Struct({
+  botId: Schema.optionalKey(BotId),
+  sourceKind: Schema.optionalKey(ObservationSourceKind),
+  status: Schema.optionalKey(ObservationSubscription.fields.status),
+  includeDeleted: Schema.optionalKey(Schema.Boolean),
+});
+export const ObservationSubscriptionListResponse = Schema.Struct({
+  subscriptions: Schema.Array(ObservationSubscription),
+});
+export const AutomationRuleGetRequest = Schema.Struct({
+  ruleId: ObservationRuleId,
+});
+export const AutomationRuleGetResponse = Schema.Struct({
+  rule: Schema.NullOr(ObservationRule),
+});
+export const AutomationRuleListRequest = Schema.Struct({
+  subscriptionId: Schema.optionalKey(ObservationSubscriptionId),
+  botId: Schema.optionalKey(BotId),
+  status: Schema.optionalKey(ObservationRule.fields.status),
+});
+export const AutomationRuleListResponse = Schema.Struct({
+  rules: Schema.Array(ObservationRule),
+});
 
 export const ObservationHistoryRequest = Schema.Struct({
   kind: Schema.Literals(["events", "deliveries"]),
@@ -250,6 +290,26 @@ export const ExodusQueryRpcGroup = RpcGroup.make(
   Rpc.make(EXODUS_OBSERVATION_QUERY_METHODS.history, {
     payload: ObservationHistoryRequest,
     success: ObservationHistoryResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_OBSERVATION_QUERY_METHODS.subscriptionGet, {
+    payload: ObservationSubscriptionGetRequest,
+    success: ObservationSubscriptionGetResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_OBSERVATION_QUERY_METHODS.subscriptionList, {
+    payload: ObservationSubscriptionListRequest,
+    success: ObservationSubscriptionListResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_OBSERVATION_QUERY_METHODS.ruleGet, {
+    payload: AutomationRuleGetRequest,
+    success: AutomationRuleGetResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_OBSERVATION_QUERY_METHODS.ruleList, {
+    payload: AutomationRuleListRequest,
+    success: AutomationRuleListResponse,
     error: ExodusReadFaultError,
   }),
   Rpc.make(EXODUS_USAGE_QUERY_METHODS.query, {

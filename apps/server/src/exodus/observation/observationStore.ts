@@ -274,7 +274,7 @@ interface DueKey {
 }
 
 const botlessScheduleMatches = (sql: SqlClient.SqlClient) =>
-  sql`source_kind = 'schedule' AND exclusive_bot_id IS NULL AND owner_kind <> 'bot_private'`;
+  sql`source_kind IN ('schedule', 'builtin.schedule') AND exclusive_bot_id IS NULL AND owner_kind <> 'bot_private'`;
 
 export const listDueSubscriptionsInTx = Effect.fn("ObservationStore.listDueSubscriptions")(
   function* (

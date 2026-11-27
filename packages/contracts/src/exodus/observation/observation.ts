@@ -95,7 +95,8 @@ export const ObservationSubscription = Schema.Struct({
   ),
   Schema.makeFilter(
     ({ sourceKind, schedule }) =>
-      sourceKind !== "schedule" || (schedule !== null && schedule.type !== "webhook"),
+      (sourceKind !== "schedule" && sourceKind !== "builtin.schedule") ||
+      (schedule !== null && schedule.type !== "webhook"),
     { expected: "a time-based schedule for schedule subscriptions" },
   ),
 );
@@ -183,6 +184,14 @@ export const AutomationRuleAction = Schema.Struct({
 });
 export type AutomationRuleAction = typeof AutomationRuleAction.Type;
 
+export const AutomationRulePolicyPatch = Schema.Struct({
+  coalesceWindowMs: NonNegativeInt,
+  offlineCatchupEnabled: Schema.Boolean,
+  maxWakesPerWindow: PositiveInt,
+  quotaWindowMs: PositiveInt.check(Schema.isGreaterThanOrEqualTo(1_000)),
+});
+export type AutomationRulePolicyPatch = typeof AutomationRulePolicyPatch.Type;
+
 export const AutomationRuleProposal = Schema.Struct({
   schemaVersion: Schema.Literal(1),
   proposalDigest: TrimmedNonEmptyString,
@@ -190,6 +199,7 @@ export const AutomationRuleProposal = Schema.Struct({
   expectedGrantRevision: Schema.NullOr(Revision),
   requestId: RequestId,
   proposedAction: AutomationRuleAction,
+  proposedPolicy: Schema.optionalKey(AutomationRulePolicyPatch),
 });
 export type AutomationRuleProposal = typeof AutomationRuleProposal.Type;
 

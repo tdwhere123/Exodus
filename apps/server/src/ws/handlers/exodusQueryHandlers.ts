@@ -170,6 +170,10 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
             decodeObservationHistory(page).pipe(Effect.mapError(() => internalFault)),
           ),
         ),
+    [EXODUS_OBSERVATION_QUERY_METHODS.subscriptionGet]: (input) => observationQuery.getSubscription(input),
+    [EXODUS_OBSERVATION_QUERY_METHODS.subscriptionList]: (input) => observationQuery.listSubscriptions(input),
+    [EXODUS_OBSERVATION_QUERY_METHODS.ruleGet]: (input) => observationQuery.getRule(input),
+    [EXODUS_OBSERVATION_QUERY_METHODS.ruleList]: (input) => observationQuery.listRules(input),
     [EXODUS_USAGE_QUERY_METHODS.query]: (input) => {
       const filter: AttributedUsageFilter = {
         ...(input.botId === undefined ? {} : { botId: input.botId }),

@@ -8,6 +8,17 @@ import {
   ConfirmAutomationProposalPayload,
   GrantSourceDisclosureCommand,
   GrantSourceDisclosurePayload,
+  ObservationCommandDescriptors,
+  ObservationSubscriptionCreateCommand,
+  ObservationSubscriptionUpdateCommand,
+  ObservationSubscriptionPauseCommand,
+  ObservationSubscriptionResumeCommand,
+  ObservationSubscriptionDeleteCommand,
+  AutomationRuleCreateCommand,
+  AutomationRuleUpdateCommand,
+  AutomationRulePauseCommand,
+  AutomationRuleResumeCommand,
+  AutomationRuleRevokeCommand,
   PutAutomationGrantPayload,
   RejectAutomationProposalPayload,
   RevokeAutomationGrantPayload,
@@ -18,6 +29,7 @@ import {
   type AutomationGrantId,
   type BotId,
   type CommandEnvelope,
+  type CommandPayloadFor,
   type EntityVersion,
   type ObservationInstant,
   type ObservationRuleId,
@@ -204,3 +216,188 @@ export const makeRevokeSourceDisclosureEnvelope = (input: {
     payload: encodeRevokeDisclosurePayload(decoded),
   });
 };
+
+const encodeCreateObservationSubscription = Schema.encodeSync(
+  ObservationCommandDescriptors[ObservationSubscriptionCreateCommand].payload,
+  { onExcessProperty: "error" },
+);
+const encodeUpdateObservationSubscription = Schema.encodeSync(
+  ObservationCommandDescriptors[ObservationSubscriptionUpdateCommand].payload,
+  { onExcessProperty: "error" },
+);
+const encodePauseObservationSubscription = Schema.encodeSync(
+  ObservationCommandDescriptors[ObservationSubscriptionPauseCommand].payload,
+  { onExcessProperty: "error" },
+);
+const encodeResumeObservationSubscription = Schema.encodeSync(
+  ObservationCommandDescriptors[ObservationSubscriptionResumeCommand].payload,
+  { onExcessProperty: "error" },
+);
+const encodeDeleteObservationSubscription = Schema.encodeSync(
+  ObservationCommandDescriptors[ObservationSubscriptionDeleteCommand].payload,
+  { onExcessProperty: "error" },
+);
+const encodeCreateAutomationRule = Schema.encodeSync(
+  ObservationCommandDescriptors[AutomationRuleCreateCommand].payload,
+  { onExcessProperty: "error" },
+);
+const encodeUpdateAutomationRule = Schema.encodeSync(
+  ObservationCommandDescriptors[AutomationRuleUpdateCommand].payload,
+  { onExcessProperty: "error" },
+);
+const encodePauseAutomationRule = Schema.encodeSync(
+  ObservationCommandDescriptors[AutomationRulePauseCommand].payload,
+  { onExcessProperty: "error" },
+);
+const encodeResumeAutomationRule = Schema.encodeSync(
+  ObservationCommandDescriptors[AutomationRuleResumeCommand].payload,
+  { onExcessProperty: "error" },
+);
+const encodeRevokeAutomationRule = Schema.encodeSync(
+  ObservationCommandDescriptors[AutomationRuleRevokeCommand].payload,
+  { onExcessProperty: "error" },
+);
+
+export const makeCreateObservationSubscriptionEnvelope = ({
+  requestId,
+  ...payload
+}: CommandPayloadFor<typeof ObservationSubscriptionCreateCommand> & {
+  readonly requestId: string;
+}) =>
+  makeCommandEnvelope<typeof ObservationSubscriptionCreateCommand>({
+    requestId,
+    command: ObservationSubscriptionCreateCommand,
+    payload: encodeCreateObservationSubscription(payload),
+  });
+
+export const makeUpdateObservationSubscriptionEnvelope = ({
+  requestId,
+  expectedVersion,
+  ...payload
+}: CommandPayloadFor<typeof ObservationSubscriptionUpdateCommand> & {
+  readonly requestId: string;
+  readonly expectedVersion: number;
+}) =>
+  makeCommandEnvelope<typeof ObservationSubscriptionUpdateCommand>({
+    requestId,
+    expectedVersion,
+    command: ObservationSubscriptionUpdateCommand,
+    payload: encodeUpdateObservationSubscription(payload),
+  });
+
+export const makePauseObservationSubscriptionEnvelope = ({
+  requestId,
+  expectedVersion,
+  ...payload
+}: CommandPayloadFor<typeof ObservationSubscriptionPauseCommand> & {
+  readonly requestId: string;
+  readonly expectedVersion: number;
+}) =>
+  makeCommandEnvelope<typeof ObservationSubscriptionPauseCommand>({
+    requestId,
+    expectedVersion,
+    command: ObservationSubscriptionPauseCommand,
+    payload: encodePauseObservationSubscription(payload),
+  });
+
+export const makeResumeObservationSubscriptionEnvelope = ({
+  requestId,
+  expectedVersion,
+  ...payload
+}: CommandPayloadFor<typeof ObservationSubscriptionResumeCommand> & {
+  readonly requestId: string;
+  readonly expectedVersion: number;
+}) =>
+  makeCommandEnvelope<typeof ObservationSubscriptionResumeCommand>({
+    requestId,
+    expectedVersion,
+    command: ObservationSubscriptionResumeCommand,
+    payload: encodeResumeObservationSubscription(payload),
+  });
+
+export const makeDeleteObservationSubscriptionEnvelope = ({
+  requestId,
+  expectedVersion,
+  ...payload
+}: CommandPayloadFor<typeof ObservationSubscriptionDeleteCommand> & {
+  readonly requestId: string;
+  readonly expectedVersion: number;
+}) =>
+  makeCommandEnvelope<typeof ObservationSubscriptionDeleteCommand>({
+    requestId,
+    expectedVersion,
+    command: ObservationSubscriptionDeleteCommand,
+    payload: encodeDeleteObservationSubscription(payload),
+  });
+
+export const makeCreateAutomationRuleEnvelope = ({
+  requestId,
+  ...payload
+}: CommandPayloadFor<typeof AutomationRuleCreateCommand> & {
+  readonly requestId: string;
+}) =>
+  makeCommandEnvelope<typeof AutomationRuleCreateCommand>({
+    requestId,
+    command: AutomationRuleCreateCommand,
+    payload: encodeCreateAutomationRule(payload),
+  });
+
+export const makeUpdateAutomationRuleEnvelope = ({
+  requestId,
+  expectedVersion,
+  ...payload
+}: CommandPayloadFor<typeof AutomationRuleUpdateCommand> & {
+  readonly requestId: string;
+  readonly expectedVersion: number;
+}) =>
+  makeCommandEnvelope<typeof AutomationRuleUpdateCommand>({
+    requestId,
+    expectedVersion,
+    command: AutomationRuleUpdateCommand,
+    payload: encodeUpdateAutomationRule(payload),
+  });
+
+export const makePauseAutomationRuleEnvelope = ({
+  requestId,
+  expectedVersion,
+  ...payload
+}: CommandPayloadFor<typeof AutomationRulePauseCommand> & {
+  readonly requestId: string;
+  readonly expectedVersion: number;
+}) =>
+  makeCommandEnvelope<typeof AutomationRulePauseCommand>({
+    requestId,
+    expectedVersion,
+    command: AutomationRulePauseCommand,
+    payload: encodePauseAutomationRule(payload),
+  });
+
+export const makeResumeAutomationRuleEnvelope = ({
+  requestId,
+  expectedVersion,
+  ...payload
+}: CommandPayloadFor<typeof AutomationRuleResumeCommand> & {
+  readonly requestId: string;
+  readonly expectedVersion: number;
+}) =>
+  makeCommandEnvelope<typeof AutomationRuleResumeCommand>({
+    requestId,
+    expectedVersion,
+    command: AutomationRuleResumeCommand,
+    payload: encodeResumeAutomationRule(payload),
+  });
+
+export const makeRevokeAutomationRuleEnvelope = ({
+  requestId,
+  expectedVersion,
+  ...payload
+}: CommandPayloadFor<typeof AutomationRuleRevokeCommand> & {
+  readonly requestId: string;
+  readonly expectedVersion: number;
+}) =>
+  makeCommandEnvelope<typeof AutomationRuleRevokeCommand>({
+    requestId,
+    expectedVersion,
+    command: AutomationRuleRevokeCommand,
+    payload: encodeRevokeAutomationRule(payload),
+  });

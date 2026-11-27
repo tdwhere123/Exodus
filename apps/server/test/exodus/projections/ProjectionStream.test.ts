@@ -231,6 +231,10 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
         Stream.fail({ _tag: "internal_fault" as const }),
       [EXODUS_OBSERVATION_QUERY_METHODS.summary]: unavailable,
       [EXODUS_OBSERVATION_QUERY_METHODS.history]: unavailable,
+      [EXODUS_OBSERVATION_QUERY_METHODS.subscriptionGet]: unavailable,
+      [EXODUS_OBSERVATION_QUERY_METHODS.subscriptionList]: unavailable,
+      [EXODUS_OBSERVATION_QUERY_METHODS.ruleGet]: unavailable,
+      [EXODUS_OBSERVATION_QUERY_METHODS.ruleList]: unavailable,
       [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot]: unavailable,
       [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe]: () =>
         Stream.fail({ _tag: "internal_fault" as const }),

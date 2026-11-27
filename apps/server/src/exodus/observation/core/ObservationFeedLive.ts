@@ -292,6 +292,9 @@ const readFacts = Effect.fn("ObservationTruthQuery.readFacts")(function* (
   );
 });
 
+const SUBSCRIPTION_BASELINE_RESET_REASON =
+  "Subscription identity or credential scope changed; new baseline required";
+
 const readBaseline = Effect.fn("ObservationTruthQuery.readBaseline")(function* (
   subscriptionId: ObservationSubscriptionId,
 ) {
@@ -301,6 +304,20 @@ const readBaseline = Effect.fn("ObservationTruthQuery.readBaseline")(function* (
     JOIN exodus_observation_events e ON e.event_id = c.event_id
     JOIN exodus_source_refs r ON r.source_id = e.source_id
     WHERE c.subscription_id = ${subscriptionId} AND e.is_baseline = 1 AND r.deleted_at IS NULL
+      AND c.sequence > COALESCE(
+        (
+          SELECT max(gap_change.sequence)
+          FROM exodus_observation_changes gap_change
+          JOIN exodus_observation_coverage_intervals gap_interval
+            ON gap_interval.subscription_id = gap_change.subscription_id
+            AND gap_interval.cursor_version = gap_change.cursor_version
+            AND gap_interval.interval_ordinal = gap_change.interval_ordinal
+          WHERE gap_change.subscription_id = ${subscriptionId}
+            AND gap_interval.coverage_mode = 'history_gap'
+            AND gap_interval.gap_reason = ${SUBSCRIPTION_BASELINE_RESET_REASON}
+        ),
+        0
+      )
     ORDER BY c.sequence DESC LIMIT 1
   `;
   return row === undefined ? null : yield* decodeBaseline(row.payload);

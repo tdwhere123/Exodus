@@ -20,6 +20,7 @@ const legacyKinds = {
   webhook: builtins.webhook,
   pull_request: builtins.pullRequest,
   issue: builtins.issue,
+  host_perception: builtins.hostPerception,
   workflow: builtins.workflow,
 } as const;
 
