@@ -1,6 +1,7 @@
 import { makeSecretProviderDefinitionRegistry } from "@exodus/secret-provider-core/shared/definition";
-import * as OnePassword from "@exodus/secret-provider-onepassword/shared/definition";
+
+import { onePasswordSecretProviderDefinition } from "./onepassword.ts";
 
 export const builtInSecretProviderDefinitions = makeSecretProviderDefinitionRegistry([
-  OnePassword.definition,
+  onePasswordSecretProviderDefinition,
 ]);

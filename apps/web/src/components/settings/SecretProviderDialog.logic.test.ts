@@ -1,8 +1,46 @@
-import { SecretProviderId } from "@exodus/contracts";
+import { SecretProviderId, SecretProviderKind } from "@exodus/contracts";
 import * as Result from "effect/Result";
 import { describe, expect, it } from "vite-plus/test";
 
-import { secretProviderFromDraft } from "./SecretProviderDialog.logic";
+import {
+  classifySecretProvider,
+  draftFromSecretProvider,
+  secretProviderFromDraft,
+} from "./SecretProviderDialog.logic";
+
+describe("classifySecretProvider and draftFromSecretProvider", () => {
+  it("recognizes valid 1Password configs and treats malformed or unknown providers as unsupported", () => {
+    const valid = {
+      kind: SecretProviderKind.make("one_password"),
+      label: "Personal",
+      config: { account: "my.1password.com" },
+    };
+    expect(classifySecretProvider(valid)).toEqual({
+      kind: "one_password",
+      account: "my.1password.com",
+    });
+    expect(draftFromSecretProvider(valid)).toEqual({
+      name: "Personal",
+      account: "my.1password.com",
+    });
+
+    const malformed = {
+      kind: SecretProviderKind.make("one_password"),
+      label: "Broken",
+      config: { account: "--flag" },
+    };
+    expect(classifySecretProvider(malformed)).toEqual({ kind: "unsupported" });
+    expect(draftFromSecretProvider(malformed)).toEqual({ name: "Broken", account: "" });
+
+    const unknown = {
+      kind: SecretProviderKind.make("vault"),
+      label: "Company Vault",
+      config: { address: "https://vault.example.test" },
+    };
+    expect(classifySecretProvider(unknown)).toEqual({ kind: "unsupported" });
+    expect(draftFromSecretProvider(unknown)).toEqual({ name: "Company Vault", account: "" });
+  });
+});
 
 describe("secretProviderFromDraft", () => {
   it("adds a provider keyed by its name and reports every field that blocks it", () => {

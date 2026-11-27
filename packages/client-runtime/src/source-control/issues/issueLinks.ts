@@ -5,11 +5,7 @@ import {
   type IssueTrackerConnectionList,
   type RepositoryIdentity,
 } from "@exodus/contracts";
-import {
-  LINEAR_HOST,
-  LINEAR_KIND,
-  parseLinearIssueUrl,
-} from "@exodus/issue-tracker-linear/shared/issueUrl";
+import { builtInStandaloneIssueTrackerDefinitions } from "@exodus/source-control-definitions/issue-trackers";
 
 import { sourceControlClients } from "../sourceControlClients.ts";
 import type { EnvironmentProject } from "../../state/shell.ts";
@@ -43,7 +39,7 @@ function linkAuthority(url: string): string | null {
 }
 
 /** A host whose hostname does not name it, such as GitHub Enterprise Server, is vouched for by a project on it. */
-function parseIssueLink(
+function parseGitHostIssueLink(
   url: string,
   authority: string | null,
   projects: ReadonlyArray<LinkProject>,
@@ -61,23 +57,21 @@ function parseIssueLink(
   return null;
 }
 
-function parseStandaloneIssueLink(url: string) {
-  try {
-    const link = parseLinearIssueUrl(new URL(url));
-    return link === null ? null : { tracker: LINEAR_KIND, link };
-  } catch {
-    return null;
-  }
+function pickPreferredProjectCandidate<Candidate extends { readonly project: LinkProject }>(
+  candidates: ReadonlyArray<Candidate>,
+  preferredProjectId: string | undefined,
+): Candidate | undefined {
+  return candidates.find((candidate) => candidate.project.id === preferredProjectId) ?? candidates[0];
 }
 
 /** Whether `url` is a standalone tracker's issue link, which only bindings can resolve. */
 export function isStandaloneIssueLink(url: string): boolean {
-  return parseStandaloneIssueLink(url) !== null;
+  return builtInStandaloneIssueTrackerDefinitions.parseIssueUrl(url) !== null;
 }
 
 /** A cheap pre-check, so text without such a link never asks for the bindings. */
 export function mayContainStandaloneIssueLink(text: string): boolean {
-  return text.includes(`${LINEAR_HOST}/`);
+  return builtInStandaloneIssueTrackerDefinitions.mayContainIssueUrl(text);
 }
 
 /**
@@ -91,7 +85,8 @@ function resolveStandaloneIssueLink<Project extends LinkProject>(
   trackers: IssueTrackerConnectionList | undefined,
   preferredProjectId: string | undefined,
 ): { readonly project: Project; readonly ref: IssueRef } | null {
-  const parsed = trackers === undefined ? null : parseStandaloneIssueLink(url);
+  const parsed =
+    trackers === undefined ? null : builtInStandaloneIssueTrackerDefinitions.parseIssueUrl(url);
   if (parsed === null || trackers === undefined) return null;
   const { tracker, link } = parsed;
   const accounts = new Set(
@@ -112,13 +107,14 @@ function resolveStandaloneIssueLink<Project extends LinkProject>(
       ? [{ project, binding }]
       : [];
   });
-  const preferFirst = (candidates: typeof onTracker) =>
-    candidates.find((candidate) => candidate.project.id === preferredProjectId) ?? candidates[0];
   const scope = link.scope.toLowerCase();
   const boundScope = (candidate: (typeof onTracker)[number]) =>
     issueTrackerBindingScopes(candidate.binding).find((key) => key.toLowerCase() === scope);
-  const own = preferFirst(onTracker.filter((candidate) => boundScope(candidate) !== undefined));
-  const lender = own ?? preferFirst(onTracker);
+  const own = pickPreferredProjectCandidate(
+    onTracker.filter((candidate) => boundScope(candidate) !== undefined),
+    preferredProjectId,
+  );
+  const lender = own ?? pickPreferredProjectCandidate(onTracker, preferredProjectId);
   if (lender === undefined) return null;
   return {
     project: lender.project,
@@ -148,7 +144,7 @@ export function resolveIssueLinkTarget<Project extends LinkProject>(input: {
 }): { readonly project: Project; readonly ref: IssueRef } | null {
   // A link names its server's port; a binding does only when its remote or web URL did.
   const authority = linkAuthority(input.url);
-  const parsed = parseIssueLink(input.url, authority, input.projects);
+  const parsed = parseGitHostIssueLink(input.url, authority, input.projects);
   if (parsed === null)
     return resolveStandaloneIssueLink(
       input.url,
@@ -168,13 +164,16 @@ export function resolveIssueLinkTarget<Project extends LinkProject>(input: {
   );
   const onAuthority = onHost.filter((candidate) => candidate.binding.host === authority);
   const bound = onAuthority.length > 0 ? onAuthority : onHost;
-  const preferFirst = (candidates: typeof bound) =>
-    candidates.find((candidate) => candidate.project.id === input.preferredProjectId) ??
-    candidates[0];
   const own =
-    preferFirst(bound.filter((candidate) => candidate.binding.scope === link.scope)) ??
-    preferFirst(bound.filter((candidate) => candidate.binding.scope === link.scopeAlias));
-  const lender = own ?? preferFirst(bound);
+    pickPreferredProjectCandidate(
+      bound.filter((candidate) => candidate.binding.scope === link.scope),
+      input.preferredProjectId,
+    ) ??
+    pickPreferredProjectCandidate(
+      bound.filter((candidate) => candidate.binding.scope === link.scopeAlias),
+      input.preferredProjectId,
+    );
+  const lender = own ?? pickPreferredProjectCandidate(bound, input.preferredProjectId);
   if (lender === undefined) return null;
   return {
     project: lender.project,

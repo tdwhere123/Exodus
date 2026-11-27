@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./issue-trackers": {
+      "types": "./src/issueTrackers.ts",
+      "import": "./src/issueTrackers.ts"
+    },
     "./registry": {
       "types": "./src/registry.ts",
       "import": "./src/registry.ts"
@@ -12,6 +16,8 @@
     "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
+    "@exodus/contracts": "workspace:*",
+    "@exodus/issue-tracker-linear": "workspace:*",
     "@exodus/source-control-azure-devops": "workspace:*",
     "@exodus/source-control-bitbucket": "workspace:*",
     "@exodus/source-control-core": "workspace:*",

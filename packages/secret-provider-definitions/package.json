@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./onepassword": {
+      "types": "./src/onepassword.ts",
+      "import": "./src/onepassword.ts"
+    },
     "./registry": {
       "types": "./src/registry.ts",
       "import": "./src/registry.ts"
@@ -12,7 +16,9 @@
     "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
+    "@exodus/contracts": "workspace:*",
     "@exodus/secret-provider-core": "workspace:*",
-    "@exodus/secret-provider-onepassword": "workspace:*"
+    "@exodus/secret-provider-onepassword": "workspace:*",
+    "effect": "catalog:"
   }
 }

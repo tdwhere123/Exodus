@@ -2,6 +2,8 @@ import { SecretProviderKind } from "@exodus/contracts";
 import { defineSecretProvider } from "@exodus/secret-provider-core/shared/definition";
 import * as Schema from "effect/Schema";
 
+export const ONE_PASSWORD_PROVIDER_KIND = "one_password" as const;
+
 const ACCOUNT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /**
@@ -32,7 +34,7 @@ const REFERENCE = new RegExp(
 const MAX_REFERENCE_LENGTH = 1024;
 
 export const definition = defineSecretProvider({
-  kind: SecretProviderKind.make("one_password"),
+  kind: SecretProviderKind.make(ONE_PASSWORD_PROVIDER_KIND),
   label: "1Password",
   configSchema: OnePasswordSecretProviderConfig,
   isReference: (reference) => reference.length <= MAX_REFERENCE_LENGTH && REFERENCE.test(reference),

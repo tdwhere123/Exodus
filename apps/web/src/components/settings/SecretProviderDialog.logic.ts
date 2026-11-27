@@ -1,13 +1,11 @@
+import { SecretProviderId, SecretProviderLabel, type SecretProviderConfig } from "@exodus/contracts";
 import {
-  SecretProviderId,
-  SecretProviderKind,
-  SecretProviderLabel,
-  type SecretProviderConfig,
-} from "@exodus/contracts";
-import {
-  OnePasswordSecretProviderConfig,
+  ONE_PASSWORD_PROVIDER_KIND,
+  makeOnePasswordSecretProviderConfig,
+  onePasswordAccountSchema,
+  readOnePasswordSecretProviderAccount,
   type OnePasswordAccount,
-} from "@exodus/secret-provider-onepassword/shared/definition";
+} from "@exodus/secret-provider-definitions/onepassword";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -16,19 +14,17 @@ import { msg } from "gt-react";
 import { m, type MessageResolver } from "../../i18n/messages";
 
 const decodeSecretProviderId = Schema.decodeOption(SecretProviderId);
-const decodeOnePasswordConfig = Schema.decodeUnknownOption(OnePasswordSecretProviderConfig);
 
 export type ClassifiedSecretProvider =
-  | { readonly kind: "one_password"; readonly account: OnePasswordAccount }
+  | { readonly kind: typeof ONE_PASSWORD_PROVIDER_KIND; readonly account: OnePasswordAccount }
   | { readonly kind: "unsupported" };
 
 /** Unknown kinds and configs that no longer decode are shown read-only; removal stays available. */
 export function classifySecretProvider(provider: SecretProviderConfig): ClassifiedSecretProvider {
-  if (provider.kind !== "one_password") return { kind: "unsupported" };
-  const decoded = decodeOnePasswordConfig(provider.config);
-  return decoded._tag === "Some"
-    ? { kind: "one_password", account: decoded.value.account }
-    : { kind: "unsupported" };
+  const account = readOnePasswordSecretProviderAccount(provider);
+  return account === null
+    ? { kind: "unsupported" }
+    : { kind: ONE_PASSWORD_PROVIDER_KIND, account };
 }
 
 /** Stable and readable in settings.json, so re-adding a provider under the same name restores its variables. */
@@ -51,7 +47,7 @@ export function draftFromSecretProvider(provider: SecretProviderConfig): SecretP
   const classified = classifySecretProvider(provider);
   return {
     name: provider.label,
-    account: classified.kind === "one_password" ? classified.account : "",
+    account: classified.kind === ONE_PASSWORD_PROVIDER_KIND ? classified.account : "",
   };
 }
 
@@ -63,7 +59,7 @@ export type SecretProviderDraftIssues = {
   readonly [Field in keyof SecretProviderDraft]?: string;
 };
 
-function decodeField<S extends Schema.ConstraintDecoder<unknown>>(
+function decodeRequiredField<S extends Schema.ConstraintDecoder<unknown>>(
   schema: S,
   value: string,
   emptyMessage: string,
@@ -83,9 +79,13 @@ export function secretProviderFromDraft(
   { readonly id: SecretProviderId; readonly config: SecretProviderConfig },
   SecretProviderDraftIssues
 > {
-  const label = decodeField(SecretProviderLabel, draft.name, resolve(msg("Enter a name.")));
-  const account = decodeField(
-    OnePasswordSecretProviderConfig.fields.account,
+  const label = decodeRequiredField(
+    SecretProviderLabel,
+    draft.name,
+    resolve(msg("Enter a name.")),
+  );
+  const account = decodeRequiredField(
+    onePasswordAccountSchema,
     draft.account,
     resolve(msg("Enter the 1Password account.")),
   );
@@ -114,10 +114,6 @@ export function secretProviderFromDraft(
   }
   return Result.succeed({
     id,
-    config: {
-      kind: SecretProviderKind.make("one_password"),
-      label: label.success,
-      config: { account: account.success },
-    },
+    config: makeOnePasswordSecretProviderConfig(label.success, account.success),
   });
 }

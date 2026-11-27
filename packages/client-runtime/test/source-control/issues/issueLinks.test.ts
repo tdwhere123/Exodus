@@ -5,9 +5,17 @@ import {
   ProjectId,
   SourceControlProviderKind,
 } from "@exodus/contracts";
+import {
+  builtInStandaloneIssueTrackerDefinitions,
+  makeStandaloneIssueTrackerDefinitionRegistry,
+} from "@exodus/source-control-definitions/issue-trackers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveIssueLinkTarget } from "../../../src/source-control/issues/issueLinks.ts";
+import {
+  isStandaloneIssueLink,
+  mayContainStandaloneIssueLink,
+  resolveIssueLinkTarget,
+} from "../../../src/source-control/issues/issueLinks.ts";
 
 const project = (id: string, repository: string, origin?: string) =>
   ({
@@ -165,5 +173,33 @@ describe("resolveIssueLinkTarget", () => {
     "https://github.com/acme/web/pull/7",
   ])("leaves %s an ordinary link", (url) => {
     expect(resolveIssueLinkTarget({ url, projects })).toBeNull();
+  });
+
+  it("matches standalone issue links through definitions and rejects duplicate tracker definitions", () => {
+    expect(isStandaloneIssueLink("https://linear.app/acme/issue/WEB-17/fix-it")).toBe(true);
+    expect(isStandaloneIssueLink("https://linear.app.evil.example/acme/issue/WEB-17")).toBe(false);
+    expect(isStandaloneIssueLink("not a url")).toBe(false);
+    expect(mayContainStandaloneIssueLink("See https://linear.app/acme/issue/WEB-17")).toBe(true);
+    expect(mayContainStandaloneIssueLink("See https://github.com/acme/web/issues/7")).toBe(false);
+    expect(builtInStandaloneIssueTrackerDefinitions.find("linear")?.host).toBe("linear.app");
+
+    const jiraKind = IssueTrackerKind.make("jira");
+    const jiraDefinition = {
+      kind: jiraKind,
+      host: "issues.example.test",
+      parseIssueUrl: (url: URL) =>
+        url.host === "issues.example.test" && url.pathname === "/browse/CORE-9"
+          ? { host: "issues.example.test", workspace: "acme", scope: "CORE", key: "CORE-9" }
+          : null,
+    };
+    const registry = makeStandaloneIssueTrackerDefinitionRegistry([jiraDefinition]);
+    expect(registry.mayContainIssueUrl("See https://issues.example.test/browse/CORE-9")).toBe(true);
+    expect(registry.parseIssueUrl("https://issues.example.test/browse/CORE-9")).toEqual({
+      tracker: jiraKind,
+      link: { host: "issues.example.test", workspace: "acme", scope: "CORE", key: "CORE-9" },
+    });
+    expect(() =>
+      makeStandaloneIssueTrackerDefinitionRegistry([jiraDefinition, jiraDefinition]),
+    ).toThrow(/defined more than once/);
   });
 });

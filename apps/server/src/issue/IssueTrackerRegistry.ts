@@ -27,7 +27,13 @@ export class IssueTrackerRegistry extends Context.Service<
 export function fromTrackers(
   trackers: ReadonlyArray<IssueTrackerApi>,
 ): IssueTrackerRegistry["Service"] {
-  const byKind = new Map(trackers.map((tracker) => [tracker.kind, tracker]));
+  const byKind = new Map<IssueTrackerKind, IssueTrackerApi>();
+  for (const tracker of trackers) {
+    if (byKind.has(tracker.kind)) {
+      throw new Error(`Issue tracker '${tracker.kind}' is registered more than once.`);
+    }
+    byKind.set(tracker.kind, tracker);
+  }
   return {
     get: (kind) => byKind.get(kind) ?? null,
     kinds: trackers.map((tracker) => tracker.kind),

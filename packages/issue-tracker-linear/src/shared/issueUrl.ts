@@ -11,3 +11,9 @@ export function parseLinearIssueUrl(url: URL) {
   const scope = /^([A-Z][A-Z0-9_]*)-[1-9][0-9]*$/.exec(key)?.[1];
   return scope === undefined ? null : { host: LINEAR_HOST, workspace, scope, key };
 }
+
+export const linearIssueTrackerDefinition = {
+  kind: LINEAR_KIND,
+  host: LINEAR_HOST,
+  parseIssueUrl: parseLinearIssueUrl,
+} as const;
