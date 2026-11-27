@@ -12,7 +12,6 @@ import * as ServerSecretStore from "../../../src/access/secrets/ServerSecretStor
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as CheckpointStore from "../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
-import type { PullRequestWatchPort } from "../../../src/execution/engine/policy/pullRequestWatchPort.ts";
 import { CloudManagedEndpointRuntime } from "../../../src/host/connection/relay/ManagedEndpointRuntime.ts";
 import * as Device from "../../../src/workspace/device/service/DeviceService.ts";
 import * as ServerEnvironment from "../../../src/host/connection/endpoints/ServerEnvironment.ts";
@@ -84,7 +83,7 @@ const dependencies = Layer.mergeAll(
 );
 
 const makeLayerRuntime = (
-  pullRequestWatchLayer?: Layer.Layer<PullRequestWatchPort, never, SqlClient.SqlClient>,
+  pullRequestWatchLayer?: Layer.Layer<never, never, SqlClient.SqlClient>,
 ) => {
   const runtime =
     pullRequestWatchLayer === undefined
@@ -116,7 +115,7 @@ export const productionPiLayer = (
   options: {
     readonly clientAuth?: McpHttpServer.McpClientAuthenticator["Service"];
     readonly provider?: ServerProvider;
-    readonly pullRequestWatchLayer?: Layer.Layer<PullRequestWatchPort, never, SqlClient.SqlClient>;
+    readonly pullRequestWatchLayer?: Layer.Layer<never, never, SqlClient.SqlClient>;
   } = {},
 ) => {
   const runtime =
