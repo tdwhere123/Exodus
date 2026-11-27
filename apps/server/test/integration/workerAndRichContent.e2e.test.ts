@@ -26,7 +26,6 @@ import {
   WorkMarkUiDeliveredCommand,
   WorkMarkUserViewedCommand,
   WorkRetryCommand,
-  WorkStartWorkerCommand,
 } from "@exodus/contracts/work";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as DateTime from "effect/DateTime";
@@ -113,16 +112,42 @@ it.effect(
       });
 
       // 1. Conversational Worker (origin_conversation_id != null).
+      const convParentRunId = RunId.make("run:journey:work-conv-parent");
+      yield* sql`
+        INSERT OR IGNORE INTO orchestration_v2_projection_threads (
+          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+          created_at, updated_at, payload_json
+        ) VALUES (
+          ${mainSend.result.threadId}, ${mainSend.result.projectId ?? SCRATCH_PROJECT_ID}, 'Main Run', 'pi',
+          'approval-required', 'default', ${JOURNEY_TIME}, ${JOURNEY_TIME}, '{}'
+        )
+      `;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_runs (
+          run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
+        ) VALUES (
+          ${convParentRunId}, ${mainSend.result.threadId}, 1, 'pi', 'running',
+          ${JOURNEY_TIME}, '{"rootNodeId":"node:journey:work-conv-root"}', ${DEFAULT_PI_INSTANCE}
+        )
+      `;
+      const convCaller = {
+        bindingId: mainSend.result.bindingId,
+        conversationId: mainConversation.conversationId,
+        botId: bot.botId,
+        kind: "bot_main" as const,
+        generation: mainSend.result.bindingGeneration,
+        projectId: mainSend.result.projectId,
+        threadId: mainSend.result.threadId,
+      };
       const convStart = yield* work.startWorker(
         {
           requestId: RequestId.make("journey:work:conv-start"),
-          command: WorkStartWorkerCommand,
           payload: {
             origin: {
               conversationId: mainConversation.conversationId,
               bindingId: mainSend.result.bindingId,
               messageId: null,
-              initiator: { kind: "user" },
+              initiator: { kind: "bot", botId: bot.botId },
               audience: { kind: "bot_private", botId: bot.botId },
             },
             responsibleBotId: bot.botId,
@@ -132,7 +157,7 @@ it.effect(
             prompt: "Inspect workspace modules safely.",
           },
         },
-        { kind: "user" },
+        { kind: "bot", caller: convCaller, runId: convParentRunId },
       );
       expect(convStart.outcome.kind).toBe("success");
       if (convStart.outcome.kind !== "success") return;
@@ -315,7 +340,6 @@ it.effect(
       const autoWorker = yield* work.startWorker(
         {
           requestId: RequestId.make("journey:work:auto-detached"),
-          command: WorkStartWorkerCommand,
           payload: {
             origin: {
               conversationId: null,
@@ -371,7 +395,6 @@ it.effect(
       const wfWorker = yield* work.startWorker(
         {
           requestId: RequestId.make("journey:work:wf-detached"),
-          command: WorkStartWorkerCommand,
           payload: {
             origin: {
               conversationId: null,
@@ -436,16 +459,42 @@ it.effect(
         text: "Start projectless Worker",
       });
 
+      const projlessParentRunId = RunId.make("run:journey:projectless-parent");
+      yield* sql`
+        INSERT OR IGNORE INTO orchestration_v2_projection_threads (
+          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+          created_at, updated_at, payload_json
+        ) VALUES (
+          ${mainSend.result.threadId}, ${mainSend.result.projectId ?? SCRATCH_PROJECT_ID}, 'Main Run', 'pi',
+          'approval-required', 'default', ${JOURNEY_TIME}, ${JOURNEY_TIME}, '{}'
+        )
+      `;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_runs (
+          run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
+        ) VALUES (
+          ${projlessParentRunId}, ${mainSend.result.threadId}, 1, 'pi', 'running',
+          ${JOURNEY_TIME}, '{"rootNodeId":"node:journey:projectless-root"}', ${DEFAULT_PI_INSTANCE}
+        )
+      `;
+      const mainCallerCtx = {
+        bindingId: mainSend.result.bindingId,
+        conversationId: mainConversation.conversationId,
+        botId: bot.botId,
+        kind: "bot_main" as const,
+        generation: mainSend.result.bindingGeneration,
+        projectId: mainSend.result.projectId,
+        threadId: mainSend.result.threadId,
+      };
       const workerRes = yield* work.startWorker(
         {
           requestId: RequestId.make("journey:projectless-worker:start"),
-          command: WorkStartWorkerCommand,
           payload: {
             origin: {
               conversationId: mainConversation.conversationId,
               bindingId: mainSend.result.bindingId,
               messageId: null,
-              initiator: { kind: "user" },
+              initiator: { kind: "bot", botId: bot.botId },
               audience: { kind: "bot_private", botId: bot.botId },
             },
             responsibleBotId: bot.botId,
@@ -456,7 +505,7 @@ it.effect(
             allowedToolIds: [ToolId.make("tool_search"), ToolId.make("bash"), ToolId.make("schedule_task")],
           },
         },
-        { kind: "user" },
+        { kind: "bot", caller: mainCallerCtx, runId: projlessParentRunId },
       );
       expect(workerRes.outcome.kind).toBe("success");
       if (workerRes.outcome.kind !== "success") return;
@@ -540,13 +589,12 @@ it.effect(
       const scratchAttempt = yield* work.startWorker(
         {
           requestId: RequestId.make("journey:scratch-rejected"),
-          command: WorkStartWorkerCommand,
           payload: {
             origin: {
               conversationId: mainConversation.conversationId,
               bindingId: mainSend.result.bindingId,
               messageId: null,
-              initiator: { kind: "user" },
+              initiator: { kind: "bot", botId: bot.botId },
               audience: { kind: "bot_private", botId: bot.botId },
             },
             responsibleBotId: bot.botId,
@@ -556,7 +604,7 @@ it.effect(
             prompt: "Reject scratch ownership",
           },
         },
-        { kind: "user" },
+        { kind: "bot", caller: mainCallerCtx, runId: projlessParentRunId },
       );
       expect(scratchAttempt.outcome.kind).toBe("error");
 
@@ -815,7 +863,6 @@ it.effect(
       const detachedStart = yield* work.startWorker(
         {
           requestId: RequestId.make("journey:deeplink:detached-work"),
-          command: WorkStartWorkerCommand,
           payload: {
             origin: {
               conversationId: null,

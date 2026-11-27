@@ -104,7 +104,7 @@ export const listActiveWorkItemIdsInTx = Effect.fn("ExodusLifecycleStore.listAct
       SELECT work_item_id AS workItemId
       FROM exodus_work_items
       WHERE responsible_bot_id = ${botId}
-        AND status NOT IN ('completed', 'failed', 'cancelled')
+        AND status NOT IN ('completed', 'failed', 'cancelled', 'rejected')
       ORDER BY created_at ASC, work_item_id ASC
     `.pipe(NodeSqliteClient.readOnly);
     return rows.map((row) => WorkItemId.make(row.workItemId));

@@ -7,6 +7,12 @@ import {
   RevokeBotProjectCommand,
 } from "../../access/authorization.ts";
 import {
+  ApproveProjectGrantRequestCommand,
+  ProjectGrantRequestCommand,
+  ProjectGrantRequestCommandDescriptors,
+  RejectProjectGrantRequestCommand,
+} from "../../access/project-grants/commands.ts";
+import {
   BotCommand,
   BotCommandDescriptors,
   CreateBotCommand,
@@ -146,7 +152,6 @@ import {
   WorkMarkUiDeliveredCommand,
   WorkMarkUserViewedCommand,
   WorkRetryCommand,
-  WorkStartWorkerCommand,
 } from "../../work/item/work.ts";
 
 export { CommandError } from "./errors.ts";
@@ -178,6 +183,10 @@ const ExodusCommandCatalog = {
   ...completeCommandDescriptors(AuthorizationCommandDescriptors, {
     [GrantBotProjectCommand]: versionedHumanPolicy,
     [RevokeBotProjectCommand]: versionedHumanPolicy,
+  }),
+  ...completeCommandDescriptors(ProjectGrantRequestCommandDescriptors, {
+    [ApproveProjectGrantRequestCommand]: versionedHumanPolicy,
+    [RejectProjectGrantRequestCommand]: versionedHumanPolicy,
   }),
   ...completeCommandDescriptors(BotCommandDescriptors, {
     [CreateBotCommand]: personaPolicy,
@@ -232,7 +241,6 @@ const ExodusCommandCatalog = {
     [ForkClearQueueCommand]: forkControlPolicy,
   }),
   ...completeCommandDescriptors(WorkCommandDescriptors, {
-    [WorkStartWorkerCommand]: commandPolicy(TargetInvalidated, PermissionDenied),
     [WorkCancelCommand]: workMutationPolicy,
     [WorkRetryCommand]: commandPolicy(TargetInvalidated, PermissionDenied, VersionConflict),
     [WorkMarkUiDeliveredCommand]: workMutationPolicy,
@@ -265,6 +273,7 @@ export function commandRequiresHumanPrincipal(command: string): boolean {
 
 export const CommandEnvelope = Schema.Union([
   AuthorizationCommand,
+  ProjectGrantRequestCommand,
   BotCommand,
   PersonaCommand,
   MainCommand,
@@ -292,6 +301,10 @@ export type CommandResultFor<K extends ExodusCommandTag = ExodusCommandTag> =
 const AuthorizationCommandReceipt = Schema.Union([
   makeCommandReceiptSchema(ExodusCommandCatalog[GrantBotProjectCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[RevokeBotProjectCommand]),
+]);
+const ProjectGrantRequestCommandReceipt = Schema.Union([
+  makeCommandReceiptSchema(ExodusCommandCatalog[ApproveProjectGrantRequestCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RejectProjectGrantRequestCommand]),
 ]);
 const BotCommandReceipt = Schema.Union([
   makeCommandReceiptSchema(ExodusCommandCatalog[CreateBotCommand]),
@@ -359,7 +372,6 @@ const ForkCommandReceipt = Schema.Union([
   makeCommandReceiptSchema(ExodusCommandCatalog[ForkClearQueueCommand]),
 ]);
 const WorkCommandReceipt = Schema.Union([
-  makeCommandReceiptSchema(ExodusCommandCatalog[WorkStartWorkerCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[WorkCancelCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[WorkRetryCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[WorkMarkUiDeliveredCommand]),
@@ -395,6 +407,7 @@ const ObservationCommandReceipt = Schema.Union([
 
 export const CommandReceipt = Schema.Union([
   AuthorizationCommandReceipt,
+  ProjectGrantRequestCommandReceipt,
   BotCommandReceipt,
   PersonaCommandReceipt,
   MainCommandReceipt,

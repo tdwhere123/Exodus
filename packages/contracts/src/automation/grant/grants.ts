@@ -10,6 +10,7 @@ import { ExecutionRuntimeCeiling, ToolId } from "../../execution/binding/executi
 import {
   AutomationGrantId,
   BotId,
+  ConversationId,
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
@@ -77,6 +78,7 @@ export const AutomationGrantCeiling = Schema.Struct({
   allowedToolIds: Schema.Array(ToolId),
   runtimeCeiling: ExecutionRuntimeCeiling,
   allowedAudiences: Schema.Array(AutomationAudience),
+  allowedReportConversationIds: Schema.optionalKey(Schema.Array(ConversationId)),
   minIntervalMs: NonNegativeInt,
   quotaWindowMs: PositiveInt.check(Schema.isGreaterThanOrEqualTo(1_000)),
   maxRunsPerWindow: PositiveInt,

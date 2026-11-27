@@ -6,7 +6,7 @@ import { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
   DomainProjectionStreamItem, ProjectionCursor, } from "@exodus/contracts/protocol/projection";
 import {
-  WorkAnswerRuntimeRequestCommand, WorkAttemptProjection, WorkCancelCommand, WorkDeliveryProjection, WorkItemProjection, WorkMarkUiDeliveredCommand, WorkMarkUserViewedCommand, WorkRetryCommand, WorkStartWorkerCommand, } from "@exodus/contracts/work";
+  WorkAnswerRuntimeRequestCommand, WorkAttemptProjection, WorkCancelCommand, WorkDeliveryProjection, WorkItemProjection, WorkMarkUiDeliveredCommand, WorkMarkUserViewedCommand, WorkRetryCommand, } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -16,7 +16,7 @@ import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/re
 import { createExodusDispatchCommand } from "../../../src/protocol/command/command.ts";
 import { applyDomainProjectionStreamItem, emptyDomainProjectionState } from "../../../src/protocol/projection/projectionReducer.ts";
 import { isObservedByParentRun, isUiDelivered, isUserViewed, selectCurrentWorkAttempt, selectLatestWorkDeliveryForItem, selectWorkAttemptsForItem, selectWorkDelegationRowsL1, selectWorkDeliveriesForItem, selectWorkItemById, selectWorkItemsByOriginBinding, selectWorkItemsByOriginConversation } from "../../../src/work/item/selectors.ts";
-import { makeAnswerWorkRuntimeRequestEnvelope, makeCancelWorkEnvelope, makeMarkWorkUiDeliveredEnvelope, makeMarkWorkUserViewedEnvelope, makeRetryWorkEnvelope, makeStartWorkerEnvelope } from "../../../src/work/item/envelopes.ts";
+import { makeAnswerWorkRuntimeRequestEnvelope, makeCancelWorkEnvelope, makeMarkWorkUiDeliveredEnvelope, makeMarkWorkUserViewedEnvelope, makeRetryWorkEnvelope } from "../../../src/work/item/envelopes.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
 const t2 = "2026-11-26T00:01:00.000Z";
@@ -56,27 +56,6 @@ describe("Work client-runtime envelopes and selectors", () => {
       ),
     );
     const envelopes = [
-      makeStartWorkerEnvelope({
-        requestId: "req-start",
-        origin: {
-          conversationId: convMain,
-          bindingId: bindMain,
-          messageId: null,
-          initiator: { kind: "user" },
-          audience: { kind: "bot_private", botId },
-        },
-        responsibleBotId: botId,
-        projectId,
-        goal: "Run verification suite",
-        completionCondition: "All targeted tests pass",
-        prompt: "Run the unit tests and report.",
-        modelSelection: {
-          instanceId: ProviderInstanceId.make("pi"),
-          model: "anthropic/claude-sonnet",
-          effort: "high",
-        },
-        grantProjectAccessOnConfirm: true,
-      }),
       makeCancelWorkEnvelope({
         requestId: "req-cancel",
         workItemId: work1,
@@ -111,7 +90,6 @@ describe("Work client-runtime envelopes and selectors", () => {
     ];
 
     expect(envelopes.map((item) => item.command)).toEqual([
-      WorkStartWorkerCommand,
       WorkCancelCommand,
       WorkRetryCommand,
       WorkMarkUiDeliveredCommand,
@@ -122,7 +100,7 @@ describe("Work client-runtime envelopes and selectors", () => {
       expect(decodeEnvelope(envelope)).toEqual(envelope);
       expect(dispatch.requiredScopes(envelope)).toEqual([AuthOrchestrationOperateScope]);
     }
-    expect("actor" in (envelopes[5]?.payload ?? {})).toBe(false);
+    expect("actor" in (envelopes[4]?.payload ?? {})).toBe(false);
   });
 
   it("selects WorkItems by origin, resolves current Attempt, preserves independent delivery/view states, and derives L1 rows", () => {
@@ -135,7 +113,7 @@ describe("Work client-runtime envelopes and selectors", () => {
         conversationId: convMain,
         bindingId: bindMain,
         messageId: null,
-        initiator: { kind: "user" },
+        initiator: { kind: "bot", botId },
         audience: { kind: "bot_private", botId },
       },
       responsibleBotId: botId,

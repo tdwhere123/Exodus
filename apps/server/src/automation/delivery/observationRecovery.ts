@@ -34,7 +34,7 @@ import {
   upsertCursorInTx,
 } from "../../observation/truth/observationStore.ts";
 import { makeScheduledObservation } from "./scheduledObservation.ts";
-import { readReceipt } from "../../protocol/command/CommandReceipts.ts";
+import { readInternalReceipt, type InternalCommandReceipt } from "../../protocol/command/CommandReceipts.ts";
 
 const BucketJson = Schema.fromJsonString(
   Schema.Struct({
@@ -147,7 +147,7 @@ type ClassifiedOutcome = {
 };
 
 function classifyReceiptOutcome(
-  receipt: CommandReceipt,
+  receipt: InternalCommandReceipt | CommandReceipt,
   currentExecutionRef: string | null,
 ): ClassifiedOutcome {
   if (receipt.outcome.kind === "success") {
@@ -155,6 +155,7 @@ function classifyReceiptOutcome(
     if (
       typeof value === "object" &&
       value !== null &&
+      !Array.isArray(value) &&
       "kind" in value &&
       value.kind === "project_grant_required"
     ) {
@@ -290,7 +291,7 @@ const settlePendingWakeRow = Effect.fnUntraced(function* (
 const trySettleWakeReceiptOrUnknown = Effect.fn("ObservationRecovery.settleWakeReceiptOrUnknown")(
   function* (startedAt: string, wake: PendingWakeRow) {
     const sql = yield* SqlClient.SqlClient;
-    const stored = yield* readReceipt(sql, RequestId.make(`observation:${wake.deliveryId}`));
+    const stored = yield* readInternalReceipt(sql, RequestId.make(`observation:${wake.deliveryId}`));
     if (stored !== undefined) {
       const classified = classifyReceiptOutcome(stored.receipt, wake.executionRef);
       if (classified.status === "unknown") {

@@ -80,7 +80,7 @@ const origin = {
   conversationId: originConversationId,
   bindingId: originBindingId,
   messageId: null,
-  initiator: { kind: "user" as const },
+  initiator: { kind: "bot" as const, botId },
   audience: { kind: "bot_private" as const, botId },
 };
 
@@ -922,7 +922,7 @@ describe("workStore SQLite persistence", () => {
               conversationId: originConversationId,
               bindingId: originBindingId,
               messageId: null,
-              initiator: { kind: "user" },
+              initiator: { kind: "bot", botId },
               audience: { kind: "room", roomId },
             },
             responsibleBotId: botId,

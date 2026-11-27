@@ -1,17 +1,22 @@
-import { CommandId } from "@exodus/contracts/protocol/identity";
+import {
+  CommandId,
+  type IsoDateTime,
+  type ReceiptId,
+  type RequestId,
+} from "@exodus/contracts/protocol/identity";
 import {
   AnswerWorkRuntimeRequestPayload,
   CancelWorkPayload,
   MarkWorkDeliveryUiDeliveredPayload,
   MarkWorkDeliveryUserViewedPayload,
   RetryWorkPayload,
+  StartWorkerCommandResult,
   StartWorkerPayload,
   WorkAnswerRuntimeRequestCommand,
   WorkCancelCommand,
   WorkMarkUiDeliveredCommand,
   WorkMarkUserViewedCommand,
   WorkRetryCommand,
-  WorkStartWorkerCommand,
   type WorkAttempt,
 } from "@exodus/contracts/work";
 import type {
@@ -35,7 +40,12 @@ import { ThreadManagementService } from "../../execution/engine/threads/ThreadMa
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { requireExpectedVersion } from "../../protocol/command/CommandPreconditions.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
-import { fingerprintRequest, isCommandReceiptFor, readReceipt } from "../../protocol/command/CommandReceipts.ts";
+import {
+  fingerprintRequest,
+  isCommandReceiptFor,
+  readInternalReceipt,
+  readReceipt,
+} from "../../protocol/command/CommandReceipts.ts";
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
 import {
   WorkBotParticipant,
@@ -57,10 +67,41 @@ const invalidated = { _tag: "target_invalidated" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
 const internalFault = { _tag: "internal_fault" } as const;
 
+export const InternalStartWorkerCommand = "internal.work.startWorker" as const;
+
+export interface StartWorkerRequest {
+  readonly requestId: RequestId;
+  readonly payload: StartWorkerPayload;
+}
+
+export type StartWorkerReceipt = {
+  readonly requestId: RequestId;
+  readonly receiptId: ReceiptId;
+  readonly command: typeof InternalStartWorkerCommand;
+  readonly outcome:
+    | { readonly kind: "success"; readonly value: StartWorkerCommandResult }
+    | { readonly kind: "error"; readonly error: CommandError };
+  readonly createdAt: IsoDateTime;
+};
+
+const encodeStartWorkerResultSchema = Schema.encodeEffect(StartWorkerCommandResult);
+const decodeStartWorkerResultSchema = Schema.decodeUnknownEffect(StartWorkerCommandResult);
+const decodeJsonValue = Schema.decodeUnknownEffect(Schema.Json);
+
+const encodeStartWorkerResultJson = (
+  value: StartWorkerCommandResult,
+): Effect.Effect<Schema.Json, Schema.SchemaError> =>
+  encodeStartWorkerResultSchema(value).pipe(Effect.flatMap((encoded) => decodeJsonValue(encoded)));
+
+const decodePayload = <S extends Schema.ConstraintDecoder<unknown, never>>(
+  schema: S,
+  payload: unknown,
+) => Schema.decodeEffect(schema)(payload).pipe(Effect.mapError(() => unavailable));
+
 const decode = <S extends Schema.ConstraintDecoder<unknown, never>>(
   schema: S,
   envelope: CommandEnvelope,
-) => Schema.decodeEffect(schema)(envelope.payload).pipe(Effect.mapError(() => unavailable));
+) => decodePayload(schema, envelope.payload);
 
 export const workerStopCommand = (attempt: Pick<WorkAttempt, "attemptId" | "childThreadId">) => ({
   type: "thread.stop" as const,
@@ -70,20 +111,21 @@ export const workerStopCommand = (attempt: Pick<WorkAttempt, "attemptId" | "chil
 });
 
 export type WorkCommandTag =
-  | typeof WorkStartWorkerCommand
   | typeof WorkCancelCommand
   | typeof WorkRetryCommand
   | typeof WorkMarkUiDeliveredCommand
   | typeof WorkMarkUserViewedCommand
   | typeof WorkAnswerRuntimeRequestCommand;
 
+export type StartWorkerActor = Exclude<WorkerActor, { readonly kind: "retry" }>;
+
 export class WorkService extends Context.Service<
   WorkService,
   {
     readonly startWorker: (
-      envelope: CommandEnvelope<typeof WorkStartWorkerCommand>,
-      actor: WorkerActor,
-    ) => Effect.Effect<CommandReceipt<typeof WorkStartWorkerCommand>, CommandError>;
+      request: StartWorkerRequest,
+      actor: StartWorkerActor,
+    ) => Effect.Effect<StartWorkerReceipt, CommandError>;
     readonly dispatch: <K extends WorkCommandTag>(
       envelope: CommandEnvelope<K>,
     ) => Effect.Effect<CommandReceipt<K>, CommandError>;
@@ -98,92 +140,75 @@ const make = Effect.gen(function* () {
   const workBotParticipant = yield* WorkBotParticipant;
   const provideBotParticipant = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.provideService(effect, WorkBotParticipant, workBotParticipant);
-  const user = { kind: "user" } as const;
+  const retryActor: WorkerActor = { kind: "retry" };
 
-  const runPreflightImpl = Effect.fn("WorkService.prepare")(function* (
-    envelope: CommandEnvelope<typeof WorkStartWorkerCommand | typeof WorkRetryCommand>,
+  const prepareWorkerExecution = Effect.fn("WorkService.prepare")(function* (
     payload: StartWorkerPayload,
     actor: WorkerActor,
-    retry?: RetryWorkPayload,
+    retry: boolean,
   ) {
     const ready =
       payload.projectId === null ||
-      (actor.kind === "user" && payload.grantProjectAccessOnConfirm === true) ||
       (yield* hasWorkerGrant(payload.responsibleBotId, payload.projectId));
-    const prepared = ready
-      ? yield* Effect.result(prepareWorkerAttempt(payload, actor, retry !== undefined))
+    return ready
+      ? yield* Effect.result(prepareWorkerAttempt(payload, actor, retry))
       : Result.succeed(undefined);
-
-    if (envelope.command === WorkRetryCommand) {
-      if (retry === undefined) return yield* Effect.fail(internalFault);
-      return yield* admission.admit(
-        envelope,
-        Effect.gen(function* () {
-          if (Result.isFailure(prepared)) return yield* Effect.fail(prepared.failure);
-          const item = yield* readWorkItemInTx(retry.workItemId);
-          if (item === undefined) return yield* Effect.fail(invalidated);
-          yield* requireExpectedVersion(retry.expectedVersion, item.version);
-          const admitted = yield* admitWorkerAttempt(
-            envelope,
-            payload,
-            actor,
-            prepared.success,
-            authorization,
-            item,
-          );
-          if ("kind" in admitted.value) {
-            return yield* Effect.fail({ _tag: "permission_denied" } as const);
-          }
-          const { projectGrantGranted: _ignored, ...retryValue } = admitted.value;
-          return {
-            ...admitted,
-            value: retryValue,
-          };
-        }).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) })),
-      );
-    }
-
-    return yield* admission.admit(
-      envelope,
-      Effect.gen(function* () {
-        if (Result.isFailure(prepared)) return yield* Effect.fail(prepared.failure);
-        return yield* admitWorkerAttempt(
-          envelope,
-          payload,
-          actor,
-          prepared.success,
-          authorization,
-        );
-      }).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) })),
-    );
   });
-  type RunPreflightError = Effect.Error<ReturnType<typeof runPreflightImpl>>;
-  type RunPreflightContext = Effect.Services<ReturnType<typeof runPreflightImpl>>;
-  function runPreflight(
-    envelope: CommandEnvelope<typeof WorkStartWorkerCommand>,
+
+  type PrepareError = Effect.Error<ReturnType<typeof prepareWorkerExecution>>;
+  type PrepareContext = Effect.Services<ReturnType<typeof prepareWorkerExecution>>;
+  const runtime = yield* Effect.context<PrepareContext>();
+
+  const toStartWorkerReceipt = Effect.fn("WorkService.decodeReceipt")(function* (
+    receipt: Awaited<Effect.Success<ReturnType<CommandAdmission["Service"]["admitInternal"]>>>,
+  ): Effect.fn.Return<StartWorkerReceipt, CommandError> {
+    if (receipt.outcome.kind === "error") {
+      return {
+        requestId: receipt.requestId,
+        receiptId: receipt.receiptId,
+        command: InternalStartWorkerCommand,
+        createdAt: receipt.createdAt as IsoDateTime,
+        outcome: receipt.outcome,
+      };
+    }
+    const decoded = yield* decodeStartWorkerResultSchema(receipt.outcome.value).pipe(
+      Effect.mapError(() => internalFault),
+    );
+    return {
+      requestId: receipt.requestId,
+      receiptId: receipt.receiptId,
+      command: InternalStartWorkerCommand,
+      createdAt: receipt.createdAt as IsoDateTime,
+      outcome: { kind: "success", value: decoded },
+    };
+  });
+
+  const resolveStartWorkerReplay = Effect.fn("WorkService.resolveStartReplay")(function* (
+    request: StartWorkerRequest,
     payload: StartWorkerPayload,
-    actor: WorkerActor,
-  ): Effect.Effect<
-    CommandReceipt<typeof WorkStartWorkerCommand>,
-    RunPreflightError,
-    RunPreflightContext
-  >;
-  function runPreflight(
-    envelope: CommandEnvelope<typeof WorkRetryCommand>,
-    payload: StartWorkerPayload,
-    actor: WorkerActor,
-    retry: RetryWorkPayload,
-  ): Effect.Effect<CommandReceipt<typeof WorkRetryCommand>, RunPreflightError, RunPreflightContext>;
-  function runPreflight(
-    envelope: CommandEnvelope<typeof WorkStartWorkerCommand | typeof WorkRetryCommand>,
-    payload: StartWorkerPayload,
-    actor: WorkerActor,
-    retry?: RetryWorkPayload,
-  ) {
-    return runPreflightImpl(envelope, payload, actor, retry);
-  }
-  const runtime = yield* Effect.context<RunPreflightContext>();
-  const resolveReceiptImpl = Effect.fn("WorkService.resolveReceipt")(function* (
+  ): Effect.fn.Return<StartWorkerReceipt | undefined, CommandError> {
+    const stored = yield* readInternalReceipt(sql, request.requestId).pipe(
+      Effect.mapError(() => internalFault),
+    );
+    if (stored === undefined) return undefined;
+    const fingerprint = fingerprintRequest({
+      command: InternalStartWorkerCommand,
+      payload,
+    });
+    if (
+      stored.requestDigest !== fingerprint.requestDigest ||
+      stored.payloadHash !== fingerprint.payloadHash ||
+      stored.command !== InternalStartWorkerCommand
+    ) {
+      return yield* Effect.fail({
+        _tag: "request_conflict",
+        requestId: request.requestId,
+      } as const);
+    }
+    return yield* toStartWorkerReceipt(stored.receipt);
+  });
+
+  const resolveCommandReplayImpl = Effect.fn("WorkService.resolveReceipt")(function* (
     envelope: CommandEnvelope<WorkCommandTag>,
   ): Effect.fn.Return<CommandReceipt<WorkCommandTag> | undefined, CommandError> {
     const stored = yield* readReceipt(sql, envelope.requestId).pipe(
@@ -207,14 +232,13 @@ const make = Effect.gen(function* () {
     envelope: E,
   ): Effect.Effect<CommandReceipt<E["command"]> | undefined, CommandError>;
   function resolveReceipt(envelope: CommandEnvelope<WorkCommandTag>) {
-    return resolveReceiptImpl(envelope);
+    return resolveCommandReplayImpl(envelope);
   }
+
   const startWorker: WorkService["Service"]["startWorker"] = Effect.fn("WorkService.startWorker")(
-    function* (envelope, actor) {
-      const payload = yield* decode(StartWorkerPayload, envelope);
+    function* (request, actor) {
+      const payload = yield* decodePayload(StartWorkerPayload, request.payload);
       if (
-        envelope.command !== WorkStartWorkerCommand ||
-        (actor.kind === "user" && payload.origin.initiator.kind !== "user") ||
         (actor.kind === "bot" &&
           (payload.origin.initiator.kind !== "bot" ||
             payload.origin.initiator.botId !== actor.caller.botId ||
@@ -226,15 +250,35 @@ const make = Effect.gen(function* () {
           (payload.origin.initiator.kind !== "workflow_step" ||
             payload.origin.initiator.runId !== actor.runId ||
             payload.origin.initiator.stepName !== actor.stepName))
-      )
+      ) {
         return yield* Effect.fail({ _tag: "permission_denied" } as const);
-      const replay = yield* resolveReceipt(envelope);
+      }
+      const replay = yield* resolveStartWorkerReplay(request, payload);
       if (replay !== undefined) return replay;
-      return yield* runPreflight(envelope, payload, actor).pipe(
+
+      const prepared = yield* prepareWorkerExecution(payload, actor, false).pipe(
         Effect.provide(runtime),
         provideBotParticipant,
         Effect.catchTags({ SqlError: () => Effect.fail(internalFault) }),
       );
+      const receipt = yield* admission.admitInternal(
+        {
+          requestId: request.requestId,
+          command: InternalStartWorkerCommand,
+          payload,
+          encodeValue: encodeStartWorkerResultJson,
+        },
+        Effect.gen(function* () {
+          if (Result.isFailure(prepared)) return yield* Effect.fail(prepared.failure);
+          return yield* admitWorkerAttempt(
+            payload,
+            actor,
+            prepared.success,
+            authorization,
+          );
+        }).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) })),
+      );
+      return yield* toStartWorkerReceipt(receipt);
     },
   );
 
@@ -245,54 +289,75 @@ const make = Effect.gen(function* () {
     return yield* admission.admit(
       envelope,
       Effect.gen(function* () {
-        const tx = yield* SqlClient.SqlClient;
-        const [request] = yield* tx<{
+        const sql = yield* SqlClient.SqlClient;
+        const [attempt] = yield* sql<{
+          readonly workItemId: string;
+          readonly childThreadId: string;
+          readonly phase: string;
           readonly status: string;
-          readonly payload: string;
-          readonly nodeId: string;
+          readonly requestPayloadJson: string | null;
+          readonly itemPayloadJson: string | null;
         }>`
-          SELECT request.status, request.payload_json AS payload, request.node_id AS nodeId
-          FROM orchestration_v2_projection_runtime_requests AS request
-          JOIN exodus_work_attempts AS attempt ON attempt.child_thread_id = request.thread_id
+          SELECT attempt.work_item_id AS workItemId, attempt.child_thread_id AS childThreadId,
+                 attempt.phase AS phase, request.status AS status,
+                 request.payload_json AS requestPayloadJson, item.payload_json AS itemPayloadJson
+          FROM exodus_work_attempts AS attempt
           JOIN exodus_work_items AS work ON work.work_item_id = attempt.work_item_id
-          JOIN exodus_execution_bindings AS binding ON binding.binding_id = attempt.binding_id
-          WHERE request.runtime_request_id = ${payload.runtimeRequestId}
-            AND request.thread_id = ${payload.childThreadId}
-            AND attempt.attempt_id = ${payload.attemptId}
-            AND attempt.work_item_id = ${payload.workItemId}
-            AND (request.status = 'resolved' OR (
-              request.status = 'pending' AND work.current_attempt_id = attempt.attempt_id
-              AND attempt.phase <> 'result_committed'
-              AND work.status IN ('open', 'running', 'waiting') AND binding.status = 'valid'
-            ))
-            AND ${
-              payload.response.kind === "user_input"
-                ? tx`request.kind = 'user_input'`
-                : tx`request.kind NOT IN ('user_input', 'dynamic_tool_call', 'auth_refresh')`
-            }
+          LEFT JOIN orchestration_v2_projection_runtime_requests AS request
+            ON request.thread_id = attempt.child_thread_id AND request.request_id = ${payload.runtimeRequestId}
+          LEFT JOIN orchestration_v2_projection_turn_items AS item
+            ON item.thread_id = attempt.child_thread_id AND item.turn_item_id = (
+              SELECT item2.turn_item_id
+              FROM orchestration_v2_projection_turn_items AS item2
+              WHERE item2.thread_id = attempt.child_thread_id
+                AND json_extract(item2.payload_json, '$.type') = 'runtime.request.resolved'
+                AND json_extract(item2.payload_json, '$.requestId') = ${payload.runtimeRequestId}
+              ORDER BY item2.ordinal DESC
+              LIMIT 1
+            )
+          WHERE attempt.attempt_id = ${payload.attemptId}
+            AND work.current_attempt_id = ${payload.attemptId}
+            AND work.work_item_id = ${payload.workItemId}
         `;
-        if (request === undefined) return yield* Effect.fail(invalidated);
-        const alreadyResolved = request.status === "resolved";
-        if (alreadyResolved) {
-          const resolved = yield* decodeRuntimeRequestPayload(request.payload).pipe(
-            Effect.mapError(() => internalFault),
-          );
-          const [row] = yield* tx<{ readonly payload: string }>`
-            SELECT payload_json AS payload FROM orchestration_v2_projection_turn_items
-            WHERE thread_id = ${payload.childThreadId} AND node_id = ${request.nodeId}
-              AND type = 'user_input_request'
-              AND json_extract(payload_json, '$.requestId') = ${payload.runtimeRequestId}
-            ORDER BY ordinal LIMIT 1
-          `;
-          const item =
-            row === undefined
-              ? undefined
-              : yield* decodeTurnItemPayload(row.payload).pipe(
-                  Effect.mapError(() => internalFault),
-                );
-          const { kind: _kind, ...response } = payload.response;
-          if (!(yield* isIdenticalResolvedReplay(resolved, item, response)))
-            return yield* Effect.fail(invalidated);
+        if (
+          attempt === undefined ||
+          attempt.childThreadId !== payload.childThreadId ||
+          attempt.requestPayloadJson === null ||
+          (attempt.status === "pending" && attempt.phase === "result_committed") ||
+          (attempt.status !== "pending" && attempt.status !== "resolved")
+        ) {
+          return yield* Effect.fail(invalidated);
+        }
+        const request = yield* decodeRuntimeRequestPayload(attempt.requestPayloadJson).pipe(
+          Effect.mapError(() => internalFault),
+        );
+        if (request.kind === "dynamic_tool_call" || request.kind === "auth_refresh") {
+          return yield* Effect.fail(invalidated);
+        }
+        if (payload.response.kind === "approval" ? request.kind === "user_input" : request.kind !== "user_input") {
+          return yield* Effect.fail(unavailable);
+        }
+        const resolvedItem =
+          attempt.itemPayloadJson === null
+            ? undefined
+            : yield* decodeTurnItemPayload(attempt.itemPayloadJson).pipe(
+                Effect.mapError(() => internalFault),
+              );
+        const alreadyResolved = attempt.status === "resolved";
+        if (
+          alreadyResolved &&
+          !(yield* isIdenticalResolvedReplay(
+            request,
+            resolvedItem,
+            payload.response.kind === "approval"
+              ? { decision: payload.response.decision, feedback: payload.response.feedback }
+              : {
+                  answers: payload.response.answers,
+                  attachmentsByQuestionId: payload.response.attachmentsByQuestionId,
+                },
+          ))
+        ) {
+          return yield* Effect.fail(invalidated);
         }
         return {
           value: {
@@ -302,9 +367,9 @@ const make = Effect.gen(function* () {
             runtimeRequestId: payload.runtimeRequestId,
             alreadyResolved,
           },
-          changes: [],
+          changes: [] as const,
           effects: alreadyResolved
-            ? []
+            ? ([] as const)
             : [
                 {
                   threadId: payload.childThreadId,
@@ -322,7 +387,7 @@ const make = Effect.gen(function* () {
 
   const retryWork = Effect.fn("WorkService.retry")(function* (
     envelope: CommandEnvelope<typeof WorkRetryCommand>,
-  ) {
+  ): Effect.fn.Return<CommandReceipt<typeof WorkRetryCommand>, CommandError | PrepareError> {
     const replay = yield* resolveReceipt(envelope);
     if (replay !== undefined) return replay;
     const payload = yield* decode(RetryWorkPayload, envelope);
@@ -349,32 +414,52 @@ const make = Effect.gen(function* () {
             Effect.mapError(() => internalFault),
           );
     const modelSelection = payload.modelSelection ?? frozen?.modelSelection;
-    return yield* runPreflight(
-      envelope,
-      {
-        origin: item.origin,
-        responsibleBotId: item.responsibleBotId,
-        projectId: item.projectId,
-        title: item.title,
-        goal: item.goal,
-        completionCondition: item.completionCondition,
-        prompt: payload.prompt ?? item.goal,
-        ...(modelSelection === undefined ? {} : { modelSelection }),
-        ...(frozen === undefined
-          ? {}
-          : {
-              allowedToolIds: frozen.allowedToolIds,
-              allowedSkillIds: frozen.allowedSkillIds,
-              ...(frozen.explicitSources === undefined
-                ? {}
-                : { explicitSources: frozen.explicitSources }),
-            }),
-      },
-      user,
-      payload,
-    ).pipe(
+    const retryStartPayload: StartWorkerPayload = {
+      origin: item.origin,
+      responsibleBotId: item.responsibleBotId,
+      projectId: item.projectId,
+      title: item.title,
+      goal: item.goal,
+      completionCondition: item.completionCondition,
+      prompt: payload.prompt ?? item.goal,
+      ...(modelSelection === undefined ? {} : { modelSelection }),
+      ...(frozen === undefined
+        ? {}
+        : {
+            allowedToolIds: frozen.allowedToolIds,
+            allowedSkillIds: frozen.allowedSkillIds,
+            ...(frozen.explicitSources === undefined
+              ? {}
+              : { explicitSources: frozen.explicitSources }),
+          }),
+    };
+    const prepared = yield* prepareWorkerExecution(retryStartPayload, retryActor, true).pipe(
       Effect.provide(runtime),
+      provideBotParticipant,
       Effect.catchTags({ SqlError: () => Effect.fail(internalFault) }),
+    );
+    return yield* admission.admit(
+      envelope,
+      Effect.gen(function* () {
+        if (Result.isFailure(prepared)) return yield* Effect.fail(prepared.failure);
+        const currentItem = yield* readWorkItemInTx(payload.workItemId);
+        if (currentItem === undefined) return yield* Effect.fail(invalidated);
+        yield* requireExpectedVersion(payload.expectedVersion, currentItem.version);
+        const admitted = yield* admitWorkerAttempt(
+          retryStartPayload,
+          retryActor,
+          prepared.success,
+          authorization,
+          currentItem,
+        );
+        if ("kind" in admitted.value) {
+          return yield* Effect.fail({ _tag: "permission_denied" } as const);
+        }
+        return {
+          ...admitted,
+          value: admitted.value,
+        };
+      }).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) })),
     );
   });
 
@@ -382,8 +467,6 @@ const make = Effect.gen(function* () {
     envelope: CommandEnvelope<WorkCommandTag>,
   ): Effect.fn.Return<CommandReceipt<WorkCommandTag>, CommandError> {
     switch (envelope.command) {
-      case WorkStartWorkerCommand:
-        return yield* startWorker(envelope, user);
       case WorkCancelCommand: {
         const payload = yield* decode(CancelWorkPayload, envelope);
         const receipt = yield* admission.admit(

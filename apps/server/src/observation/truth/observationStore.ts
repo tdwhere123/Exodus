@@ -516,16 +516,18 @@ export const createRuleInTx = Effect.fn("ObservationStore.createRule")(function*
   const rule = yield* decodeRule({ ...input, version: 1 });
   const action = yield* encodeRuleAction(rule.action);
   const proposal = yield* encodeNullableProposal(rule.pendingProposal);
+  const reportTargetConversationId =
+    rule.reportTargetConversationId ?? rule.action.reportTargetConversationId ?? null;
   yield* sql`
     INSERT INTO exodus_observation_rules (
       rule_id, subscription_id, executor_kind, responsible_bot_id, creator_kind, grant_id,
       grant_revision, action_json, pending_proposal_json, resume_after_sequence,
-      target_project_id, workflow_name, coalesce_window_ms, offline_catchup_enabled,
-      max_wakes_per_window, quota_window_ms, status, version, created_at, updated_at
+      target_project_id, report_target_conversation_id, workflow_name, coalesce_window_ms,
+      offline_catchup_enabled, max_wakes_per_window, quota_window_ms, status, version, created_at, updated_at
     ) VALUES (
       ${rule.ruleId}, ${rule.subscriptionId}, ${rule.executorKind}, ${rule.responsibleBotId},
       ${rule.creatorKind}, ${rule.grantId}, ${rule.grantRevision}, ${action}, ${proposal}, ${rule.resumeAfterSequence},
-      ${rule.targetProjectId}, ${rule.workflowName}, ${rule.coalesceWindowMs},
+      ${rule.targetProjectId}, ${reportTargetConversationId}, ${rule.workflowName}, ${rule.coalesceWindowMs},
       ${Number(rule.offlineCatchupEnabled)}, ${rule.maxWakesPerWindow}, ${rule.quotaWindowMs},
       ${rule.status}, ${rule.version}, ${rule.createdAt}, ${rule.updatedAt}
     )
@@ -546,16 +548,19 @@ export const readObservationRuleInTx = Effect.fn("ObservationStore.readRule")(fu
       responsible_bot_id AS responsibleBotId, creator_kind AS creatorKind,
       grant_id AS grantId, grant_revision AS grantRevision, action_json AS actionJson,
       pending_proposal_json AS pendingProposalJson, resume_after_sequence AS resumeAfterSequence,
-      target_project_id AS targetProjectId, workflow_name AS workflowName,
+      target_project_id AS targetProjectId,
+      report_target_conversation_id AS reportTargetConversationId,
+      workflow_name AS workflowName,
       coalesce_window_ms AS coalesceWindowMs, offline_catchup_enabled AS offlineCatchupEnabled,
       max_wakes_per_window AS maxWakesPerWindow, quota_window_ms AS quotaWindowMs,
       status, version, created_at AS createdAt, updated_at AS updatedAt
     FROM exodus_observation_rules WHERE rule_id = ${ruleId}
   `;
   if (row === undefined) return undefined;
-  const { actionJson, pendingProposalJson, ...rest } = row;
+  const { actionJson, pendingProposalJson, reportTargetConversationId, ...rest } = row;
   return yield* decodeRule({
     ...rest,
+    ...(reportTargetConversationId === null ? {} : { reportTargetConversationId }),
     action: yield* decodeRuleAction(actionJson),
     pendingProposal: yield* decodeNullableProposal(pendingProposalJson),
     offlineCatchupEnabled: rest.offlineCatchupEnabled === 1,
@@ -571,22 +576,27 @@ export const listObservationRulesInTx = Effect.fn("ObservationStore.listRules")(
       responsible_bot_id AS responsibleBotId, creator_kind AS creatorKind,
       grant_id AS grantId, grant_revision AS grantRevision, action_json AS actionJson,
       pending_proposal_json AS pendingProposalJson, resume_after_sequence AS resumeAfterSequence,
-      target_project_id AS targetProjectId, workflow_name AS workflowName,
+      target_project_id AS targetProjectId,
+      report_target_conversation_id AS reportTargetConversationId,
+      workflow_name AS workflowName,
       coalesce_window_ms AS coalesceWindowMs, offline_catchup_enabled AS offlineCatchupEnabled,
       max_wakes_per_window AS maxWakesPerWindow, quota_window_ms AS quotaWindowMs,
       status, version, created_at AS createdAt, updated_at AS updatedAt
     FROM exodus_observation_rules WHERE subscription_id = ${subscriptionId}
     ORDER BY rule_id
   `.pipe(NodeSqliteClient.readOnly);
-  return yield* Effect.forEach(rows, ({ actionJson, pendingProposalJson, ...row }) =>
-    Effect.gen(function* () {
-      return yield* decodeRule({
-        ...row,
-        action: yield* decodeRuleAction(actionJson),
-        pendingProposal: yield* decodeNullableProposal(pendingProposalJson),
-        offlineCatchupEnabled: row.offlineCatchupEnabled === 1,
-      });
-    }),
+  return yield* Effect.forEach(
+    rows,
+    ({ actionJson, pendingProposalJson, reportTargetConversationId, ...row }) =>
+      Effect.gen(function* () {
+        return yield* decodeRule({
+          ...row,
+          ...(reportTargetConversationId === null ? {} : { reportTargetConversationId }),
+          action: yield* decodeRuleAction(actionJson),
+          pendingProposal: yield* decodeNullableProposal(pendingProposalJson),
+          offlineCatchupEnabled: row.offlineCatchupEnabled === 1,
+        });
+      }),
   );
 });
 

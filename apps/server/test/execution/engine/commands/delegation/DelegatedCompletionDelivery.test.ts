@@ -1512,7 +1512,7 @@ it.layer(layerContinuationWorkerTest)("non-waking delegated work", (it) => {
                   conversationId,
                   bindingId: originBindingId,
                   messageId: null,
-                  initiator: { kind: "user" },
+                  initiator: { kind: "bot", botId },
                   audience: { kind: "bot_private", botId },
                 },
                 goal: command.task,

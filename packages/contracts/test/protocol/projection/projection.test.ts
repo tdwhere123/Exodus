@@ -74,3 +74,70 @@ it("round-trips keyed versioned bot_readiness upserts and removals in domain pro
   });
   assert.equal(snapshot.botReadiness?.length, 1);
 });
+
+it("round-trips projectGrantRequests and automationReports in domain projection deltas and snapshots", () => {
+  const grantRequest = {
+    requestId: "grant-req-1",
+    targetKind: "worker_dispatch",
+    botId: "bot-1",
+    projectId: "proj-1",
+    conversationId: "conv-1",
+    workItemId: "work-1",
+    status: "pending",
+    reason: null,
+    decidedAt: null,
+    version: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  } as const;
+  const grantUpsert = {
+    kind: "upsert",
+    entity: { entity: "project_grant_request", value: grantRequest },
+  } as const;
+  assert.deepEqual(encodeChange(decodeChange(grantUpsert)), grantUpsert);
+
+  const report = {
+    kind: "automation_report",
+    reportId: "report-1",
+    ruleId: "rule-1",
+    deliveryId: "delivery-1",
+    workItemId: "work-1",
+    targetConversationId: "conv-1",
+    responsibleBotId: "bot-1",
+    author: { kind: "automation", ruleId: "rule-1", label: "Nightly Audit" },
+    source: { sourceId: "src-1", revision: 1 },
+    deliveryStatus: "delivered",
+    title: "Nightly audit passed",
+    summary: "No failures observed.",
+    evidenceRefs: [],
+    withheldReason: null,
+    version: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  } as const;
+  const reportUpsert = {
+    kind: "upsert",
+    entity: { entity: "automation_report", value: report },
+  } as const;
+  assert.deepEqual(encodeChange(decodeChange(reportUpsert)), reportUpsert);
+
+  const removeGrant = {
+    kind: "remove",
+    key: { entity: "project_grant_request", requestId: "grant-req-1" },
+    version: 2,
+  } as const;
+  assert.deepEqual(encodeChange(decodeChange(removeGrant)), removeGrant);
+
+  const snapshot = decodeSnapshot({
+    cursor: { streamId: "exodus", sequence: 8 },
+    bots: [],
+    grants: [],
+    conversations: [],
+    bindings: [],
+    currentBindings: [],
+    projectGrantRequests: [grantRequest],
+    automationReports: [report],
+  });
+  assert.equal(snapshot.projectGrantRequests?.length, 1);
+  assert.equal(snapshot.automationReports?.length, 1);
+});

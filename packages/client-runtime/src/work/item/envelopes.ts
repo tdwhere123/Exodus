@@ -1,10 +1,7 @@
 import type {
   IsoDateTime,
-  ProjectId,
-  RunId,
   RuntimeRequestId,
   ThreadId,
-  BotId,
   DeliveryId,
   EntityVersion,
   PiModelSelection,
@@ -17,71 +14,24 @@ import {
   MarkWorkDeliveryUiDeliveredPayload,
   MarkWorkDeliveryUserViewedPayload,
   RetryWorkPayload,
-  StartWorkerPayload,
   WorkAnswerRuntimeRequestCommand,
   WorkCancelCommand,
   WorkMarkUiDeliveredCommand,
   WorkMarkUserViewedCommand,
   WorkRetryCommand,
-  WorkStartWorkerCommand,
-  type WorkOrigin,
+  type RuntimeRequestAnswerActor,
   type WorkRuntimeRequestResponse,
 } from "@exodus/contracts/work";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
-import type { SkillId, ToolId } from "@exodus/contracts/execution";
-import type { SourceRevisionRef } from "@exodus/contracts/source";
 import * as Schema from "effect/Schema";
 
 import { makeCommandEnvelope } from "../../protocol/command/command.ts";
 
-const encodeStartWorkerPayload = Schema.encodeSync(StartWorkerPayload);
 const encodeCancelWorkPayload = Schema.encodeSync(CancelWorkPayload);
 const encodeRetryWorkPayload = Schema.encodeSync(RetryWorkPayload);
 const encodeMarkUiDeliveredPayload = Schema.encodeSync(MarkWorkDeliveryUiDeliveredPayload);
 const encodeMarkUserViewedPayload = Schema.encodeSync(MarkWorkDeliveryUserViewedPayload);
 const encodeAnswerRuntimeRequestPayload = Schema.encodeSync(AnswerWorkRuntimeRequestPayload);
-
-export const makeStartWorkerEnvelope = (input: {
-  readonly requestId: string;
-  readonly origin: WorkOrigin;
-  readonly responsibleBotId: BotId;
-  readonly projectId: ProjectId | null;
-  readonly goal: string;
-  readonly completionCondition: string;
-  readonly prompt: string;
-  readonly title?: string | null;
-  readonly modelSelection?: PiModelSelection;
-  readonly explicitSources?: ReadonlyArray<SourceRevisionRef>;
-  readonly allowedToolIds?: ReadonlyArray<ToolId>;
-  readonly allowedSkillIds?: ReadonlyArray<SkillId>;
-  readonly grantProjectAccessOnConfirm?: boolean;
-  readonly parentRunId?: RunId | null;
-}): CommandEnvelope<typeof WorkStartWorkerCommand> =>
-  makeCommandEnvelope({
-    requestId: input.requestId,
-    command: WorkStartWorkerCommand,
-    payload: encodeStartWorkerPayload({
-      origin: input.origin,
-      responsibleBotId: input.responsibleBotId,
-      projectId: input.projectId,
-      goal: input.goal,
-      completionCondition: input.completionCondition,
-      prompt: input.prompt,
-      ...(input.title === undefined ? {} : { title: input.title }),
-      ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
-      ...(input.explicitSources === undefined
-        ? {}
-        : { explicitSources: [...input.explicitSources] }),
-      ...(input.allowedToolIds === undefined ? {} : { allowedToolIds: [...input.allowedToolIds] }),
-      ...(input.allowedSkillIds === undefined
-        ? {}
-        : { allowedSkillIds: [...input.allowedSkillIds] }),
-      ...(input.grantProjectAccessOnConfirm === undefined
-        ? {}
-        : { grantProjectAccessOnConfirm: input.grantProjectAccessOnConfirm }),
-      ...(input.parentRunId === undefined ? {} : { parentRunId: input.parentRunId }),
-    }),
-  });
 
 export const makeCancelWorkEnvelope = (input: {
   readonly requestId: string;
@@ -158,6 +108,7 @@ export const makeAnswerWorkRuntimeRequestEnvelope = (input: {
   readonly childThreadId: ThreadId;
   readonly runtimeRequestId: RuntimeRequestId;
   readonly response: WorkRuntimeRequestResponse;
+  readonly answeredBy?: RuntimeRequestAnswerActor | null;
 }): CommandEnvelope<typeof WorkAnswerRuntimeRequestCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
@@ -168,5 +119,6 @@ export const makeAnswerWorkRuntimeRequestEnvelope = (input: {
       childThreadId: input.childThreadId,
       runtimeRequestId: input.runtimeRequestId,
       response: input.response,
+      ...(input.answeredBy === undefined ? {} : { answeredBy: input.answeredBy }),
     }),
   });

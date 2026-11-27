@@ -37,7 +37,10 @@ import {
   OrchestrationV2Notification,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
 } from "./v2Primitives.ts";
-import { OrchestrationV2ProviderFailure } from "./v2RunRecords.ts";
+import {
+  OrchestrationV2ProviderFailure,
+  RuntimeRequestAnswerActor,
+} from "./v2RunRecords.ts";
 import { OrchestrationV2HeldQueueDisposition } from "./v2ThreadRecords.ts";
 import {
   OrchestrationV2LinkRequestStatus,
@@ -195,6 +198,7 @@ export const OrchestrationV2ExecutionCommandMembers = [
     feedback: Schema.optional(Schema.String),
     answers: Schema.optional(ProviderUserInputAnswers),
     attachmentsByQuestionId: Schema.optional(UserInputAttachments),
+    answeredBy: Schema.optional(Schema.NullOr(RuntimeRequestAnswerActor)),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.user-input.dismiss"),

@@ -11,7 +11,7 @@ import {
   type SourceId,
 } from "@exodus/contracts/protocol/identity";
 import { RichViewCreateError } from "@exodus/contracts/content";
-import { StartWorkerResult, WorkStartWorkerCommand } from "@exodus/contracts/work";
+import { StartWorkerResult } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -178,7 +178,6 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
       const receipt = yield* workers.value
         .startWorker(
           {
-            command: WorkStartWorkerCommand,
             requestId: WorkRequestId.make(`worker:${caller.bindingId}:${requestId}`),
             payload: {
               ...input,

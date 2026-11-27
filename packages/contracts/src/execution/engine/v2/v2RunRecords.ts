@@ -24,6 +24,7 @@ import {
 } from "../../../protocol/identity/baseSchemas.ts";
 import { ModelSelection } from "../../provider/modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "../../../protocol/identity/providerInstance.ts";
+import { BotId } from "../../../protocol/identity/ids.ts";
 import {
   ProviderApprovalDecision,
   ProviderRequestKind,
@@ -407,6 +408,12 @@ export function isQueuedProviderThreadPlaceholder(
   );
 }
 
+export const RuntimeRequestAnswerActor = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("user") }),
+  Schema.Struct({ kind: Schema.Literal("bot"), botId: BotId }),
+]);
+export type RuntimeRequestAnswerActor = typeof RuntimeRequestAnswerActor.Type;
+
 export const OrchestrationV2RuntimeRequest = Schema.Struct({
   id: RuntimeRequestId,
   nodeId: NodeId,
@@ -431,6 +438,10 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
   decision: Schema.optional(ProviderApprovalDecision),
   feedback: Schema.optional(Schema.String),
   answers: Schema.optional(ProviderUserInputAnswers),
+  answeredBy: Schema.optional(Schema.NullOr(RuntimeRequestAnswerActor)),
+  escalatedToUserAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  escalatedByBotId: Schema.optional(Schema.NullOr(BotId)),
+  escalationReason: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
 });
 export type OrchestrationV2RuntimeRequest = typeof OrchestrationV2RuntimeRequest.Type;
 

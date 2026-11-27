@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import {
   IsoDateTime,
   NodeId,
+  NonNegativeInt,
   PositiveInt,
   ProjectId,
   RunId,
@@ -10,6 +11,8 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "../../protocol/identity/baseSchemas.ts";
+import { ProjectGrantRequest } from "../../access/project-grants/projectGrantRequest.ts";
+import { RuntimeRequestAnswerActor } from "../../execution/engine/v2/v2RunRecords.ts";
 import {
   ProviderApprovalDecision,
   ProviderUserInputAnswers,
@@ -35,7 +38,6 @@ import {
 } from "../../protocol/identity/ids.ts";
 import { SourceOwner, SourceRevisionRef } from "../../source/catalog/sources.ts";
 
-export const WorkStartWorkerCommand = "work.startWorker";
 export const WorkCancelCommand = "work.cancel";
 export const WorkRetryCommand = "work.retry";
 export const WorkMarkUiDeliveredCommand = "work.markUiDelivered";
@@ -43,7 +45,6 @@ export const WorkMarkUserViewedCommand = "work.markUserViewed";
 export const WorkAnswerRuntimeRequestCommand = "work.answerRuntimeRequest";
 
 export const WorkUserCommands = [
-  WorkStartWorkerCommand,
   WorkCancelCommand,
   WorkRetryCommand,
   WorkMarkUiDeliveredCommand,
@@ -57,10 +58,16 @@ export const WorkItemStatus = Schema.Literals([
   "completed",
   "cancelled",
   "waiting",
+  "rejected",
 ]);
 export type WorkItemStatus = typeof WorkItemStatus.Type;
 
-export const WorkWaitingReason = Schema.Literals(["failed", "user_decision", "unknown_outcome"]);
+export const WorkWaitingReason = Schema.Literals([
+  "failed",
+  "user_decision",
+  "unknown_outcome",
+  "project_grant_approval",
+]);
 export type WorkWaitingReason = typeof WorkWaitingReason.Type;
 
 export const WorkAttemptPhase = Schema.Literals([
@@ -92,7 +99,6 @@ export const WorkDeliveryKind = Schema.Literals([
 export type WorkDeliveryKind = typeof WorkDeliveryKind.Type;
 
 export const WorkOriginInitiator = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("user") }),
   Schema.Struct({ kind: Schema.Literal("bot"), botId: BotId }),
   Schema.Struct({ kind: Schema.Literal("automation"), deliveryId: ObservationDeliveryId }),
   Schema.Struct({
@@ -104,14 +110,6 @@ export const WorkOriginInitiator = Schema.Union([
 export type WorkOriginInitiator = typeof WorkOriginInitiator.Type;
 
 export const WorkOrigin = Schema.Union([
-  Schema.Struct({
-    conversationId: ConversationId,
-    bindingId: BindingId,
-    // A task explicitly handed off from an idle conversation may lack an origin message.
-    messageId: Schema.NullOr(MessageId),
-    initiator: Schema.Struct({ kind: Schema.Literal("user") }),
-    audience: SourceOwner,
-  }),
   Schema.Struct({
     conversationId: ConversationId,
     bindingId: BindingId,
@@ -154,6 +152,8 @@ const workItemFields = {
   currentAttemptId: Schema.NullOr(WorkAttemptId),
   result: Schema.NullOr(SourceRevisionRef),
   artifacts: Schema.Array(SourceRevisionRef),
+  causalRootId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  causalDepth: Schema.optionalKey(NonNegativeInt),
   version: EntityVersion,
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
@@ -168,6 +168,11 @@ export const WorkItem = Schema.Union([
     ...workItemFields,
     status: Schema.Literal("waiting"),
     waitingReason: WorkWaitingReason,
+  }),
+  Schema.Struct({
+    ...workItemFields,
+    status: Schema.Literal("rejected"),
+    rejectionReason: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   }),
 ]);
 export type WorkItem = typeof WorkItem.Type;
@@ -282,8 +287,9 @@ export const StartWorkerPayload = strictCommandStruct({
   explicitSources: Schema.optionalKey(Schema.Array(SourceRevisionRef)),
   allowedToolIds: Schema.optionalKey(Schema.Array(ToolId)),
   allowedSkillIds: Schema.optionalKey(Schema.Array(SkillId)),
-  grantProjectAccessOnConfirm: Schema.optionalKey(Schema.Boolean),
   parentRunId: Schema.optionalKey(Schema.NullOr(RunId)),
+  causalRootId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  causalDepth: Schema.optionalKey(NonNegativeInt),
 });
 export type StartWorkerPayload = typeof StartWorkerPayload.Type;
 
@@ -294,17 +300,24 @@ export const WorkProjectGrantRequired = Schema.Struct({
 });
 export type WorkProjectGrantRequired = typeof WorkProjectGrantRequired.Type;
 
+export const WorkProjectGrantPending = Schema.Struct({
+  kind: Schema.Literal("project_grant_pending"),
+  request: ProjectGrantRequest,
+  workItem: WorkItem,
+});
+export type WorkProjectGrantPending = typeof WorkProjectGrantPending.Type;
+
 export const StartWorkerResult = Schema.Struct({
   workItem: WorkItem,
   attempt: WorkAttempt,
   workerBindingId: BindingId,
   childThreadId: ThreadId,
-  projectGrantGranted: Schema.Boolean,
 });
 export type StartWorkerResult = typeof StartWorkerResult.Type;
 
 export const StartWorkerCommandResult = Schema.Union([
   StartWorkerResult,
+  WorkProjectGrantPending,
   WorkProjectGrantRequired,
 ]);
 export type StartWorkerCommandResult = typeof StartWorkerCommandResult.Type;
@@ -377,6 +390,7 @@ export const AnswerWorkRuntimeRequestPayload = strictCommandStruct({
   childThreadId: ThreadId,
   runtimeRequestId: RuntimeRequestId,
   response: WorkRuntimeRequestResponse,
+  answeredBy: Schema.optionalKey(Schema.NullOr(RuntimeRequestAnswerActor)),
 });
 export type AnswerWorkRuntimeRequestPayload = typeof AnswerWorkRuntimeRequestPayload.Type;
 
@@ -421,12 +435,6 @@ export function deriveWorkDelegationRowL1(input: {
 }
 
 export const WorkCommandDescriptors = {
-  [WorkStartWorkerCommand]: defineCommandDescriptor({
-    command: WorkStartWorkerCommand,
-    precondition: {},
-    payload: StartWorkerPayload,
-    result: StartWorkerCommandResult,
-  }),
   [WorkCancelCommand]: defineCommandDescriptor({
     command: WorkCancelCommand,
     precondition: {},
@@ -460,7 +468,6 @@ export const WorkCommandDescriptors = {
 } as const;
 
 export const WorkCommand = Schema.Union([
-  makeCommandEnvelopeSchema(WorkCommandDescriptors[WorkStartWorkerCommand]),
   makeCommandEnvelopeSchema(WorkCommandDescriptors[WorkCancelCommand]),
   makeCommandEnvelopeSchema(WorkCommandDescriptors[WorkRetryCommand]),
   makeCommandEnvelopeSchema(WorkCommandDescriptors[WorkMarkUiDeliveredCommand]),

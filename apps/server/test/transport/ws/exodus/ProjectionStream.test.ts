@@ -619,7 +619,7 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
           conversationId: "main:1",
           bindingId: "binding:main",
           messageId: null,
-          initiator: { kind: "user" },
+          initiator: { kind: "bot", botId: "bot:001" },
           audience: { kind: "bot_private", botId: "bot:001" },
         },
         responsibleBotId: "bot:001",

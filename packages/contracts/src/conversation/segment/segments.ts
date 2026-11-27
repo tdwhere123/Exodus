@@ -15,7 +15,14 @@ import {
   makeCommandEnvelopeSchema,
   strictCommandStruct,
 } from "../../protocol/command/primitives.ts";
-import { BindingId, BotId, ConversationId, EntityVersion } from "../../protocol/identity/ids.ts";
+import { ProjectGrantRequest } from "../../access/project-grants/projectGrantRequest.ts";
+import {
+  BindingId,
+  BotId,
+  ConversationId,
+  EntityVersion,
+  ProjectGrantRequestId,
+} from "../../protocol/identity/ids.ts";
 import { SourceRevisionRef } from "../../source/catalog/sources.ts";
 
 export const CompactionId = TrimmedNonEmptyString.pipe(Schema.brand("ExodusCompactionId"));
@@ -109,8 +116,16 @@ export const SegmentProjectGrantRequired = Schema.Struct({
   botId: BotId,
   projectId: ProjectId,
   currentBindingId: Schema.NullOr(BindingId),
+  grantRequestId: Schema.optionalKey(ProjectGrantRequestId),
 });
 export type SegmentProjectGrantRequired = typeof SegmentProjectGrantRequired.Type;
+
+export const SegmentProjectGrantPending = Schema.Struct({
+  kind: Schema.Literal("project_grant_pending"),
+  request: ProjectGrantRequest,
+  currentBindingId: Schema.NullOr(BindingId),
+});
+export type SegmentProjectGrantPending = typeof SegmentProjectGrantPending.Type;
 
 export const SegmentSwitchSuccess = Schema.Struct({
   kind: Schema.Literal("switched"),
@@ -126,6 +141,7 @@ export type SegmentSwitchSuccess = typeof SegmentSwitchSuccess.Type;
 
 export const SegmentSwitchResult = Schema.Union([
   SegmentSwitchSuccess,
+  SegmentProjectGrantPending,
   SegmentProjectGrantRequired,
 ]);
 export type SegmentSwitchResult = typeof SegmentSwitchResult.Type;

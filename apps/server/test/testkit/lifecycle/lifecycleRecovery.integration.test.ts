@@ -8,6 +8,7 @@ import {
   NodeId,
   ProjectId,
   ProviderSessionId,
+  RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
@@ -29,7 +30,6 @@ import { MessageId } from "@exodus/contracts/conversation";
 import {
   StartWorkerResult,
   WorkCancelCommand,
-  WorkStartWorkerCommand,
 } from "@exodus/contracts/work";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { ObservationSubscription } from "@exodus/contracts/observation";
@@ -81,6 +81,7 @@ import * as Barriers from "../../../src/execution/recovery/startupBarriers.ts";
 import { createRoomInTx } from "../../../src/conversation/room/crud/roomStore.ts";
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
 import { createFormalSource } from "../../../src/source/reader/sourceStore.ts";
+import { WorkService } from "../../../src/work/item/workService.ts";
 import { readWorkItemInTx, recordAttemptTerminalInTx } from "../../../src/work/item/workStore.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "../pi/piTestHarness.ts";
@@ -93,7 +94,6 @@ type LifecycleRecoveryCommandTag =
   | typeof BotRestoreCommand
   | typeof BotPermanentDeleteCommand
   | "room.changeCoordinator"
-  | typeof WorkStartWorkerCommand
   | typeof WorkCancelCommand;
 
 const command = <K extends LifecycleRecoveryCommandTag>(
@@ -705,29 +705,49 @@ const seedInterruptedWork = Effect.fn("LifecycleRecoveryFixture.seedInterruptedW
   caller: Awaited<Effect.Success<ReturnType<typeof provisionObservationMain>>>,
 ) {
   const main = yield* MainService;
+  const work = yield* WorkService;
   const sql = yield* SqlClient.SqlClient;
+  const now = DateTime.formatIso(yield* DateTime.now);
+  const seedRunId = RunId.make("run:seed-interrupted-work");
+  yield* sql`
+    INSERT INTO orchestration_v2_projection_runs (
+      run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
+    ) VALUES (
+      ${seedRunId}, ${caller.threadId}, 1, 'pi', 'running', ${now},
+      '{"rootNodeId":"node-seed-work"}', 'pi-main'
+    )
+  `;
   const start = Effect.fn("LifecycleRecoveryFixture.startWorker")(function* (label: string) {
-    const receipt = yield* main.dispatch(
-      command(label, WorkStartWorkerCommand, {
-        origin: {
-          bindingId: caller.bindingId,
-          conversationId: caller.conversationId,
-          messageId: null,
-          initiator: { kind: "user" },
-          audience: { kind: "bot_private", botId: caller.botId },
+    const receipt = yield* work.startWorker(
+      {
+        requestId: RequestId.make(label),
+        payload: {
+          origin: {
+            bindingId: caller.bindingId,
+            conversationId: caller.conversationId,
+            messageId: null,
+            initiator: { kind: "bot", botId: caller.botId },
+            audience: { kind: "bot_private", botId: caller.botId },
+          },
+          responsibleBotId: caller.botId,
+          projectId: caller.projectId,
+          goal: label,
+          completionCondition: "Return a result",
+          prompt: label,
         },
-        responsibleBotId: caller.botId,
-        projectId: caller.projectId,
-        goal: label,
-        completionCondition: "Return a result",
-        prompt: label,
-      }),
+      },
+      { kind: "bot", caller, runId: seedRunId },
     );
     if (receipt.outcome.kind !== "success") return yield* Effect.die(receipt.outcome);
     return yield* decodeWorkerStart(receipt.outcome.value);
   });
   const cancelled = yield* start("Cancel before dispatch");
   const failed = yield* start("Interrupted after native rejection");
+  yield* sql`
+    UPDATE orchestration_v2_projection_runs
+    SET status = 'completed', completed_at = ${now}
+    WHERE run_id = ${seedRunId}
+  `;
   expect(
     (yield* main.dispatch(
       command("cancel-before-boot", WorkCancelCommand, {

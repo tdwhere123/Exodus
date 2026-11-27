@@ -7,9 +7,8 @@ import {
   type RoomId,
   type WorkItemId,
 } from "@exodus/contracts/protocol/identity";
-import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import { MessageId, type RoomMessage } from "@exodus/contracts/conversation";
-import { WorkStartWorkerCommand, type WorkItem } from "@exodus/contracts/work";
+import { type WorkItem } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
@@ -18,8 +17,11 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { fingerprintRequest, insertInternalReceipt } from "../../../protocol/command/CommandReceipts.ts";
 import { readWorkItemInTx } from "../../../work/item/workStore.ts";
-import type { WorkerActor } from "../../../work/attempt/workAdmission.ts";
-import { WorkService } from "../../../work/item/workService.ts";
+import {
+  WorkService,
+  type StartWorkerActor,
+  type StartWorkerRequest,
+} from "../../../work/item/workService.ts";
 import { readRoomReadStateChangeInTx } from "../../read-cursor/readCursorStore.ts";
 import {
   ROOM_MESSAGE_COLUMNS,
@@ -122,14 +124,11 @@ const recordDisclosureBlockInTx = Effect.fn("RoomWorkerDisclosure.recordBlock")(
 });
 
 export const startRoomWorker = Effect.fn("RoomWorkerDisclosure.startWorker")(function* (
-  envelope: CommandEnvelope,
-  actor: WorkerActor,
+  request: StartWorkerRequest,
+  actor: StartWorkerActor,
 ) {
-  if (envelope.command !== WorkStartWorkerCommand) {
-    return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
-  }
   const work = yield* WorkService;
-  return yield* work.startWorker(envelope, actor);
+  return yield* work.startWorker(request, actor);
 });
 
 const verifyLiveDisclosurePermissionsInTx = Effect.fn("RoomWorkerDisclosure.verifyLivePermissions")(

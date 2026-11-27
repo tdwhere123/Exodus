@@ -9,6 +9,7 @@ import {
   PositiveInt,
   ProjectId,
   ProviderSessionId,
+  RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
@@ -23,7 +24,6 @@ import {
   WorkAnswerRuntimeRequestCommand,
   WorkRetryCommand,
   WorkCancelCommand,
-  WorkStartWorkerCommand,
   WorkMarkUiDeliveredCommand,
   WorkMarkUserViewedCommand,
 } from "@exodus/contracts/work";
@@ -70,6 +70,7 @@ import { StartWorkerToolName } from "../../../src/transport/mcp/exodus/tools.ts"
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
 import { WorkReconciler } from "../../../src/work/attempt/workReconciler.ts";
+import { WorkService } from "../../../src/work/item/workService.ts";
 import {
   listWorkDeliveriesForItemInTx,
   readWorkAttemptByChildThreadInTx,
@@ -230,24 +231,39 @@ it.live("runs protected Workers in a granted target project from active and idle
         createdBy: "user",
         creationSource: "web",
       });
-      const unlaunched = yield* main.dispatch({
-        command: WorkStartWorkerCommand,
-        requestId: RequestId.make("cancel-before-launch"),
-        payload: {
-          origin: {
-            bindingId,
-            conversationId: mainConversation.conversationId,
-            messageId: null,
-            initiator: { kind: "user" },
-            audience: { kind: "bot_private", botId: bot.botId },
+      const work = yield* WorkService;
+      yield* sql`
+        INSERT INTO workflow_runs (
+          run_id, workflow, version, engine_tag, idempotency_key, title, status, started_at, updated_at
+        ) VALUES (
+          'wf-cancel-prelaunch', 'prelaunch-check', 1, 'prelaunch-check@1', 'k-prelaunch',
+          'Prelaunch Check', 'running', ${timestamp}, ${timestamp}
+        )
+      `;
+      yield* sql`
+        INSERT INTO workflow_steps (run_id, name, kind, status, started_at)
+        VALUES ('wf-cancel-prelaunch', 'prelaunch', 'agent', 'running', ${timestamp})
+      `;
+      const unlaunched = yield* work.startWorker(
+        {
+          requestId: RequestId.make("cancel-before-launch"),
+          payload: {
+            origin: {
+              bindingId: null,
+              conversationId: null,
+              messageId: null,
+              initiator: { kind: "workflow_step", runId: "wf-cancel-prelaunch", stepName: "prelaunch" },
+              audience: { kind: "bot_private", botId: bot.botId },
+            },
+            responsibleBotId: bot.botId,
+            projectId: originProjectId,
+            goal: "Cancelled before dispatch",
+            completionCondition: "Produce a result",
+            prompt: "Cancelled before dispatch",
           },
-          responsibleBotId: bot.botId,
-          projectId: originProjectId,
-          goal: "Cancelled before dispatch",
-          completionCondition: "Produce a result",
-          prompt: "Cancelled before dispatch",
         },
-      });
+        { kind: "workflow_step", runId: "wf-cancel-prelaunch", stepName: "prelaunch" },
+      );
       if (unlaunched.outcome.kind !== "success")
         return yield* Effect.die(JSON.stringify(unlaunched.outcome));
       const prelaunch = readAccepted(unlaunched.outcome.value);
@@ -395,8 +411,6 @@ it.live("runs protected Workers in a granted target project from active and idle
         return reply.result?.structuredContent;
       });
       const base = {
-        command: WorkStartWorkerCommand,
-        requestId: RequestId.make("blocked-cross-project-worker"),
         payload: {
           goal: "Target task",
           completionCondition: "Report the result",
@@ -407,11 +421,11 @@ it.live("runs protected Workers in a granted target project from active and idle
             bindingId: caller.bindingId,
             conversationId: caller.conversationId,
             messageId: null,
-            audience: { kind: "bot_private", botId: bot.botId },
-            initiator: { kind: "bot", botId: bot.botId },
+            audience: { kind: "bot_private" as const, botId: bot.botId },
+            initiator: { kind: "bot" as const, botId: bot.botId },
           },
         },
-      } satisfies CommandEnvelope;
+      } as const;
       expect(yield* startFromMcp("blocked-cross-project-worker")).toEqual({
         kind: "project_grant_required",
         botId: bot.botId,
@@ -594,13 +608,15 @@ it.live("runs protected Workers in a granted target project from active and idle
       expect(yield* auth.authorizeSourceRead(caller, workerResult!)).toMatchObject({
         decision: "deny",
       });
+      yield* grantProject("regrant-before-bot-worker", { botId: bot.botId, projectId });
       const idleThreadId = ThreadId.make("worker-idle-main");
       const idleBindingId = BindingId.make("worker-idle-binding");
+      const idleGeneration = caller.generation + 1;
       yield* insertBinding({
         ...caller,
         threadId: idleThreadId,
         bindingId: idleBindingId,
-        generation: caller.generation + 1,
+        generation: idleGeneration,
       });
       yield* orchestration.dispatch({
         type: "thread.create",
@@ -616,27 +632,41 @@ it.live("runs protected Workers in a granted target project from active and idle
         createdBy: "user",
         creationSource: "web",
       });
+      const idleParentRunId = RunId.make("worker-idle-parent-run");
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_runs (
+          run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
+        ) VALUES (
+          ${idleParentRunId}, ${idleThreadId}, 1, 'pi', 'running', ${timestamp},
+          '{"rootNodeId":"worker-idle-parent-root"}', ${pi.instanceId}
+        )
+      `;
+      const idleCaller = {
+        ...caller,
+        bindingId: idleBindingId,
+        threadId: idleThreadId,
+        generation: PositiveInt.make(idleGeneration),
+      };
       const idleOrigin = {
         ...base.payload.origin,
         bindingId: idleBindingId,
-        initiator: { kind: "user" },
       } as const;
-      const idle = yield* main.dispatch({
-        ...base,
-        requestId: RequestId.make("standalone-worker"),
-        payload: {
-          ...base.payload,
-          parentRunId: null,
-          grantProjectAccessOnConfirm: true,
-          origin: idleOrigin,
+      const idle = yield* work.startWorker(
+        {
+          requestId: RequestId.make("standalone-worker"),
+          payload: {
+            ...base.payload,
+            parentRunId: idleParentRunId,
+            origin: idleOrigin,
+          },
         },
-      });
+        { kind: "bot", caller: idleCaller, runId: idleParentRunId },
+      );
       if (idle.outcome.kind !== "success") return yield* Effect.die(JSON.stringify(idle.outcome));
       const standalone = readAccepted(idle.outcome.value);
-      expect(standalone.projectGrantGranted).toBe(true);
       expect(standalone.attempt).toMatchObject({
-        launchMode: "idle_standalone",
-        parentRunId: null,
+        launchMode: "parent_run_delegation",
+        parentRunId: idleParentRunId,
         delegatedTaskId: null,
       });
       expect(yield* waitForWork(standalone.childThreadId)).toMatchObject({
@@ -651,14 +681,16 @@ it.live("runs protected Workers in a granted target project from active and idle
       expect(pi.endpoint.requests).toHaveLength(4);
 
       const startIdle = Effect.fn("WorkerExecutionTest.startIdle")(function* (key: string) {
-        const receipt = yield* main.dispatch({
-          ...base,
-          requestId: RequestId.make(key),
-          payload: {
-            ...base.payload,
-            origin: idleOrigin,
+        const receipt = yield* work.startWorker(
+          {
+            requestId: RequestId.make(key),
+            payload: {
+              ...base.payload,
+              origin: idleOrigin,
+            },
           },
-        });
+          { kind: "bot", caller: idleCaller, runId: idleParentRunId },
+        );
         if (receipt.outcome.kind !== "success")
           return yield* Effect.die(JSON.stringify(receipt.outcome));
         return readAccepted(receipt.outcome.value);

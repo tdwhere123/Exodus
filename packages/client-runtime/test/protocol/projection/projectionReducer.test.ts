@@ -464,7 +464,7 @@ it("indexes work items, attempts, and deliveries across snapshots and versioned 
         conversationId: "conversation-1",
         bindingId: "binding-1",
         messageId: null,
-        initiator: { kind: "user" },
+        initiator: { kind: "bot", botId: "bot-1" },
         audience: { kind: "bot_private", botId: "bot-1" },
       },
       responsibleBotId: "bot-1",
@@ -1255,4 +1255,68 @@ it("resets bot_readiness watermarks across snapshot recovery so fresh stream ver
   expect(recovered.cursor).toEqual(cursor(1, "stream-2"));
   expect(recovered.botReadiness["bot-1"]).toEqual(unready);
   expect(recovered.watermarks["bot_readiness:bot-1"]).toBe(1);
+});
+
+it("applies snapshots, upserts, and removals for projectGrantRequests and automationReports", () => {
+  const pendingGrant = {
+    requestId: "grant-req-1",
+    targetKind: "worker_dispatch" as const,
+    botId: "bot-1",
+    projectId: "proj-1",
+    conversationId: "conv-1",
+    workItemId: "work-1",
+    status: "pending" as const,
+    reason: null,
+    decidedAt: null,
+    version: 1,
+    createdAt: "2026-11-26T00:00:00.000Z",
+    updatedAt: "2026-11-26T00:00:00.000Z",
+  };
+  const approvedGrant = {
+    ...pendingGrant,
+    status: "approved" as const,
+    decidedAt: "2026-11-26T00:01:00.000Z",
+    version: 2,
+    updatedAt: "2026-11-26T00:01:00.000Z",
+  };
+  const report = {
+    kind: "automation_report" as const,
+    reportId: "report-1",
+    ruleId: "rule-1",
+    deliveryId: "delivery-1",
+    workItemId: "work-1",
+    targetConversationId: "conv-1",
+    responsibleBotId: "bot-1",
+    author: { kind: "automation" as const, ruleId: "rule-1", label: "CI Watcher" },
+    source: { sourceId: "src-1", revision: 1 },
+    deliveryStatus: "delivered" as const,
+    title: "Build succeeded",
+    summary: "All packages clean.",
+    evidenceRefs: [],
+    withheldReason: null,
+    version: 1,
+    createdAt: "2026-11-26T00:00:00.000Z",
+    updatedAt: "2026-11-26T00:00:00.000Z",
+  };
+
+  const state = foldDomainProjectionStream([
+    snapshot(3, {
+      projectGrantRequests: [pendingGrant as never],
+      automationReports: [report as never],
+    }),
+    delta(4, {
+      kind: "upsert",
+      entity: { entity: "project_grant_request", value: approvedGrant as never },
+    }),
+    delta(5, {
+      kind: "remove",
+      key: { entity: "automation_report", reportId: "report-1" as never },
+      version: 2,
+    }),
+  ]);
+
+  expect(state.projectGrantRequests["grant-req-1"]).toEqual(approvedGrant);
+  expect(state.watermarks["project_grant_request:grant-req-1"]).toBe(2);
+  expect(state.automationReports["report-1"]).toBeUndefined();
+  expect(state.watermarks["automation_report:report-1"]).toBe(2);
 });

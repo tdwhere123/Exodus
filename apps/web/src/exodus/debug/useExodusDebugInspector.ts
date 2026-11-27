@@ -42,7 +42,6 @@ import {
   buildObservationHealthView,
   buildSegmentRestartDebugEnvelope,
   buildSegmentSwitchDebugEnvelope,
-  buildStartWorkerDebugEnvelope,
   exodusDispatchCommand,
   exodusEvidenceQueryCommand,
   exodusHostResourcesAtom,
@@ -67,7 +66,6 @@ import type {
   DebugRuntimeTelemetry,
   ExodusDebugInspectorController,
   TriggerForkInput,
-  TriggerWorkerInput,
 } from "./exodusDebugTypes";
 
 const EMPTY_PROJECTION_ATOM = Atom.make(
@@ -322,30 +320,6 @@ function useCommandDispatchInspector(input: {
     }
   };
 
-  const triggerWorker = async (worker: TriggerWorkerInput) => {
-    if (environmentId === null || selectedBotId === null || telemetry.mainBinding === null) {
-      if (environmentId !== null) {
-        setErrorState({
-          environmentId,
-          value: "Selected bot requires an active Main binding before starting a worker.",
-        });
-      }
-      return;
-    }
-    const built = buildStartWorkerDebugEnvelope({
-      botId: selectedBotId,
-      originConversationId: telemetry.mainBinding.conversationId,
-      originBindingId: telemetry.mainBinding.bindingId,
-      projectId: selectedProjectId,
-      worker,
-    });
-    if (!built.ok) {
-      setErrorState({ environmentId, value: built.error });
-      return;
-    }
-    await executeDispatch(built.envelope);
-  };
-
   const triggerFork = async (fork: TriggerForkInput) => {
     if (environmentId === null || telemetry.mainBinding === null) {
       if (environmentId !== null) {
@@ -397,14 +371,11 @@ function useCommandDispatchInspector(input: {
     lastReceipt: input.lastReceipt,
     lastError:
       errorState !== null && errorState.environmentId === environmentId ? errorState.value : null,
-    canStartWorker:
-      environmentId !== null && selectedBotId !== null && telemetry.mainBinding !== null,
     canCreateFork:
       environmentId !== null && selectedBotId !== null && telemetry.mainBinding !== null,
     canSwitchSegment: environmentId !== null && selectedBotId !== null,
     canRestartSegment:
       environmentId !== null && selectedBotId !== null && telemetry.currentSegment !== null,
-    triggerWorker,
     triggerFork,
     triggerSegmentSwitch,
     triggerSegmentRestart,

@@ -21,6 +21,9 @@ export interface WorkItemRow {
   readonly projectId: string | null;
   readonly status: string;
   readonly waitingReason: string | null;
+  readonly rejectionReason: string | null;
+  readonly causalRootId: string | null;
+  readonly causalDepth: number;
   readonly currentAttemptId: string | null;
   readonly resultSourceId: string | null;
   readonly resultSourceRevision: number | null;
@@ -99,9 +102,7 @@ export const toWorkItem = Effect.fn("ExodusWorkStore.toWorkItem")(function* (row
       ? { kind, botId: row.originInitiatorBotId }
       : kind === "automation"
         ? { kind, deliveryId: row.originDeliveryId }
-        : kind === "workflow_step"
-          ? { kind, runId: row.workflowRunId, stepName: row.workflowStepName }
-          : { kind };
+        : { kind: "workflow_step", runId: row.workflowRunId, stepName: row.workflowStepName };
   return yield* decodeWorkItem({
     workItemId: row.workItemId,
     title: row.title,
@@ -119,8 +120,13 @@ export const toWorkItem = Effect.fn("ExodusWorkStore.toWorkItem")(function* (row
     currentAttemptId: row.currentAttemptId,
     result: toResultRef(row.resultSourceId, row.resultSourceRevision),
     artifacts,
+    ...(row.causalRootId === null ? {} : { causalRootId: row.causalRootId }),
+    ...(row.causalRootId !== null || row.causalDepth > 0 ? { causalDepth: row.causalDepth } : {}),
     status: row.status,
     ...(row.status === "waiting" ? { waitingReason: row.waitingReason } : {}),
+    ...(row.status === "rejected" && row.rejectionReason !== null
+      ? { rejectionReason: row.rejectionReason }
+      : {}),
     version: row.version,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

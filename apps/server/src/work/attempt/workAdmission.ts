@@ -14,14 +14,13 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type { BotModelReadiness } from "@exodus/contracts/bot";
 import type { ServerProvider } from "@exodus/contracts/host";
-import { GrantBotProjectCommand, type ExecutionCallerContext } from "@exodus/contracts/access";
+import { type ExecutionCallerContext } from "@exodus/contracts/access";
 import { MessageId as OriginMessageId } from "@exodus/contracts/conversation";
 import {
   ExplicitPiModelSelection,
   type ExecutionDisclosureRef,
   type SkillId,
 } from "@exodus/contracts/execution";
-import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import type { StartWorkerPayload, WorkItem, WorkLaunchMode, WorkOrigin } from "@exodus/contracts/work";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
@@ -47,7 +46,6 @@ import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProj
 import { ProviderInstanceRegistry } from "../../execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
 import { requireActiveBot } from "../../protocol/command/CommandPreconditions.ts";
-import { grantBotProject } from "../../access/project-grants/ProjectGrants.ts";
 import { workerDelegationCommandId, workerSnapshotId } from "../../execution/binding/DispatchEffect.ts";
 import {
   executionDispatchSelection,
@@ -108,7 +106,7 @@ const decodeBinding = Schema.decodeUnknownEffect(ExecutionBindingProjection);
 const decodeModel = Schema.decodeUnknownEffect(ExplicitPiModelSelection);
 
 export type WorkerActor =
-  | { readonly kind: "user" }
+  | { readonly kind: "retry" }
   | { readonly kind: "bot"; readonly caller: ExecutionCallerContext; readonly runId: RunId }
   | {
       readonly kind: "automation";
@@ -147,7 +145,7 @@ export const invalidateWorkerBindingInTx = Effect.fn("WorkerAdmission.invalidate
 
 export const readWorkerOrigin = Effect.fn("WorkerAdmission.readOrigin")(function* (
   origin: Pick<WorkOrigin, "bindingId" | "conversationId">,
-  actor: WorkerActor,
+  actor?: WorkerActor,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [binding] = yield* sql<
@@ -165,7 +163,7 @@ export const readWorkerOrigin = Effect.fn("WorkerAdmission.readOrigin")(function
   `;
   if (binding === undefined) return yield* Effect.fail(invalidated);
   if (
-    actor.kind === "bot" &&
+    actor?.kind === "bot" &&
     (actor.caller.bindingId !== binding.bindingId ||
       actor.caller.generation !== binding.generation ||
       actor.caller.threadId !== binding.threadId ||
@@ -282,7 +280,6 @@ const prepareProjectWorkerWorkspace = Effect.fn("WorkerAdmission.prepareProjectW
     readonly snapshotId: ReturnType<typeof workerSnapshotId>;
     readonly childThreadId: ThreadId;
     readonly title: string;
-    readonly actor: WorkerActor;
     readonly bot: Pick<Bot, "botId" | "defaultModel">;
     readonly payloadModelSelection: StartWorkerPayload["modelSelection"];
     readonly now: Effect.Success<typeof DateTime.now>;
@@ -324,8 +321,8 @@ const prepareProjectWorkerWorkspace = Effect.fn("WorkerAdmission.prepareProjectW
         title: input.title,
         providerInstanceId: model.instanceId,
         modelSelection: model,
-        createdBy: input.actor.kind === "user" ? "user" : "agent",
-        creationSource: input.actor.kind === "user" ? "web" : "mcp",
+        createdBy: "agent",
+        creationSource: "mcp",
         runtimeMode: "approval-required",
         interactionMode: "default",
         branch: null,
@@ -412,7 +409,6 @@ export const prepareWorkerAttempt = Effect.fn("WorkerAdmission.prepareAttempt")(
           snapshotId,
           childThreadId,
           title,
-          actor,
           bot,
           payloadModelSelection: payload.modelSelection,
           now,
@@ -481,13 +477,13 @@ function planWorkerDispatch(
   prepared: PreparedWorkerAttempt,
   snapshot: ExecutionSnapshotAdmission,
   payload: StartWorkerPayload,
-  actor: WorkerActor,
+  _actor: WorkerActor,
   originThreadId: ThreadId | undefined,
   launchMode: WorkLaunchMode,
 ) {
   const { childThreadId, attemptId } = prepared;
-  const createdBy = actor.kind === "user" ? ("user" as const) : ("agent" as const);
-  const creationSource = actor.kind === "user" ? ("web" as const) : ("mcp" as const);
+  const createdBy = "agent" as const;
+  const creationSource = "mcp" as const;
   return {
     threadId: childThreadId,
     snapshot,
@@ -558,25 +554,6 @@ const revalidateWorkerTarget = Effect.fn("WorkerAdmission.revalidateTarget")(fun
   }
 });
 
-const confirmWorkerGrant = Effect.fn("WorkerAdmission.confirmProjectGrant")(function* (
-  envelope: Pick<CommandEnvelope, "requestId">,
-  botId: ExecutionCallerContext["botId"],
-  projectId: ProjectId | null,
-) {
-  if (projectId === null) return [];
-  const grant = yield* grantBotProject({
-    requestId: envelope.requestId,
-    command: GrantBotProjectCommand,
-    expectedVersion: null,
-    payload: {
-      botId,
-      projectId,
-      reason: "Confirmed Worker project access",
-    },
-  });
-  return [...grant.changes];
-});
-
 const commitAdmittedWorkerAttemptInTx = Effect.fn("WorkerAdmission.commitAdmittedAttempt")(
   function* (input: {
     readonly payload: StartWorkerPayload;
@@ -590,7 +567,6 @@ const commitAdmittedWorkerAttemptInTx = Effect.fn("WorkerAdmission.commitAdmitte
     readonly pinnedDisclosures: ReadonlyArray<ExecutionDisclosureRef>;
     readonly resolvedAudience: WorkOrigin["audience"];
     readonly allowedSkillIds: ReadonlyArray<SkillId>;
-    readonly needsGrant: boolean;
     readonly changes: ReadonlyArray<DomainProjectionChange>;
     readonly retry: WorkItem | undefined;
     readonly now: string;
@@ -619,17 +595,18 @@ const commitAdmittedWorkerAttemptInTx = Effect.fn("WorkerAdmission.commitAdmitte
     };
     let workOrigin = payload.origin;
     if (retry === undefined && origin !== null && workOrigin.conversationId !== null) {
-      const linkedOrigin = {
+      if (actor.kind !== "bot") {
+        return yield* Effect.fail(denied);
+      }
+      workOrigin = {
         conversationId: workOrigin.conversationId,
         bindingId: origin.bindingId,
         messageId:
           workOrigin.messageId ??
           (parent?.messageId == null ? null : OriginMessageId.make(parent.messageId)),
         audience: input.resolvedAudience,
+        initiator: { kind: "bot", botId: origin.botId },
       };
-      workOrigin = actor.kind === "bot"
-        ? { ...linkedOrigin, initiator: { kind: "bot", botId: origin.botId } }
-        : { ...linkedOrigin, initiator: { kind: "user" } };
     }
     const accepted =
       retry === undefined
@@ -640,6 +617,8 @@ const commitAdmittedWorkerAttemptInTx = Effect.fn("WorkerAdmission.commitAdmitte
             title: payload.title ?? null,
             responsibleBotId: payload.responsibleBotId,
             projectId: payload.projectId,
+            ...(payload.causalRootId !== undefined ? { causalRootId: payload.causalRootId } : {}),
+            ...(payload.causalDepth !== undefined ? { causalDepth: payload.causalDepth } : {}),
             origin: workOrigin,
           })
         : yield* appendRetryAttemptInTx({
@@ -654,7 +633,6 @@ const commitAdmittedWorkerAttemptInTx = Effect.fn("WorkerAdmission.commitAdmitte
         attempt: accepted.attempt,
         workerBindingId: bindingId,
         childThreadId,
-        projectGrantGranted: input.needsGrant,
       },
       changes: [...input.changes, ...accepted.changes],
       effects: [
@@ -672,7 +650,6 @@ const commitAdmittedWorkerAttemptInTx = Effect.fn("WorkerAdmission.commitAdmitte
 );
 
 export const admitWorkerAttempt = Effect.fn("WorkerAdmission.admitAttempt")(function* (
-  envelope: CommandEnvelope,
   payload: StartWorkerPayload,
   actor: WorkerActor,
   prepared: PreparedWorkerAttempt | undefined,
@@ -691,7 +668,7 @@ export const admitWorkerAttempt = Effect.fn("WorkerAdmission.admitAttempt")(func
   const needsGrant =
     payload.projectId !== null &&
     !(yield* hasWorkerGrant(payload.responsibleBotId, payload.projectId));
-  if (needsGrant && !(actor.kind === "user" && payload.grantProjectAccessOnConfirm === true)) {
+  if (needsGrant) {
     return {
       value: {
         kind: "project_grant_required" as const,
@@ -722,9 +699,7 @@ export const admitWorkerAttempt = Effect.fn("WorkerAdmission.admitAttempt")(func
     retry === undefined ? payload.origin.messageId : null,
   );
   const now = DateTime.formatIso(yield* DateTime.now);
-  const changes: DomainProjectionChange[] = needsGrant
-    ? yield* confirmWorkerGrant(envelope, payload.responsibleBotId, payload.projectId)
-    : [];
+  const changes: DomainProjectionChange[] = [];
   const botParticipant = yield* WorkBotParticipant;
   const sql = yield* SqlClient.SqlClient;
   const allowedSkillIds =
@@ -771,7 +746,6 @@ export const admitWorkerAttempt = Effect.fn("WorkerAdmission.admitAttempt")(func
     pinnedDisclosures,
     resolvedAudience,
     allowedSkillIds,
-    needsGrant,
     changes,
     retry,
     now,

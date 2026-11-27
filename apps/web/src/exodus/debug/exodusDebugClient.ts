@@ -20,7 +20,6 @@ import {
   selectSegmentBindingsForConversation,
 } from "@exodus/client-runtime/conversation";
 import {
-  makeStartWorkerEnvelope,
   selectCurrentWorkAttempt,
   selectLatestWorkDeliveryForItem,
   selectWorkItemsByOriginConversation,
@@ -42,7 +41,6 @@ import {
   RunId,
   RequestId,
   type ProjectId,
-  type BindingId,
   type BotId,
   type ConversationId,
   type EntityVersion,
@@ -67,7 +65,6 @@ import type {
   ObservationHealthView,
   ObservationSubscriptionRowView,
   TriggerForkInput,
-  TriggerWorkerInput,
 } from "./exodusDebugTypes";
 
 const exodusStreams = getExodusEnvironmentStreams(connectionAtomRuntime);
@@ -317,43 +314,6 @@ export function buildDebugRuntimeTelemetry(input: {
       input.lastReceipt ?? null,
     ),
     evidenceCandidates: collectEvidenceCandidates(workItems, input.lastReceipt ?? null),
-  };
-}
-
-export function buildStartWorkerDebugEnvelope(input: {
-  readonly botId: BotId;
-  readonly originConversationId: ConversationId;
-  readonly originBindingId: BindingId;
-  readonly projectId: ProjectId | null;
-  readonly worker: TriggerWorkerInput;
-  readonly requestId?: string;
-}):
-  | { readonly ok: true; readonly envelope: CommandEnvelope }
-  | { readonly ok: false; readonly error: string } {
-  const goal = input.worker.goal.trim();
-  const completionCondition = input.worker.completionCondition.trim();
-  const prompt = input.worker.prompt.trim();
-  if (!goal || !completionCondition || !prompt) {
-    return { ok: false, error: "Goal, completion condition, and prompt must be non-empty." };
-  }
-  return {
-    ok: true,
-    envelope: makeStartWorkerEnvelope({
-      requestId: RequestId.make(input.requestId ?? randomUUID()),
-      origin: {
-        conversationId: input.originConversationId,
-        bindingId: input.originBindingId,
-        messageId: null,
-        initiator: { kind: "user" },
-        audience: { kind: "bot_private", botId: input.botId },
-      },
-      responsibleBotId: input.botId,
-      projectId: input.projectId,
-      goal,
-      completionCondition,
-      prompt,
-      grantProjectAccessOnConfirm: input.worker.grantProjectAccessOnConfirm,
-    }),
   };
 }
 

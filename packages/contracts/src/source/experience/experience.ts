@@ -63,6 +63,7 @@ const catalogEntryFields = {
     "project_file",
     "work_artifact",
     "environment_event",
+    "automation_report",
   ]),
   ownerKind: Schema.Literals(["bot_private", "room", "project", "restricted_work", "user_private"]),
   ownerId: TrimmedNonEmptyString,

@@ -120,6 +120,14 @@ export const EXODUS_RPC_BINDING_MATRIX = {
 export const EXODUS_COMMAND_BINDING_MATRIX = {
   "bot.project.grant": { kind: "client_runtime", binding: "makeGrantBotProjectEnvelope" },
   "bot.project.revoke": { kind: "client_runtime", binding: "makeRevokeBotProjectEnvelope" },
+  "access.approveProjectGrantRequest": {
+    kind: "client_runtime",
+    binding: "makeApproveProjectGrantRequestEnvelope",
+  },
+  "access.rejectProjectGrantRequest": {
+    kind: "client_runtime",
+    binding: "makeRejectProjectGrantRequestEnvelope",
+  },
   "bot.create": { kind: "client_runtime", binding: "makeCreateBotEnvelope" },
   "bot.rename": { kind: "client_runtime", binding: "makeRenameBotEnvelope" },
   "bot.updateAvatar": { kind: "client_runtime", binding: "makeUpdateBotAvatarEnvelope" },
@@ -173,7 +181,6 @@ export const EXODUS_COMMAND_BINDING_MATRIX = {
   "fork.stopRun": { kind: "client_runtime", binding: "makeForkStopRunEnvelope" },
   "fork.resumeQueue": { kind: "client_runtime", binding: "makeForkResumeQueueEnvelope" },
   "fork.clearQueue": { kind: "client_runtime", binding: "makeForkClearQueueEnvelope" },
-  "work.startWorker": { kind: "client_runtime", binding: "makeStartWorkerEnvelope" },
   "work.cancel": { kind: "client_runtime", binding: "makeCancelWorkEnvelope" },
   "work.retry": { kind: "client_runtime", binding: "makeRetryWorkEnvelope" },
   "work.markUiDelivered": { kind: "client_runtime", binding: "makeMarkWorkUiDeliveredEnvelope" },

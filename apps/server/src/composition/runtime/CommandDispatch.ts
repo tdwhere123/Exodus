@@ -60,6 +60,10 @@ import {
   type ProjectGrantCommandTag,
 } from "../../access/project-grants/ProjectGrants.ts";
 import {
+  dispatchProjectGrantRequestCommand,
+  isProjectGrantRequestCommand,
+} from "../../access/project-grants/projectGrantRequestStore.ts";
+import {
   isVerifiedHumanOperatePrincipal,
   type VerifiedHumanPrincipal,
 } from "../../access/session/HumanPrincipal.ts";
@@ -494,6 +498,9 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
       !isVerifiedHumanOperatePrincipal(effectivePrincipal)
     ) {
       return yield* Effect.fail({ _tag: "permission_denied" } as const);
+    }
+    if (isProjectGrantRequestCommand(envelope.command)) {
+      return yield* dispatchProjectGrantRequestCommand(envelope);
     }
     if (isLifecycleCommand(envelope.command)) {
       return yield* lifecycle === undefined

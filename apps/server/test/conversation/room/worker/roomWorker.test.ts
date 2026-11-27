@@ -25,7 +25,6 @@ import {
 import type { ServerProvider } from "@exodus/contracts/host";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import { GrantBotProjectCommand, RevokeBotProjectCommand } from "@exodus/contracts/access";
-import { WorkStartWorkerCommand } from "@exodus/contracts/work";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -249,7 +248,6 @@ const startRoomWorkerItem = Effect.fn("RoomWorkerTest.startItem")(function* (inp
   };
   const receipt = yield* startRoomWorker(
     {
-      command: WorkStartWorkerCommand,
       requestId: RequestId.make(input.requestId),
       payload: {
         goal: "Inspect repository files and summarize findings",

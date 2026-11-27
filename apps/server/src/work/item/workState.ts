@@ -50,7 +50,7 @@ const nextVersion = (version: EntityVersion): EntityVersion => EntityVersion.mak
 const failState = <E extends WorkStateError>(error: E) => Effect.fail(error);
 
 function isTerminalWorkItemStatus(status: WorkItem["status"]): boolean {
-  return status === "completed" || status === "cancelled";
+  return status === "completed" || status === "cancelled" || status === "rejected";
 }
 
 function isActiveWorkAttemptPhase(phase: WorkAttemptRecord["phase"]): boolean {
@@ -60,13 +60,26 @@ function isActiveWorkAttemptPhase(phase: WorkAttemptRecord["phase"]): boolean {
 function canTransitionWorkItemStatus(from: WorkItem["status"], to: WorkItem["status"]): boolean {
   switch (from) {
     case "open":
-      return to === "running" || to === "completed" || to === "waiting" || to === "cancelled";
+      return (
+        to === "running" ||
+        to === "completed" ||
+        to === "waiting" ||
+        to === "cancelled" ||
+        to === "rejected"
+      );
     case "running":
       return to === "completed" || to === "waiting" || to === "cancelled";
     case "waiting":
-      return to === "open" || to === "running" || to === "completed" || to === "cancelled";
+      return (
+        to === "open" ||
+        to === "running" ||
+        to === "completed" ||
+        to === "cancelled" ||
+        to === "rejected"
+      );
     case "completed":
     case "cancelled":
+    case "rejected":
       return false;
   }
 }
@@ -149,7 +162,7 @@ function makeDeliveryRecord(input: {
 
 function withWorkItemStatus(
   item: WorkItem,
-  status: Exclude<WorkItem["status"], "waiting">,
+  status: Exclude<WorkItem["status"], "waiting" | "rejected">,
   updates: {
     readonly currentAttemptId?: WorkAttemptId | null;
     readonly result?: SourceRevisionRef | null;
@@ -169,6 +182,8 @@ function withWorkItemStatus(
       updates.currentAttemptId === undefined ? item.currentAttemptId : updates.currentAttemptId,
     result: updates.result === undefined ? item.result : updates.result,
     artifacts: updates.artifacts ?? item.artifacts,
+    ...(item.causalRootId !== undefined ? { causalRootId: item.causalRootId } : {}),
+    ...(item.causalDepth !== undefined ? { causalDepth: item.causalDepth } : {}),
     status,
     version: nextVersion(item.version),
     createdAt: item.createdAt,
@@ -192,6 +207,8 @@ function withWaitingWorkItemStatus(
     currentAttemptId: item.currentAttemptId,
     result: item.result,
     artifacts: item.artifacts,
+    ...(item.causalRootId !== undefined ? { causalRootId: item.causalRootId } : {}),
+    ...(item.causalDepth !== undefined ? { causalDepth: item.causalDepth } : {}),
     status: "waiting",
     waitingReason,
     version: nextVersion(item.version),
@@ -260,6 +277,8 @@ export const createInitialWorkState = Effect.fn("ExodusWorkState.createInitial")
   readonly origin: WorkOrigin;
   readonly responsibleBotId: BotId;
   readonly projectId: ProjectId | null;
+  readonly causalRootId?: string | null;
+  readonly causalDepth?: number;
   readonly attemptId: WorkAttemptId;
   readonly bindingId: BindingId;
   readonly childThreadId: ThreadId;
@@ -284,6 +303,8 @@ export const createInitialWorkState = Effect.fn("ExodusWorkState.createInitial")
     origin: input.origin,
     responsibleBotId: input.responsibleBotId,
     projectId: input.projectId,
+    ...(input.causalRootId !== undefined ? { causalRootId: input.causalRootId } : {}),
+    ...(input.causalDepth !== undefined ? { causalDepth: input.causalDepth } : {}),
     status: "open",
     currentAttemptId: input.attemptId,
     result: null,

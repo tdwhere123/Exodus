@@ -286,6 +286,35 @@ const readFormalSourceBodyPage = Effect.fn("SegmentHandoff.readFormalBodyPage")(
     }
     case "work_artifact":
       return { kind: "not_found" } as const;
+    case "automation_report": {
+      if (source.publicationStatus !== "committed") return { kind: "not_found" } as const;
+      const rows = yield* Effect.result(sql<{
+        readonly bodyMarkdown: string;
+        readonly sourceRevision: number;
+      }>`
+        SELECT body_markdown AS bodyMarkdown, source_revision AS sourceRevision
+        FROM exodus_automation_reports
+        WHERE source_id = ${source.sourceId}
+          AND rule_id = ${source.locator.ruleId}
+          AND report_id = ${source.locator.reportId}
+        LIMIT 1
+      `);
+      if (Result.isFailure(rows)) return { kind: "internal_fault" } as const;
+      const row = rows.success[0];
+      if (row === undefined) return { kind: "not_found" } as const;
+      if (row.bodyMarkdown.length === 0 || row.bodyMarkdown.length > MAX_VERIFIED_REFERENCE_CHARS) {
+        return { kind: "source_unreadable" } as const;
+      }
+      if (row.sourceRevision !== source.revision) return { kind: "revision_mismatch" } as const;
+      if (mainMessageDigest(row.bodyMarkdown) !== source.digest) {
+        return { kind: "digest_mismatch" } as const;
+      }
+      return {
+        kind: "page",
+        text: row.bodyMarkdown.slice(range.offset, range.offset + range.limit),
+        hasMore: range.offset + range.limit < row.bodyMarkdown.length,
+      } as const;
+    }
   }
 });
 

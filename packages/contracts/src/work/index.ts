@@ -30,11 +30,13 @@ export {
   WorkMarkUserViewedCommand,
   WorkOrigin,
   WorkOriginInitiator,
+  WorkProjectGrantPending,
   WorkProjectGrantRequired,
   WorkRetryCommand,
   WorkRuntimeRequestResponse,
-  WorkStartWorkerCommand,
   WorkUserCommands,
   WorkWaitingReason,
   deriveWorkDelegationRowL1,
 } from "./item/work.ts";
+
+export { RuntimeRequestAnswerActor } from "../execution/engine/v2/v2RunRecords.ts";

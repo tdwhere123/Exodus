@@ -42,6 +42,13 @@ export {
 } from "./rule/commands.ts";
 
 export {
+  AutomationReportAuthor,
+  AutomationReportCardL1,
+  AutomationReportDeliveryStatus,
+  AutomationReportProjection,
+} from "./delivery/reports.ts";
+
+export {
   AutomationExecutorKind,
   AutomationRuleAction,
   AutomationRulePolicyPatch,

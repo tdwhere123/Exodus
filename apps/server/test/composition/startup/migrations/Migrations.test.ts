@@ -64,11 +64,20 @@ const revisedObservationTables = new Set([
   "exodus_observation_subscriptions",
 ]);
 
+const revisedWorkerDispatchTables = new Set([
+  "exodus_work_items",
+  "exodus_source_refs",
+  "exodus_observation_rules",
+  "exodus_project_grant_requests",
+  "exodus_automation_reports",
+]);
+
 const unchangedSchema = (rows: ReadonlyArray<SchemaEntry>) =>
   normalizeSchema(
     rows.filter(
       ({ type, name, tbl_name }) =>
         tbl_name !== "exodus_conversation_read_cursors" &&
+        !revisedWorkerDispatchTables.has(tbl_name) &&
         (!revisedObservationTables.has(tbl_name) ||
           (type !== "table" &&
             tbl_name !== "exodus_observation_changes" &&
@@ -385,6 +394,7 @@ describe("runMigrations", () => {
         [16, "ObservationLedgerHardening"],
         [17, "ObservationLedgerGenerationRepair"],
         [18, "ConversationReadCursors"],
+        [19, "WorkerDispatchAndReports"],
       ]);
       assert.isFalse(yield* hasPendingMigrations);
     }).pipe(Effect.provide(sqlite)),
@@ -1579,11 +1589,10 @@ describe("migration 018 conversation read cursors", () => {
     "registers migration 018 and enforces read cursor integrity and monotonicity",
     () =>
       Effect.gen(function* () {
-        assert.strictEqual(BUILD_MIGRATION_HEAD, 18);
-        assert.deepStrictEqual(migrationManifest.at(-1)?.slice(0, 2), [
-          18,
-          "ConversationReadCursors",
-        ]);
+        assert.deepStrictEqual(
+          migrationManifest.find(([id]) => id === 18)?.slice(0, 2),
+          [18, "ConversationReadCursors"],
+        );
 
         const sql = yield* SqlClient.SqlClient;
         yield* runMigrations();
@@ -1764,6 +1773,210 @@ describe("migration 018 conversation read cursors", () => {
           WHERE conversation_id = 'conv-room'
         `.pipe(Effect.flip);
         assert.isDefined(roomSeqRegressionError);
+        assert.deepEqual(yield* sql`PRAGMA foreign_key_check`, []);
+      }).pipe(Effect.provide(sqlite)),
+  );
+});
+
+describe("migration 019 worker dispatch and automation reports", () => {
+  it.effect(
+    "upgrades pre-019 work items and enforces work, grant-request, and report constraints",
+    () =>
+      Effect.gen(function* () {
+        assert.strictEqual(BUILD_MIGRATION_HEAD, 19);
+        assert.deepStrictEqual(migrationManifest.at(-1)?.slice(0, 2), [
+          19,
+          "WorkerDispatchAndReports",
+        ]);
+
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA foreign_keys = ON`;
+        yield* runMigrations({ toMigrationInclusive: 18 });
+
+        yield* sql`
+          INSERT INTO exodus_bots (
+            bot_id, name, identity_color, lifecycle, deletion_barrier_at, version, created_at, updated_at
+          ) VALUES ('bot-1', 'Bot One', 'green', 'active', NULL, 1, ${now}, ${now})
+        `;
+        yield* sql`
+          INSERT INTO exodus_conversations (
+            conversation_id, kind, bot_id, room_id, version, created_at, updated_at
+          ) VALUES ('conv-main', 'main', 'bot-1', NULL, 1, ${now}, ${now})
+        `;
+        yield* sql`
+          INSERT INTO exodus_execution_bindings (
+            binding_id, conversation_id, bot_id, kind, generation, project_id, cwd,
+            thread_id, status, version, created_at, updated_at
+          ) VALUES (
+            'bind-main', 'conv-main', 'bot-1', 'bot_main', 1, NULL, '/workspace',
+            'th-main-1', 'valid', 1, ${now}, ${now}
+          )
+        `;
+        yield* sql`
+          INSERT INTO exodus_source_refs (
+            source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+            author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
+          ) VALUES (
+            'src-bot-priv', 'bot_private', 'bot-1', 'thread_message', 'th-main-1', 'msg-1',
+            'bot', 'bot-1', 1, 'digest-1', 'committed', ${now}, NULL
+          )
+        `;
+        yield* sql`
+          INSERT INTO exodus_work_items (
+            work_item_id, goal, completion_condition, origin_conversation_id, origin_binding_id,
+            origin_initiator_kind, origin_audience_json, responsible_bot_id,
+            status, version, created_at, updated_at
+          ) VALUES (
+            'work-legacy-user', 'Legacy task', 'Done', 'conv-main', 'bind-main',
+            'user', '{"kind":"bot_private","botId":"bot-1"}', 'bot-1',
+            'running', 1, ${now}, ${now}
+          )
+        `;
+
+        assert.deepStrictEqual(yield* runMigrations(), [[19, "WorkerDispatchAndReports"]]);
+        assert.deepEqual(
+          yield* sql`
+            SELECT origin_initiator_kind, origin_initiator_bot_id, causal_depth
+            FROM exodus_work_items WHERE work_item_id = 'work-legacy-user'
+          `,
+          [{ origin_initiator_kind: "bot", origin_initiator_bot_id: "bot-1", causal_depth: 0 }],
+        );
+        assert.deepEqual(
+          yield* sql`SELECT owner_bot_id FROM exodus_source_refs WHERE source_id = 'src-bot-priv'`,
+          [{ owner_bot_id: "bot-1" }],
+        );
+
+        // User-initiated work items are rejected after migration 019.
+        const userOriginError = yield* sql`
+          INSERT INTO exodus_work_items (
+            work_item_id, goal, completion_condition, origin_conversation_id, origin_binding_id,
+            origin_initiator_kind, origin_audience_json, responsible_bot_id,
+            status, version, created_at, updated_at
+          ) VALUES (
+            'work-user-rejected', 'Disallowed', 'Done', 'conv-main', 'bind-main',
+            'user', '{"kind":"bot_private","botId":"bot-1"}', 'bot-1',
+            'open', 1, ${now}, ${now}
+          )
+        `.pipe(Effect.flip);
+        assert.isDefined(userOriginError);
+
+        // Rejected status, causal lineage, and project_grant_approval waiting reason are valid.
+        yield* sql`
+          INSERT INTO exodus_work_items (
+            work_item_id, goal, completion_condition, origin_conversation_id, origin_binding_id,
+            origin_initiator_kind, origin_initiator_bot_id, origin_audience_json, responsible_bot_id,
+            project_id, status, waiting_reason, causal_root_id, causal_depth, version, created_at, updated_at
+          ) VALUES (
+            'work-grant-wait', 'Grant check', 'Done', 'conv-main', 'bind-main',
+            'bot', 'bot-1', '{"kind":"bot_private","botId":"bot-1"}', 'bot-1',
+            'proj-1', 'waiting', 'project_grant_approval', 'root-1', 1, 1, ${now}, ${now}
+          )
+        `;
+        yield* sql`
+          UPDATE exodus_work_items
+          SET status = 'rejected', waiting_reason = NULL, rejection_reason = 'Grant denied',
+              version = 2, updated_at = ${now}
+          WHERE work_item_id = 'work-grant-wait'
+        `;
+
+        const resurrectRejectedError = yield* sql`
+          UPDATE exodus_work_items
+          SET status = 'running', rejection_reason = NULL, version = 3, updated_at = ${now}
+          WHERE work_item_id = 'work-grant-wait'
+        `.pipe(Effect.flip);
+        assert.isDefined(resurrectRejectedError);
+
+        // Project grant request constraints & triggers
+        yield* sql`
+          INSERT INTO exodus_project_grant_requests (
+            request_id, target_kind, bot_id, project_id, conversation_id, work_item_id,
+            status, pending_payload_json, reason, decided_at, version, created_at, updated_at
+          ) VALUES (
+            'grant-req-1', 'worker_dispatch', 'bot-1', 'proj-1', 'conv-main', 'work-grant-wait',
+            'pending', '{"goal":"Grant check"}', NULL, NULL, 1, ${now}, ${now}
+          )
+        `;
+        const duplicatePendingError = yield* sql`
+          INSERT INTO exodus_project_grant_requests (
+            request_id, target_kind, bot_id, project_id, conversation_id, work_item_id,
+            status, pending_payload_json, reason, decided_at, version, created_at, updated_at
+          ) VALUES (
+            'grant-req-2', 'worker_dispatch', 'bot-1', 'proj-1', 'conv-main', 'work-grant-wait',
+            'pending', NULL, NULL, NULL, 1, ${now}, ${now}
+          )
+        `.pipe(Effect.flip);
+        assert.isDefined(duplicatePendingError);
+
+        yield* sql`
+          UPDATE exodus_project_grant_requests
+          SET status = 'rejected', reason = 'Denied', decided_at = ${now}, version = 2, updated_at = ${now}
+          WHERE request_id = 'grant-req-1'
+        `;
+        const mutateTerminalGrantError = yield* sql`
+          UPDATE exodus_project_grant_requests
+          SET status = 'approved', version = 3, updated_at = ${now}
+          WHERE request_id = 'grant-req-1'
+        `.pipe(Effect.flip);
+        assert.isDefined(mutateTerminalGrantError);
+
+        // Observation rule report target + automation_report source + report constraints
+        yield* sql`
+          INSERT INTO exodus_observation_subscriptions (
+            subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+            owner_kind, owner_id, status, version, created_at, updated_at
+          ) VALUES ('sub-report', 'webhook', 'target', 'creds', 'all', 'user_private', 'user', 'active', 1, ${now}, ${now})
+        `;
+        yield* sql`
+          INSERT INTO exodus_observation_rules (
+            rule_id, subscription_id, executor_kind, responsible_bot_id, report_target_conversation_id,
+            creator_kind, action_json, coalesce_window_ms, offline_catchup_enabled,
+            max_wakes_per_window, quota_window_ms, status, version, created_at, updated_at
+          ) VALUES (
+            'rule-report', 'sub-report', 'bot_worker', 'bot-1', 'conv-main',
+            'user', ${observationRuleAction}, 0, 0, 1, 60000, 'active', 1, ${now}, ${now}
+          )
+        `;
+        yield* sql`
+          INSERT INTO exodus_observation_deliveries (
+            delivery_id, subscription_id, rule_id, rule_version, channel, coalesce_key,
+            event_ids_json, source_refs_json, status, created_at, updated_at
+          ) VALUES (
+            'del-report-1', 'sub-report', 'rule-report', 1, 'worker_execution', 'ck-1',
+            '[]', '[]', 'admitted', ${now}, ${now}
+          )
+        `;
+        yield* sql`
+          INSERT INTO exodus_source_refs (
+            source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+            author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
+          ) VALUES (
+            'src-report-1', 'bot_private', 'bot-1', 'automation_report', 'rule-report', 'report-1',
+            'system', NULL, 1, 'digest-report-1', 'committed', ${now}, NULL
+          )
+        `;
+        yield* sql`
+          INSERT INTO exodus_automation_reports (
+            report_id, rule_id, delivery_id, work_item_id, target_conversation_id, responsible_bot_id,
+            author_label, source_id, source_revision, delivery_status, title, summary,
+            body_markdown, evidence_refs_json, withheld_reason, version, created_at, updated_at
+          ) VALUES (
+            'report-1', 'rule-report', 'del-report-1', 'work-grant-wait', 'conv-main', 'bot-1',
+            'Watcher', 'src-report-1', 1, 'delivered', 'Check Complete', 'Clean run',
+            '# Clean run', '[]', NULL, 1, ${now}, ${now}
+          )
+        `;
+        const duplicateReportError = yield* sql`
+          INSERT INTO exodus_automation_reports (
+            report_id, rule_id, delivery_id, work_item_id, target_conversation_id, responsible_bot_id,
+            author_label, source_id, source_revision, delivery_status, title, summary,
+            body_markdown, evidence_refs_json, withheld_reason, version, created_at, updated_at
+          ) VALUES (
+            'report-2', 'rule-report', 'del-report-1', 'work-grant-wait', 'conv-main', 'bot-1',
+            'Watcher', 'src-report-1', 1, 'withheld_disclosure', 'Dup', 'Dup',
+            '# Dup', '[]', 'Denied', 1, ${now}, ${now}
+          )
+        `.pipe(Effect.flip);
+        assert.isDefined(duplicateReportError);
         assert.deepEqual(yield* sql`PRAGMA foreign_key_check`, []);
       }).pipe(Effect.provide(sqlite)),
   );

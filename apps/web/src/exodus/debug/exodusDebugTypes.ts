@@ -137,13 +137,6 @@ export interface DebugCommandReceiptSummary {
   readonly handoffId: HandoffId | null;
 }
 
-export interface TriggerWorkerInput {
-  readonly goal: string;
-  readonly completionCondition: string;
-  readonly prompt: string;
-  readonly grantProjectAccessOnConfirm: boolean;
-}
-
 export interface TriggerForkInput {
   readonly mode: ForkMode;
   readonly title: string;
@@ -162,11 +155,9 @@ export interface DebugActionsController {
   readonly busyCommand: string | null;
   readonly lastReceipt: DebugCommandReceiptSummary | null;
   readonly lastError: string | null;
-  readonly canStartWorker: boolean;
   readonly canCreateFork: boolean;
   readonly canSwitchSegment: boolean;
   readonly canRestartSegment: boolean;
-  readonly triggerWorker: (input: TriggerWorkerInput) => Promise<void>;
   readonly triggerFork: (input: TriggerForkInput) => Promise<void>;
   readonly triggerSegmentSwitch: (createNew?: boolean) => Promise<void>;
   readonly triggerSegmentRestart: (mode: SegmentRestartMode) => Promise<void>;

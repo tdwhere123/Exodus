@@ -20,17 +20,20 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
 
 import * as ProviderRegistry from "../../../execution/provider/registry/ProviderRegistry.ts";
 import { evaluateBotModelReadiness } from "../../../bot/readiness/botModelReadiness.ts";
 import { readForkSnapshotBatchInTx } from "../../../conversation/fork/forkStore.ts";
 import { readConversationReadStatesPageInTx } from "../../../conversation/read-cursor/readCursorQuery.ts";
+import {
+  decodeArtifactsJson,
+  readAutomationReportSnapshotPages,
+  readPages,
+  readProjectGrantRequestSnapshotPages,
+  type SnapshotRows,
+} from "./ProjectionSnapshotPages.ts";
 
 type SnapshotItem = Extract<DomainProjectionStreamItem, { kind: "snapshot" }>;
-type SnapshotRows = Partial<
-  Record<Exclude<keyof DomainProjectionSnapshot, "cursor">, ReadonlyArray<unknown>>
->;
 type BotRow = {
   readonly botId: string;
   readonly name: string;
@@ -68,16 +71,22 @@ type WorkItemRow = {
   readonly title: string | null;
   readonly goal: string;
   readonly completionCondition: string;
-  readonly originConversationId: string;
-  readonly originBindingId: string;
+  readonly originConversationId: string | null;
+  readonly originBindingId: string | null;
   readonly originMessageId: string | null;
   readonly originInitiatorKind: string;
   readonly originInitiatorBotId: string | null;
+  readonly originDeliveryId: string | null;
+  readonly workflowRunId: string | null;
+  readonly workflowStepName: string | null;
   readonly originAudienceJson: string;
   readonly responsibleBotId: string;
   readonly projectId: string | null;
   readonly status: string;
   readonly waitingReason: string | null;
+  readonly rejectionReason: string | null;
+  readonly causalRootId: string | null;
+  readonly causalDepth: number;
   readonly currentAttemptId: string | null;
   readonly resultSourceId: string | null;
   readonly resultSourceRevision: number | null;
@@ -126,9 +135,6 @@ type WorkDeliveryRow = {
 
 const decodeProjectionSnapshot = Schema.decodeUnknownEffect(DomainProjectionSnapshot);
 const decodeAudienceJson = Schema.decodeUnknownEffect(Schema.fromJsonString(SourceOwner));
-const decodeArtifactsJson = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Array(SourceRevisionRef)),
-);
 const decodeAnchorMetadataJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ChapterAnchorMetadata),
 );
@@ -148,22 +154,7 @@ const decodeRoomFrozenInputJson = Schema.decodeUnknownEffect(
   ),
 );
 
-const readPages = Effect.fn("ExodusProjection.readSnapshotTable")(function* <Row>(
-  read: (after: Row | undefined) => Effect.Effect<ReadonlyArray<Row>, SqlError>,
-  pageSize: number,
-  emit: (rows: ReadonlyArray<Row>) => Effect.Effect<unknown, Schema.SchemaError>,
-) {
-  let after: Row | undefined;
-  while (true) {
-    const rows = yield* read(after);
-    if (rows.length === 0) return;
-    yield* emit(rows);
-    if (rows.length < pageSize) return;
-    after = rows.at(-1);
-  }
-});
-
-const readBotSnapshotPages = Effect.fn("ExodusProjection.readBotPages")(function* (
+export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")(function* (
   sql: SqlClient.SqlClient,
   pageSize: number,
   providers: ReadonlyArray<import("@exodus/contracts/host").ServerProvider>,
@@ -282,9 +273,13 @@ const readWorkSnapshotPages = Effect.fn("ExodusProjection.readWorkPages")(functi
       SELECT work_item_id AS workItemId, title, goal, completion_condition AS completionCondition,
              origin_conversation_id AS originConversationId, origin_binding_id AS originBindingId,
              origin_message_id AS originMessageId, origin_initiator_kind AS originInitiatorKind,
-             origin_initiator_bot_id AS originInitiatorBotId, origin_audience_json AS originAudienceJson,
+             origin_initiator_bot_id AS originInitiatorBotId, origin_delivery_id AS originDeliveryId,
+             workflow_run_id AS workflowRunId, workflow_step_name AS workflowStepName,
+             origin_audience_json AS originAudienceJson,
              responsible_bot_id AS responsibleBotId, project_id AS projectId, status,
-             waiting_reason AS waitingReason, current_attempt_id AS currentAttemptId,
+             waiting_reason AS waitingReason, rejection_reason AS rejectionReason,
+             causal_root_id AS causalRootId, causal_depth AS causalDepth,
+             current_attempt_id AS currentAttemptId,
              result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision,
              artifacts_json AS artifactsJson, version, created_at AS createdAt, updated_at AS updatedAt
       FROM exodus_work_items
@@ -310,7 +305,13 @@ const readWorkSnapshotPages = Effect.fn("ExodusProjection.readWorkPages")(functi
               initiator:
                 row.originInitiatorKind === "bot"
                   ? { kind: "bot" as const, botId: row.originInitiatorBotId }
-                  : { kind: "user" as const },
+                  : row.originInitiatorKind === "automation"
+                    ? { kind: "automation" as const, deliveryId: row.originDeliveryId }
+                    : {
+                        kind: "workflow_step" as const,
+                        runId: row.workflowRunId,
+                        stepName: row.workflowStepName,
+                      },
               audience,
             },
             responsibleBotId: row.responsibleBotId,
@@ -321,8 +322,15 @@ const readWorkSnapshotPages = Effect.fn("ExodusProjection.readWorkPages")(functi
                 ? null
                 : { sourceId: row.resultSourceId, revision: row.resultSourceRevision },
             artifacts,
+            ...(row.causalRootId === null ? {} : { causalRootId: row.causalRootId }),
+            ...(row.causalRootId !== null || row.causalDepth > 0
+              ? { causalDepth: row.causalDepth }
+              : {}),
             status: row.status,
             ...(row.status === "waiting" ? { waitingReason: row.waitingReason } : {}),
+            ...(row.status === "rejected" && row.rejectionReason !== null
+              ? { rejectionReason: row.rejectionReason }
+              : {}),
             version: row.version,
             createdAt: row.createdAt,
             updatedAt: row.updatedAt,
@@ -688,6 +696,8 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
     chapterAnchors: [],
     forks: [],
     conversationReadStates: [],
+    projectGrantRequests: [],
+    automationReports: [],
   };
   let page = 0;
   let pending: DomainProjectionSnapshot | undefined;
@@ -729,6 +739,8 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
   yield* readChapterAnchorSnapshotPages(sql, pageSize, stage);
   yield* readForkSnapshotPages(sql, pageSize, stage);
   yield* readConversationReadStateSnapshotPages(sql, pageSize, stage);
+  yield* readProjectGrantRequestSnapshotPages(sql, pageSize, stage);
+  yield* readAutomationReportSnapshotPages(sql, pageSize, stage);
   return {
     kind: "snapshot",
     page,

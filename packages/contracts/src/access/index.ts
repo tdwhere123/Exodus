@@ -11,6 +11,24 @@ export {
 } from "./authorization.ts";
 
 export {
+  ProjectGrantRequest,
+  ProjectGrantRequestStatus,
+  ProjectGrantRequestTargetKind,
+} from "./project-grants/projectGrantRequest.ts";
+
+export {
+  ApproveProjectGrantRequestCommand,
+  ApproveProjectGrantRequestPayload,
+  ApproveProjectGrantRequestResult,
+  ProjectGrantRequestCommand,
+  ProjectGrantRequestCommandDescriptors,
+  ProjectGrantRequestUserCommands,
+  RejectProjectGrantRequestCommand,
+  RejectProjectGrantRequestPayload,
+  RejectProjectGrantRequestResult,
+} from "./project-grants/commands.ts";
+
+export {
   SecretProviderId,
   SecretProviderSlug,
   SecretReference,

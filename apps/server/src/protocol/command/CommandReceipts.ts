@@ -28,18 +28,18 @@ const StoredReceiptRow = Schema.Struct({
   requestDigest: Schema.String,
   payloadHash: Schema.String,
 });
+export const InternalCommandOutcome = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("success"), value: Schema.Json }),
+  Schema.Struct({ kind: Schema.Literal("error"), error: CommandError }),
+]);
+export type InternalCommandOutcome = typeof InternalCommandOutcome.Type;
+
 const decodeStoredRow = Schema.decodeUnknownEffect(StoredReceiptRow);
 const decodeCommandReceipt = Schema.decodeUnknownEffect(CommandReceipt);
 const encodeCommandReceipt = Schema.encodeEffect(CommandReceipt);
 const encodeStoredOutcome = Schema.encodeEffect(StoredOutcomeJson);
-const encodeInternalOutcome = Schema.encodeEffect(
-  Schema.fromJsonString(
-    Schema.Union([
-      Schema.Struct({ kind: Schema.Literal("success"), value: Schema.Json }),
-      Schema.Struct({ kind: Schema.Literal("error"), error: CommandError }),
-    ]),
-  ),
-);
+const decodeInternalOutcome = Schema.decodeUnknownEffect(InternalCommandOutcome);
+const encodeInternalOutcome = Schema.encodeEffect(Schema.fromJsonString(InternalCommandOutcome));
 const encodeNativeCommands = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Array(NativeCommandReference)),
 );
@@ -57,6 +57,13 @@ export type InternalCommandReceipt = {
   readonly outcome:
     | { readonly kind: "success"; readonly value: Schema.Json }
     | { readonly kind: "error"; readonly error: CommandError };
+};
+
+export type StoredInternalCommandReceipt = {
+  readonly command: string;
+  readonly receipt: InternalCommandReceipt;
+  readonly requestDigest: string;
+  readonly payloadHash: string;
 };
 
 export function isCommandReceiptFor<K extends ExodusCommandTag>(
@@ -131,6 +138,36 @@ export function fingerprintRequest(
 }
 
 type CanonicalRequestFingerprint = ReturnType<typeof fingerprintRequest>;
+
+const decodeStoredInternalReceipt = Effect.fn("ExodusCommandReceipts.decodeInternal")(function* (
+  row: unknown,
+): Effect.fn.Return<StoredInternalCommandReceipt, Schema.SchemaError> {
+  const decoded = yield* decodeStoredRow(row);
+  const outcome = yield* decodeInternalOutcome(decoded.outcome);
+  return {
+    command: decoded.command,
+    receipt: {
+      requestId: decoded.requestId,
+      receiptId: decoded.receiptId,
+      createdAt: decoded.createdAt,
+      outcome,
+    },
+    requestDigest: decoded.requestDigest,
+    payloadHash: decoded.payloadHash,
+  };
+});
+
+export const readInternalReceipt = Effect.fn("ExodusCommandReceipts.readInternal")(function* (
+  sql: SqlClient.SqlClient,
+  requestId: RequestId,
+) {
+  const [row] = yield* sql`
+    SELECT request_id AS requestId, receipt_id AS receiptId, command, outcome_json AS outcome,
+           created_at AS createdAt, request_digest AS requestDigest, payload_hash AS payloadHash
+    FROM exodus_command_receipts WHERE request_id = ${requestId}
+  `;
+  return row === undefined ? undefined : yield* decodeStoredInternalReceipt(row);
+});
 
 export const readReceipt = Effect.fn("ExodusCommandReceipts.read")(function* (
   sql: SqlClient.SqlClient,

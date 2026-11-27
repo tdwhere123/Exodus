@@ -9,6 +9,7 @@ import {
 import {
   AutomationGrantId,
   BotId,
+  ConversationId,
   EntityVersion,
   ObservationRuleId,
   ObservationSubscriptionId,
@@ -107,11 +108,13 @@ const AutomationRuleCreatePayload = strictCommandStruct({
   workflowName: Schema.NullOr(TrimmedNonEmptyString),
   grantId: Schema.optionalKey(Schema.NullOr(AutomationGrantId)),
   action: RuleAction,
+  reportTargetConversationId: Schema.optionalKey(Schema.NullOr(ConversationId)),
   ...RulePolicy,
 });
 const AutomationRuleUpdatePayload = strictCommandStruct({
   ...RuleIdentity,
   action: Schema.optionalKey(RuleAction),
+  reportTargetConversationId: Schema.optionalKey(Schema.NullOr(ConversationId)),
   grantId: Schema.optionalKey(Schema.NullOr(AutomationGrantId)),
   ...RulePolicy,
 });

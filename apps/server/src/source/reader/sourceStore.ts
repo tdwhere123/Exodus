@@ -30,6 +30,8 @@ function locatorIds(locator: (typeof SourceRef.Encoded)["locator"]) {
       return [locator.workItemId, locator.artifactId] as const;
     case "environment_event":
       return [locator.subscriptionId, locator.eventId] as const;
+    case "automation_report":
+      return [locator.ruleId, locator.reportId] as const;
   }
 }
 

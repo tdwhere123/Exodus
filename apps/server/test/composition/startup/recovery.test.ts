@@ -28,8 +28,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { ExecutionSnapshotId, type OrchestrationV2AppThread } from "@exodus/contracts/execution";
 import { AutomationPutGrantCommand } from "@exodus/contracts/automation";
-import type { CommandReceipt } from "@exodus/contracts/protocol/command";
-import { WorkStartWorkerCommand } from "@exodus/contracts/work";
+import { StartWorkerResult } from "@exodus/contracts/work";
 import type { ObservationSubscription } from "@exodus/contracts/observation";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
@@ -37,6 +36,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -62,7 +62,7 @@ import {
   seedWorker,
   workerCaller,
 } from "../../access/session/Authorization.testkit.ts";
-import type { WorkService } from "../../../src/work/item/workService.ts";
+import { InternalStartWorkerCommand, type WorkService } from "../../../src/work/item/workService.ts";
 import { nativeCommandReferences } from "../../../src/execution/binding/DispatchEffect.ts";
 import { establishDeletionBarrierInTx } from "../../../src/bot/lifecycle/permanentDeletion.ts";
 import { makeObservationExecution } from "../../../src/automation/delivery/observationExecution.ts";
@@ -74,7 +74,9 @@ import {
 import { recordScheduledObservationInTx } from "../../../src/automation/delivery/webhookObservation.ts";
 import {
   fingerprintRequest,
+  insertInternalReceipt,
   insertReceipt,
+  type InternalCommandReceipt,
 } from "../../../src/protocol/command/CommandReceipts.ts";
 import { RoomRecoveryService } from "../../../src/conversation/room/recovery/roomRecoveryService.ts";
 import * as RoomRecovery from "../../../src/conversation/room/recovery/roomRecoveryService.ts";
@@ -172,7 +174,7 @@ const seedWork = Effect.fn("RecoveryFixture.seedWork")(function* (
     origin: {
       conversationId: mainCaller.conversationId,
       bindingId: mainCaller.bindingId,
-      initiator: { kind: "user" },
+      initiator: { kind: "bot", botId },
       audience: { kind: "bot_private", botId },
       messageId: null,
     },
@@ -562,8 +564,8 @@ it.effect("suppresses offline wakes by default and only admits one authorized op
           return {
             requestId: envelope.requestId,
             receiptId: ReceiptId.make("receipt:worker-mock"),
-            command: envelope.command,
-            createdAt: startedAt,
+            command: InternalStartWorkerCommand,
+            createdAt: IsoDateTime.make(startedAt),
             outcome: { kind: "error", error: { _tag: "internal_fault" } },
           };
         }),
@@ -609,17 +611,12 @@ it.effect("settles an unknown observation wake from a durable receipt or executi
     const admittedThreadId = ThreadId.make(`thread:${admitted.id}`);
     const envelope = {
       requestId: RequestId.make(`observation:${admitted.id}`),
-      command: WorkStartWorkerCommand,
+      command: InternalStartWorkerCommand,
       payload: {},
     };
-    const admittedReceipt: CommandReceipt<typeof WorkStartWorkerCommand> = {
-      requestId: envelope.requestId,
-      receiptId: ReceiptId.make("receipt:observation-admitted"),
-      command: WorkStartWorkerCommand,
-      createdAt: IsoDateTime.make(at),
-      outcome: {
-        kind: "success",
-        value: {
+    const admittedResultJson = Schema.decodeUnknownSync(Schema.Json)(
+      Schema.encodeSync(StartWorkerResult)(
+        Schema.decodeUnknownSync(StartWorkerResult)({
           workItem: {
             workItemId: admittedWorkItemId,
             title: null,
@@ -667,14 +664,28 @@ it.effect("settles an unknown observation wake from a durable receipt or executi
           },
           workerBindingId: admittedBindingId,
           childThreadId: admittedThreadId,
-          projectGrantGranted: false,
-        },
+        }),
+      ),
+    );
+    const admittedReceipt: InternalCommandReceipt = {
+      requestId: envelope.requestId,
+      receiptId: ReceiptId.make("receipt:observation-admitted"),
+      createdAt: IsoDateTime.make(at),
+      outcome: {
+        kind: "success",
+        value: admittedResultJson,
       },
     };
-    yield* insertReceipt(sql, fingerprintRequest(envelope), admittedReceipt, {
-      attemptId: null,
-      nativeCommands: [],
-    });
+    yield* insertInternalReceipt(
+      sql,
+      InternalStartWorkerCommand,
+      fingerprintRequest(envelope),
+      admittedReceipt,
+      {
+        attemptId: null,
+        nativeCommands: [],
+      },
+    );
 
     // Also test restoring a receiptless unknown delivery from its durable Worker attempt.
     const restoredRule = yield* seedWake("unknown-restored", true);
@@ -798,21 +809,16 @@ it.effect(
       }
       const envelope = {
         requestId: RequestId.make(`observation:${admittedId}`),
-        command: WorkStartWorkerCommand,
+        command: InternalStartWorkerCommand,
         payload: {},
       };
       const prAttemptId = WorkAttemptId.make(`attempt:${admittedId}`);
       const prWorkItemId = WorkItemId.make(`work:${admittedId}`);
       const prBindingId = BindingId.make(`binding:${admittedId}`);
       const prThreadId = ThreadId.make(`thread:${admittedId}`);
-      const prReceipt: CommandReceipt<typeof WorkStartWorkerCommand> = {
-        requestId: envelope.requestId,
-        receiptId: ReceiptId.make("receipt:pr-watch-admitted"),
-        command: WorkStartWorkerCommand,
-        createdAt: IsoDateTime.make(at),
-        outcome: {
-          kind: "success",
-          value: {
+      const prResultJson = Schema.decodeUnknownSync(Schema.Json)(
+        Schema.encodeSync(StartWorkerResult)(
+          Schema.decodeUnknownSync(StartWorkerResult)({
             workItem: {
               workItemId: prWorkItemId,
               title: null,
@@ -860,14 +866,28 @@ it.effect(
             },
             workerBindingId: prBindingId,
             childThreadId: prThreadId,
-            projectGrantGranted: false,
-          },
+          }),
+        ),
+      );
+      const prReceipt: InternalCommandReceipt = {
+        requestId: envelope.requestId,
+        receiptId: ReceiptId.make("receipt:pr-watch-admitted"),
+        createdAt: IsoDateTime.make(at),
+        outcome: {
+          kind: "success",
+          value: prResultJson,
         },
       };
-      yield* insertReceipt(sql, fingerprintRequest(envelope), prReceipt, {
-        attemptId: null,
-        nativeCommands: [],
-      });
+      yield* insertInternalReceipt(
+        sql,
+        InternalStartWorkerCommand,
+        fingerprintRequest(envelope),
+        prReceipt,
+        {
+          attemptId: null,
+          nativeCommands: [],
+        },
+      );
       const startedAt = "2026-11-26T00:00:05.000Z";
       yield* TestClock.setTime(Date.parse(startedAt));
       assert.include(yield* reconcileObservationSubscriptionsOnStartup(startedAt), {

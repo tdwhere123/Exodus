@@ -16,7 +16,6 @@ import type { ServerProvider } from "@exodus/contracts/host";
 import {
   StartWorkerResult,
   WorkAnswerRuntimeRequestCommand,
-  WorkStartWorkerCommand,
 } from "@exodus/contracts/work";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
@@ -86,7 +85,7 @@ it.effect.each(["completed", "failed"] as const)(
         origin: {
           conversationId: mainCaller.conversationId,
           bindingId: mainCaller.bindingId,
-          initiator: { kind: "user" },
+          initiator: { kind: "bot", botId: mainCaller.botId },
           audience: { kind: "bot_private", botId: mainCaller.botId },
           messageId: null,
         },
@@ -194,7 +193,7 @@ const createUnstartedWorker = Effect.fn("WorkerTest.createUnstartedWorker")(func
     origin: {
       conversationId: mainCaller.conversationId,
       bindingId: mainCaller.bindingId,
-      initiator: { kind: "user" },
+      initiator: { kind: "bot", botId: mainCaller.botId },
       audience: { kind: "bot_private", botId: mainCaller.botId },
       messageId: null,
     },
@@ -358,23 +357,42 @@ it.effect(
         )
       `;
 
+      for (const caller of [mainCaller, roomCaller]) {
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_threads (
+            thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+            created_at, updated_at, payload_json
+          ) VALUES (
+            ${caller.threadId}, ${caller.projectId}, 'Origin Run', 'pi', 'approval-required',
+            'default', ${now}, ${now}, '{}'
+          )
+        `;
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_runs (
+            run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
+          ) VALUES (
+            ${RunId.make(`run:${caller.threadId}`)}, ${caller.threadId}, 1, 'pi', 'running',
+            ${now}, '{"rootNodeId":"node-root-1"}', 'pi-main'
+          )
+        `;
+      }
+
       const startPrivateWorker = (requestId: string, originCaller: typeof mainCaller) =>
         service.startWorker(
           {
             requestId: RequestId.make(requestId),
-            command: WorkStartWorkerCommand,
             payload: {
               origin: {
                 conversationId: originCaller.conversationId,
                 bindingId: originCaller.bindingId,
                 messageId: null,
-                initiator: { kind: "user" },
+                initiator: { kind: "bot", botId: originCaller.botId },
                 audience:
                   originCaller.kind === "room_member"
                     ? { kind: "room", roomId }
-                    : { kind: "bot_private", botId: mainCaller.botId },
+                    : { kind: "bot_private", botId: originCaller.botId },
               },
-              responsibleBotId: mainCaller.botId,
+              responsibleBotId: originCaller.botId,
               projectId: null,
               goal: "Analyze private observation",
               completionCondition: "Summarize insights privately",
@@ -382,7 +400,7 @@ it.effect(
               explicitSources: [{ sourceId: privId, revision: Revision.make(1) }],
             },
           },
-          { kind: "user" },
+          { kind: "bot", caller: originCaller, runId: RunId.make(`run:${originCaller.threadId}`) },
         );
 
       // Without a disclosure grant, starting a projectless Worker referencing user_private denies.

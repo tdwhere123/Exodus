@@ -54,7 +54,7 @@ import {
   type WorkItemRow,
 } from "./workRowCodec.ts";
 
-const WORK_ITEM_COLUMNS = `work_item_id AS workItemId, title, goal, completion_condition AS completionCondition, origin_conversation_id AS originConversationId, origin_binding_id AS originBindingId, origin_message_id AS originMessageId, origin_initiator_kind AS originInitiatorKind, origin_initiator_bot_id AS originInitiatorBotId, origin_delivery_id AS originDeliveryId, workflow_run_id AS workflowRunId, workflow_step_name AS workflowStepName, origin_audience_json AS originAudienceJson, responsible_bot_id AS responsibleBotId, project_id AS projectId, status, waiting_reason AS waitingReason, current_attempt_id AS currentAttemptId, result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision, artifacts_json AS artifactsJson, version, created_at AS createdAt, updated_at AS updatedAt`;
+const WORK_ITEM_COLUMNS = `work_item_id AS workItemId, title, goal, completion_condition AS completionCondition, origin_conversation_id AS originConversationId, origin_binding_id AS originBindingId, origin_message_id AS originMessageId, origin_initiator_kind AS originInitiatorKind, origin_initiator_bot_id AS originInitiatorBotId, origin_delivery_id AS originDeliveryId, workflow_run_id AS workflowRunId, workflow_step_name AS workflowStepName, origin_audience_json AS originAudienceJson, responsible_bot_id AS responsibleBotId, project_id AS projectId, status, waiting_reason AS waitingReason, rejection_reason AS rejectionReason, causal_root_id AS causalRootId, causal_depth AS causalDepth, current_attempt_id AS currentAttemptId, result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision, artifacts_json AS artifactsJson, version, created_at AS createdAt, updated_at AS updatedAt`;
 
 const WORK_ATTEMPT_COLUMNS = `attempt_id AS attemptId, work_item_id AS workItemId, attempt_ordinal AS attemptOrdinal, binding_id AS bindingId, child_thread_id AS childThreadId, launch_mode AS launchMode, parent_run_id AS parentRunId, delegated_task_id AS delegatedTaskId, run_id AS runId, execution_snapshot_id AS executionSnapshotId, phase, terminal_outcome AS terminalOutcome, result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision, failure_reason AS failureReason, is_archived_late_result AS isArchivedLateResult, version, created_at AS createdAt, updated_at AS updatedAt`;
 
@@ -138,9 +138,12 @@ const updateWorkItemRow = Effect.fn("ExodusWorkStore.updateWorkItem")(function* 
   const sql = yield* SqlClient.SqlClient;
   const artifactsJson = yield* encodeArtifactsJson(workItem.artifacts).pipe(Effect.orDie);
   const waitingReason = workItem.status === "waiting" ? workItem.waitingReason : null;
+  const rejectionReason =
+    workItem.status === "rejected" ? (workItem.rejectionReason ?? null) : null;
   const [updated] = yield* sql<{ readonly workItemId: string }>`
     UPDATE exodus_work_items
     SET status = ${workItem.status}, waiting_reason = ${waitingReason},
+        rejection_reason = ${rejectionReason},
         current_attempt_id = ${workItem.currentAttemptId},
         result_source_id = ${workItem.result?.sourceId ?? null},
         result_source_revision = ${workItem.result?.revision ?? null},
@@ -267,6 +270,8 @@ export const createWorkItemWithInitialAttemptInTx = Effect.fn("ExodusWorkStore.c
     readonly origin: WorkOrigin;
     readonly responsibleBotId: BotId;
     readonly projectId: ProjectId | null;
+    readonly causalRootId?: string | null;
+    readonly causalDepth?: number;
     readonly attemptId?: WorkAttemptId;
     readonly bindingId: BindingId;
     readonly childThreadId: ThreadId;
@@ -299,6 +304,7 @@ export const createWorkItemWithInitialAttemptInTx = Effect.fn("ExodusWorkStore.c
             origin_binding_id, origin_message_id, origin_initiator_kind, origin_initiator_bot_id,
             origin_delivery_id, workflow_run_id, workflow_step_name,
             origin_audience_json, responsible_bot_id, project_id, status, waiting_reason,
+            rejection_reason, causal_root_id, causal_depth,
             current_attempt_id, result_source_id, result_source_revision, artifacts_json,
             version, created_at, updated_at
           ) VALUES (
@@ -310,7 +316,8 @@ export const createWorkItemWithInitialAttemptInTx = Effect.fn("ExodusWorkStore.c
             ${initiator.kind === "workflow_step" ? initiator.runId : null},
             ${initiator.kind === "workflow_step" ? initiator.stepName : null}, ${audienceJson},
             ${workItem.responsibleBotId}, ${workItem.projectId}, ${workItem.status},
-            NULL, NULL, NULL, NULL, ${artifactsJson},
+            NULL, NULL, ${workItem.causalRootId ?? null}, ${workItem.causalDepth ?? 0},
+            NULL, NULL, NULL, ${artifactsJson},
             ${workItem.version}, ${workItem.createdAt}, ${workItem.updatedAt}
           )
         `;

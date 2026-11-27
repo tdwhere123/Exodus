@@ -121,6 +121,14 @@ export const createRule = Effect.fn("ObservationCrud.createRule")(function* (
     `;
     if (project === undefined) return yield* Effect.fail(invalidated);
   }
+  const reportTargetConversationId =
+    candidate.reportTargetConversationId ?? candidate.action.reportTargetConversationId ?? null;
+  if (reportTargetConversationId !== null) {
+    const [conversation] = yield* sql`
+      SELECT 1 FROM exodus_conversations WHERE conversation_id = ${reportTargetConversationId}
+    `;
+    if (conversation === undefined) return yield* Effect.fail(invalidated);
+  }
   const { grant, authorized } = yield* checkRuleActivationInTx(
     candidate,
     payload.grantId ?? null,
@@ -166,10 +174,13 @@ export const writeRuleInTx = Effect.fn("ObservationCrud.writeRule")(function* (
   const sql = yield* SqlClient.SqlClient;
   const action = yield* encodeAction(rule.action);
   const proposal = rule.pendingProposal === null ? null : yield* encodeProposal(rule.pendingProposal);
+  const reportTargetConversationId =
+    rule.reportTargetConversationId ?? rule.action.reportTargetConversationId ?? null;
   const [updated] = yield* sql`
     UPDATE exodus_observation_rules
     SET status = ${rule.status}, action_json = ${action}, pending_proposal_json = ${proposal},
         grant_id = ${rule.grantId}, grant_revision = ${rule.grantRevision},
+        report_target_conversation_id = ${reportTargetConversationId},
         coalesce_window_ms = ${rule.coalesceWindowMs},
         offline_catchup_enabled = ${Number(rule.offlineCatchupEnabled)},
         max_wakes_per_window = ${rule.maxWakesPerWindow}, quota_window_ms = ${rule.quotaWindowMs},
@@ -186,10 +197,15 @@ export const writeRuleInTx = Effect.fn("ObservationCrud.writeRule")(function* (
   );
 });
 
+function resolvedReportTarget(rule: ObservationRule) {
+  return rule.reportTargetConversationId ?? rule.action.reportTargetConversationId ?? null;
+}
+
 function widensRule(current: ObservationRule, next: ObservationRule): boolean {
   return (
     next.action.toolIds.some((tool) => !current.action.toolIds.includes(tool)) ||
     canonicalJsonDigest(next.action.audience) !== canonicalJsonDigest(current.action.audience) ||
+    resolvedReportTarget(next) !== resolvedReportTarget(current) ||
     next.action.executorKind !== current.action.executorKind ||
     next.action.workflowVersion !== current.action.workflowVersion ||
     next.action.subject !== current.action.subject ||
@@ -210,6 +226,14 @@ export const updateRule = Effect.fn("ObservationCrud.updateRule")(function* (
   const { grantId, ...patch } = envelope.payload;
   const nextVersion = EntityVersion.make(current.version + 1);
   const candidate = { ...current, ...patch, updatedAt: now, version: nextVersion };
+  const nextReportTarget = resolvedReportTarget(candidate);
+  if (nextReportTarget !== null) {
+    const sql = yield* SqlClient.SqlClient;
+    const [conversation] = yield* sql`
+      SELECT 1 FROM exodus_conversations WHERE conversation_id = ${nextReportTarget}
+    `;
+    if (conversation === undefined) return yield* Effect.fail(invalidated);
+  }
   const { grant, authorized } = yield* checkRuleActivationInTx(
     candidate,
     grantId === undefined ? current.grantId : grantId,

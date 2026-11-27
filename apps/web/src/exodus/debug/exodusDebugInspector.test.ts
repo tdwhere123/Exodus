@@ -78,7 +78,6 @@ import {
   buildObservationHealthView,
   buildSegmentRestartDebugEnvelope,
   buildSegmentSwitchDebugEnvelope,
-  buildStartWorkerDebugEnvelope,
   exodusHostResourcesAtom,
   exodusObservationSnapshotCommand,
   exodusObservationSubscriptionAtom,
@@ -747,7 +746,7 @@ describe("buildDebugRuntimeTelemetry", () => {
                 conversationId: mainConvId,
                 bindingId: mainBindingId,
                 messageId: MessageId.make("msg-origin-1"),
-                initiator: { kind: "user" },
+                initiator: { kind: "bot", botId },
                 audience: { kind: "bot_private", botId },
               },
               responsibleBotId: botId,
@@ -955,47 +954,6 @@ describe("command envelope builders and receipt summarizer", () => {
     const convId = ConversationId.make("conv-main");
     const bindingId = BindingId.make("bind-main");
     const projectId = ProjectId.make("project-core");
-
-    const invalidWorker = buildStartWorkerDebugEnvelope({
-      botId,
-      originConversationId: convId,
-      originBindingId: bindingId,
-      projectId: null,
-      worker: {
-        goal: " ",
-        completionCondition: "Done",
-        prompt: "Inspect workspace",
-        grantProjectAccessOnConfirm: false,
-      },
-    });
-    expect(invalidWorker).toEqual({
-      ok: false,
-      error: "Goal, completion condition, and prompt must be non-empty.",
-    });
-
-    const projectlessWorker = buildStartWorkerDebugEnvelope({
-      botId,
-      originConversationId: convId,
-      originBindingId: bindingId,
-      projectId: null,
-      requestId: "req-worker-1",
-      worker: {
-        goal: "Audit telemetry",
-        completionCondition: "Summarize counts",
-        prompt: "Inspect current state cleanly.",
-        grantProjectAccessOnConfirm: true,
-      },
-    });
-    expect(projectlessWorker.ok).toBe(true);
-    if (projectlessWorker.ok) {
-      expect(projectlessWorker.envelope.command).toBe("work.startWorker");
-      expect("expectedVersion" in projectlessWorker.envelope).toBe(false);
-      expect(projectlessWorker.envelope.payload).toMatchObject({
-        projectId: null,
-        responsibleBotId: botId,
-        grantProjectAccessOnConfirm: true,
-      });
-    }
 
     const missingNativeCut = buildForkDebugEnvelope({
       originConversationId: convId,

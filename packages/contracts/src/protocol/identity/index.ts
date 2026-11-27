@@ -57,6 +57,7 @@ export {
 export {
   AnchorId,
   AutomationGrantId,
+  AutomationReportId,
   BindingId,
   BotId,
   ConversationId,
@@ -67,6 +68,7 @@ export {
   ObservationEventId,
   ObservationRuleId,
   ObservationSubscriptionId,
+  ProjectGrantRequestId,
   ReceiptId,
   RequestId,
   Revision,

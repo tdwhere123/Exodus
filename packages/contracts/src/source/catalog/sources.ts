@@ -10,7 +10,16 @@ import {
   TrimmedNonEmptyString,
 } from "../../protocol/identity/baseSchemas.ts";
 import type { InternalFault } from "../../protocol/command/primitives.ts";
-import { BotId, MessageId, Revision, RoomId, SourceId, WorkItemId } from "../../protocol/identity/ids.ts";
+import {
+  AutomationReportId,
+  BotId,
+  MessageId,
+  ObservationRuleId,
+  Revision,
+  RoomId,
+  SourceId,
+  WorkItemId,
+} from "../../protocol/identity/ids.ts";
 
 export const SourceOwner = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("bot_private"), botId: BotId }),
@@ -42,6 +51,11 @@ export const SourceLocator = Schema.Union([
     kind: Schema.Literal("environment_event"),
     subscriptionId: TrimmedNonEmptyString,
     eventId: TrimmedNonEmptyString,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("automation_report"),
+    ruleId: ObservationRuleId,
+    reportId: AutomationReportId,
   }),
 ]);
 export type SourceLocator = typeof SourceLocator.Type;

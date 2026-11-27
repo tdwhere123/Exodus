@@ -135,7 +135,7 @@ function makeReadyController(
       conversationId: mainConvId,
       bindingId: mainBindingId,
       messageId: MessageId.make("msg-1"),
-      initiator: { kind: "user" },
+      initiator: { kind: "bot", botId: botAtlasId },
       audience: { kind: "bot_private", botId: botAtlasId },
     },
     responsibleBotId: botAtlasId,
@@ -391,7 +391,7 @@ function makeReadyController(
         {
           kind: "receipt",
           id: receiptId,
-          label: "Receipt (work.startWorker)",
+          label: "Receipt (fork.createSummaryContinuation)",
         },
         {
           kind: "attempt",
@@ -494,22 +494,20 @@ function makeReadyController(
     actions: {
       busyCommand: null,
       lastReceipt: {
-        command: "work.startWorker",
+        command: "fork.createSummaryContinuation",
         requestId,
         receiptId,
         outcomeKind: "success",
         errorTag: null,
-        summary: "work.startWorker: accepted",
+        summary: "fork.createSummaryContinuation: accepted",
         createdAt: T1,
         payloadJson: '{\n  "kind": "accepted"\n}',
         handoffId: null,
       },
       lastError: null,
-      canStartWorker: true,
       canCreateFork: true,
       canSwitchSegment: true,
       canRestartSegment: true,
-      triggerWorker: vi.fn(async () => {}),
       triggerFork: vi.fn(async () => {}),
       triggerSegmentSwitch: vi.fn(async () => {}),
       triggerSegmentRestart: vi.fn(async () => {}),
@@ -614,7 +612,7 @@ describe("ExodusDebugBar", () => {
     await expect.element(screen.getByText("WebSocket stream closed")).toBeVisible();
   });
 
-  it("switches Bot, Room, and Projectless (null) context and triggers Worker, Fork, Switch, and Restart actions", async () => {
+  it("switches Bot, Room, and Projectless (null) context and triggers Fork, Switch, and Restart actions", async () => {
     const controller = makeReadyController();
     await using screen = await render(<ExodusDebugBar controller={controller} />, {
       router: false,
@@ -637,9 +635,6 @@ describe("ExodusDebugBar", () => {
     await screen.getByRole("combobox", { name: "Select Project" }).click();
     await page.getByRole("option", { name: "Projectless (null)" }).click();
     expect(controller.onSelectProjectId).toHaveBeenCalledWith(null);
-
-    await screen.getByRole("button", { name: "Worker", exact: true }).click();
-    expect(controller.actions.triggerWorker).toHaveBeenCalledTimes(1);
 
     await screen.getByRole("button", { name: "Fork", exact: true }).click();
     expect(controller.actions.triggerFork).toHaveBeenCalledWith({

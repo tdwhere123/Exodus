@@ -444,7 +444,7 @@ const make = Effect.gen(function* () {
     const origin =
       work.origin.conversationId === null
         ? null
-        : yield* readWorkerOrigin(work.origin, { kind: "user" }).pipe(
+        : yield* readWorkerOrigin(work.origin).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.catchTags({
               target_invalidated: () => Effect.undefined,

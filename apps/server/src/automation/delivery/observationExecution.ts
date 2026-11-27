@@ -18,7 +18,7 @@ import {
   type ObservationRule,
   type ObservationSubscription,
 } from "@exodus/contracts/observation";
-import { StartWorkerResult, WorkStartWorkerCommand } from "@exodus/contracts/work";
+import { StartWorkerResult } from "@exodus/contracts/work";
 import type { CommandError } from "@exodus/contracts/protocol/command";
 import {
   BUILTIN_OBSERVATION_SOURCE_KINDS as builtins,
@@ -568,7 +568,6 @@ export function makeObservationExecution(dependencies: typeof ObservationExecuti
     const instruction = rule.action.params["prompt"];
     const receipt = yield* dependencies.work.startWorker({
       requestId: RequestId.make(`observation:${deliveryId}`),
-      command: WorkStartWorkerCommand,
       payload: {
         origin: { conversationId: null, bindingId: null, messageId: null, initiator, audience: rule.action.audience },
         responsibleBotId: target.botId,

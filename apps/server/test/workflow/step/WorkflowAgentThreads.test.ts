@@ -46,7 +46,7 @@ it.effect(
           getById: (id) => Effect.succeedSome({ id, deletedAt: null } as never),
         }),
         Layer.mock(MainService)({ send: () => unexpected("main.send") }),
-        Layer.mock(WorkService)({ startWorker: () => unexpected("work.startWorker") }),
+        Layer.mock(WorkService)({ startWorker: () => unexpected("WorkService.startWorker") }),
         Layer.mock(ThreadManagementService)({ sendToThread: () => unexpected("native.send") }),
         Layer.mock(ThreadLaunchService)({ launch: () => unexpected("native.launch") }),
         Layer.mock(ThreadIssueService)({}),

@@ -407,6 +407,7 @@ const readSnapshotRulesAndDeliveriesInTx = Effect.fn(
     readonly executorKind: string;
     readonly responsibleBotId: string | null;
     readonly targetProjectId: string | null;
+    readonly reportTargetConversationId: string | null;
     readonly workflowName: string | null;
     readonly creatorKind: string;
     readonly grantId: string | null;
@@ -425,6 +426,7 @@ const readSnapshotRulesAndDeliveriesInTx = Effect.fn(
   }>`
     SELECT rule_id AS ruleId, subscription_id AS subscriptionId, executor_kind AS executorKind,
            responsible_bot_id AS responsibleBotId, target_project_id AS targetProjectId,
+           report_target_conversation_id AS reportTargetConversationId,
            workflow_name AS workflowName, creator_kind AS creatorKind, grant_id AS grantId,
            grant_revision AS grantRevision, action_json AS actionJson,
            pending_proposal_json AS pendingProposalJson,
@@ -439,19 +441,22 @@ const readSnapshotRulesAndDeliveriesInTx = Effect.fn(
       ${request.botId === undefined ? sql`` : sql`AND responsible_bot_id = ${request.botId}`}
     ORDER BY created_at ASC, rule_id ASC
   `;
-  const rules = yield* Effect.forEach(ruleRows, ({ actionJson, pendingProposalJson, ...row }) =>
-    Effect.all({
-      action: decodeRuleAction(actionJson),
-      pendingProposal: decodePendingProposal(pendingProposalJson),
-    }).pipe(
-      Effect.flatMap((decoded) =>
-        decodeRule({
-          ...row,
-          ...decoded,
-          offlineCatchupEnabled: row.offlineCatchupEnabled === 1,
-        }),
+  const rules = yield* Effect.forEach(
+    ruleRows,
+    ({ actionJson, pendingProposalJson, reportTargetConversationId, ...row }) =>
+      Effect.all({
+        action: decodeRuleAction(actionJson),
+        pendingProposal: decodePendingProposal(pendingProposalJson),
+      }).pipe(
+        Effect.flatMap((decoded) =>
+          decodeRule({
+            ...row,
+            ...(reportTargetConversationId === null ? {} : { reportTargetConversationId }),
+            ...decoded,
+            offlineCatchupEnabled: row.offlineCatchupEnabled === 1,
+          }),
+        ),
       ),
-    ),
   );
 
   const deliveryRows = pagination.active

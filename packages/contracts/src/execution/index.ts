@@ -248,6 +248,7 @@ export {
   OrchestrationV2RunOutputSubmitted,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2UserMessageInputIntent,
+  RuntimeRequestAnswerActor,
   isDeliveredProviderTurn,
   isOrchestrationV2WorkActive,
   isQueuedProviderThreadPlaceholder,

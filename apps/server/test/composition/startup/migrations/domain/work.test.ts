@@ -66,7 +66,7 @@ describe("WorkItem persistence", () => {
         ) VALUES (
           'work-1', 'Build feature', 'Implement task', 'Tests pass',
           'conv-main', 'bind-origin', 'msg-1',
-          'user', NULL, ${audienceJson},
+          'bot', 'bot-1', ${audienceJson},
           'bot-1', 'proj-1', 'open', NULL, NULL,
           NULL, NULL, '[]', 1, ${timestamp}, ${timestamp}
         )
@@ -348,10 +348,11 @@ it.effect("supports detached ephemeral bindings and closes nullable WorkDelivery
     yield* sql`
       INSERT INTO exodus_work_items (
         work_item_id, goal, completion_condition, origin_conversation_id, origin_binding_id,
-        origin_initiator_kind, origin_audience_json, responsible_bot_id, status, version, created_at, updated_at
+        origin_initiator_kind, origin_initiator_bot_id, origin_audience_json, responsible_bot_id,
+        status, version, created_at, updated_at
       ) VALUES (
         'work-conv', 'Goal', 'Done', 'conv-main', 'bind-main',
-        'user', '{"kind":"user_private"}', 'bot-1', 'running', 1, ${timestamp}, ${timestamp}
+        'bot', 'bot-1', '{"kind":"user_private"}', 'bot-1', 'running', 1, ${timestamp}, ${timestamp}
       )
     `;
     yield* sql`

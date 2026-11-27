@@ -1,0 +1,140 @@
+import type { DomainProjectionSnapshot } from "@exodus/contracts/protocol/projection";
+import { SourceRevisionRef } from "@exodus/contracts/source";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import type * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
+
+export type SnapshotRows = Partial<
+  Record<Exclude<keyof DomainProjectionSnapshot, "cursor">, ReadonlyArray<unknown>>
+>;
+
+type ProjectGrantRequestRow = {
+  readonly requestId: string;
+  readonly targetKind: string;
+  readonly botId: string;
+  readonly projectId: string;
+  readonly conversationId: string | null;
+  readonly workItemId: string | null;
+  readonly status: string;
+  readonly reason: string | null;
+  readonly decidedAt: string | null;
+  readonly version: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+};
+
+type AutomationReportRow = {
+  readonly reportId: string;
+  readonly ruleId: string;
+  readonly deliveryId: string;
+  readonly workItemId: string | null;
+  readonly targetConversationId: string;
+  readonly responsibleBotId: string | null;
+  readonly authorLabel: string;
+  readonly sourceId: string;
+  readonly sourceRevision: number;
+  readonly deliveryStatus: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly evidenceRefsJson: string;
+  readonly withheldReason: string | null;
+  readonly version: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+};
+
+export const decodeArtifactsJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Array(SourceRevisionRef)),
+);
+
+export const readPages = Effect.fn("ExodusProjection.readSnapshotTable")(function* <Row>(
+  read: (after: Row | undefined) => Effect.Effect<ReadonlyArray<Row>, SqlError>,
+  pageSize: number,
+  emit: (rows: ReadonlyArray<Row>) => Effect.Effect<unknown, Schema.SchemaError>,
+) {
+  let after: Row | undefined;
+  while (true) {
+    const rows = yield* read(after);
+    if (rows.length === 0) return;
+    yield* emit(rows);
+    if (rows.length < pageSize) return;
+    after = rows.at(-1);
+  }
+});
+
+export const readProjectGrantRequestSnapshotPages = Effect.fn(
+  "ExodusProjection.readProjectGrantRequestPages",
+)(function* (
+  sql: SqlClient.SqlClient,
+  pageSize: number,
+  stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
+) {
+  yield* readPages<ProjectGrantRequestRow>(
+    (after) => sql<ProjectGrantRequestRow>`
+      SELECT request_id AS requestId, target_kind AS targetKind, bot_id AS botId,
+             project_id AS projectId, conversation_id AS conversationId,
+             work_item_id AS workItemId, status, reason, decided_at AS decidedAt,
+             version, created_at AS createdAt, updated_at AS updatedAt
+      FROM exodus_project_grant_requests
+      ${after === undefined ? sql`` : sql`WHERE request_id > ${after.requestId}`}
+      ORDER BY request_id LIMIT ${pageSize}
+    `,
+    pageSize,
+    (projectGrantRequests) => stage({ projectGrantRequests }),
+  );
+});
+
+export const readAutomationReportSnapshotPages = Effect.fn(
+  "ExodusProjection.readAutomationReportPages",
+)(function* (
+  sql: SqlClient.SqlClient,
+  pageSize: number,
+  stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
+) {
+  yield* readPages<AutomationReportRow>(
+    (after) => sql<AutomationReportRow>`
+      SELECT report_id AS reportId, rule_id AS ruleId, delivery_id AS deliveryId,
+             work_item_id AS workItemId, target_conversation_id AS targetConversationId,
+             responsible_bot_id AS responsibleBotId, author_label AS authorLabel,
+             source_id AS sourceId, source_revision AS sourceRevision,
+             delivery_status AS deliveryStatus, title, summary,
+             evidence_refs_json AS evidenceRefsJson, withheld_reason AS withheldReason,
+             version, created_at AS createdAt, updated_at AS updatedAt
+      FROM exodus_automation_reports
+      ${after === undefined ? sql`` : sql`WHERE report_id > ${after.reportId}`}
+      ORDER BY report_id LIMIT ${pageSize}
+    `,
+    pageSize,
+    Effect.fn("ExodusProjection.stageAutomationReports")(function* (rows) {
+      const automationReports = yield* Effect.forEach(rows, (row) =>
+        decodeArtifactsJson(row.evidenceRefsJson).pipe(
+          Effect.map((evidenceRefs) => ({
+            kind: "automation_report" as const,
+            reportId: row.reportId,
+            ruleId: row.ruleId,
+            deliveryId: row.deliveryId,
+            workItemId: row.workItemId,
+            targetConversationId: row.targetConversationId,
+            responsibleBotId: row.responsibleBotId,
+            author: {
+              kind: "automation" as const,
+              ruleId: row.ruleId,
+              label: row.authorLabel,
+            },
+            source: { sourceId: row.sourceId, revision: row.sourceRevision },
+            deliveryStatus: row.deliveryStatus,
+            title: row.title,
+            summary: row.summary,
+            evidenceRefs,
+            withheldReason: row.withheldReason,
+            version: row.version,
+            createdAt: row.createdAt,
+            updatedAt: row.updatedAt,
+          })),
+        ),
+      );
+      return yield* stage({ automationReports });
+    }),
+  );
+});

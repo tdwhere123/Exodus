@@ -335,6 +335,8 @@ const authorizeRestrictedWorkSource = Effect.fn(
       return denied;
     case "environment_event":
       break;
+    case "automation_report":
+      return denied;
   }
   if (work.projectId !== null) {
     const workProjectDenied =

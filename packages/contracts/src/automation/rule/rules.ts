@@ -10,6 +10,7 @@ import { ToolId } from "../../execution/binding/execution.ts";
 import {
   AutomationGrantId,
   BotId,
+  ConversationId,
   EntityVersion,
   ObservationRuleId,
   ObservationSubscriptionId,
@@ -33,6 +34,7 @@ export const AutomationRuleAction = Schema.Struct({
   toolIds: Schema.Array(ToolId),
   audience: AutomationAudience,
   workflowVersion: Schema.optionalKey(PositiveInt),
+  reportTargetConversationId: Schema.optionalKey(Schema.NullOr(ConversationId)),
 });
 export type AutomationRuleAction = typeof AutomationRuleAction.Type;
 
@@ -66,6 +68,7 @@ export const ObservationRule = Schema.Struct({
   grantId: Schema.NullOr(AutomationGrantId),
   grantRevision: Schema.NullOr(Revision),
   action: AutomationRuleAction,
+  reportTargetConversationId: Schema.optionalKey(Schema.NullOr(ConversationId)),
   pendingProposal: Schema.NullOr(AutomationRuleProposal),
   resumeAfterSequence: Schema.NullOr(NonNegativeInt),
   coalesceWindowMs: NonNegativeInt,

@@ -54,6 +54,14 @@ export const SourceDisclosureId = TrimmedNonEmptyString.pipe(
   Schema.brand("ExodusSourceDisclosureId"),
 );
 export type SourceDisclosureId = typeof SourceDisclosureId.Type;
+export const ProjectGrantRequestId = TrimmedNonEmptyString.pipe(
+  Schema.brand("ExodusProjectGrantRequestId"),
+);
+export type ProjectGrantRequestId = typeof ProjectGrantRequestId.Type;
+export const AutomationReportId = TrimmedNonEmptyString.pipe(
+  Schema.brand("ExodusAutomationReportId"),
+);
+export type AutomationReportId = typeof AutomationReportId.Type;
 
 export const EntityVersion = PositiveInt.pipe(Schema.brand("ExodusEntityVersion"));
 export type EntityVersion = typeof EntityVersion.Type;

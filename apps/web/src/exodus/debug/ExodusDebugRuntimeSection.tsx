@@ -5,7 +5,6 @@ import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Checkbox } from "~/components/ui/checkbox";
 import { Input } from "~/components/ui/input";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import type {
@@ -35,10 +34,6 @@ function CommandDispatchForm({
   readonly onInspectEvidence: (candidate: DebugEvidenceCandidate) => void;
 }) {
   const { actions, telemetry, selectedProjectId } = controller;
-  const [workerGoal, setWorkerGoal] = useState("Inspect current context");
-  const [workerCondition, setWorkerCondition] = useState("Report concise summary");
-  const [workerPrompt, setWorkerPrompt] = useState("Inspect the workspace and summarize status.");
-  const [grantOnConfirm, setGrantOnConfirm] = useState(true);
   const [forkMode, setForkMode] = useState<ForkMode>("summary_continuation");
   const [forkTitle, setForkTitle] = useState("");
   const [forkCutRunId, setForkCutRunId] = useState("");
@@ -62,58 +57,6 @@ function CommandDispatchForm({
           <AlertDescription>{actions.lastError}</AlertDescription>
         </Alert>
       ) : null}
-
-      <div className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-muted/30 p-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-foreground">Start Worker</span>
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={!actions.canStartWorker || isBusy}
-            onClick={() =>
-              void actions.triggerWorker({
-                goal: workerGoal,
-                completionCondition: workerCondition,
-                prompt: workerPrompt,
-                grantProjectAccessOnConfirm: grantOnConfirm,
-              })
-            }
-          >
-            {actions.busyCommand === "work.startWorker" ? "Starting..." : "Run Worker"}
-          </Button>
-        </div>
-        <Input
-          size="compact"
-          font="mono"
-          aria-label="Worker goal"
-          placeholder="Worker goal"
-          value={workerGoal}
-          onChange={(event) => setWorkerGoal(event.target.value)}
-        />
-        <Input
-          size="compact"
-          font="mono"
-          aria-label="Worker completion condition"
-          placeholder="Completion condition"
-          value={workerCondition}
-          onChange={(event) => setWorkerCondition(event.target.value)}
-        />
-        <Input
-          size="compact"
-          font="mono"
-          aria-label="Worker prompt"
-          placeholder="Worker prompt"
-          value={workerPrompt}
-          onChange={(event) => setWorkerPrompt(event.target.value)}
-        />
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Checkbox
-            checked={grantOnConfirm}
-            onCheckedChange={(checked) => setGrantOnConfirm(checked === true)}
-          />
-          Grant project access on confirm
-        </label>
-      </div>
 
       <div className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-muted/30 p-2">
         <div className="flex items-center justify-between gap-2">

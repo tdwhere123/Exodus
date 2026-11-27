@@ -140,6 +140,7 @@ export {
   SegmentConfirmRestartSummaryPayload,
   SegmentOpenNewCommand,
   SegmentOpenNewPayload,
+  SegmentProjectGrantPending,
   SegmentProjectGrantRequired,
   SegmentRestartCommand,
   SegmentRestartMode,

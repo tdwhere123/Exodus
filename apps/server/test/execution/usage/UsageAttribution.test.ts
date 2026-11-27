@@ -171,7 +171,7 @@ const seedWorkerAttempt = Effect.fn("UsageAttributionFixture.seedWorkerAttempt")
     origin: {
       conversationId: mainCaller.conversationId,
       bindingId: mainCaller.bindingId,
-      initiator: { kind: "user" },
+      initiator: { kind: "bot", botId },
       audience: { kind: "bot_private", botId },
       messageId: null,
     },

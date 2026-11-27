@@ -15,7 +15,6 @@ import {
   WorkMarkUserViewedCommand,
   WorkOrigin,
   WorkRetryCommand,
-  WorkStartWorkerCommand,
   WorkUserCommands,
   deriveWorkDelegationRowL1,
 } from "@exodus/contracts/work";
@@ -49,7 +48,7 @@ const baseWorkItem = {
     conversationId: "conv-main",
     bindingId: "bind-main",
     messageId: null,
-    initiator: { kind: "user" },
+    initiator: { kind: "bot", botId: "bot-1" },
     audience: { kind: "bot_private", botId: "bot-1" },
   },
   responsibleBotId: "bot-1",
@@ -107,6 +106,21 @@ describe("Exodus Work contracts", () => {
       status: "waiting",
       waitingReason: "unknown_outcome",
     });
+    expectRoundTrip(WorkItem, {
+      ...baseWorkItem,
+      status: "waiting",
+      waitingReason: "project_grant_approval",
+    });
+    expectRoundTrip(WorkItem, {
+      ...baseWorkItem,
+      status: "rejected",
+      rejectionReason: "Project grant denied by user",
+      causalRootId: "causal-root-1",
+      causalDepth: 1,
+    });
+    expect(() =>
+      decodeWorkOrigin({ ...baseWorkItem.origin, initiator: { kind: "user" } }),
+    ).toThrow();
 
     expect(() => decodeWorkItem({ ...baseWorkItem, status: "waiting" })).toThrow();
     const strippedRunning = decodeWorkItem({
@@ -214,21 +228,10 @@ describe("Exodus Work contracts", () => {
       goal: baseWorkItem.goal,
       completionCondition: baseWorkItem.completionCondition,
       prompt: "Investigate the failure logs.",
-      grantProjectAccessOnConfirm: true,
+      causalRootId: "causal-root-1",
+      causalDepth: 2,
     });
 
-    expectRoundTrip(WorkCommand, {
-      requestId: "req-work-start",
-      command: WorkStartWorkerCommand,
-      payload: {
-        origin: baseWorkItem.origin,
-        responsibleBotId: "bot-1",
-        projectId: null,
-        goal: baseWorkItem.goal,
-        completionCondition: baseWorkItem.completionCondition,
-        prompt: "Check personal notes.",
-      },
-    });
     expectRoundTrip(WorkCommand, {
       requestId: "req-work-cancel",
       command: WorkCancelCommand,
@@ -255,8 +258,7 @@ describe("Exodus Work contracts", () => {
       payload: validAnswer,
     });
     expect(WorkUserCommands).toEqual([
-      WorkStartWorkerCommand,
-      WorkCancelCommand,
+          WorkCancelCommand,
       WorkRetryCommand,
       WorkMarkUiDeliveredCommand,
       WorkMarkUserViewedCommand,

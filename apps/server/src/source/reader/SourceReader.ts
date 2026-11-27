@@ -54,6 +54,8 @@ function sourceLocator(nativeKind: string, scopeId: string, nativeId: string) {
       return { kind: nativeKind, workItemId: scopeId, artifactId: nativeId };
     case "environment_event":
       return { kind: nativeKind, subscriptionId: scopeId, eventId: nativeId };
+    case "automation_report":
+      return { kind: nativeKind, ruleId: scopeId, reportId: nativeId };
   }
 }
 

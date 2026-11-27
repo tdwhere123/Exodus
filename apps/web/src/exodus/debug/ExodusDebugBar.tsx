@@ -220,21 +220,6 @@ export function ExodusDebugBar({
               <Button
                 size="xs"
                 variant="outline"
-                disabled={!actions.canStartWorker || isBusy}
-                onClick={() =>
-                  void actions.triggerWorker({
-                    goal: "Inspect current context",
-                    completionCondition: "Return concise summary",
-                    prompt: "Inspect the current context and summarize status.",
-                    grantProjectAccessOnConfirm: true,
-                  })
-                }
-              >
-                Worker
-              </Button>
-              <Button
-                size="xs"
-                variant="outline"
                 disabled={!actions.canCreateFork || isBusy}
                 onClick={() =>
                   void actions.triggerFork({

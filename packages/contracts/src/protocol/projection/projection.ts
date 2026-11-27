@@ -19,13 +19,17 @@ import {
 } from "../identity/domain.ts";
 import { SkillId } from "../../execution/binding/execution.ts";
 import { ForkProjection } from "../../conversation/fork/fork.ts";
+import { ProjectGrantRequest } from "../../access/project-grants/projectGrantRequest.ts";
+import { AutomationReportProjection } from "../../automation/delivery/reports.ts";
 import {
   AnchorId,
+  AutomationReportId,
   BindingId,
   BotId,
   ConversationId,
   DeliveryId,
   MessageId,
+  ProjectGrantRequestId,
   RequestId,
   RoomId,
   WorkAttemptId,
@@ -62,6 +66,8 @@ export const DomainProjectionSnapshot = Schema.Struct({
   chapterAnchors: Schema.optionalKey(Schema.Array(ChapterAnchorProjection)),
   forks: Schema.optionalKey(Schema.Array(ForkProjection)),
   conversationReadStates: Schema.optionalKey(Schema.Array(ConversationReadState)),
+  projectGrantRequests: Schema.optionalKey(Schema.Array(ProjectGrantRequest)),
+  automationReports: Schema.optionalKey(Schema.Array(AutomationReportProjection)),
 });
 export type DomainProjectionSnapshot = typeof DomainProjectionSnapshot.Type;
 
@@ -85,6 +91,14 @@ export const DomainProjectionKey = Schema.Union([
   Schema.Struct({
     entity: Schema.Literal("conversation_read_state"),
     conversationId: ConversationId,
+  }),
+  Schema.Struct({
+    entity: Schema.Literal("project_grant_request"),
+    requestId: ProjectGrantRequestId,
+  }),
+  Schema.Struct({
+    entity: Schema.Literal("automation_report"),
+    reportId: AutomationReportId,
   }),
 ]);
 export type DomainProjectionKey = typeof DomainProjectionKey.Type;
@@ -113,6 +127,14 @@ export const DomainProjectionEntity = Schema.Union([
   Schema.Struct({
     entity: Schema.Literal("conversation_read_state"),
     value: ConversationReadState,
+  }),
+  Schema.Struct({
+    entity: Schema.Literal("project_grant_request"),
+    value: ProjectGrantRequest,
+  }),
+  Schema.Struct({
+    entity: Schema.Literal("automation_report"),
+    value: AutomationReportProjection,
   }),
 ]);
 export type DomainProjectionEntity = typeof DomainProjectionEntity.Type;

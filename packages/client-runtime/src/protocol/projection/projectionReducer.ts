@@ -14,6 +14,8 @@ import type {
   CurrentExecutionBinding,
   ExecutionBindingProjection,
 } from "@exodus/contracts/protocol/identity";
+import type { ProjectGrantRequest } from "@exodus/contracts/access";
+import type { AutomationReportProjection } from "@exodus/contracts/automation";
 import type { BotModelReadiness, BotSkillConfig } from "@exodus/contracts/bot";
 import type {
   ChapterAnchorProjection,
@@ -64,6 +66,8 @@ export interface DomainProjectionState {
   readonly roomMembers: Readonly<Record<string, RoomMember>>;
   readonly roomMessages: Readonly<Record<string, RoomMessage>>;
   readonly recipientDeliveries: Readonly<Record<string, RecipientDelivery>>;
+  readonly projectGrantRequests: Readonly<Record<string, ProjectGrantRequest>>;
+  readonly automationReports: Readonly<Record<string, AutomationReportProjection>>;
   /** Highest applied entity version or tombstone, so a later stale event cannot regress state. */
   readonly watermarks: Readonly<Record<string, number>>;
 }
@@ -89,6 +93,8 @@ export const emptyDomainProjectionState: DomainProjectionState = {
   roomMembers: {},
   roomMessages: {},
   recipientDeliveries: {},
+  projectGrantRequests: {},
+  automationReports: {},
   watermarks: {},
 };
 
@@ -212,6 +218,8 @@ function applySnapshotPage(
       roomMembers: pages.flatMap((snapshot) => snapshot.roomMembers ?? []),
       roomMessages: pages.flatMap((snapshot) => snapshot.roomMessages ?? []),
       recipientDeliveries: pages.flatMap((snapshot) => snapshot.recipientDeliveries ?? []),
+      projectGrantRequests: pages.flatMap((snapshot) => snapshot.projectGrantRequests ?? []),
+      automationReports: pages.flatMap((snapshot) => snapshot.automationReports ?? []),
     }) ?? requireSnapshot(state, "gap")
   );
 }
@@ -296,6 +304,16 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
       return merged.kind === "accept" ? merged.value : existing;
     },
   );
+  const projectGrantRequests = indexBy(
+    snapshot.projectGrantRequests ?? [],
+    (request) => request.requestId,
+    versionOf,
+  );
+  const automationReports = indexBy(
+    snapshot.automationReports ?? [],
+    (report) => report.reportId,
+    versionOf,
+  );
   if (protocolError) return null;
   return {
     cursor: snapshot.cursor,
@@ -318,6 +336,8 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
     roomMembers,
     roomMessages,
     recipientDeliveries,
+    projectGrantRequests,
+    automationReports,
     watermarks: {
       ...watermarkMap("bot", bots, versionOf),
       ...watermarkMap("grant", grants, revisionOf),
@@ -335,6 +355,8 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
       ...watermarkMap("room_member", roomMembers, revisionOf),
       ...watermarkMap("room_message", roomMessages, revisionOf),
       ...watermarkMap("recipient_delivery", recipientDeliveries, deliveryVersionOf),
+      ...watermarkMap("project_grant_request", projectGrantRequests, versionOf),
+      ...watermarkMap("automation_report", automationReports, versionOf),
     },
   };
 }
@@ -606,6 +628,8 @@ const projectionTables = {
   room_member: "roomMembers",
   room_message: "roomMessages",
   recipient_delivery: "recipientDeliveries",
+  project_grant_request: "projectGrantRequests",
+  automation_report: "automationReports",
 } as const;
 
 function entityKey(entity: DomainProjectionUpsert | DomainProjectionKey): string {
@@ -649,6 +673,10 @@ function entityKey(entity: DomainProjectionUpsert | DomainProjectionKey): string
       return ("value" in entity ? entity.value : entity).messageId;
     case "recipient_delivery":
       return ("value" in entity ? entity.value : entity).deliveryId;
+    case "project_grant_request":
+      return ("value" in entity ? entity.value : entity).requestId;
+    case "automation_report":
+      return ("value" in entity ? entity.value : entity).reportId;
   }
 }
 
