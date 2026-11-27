@@ -6,11 +6,13 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import { HttpRouter } from "effect/http";
 import * as Layer from "effect/Layer";
+import type * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as ServerSecretStore from "../../../src/access/secrets/ServerSecretStore.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as CheckpointStore from "../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
+import type { PullRequestWatchPort } from "../../../src/execution/engine/policy/pullRequestWatchPort.ts";
 import { CloudManagedEndpointRuntime } from "../../../src/host/connection/relay/ManagedEndpointRuntime.ts";
 import * as Device from "../../../src/workspace/device/service/DeviceService.ts";
 import * as ServerEnvironment from "../../../src/host/connection/endpoints/ServerEnvironment.ts";
@@ -81,32 +83,47 @@ const dependencies = Layer.mergeAll(
   Layer.provideMerge(Layer.merge(NodeCrypto.layer, layerReaderDatabase)),
 );
 
-const layerRuntime = HttpRouter.serve(
-  Layer.merge(
-    McpHttpServer.layerMcpTransport(
-      Layer.merge(McpHttpServer.layerExodusToolkit, McpHttpServer.layerToolSearch),
+const makeLayerRuntime = (
+  pullRequestWatchLayer?: Layer.Layer<PullRequestWatchPort, never, SqlClient.SqlClient>,
+) => {
+  const runtime =
+    pullRequestWatchLayer === undefined
+      ? RuntimeLayer.layerProduction
+      : RuntimeLayer.layerProduction.pipe(Layer.provide(pullRequestWatchLayer));
+  return HttpRouter.serve(
+    Layer.merge(
+      McpHttpServer.layerMcpTransport(
+        Layer.merge(McpHttpServer.layerExodusToolkit, McpHttpServer.layerToolSearch),
+      ),
+      ExecutionPermitHttp.layer,
     ),
-    ExecutionPermitHttp.layer,
-  ),
-  {
-    disableListenLog: true,
-    disableLogger: true,
-  },
-).pipe(
-  Layer.provideMerge(Layer.merge(RuntimeLayer.layerProduction, RuntimeLayer.layerEventSink)),
-  Layer.provideMerge(McpSessionRegistry.layer),
-  Layer.provide(NodeHttpServer.layerTest),
-  Layer.provideMerge(dependencies),
-);
+    {
+      disableListenLog: true,
+      disableLogger: true,
+    },
+  ).pipe(
+    Layer.provideMerge(Layer.merge(runtime, RuntimeLayer.layerEventSink)),
+    Layer.provideMerge(McpSessionRegistry.layer),
+    Layer.provide(NodeHttpServer.layerTest),
+    Layer.provideMerge(dependencies),
+  );
+};
+
+const layerRuntime = makeLayerRuntime();
 
 export const productionPiLayer = (
   pi: Effect.Success<ReturnType<typeof makePiTestHarness>>,
   options: {
     readonly clientAuth?: McpHttpServer.McpClientAuthenticator["Service"];
     readonly provider?: ServerProvider;
+    readonly pullRequestWatchLayer?: Layer.Layer<PullRequestWatchPort, never, SqlClient.SqlClient>;
   } = {},
-) =>
-  layerRuntime.pipe(
+) => {
+  const runtime =
+    options.pullRequestWatchLayer === undefined
+      ? layerRuntime
+      : makeLayerRuntime(options.pullRequestWatchLayer);
+  return runtime.pipe(
     Layer.provide(
       Layer.mock(ProviderRegistry.ProviderRegistry)({
         getProviders:
@@ -139,3 +156,4 @@ export const productionPiLayer = (
       }),
     ),
   );
+};

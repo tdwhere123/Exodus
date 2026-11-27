@@ -113,6 +113,7 @@ import { layerSettingsDriverMetadata } from "../drivers/driverMetadata.ts";
 import { layerProviderDrivers, layerStrictForkCutProvider } from "../drivers/providerBuiltInDrivers.ts";
 import { layerSecretProviderDrivers } from "../drivers/secretProviderDefinitions.ts";
 import { layerObservationCollectors, layerObservationSources } from "../connectors/observationCollectors.ts";
+import { layerWebhookObservationConnector } from "../connectors/webhookObservationConnector.ts";
 import * as Migrations from "../startup/migrations/Migrations.ts";
 import {
   layerBotLifecycleParticipants,
@@ -126,6 +127,7 @@ const layerRuntimeDefaults = Layer.mergeAll(
   layerSettingsDriverMetadata,
   layerProviderDrivers,
   layerSecretProviderDrivers,
+  layerWebhookObservationConnector,
 );
 
 export const layerEventInfrastructure = Layer.mergeAll(

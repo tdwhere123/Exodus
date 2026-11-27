@@ -1,4 +1,7 @@
-import { layerScheduledTaskCleanup } from "../../../src/composition/legacy/legacyLayers.ts";
+import {
+  layerPullRequestWatchFactCommit,
+  layerScheduledTaskCleanup,
+} from "../../../src/composition/legacy/legacyLayers.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -279,6 +282,7 @@ export const layerTest = Layer.mergeAll(
 ).pipe(
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
+  Layer.provide(layerPullRequestWatchFactCommit),
   Layer.provide(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
@@ -451,6 +455,7 @@ export const layerSharedApplicationDataPlaneTest = Layer.mergeAll(
   ),
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
+  Layer.provide(layerPullRequestWatchFactCommit),
   Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),

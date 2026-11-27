@@ -880,7 +880,9 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ProviderMaintenanceRunner.ProviderMaintenanceRunner)({}),
   Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
   Layer.mock(PullRequestMutationCoordinator.PullRequestMutationCoordinator)({}),
-  Layer.mock(PullRequestMutationCoordinator.PullRequestMutationSync)({}),
+  Layer.mock(PullRequestMutationCoordinator.PullRequestMutationSync)({
+    requestSync: () => Effect.void,
+  }),
   Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
   Layer.mock(PullRequestService.PullRequestService)({}),
   Layer.mock(IssueService.IssueService)({}),

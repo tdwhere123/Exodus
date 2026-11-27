@@ -65,6 +65,7 @@ import { agent } from "../../../src/workflow/step/workflowAgent.ts";
 import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
+import { layerPullRequestWatchFactCommit } from "../../../src/composition/legacy/legacyLayers.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
 import * as MilestoneDeepLink from "../../../src/observation/awareness/milestoneDeepLink.ts";
@@ -468,7 +469,13 @@ const withPi = <A, E, R>(test: (pi: Pi) => Effect.Effect<A, E, R>) =>
       yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
       return yield* test(pi);
     }).pipe(
-      Effect.provide(scheduledTaskServiceLayer.pipe(Layer.provideMerge(productionPiLayer(pi)))),
+      Effect.provide(
+        scheduledTaskServiceLayer.pipe(
+          Layer.provideMerge(
+            productionPiLayer(pi, { pullRequestWatchLayer: layerPullRequestWatchFactCommit }),
+          ),
+        ),
+      ),
     );
   }).pipe(Effect.provide(piTestServices));
 

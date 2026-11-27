@@ -46,6 +46,7 @@ import {
   bindScheduledTaskOwnerInTx,
   readScheduledTaskObservation,
 } from "../../../automation/delivery/scheduledTaskObservation.ts";
+import { WebhookObservationConnector } from "../../../automation/delivery/webhookObservation.ts";
 import * as ThreadLaunchService from "../../../execution/engine/threads/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
 import * as DueHint from "../../../platform/clock/DueHint.ts";
@@ -176,8 +177,13 @@ export const layer = Layer.effect(
     const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
     const sourceAuthorization = yield* SourceAuthorization.SourceAuthorization;
     const observationEvents = yield* Effect.serviceOption(OrchestrationEventStore);
+    const webhookObservationConnector = yield* WebhookObservationConnector;
     const observationContext = Context.make(SqlClient.SqlClient, sql).pipe(
       Context.add(SourceAuthorization.SourceAuthorization, sourceAuthorization),
+      (context) =>
+        webhookObservationConnector === undefined
+          ? context
+          : Context.add(WebhookObservationConnector, webhookObservationConnector)(context),
     );
     const provideObservation = <A, E>(
       effect: Effect.Effect<A, E, SqlClient.SqlClient | SourceAuthorization.SourceAuthorization>,
