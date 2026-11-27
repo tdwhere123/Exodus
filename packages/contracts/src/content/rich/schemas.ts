@@ -416,26 +416,6 @@ export const RichArtifactPreviewComponent = strictRichStruct({
 });
 export type RichArtifactPreviewComponent = typeof RichArtifactPreviewComponent.Type;
 
-export const RichUiInputComponent = Schema.Union([
-  RichTableComponent,
-  RichMetricCompareComponent,
-  RichExcerptComponent,
-  RichChoiceChecklistComponent,
-  RichFormComponent,
-  RichArtifactPreviewComponent,
-]);
-export type RichUiInputComponent = typeof RichUiInputComponent.Type;
-export type RichUiComponentKind = RichUiInputComponent["kind"];
-
-export const RICH_UI_COMPONENT_KINDS = [
-  "table",
-  "metric_compare",
-  "excerpt",
-  "choice_checklist",
-  "form",
-  "artifact_preview",
-] as const;
-
 export const RichComponentDegradeReason = Schema.Literals([
   "unsupported_kind",
   "unsafe_content",
@@ -470,17 +450,3 @@ export const RichUiInvalidatedComponent = strictRichStruct({
   reason: RichComponentInvalidationReason,
 });
 export type RichUiInvalidatedComponent = typeof RichUiInvalidatedComponent.Type;
-
-export const RichUiPersistedComponent = Schema.Union([
-  RichUiInputComponent,
-  RichUiDegradedComponent,
-  RichUiInvalidatedComponent,
-]);
-export type RichUiPersistedComponent = typeof RichUiPersistedComponent.Type;
-
-export const RichUiComponent = Schema.Union([
-  RichUiInputComponent,
-  RichUiDegradedComponent,
-  RichUiInvalidatedComponent,
-]);
-export type RichUiComponent = typeof RichUiComponent.Type;

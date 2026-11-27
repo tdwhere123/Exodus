@@ -14,7 +14,7 @@ import {
   PullRequestMergeability,
   PullRequestReviewDecision,
   PullRequestState,
-} from "./pullRequest.ts";
+} from "./pullRequestModel.ts";
 
 export const ThreadLinkedPullRequest = Schema.Struct({
   projectId: ProjectId,

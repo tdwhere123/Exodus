@@ -60,25 +60,31 @@ import {
   MainUpdateModelCommand,
 } from "../../conversation/main/main.ts";
 import {
-  AutomationConfirmProposalCommand,
+  ObservationCommand,
+  ObservationCommandDescriptors,
+} from "../../automation/delivery/commands.ts";
+import {
   AutomationPutGrantCommand,
-  AutomationRejectProposalCommand,
   AutomationRevokeGrantCommand,
-  AutomationSetPausedCommand,
   GrantSourceDisclosureCommand,
-  ObservationSubscriptionCreateCommand,
-  ObservationSubscriptionUpdateCommand,
-  ObservationSubscriptionPauseCommand,
-  ObservationSubscriptionResumeCommand,
-  ObservationSubscriptionDeleteCommand,
+  RevokeSourceDisclosureCommand,
+} from "../../automation/grant/commands.ts";
+import {
+  AutomationConfirmProposalCommand,
+  AutomationRejectProposalCommand,
   AutomationRuleCreateCommand,
-  AutomationRuleUpdateCommand,
   AutomationRulePauseCommand,
   AutomationRuleResumeCommand,
   AutomationRuleRevokeCommand,
-  ObservationCommand,
-  ObservationCommandDescriptors,
-  RevokeSourceDisclosureCommand,
+  AutomationRuleUpdateCommand,
+  AutomationSetPausedCommand,
+} from "../../automation/rule/commands.ts";
+import {
+  ObservationSubscriptionCreateCommand,
+  ObservationSubscriptionDeleteCommand,
+  ObservationSubscriptionPauseCommand,
+  ObservationSubscriptionResumeCommand,
+  ObservationSubscriptionUpdateCommand,
 } from "../../observation/subscription/commands.ts";
 import {
   EditAboutMeCommand,

@@ -17,19 +17,19 @@ import {
   type AuthEnvironmentScope,
 } from "./auth.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "../../execution/engine/orchestrationV2.ts";
-import { ObservationHumanCommands } from "../../observation/subscription/commands.ts";
+import { ObservationHumanCommands } from "../../automation/delivery/commands.ts";
 import {
-  EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_PERSONA_QUERY_METHODS,
+  EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
   EXODUS_WS_METHODS,
-} from "../../protocol/rpc/exodusRpc.ts";
-import { WS_METHODS } from "../../protocol/rpc/rpc.ts";
+  WS_METHODS,
+} from "../../protocol/command/rpcMethods.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {

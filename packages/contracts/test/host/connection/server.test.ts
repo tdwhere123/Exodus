@@ -2,16 +2,18 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { ExecutionEnvironmentDescriptor } from "../../../src/host/connection/environment.ts";
+import { resolveEnvironmentMachineKind } from "../../../src/host/connection/server/serverConfigAndLifecycle.ts";
 import {
-  applyServerProviderDeltas,
   OtlpEndpointCheckInput,
-  resolveEnvironmentMachineKind,
-  ServerConfigProviderStatusDeltasPayload,
   ServerObservability,
+} from "../../../src/host/connection/server/serverDiagnosticsAndThemes.ts";
+import {
   ServerProvider,
-  serverProviderDeltas,
   ServerProviders,
-} from "../../../src/host/connection/server.ts";
+  applyServerProviderDeltas,
+  serverProviderDeltas,
+} from "../../../src/host/connection/server/serverProviders.ts";
+import { ServerConfigProviderStatusDeltasPayload } from "../../../src/host/connection/server/serverConfigAndLifecycle.ts";
 import { ServerSettings } from "../../../src/host/settings/settings.ts";
 
 const decodeServerProvider = Schema.decodeUnknownSync(ServerProvider);

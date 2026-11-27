@@ -1,33 +1,18 @@
 export {
-  AutomationConfirmProposalCommand,
-  AutomationHumanCommands,
   AutomationPutGrantCommand,
-  AutomationRejectProposalCommand,
   AutomationRevokeGrantCommand,
-  AutomationRuleCreateCommand,
-  AutomationRulePauseCommand,
-  AutomationRuleResumeCommand,
-  AutomationRuleRevokeCommand,
-  AutomationRuleUpdateCommand,
-  AutomationSetPausedCommand,
-  ConfirmAutomationProposalPayload,
-  ConfirmAutomationProposalResult,
   DisclosureHumanCommands,
   GrantSourceDisclosureCommand,
   GrantSourceDisclosurePayload,
   GrantSourceDisclosureResult,
   PutAutomationGrantPayload,
   PutAutomationGrantResult,
-  RejectAutomationProposalPayload,
-  RejectAutomationProposalResult,
   RevokeAutomationGrantPayload,
   RevokeAutomationGrantResult,
   RevokeSourceDisclosureCommand,
   RevokeSourceDisclosurePayload,
   RevokeSourceDisclosureResult,
-  SetAutomationRulePausedPayload,
-  SetAutomationRulePausedResult,
-} from "../observation/subscription/commands.ts";
+} from "./grant/commands.ts";
 
 export {
   AutomationAllowedAction,
@@ -36,11 +21,29 @@ export {
   AutomationGrantCeiling,
   AutomationSourceSelector,
   SourceDisclosureGrant,
-} from "../observation/truth/grants.ts";
+} from "./grant/grants.ts";
+
+export {
+  AutomationConfirmProposalCommand,
+  AutomationHumanCommands,
+  AutomationRejectProposalCommand,
+  AutomationRuleCreateCommand,
+  AutomationRulePauseCommand,
+  AutomationRuleResumeCommand,
+  AutomationRuleRevokeCommand,
+  AutomationRuleUpdateCommand,
+  AutomationSetPausedCommand,
+  ConfirmAutomationProposalPayload,
+  ConfirmAutomationProposalResult,
+  RejectAutomationProposalPayload,
+  RejectAutomationProposalResult,
+  SetAutomationRulePausedPayload,
+  SetAutomationRulePausedResult,
+} from "./rule/commands.ts";
 
 export {
   AutomationExecutorKind,
   AutomationRuleAction,
   AutomationRulePolicyPatch,
   AutomationRuleProposal,
-} from "../observation/truth/observation.ts";
+} from "./rule/rules.ts";

@@ -39,43 +39,49 @@ import {
 import { SecretReference } from "../../access/secrets/secretReference.ts";
 import {
   DesktopUpdateCommitInput,
-  OtlpEndpointCheckInput,
-  OtlpEndpointCheckResult,
   ServerConfig,
   ServerConfigStreamEvent,
   ServerLifecycleStreamEvent,
   ServerNpmRelease,
   ServerNpmReleaseError,
   ServerNpmReleaseInput,
-  ServerProcessDiagnosticsResult,
-  ServerProcessResourceHistoryInput,
-  ServerProcessResourceHistoryResult,
-  ServerProviderUpdateError,
-  ServerProviderUpdateInput,
-  ServerProviderUpdatedPayload,
   ServerRemoveKeybindingInput,
   ServerRemoveKeybindingResult,
   ServerSelfUpdateError,
   ServerSelfUpdateInput,
   ServerSelfUpdateProgressEvent,
   ServerSelfUpdateResult,
+  ServerUpsertKeybindingInput,
+  ServerUpsertKeybindingResult,
+} from "../../host/connection/server/serverConfigAndLifecycle.ts";
+import {
+  OtlpEndpointCheckInput,
+  OtlpEndpointCheckResult,
+  ServerProcessDiagnosticsResult,
+  ServerProcessResourceHistoryInput,
+  ServerProcessResourceHistoryResult,
   ServerSignalProcessInput,
   ServerSignalProcessResult,
   ServerTraceDiagnosticsResult,
-  ServerUpsertKeybindingInput,
-  ServerUpsertKeybindingResult,
-} from "../../host/connection/server.ts";
+} from "../../host/connection/server/serverDiagnosticsAndThemes.ts";
 import {
-  ClientServerSettingsPatch,
-  DatabaseReclaimError,
-  DatabaseStorageStatus,
+  ServerProviderUpdateError,
+  ServerProviderUpdateInput,
+  ServerProviderUpdatedPayload,
+} from "../../host/connection/server/serverProviders.ts";
+import {
   ListTextGeneratorModelsInput,
   ListTextGeneratorModelsResult,
-  ServerSettings,
+  TextGeneratorError,
+} from "../../host/settings/providerSettings.ts";
+import {
+  DatabaseReclaimError,
+  DatabaseStorageStatus,
   ServerSettingsError,
   StorageCleanupReport,
-  TextGeneratorError,
-} from "../../host/settings/settings.ts";
+} from "../../host/settings/serverPolicySettings.ts";
+import { ServerSettings } from "../../host/settings/serverSettings.ts";
+import { ClientServerSettingsPatch } from "../../host/settings/settingsPatches.ts";
 import { SecretSourceCheckResult } from "../../host/settings/settingsSecretValue.ts";
 import { SourceControlDiscoveryResult } from "../../workspace/source-control/forge/sourceControl.ts";
 import {

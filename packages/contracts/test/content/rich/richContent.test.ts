@@ -5,6 +5,8 @@ import * as Schema from "effect/Schema";
 import { ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   RICH_UI_CHECKLIST_MAX_OPTIONS,
+  RICH_UI_COMPONENT_KINDS,
+  RICH_UI_COMPONENT_SPECS,
   RICH_UI_EXCERPT_MAX_CHARS,
   RICH_UI_FORM_MAX_FIELDS,
   RICH_UI_METRIC_COMPARE_MAX_ITEMS,
@@ -12,6 +14,7 @@ import {
   RICH_UI_TABLE_MAX_CELL_CHARS,
   RICH_UI_TABLE_MAX_COLUMNS,
   RICH_UI_TABLE_MAX_ROWS,
+  RICH_UI_VIEW_LIMITS,
   RichActionId,
   RichArtifactPreviewComponent,
   RichChoiceChecklistComponent,
@@ -23,7 +26,10 @@ import {
   RichViewActionEnvelope,
   RichViewActionError,
   RichViewId,
+  exceedsRichUiComponentLimit,
   extractReferencedSourcesFromComponents,
+  getRichUiComponentSpec,
+  isRichUiComponentKind,
   parseRichViewComponents,
   validateRichChoiceSelection,
   validateRichFormSubmission,
@@ -521,5 +527,25 @@ describe("Rich content envelopes, validators, and action errors", () => {
       viewId: "view-1",
     });
     expect(payloadConflict._tag).toBe("action_payload_conflict");
+  });
+
+  it("derives kind metadata, schemas, and raw limits from declarative component specs", () => {
+    expect(Object.keys(RICH_UI_COMPONENT_SPECS)).toEqual([...RICH_UI_COMPONENT_KINDS]);
+    expect(RICH_UI_VIEW_LIMITS.maxComponents).toBeGreaterThan(0);
+    expect(RICH_UI_VIEW_LIMITS.maxBytes).toBeGreaterThan(0);
+
+    expect(isRichUiComponentKind("table")).toBe(true);
+    expect(isRichUiComponentKind("html_widget")).toBe(false);
+    expect(getRichUiComponentSpec("choice_checklist").interactionChannel).toBe("server");
+    expect(getRichUiComponentSpec("artifact_preview").sourceScoped).toBe(true);
+    expect(getRichUiComponentSpec("table").limits.maxColumns).toBe(RICH_UI_TABLE_MAX_COLUMNS);
+
+    expect(
+      exceedsRichUiComponentLimit({
+        kind: "excerpt",
+        snippet: "x".repeat(RICH_UI_EXCERPT_MAX_CHARS + 1),
+      }),
+    ).toBe(true);
+    expect(exceedsRichUiComponentLimit(excerptComponent)).toBe(false);
   });
 });

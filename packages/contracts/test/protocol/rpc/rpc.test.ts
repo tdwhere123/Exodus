@@ -17,11 +17,13 @@ import {
 import {
   GrantSourceDisclosurePayload,
   PutAutomationGrantPayload,
-  RejectAutomationProposalPayload,
   RevokeAutomationGrantPayload,
   RevokeSourceDisclosurePayload,
+} from "../../../src/automation/grant/commands.ts";
+import {
   ConfirmAutomationProposalPayload,
-} from "../../../src/observation/subscription/commands.ts";
+  RejectAutomationProposalPayload,
+} from "../../../src/automation/rule/commands.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "../../../src/execution/engine/orchestrationV2.ts";
 import { WS_METHODS, WsRpcGroup } from "../../../src/protocol/rpc/rpc.ts";
 

@@ -8,14 +8,13 @@ import {
 } from "../../protocol/command/primitives.ts";
 import { BindingId, BotId, ConversationId, EntityVersion, RoomId, WorkItemId } from "../../protocol/identity/ids.ts";
 import { SourceRevisionRef } from "../../source/catalog/sources.ts";
+import { RichUiComponent, RichUiPersistedComponent } from "./componentSpecs.ts";
 import {
   RICH_UI_CHECKLIST_MAX_OPTIONS,
   RICH_UI_FORM_MAX_FIELDS,
   RichActionId,
   RichArtifactPreviewMode,
   RichComponentId,
-  RichUiComponent,
-  RichUiPersistedComponent,
   RichViewActionCommand,
   RichViewId,
   RichViewInvalidActionReason,

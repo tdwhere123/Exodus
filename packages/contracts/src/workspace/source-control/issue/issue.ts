@@ -11,12 +11,14 @@ import {
   TrimmedNonEmptyString,
 } from "../../../protocol/identity/baseSchemas.ts";
 import {
-  PullRequestActor,
-  PullRequestLabel,
   PullRequestReaction,
   PullRequestReactionContent,
+} from "../pull-request/pullRequestChecksAndReview.ts";
+import {
+  PullRequestActor,
+  PullRequestLabel,
   PullRequestState,
-} from "../pull-request/pullRequest.ts";
+} from "../pull-request/pullRequestModel.ts";
 
 /**
  * Which tracker an issue lives in. Git hosts reuse their `SourceControlProviderKind` spelling

@@ -212,8 +212,26 @@ export {
 } from "./rich/identifiers.ts";
 
 export {
-  RICH_UI_CHECKLIST_MAX_OPTIONS,
   RICH_UI_COMPONENT_KINDS,
+  RICH_UI_COMPONENT_MAX_INSPECTION_DEPTH,
+  RICH_UI_COMPONENT_SPECS,
+  RICH_UI_VIEW_LIMITS,
+  RichUiComponent,
+  RichUiInputComponent,
+  RichUiPersistedComponent,
+  exceedsRichUiComponentLimit,
+  getRichUiComponentSpec,
+  isRichUiComponentKind,
+} from "./rich/componentSpecs.ts";
+
+export type {
+  RichUiComponentKind,
+  RichUiComponentSpec,
+  RichUiComponentSpecs,
+} from "./rich/componentSpecs.ts";
+
+export {
+  RICH_UI_CHECKLIST_MAX_OPTIONS,
   RICH_UI_EXCERPT_MAX_CHARS,
   RICH_UI_FORM_MAX_FIELDS,
   RICH_UI_METRIC_COMPARE_MAX_ITEMS,
@@ -248,21 +266,14 @@ export {
   RichTableRow,
   RichTableSortSpec,
   RichTableValueType,
-  RichUiComponent,
   RichUiDegradedComponent,
-  RichUiInputComponent,
   RichUiInvalidatedComponent,
-  RichUiPersistedComponent,
   SafeRichComponentId,
   SafeRichNonEmptyText,
   SafeRichString,
   isSafeRichUiText,
   strictRichStruct,
   utf8ByteLength,
-} from "./rich/schemas.ts";
-
-export type {
-  RichUiComponentKind,
 } from "./rich/schemas.ts";
 
 export {

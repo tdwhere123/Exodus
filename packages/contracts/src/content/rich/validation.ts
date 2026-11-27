@@ -6,40 +6,47 @@ import type {
   RichActionContinuation,
   RichFormFieldValue,
   RichViewCreateError,
-  RichViewInvalidationReason,
-  RichViewPermissionDenyReason,
   RichViewServerActionEnvelope,
 } from "./actions.ts";
 import {
-  RICH_UI_CHECKLIST_MAX_OPTIONS,
-  RICH_UI_COMPONENT_KINDS,
-  RICH_UI_EXCERPT_MAX_CHARS,
-  RICH_UI_FORM_MAX_FIELDS,
-  RICH_UI_METRIC_COMPARE_MAX_ITEMS,
-  RICH_UI_TABLE_MAX_BYTES,
-  RICH_UI_TABLE_MAX_COLUMNS,
-  RICH_UI_TABLE_MAX_ROWS,
-  RICH_UI_VIEW_MAX_BYTES,
-  RICH_UI_VIEW_MAX_COMPONENTS,
+  RICH_UI_VIEW_LIMITS,
+  RichUiInputComponent,
+  exceedsRichUiComponentLimit,
+  isRichUiComponentKind,
+  type RichUiComponentKind,
+  type RichUiPersistedComponent,
+} from "./componentSpecs.ts";
+import {
   RichChoiceChecklistComponent,
   RichComponentId,
   RichFormComponent,
-  RichUiInputComponent,
-  SafeRichNonEmptyText,
   isSafeRichUiText,
   utf8ByteLength,
   type RichComponentDegradeReason,
-  type RichUiComponentKind,
   type RichUiDegradedComponent,
-  type RichUiPersistedComponent,
 } from "./schemas.ts";
+import {
+  extractDegradedRichComponentIds,
+  extractReferencedSourcesFromComponents,
+  toRichViewInvalidationReason,
+  validateRichViewActionContinuationWithValidators,
+  validateRichViewWriteInputWithParser,
+} from "./serverValidationCompat.ts";
+
+// Temporary compatibility re-exports for server callers pending relocation of
+// server-side rich-view persistence, safety/reference extraction, write checks,
+// and action continuation helpers into `apps/server/src/content/rich/`.
+export {
+  extractDegradedRichComponentIds,
+  extractReferencedSourcesFromComponents,
+  toRichViewInvalidationReason,
+};
 
 const decodeInputComponentResult = Schema.decodeUnknownResult(RichUiInputComponent, {
   onExcessProperty: "error",
 });
 const decodeComponentIdResult = Schema.decodeUnknownResult(RichComponentId);
 
-const ALLOWED_KIND_SET: ReadonlySet<string> = new Set<string>(RICH_UI_COMPONENT_KINDS);
 const DISALLOWED_SAFETY_KEYS: ReadonlySet<string> = new Set([
   "style",
   "styles",
@@ -93,7 +100,7 @@ function resolveOriginalKind(raw: unknown): string | null {
 }
 
 function inspectUnsafePayload(value: unknown, depth = 0): boolean {
-  if (depth > 8) return false;
+  if (depth > RICH_UI_VIEW_LIMITS.maxInspectionDepth) return false;
   if (typeof value === "string") {
     return !isSafeRichUiText(value);
   }
@@ -109,56 +116,14 @@ function inspectUnsafePayload(value: unknown, depth = 0): boolean {
   return false;
 }
 
-function exceedsKnownSizeLimit(raw: unknown): boolean {
-  if (!isRecord(raw)) return false;
-  if (raw.kind === "table") {
-    if (Array.isArray(raw.columns) && raw.columns.length > RICH_UI_TABLE_MAX_COLUMNS) return true;
-    if (Array.isArray(raw.rows) && raw.rows.length > RICH_UI_TABLE_MAX_ROWS) return true;
-    try {
-      if (utf8ByteLength(JSON.stringify(raw)) > RICH_UI_TABLE_MAX_BYTES) return true;
-    } catch {
-      return true;
-    }
-  }
-  if (
-    raw.kind === "metric_compare" &&
-    Array.isArray(raw.items) &&
-    raw.items.length > RICH_UI_METRIC_COMPARE_MAX_ITEMS
-  ) {
-    return true;
-  }
-  if (
-    raw.kind === "excerpt" &&
-    typeof raw.snippet === "string" &&
-    raw.snippet.length > RICH_UI_EXCERPT_MAX_CHARS
-  ) {
-    return true;
-  }
-  if (
-    raw.kind === "choice_checklist" &&
-    Array.isArray(raw.options) &&
-    raw.options.length > RICH_UI_CHECKLIST_MAX_OPTIONS
-  ) {
-    return true;
-  }
-  if (
-    raw.kind === "form" &&
-    Array.isArray(raw.fields) &&
-    raw.fields.length > RICH_UI_FORM_MAX_FIELDS
-  ) {
-    return true;
-  }
-  return false;
-}
-
 function classifyFailureReason(raw: unknown): RichComponentDegradeReason {
-  if (!isRecord(raw) || typeof raw.kind !== "string" || !ALLOWED_KIND_SET.has(raw.kind)) {
+  if (!isRecord(raw) || !isRichUiComponentKind(raw.kind)) {
     return "unsupported_kind";
   }
   if (inspectUnsafePayload(raw)) {
     return "unsafe_content";
   }
-  if (exceedsKnownSizeLimit(raw)) {
+  if (exceedsRichUiComponentLimit(raw)) {
     return "size_limit_exceeded";
   }
   return "invalid_schema";
@@ -176,21 +141,6 @@ function makeDegradedPlaceholder(
     originalKind: resolveOriginalKind(raw),
     reason,
   };
-}
-
-export function extractReferencedSourcesFromComponents(
-  components: ReadonlyArray<RichUiPersistedComponent>,
-): ReadonlyArray<SourceRevisionRef> {
-  const seen = new Set<string>();
-  const refs: Array<SourceRevisionRef> = [];
-  for (const component of components) {
-    if (component.kind !== "excerpt" && component.kind !== "artifact_preview") continue;
-    const key = `${component.sourceRef.sourceId}\0${component.sourceRef.revision}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    refs.push(component.sourceRef);
-  }
-  return refs;
 }
 
 export type RichViewComponentsParseResult =
@@ -222,7 +172,7 @@ export function parseRichViewComponents(rawComponents: unknown): RichViewCompone
   if (rawComponents.length === 0) {
     return { ok: false, reason: "empty_components" };
   }
-  if (rawComponents.length > RICH_UI_VIEW_MAX_COMPONENTS) {
+  if (rawComponents.length > RICH_UI_VIEW_LIMITS.maxComponents) {
     return { ok: false, reason: "too_many_components" };
   }
 
@@ -269,7 +219,7 @@ export function parseRichViewComponents(rawComponents: unknown): RichViewCompone
   }
 
   const serializedByteLength = utf8ByteLength(JSON.stringify(components));
-  if (serializedByteLength > RICH_UI_VIEW_MAX_BYTES) {
+  if (serializedByteLength > RICH_UI_VIEW_LIMITS.maxBytes) {
     return { ok: false, reason: "view_size_exceeded" };
   }
 
@@ -364,7 +314,7 @@ export function validateRichFormSubmission(
   return true;
 }
 
-/** Validate a server-channel action against live non-degraded view components and build any continuation. */
+/** Compatibility export pending server-side relocation. */
 export function validateRichViewActionContinuation(
   envelope: RichViewServerActionEnvelope,
   components: ReadonlyArray<RichUiPersistedComponent>,
@@ -378,53 +328,13 @@ export function validateRichViewActionContinuation(
         | "invalid_selection"
         | "invalid_form_values";
     } {
-  const matching = components.filter((entry) => entry.componentId === envelope.componentId);
-  const component =
-    matching.find((entry) => entry.kind !== "degraded" && entry.kind !== "invalidated") ??
-    matching[0];
-  if (component === undefined) return { ok: false, reason: "component_not_found" };
-
-  if (
-    envelope.actionKind === "choice_submit" ||
-    envelope.actionKind === "continue_with_selection"
-  ) {
-    if (component.kind !== "choice_checklist") {
-      return { ok: false, reason: "component_not_interactive" };
-    }
-    if (envelope.actionKind === "continue_with_selection" && component.allowContinue === false) {
-      return { ok: false, reason: "component_not_interactive" };
-    }
-    const checked = validateRichChoiceSelection(component, envelope.payload.selectedOptionIds);
-    if (!checked.ok) return { ok: false, reason: "invalid_selection" };
-    if (envelope.actionKind === "choice_submit") return { ok: true, continuation: null };
-    const baseSummary = checked.selectedLabels.join(", ") || "none";
-    const note = envelope.payload.note?.trim();
-    const summaryText =
-      note !== undefined && note.length > 0
-        ? `${baseSummary} (${note})`.slice(0, 2_000)
-        : baseSummary.slice(0, 2_000);
-    return {
-      ok: true,
-      continuation: {
-        kind: "user_turn_input",
-        viewId: envelope.viewId,
-        componentId: envelope.componentId,
-        selectedOptionIds: checked.selectedOptionIds,
-        selectedLabels: checked.selectedLabels,
-        summaryText,
-      },
-    };
-  }
-
-  if (component.kind !== "form") return { ok: false, reason: "component_not_interactive" };
-  return validateRichFormSubmission(component, envelope.payload.values)
-    ? { ok: true, continuation: null }
-    : { ok: false, reason: "invalid_form_values" };
+  return validateRichViewActionContinuationWithValidators(envelope, components, {
+    validateChoiceSelection: validateRichChoiceSelection,
+    validateFormSubmission: validateRichFormSubmission,
+  });
 }
 
-const decodeSafeRichTitle = Schema.decodeUnknownResult(SafeRichNonEmptyText(160));
-
-/** Validate a view's raw components and optional title for creation or revision. */
+/** Compatibility export pending server-side relocation. */
 export function validateRichViewWriteInput(input: {
   readonly components: unknown;
   readonly title?: string | null;
@@ -435,40 +345,5 @@ export function validateRichViewWriteInput(input: {
       readonly title: string | null;
     }
   | { readonly ok: false; readonly error: RichViewCreateError } {
-  const parsed = parseRichViewComponents(input.components);
-  if (!parsed.ok) return { ok: false, error: { _tag: "invalid_view", reason: parsed.reason } };
-  if (input.title === undefined || input.title === null) {
-    return { ok: true, components: parsed.components, title: null };
-  }
-  const decoded = decodeSafeRichTitle(input.title.trim());
-  if (Result.isFailure(decoded)) {
-    return { ok: false, error: { _tag: "invalid_view", reason: "invalid_title" } };
-  }
-  return { ok: true, components: parsed.components, title: decoded.success };
-}
-
-/** Collect componentIds that degraded or invalidated during validation or live source checks. */
-export function extractDegradedRichComponentIds(
-  components: ReadonlyArray<{ readonly kind: string; readonly componentId: RichComponentId }>,
-): ReadonlyArray<RichComponentId> {
-  return components
-    .filter((component) => component.kind === "degraded" || component.kind === "invalidated")
-    .map((component) => component.componentId);
-}
-
-/** Map a permission denial reason onto the corresponding view invalidation reason on replay. */
-export function toRichViewInvalidationReason(
-  reason: RichViewPermissionDenyReason,
-): RichViewInvalidationReason {
-  switch (reason) {
-    case "room_membership_denied":
-      return "room_membership_denied";
-    case "project_grant_revoked":
-    case "project_grant_missing":
-      return "project_grant_revoked";
-    case "conversation_unreachable":
-      return "conversation_unreachable";
-    default:
-      return "binding_invalidated";
-  }
+  return validateRichViewWriteInputWithParser(input, parseRichViewComponents);
 }

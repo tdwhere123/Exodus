@@ -6,7 +6,7 @@ import {
   GitPreparePullRequestThreadResult,
   GitRunStackedActionInput,
 } from "../../../../src/workspace/source-control/git/git.ts";
-import { PullRequestDiffFileContentsInput } from "../../../../src/workspace/source-control/pull-request/pullRequest.ts";
+import { PullRequestDiffFileContentsInput } from "../../../../src/workspace/source-control/pull-request/pullRequestQueries.ts";
 import { ReviewDiffFileContentsInput } from "../../../../src/workspace/source-control/forge/review.ts";
 
 const decodeGitCommandError = Schema.decodeUnknownSync(Schema.toCodecJson(GitCommandError));

@@ -5,10 +5,10 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  type PullRequestDetail,
   PullRequestListResult,
-  resolvePullRequestAuthorFilter,
-} from "../../../../src/workspace/source-control/pull-request/pullRequest.ts";
+  type PullRequestDetail,
+} from "../../../../src/workspace/source-control/pull-request/pullRequestQueries.ts";
+import { resolvePullRequestAuthorFilter } from "../../../../src/workspace/source-control/pull-request/pullRequestModel.ts";
 import { WS_METHODS, WsRpcGroup } from "../../../../src/protocol/rpc/rpc.ts";
 
 // Clients decode the detail inside the RPC's Exit, as the JSON serialization does.

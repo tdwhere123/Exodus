@@ -19,19 +19,32 @@ import {
   BotDeletionJobQueryResponse,
   LifecycleArchiveImpactError,
 } from "../../bot/lifecycle/lifecycle.ts";
+import {
+  EXODUS_LIFECYCLE_QUERY_METHODS,
+  EXODUS_MILESTONE_DEEP_LINK_METHODS,
+  EXODUS_OBSERVATION_QUERY_METHODS,
+  EXODUS_PERSONA_QUERY_METHODS,
+  EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
+  EXODUS_RICH_CONTENT_QUERY_METHODS,
+  EXODUS_TIMELINE_QUERY_METHODS,
+  EXODUS_USAGE_QUERY_METHODS,
+  EXODUS_WS_METHODS,
+} from "../command/rpcMethods.ts";
 import { DeepLinkResolution, MilestoneDeepLinkOpenRequest } from "../resource-ref/notifications.ts";
-import { ObservationSourceKind } from "../../observation/truth/grants.ts";
+import { ObservationSourceKind } from "../../observation/truth/sourceKind.ts";
 import {
   ObservationCursor,
-  ObservationDelivery,
   ObservationEvent,
-  ObservationProjectionSnapshot,
-  ObservationProjectionStreamItem,
   ObservationSnapshotRequest,
   ObservationSubscribeRequest,
-  ObservationRule,
   ObservationSubscription,
 } from "../../observation/truth/observation.ts";
+import { ObservationDelivery } from "../../automation/delivery/delivery.ts";
+import {
+  ObservationProjectionSnapshot,
+  ObservationProjectionStreamItem,
+} from "../../automation/delivery/projection.ts";
+import { ObservationRule } from "../../automation/rule/rules.ts";
 import {
   PersonaCurrentQueryRequest,
   PersonaCurrentQueryResponse,
@@ -57,56 +70,17 @@ import {
 } from "../../conversation/timeline/timeline.ts";
 import { AttributedUsageQueryRequest, AttributedUsageQueryResponse } from "../../execution/usage/exodusUsage.ts";
 
-export const EXODUS_WS_METHODS = {
-  dispatchCommand: "exodus.command.dispatch",
-  subscribeProjection: "exodus.projection.subscribe",
-  queryEvidence: "exodus.evidence.query",
-} as const;
-
-export const EXODUS_PERSONA_QUERY_METHODS = {
-  current: "exodus.persona.current",
-  history: "exodus.persona.history",
-} as const;
-
-export const EXODUS_TIMELINE_QUERY_METHODS = {
-  ruler: "exodus.timeline.ruler",
-  windowAround: "exodus.timeline.windowAround",
-  search: "exodus.timeline.search",
-} as const;
-
-export const EXODUS_RICH_CONTENT_QUERY_METHODS = {
-  list: "exodus.richContent.list",
-  replay: "exodus.richContent.replay",
-} as const;
-
-export const EXODUS_OBSERVATION_QUERY_METHODS = {
-  snapshot: "exodus.observation.snapshot",
-  subscribe: "exodus.observation.subscribe",
-  summary: "exodus.observation.summary",
-  history: "exodus.observation.history",
-  subscriptionGet: "exodus.observation.subscription.get",
-  subscriptionList: "exodus.observation.subscription.list",
-  ruleGet: "exodus.automation.rule.get",
-  ruleList: "exodus.automation.rule.list",
-} as const;
-
-export const EXODUS_USAGE_QUERY_METHODS = {
-  query: "exodus.usage.query",
-} as const;
-
-export const EXODUS_LIFECYCLE_QUERY_METHODS = {
-  archiveImpact: "exodus.lifecycle.archiveImpact",
-  deletionJob: "exodus.lifecycle.deletionJob",
-} as const;
-
-export const EXODUS_MILESTONE_DEEP_LINK_METHODS = {
-  open: "exodus.milestoneDeepLink.open",
-} as const;
-
-export const EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS = {
-  snapshot: "exodus.physicalResource.snapshot",
-  subscribe: "exodus.physicalResource.subscribe",
-} as const;
+export {
+  EXODUS_LIFECYCLE_QUERY_METHODS,
+  EXODUS_MILESTONE_DEEP_LINK_METHODS,
+  EXODUS_OBSERVATION_QUERY_METHODS,
+  EXODUS_PERSONA_QUERY_METHODS,
+  EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
+  EXODUS_RICH_CONTENT_QUERY_METHODS,
+  EXODUS_TIMELINE_QUERY_METHODS,
+  EXODUS_USAGE_QUERY_METHODS,
+  EXODUS_WS_METHODS,
+};
 
 export const ObservationSnapshotPaginatedRequest = Schema.Struct({
   ...ObservationSnapshotRequest.fields,

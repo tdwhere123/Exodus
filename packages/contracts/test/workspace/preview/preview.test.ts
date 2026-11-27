@@ -2,11 +2,11 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import { EnvironmentId, ThreadId } from "../../../src/protocol/identity/baseSchemas.ts";
+import { PreviewAutomationInvalidSelectorError } from "../../../src/workspace/preview/previewAutomationErrors.ts";
 import {
   PreviewAutomationHost,
-  PreviewAutomationInvalidSelectorError,
   PreviewAutomationStatus,
-} from "../../../src/workspace/preview/previewAutomation.ts";
+} from "../../../src/workspace/preview/previewAutomationEvents.ts";
 import { ProviderInstanceId } from "../../../src/protocol/identity/providerInstance.ts";
 
 const decodeAutomationHost = Schema.decodeUnknownSync(PreviewAutomationHost);

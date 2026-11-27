@@ -3,7 +3,8 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { ThreadEnvMode, WorktreeSubmodules } from "../../host/connection/environment.ts";
 import { ProjectScriptIcon } from "./project.ts";
-import type { ProjectScopedServerSettingKey, ServerSettings } from "../../host/settings/settings.ts";
+import type { ProjectScopedServerSettingKey } from "../../host/settings/serverPolicySettings.ts";
+import type { ServerSettings } from "../../host/settings/serverSettings.ts";
 
 export const EXODUS_PROJECT_FILE_NAME = "exodus.json";
 

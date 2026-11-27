@@ -1,8 +1,4 @@
 export {
-  ObservationCommand,
-  ObservationCommandDescriptors,
-  ObservationCrudCommands,
-  ObservationHumanCommands,
   ObservationSubscriptionCreateCommand,
   ObservationSubscriptionDeleteCommand,
   ObservationSubscriptionPauseCommand,
@@ -10,25 +6,47 @@ export {
   ObservationSubscriptionUpdateCommand,
 } from "./subscription/commands.ts";
 
-export type {
-  ObservationCrudCommandTag,
-} from "./subscription/commands.ts";
-
 export {
   LEGACY_OBSERVATION_SOURCE_KINDS,
   ObservationInstant,
   ObservationSourceKind,
-} from "./truth/grants.ts";
+} from "./truth/sourceKind.ts";
 
 export {
   ObservationCorrelation,
   ObservationCoverageInterval,
   ObservationCoverageMode,
   ObservationCursor,
+  ObservationEvent,
+  ObservationSnapshotRequest,
+  ObservationSubscribeRequest,
+  ObservationSubscription,
+  THIN_OBSERVATION_WAKE_MAX_REFS,
+  ThinObservationWakeHeader,
+} from "./truth/observation.ts";
+
+// Compatibility re-exports preserving public imports from `@exodus/contracts/observation`
+// while automation rules, deliveries, projections, and composite command catalogs reside under `../automation/`.
+export {
+  ObservationCommand,
+  ObservationCommandDescriptors,
+  ObservationCrudCommands,
+  ObservationHumanCommands,
+} from "../automation/delivery/commands.ts";
+
+export type {
+  ObservationCrudCommandTag,
+} from "../automation/delivery/commands.ts";
+
+export {
   ObservationDelivery,
   ObservationDeliveryChannel,
   ObservationDeliveryStatus,
-  ObservationEvent,
+  SealedObservationAction,
+  SealedObservationDisclosure,
+} from "../automation/delivery/delivery.ts";
+
+export {
   ObservationProjectionChange,
   ObservationProjectionDelta,
   ObservationProjectionEntity,
@@ -36,12 +54,8 @@ export {
   ObservationProjectionSnapshot,
   ObservationProjectionSnapshotPage,
   ObservationProjectionStreamItem,
+} from "../automation/delivery/projection.ts";
+
+export {
   ObservationRule,
-  ObservationSnapshotRequest,
-  ObservationSubscribeRequest,
-  ObservationSubscription,
-  SealedObservationAction,
-  SealedObservationDisclosure,
-  THIN_OBSERVATION_WAKE_MAX_REFS,
-  ThinObservationWakeHeader,
-} from "./truth/observation.ts";
+} from "../automation/rule/rules.ts";
