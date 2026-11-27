@@ -1,12 +1,12 @@
 # Exodus 前端：约束、准则与设计状态
 
-**状态：** [F0](../plans/frontend/F0-frontend-design.md) 架构、信息架构、议题 B–E 与 [DESIGN.md](DESIGN.md)（复用 `Grove` / `Ocean` 61 色 OKLCH）已定稿（2026-11-27）；仅剩 Bot 头像与空态画风在 `.do-it/tmp/asset-inbox/` 实图试样后收口。执行顺序为 `F0R1`（空间与视觉底座）→ `F0R2`（交互权威、内核抽取与结构守卫）→ `F1a–F1i`（按能力域实现与随卡替代）→ `F2`（精修与全局审计），`F0R1` 在 `B13R2` 后开工。
+**状态：** [F0](../plans/frontend/F0-frontend-design.md) 架构、信息架构、议题 B–E、[DESIGN.md](DESIGN.md)（浅色 `Grove / Ember / Ocean` + 纯黑暗黑）与 12 位邻居双构图头像基线均已定稿（2026-11-27）。执行顺序为 `F0R1`（空间与视觉底座）→ `F0R2`（交互权威、内核抽取与结构守卫）→ `F1a–F1i`（按能力域实现与随卡替代）→ `F2`（精修与全局审计），`F0R1` 在 `B13R2` 后开工。
 
-| 文档                                           | 回答什么                                                                                    |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| 本文件                                         | 已确定的约束、前端工程准则、默认空间与核心交互（含议题 B–E 结论）、视觉与素材状态           |
-| [space-architecture.md](space-architecture.md) | Space、容器、视图、资源引用、交互目标、Presence、注意力、动效分层与结构守卫的契约           |
-| [DESIGN.md](DESIGN.md)                         | 语义 Token（`Grove` 默认 + `Ocean` 可选）、中文字体管线、字阶、布局比例、动效曲线与素材规范 |
+| 文档                                           | 回答什么                                                                                        |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| 本文件                                         | 已确定的约束、前端工程准则、默认空间与核心交互（含议题 B–E 结论）、视觉与素材状态               |
+| [space-architecture.md](space-architecture.md) | Space、容器、视图、资源引用、交互目标、Presence、注意力、动效分层与结构守卫的契约               |
+| [DESIGN.md](DESIGN.md)                         | 语义 Token（浅色 `Grove / Ember / Ocean` + 纯黑暗黑）、中文字体管线、字阶、布局比例、动效与素材 |
 
 旧 DSH 时代的 UI/UX 规范保留在 git tag `dsh-v1-final`，只作历史参考素材。
 
@@ -37,7 +37,7 @@ T3 存量前端的单体膨胀与目录失控是本准则的直接起因（基�
 6. **替代式重构**：不包装或迁就职责混杂的 T3 大组件；新实现接管职责后，同步删除被取代的旧逻辑、旧状态、旧样式与旧测试。复用分三层：直接复用经过验证的底层逻辑与渲染引擎；拆解成熟但耦合的组件后重组；对不符合理念的部分重新设计。
 7. **局部可理解性**：杜绝巨型组件、巨型 Store、Hook 金字塔、隐式 Context/URL 状态穿透、深层 prop drilling、循环引用与透传微文件（遵守 `<500 / 800` 行文件与 `10–12` 同级模块审查线）。
 8. **按能力域组织、一处登记**：组件按能力域组织（[space-architecture §3](space-architecture.md#3-目录与能力域)）；新增视图只改本域模块与一处清单登记；由真实消费者驱动，不预建无消费者的插件框架。
-9. **性能基线与五态画廊看图验收**：保留增量投影订阅、`@legendapp/list` 虚拟列表、长历史分页、React 19 + React Compiler 全覆盖（禁止手写 `useMemo` / `useCallback` 与无 hook 的 `use*` 函数，仅在虚拟列表与大子树边界按需显式稳定回调）；视图懒加载；所有核心组件须接入 `F0R1` 开发期五态画廊（支持浅/深色、Grove/Ocean、中/英文、宽/窄视口切换），并在评审前基于真实浏览器渲染截图做视觉验收。
+9. **性能基线与五态画廊看图验收**：保留增量投影订阅、`@legendapp/list` 虚拟列表、长历史分页、React 19 + React Compiler 全覆盖（禁止手写 `useMemo` / `useCallback` 与无 hook 的 `use*` 函数，仅在虚拟列表与大子树边界按需显式稳定回调）；视图懒加载；所有核心组件须接入 `F0R1` 开发期五态画廊（支持 `Grove / Ember / Ocean` 浅色与纯黑暗黑、中/英文、宽/窄视口切换），并在评审前基于真实浏览器渲染截图做视觉验收。
 10. **动效分层**：组件内、组件间、空间三层各自负责，共享语义 Token 而不共享动画运行时（[space-architecture §10](space-architecture.md#10-动效分层)）。
 
 ## 3. 默认空间与核心交互（已全部确认，含议题 B–E 结论）
@@ -72,15 +72,17 @@ T3 存量前端的单体膨胀与目录失控是本准则的直接起因（基�
 
 ## 4. 视觉、主题、字体与技术基线（已收口）
 
-- **主题配色**：直接复用 `packages/shared/src/appearance/themePalettes.ts` 中的 **`Grove`（林间清绿，默认）** 与 **`Ocean`（海雾清蓝，可选）** 两款 61 色 OKLCH 双明暗主题（Web/Desktop/Mobile 共用）；退役其余内置旧主题与 OpenVSX / VS Code 主题导入（`F1i` 删除）。详值见 [DESIGN.md](DESIGN.md)。
-- **Bot 头像与空态视觉**：采用**透明底 PNG/WebP（方案 A）** + 等亮度 OKLCH 身份底衬，双尺度可读（`16–24px` 剪影、`32–64px` 细部），状态由外部徽标+文字表达；由用户经网页端 GPT 按 `.do-it/tmp/asset-inbox/prompts.md` 试样定调后批量落盘，运行时零生成。Worker 用中性线性图标。
+- **主题配色**：直接复用 `packages/shared/src/appearance/themePalettes.ts`——浅色提供 **`Grove`（林间清绿，默认）**、**`Ember`（暖纸书房，可选）**、**`Ocean`（海雾清蓝，可选）**；暗黑模式统一采用 **`T3_CODE_DARK_THEME_COLORS` 纯黑中性暗黑**（不做有色深绿/深棕/深蓝暗底）；退役其余内置旧主题与 OpenVSX / VS Code 主题导入（`F1i` 删除）。详值见 [DESIGN.md](DESIGN.md)。
+- **Bot 头像、空态与用户头像**：
+  - 一期以 `.do-it/tmp/asset-inbox/` 的 **12 位暖水粉邻居（`headshot` + `half-body` 双独立构图）** 为基线（后续按需扩充），支持自定义上传；落盘时由 SVG 母版轮廓内缩去边编译为透明 WebP（总计 `< 0.5 MB`）并配光学校准；浅色裸透明、纯黑暗黑衬极轻后置柔盘，不强裁发梢；空态/欢迎页直接由 `half-body` 立绘承载（具体摆位如居中对齐 Composer 正上方在 `F1a`/`F2` 实机敲定）；Worker 用中性线性图标；
+  - 用户在消息流中不重复贴头像；设置「关于我」默认类 Google 账号的姓名首字圆形字标，支持上传自定义头像（未来接入外部账号时支持同步）。
 - **字体**：一期本地打包中文字体——`Inter Variable` + `Noto Sans SC` 可变字体 8105 字子集（`cn-font-split` 切片）+ `JetBrains Mono Variable`；引用与长文懒加载 `LXGW WenKai Lite`；零 CDN；Windows 低分屏在 `F0R1` 实机校准。
 - **布局引擎**：Dockview 或 `react-resizable-panels`，由 `F0R1` 先行技术验证拍板并隔离在 `LayoutEngine` 适配器之后。
 - **依赖与借鉴边界**：保留 Tiptap（补 Bot 提及与中文输入法测试）、Markdown 管线、`@legendapp/list`、`@pierre/diffs`、Effect atoms、`gt-react`（运行时本地 JSON，仅保留中/英）；开发期五态画廊取代 Storybook。借鉴 Open Vetta 的连接式页签、左上描边框与 Git 版式（Apache-2.0，只借模式不抄源码），不引入 Bun 构建链、Module Federation、Jotai 或重型 DI。
 
-## 5. 待收口项（仅剩两项实测/实样）
+## 5. 待收口项（仅剩实现期验证项）
 
-| 项             | 内容                                                                                                    | 解锁/落点                                           |
-| -------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| 视觉实样       | Bot 透明底头像画风与欢迎/空态视觉在 `.do-it/tmp/asset-inbox/` 实图确认后生成完整 24 枚头像落盘          | `F1a`（初期可用占位轮廓先行）、`F2`（最终素材封板） |
-| 布局引擎 Spike | `F0R1` Wave 0 半天真 DOM 实测 Dockview vs `react-resizable-panels`，结论回填 `space-architecture.md` §6 | `F0R1` Wave 1                                       |
+| 项             | 内容                                                                                                    | 解锁/落点                   |
+| -------------- | ------------------------------------------------------------------------------------------------------- | --------------------------- |
+| 头像落盘与摆位 | 将 `.do-it/tmp/asset-inbox/` 12 位邻居去边编译为透明 WebP 落盘，并在实机画廊精调 `half-body` 居中摆位   | `F1a`（首次接入）、`F2`精修 |
+| 布局引擎 Spike | `F0R1` Wave 0 半天真 DOM 实测 Dockview vs `react-resizable-panels`，结论回填 `space-architecture.md` §6 | `F0R1` Wave 1               |

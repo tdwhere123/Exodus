@@ -13,7 +13,7 @@
    - **全局架构审计、核心算法收尾优化与后端终验封板（`B13`，已完成）**：等后端核心骨架全部跑通后，执行一次跨模块全局架构/简洁度双评审审计、回看并优化需要二次精炼的核心算法与零 T3 回流复审，再在**同一最终候选 SHA** 上完成调试检查条、隔离并存启动、真实 Pi 全旅程 E2E 与全仓串行终验门禁，封板后端阶段（历史封板代码 `1d8bf10d`）。
    - **规范协议重整、三段式环境真相架构、统一拓扑与扩展基座（`B13R1` 已完成、`B13R2` 进行中）**：在 `B15`/`B16`/`F0R` 之前执行两张顺序架构卡，不背历史兼容包袱——`B13R1` 落地全类型化命令目录与单入口人类写边界、领域 RPC 分组（清除 249-RPC 总合并与前缀切割）、§5 `ResourceRef`、细腰端口包 `packages/observation-core` 与外部连接器（`packages/connectors/*`）/本机传感（`host/perception/`）/纯环境事实层（`observation/`）三段解耦、三条反向依赖切断与二期 Alaya/MCP/Provider 扩展接缝；`B13R2` 撤掉三层 `exodus/` 产品壳并按 12+2 个统一领域前缀重整 `contracts`/`client-runtime`/`server` 及 `test/` 镜像、拆解核心多权威单体与 113 文件 `client-runtime/src/state/`、清理驱动归属，并升级 `check-repository-structure.mjs` 以全覆盖 11 级服务端 DAG 与递归允许前缀锁死架构。
    - **前端设计引出的后端回补（`B15–B17`）**：`B15` 落地 Worker 与 Bot 身份分离后的派发、完成回报、提问路由、准入阻塞审批与 Automation 报告送达；`B16` 新增会话阅读游标；`B17` 在 `F1i` 移除前端使用方后退役原生编程线程遗留路径。
-2. **前端阶段（`F0 → F0R1 → F0R2 → F1a–F1i → F2`）**：F0 定稿以 Space 为基础的产品架构、信息架构、议题 B–E 与 [DESIGN.md](../ui-ux/DESIGN.md)（直接复用 `Grove` / `Ocean` 61 色 OKLCH，[ui-ux](../ui-ux/README.md)、[space-architecture](../ui-ux/space-architecture.md)）；`F0R1` 在 `B13R2` 后建立 Space 壳层底座、中文字体切片、核心 `components/ui/` 原语翻新、视觉样板与开发期五态画廊并清删纯包袱；`F0R2` 立住 `InteractionTarget`/草稿权威、抽取 7 大可复用内核并落盘前端结构守卫；`F1a–F1i` 按能力域实现并随卡替代，`F1i` 切换默认外壳并删除旧 ADE 外壳与淘汰主题；`F2` 完成视觉精修、终稿素材落盘与前端全局审计封板。
+2. **前端阶段（`F0 → F0R1 → F0R2 → F1a–F1i → F2`）**：F0 定稿以 Space 为基础的产品架构、信息架构、议题 B–E 与 [DESIGN.md](../ui-ux/DESIGN.md)（浅色 `Grove / Ember / Ocean` + 纯黑暗黑 + 12 位邻居双构图头像，[ui-ux](../ui-ux/README.md)、[space-architecture](../ui-ux/space-architecture.md)）；`F0R1` 在 `B13R2` 后建立 Space 壳层底座、中文字体切片、核心 `components/ui/` 原语翻新、视觉样板与开发期五态画廊并清删纯包袱；`F0R2` 立住 `InteractionTarget`/草稿权威、抽取 7 大可复用内核并落盘前端结构守卫；`F1a–F1i` 按能力域实现并随卡替代，`F1i` 切换默认外壳并删除旧 ADE 外壳与淘汰主题；`F2` 完成视觉精修、头像摆位与素材终校及前端全局审计封板。
 3. **二期及远期**：Alaya 多模态关联记忆、Exodus Connect 自有部署与移动端重塑、外部程序化资源/设备/世界接口，见 [backlog.md](backlog.md)。
 
 ## 2. 卡片总表
@@ -78,7 +78,7 @@ F0（定稿）+ B13R2 ─→ F0R1 ─→ F0R2 ─┬─→ F1a ─┬─→ F1b 
                                    └─────── F1a–F1h ──────────┴─→ F1i ─→ B17 ─→ F2（另需素材终稿）
 ```
 
-- **前端设计门与画廊样板**：`F0` 已完成议题 B–E 与 [DESIGN.md](../ui-ux/DESIGN.md)（复用 `Grove` / `Ocean` 61 色 OKLCH）；`F0R1` 先立视觉原语、样板页与开发期五态画廊，后续 `F1a–F1i` 严格复用原语，每张涉及界面的卡均需经浏览器真实截图完成看图审美验收。
+- **前端设计门与画廊样板**：`F0` 已完成议题 B–E 与 [DESIGN.md](../ui-ux/DESIGN.md)（浅色 `Grove / Ember / Ocean` + 纯黑暗黑 + 12 位邻居双构图头像）；`F0R1` 先立视觉原语、样板页与开发期五态画廊，后续 `F1a–F1i` 严格复用原语，每张涉及界面的卡均需经浏览器真实截图完成看图审美验收。
 
 - **单切片时长与变更预算（防长跑失控与评审返工）**：
   - 单个语义实现切片按 **15–25 分钟编码、≤30 分钟拿到定向检查结果**规划；需人工理解的有效语义增删目标 **≤800 行，超过 1,200 行或同时横跨两个复杂子系统必须在卡前再切薄**。
@@ -112,7 +112,7 @@ F0（定稿）+ B13R2 ─→ F0R1 ─→ F0R2 ─┬─→ F1a ─┬─→ F1b 
 | **② 前端硬状态机**         | **`codex` · `gpt-6.2-sol` · `reasoningEffort: high`**                                                                                                                                                                                                     | 布局引擎 spike 与适配器、InteractionTarget/草稿、Presence/注意力汇总、跨段虚拟滚动与阅读游标、队列暂停竞态、Room 逐收件人终态、文件编辑冲突。                                                                          |
 | **③ 常规业务拼装与内核**   | **优先 `antigravity_2`（`AGY2`）**· `gemini-4-hydrogen` · `thought_level: xhigh`（回退 `AGY1`）                                                                                                                                                           | 7 大可复用内核抽取、严守 `F0R1` 原语的业务视图/设置/D24 次级视图拼装。                                                                                                                                                 |
 | **④ 机械删除、守卫与门禁** | **优先 `antigravity_2`（`AGY2`）**· `gemini-4-hydrogen` · `thought_level: high`（回退 `AGY1`）                                                                                                                                                            | 替代 `grok` 承担删包袱、`F1i` 删旧壳、结构白名单、i18n/knip 收缩与 `F2` 串行全量门禁。                                                                                                                                 |
-| **⑤ 视觉与代码双轨评审**   | 代码红线：**`codex` · `gpt-6.2-astra` · `reasoningEffort: high`**（`F2` `xhigh`）<br>看图审美 + 语义：**小任务量且非 Opus 主笔优先 `AGY1` · `claude-opus-5-5` (`high`)**；**大任务量 / 多视图 / Opus 主笔交叉回避用 `AGY2/1` · `gemini-4-neon` (`high`)** | **前端评审绝不只看 diff**：须在开发期五态画廊 + 隔离浏览器导出 `Grove`/`Ocean` × 浅/深 × 宽/窄屏真实渲染截图做看图挑刺，并与主笔交叉回避自审。                                                                         |
+| **⑤ 视觉与代码双轨评审**   | 代码红线：**`codex` · `gpt-6.2-astra` · `reasoningEffort: high`**（`F2` `xhigh`）<br>看图审美 + 语义：**小任务量且非 Opus 主笔优先 `AGY1` · `claude-opus-5-5` (`high`)**；**大任务量 / 多视图 / Opus 主笔交叉回避用 `AGY2/1` · `gemini-4-neon` (`high`)** | **前端评审绝不只看 diff**：须在开发期五态画廊 + 隔离浏览器导出浅色（`Grove / Ember / Ocean`）+ 纯黑暗黑 × 宽/窄屏真实渲染截图做看图挑刺，并与主笔交叉回避自审。                                                        |
 | **⑥ 视觉素材制作**         | 协调者维护 `.do-it/tmp/asset-inbox/prompts.md`，用户用网页端 GPT 生成后放入 `asset-inbox/`，共同看图定调再落盘                                                                                                                                            | 透明底 Bot 头像库与空态/欢迎页视觉，设计期产制、运行时零生成。                                                                                                                                                         |
 
 ### 4.2 重构重组期流程：卡前算法/清旧拆解 → 自绿分片 → 单评审一轮红线快检 → 分层快门禁

@@ -1,6 +1,6 @@
 ---
 name: soft-skill
-description: "Repository-local calm surface & 3-layer motion choreographer for Exodus, aligned with DESIGN.md §5 (Grove/Ocean OKLCH, fast restrained easing, zero decorative loops, strict reduced-motion)."
+description: "Repository-local calm surface & 3-layer motion choreographer for Exodus, aligned with DESIGN.md §5 (Grove/Ember/Ocean light + pure-black dark, fast restrained easing, zero decorative loops, strict reduced-motion)."
 ---
 
 # Exodus Calm Surface & Motion Choreographer (`soft-skill`)
@@ -28,5 +28,5 @@ Share semantic duration and easing tokens across layers; never couple layers int
 
 ## 3. Quiet Materiality & Elevation
 
-- Keep `Grove` / `Ocean` surfaces calm and matte: `1px solid var(--border)` hairlines define structure; reserve subtle diffuse shadows strictly for true overlays (Companion Card, popovers, dialogs, right-click menus) and light-mode Composer lift.
+- Keep Light (`Grove` / `Ember` / `Ocean`) and pure-black Dark surfaces calm and matte: `1px solid var(--border)` hairlines define structure; reserve subtle diffuse shadows strictly for true overlays (Companion Card, popovers, dialogs, right-click menus) and light-mode Composer lift.
 - Hover feedback stays subtle (`≤1–2px` shift or soft surface tint via theme tokens) — never dramatic card lifting, magnetic cursor pulling, or 3D tilt effects.

@@ -12,7 +12,7 @@ Exodus 正在从 DSH 实现整体改造为 **T3 Code 固定版 fork + Pi 唯一 
 | [specs/rich-content.md](specs/rich-content.md)                      | 富内容三层分工、`exodus_ui` 组件、动作重验、`html_render` 加固                                                            |
 | [ui-ux/README.md](ui-ux/README.md)                                  | 前端：已确定的约束、十条前端工程准则、默认空间与核心交互（含议题 B–E 定稿）、视觉与素材状态                               |
 | [ui-ux/space-architecture.md](ui-ux/space-architecture.md)          | 前端 Space、容器、视图、资源引用、交互目标、Presence、注意力、动效分层与结构守卫契约                                      |
-| [ui-ux/DESIGN.md](ui-ux/DESIGN.md)                                  | 前端视觉与交互设计契约：`Grove`/`Ocean` 61 色 OKLCH、离线中文字体管线、字阶、空间比例、三层动效与素材规范                 |
+| [ui-ux/DESIGN.md](ui-ux/DESIGN.md)                                  | 前端视觉与交互设计契约：浅色 `Grove / Ember / Ocean` + 纯黑暗黑、离线中文字体、字阶、空间比例、三层动效与邻居头像规范     |
 | [plans/README.md](plans/README.md)                                  | 路线图、卡片总表与状态、依赖与并行车道、**编排规则**（含前端五轨与看图评审）、卡片模板                                    |
 | [plans/acceptance.md](plans/acceptance.md)                          | 验收场景与证据记录                                                                                                        |
 | [plans/backlog.md](plans/backlog.md)                                | T3 继承功能登记表、Alaya 二期、ui-craft 候选、其他后置                                                                    |

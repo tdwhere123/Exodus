@@ -18,7 +18,7 @@ Room：
 ## 范围内
 
 - **Room 视图与房间信息卡**（`exodus/conversation/room/`）：
-  - 高频**房间信息卡**（与单 Bot 伴侣卡同构）：成员列表、Coordinator 标识、挂载项目与各成员实时运行态；
+  - 高频**房间信息卡**（与单 Bot 伴侣卡同构）：成员列表（空态/信息卡可轻呈成员 `half-body` 合影，叠放标识用 `headshot`）、Coordinator 标识、挂载项目与各成员实时运行态；
   - 低频管理（通讯录右键 / 信息卡 `…`）：新建 Room、添加成员、移除成员（说明停止活跃运行）、更换 Coordinator（移除 Coordinator 必选继任者）、挂载/取消挂载项目。
 - **收件人行与逐收件人状态**（`exodus/conversation/room/delivery/` + `interaction/` 收件人扩展位）：
   - 收件人行默认 `→ Coordinator`，`@` 后显所选成员；无有效 Coordinator 时禁用无 `@` 发送并说明原因；

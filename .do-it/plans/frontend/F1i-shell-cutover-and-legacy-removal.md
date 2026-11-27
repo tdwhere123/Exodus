@@ -16,7 +16,7 @@
 - **删除旧外壳、D 桶与退役能力（纯机械删除单独提交）**：
   - 旧外壳与状态：`ChatView`（含 `.logic`）、`ChatComposer` 外壳、`composerDraftStore`、`rightPanelStore`、`RightPanelTabs`、`RightPanelSheet`、`Sidebar` 与 `components/sidebar/`、`AppSidebarLayout`、`ThreadRouteView`、旧 `MessagesTimeline` 编排、`components/ui/{sidebar,wizard,panel-tab-close-button}.tsx` 等旧业务伪原语；
   - 旧工具条与侧聊：`BranchToolbar*`、`GitActionsControl` 默认外壳、Side Chat 与 `useSideChat`/`SideThreadPane`；
-  - 其他旧件与淘汰主题：旧 `CommandPalette`、旧 `SettingsPanels` 外壳、`closedViewStore`、`reopenClosedView`、`uiStateStore`、`threadSelectionStore`、旧欢迎页与 `FirstRunGate`、OpenVSX / VS Code 主题导入（`vscodeThemeImport.ts` 及相关入口）与非 `Grove`/`Ocean` 的旧内置 Web 主题配置（确认移动端 `MOBILE_DEFAULT_THEME_ID` 兼容白名单不受破坏）；
+  - 其他旧件与淘汰主题：旧 `CommandPalette`、旧 `SettingsPanels` 外壳、`closedViewStore`、`reopenClosedView`、`uiStateStore`、`threadSelectionStore`、旧欢迎页与 `FirstRunGate`、OpenVSX / VS Code 主题导入（`vscodeThemeImport.ts` 及相关入口）与非 `Grove`/`Ember`/`Ocean`（浅色）+ 纯黑暗黑的旧内置 Web 主题配置（确认移动端 `MOBILE_DEFAULT_THEME_ID` 兼容白名单不受破坏）；
   - 原生编程线程前端使用方：`ScheduledTasksSettings` 线程选项、`ThreadPullRequestsPanel`、`useLinkedPullRequestActions`。
 - **样式、i18n 与依赖收口**：清零 `index.css` 废弃变量与 T3 旧样式；`gt generate` 剪除死键，locale 只留 `zh` 与 `en`；删除仅剩旧壳使用的依赖；删除废弃旧测试、改写有效测试。
 

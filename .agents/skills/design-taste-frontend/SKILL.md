@@ -1,6 +1,6 @@
 ---
 name: design-taste-frontend
-description: "Repository-local anti-slop frontend craft skill for Exodus, aligned with DESIGN.md (Grove/Ocean 61-role OKLCH themes, serene Space chrome, offline CJK typography, and zero marketing-page bloat)."
+description: "Repository-local anti-slop frontend craft skill for Exodus, aligned with DESIGN.md (Grove/Ember/Ocean light OKLCH + neutral pure-black dark mode, serene Space chrome, offline CJK typography, and zero marketing-page bloat)."
 ---
 
 # Exodus Frontend Craft Skill (`design-taste-frontend`)
@@ -10,7 +10,7 @@ description: "Repository-local anti-slop frontend craft skill for Exodus, aligne
 
 ## 1. Visual Identity & Core Palette
 
-- **Single Color Authority:** Consume `packages/shared/src/appearance/themePalettes.ts` (`GROVE_THEME` default + `OCEAN_THEME` optional, both Light and Dark across 61 OKLCH roles) plus the thin Exodus extensions in `DESIGN.md §2` (`--ex-spine-*`, muted Diff tokens, 8 equal-luminance OKLCH transparent-avatar backings). Never invent raw hex colors or per-page palettes in feature views.
+- **Single Color Authority:** Consume `packages/shared/src/appearance/themePalettes.ts` — Light themes `GROVE_THEME.colors` (default), `EMBER_THEME.colors` (warm paper), `OCEAN_THEME.colors` (cool mist), and the single neutral pure-black Dark mode (`T3_CODE_DARK_THEME_COLORS`, `#000000/#0a0a0a/#111111`; never tinted dark green/brown/navy), plus the thin Exodus extensions in `DESIGN.md §2` (`--ex-spine-*`, muted Diff tokens, dark-only `--ex-avatar-backdrop`). Never invent raw hex colors or per-page palettes in feature views.
 - **Atmosphere:** Airy, calm, restrained personal digital space. Hierarchy comes from subtle surface elevation steps and `1px solid var(--border)` hairlines — **never** heavy drop shadows, neon glows, AI purple-blue gradients, `border-2`, or muddy frosted glass over textures.
 - **Work Surfaces Stay Opaque & Quiet:** Message flow, Composer, code blocks, Diff, tables, and terminals are always clean opaque surfaces with zero brush texture, zero film grain, and zero background artwork behind text.
 - **Zero-Project Purity:** Non-project conversations display zero coding chrome (no file/Diff/Git/terminal/branch controls).
@@ -41,8 +41,8 @@ description: "Repository-local anti-slop frontend craft skill for Exodus, aligne
 
 ## 5. Pre-Submission Check
 
-- [ ] Uses only `Grove`/`Ocean` semantic tokens and `components/ui/` variants (zero hardcoded hex/rgb in views).
+- [ ] Uses only `DESIGN.md` semantic tokens (Light `Grove`/`Ember`/`Ocean` + pure-black Dark) and `components/ui/` variants (zero hardcoded hex/rgb in views).
 - [ ] Top bar remains serene and empty when idle; no stray utility icons added to shell or conversation headers.
 - [ ] Respects React 19 Compiler rules, `@exodus/client-runtime/*` state authority, and zero-wake browsing invariants.
-- [ ] All five states (normal, loading, empty, error, interactive) verified in dev gallery across `Grove`/`Ocean` × Light/Dark.
+- [ ] All five states (normal, loading, empty, error, interactive) verified in dev gallery across Light (`Grove`/`Ember`/`Ocean`) + pure-black Dark.
 - [ ] Honors `prefers-reduced-motion`, keyboard focus order, Chinese IME composition safety, and zero emojis.

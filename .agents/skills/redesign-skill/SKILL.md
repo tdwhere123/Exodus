@@ -1,6 +1,6 @@
 ---
 name: redesign-skill
-description: "Repository-local Exodus UI visual QA, real-screenshot audit, and detail polish skill, used by visual reviewers (Opus 5.5 / Neon) and F2 polish passes against DESIGN.md (Grove/Ocean OKLCH)."
+description: "Repository-local Exodus UI visual QA, real-screenshot audit, and detail polish skill, used by visual reviewers (Opus 5.5 / Neon) and F2 polish passes against DESIGN.md (Grove/Ember/Ocean light + pure-black dark)."
 ---
 
 # Exodus UI Visual Audit & Detail Polish Skill (`redesign-skill`)
@@ -12,7 +12,7 @@ description: "Repository-local Exodus UI visual QA, real-screenshot audit, and d
 
 Before approving or polishing any frontend slice, capture real rendered screenshots in the isolated app (`test-exodus-app`) and the dev five-state gallery (`exodus/gallery/`):
 
-1. **Theme Matrix:** `Grove` Light (default) + `Grove` Dark + `Ocean` Light + `Ocean` Dark.
+1. **Theme Matrix:** `Grove` Light (default) + `Ember` Light + `Ocean` Light + pure-black neutral Dark (`T3_CODE_DARK_THEME_COLORS`).
 2. **Viewport Matrix:** Desktop wide (`1440×900`) + narrow desktop / split state (verifying conversation retains ≥`380–420px` and left-edge spine hides below `560px`).
 3. **State Matrix:** Normal, loading skeleton, empty, error, and key interactive states (hovering bottom-corner cluster, hovering left-edge spine, Companion Card open, right-click menu, Composer paused queue bar).
 
@@ -25,7 +25,7 @@ Inspect every screenshot and rendered DOM tree against these concrete checks:
    - Have settings, background work, activity, automation, and search stayed out of the top chrome?
    - Does the conversation header stay minimal (name + optional project pill, zero extra icon clutter)?
 2. **Surface Hierarchy & Hairline Discipline:**
-   - Are surfaces cleanly separated by `Grove`/`Ocean` OKLCH luminance steps and `1px solid var(--border)` rather than heavy shadows or boxed SaaS cards?
+   - Are surfaces cleanly separated by `DESIGN.md` luminance steps (Light `Grove`/`Ember`/`Ocean` or pure-black neutral Dark) and `1px solid var(--border)` rather than heavy shadows or boxed SaaS cards?
    - Are work surfaces (messages, Composer, code, Diff, terminal) 100% opaque with zero texture bleed or blurry glass?
    - Do right-panel connected tabs seamlessly merge into the top-left bordered panel frame without double borders or pixel jitter?
 3. **Chinese / Mixed Typography & Numeric Alignment:**
