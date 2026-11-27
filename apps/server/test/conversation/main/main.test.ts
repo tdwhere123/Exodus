@@ -932,6 +932,7 @@ describe("main runtime unit and control contracts", () => {
             sql: Option.some(sql),
             admission: {
               admit: baseAdmission.admit,
+              admitInternal: baseAdmission.admitInternal,
               admitWithNativeControl: (envelope, prepare, execute) =>
                 baseAdmission.admitWithNativeControl!(envelope, prepare, (intent) =>
                   execute(intent).pipe(

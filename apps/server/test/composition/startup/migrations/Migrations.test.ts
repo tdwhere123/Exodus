@@ -1926,6 +1926,14 @@ describe("migration 019 worker dispatch and automation reports", () => {
             owner_kind, owner_id, status, version, created_at, updated_at
           ) VALUES ('sub-report', 'webhook', 'target', 'creds', 'all', 'user_private', 'user', 'active', 1, ${now}, ${now})
         `;
+        const botWorkerRuleAction = JSON.stringify({
+          schemaVersion: 1,
+          executorKind: "bot_worker",
+          toolIds: [],
+          audience: { kind: "user_private" },
+          subject: "Inspect observation",
+          params: {},
+        });
         yield* sql`
           INSERT INTO exodus_observation_rules (
             rule_id, subscription_id, executor_kind, responsible_bot_id, report_target_conversation_id,
@@ -1933,7 +1941,7 @@ describe("migration 019 worker dispatch and automation reports", () => {
             max_wakes_per_window, quota_window_ms, status, version, created_at, updated_at
           ) VALUES (
             'rule-report', 'sub-report', 'bot_worker', 'bot-1', 'conv-main',
-            'user', ${observationRuleAction}, 0, 0, 1, 60000, 'active', 1, ${now}, ${now}
+            'user', ${botWorkerRuleAction}, 0, 0, 1, 60000, 'active', 1, ${now}, ${now}
           )
         `;
         yield* sql`

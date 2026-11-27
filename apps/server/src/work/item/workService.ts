@@ -155,7 +155,6 @@ const make = Effect.gen(function* () {
       : Result.succeed(undefined);
   });
 
-  type PrepareError = Effect.Error<ReturnType<typeof prepareWorkerExecution>>;
   type PrepareContext = Effect.Services<ReturnType<typeof prepareWorkerExecution>>;
   const runtime = yield* Effect.context<PrepareContext>();
 
@@ -289,75 +288,54 @@ const make = Effect.gen(function* () {
     return yield* admission.admit(
       envelope,
       Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const [attempt] = yield* sql<{
-          readonly workItemId: string;
-          readonly childThreadId: string;
-          readonly phase: string;
+        const tx = yield* SqlClient.SqlClient;
+        const [request] = yield* tx<{
           readonly status: string;
-          readonly requestPayloadJson: string | null;
-          readonly itemPayloadJson: string | null;
+          readonly payload: string;
+          readonly nodeId: string;
         }>`
-          SELECT attempt.work_item_id AS workItemId, attempt.child_thread_id AS childThreadId,
-                 attempt.phase AS phase, request.status AS status,
-                 request.payload_json AS requestPayloadJson, item.payload_json AS itemPayloadJson
-          FROM exodus_work_attempts AS attempt
+          SELECT request.status, request.payload_json AS payload, request.node_id AS nodeId
+          FROM orchestration_v2_projection_runtime_requests AS request
+          JOIN exodus_work_attempts AS attempt ON attempt.child_thread_id = request.thread_id
           JOIN exodus_work_items AS work ON work.work_item_id = attempt.work_item_id
-          LEFT JOIN orchestration_v2_projection_runtime_requests AS request
-            ON request.thread_id = attempt.child_thread_id AND request.request_id = ${payload.runtimeRequestId}
-          LEFT JOIN orchestration_v2_projection_turn_items AS item
-            ON item.thread_id = attempt.child_thread_id AND item.turn_item_id = (
-              SELECT item2.turn_item_id
-              FROM orchestration_v2_projection_turn_items AS item2
-              WHERE item2.thread_id = attempt.child_thread_id
-                AND json_extract(item2.payload_json, '$.type') = 'runtime.request.resolved'
-                AND json_extract(item2.payload_json, '$.requestId') = ${payload.runtimeRequestId}
-              ORDER BY item2.ordinal DESC
-              LIMIT 1
-            )
-          WHERE attempt.attempt_id = ${payload.attemptId}
-            AND work.current_attempt_id = ${payload.attemptId}
-            AND work.work_item_id = ${payload.workItemId}
+          JOIN exodus_execution_bindings AS binding ON binding.binding_id = attempt.binding_id
+          WHERE request.runtime_request_id = ${payload.runtimeRequestId}
+            AND request.thread_id = ${payload.childThreadId}
+            AND attempt.attempt_id = ${payload.attemptId}
+            AND attempt.work_item_id = ${payload.workItemId}
+            AND (request.status = 'resolved' OR (
+              request.status = 'pending' AND work.current_attempt_id = attempt.attempt_id
+              AND attempt.phase <> 'result_committed'
+              AND work.status IN ('open', 'running', 'waiting') AND binding.status = 'valid'
+            ))
+            AND ${
+              payload.response.kind === "user_input"
+                ? tx`request.kind = 'user_input'`
+                : tx`request.kind NOT IN ('user_input', 'dynamic_tool_call', 'auth_refresh')`
+            }
         `;
-        if (
-          attempt === undefined ||
-          attempt.childThreadId !== payload.childThreadId ||
-          attempt.requestPayloadJson === null ||
-          (attempt.status === "pending" && attempt.phase === "result_committed") ||
-          (attempt.status !== "pending" && attempt.status !== "resolved")
-        ) {
-          return yield* Effect.fail(invalidated);
-        }
-        const request = yield* decodeRuntimeRequestPayload(attempt.requestPayloadJson).pipe(
-          Effect.mapError(() => internalFault),
-        );
-        if (request.kind === "dynamic_tool_call" || request.kind === "auth_refresh") {
-          return yield* Effect.fail(invalidated);
-        }
-        if (payload.response.kind === "approval" ? request.kind === "user_input" : request.kind !== "user_input") {
-          return yield* Effect.fail(unavailable);
-        }
-        const resolvedItem =
-          attempt.itemPayloadJson === null
-            ? undefined
-            : yield* decodeTurnItemPayload(attempt.itemPayloadJson).pipe(
-                Effect.mapError(() => internalFault),
-              );
-        const alreadyResolved = attempt.status === "resolved";
-        if (
-          alreadyResolved &&
-          !(yield* isIdenticalResolvedReplay(
-            request,
-            resolvedItem,
-            payload.response.kind === "approval"
-              ? { decision: payload.response.decision, feedback: payload.response.feedback }
-              : {
-                  answers: payload.response.answers,
-                  attachmentsByQuestionId: payload.response.attachmentsByQuestionId,
-                },
-          ))
-        ) {
-          return yield* Effect.fail(invalidated);
+        if (request === undefined) return yield* Effect.fail(invalidated);
+        const alreadyResolved = request.status === "resolved";
+        if (alreadyResolved) {
+          const resolved = yield* decodeRuntimeRequestPayload(request.payload).pipe(
+            Effect.mapError(() => internalFault),
+          );
+          const [row] = yield* tx<{ readonly payload: string }>`
+            SELECT payload_json AS payload FROM orchestration_v2_projection_turn_items
+            WHERE thread_id = ${payload.childThreadId} AND node_id = ${request.nodeId}
+              AND type = 'user_input_request'
+              AND json_extract(payload_json, '$.requestId') = ${payload.runtimeRequestId}
+            ORDER BY ordinal LIMIT 1
+          `;
+          const item =
+            row === undefined
+              ? undefined
+              : yield* decodeTurnItemPayload(row.payload).pipe(
+                  Effect.mapError(() => internalFault),
+                );
+          const { kind: _kind, ...response } = payload.response;
+          if (!(yield* isIdenticalResolvedReplay(resolved, item, response)))
+            return yield* Effect.fail(invalidated);
         }
         return {
           value: {
@@ -387,7 +365,7 @@ const make = Effect.gen(function* () {
 
   const retryWork = Effect.fn("WorkService.retry")(function* (
     envelope: CommandEnvelope<typeof WorkRetryCommand>,
-  ): Effect.fn.Return<CommandReceipt<typeof WorkRetryCommand>, CommandError | PrepareError> {
+  ): Effect.fn.Return<CommandReceipt<typeof WorkRetryCommand>, CommandError> {
     const replay = yield* resolveReceipt(envelope);
     if (replay !== undefined) return replay;
     const payload = yield* decode(RetryWorkPayload, envelope);

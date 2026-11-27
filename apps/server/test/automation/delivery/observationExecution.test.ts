@@ -11,7 +11,6 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { GrantSourceDisclosureCommand } from "@exodus/contracts/automation";
 import { ThinObservationWakeHeader } from "@exodus/contracts/observation";
-import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -32,6 +31,7 @@ import {
   layerAutomationGrants,
 } from "../../../src/automation/grant/automationGrants.ts";
 import { makeObservationExecution } from "../../../src/automation/delivery/observationExecution.ts";
+import type { StartWorkerRequest } from "../../../src/work/item/workService.ts";
 import {
   createRuleInTx,
   createSubscriptionInTx,
@@ -172,11 +172,11 @@ it.effect("settles pending execution for an uninstalled source with a durable st
 it.effect("prunes expired members before proposing a detached Worker with a thin prompt", () =>
   Effect.gen(function* () {
     const { sql, rule, record } = yield* fixture();
-    const calls: CommandEnvelope[] = [];
+    const calls: StartWorkerRequest[] = [];
     const execution = makeObservationExecution({
       work: {
-        startWorker: (envelope) =>
-          Effect.sync(() => calls.push(envelope)).pipe(
+        startWorker: (request) =>
+          Effect.sync(() => calls.push(request)).pipe(
             Effect.andThen(Effect.fail({ _tag: "configuration_unavailable" } as const)),
           ),
       },
@@ -197,7 +197,7 @@ it.effect("prunes expired members before proposing a detached Worker with a thin
       explicitSources: [second.event.sourceRef],
       responsibleBotId: botId,
     });
-    const { prompt } = calls[0]!.payload as { prompt: string };
+    const { prompt } = calls[0]!.payload;
     const header = yield* decodeThinObservationWakeHeaderEffect(prompt);
     expect(header.eventIds).toEqual([second.event.eventId]);
     expect(prompt).not.toContain(first.event.eventId);
@@ -265,12 +265,12 @@ it.effect.each(["subscription", "exact", "first_member_only"] as const)(
       let calls = 0;
       yield* makeObservationExecution({
         work: {
-          startWorker: (envelope, actor) =>
+          startWorker: (request, actor) =>
             Effect.gen(function* () {
               calls++;
               if (actor.kind !== "automation")
                 return yield* Effect.die("Expected automation actor");
-              const { prompt } = envelope.payload as { prompt: string };
+              const { prompt } = request.payload;
               const header = decodeThinObservationWakeHeaderSync(prompt);
               expect(header.disclosureIds).toEqual([disclosureId]);
               const authority = yield* sql

@@ -55,6 +55,11 @@ describe("WorkItem persistence", () => {
     Effect.gen(function* () {
       const sql = yield* setup;
       const audienceJson = JSON.stringify({ kind: "bot_private", botId: "bot-1" });
+      yield* sql`
+        INSERT INTO exodus_bots (
+          bot_id, name, identity_color, lifecycle, is_main, version, created_at, updated_at
+        ) VALUES ('bot-2', 'Cedar', 'amber', 'active', 0, 1, ${timestamp}, ${timestamp})
+      `;
 
       yield* sql`
         INSERT INTO exodus_work_items (
@@ -105,7 +110,11 @@ describe("WorkItem persistence", () => {
         UPDATE exodus_work_items SET origin_binding_id = 'bind-other' WHERE work_item_id = 'work-1'
       `);
       yield* Effect.flip(sql`
-        UPDATE exodus_work_items SET origin_initiator_kind = 'bot', origin_initiator_bot_id = 'bot-1'
+        UPDATE exodus_work_items SET origin_initiator_bot_id = 'bot-2'
+        WHERE work_item_id = 'work-1'
+      `);
+      yield* Effect.flip(sql`
+        UPDATE exodus_work_items SET origin_initiator_kind = 'automation', origin_initiator_bot_id = NULL
         WHERE work_item_id = 'work-1'
       `);
       yield* Effect.flip(sql`

@@ -9,6 +9,8 @@ import {
   CurrentExecutionBinding,
   ExecutionBindingProjection,
 } from "@exodus/contracts/protocol/identity";
+import type { ProjectGrantRequest } from "@exodus/contracts/access";
+import type { AutomationReportProjection } from "@exodus/contracts/automation";
 import { BotModelReadiness, BotSkillConfig } from "@exodus/contracts/bot";
 import {
   ChapterAnchorProjection,
@@ -148,6 +150,8 @@ const snapshot = (
     readonly roomMembers?: ReadonlyArray<RoomMember>;
     readonly roomMessages?: ReadonlyArray<RoomMessage>;
     readonly recipientDeliveries?: ReadonlyArray<RecipientDelivery>;
+    readonly projectGrantRequests?: ReadonlyArray<ProjectGrantRequest>;
+    readonly automationReports?: ReadonlyArray<AutomationReportProjection>;
   } = {},
 ) =>
   decodeItem({
@@ -174,6 +178,8 @@ const snapshot = (
       ...(entities.recipientDeliveries === undefined
         ? {}
         : { recipientDeliveries: entities.recipientDeliveries }),
+      projectGrantRequests: entities.projectGrantRequests ?? [],
+      automationReports: entities.automationReports ?? [],
     },
   });
 

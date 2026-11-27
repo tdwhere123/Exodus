@@ -16,6 +16,9 @@ const now = "2026-11-28T00:00:00.000Z";
 const decodeRequest = Schema.decodeUnknownSync(ProjectGrantRequest);
 const encodeRequest = Schema.encodeSync(ProjectGrantRequest);
 const decodeEnvelope = Schema.decodeUnknownSync(CommandEnvelope);
+const decodeApprovePayload = Schema.decodeSync(ApproveProjectGrantRequestPayload);
+const decodeRejectPayload = Schema.decodeSync(RejectProjectGrantRequestPayload);
+const isProjectGrantRequestCommand = Schema.is(ProjectGrantRequestCommand);
 
 it("enforces ProjectGrantRequest invariants for worker dispatch and main project switch", () => {
   const workerPending = decodeRequest({
@@ -61,11 +64,11 @@ it("registers project-grant approval and rejection commands in CommandEnvelope",
     ApproveProjectGrantRequestCommand,
     RejectProjectGrantRequestCommand,
   ]);
-  const approvePayload = Schema.decodeUnknownSync(ApproveProjectGrantRequestPayload)({
+  const approvePayload = decodeApprovePayload({
     requestId: "grant-req-1",
     expectedVersion: 1,
   });
-  const rejectPayload = Schema.decodeUnknownSync(RejectProjectGrantRequestPayload)({
+  const rejectPayload = decodeRejectPayload({
     requestId: "grant-req-1",
     expectedVersion: 1,
     reason: "Access denied by user",
@@ -74,16 +77,14 @@ it("registers project-grant approval and rejection commands in CommandEnvelope",
   const approveEnvelope = decodeEnvelope({
     requestId: "req-grant-approve",
     command: ApproveProjectGrantRequestCommand,
-    expectedVersion: 1,
     payload: approvePayload,
   });
   const rejectEnvelope = decodeEnvelope({
     requestId: "req-grant-reject",
     command: RejectProjectGrantRequestCommand,
-    expectedVersion: 1,
     payload: rejectPayload,
   });
 
-  assert.isTrue(Schema.is(ProjectGrantRequestCommand)(approveEnvelope));
-  assert.isTrue(Schema.is(ProjectGrantRequestCommand)(rejectEnvelope));
+  assert.isTrue(isProjectGrantRequestCommand(approveEnvelope));
+  assert.isTrue(isProjectGrantRequestCommand(rejectEnvelope));
 });

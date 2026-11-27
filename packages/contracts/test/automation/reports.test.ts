@@ -10,6 +10,8 @@ import { SourceLocator } from "../../src/source/index.ts";
 const now = "2026-11-28T00:00:00.000Z";
 const decodeReport = Schema.decodeUnknownSync(AutomationReportCardL1);
 const encodeReport = Schema.encodeSync(AutomationReportCardL1);
+const isAutomationReportProjection = Schema.is(AutomationReportProjection);
+const decodeSourceLocator = Schema.decodeSync(SourceLocator);
 
 it("round-trips automation report cards and enforces matching author ruleId and withheld reason", () => {
   const delivered = decodeReport({
@@ -36,7 +38,7 @@ it("round-trips automation report cards and enforces matching author ruleId and 
     updatedAt: now,
   });
   assert.deepStrictEqual(encodeReport(delivered), delivered);
-  assert.isTrue(Schema.is(AutomationReportProjection)(delivered));
+  assert.isTrue(isAutomationReportProjection(delivered));
 
   const withheld = decodeReport({
     ...delivered,
@@ -61,7 +63,7 @@ it("round-trips automation report cards and enforces matching author ruleId and 
 });
 
 it("accepts automation_report in SourceLocator", () => {
-  const locator = Schema.decodeUnknownSync(SourceLocator)({
+  const locator = decodeSourceLocator({
     kind: "automation_report",
     ruleId: "rule-1",
     reportId: "report-1",

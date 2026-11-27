@@ -124,6 +124,18 @@ const commandId = CommandId.make("command:recovery-fixture");
 const at = "2026-11-26T00:00:00.000Z";
 const runId = RunId.make("run:lost-worker");
 
+const decodeStartWorkerResult = Schema.decodeEffect(StartWorkerResult);
+const encodeStartWorkerResultJsonString = Schema.encodeEffect(
+  Schema.fromJsonString(StartWorkerResult),
+);
+const decodeJsonString = Schema.decodeEffect(Schema.fromJsonString(Schema.Json));
+const encodeStartWorkerResultJson = (value: typeof StartWorkerResult.Encoded) =>
+  decodeStartWorkerResult(value).pipe(
+    Effect.flatMap(encodeStartWorkerResultJsonString),
+    Effect.flatMap(decodeJsonString),
+    Effect.orDie,
+  );
+
 const seedNativeThread = Effect.fn("RecoveryFixture.seedNativeThread")(function* (
   threadId: ThreadId,
 ) {
@@ -614,59 +626,55 @@ it.effect("settles an unknown observation wake from a durable receipt or executi
       command: InternalStartWorkerCommand,
       payload: {},
     };
-    const admittedResultJson = Schema.decodeUnknownSync(Schema.Json)(
-      Schema.encodeSync(StartWorkerResult)(
-        Schema.decodeUnknownSync(StartWorkerResult)({
-          workItem: {
-            workItemId: admittedWorkItemId,
-            title: null,
-            goal: "Recovered observation wake",
-            completionCondition: "Report wake execution",
-            origin: {
-              conversationId: null,
-              bindingId: null,
-              messageId: null,
-              initiator: {
-                kind: "automation",
-                deliveryId: ObservationDeliveryId.make(admitted.id),
-              },
-              audience: { kind: "bot_private", botId },
-            },
-            responsibleBotId: botId,
-            projectId: projectA,
-            currentAttemptId: admittedAttemptId,
-            result: null,
-            artifacts: [],
-            version: EntityVersion.make(1),
-            createdAt: IsoDateTime.make(at),
-            updatedAt: IsoDateTime.make(at),
-            status: "running",
+    const admittedResultJson = yield* encodeStartWorkerResultJson({
+      workItem: {
+        workItemId: admittedWorkItemId,
+        title: null,
+        goal: "Recovered observation wake",
+        completionCondition: "Report wake execution",
+        origin: {
+          conversationId: null,
+          bindingId: null,
+          messageId: null,
+          initiator: {
+            kind: "automation",
+            deliveryId: ObservationDeliveryId.make(admitted.id),
           },
-          attempt: {
-            attemptId: admittedAttemptId,
-            workItemId: admittedWorkItemId,
-            attemptOrdinal: PositiveInt.make(1),
-            bindingId: admittedBindingId,
-            childThreadId: admittedThreadId,
-            launchMode: "idle_standalone",
-            parentRunId: null,
-            delegatedTaskId: null,
-            runId: null,
-            executionSnapshotId: null,
-            phase: "accepted",
-            terminalOutcome: null,
-            result: null,
-            failureReason: null,
-            isArchivedLateResult: false,
-            version: EntityVersion.make(1),
-            createdAt: IsoDateTime.make(at),
-            updatedAt: IsoDateTime.make(at),
-          },
-          workerBindingId: admittedBindingId,
-          childThreadId: admittedThreadId,
-        }),
-      ),
-    );
+          audience: { kind: "bot_private", botId },
+        },
+        responsibleBotId: botId,
+        projectId: projectA,
+        currentAttemptId: admittedAttemptId,
+        result: null,
+        artifacts: [],
+        version: EntityVersion.make(1),
+        createdAt: IsoDateTime.make(at),
+        updatedAt: IsoDateTime.make(at),
+        status: "running",
+      },
+      attempt: {
+        attemptId: admittedAttemptId,
+        workItemId: admittedWorkItemId,
+        attemptOrdinal: PositiveInt.make(1),
+        bindingId: admittedBindingId,
+        childThreadId: admittedThreadId,
+        launchMode: "idle_standalone",
+        parentRunId: null,
+        delegatedTaskId: null,
+        runId: null,
+        executionSnapshotId: null,
+        phase: "accepted",
+        terminalOutcome: null,
+        result: null,
+        failureReason: null,
+        isArchivedLateResult: false,
+        version: EntityVersion.make(1),
+        createdAt: IsoDateTime.make(at),
+        updatedAt: IsoDateTime.make(at),
+      },
+      workerBindingId: admittedBindingId,
+      childThreadId: admittedThreadId,
+    });
     const admittedReceipt: InternalCommandReceipt = {
       requestId: envelope.requestId,
       receiptId: ReceiptId.make("receipt:observation-admitted"),
@@ -816,59 +824,55 @@ it.effect(
       const prWorkItemId = WorkItemId.make(`work:${admittedId}`);
       const prBindingId = BindingId.make(`binding:${admittedId}`);
       const prThreadId = ThreadId.make(`thread:${admittedId}`);
-      const prResultJson = Schema.decodeUnknownSync(Schema.Json)(
-        Schema.encodeSync(StartWorkerResult)(
-          Schema.decodeUnknownSync(StartWorkerResult)({
-            workItem: {
-              workItemId: prWorkItemId,
-              title: null,
-              goal: "PR watch recovery",
-              completionCondition: "Report PR watch",
-              origin: {
-                conversationId: null,
-                bindingId: null,
-                messageId: null,
-                initiator: {
-                  kind: "automation",
-                  deliveryId: ObservationDeliveryId.make(admittedId),
-                },
-                audience: { kind: "bot_private", botId },
-              },
-              responsibleBotId: botId,
-              projectId: null,
-              currentAttemptId: prAttemptId,
-              result: null,
-              artifacts: [],
-              version: EntityVersion.make(1),
-              createdAt: IsoDateTime.make(at),
-              updatedAt: IsoDateTime.make(at),
-              status: "running",
+      const prResultJson = yield* encodeStartWorkerResultJson({
+        workItem: {
+          workItemId: prWorkItemId,
+          title: null,
+          goal: "PR watch recovery",
+          completionCondition: "Report PR watch",
+          origin: {
+            conversationId: null,
+            bindingId: null,
+            messageId: null,
+            initiator: {
+              kind: "automation",
+              deliveryId: ObservationDeliveryId.make(admittedId),
             },
-            attempt: {
-              attemptId: prAttemptId,
-              workItemId: prWorkItemId,
-              attemptOrdinal: PositiveInt.make(1),
-              bindingId: prBindingId,
-              childThreadId: prThreadId,
-              launchMode: "idle_standalone",
-              parentRunId: null,
-              delegatedTaskId: null,
-              runId: null,
-              executionSnapshotId: null,
-              phase: "accepted",
-              terminalOutcome: null,
-              result: null,
-              failureReason: null,
-              isArchivedLateResult: false,
-              version: EntityVersion.make(1),
-              createdAt: IsoDateTime.make(at),
-              updatedAt: IsoDateTime.make(at),
-            },
-            workerBindingId: prBindingId,
-            childThreadId: prThreadId,
-          }),
-        ),
-      );
+            audience: { kind: "bot_private", botId },
+          },
+          responsibleBotId: botId,
+          projectId: null,
+          currentAttemptId: prAttemptId,
+          result: null,
+          artifacts: [],
+          version: EntityVersion.make(1),
+          createdAt: IsoDateTime.make(at),
+          updatedAt: IsoDateTime.make(at),
+          status: "running",
+        },
+        attempt: {
+          attemptId: prAttemptId,
+          workItemId: prWorkItemId,
+          attemptOrdinal: PositiveInt.make(1),
+          bindingId: prBindingId,
+          childThreadId: prThreadId,
+          launchMode: "idle_standalone",
+          parentRunId: null,
+          delegatedTaskId: null,
+          runId: null,
+          executionSnapshotId: null,
+          phase: "accepted",
+          terminalOutcome: null,
+          result: null,
+          failureReason: null,
+          isArchivedLateResult: false,
+          version: EntityVersion.make(1),
+          createdAt: IsoDateTime.make(at),
+          updatedAt: IsoDateTime.make(at),
+        },
+        workerBindingId: prBindingId,
+        childThreadId: prThreadId,
+      });
       const prReceipt: InternalCommandReceipt = {
         requestId: envelope.requestId,
         receiptId: ReceiptId.make("receipt:pr-watch-admitted"),

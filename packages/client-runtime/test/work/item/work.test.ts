@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  ProjectId, ProviderInstanceId, RunId, RuntimeRequestId, ThreadId, BindingId, BotId, ConversationId, DeliveryId, EntityVersion, WorkAttemptId, WorkItemId, } from "@exodus/contracts/protocol/identity";
+  ProjectId, RunId, RuntimeRequestId, ThreadId, BindingId, BotId, ConversationId, DeliveryId, EntityVersion, WorkAttemptId, WorkItemId, } from "@exodus/contracts/protocol/identity";
 import { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
   DomainProjectionStreamItem, ProjectionCursor, } from "@exodus/contracts/protocol/projection";
