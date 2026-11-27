@@ -335,7 +335,10 @@ effectIt.live("hydrates and reloads a provider with a credential from a configur
           ServerConfig.layerTest(process.cwd(), { prefix: "provider-vault-hydration-" }),
           Layer.mock(ServerSecretStore.ServerSecretStore)({}),
           Layer.mock(BackgroundPolicy.BackgroundPolicy)({}),
-          Layer.mock(HttpClient.HttpClient)({}),
+          Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make(() => Effect.die("Unexpected HTTP request")),
+          ),
           ProviderLatestVersions.layer,
           McpProviderSessions.layer,
         ),
