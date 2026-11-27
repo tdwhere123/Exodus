@@ -61,7 +61,7 @@ import {
 import { makePiRpcConnection, type PiRpcRecord } from "../../src/server/protocol/rpc.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
 import { PI_EXODUS_SERVICE_TIER_COMMAND } from "../../src/server/protocol/mcpExtensionSource.ts";
-import { turnItemOutputText } from "../../../client-runtime/src/work-log/itemDetail.ts";
+import { turnItemOutputText } from "../../../client-runtime/src/execution/engine/work-log/itemDetail.ts";
 
 const fakeSessionFileSystemLayer = Layer.effect(
   FileSystem.FileSystem,

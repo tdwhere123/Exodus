@@ -23,7 +23,7 @@ import { render } from "../../../test/render";
 
 // The socket is the only fake layer; see test/appScenarios.renders.tsx.
 vi.mock(
-  "../../../../../packages/client-runtime/src/connection/driver.ts",
+  "../../../../../packages/client-runtime/src/host/connection/supervisor/driver.ts",
   async (importOriginal) => {
     const [actual, { fakeDriver }, Layer] = await Promise.all([
       importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),

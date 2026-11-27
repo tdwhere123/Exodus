@@ -152,7 +152,7 @@ function holdRpc<Input>(method: string, end: Effect.Effect<never, Error>) {
 }
 
 // The socket is the only fake layer; see test/appScenarios.renders.tsx.
-vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
+vi.mock("../../../../packages/client-runtime/src/host/connection/supervisor/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
     importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
     import("../../test/fakeEnvironment"),

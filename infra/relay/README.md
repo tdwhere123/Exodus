@@ -43,9 +43,9 @@ credential, or authorization behavior.
   schema and migration changes together.
 
 Shared request and response schemas live in
-[`packages/contracts/src/transport/relay.ts`](../../packages/contracts/src/transport/relay.ts). Shared client-side relay
+[`packages/contracts/src/host/connection/relay.ts`](../../packages/contracts/src/host/connection/relay.ts). Shared client-side relay
 calls live in
-[`packages/client-runtime/src/relay/managedRelay.ts`](../../packages/client-runtime/src/relay/managedRelay.ts).
+[`packages/client-runtime/src/host/connection/relay/managedRelay.ts`](../../packages/client-runtime/src/host/connection/relay/managedRelay.ts).
 
 ## Working Locally
 
