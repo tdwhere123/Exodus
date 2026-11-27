@@ -1,7 +1,5 @@
-import {
-  makeIssueCollectorDriver,
-  type IssueObservationReadPort,
-} from "@exodus/connector-issue/collector";
+import * as LinearDriver from "@exodus/issue-tracker-linear/server/driver";
+import { makeIssueCollectorDriver, type IssueObservationReadPort } from "@exodus/connector-issue/collector";
 import {
   IssueSubscriptionConfig,
   normalizeIssueFilterDigest,
@@ -12,6 +10,7 @@ import {
   makePullRequestCollectorDriver,
   PullRequestObservationReadError,
   type PullRequestObservationReadPort,
+  type PullRequestReadTarget,
 } from "@exodus/connector-pull-request/collector";
 import {
   normalizePullRequestFilter,
@@ -21,12 +20,27 @@ import {
   PullRequestSubscriptionConfig,
 } from "@exodus/connector-pull-request/definition";
 import { buildPullRequestObservedSnapshot } from "@exodus/connector-pull-request/snapshot";
+import { issueTrackerBindingScopes, type OrchestrationProjectShell, type ProjectId } from "@exodus/contracts";
 import type { ObservationSubscription } from "@exodus/contracts/exodus";
+import type { ForgeObservationCredential, SourceControlDriverInstance } from "@exodus/source-control-core/server/driver";
+import { IssueTrackerHost } from "@exodus/source-control-core/server/IssueTrackerHost";
+import type { IssueTrackerApi, TrackerIssueSummary } from "@exodus/source-control-core/server/IssueTracker";
+import * as Context from "effect/Context";
+import * as Digest from "effect/crypto/Digest";
+import * as Hex from "effect/encoding/Hex";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
-import type { WorkflowForge } from "../../workflows/WorkflowForge.ts";
+import { ServerSecretStore } from "../../auth/ServerSecretStore.ts";
+import { issueTrackerSecretName } from "../../issue/IssueTrackerHostLive.ts";
+import { ProjectStoreV2 } from "../../orchestration-v2/projects/ProjectStore.ts";
+import { IssueTrackerBindingsRepository } from "../../persistence/IssueTrackerBindings.ts";
+import { RepositoryIdentityResolver } from "../../project/RepositoryIdentityResolver.ts";
+import { ownPullRequestRepositories, pullRequestReadScopeKey } from "../../pullRequest/pullRequestSyncKey.ts";
+import { SourceControlDrivers } from "../../sourceControl/builtInDrivers.ts";
+import { sourceControlDefinitions } from "../../sourceControl/sourceControlDefinitions.ts";
 
 const issueConfig = Schema.decodeUnknownOption(IssueSubscriptionConfig);
 const issueConfigJson = Schema.decodeUnknownOption(Schema.fromJsonString(IssueSubscriptionConfig));
@@ -73,36 +87,99 @@ export function pullRequestCollectionConfig(subscription: ObservationSubscriptio
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const unavailableIssue = { _tag: "transient_unavailable" } as const;
+const issueAuthError = { _tag: "auth_failed", reason: "Issue credential or project scope is not bound" } as const;
+const failure = (reason: PullRequestObservationReadError["reason"], detail: string) =>
+  new PullRequestObservationReadError({ reason, detail });
 
-function issueReader(forge: WorkflowForge["Service"]): IssueObservationReadPort {
+type IssueTarget = Parameters<IssueObservationReadPort["readIssueSnapshot"]>[0];
+type IssueScope = {
+  readonly api: IssueTrackerApi;
+  readonly host: string;
+  readonly cwd: string;
+  readonly scope: string;
+  readonly credential: ForgeObservationCredential;
+};
+
+const pinnedIssueToken = Context.Reference<Redacted.Redacted<string> | null>(
+  "@exodus/server/host/composition/forgeObservationCollectors/pinnedIssueToken",
+  { defaultValue: () => null },
+);
+
+const makeStandaloneIssueScope = Effect.fn("ForgeObservation.makeStandaloneIssueScope")(function* () {
+  const bindings = yield* IssueTrackerBindingsRepository;
+  const secrets = yield* ServerSecretStore;
+  const digest = yield* Digest.Digest;
+  const api = yield* LinearDriver.make.pipe(Effect.provideService(IssueTrackerHost, {
+    credentials: {
+      get: () => Effect.map(pinnedIssueToken, (token) => Option.map(Option.fromNullOr(token), Redacted.value)),
+    },
+  }));
+  return Effect.fn("ForgeObservation.resolveStandaloneIssueScope")(function* (
+    project: OrchestrationProjectShell,
+    target: IssueTarget,
+  ): Effect.fn.Return<IssueScope, typeof issueAuthError> {
+    const bound = (yield* bindings.list(project.id).pipe(Effect.mapError(() => issueAuthError))).get(project.id);
+    const host = api.standalone.host;
+    const scope = bound === undefined
+      ? undefined
+      : issueTrackerBindingScopes(bound).find((value) => same(value, target.scope));
+    if (bound?.tracker !== target.tracker || scope === undefined ||
+        (target.host !== null && !same(target.host, host)) ||
+        (target.issueKey !== null && !target.issueKey.toLowerCase().startsWith(`${scope.toLowerCase()}-`))) {
+      return yield* Effect.fail(issueAuthError);
+    }
+    const accountId = bound.accountId ?? null;
+    const stored = yield* secrets.get(issueTrackerSecretName(bound.tracker, accountId)).pipe(
+      Effect.mapError(() => issueAuthError),
+    );
+    if (Option.isNone(stored) || stored.value.length === 0) return yield* Effect.fail(issueAuthError);
+    const token = Redacted.make(new TextDecoder().decode(stored.value));
+    const hash = yield* digest.digest(Digest.sha256, stored.value).pipe(Effect.mapError(() => issueAuthError));
+    return {
+      api, host, cwd: project.workspaceRoot, scope,
+      credential: {
+        fingerprint: `${target.tracker}:${host}:${accountId ?? "default"}:${Hex.encode(hash)}`,
+        use: (operation) => operation.pipe(Effect.provideService(pinnedIssueToken, token)),
+      },
+    };
+  });
+});
+
+function issueReader(
+  resolve: (target: IssueTarget) => Effect.Effect<IssueScope, typeof issueAuthError>,
+): IssueObservationReadPort {
   return {
     readIssueSnapshot: Effect.fn("IssueObservation.readSnapshot")(function* (target, _cursor, budget) {
-      const { projectId, tracker, host, scope, issueKey, filters } = target;
-      if (projectId === null) return yield* Effect.fail({ _tag: "auth_failed" } as const);
-      const listed = issueKey === null || host === null
-        ? yield* forge.issues.list({
-            project: projectId, state: filters.state, limit: budget.maxFacts,
-          }).pipe(Effect.mapError(() => unavailableIssue))
-        : [yield* forge.issues.read({ projectId, tracker, host, scope, key: issueKey }).pipe(
-            Effect.mapError(() => unavailableIssue),
-          )];
-      const read = listed[0];
-      if (issueKey !== null && host !== null && read !== undefined &&
-          "writable" in read && read.writable !== true) {
-        return yield* Effect.fail({ _tag: "auth_failed", reason: "Issue scope is not bound to the project" } as const);
+      const { projectId, issueKey, filters } = target;
+      const { api, host, cwd, scope, credential } = yield* resolve(target);
+      if (target.credentialScopeKey !== pullRequestReadScopeKey({
+        projectId, credentialFingerprint: credential.fingerprint,
+      })) {
+        return yield* Effect.fail(issueAuthError);
       }
-      const selected = listed.filter((issue) =>
-        issue.projectId === projectId && issue.tracker === tracker && same(issue.scope, scope) &&
-        (host === null || same(issue.host, host)) &&
+      const address = { host, cwd, scope };
+      const issues: ReadonlyArray<TrackerIssueSummary> = yield* credential.use(
+        issueKey === null
+          ? api.listIssues({
+              ...address, state: filters.state, involvement: "all", sort: "updated",
+              limit: budget.maxFacts,
+            }).pipe(Effect.map(({ items }) => items))
+          : api.getIssue({ ...address, key: issueKey }).pipe(
+              Effect.map((issue) => [issue]),
+              Effect.catchTags({
+                IssueTrackerError: (error) =>
+                  error.reason === "not-found" ? Effect.succeed([]) : Effect.fail(error),
+              }),
+            ),
+      );
+      const selected = issues.filter((issue) =>
         (issueKey === null || same(issue.key, issueKey)) &&
+        (filters.state === "all" || filters.state === issue.state.category) &&
         (filters.stateNames.length === 0 || filters.stateNames.includes(issue.state.name)) &&
         filters.labels.every((name) => issue.labels.some((label) => same(label.name, name))) &&
         (filters.assignees.length === 0 ||
           filters.assignees.some((login) => issue.assignees.some((actor) => same(actor.login, login)))),
       );
-      if (new Set(selected.map((issue) => issue.host.toLowerCase())).size > 1) {
-        return yield* Effect.fail({ _tag: "invalid_config", field: "host" } as const);
-      }
       const snapshots = selected.map((issue) => snapshotFromTrackerIssue(issue));
       if (snapshots.some((snapshot) => snapshot === null)) return yield* Effect.fail(unavailableIssue);
       return { snapshots: snapshots.filter((snapshot) => snapshot !== null), coverageMode: "latest_snapshot" as const };
@@ -110,57 +187,118 @@ function issueReader(forge: WorkflowForge["Service"]): IssueObservationReadPort 
   };
 }
 
-const failure = (reason: PullRequestObservationReadError["reason"], detail: string) =>
-  new PullRequestObservationReadError({ reason, detail });
+type PullRequestScope = {
+  readonly api: NonNullable<SourceControlDriverInstance["pullRequests"]>;
+  readonly project: OrchestrationProjectShell;
+  readonly credential: ForgeObservationCredential;
+};
 
-function pullRequestReader(forge: WorkflowForge["Service"]): PullRequestObservationReadPort {
+function pullRequestReader(
+  resolve: (target: PullRequestReadTarget) => Effect.Effect<PullRequestScope, PullRequestObservationReadError>,
+): PullRequestObservationReadPort {
   return {
     readPullRequestSnapshot: Effect.fn("PullRequestObservation.readSnapshot")(function* (target, _cursor, budget) {
       const { projectId, host, repository, number, watchFilter } = target;
-      if (projectId === null) return yield* failure("auth_failed", "A project is required for collection");
-      const limit = Math.min(budget.maxFacts, 16);
-      const providerError = () => failure("transient_unavailable", "The project pull request read failed");
-      const rows = number === undefined
-        ? yield* forge.pullRequests.list({
-            project: projectId, state: watchFilter?.state ?? "open", limit,
-          }).pipe(Effect.mapError(providerError))
-        : [];
-      const matchingRows = rows.filter((row) =>
-        normalizePullRequestHost(row.host) === host &&
-        normalizePullRequestRepository(row.repository) === repository,
-      );
-      const numbers = number === undefined ? matchingRows.map((row) => row.number) : [number];
-      const details = yield* Effect.forEach(numbers, (number) =>
-        forge.pullRequests.read({ projectId, host, repository, number }).pipe(Effect.mapError(providerError)),
-      );
-      if (details.some((detail) => detail.projectId !== projectId ||
-          normalizePullRequestRepository(detail.repository) !== repository)) {
-        return yield* failure("auth_failed", "Pull request scope is not bound to the project");
+      const { api, project, credential } = yield* resolve(target);
+      if (target.credentialScopeKey !== pullRequestReadScopeKey({
+        projectId, credentialFingerprint: credential.fingerprint,
+      })) {
+        return yield* failure("auth_failed", "Pull request credential scope no longer matches");
       }
+      const address = { cwd: project.workspaceRoot, host, repository };
+      const limit = Math.min(budget.maxFacts, 16);
+      const { page, details, viewer } = yield* credential.use(Effect.gen(function* () {
+        const viewer = watchFilter?.viewerLogin === undefined ? null : yield* api.getViewer(address);
+        const page = number === undefined
+          ? yield* api.listChangeRequests({
+              ...address, state: watchFilter?.state ?? "open", involvement: "all", viewer: viewer ?? "", limit,
+            })
+          : null;
+        const numbers = number === undefined ? (page?.items ?? []).map((row) => row.number) : [number];
+        const details = yield* Effect.forEach(numbers, (number) => api.getChangeRequest({ ...address, number }));
+        return { page, details, viewer };
+      }));
       const snapshots = details.filter((detail) =>
         (watchFilter?.includeDrafts !== false || !detail.isDraft) &&
         (watchFilter?.baseBranch === undefined || detail.baseBranch === watchFilter.baseBranch) &&
         (watchFilter?.author === undefined || same(detail.author?.login ?? "", watchFilter.author)) &&
-        (watchFilter?.viewerLogin === undefined || same(detail.viewer ?? "", watchFilter.viewerLogin)) &&
+        (watchFilter?.viewerLogin === undefined || same(viewer ?? "", watchFilter.viewerLogin)) &&
         (watchFilter?.labels ?? []).every((label) => detail.labels.some(({ name }) => same(name, label))),
-      ).map((detail) => {
-        const row = matchingRows.find(({ number }) => number === detail.number);
+      ).map(({ headSha, mergeCommitSha, mergedBy, ...detail }) => {
+        const row = page?.items.find(({ number }) => number === detail.number);
         return buildPullRequestObservedSnapshot({
-          host, detail, checksState: row?.checksState, reviewDecision: row?.reviewDecision,
+          host,
+          detail: {
+            ...detail, projectId: project.id, projectTitle: project.title,
+            workspaceRoot: project.workspaceRoot, provider: api.kind, capabilities: api.capabilities,
+            repository,
+            ...(headSha ? { headSha } : {}),
+            ...(mergeCommitSha ? { mergeCommitSha } : {}),
+            ...(mergedBy ? { mergedBy } : {}),
+          },
+          checksState: row?.checksState ?? detail.checksState,
+          reviewDecision: row?.reviewDecision ?? detail.reviewDecision,
           remarksComplete: false,
         });
       });
       return {
         snapshots, cursorToken: null, coverageMode: "latest_snapshot" as const,
-        truncated: number === undefined && rows.length >= limit,
+        truncated: page !== null && (page.truncated || page.items.length >= limit),
       };
     }),
   };
 }
 
-export function makeForgeObservationCollectors(forge: WorkflowForge["Service"]) {
+export const makeForgeObservationCollectors = Effect.fn("ForgeObservation.makeCollectors")(function* () {
+  const projects = yield* ProjectStoreV2;
+  const repositories = yield* RepositoryIdentityResolver;
+  // The server supplies the shared registry. Isolated runtimes can omit forge drivers.
+  const drivers = Option.getOrElse(yield* Effect.serviceOption(SourceControlDrivers), () => []);
+  const linearScope = yield* makeStandaloneIssueScope();
+  const driver = (kind: string) => drivers.find(({ driver }) => driver.kind === kind)?.instance;
+
+  const getProject = (id: ProjectId | null) => id === null
+    ? Effect.succeed(null)
+    : projects.getShell(id).pipe(Effect.map(Option.getOrNull), Effect.orElseSucceed(() => null));
+  const issueScope = Effect.fn("ForgeObservation.resolveIssueScope")(function* (target: IssueTarget) {
+    const project = yield* getProject(target.projectId);
+    if (project === null) return yield* Effect.fail(issueAuthError);
+    if (target.tracker === "linear") return yield* linearScope(project, target);
+    const identity = yield* repositories.resolve(project.workspaceRoot, { refresh: true });
+    const matches = sourceControlDefinitions.issueBindings(identity).filter((binding) =>
+      String(binding.tracker) === String(target.tracker) && same(binding.scope, target.scope) &&
+      (target.host === null || same(binding.host, target.host)),
+    );
+    const [binding] = matches;
+    const active = driver(target.tracker);
+    if (binding === undefined || matches.length !== 1 ||
+        active?.issues === undefined || active.observationCredential === undefined) {
+      return yield* Effect.fail(issueAuthError);
+    }
+    const credential = yield* active.observationCredential(binding.host);
+    if (credential === null) return yield* Effect.fail(issueAuthError);
+    return { api: active.issues, host: binding.host, cwd: project.workspaceRoot, scope: binding.scope, credential };
+  });
+
+  const pullRequestScope = Effect.fn("ForgeObservation.resolvePullRequestScope")(function* (target: PullRequestReadTarget) {
+    const project = yield* getProject(target.projectId);
+    if (project === null) return yield* failure("auth_failed", "A live project is required for collection");
+    const identity = yield* repositories.resolve(project.workspaceRoot, { refresh: true });
+    const kind = identity?.provider;
+    const active = kind === undefined ? undefined : driver(kind);
+    if (active?.pullRequests == null || active.observationCredential === undefined ||
+        !ownPullRequestRepositories(identity).some(({ key }) =>
+          normalizePullRequestHost(key.host) === target.host &&
+          normalizePullRequestRepository(key.repository) === target.repository,
+        )) {
+      return yield* failure("auth_failed", "Pull request credential or project scope is not bound");
+    }
+    const credential = yield* active.observationCredential(target.host);
+    if (credential === null) return yield* failure("auth_failed", "Pull request credential unavailable");
+    return { api: active.pullRequests, project, credential };
+  });
   return {
-    issue: makeIssueCollectorDriver(issueReader(forge)),
-    pullRequest: makePullRequestCollectorDriver(pullRequestReader(forge)),
+    issue: makeIssueCollectorDriver(issueReader(issueScope)),
+    pullRequest: makePullRequestCollectorDriver(pullRequestReader(pullRequestScope)),
   };
-}
+});

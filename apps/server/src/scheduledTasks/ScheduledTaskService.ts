@@ -70,6 +70,7 @@ import {
   retireScheduledTaskObservationInTx,
 } from "../exodus/observation/scheduledTaskObservation.ts";
 import {
+  ingestFirstClassWebhook,
   recordScheduledObservationInTx,
   recordScheduledWebhookInTx,
 } from "../exodus/observation/webhookObservation.ts";
@@ -400,7 +401,7 @@ export const layer = Layer.effect(
               DateTime.makeZonedUnsafe(dueAt, { timeZone: now.zone }),
               now,
             );
-      const deliveryIds = yield* sql.withTransaction(
+      const accepted = yield* sql.withTransaction(
         Effect.gen(function* () {
           const [updated] = yield* sql`
           UPDATE scheduled_tasks
@@ -433,41 +434,35 @@ export const layer = Layer.effect(
               coverage:
                 plan === undefined ? undefined : scheduledOccurrenceCoverage(plan, occurredAt),
             });
-          const dueDeliveries = (eventId?: string) =>
-            sql<{ deliveryId: string }>`
-          SELECT delivery_id AS deliveryId FROM exodus_observation_deliveries
-          WHERE subscription_id = ${subscription.subscriptionId} AND channel = 'worker_execution'
-            AND status = 'pending'
-            AND ${
-              eventId === undefined
-                ? sql`1`
-                : sql`EXISTS (SELECT 1 FROM json_each(event_ids_json) WHERE value = ${eventId})`
-            }
-          ORDER BY created_at, delivery_id
-        `;
           if (plan !== undefined) {
             for (const due of plan.due) {
               const occurrence = iso(due);
-              yield* record(
-                occurrence,
-                occurrence,
-                startupDue.get(task.id)?.has(occurrence) === true
-                  ? `offline:${startedAt}`
-                  : undefined,
-              );
+              const offlineBatch = startupDue.get(task.id)?.has(occurrence) ? `offline:${startedAt}` : undefined;
+              yield* record(occurrence, occurrence, offlineBatch);
             }
-            return (yield* dueDeliveries()).map(({ deliveryId }) => deliveryId);
+            return { eventId: null };
           }
           const fact = yield* record(currentTime, `manual:${yield* random.uuidV4()}`);
-          if (fact.kind !== "recorded") return;
-          return (yield* dueDeliveries(fact.event.eventId)).map(({ deliveryId }) => deliveryId);
+          return fact.kind === "recorded" ? { eventId: fact.event.eventId } : undefined;
         }),
       );
-      if (plan !== undefined && deliveryIds !== undefined) startupDue.delete(task.id);
+      if (plan !== undefined && accepted !== undefined) startupDue.delete(task.id);
       yield* notifyChanged;
       let threadId: ThreadId | undefined;
-      for (const deliveryId of deliveryIds ?? []) {
-        threadId = (yield* observationExecution.dispatch(deliveryId)) ?? threadId;
+      if (accepted !== undefined) {
+        const { eventId } = accepted;
+        const deliveries = yield* sql<{ deliveryId: string }>`
+          SELECT delivery_id AS deliveryId FROM exodus_observation_deliveries
+          WHERE subscription_id = ${subscription.subscriptionId} AND channel = 'worker_execution'
+            AND status = 'pending'
+            AND (${eventId} IS NULL OR EXISTS (
+              SELECT 1 FROM json_each(event_ids_json) WHERE value = ${eventId}
+            ))
+          ORDER BY created_at, delivery_id
+        `.pipe(NodeSqliteClient.readOnly);
+        for (const { deliveryId } of deliveries) {
+          threadId = (yield* observationExecution.dispatch(deliveryId)) ?? threadId;
+        }
       }
       return {
         task: (yield* findTask(task.id)) ?? task,
@@ -1580,13 +1575,20 @@ export const layer = Layer.effect(
         }),
       );
 
+    const triggerObservationWebhook = (request: WebhookTriggerRequest) =>
+      provideObservation(ingestFirstClassWebhook(request, startupTime).pipe(
+        Effect.provideService(Digest.Digest, digest),
+        Effect.provideService(SecureRandom.SecureRandom, random),
+      )).pipe(
+        Effect.tap(({ outcome, receivedAt, now }) => observeDelivery(request, outcome, receivedAt, now)),
+        Effect.map(({ result }) => result),
+        Effect.mapError(dedupeError),
+      );
+
     // triggerWebhook owns the operation span and its task-id annotation.
     const triggerWebhookUnobserved = Effect.fnUntraced(function* (request: WebhookTriggerRequest) {
       const taskId = decodeTaskId(request.hookId);
-      const notFound = observeDelivery(request, "not_found", undefined, undefined).pipe(
-        Effect.as({ _tag: "not_found" as const }),
-      );
-      if (Option.isNone(taskId)) return yield* notFound;
+      if (Option.isNone(taskId)) return yield* triggerObservationWebhook(request);
       const rows = yield* getRows(taskId.value).pipe(
         Effect.mapError((cause) =>
           taskError("Could not load schedule task.", { taskId: taskId.value, cause }),
@@ -1602,12 +1604,12 @@ export const layer = Layer.effect(
           Effect.provideService(Digest.Digest, digest),
         ))
       ) {
-        return yield* notFound;
+        return yield* triggerObservationWebhook(request);
       }
       const task = yield* decodeRow(row);
       yield* Effect.annotateCurrentSpan({ "scheduled_task.id": task.id });
       const schedule = task.schedule;
-      if (schedule.type !== "webhook") return yield* notFound;
+      if (schedule.type !== "webhook") return yield* triggerObservationWebhook(request);
 
       const now = yield* localNow;
       // Anyone can reach the tunnel directly and set the relay's header, so

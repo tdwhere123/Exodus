@@ -128,7 +128,12 @@ export function makeScheduledObservation(options?: {
       if (page.length < PAGE_SIZE) break;
       after = page.at(-1);
     }
-    yield* drainAutomationFeed();
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql.afterCommit(
+      drainAutomationFeed().pipe(
+        Effect.catchCause((cause) => Effect.logWarning("Automation feed consumption failed", { cause })),
+      ),
+    );
     const next = yield* nextBotlessScheduleDueAt();
     const dueAt =
       next === null

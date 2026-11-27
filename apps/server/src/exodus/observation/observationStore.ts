@@ -294,7 +294,12 @@ interface DueKey {
 
 const scheduleKinds = sourceKindAliases(builtins.schedule);
 const independentScheduleMatches = (sql: SqlClient.SqlClient) =>
-  sql`source_kind IN ${sql.in(scheduleKinds)} AND exclusive_bot_id IS NULL`;
+  sql`source_kind IN ${sql.in(scheduleKinds)} AND NOT EXISTS (
+    SELECT 1 FROM scheduled_tasks AS task
+    WHERE task.task_id = exodus_observation_subscriptions.target_key
+      AND json_array('scheduled-task', task.task_id, task.created_at) =
+        exodus_observation_subscriptions.subscription_id
+  )`;
 
 export const listDueSubscriptionsInTx = Effect.fn("ObservationStore.listDueSubscriptions")(
   function* (

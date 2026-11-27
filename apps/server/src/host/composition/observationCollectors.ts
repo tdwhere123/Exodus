@@ -130,7 +130,7 @@ export const layerObservationCollectors = Layer.effectDiscard(Effect.gen(functio
   const sql = yield* SqlClient.SqlClient;
   const scheduler = yield* Scheduler;
   const forge = yield* WorkflowForge;
-  const drivers = makeForgeObservationCollectors(forge);
+  const drivers = yield* makeForgeObservationCollectors();
   const collectWorkflowWaits = makeWorkflowWaitCollector(forge);
   const attempted = new Map<ObservationSubscriptionId, number>();
 

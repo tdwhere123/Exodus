@@ -27,6 +27,8 @@ import { layerAutomationGrants } from "../../exodus/observation/automationGrants
 import * as ObservationFactSinkLive from "../../exodus/observation/core/ObservationFactSinkLive.ts";
 import * as ObservationFeedLive from "../../exodus/observation/core/ObservationFeedLive.ts";
 import { ScheduleDueHint } from "../../exodus/observation/core/ScheduleDueHint.ts";
+import * as IssueTrackerBindings from "../../persistence/IssueTrackerBindings.ts";
+import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import * as WorkflowMilestoneFacts from "../../exodus/observation/core/workflowMilestoneFacts.ts";
 import { Workflows } from "../../workflows/Workflows.ts";
 import { layerObservationCrud } from "../../exodus/observation/crud/observationCrudService.ts";
@@ -647,7 +649,13 @@ export const layerProduction = Layer.mergeAll(
     ),
   ),
   layerProviderContinuationWorkerProvided,
-  layerObservationCollectors.pipe(Layer.provide(layerPhysicalResourceProjection)),
+  layerObservationCollectors.pipe(
+    Layer.provide(Layer.mergeAll(
+      layerPhysicalResourceProjection,
+      IssueTrackerBindings.layer,
+      RepositoryIdentityResolver.layer,
+    )),
+  ),
   EffectOutbox.layerPruneWorker.pipe(Layer.provide(EffectOutbox.layer)),
 ).pipe(
   Layer.provide(ResourceCleanupService.layer.pipe(Layer.provide(layerScheduledTaskProvided))),

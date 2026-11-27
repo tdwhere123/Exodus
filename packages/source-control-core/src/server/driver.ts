@@ -50,6 +50,11 @@ export interface SourceControlSignIn {
   ) => Effect.Effect<SourceControlAppAccess["status"]>;
 }
 
+export interface ForgeObservationCredential {
+  readonly fingerprint: string;
+  readonly use: <A, E, R>(operation: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+}
+
 export interface SourceControlDriverInstance {
   readonly sourceControl: SourceControlProvider.SourceControlProvider["Service"];
   readonly discovery: SourceControlProviderDiscoverySpec;
@@ -57,6 +62,8 @@ export interface SourceControlDriverInstance {
   readonly pullRequests: PullRequestProviderApi | null;
   /** Absent for a host whose issues this build cannot read. */
   readonly issues?: IssueTrackerApi;
+  /** Resolves a local credential without a forge request and pins subsequent reads to it. */
+  readonly observationCredential?: (host: string) => Effect.Effect<ForgeObservationCredential | null>;
   /**
    * Fetches media the definition's `mediaUrl` claimed, with the credential the host serves it
    * to. Null when the fetch went nowhere a response could come from, such as a redirect loop.

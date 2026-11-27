@@ -1,18 +1,24 @@
-import { PositiveInt, type ScheduledTask } from "@exodus/contracts";
+import { PositiveInt, ScheduledTaskWebhookDeliveryId, type ScheduledTask } from "@exodus/contracts";
 import { ObservationSubscriptionId, type ObservationSubscription } from "@exodus/contracts/exodus";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS, ObservationSourceKind } from "@exodus/observation-core/source";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
+import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { resolveWebhookDedupeKeys } from "@exodus/connector-webhook/dedupe";
-import { buildWebhookObservationBatch } from "@exodus/connector-webhook/ingress";
+import { WebhookSubscriptionConfig, webhookSourceDefinition } from "@exodus/connector-webhook/definition";
+import { buildWebhookObservationBatch, evaluateWebhookDelivery } from "@exodus/connector-webhook/ingress";
 import type { WebhookDeliveryRequest } from "@exodus/connector-webhook/redaction";
 import type { scheduledOccurrenceCoverage } from "../../host/perception/scheduleClockPrimitives.ts";
 import { drainAutomationFeed } from "./core/automationFeedConsumer.ts";
 import { recordObservationThroughSinkInTx } from "./core/observationCommit.ts";
 import { sourceOwnerInput } from "./core/observationLedgerCodec.ts";
-import { canonicalObservationSourceKind } from "./crud/sourceKindSupport.ts";
+import { canonicalObservationSourceKind, sourceKindAliases } from "./crud/sourceKindSupport.ts";
 import { ObservationSubscriptionOwner } from "@exodus/observation-core/collector";
 import {
   createSubscriptionInTx,
@@ -24,6 +30,176 @@ export const scheduledTaskSubscriptionId = (task: Pick<ScheduledTask, "id" | "cr
 
 const decodeOwner = Schema.decodeUnknownEffect(ObservationSubscriptionOwner);
 const decodeSourceKind = Schema.decodeUnknownEffect(ObservationSourceKind);
+const decodeWebhookConfig = Schema.decodeUnknownOption(Schema.fromJsonString(WebhookSubscriptionConfig));
+const webhookKind = BUILTIN_OBSERVATION_SOURCE_KINDS.webhook;
+const webhookKinds = sourceKindAliases(webhookKind);
+
+export const webhookCredentialScopeKey = Effect.fn("WebhookObservation.credentialScopeKey")(
+  function* (token: string) {
+    const digest = yield* Digest.Digest;
+    const bytes = yield* digest.digest(Digest.sha256, new TextEncoder().encode(token));
+    return `webhook:sha256:${Hex.encode(bytes)}`;
+  },
+);
+
+const drainAfterCommit = drainAutomationFeed().pipe(
+  Effect.catchCause((cause) => Effect.logWarning("Automation feed consumption failed", { cause })),
+);
+
+const webhookHistoryGap = (now: string) => ({
+  reason: "Webhook delivery does not establish continuous history",
+  gapFromAt: null,
+  gapThroughAt: null,
+  detectedAt: now,
+});
+
+type WebhookObservationOutcome =
+  | "not_found"
+  | "accepted"
+  | "duplicate"
+  | "rejected_signature"
+  | "expired"
+  | "filtered";
+
+const rejectedWebhookResults = {
+  not_found: { _tag: "not_found" },
+  rejected_signature: { _tag: "rejected_signature" },
+  expired: { _tag: "expired" },
+} as const;
+
+export const recordWebhookObservation = Effect.fn("WebhookObservation.admit")(function* (input: {
+  readonly hookId: string;
+  readonly token: string;
+  readonly deliveryId: string;
+  readonly request: WebhookDeliveryRequest;
+  readonly rawBody: Uint8Array;
+  readonly now: string;
+  readonly relayReceivedAt: string | null;
+  readonly offlineBatch?: string | undefined;
+}) {
+  const { hookId, token, now } = input;
+  if (token.length < 32) return "not_found" as const;
+  const credentialScopeKey = yield* webhookCredentialScopeKey(token);
+  const normalizedTarget = webhookSourceDefinition.normalizeTarget({ hookId });
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql.withTransaction(Effect.gen(function* () {
+    const matches = yield* sql<{ subscriptionId: ObservationSubscriptionId }>`
+      SELECT subscription_id AS subscriptionId FROM exodus_observation_subscriptions
+      WHERE status = 'active' AND source_kind IN ${sql.in(webhookKinds)}
+        AND credential_scope_key = ${credentialScopeKey}
+        AND (target_key = ${normalizedTarget} OR
+          CASE WHEN json_valid(target_key) THEN json_extract(target_key, '$.hookId') = ${hookId} END)
+      ORDER BY subscription_id
+    `;
+    let outcome: WebhookObservationOutcome = "not_found";
+    for (const { subscriptionId } of matches) {
+      const subscription = yield* readSubscriptionInTx(subscriptionId);
+      if (subscription === undefined) continue;
+      const config: WebhookSubscriptionConfig | null = subscription.targetKey === normalizedTarget
+        ? { hookId }
+        : Option.getOrNull(decodeWebhookConfig(subscription.targetKey));
+      if (config === null || webhookSourceDefinition.normalizeFilter(config) !== subscription.filterDigest)
+        continue;
+      const owner = yield* decodeOwner(sourceOwnerInput(subscription.ownerKind, subscription.ownerId));
+      const evaluation = evaluateWebhookDelivery({
+        subscription: {
+          subscriptionId,
+          sourceKind: webhookKind,
+          config,
+          configVersion: webhookSourceDefinition.configVersion,
+          trustTier: webhookSourceDefinition.trustTier,
+          audience: owner,
+          cursor: null,
+          hostScope: {
+            owner, credentialScopeKey,
+            projectId: subscription.projectId, exclusiveBotId: subscription.exclusiveBotId,
+          },
+          normalizedTarget,
+          normalizedFilter: subscription.filterDigest,
+          version: subscription.version,
+        },
+        deliveryId: input.deliveryId,
+        request: input.request,
+        rawBody: input.rawBody,
+        secret: token,
+        receivedAt: now,
+        relayReceivedAt: input.relayReceivedAt,
+        historyGap: webhookHistoryGap(now),
+      });
+      if (evaluation.outcome !== "accepted") {
+        if (outcome === "not_found") {
+          switch (evaluation.outcome) {
+            case "rejected_signature": outcome = "rejected_signature"; break;
+            case "expired_delivery": outcome = "expired"; break;
+            case "filtered_out": outcome = "filtered"; break;
+          }
+        }
+        continue;
+      }
+      const fact = yield* recordObservationThroughSinkInTx({
+        subscription,
+        sourceKind: webhookKind,
+        fact: evaluation.fact,
+        now,
+        cursorValue: evaluation.batch.nextCursor.cursorToken,
+        coverage: evaluation.batch.coverageInterval,
+        timing: {
+          group: evaluation.dedupe.coalesceKey ?? "",
+          offlineBatch: input.offlineBatch,
+          expiresAt: config.maxDeliveryAgeMinutes == null
+            ? undefined
+            : DateTime.toEpochMillis(DateTime.makeUnsafe(evaluation.fact.relayReceivedAt ?? now)) +
+              config.maxDeliveryAgeMinutes * 60_000,
+          defaultWindowMs: evaluation.dedupe.coalesceWindowMs,
+        },
+        notificationView: true,
+      });
+      if (fact.kind === "recorded") outcome = "accepted";
+      else if (outcome !== "accepted") outcome = "duplicate";
+    }
+    if (outcome === "accepted") yield* sql.afterCommit(drainAfterCommit);
+    return outcome;
+  })).pipe(Effect.map((outcome): WebhookObservationOutcome => outcome));
+});
+
+export const ingestFirstClassWebhook = Effect.fn("WebhookObservation.ingest")(function* (
+  request: WebhookDeliveryRequest & {
+    readonly hookId: string;
+    readonly token: string;
+    readonly body: Uint8Array;
+    readonly relayDeliveryId?: string;
+    readonly receivedAt?: string;
+  },
+  startupAt: DateTime.DateTime,
+) {
+  const now = yield* DateTime.now;
+  const receivedAt = request.receivedAt === undefined
+    ? undefined
+    : DateTime.min(Option.getOrElse(DateTime.make(request.receivedAt), () => now), now);
+  const random = yield* SecureRandom.SecureRandom;
+  const deliveryId = ScheduledTaskWebhookDeliveryId.make(
+    request.relayDeliveryId === undefined
+      ? `delivery:${yield* random.uuidV4()}`
+      : `delivery:relay:${request.relayDeliveryId}`,
+  );
+  const outcome = yield* recordWebhookObservation({
+    hookId: request.hookId,
+    token: request.token,
+    request,
+    rawBody: request.body,
+    deliveryId,
+    now: DateTime.formatIso(now),
+    relayReceivedAt: receivedAt === undefined ? null : DateTime.formatIso(DateTime.toUtc(receivedAt)),
+    offlineBatch: receivedAt !== undefined &&
+        DateTime.toEpochMillis(receivedAt) < DateTime.toEpochMillis(startupAt)
+      ? `offline:${DateTime.formatIso(DateTime.toUtc(startupAt))}`
+      : undefined,
+  });
+  const result = outcome === "accepted" || outcome === "duplicate" || outcome === "filtered"
+    ? { _tag: "accepted" as const, deliveryId, outcome }
+    : rejectedWebhookResults[outcome];
+  return { result, outcome, receivedAt, now };
+});
 
 export const recordScheduledWebhookInTx = Effect.fn("WebhookObservation.record")(function* (input: {
   readonly task: ScheduledTask & {
@@ -103,14 +279,11 @@ export const recordScheduledWebhookInTx = Effect.fn("WebhookObservation.record")
     relayReceivedAt: input.relayReceivedAt,
     dedupe,
     signatureVerified: task.schedule.signature != null,
-    historyGap: {
-      reason: "Webhook delivery does not establish continuous history",
-      gapFromAt: null, gapThroughAt: null, detectedAt: now,
-    },
+    historyGap: webhookHistoryGap(now),
   });
   const [fact] = batch.facts;
   if (fact === undefined) return yield* Effect.die("Accepted webhook has no observation fact");
-  return yield* recordObservationThroughSinkInTx({
+  const result = yield* recordObservationThroughSinkInTx({
     subscription,
     sourceKind,
     fact,
@@ -125,6 +298,8 @@ export const recordScheduledWebhookInTx = Effect.fn("WebhookObservation.record")
     },
     notificationView: true,
   });
+  if (result.kind === "recorded") yield* sql.afterCommit(drainAfterCommit);
+  return result;
 });
 
 export const recordScheduledObservationInTx = Effect.fn("ScheduledObservation.record")(
@@ -181,8 +356,10 @@ export const recordScheduledObservationInTx = Effect.fn("ScheduledObservation.re
       },
       notificationView: true,
     });
-    // Scheduled Tasks reads delivery IDs before its acceptance transaction returns.
-    if (fact.kind === "recorded") yield* drainAutomationFeed();
+    if (fact.kind === "recorded") {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql.afterCommit(drainAfterCommit);
+    }
     return fact;
   },
 );

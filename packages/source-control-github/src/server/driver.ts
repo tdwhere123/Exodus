@@ -4,14 +4,19 @@ import {
   withOwnServices,
   type SourceControlSignIn,
 } from "@exodus/source-control-core/server/driver";
+import { CredentialScope } from "@exodus/source-control-core/server/SourceControlRateLimit";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import { HttpClient } from "effect/http";
 
 import { definition } from "../shared/definition.ts";
 
 import * as GitHubAppAccess from "./GitHubAppAccess.ts";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
+import * as GitHubCredentials from "./GitHubCredentials.ts";
+import { PinnedGitHubCredential } from "./GitHubRequestPolicy.ts";
 import * as GitHubMediaFetch from "./gitHubMediaFetch.ts";
 import * as GitHubPullRequestApi from "./GitHubPullRequestApi.ts";
 import * as GitHubPullRequestProvider from "./GitHubPullRequestProvider.ts";
@@ -98,6 +103,42 @@ export const makeStarRepository = Effect.gen(function* () {
   );
 });
 
+const makeObservationCredential = Effect.gen(function* () {
+  const credentials = yield* GitHubCredentials.GitHubCredentials;
+  const appSignIn = yield* GitHubAppSignIn.GitHubAppSignIn;
+  const localCredential = Effect.fn("GitHubDriver.localObservationCredential")(function* (host: string) {
+    const saved = yield* credentials.saved(host);
+    if (Option.isSome(saved)) return saved.value;
+    const app = yield* appSignIn.localToken(host);
+    if (Option.isSome(app)) {
+      return {
+        host, token: Redacted.make(app.value), source: "app" as const,
+        fingerprint: yield* credentials.fingerprint(host, app.value),
+      };
+    }
+    yield* credentials.invalidate(host);
+    return yield* credentials.get(host);
+  });
+  return Effect.fn("GitHubDriver.observationCredential")(function* (rawHost: string) {
+    const host = rawHost.trim().toLowerCase();
+    const credential = yield* localCredential(host).pipe(Effect.orElseSucceed(() => null));
+    if (credential === null) return null;
+    return {
+      fingerprint: credential.fingerprint,
+      use: <A, E, R>(operation: Effect.Effect<A, E, R>) =>
+        operation.pipe(
+          Effect.provideService(CredentialScope, credential.fingerprint),
+          Effect.provideService(PinnedGitHubCredential, {
+            host: credential.host,
+            token: credential.token,
+            credentialFingerprint: credential.fingerprint,
+            source: credential.source,
+          }),
+        ),
+    };
+  });
+});
+
 const makeInstance = Effect.gen(function* () {
   const mediaHttpClient = yield* HttpClient.HttpClient;
   return yield* withOwnServices(
@@ -106,6 +147,7 @@ const makeInstance = Effect.gen(function* () {
       discovery: GitHubSourceControlProvider.makeDiscovery,
       pullRequests: GitHubPullRequestProvider.make,
       issues: GitHubIssueTracker.make,
+      observationCredential: makeObservationCredential,
       fetchMedia: GitHubMediaFetch.make.pipe(
         Effect.provideService(HttpClient.HttpClient, mediaHttpClient),
       ),

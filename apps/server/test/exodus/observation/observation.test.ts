@@ -1,4 +1,7 @@
 import { assert, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { webhookSourceDefinition } from "@exodus/connector-webhook/definition";
+import { ScheduledTaskId } from "@exodus/contracts";
 import {
   EntityVersion,
   ObservationCorrelationId,
@@ -7,7 +10,11 @@ import {
   SourceId,
   type ObservationSubscription,
 } from "@exodus/contracts/exodus";
+import { ObservationChangeFeed } from "@exodus/observation-core/feed";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -19,6 +26,7 @@ import {
   layer as authorizationLayer,
   mainCaller,
   otherCaller,
+  projectA,
   projectB,
   revokeProject,
   roomCaller,
@@ -45,6 +53,11 @@ import {
   upsertCursorInTx,
 } from "../../../src/exodus/observation/observationStore.ts";
 import { makeScheduledObservation } from "../../../src/exodus/observation/scheduledObservation.ts";
+import {
+  recordWebhookObservation,
+  scheduledTaskSubscriptionId,
+  webhookCredentialScopeKey,
+} from "../../../src/exodus/observation/webhookObservation.ts";
 
 const createdAt = "2026-11-26T00:00:00.000Z";
 const firstDue = "2026-11-26T00:01:00.000Z";
@@ -142,10 +155,10 @@ it.effect(
         yield* sql`
       SELECT channel, status, coalesce_key FROM exodus_observation_deliveries ORDER BY coalesce_key
     `,
-        [firstDue, secondDue, thirdDue].map((due) => ({
+        rows.map(({ eventId }) => eventId).toSorted().map((eventId) => ({
           channel: "notification_view",
           status: "delivered",
-          coalesce_key: due,
+          coalesce_key: eventId,
         })),
       );
       assert.include(yield* readCursorInTx(sub.subscriptionId), {
@@ -295,6 +308,128 @@ it.effect("rebuilds an idle due hint from SQLite and invalidates it after an ear
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
+it.effect("sweeps a Bot-private schedule while leaving the legacy task mirror to its own clock", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seedMainBot();
+    const taskId = ScheduledTaskId.make("legacy-schedule");
+    const mirrorId = scheduledTaskSubscriptionId({ id: taskId, createdAt });
+    yield* sql`
+      INSERT INTO scheduled_tasks (
+        task_id, title, prompt, enabled, schedule_json, project_id, workspace_strategy_json,
+        model_selection_json, runtime_mode, interaction_mode, created_by, creation_source,
+        created_at, updated_at, next_run_at, last_run_status, run_count
+      ) VALUES (
+        ${taskId}, 'Legacy schedule', 'Run later', 1, '{"type":"interval","everyMs":60000}',
+        ${projectA}, '{}', '{}', 'full-access', 'default', 'user', 'web',
+        ${createdAt}, ${createdAt}, ${firstDue}, 'never', 0
+      )
+    `;
+    yield* createSubscriptionInTx(subscription(mirrorId, {
+      targetKey: taskId,
+      credentialScopeKey: mirrorId,
+      filterDigest: "scheduled-task",
+      ownerKind: "project",
+      ownerId: projectA,
+      projectId: projectA,
+      exclusiveBotId: mainCaller.botId,
+    }));
+    const sub = yield* createSubscriptionInTx(subscription("private-schedule", {
+      sourceKind: "builtin.schedule",
+      targetKey: taskId,
+      ownerKind: "bot_private",
+      ownerId: mainCaller.botId,
+      exclusiveBotId: mainCaller.botId,
+      nextDueAt: secondDue,
+    }));
+    const runner = makeScheduledObservation();
+    yield* TestClock.setTime(Date.parse(firstDue));
+    yield* runner.runDueWork();
+    assert.isUndefined(yield* readCursorInTx(sub.subscriptionId));
+    yield* TestClock.setTime(Date.parse(secondDue));
+    yield* runner.runDueWork();
+    assert.equal((yield* readCursorInTx(sub.subscriptionId))?.cursorValue, secondDue);
+    assert.isUndefined(yield* readCursorInTx(mirrorId));
+    const due = yield* listDueSubscriptionsInTx(secondDue, { limit: 5 });
+    assert.deepEqual(due.map(({ subscriptionId }) => subscriptionId), [mirrorId]);
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+const webhookInput = {
+  hookId: "issue-events",
+  token: "independent-webhook-capability-token",
+  deliveryId: "relay:accepted",
+  now: secondDue,
+  relayReceivedAt: firstDue,
+  rawBody: new TextEncoder().encode("{}"),
+  request: {
+    method: "POST",
+    path: "/api/hooks/issue-events",
+    query: "",
+    headers: { "content-type": "application/json" },
+    bodyText: "{}",
+  },
+} as const;
+
+const seedWebhook = Effect.fn("ObservationFixture.seedWebhook")(function* () {
+  const config = { hookId: webhookInput.hookId };
+  return yield* createSubscriptionInTx(subscription("first-class-webhook", {
+    sourceKind: "builtin.webhook",
+    targetKey: webhookSourceDefinition.normalizeTarget(config),
+    filterDigest: webhookSourceDefinition.normalizeFilter(config),
+    credentialScopeKey: yield* webhookCredentialScopeKey(webhookInput.token),
+    schedule: null,
+    nextDueAt: null,
+  }));
+});
+const webhookLayer = Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layer);
+
+it.effect("admits an active webhook directly through the fact sink without a scheduled task", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const sub = yield* seedWebhook();
+    assert.deepEqual(yield* sql`SELECT task_id FROM scheduled_tasks`, []);
+    assert.equal(
+      yield* recordWebhookObservation({ ...webhookInput, token: "a-different-webhook-capability-token" }),
+      "not_found",
+    );
+    assert.isUndefined(yield* readCursorInTx(sub.subscriptionId));
+    assert.equal(yield* recordWebhookObservation(webhookInput), "accepted");
+    assert.equal(yield* recordWebhookObservation(webhookInput), "duplicate");
+    assert.equal((yield* readCursorInTx(sub.subscriptionId))?.cursorValue, webhookInput.deliveryId);
+    assert.deepEqual(
+      yield* sql`SELECT subscription_id, channel FROM exodus_observation_deliveries`,
+      [{ subscription_id: sub.subscriptionId, channel: "notification_view" }],
+    );
+  }).pipe(Effect.provide(webhookLayer)),
+);
+
+it.effect("preserves the admitted webhook fact and checkpoint when Automation consumption fails", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const sub = yield* seedWebhook();
+    let transactionDepth: number | undefined;
+    const brokenFeed = ObservationChangeFeed.of({
+      readAfter: () => Effect.gen(function* () {
+        const transaction = yield* Effect.serviceOption(sql.transactionService);
+        transactionDepth = Option.getOrUndefined(transaction)?.[1];
+        return yield* Effect.fail({ _tag: "internal_fault" } as const);
+      }),
+      subscribe: () => Stream.empty,
+    });
+    const outcome = yield* sql.withTransaction(recordWebhookObservation(webhookInput)).pipe(
+      Effect.provideService(ObservationChangeFeed, brokenFeed),
+    );
+    assert.equal(outcome, "accepted");
+    assert.equal(transactionDepth, 0);
+    assert.equal((yield* readCursorInTx(sub.subscriptionId))?.cursorValue, webhookInput.deliveryId);
+    assert.deepEqual(
+      yield* sql`SELECT subscription_id FROM exodus_observation_events`,
+      [{ subscription_id: sub.subscriptionId }],
+    );
+  }).pipe(Effect.provide(webhookLayer)),
+);
+
 it.effect("publishes once per dedupe key and rolls back the source when the cursor is stale", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -322,7 +457,7 @@ it.effect("publishes once per dedupe key and rolls back the source when the curs
         claimGeneration: null,
         claimedMonoMs: null,
         channel: "notification_view",
-        coalesceKey: input.dedupeKey,
+        coalesceKey: recorded.event.eventId,
         eventIds: [recorded.event.eventId],
         sourceRefs: [recorded.event.sourceRef],
         status: "delivered",
@@ -343,7 +478,7 @@ it.effect("publishes once per dedupe key and rolls back the source when the curs
       { dedupe_key: input.dedupeKey },
     ]);
     assert.deepEqual(yield* sql`SELECT coalesce_key FROM exodus_observation_deliveries`, [
-      { coalesce_key: input.dedupeKey },
+      { coalesce_key: recorded.event.eventId },
     ]);
     assert.equal((yield* readCursorInTx(sub.subscriptionId))?.version, 1);
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),

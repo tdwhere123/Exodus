@@ -61,7 +61,7 @@ export const parsePullRequestWait = (json: string | null) => Option.getOrNull(de
 
 type WaitAdvanceError = ObservationFeedError | SqlError | Schema.SchemaError | WorkflowForgeError;
 
-export function makePullRequestFeedWait(
+function makePullRequestFeedWait(
   store: WorkflowStore["Service"],
   feed: ObservationChangeFeed["Service"],
 ) {
@@ -108,7 +108,7 @@ export function makePullRequestFeedWait(
           yield* Effect.logWarning("Workflow pull request wait encountered an observation gap", {
             runId: wait.run_id, step: wait.name, gap: step.gap,
           });
-          woke = { expired: true, value: null };
+          noChecksSince.delete(subscriptionId);
           break;
         }
         if (!step.hasMore) break;

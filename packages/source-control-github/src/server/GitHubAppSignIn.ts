@@ -78,6 +78,8 @@ export class GitHubAppSignIn extends Context.Service<
     readonly enabled: boolean;
     /** The signed-in access token for `host`, refreshed when due; none when not signed in. */
     readonly token: (host: string) => Effect.Effect<Option.Option<string>, GitHubAppSessionError>;
+    /** Reads only local state. An expired or refused session must be refreshed elsewhere. */
+    readonly localToken: (host: string) => Effect.Effect<Option.Option<string>, GitHubAppSessionError>;
     /** Refreshes on the next `token` when `rejected` is the token GitHub just refused. */
     readonly invalidate: (host: string, rejected: string) => Effect.Effect<void>;
     readonly start: (
@@ -291,6 +293,24 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  const localToken: GitHubAppSignIn["Service"]["localToken"] = Effect.fn("GitHubAppSignIn.localToken")(
+    function* (rawHost) {
+      const host = rawHost.trim().toLowerCase();
+      if (!isAppHost(host)) return Option.none();
+      const session = yield* readSession(host);
+      if (Option.isNone(session)) return Option.none();
+      const { accessToken, accessTokenExpiresAt } = session.value;
+      const now = yield* Clock.currentTimeMillis;
+      if ((accessTokenExpiresAt !== null && accessTokenExpiresAt <= now) ||
+          (yield* Ref.get(refused)).has(accessToken)) {
+        return yield* new GitHubAppSessionError({
+          host, cause: new Error("The locally stored app credential is expired or refused."),
+        });
+      }
+      return Option.some(accessToken);
+    },
+  );
+
   const invalidate: GitHubAppSignIn["Service"]["invalidate"] = Effect.fn(
     "GitHubAppSignIn.invalidate",
   )(function* (rawHost, rejected) {
@@ -462,7 +482,7 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  return GitHubAppSignIn.of({ enabled, token, invalidate, start, wait, cancel });
+  return GitHubAppSignIn.of({ enabled, token, localToken, invalidate, start, wait, cancel });
 });
 
 export const layer = Layer.effect(GitHubAppSignIn, make);
