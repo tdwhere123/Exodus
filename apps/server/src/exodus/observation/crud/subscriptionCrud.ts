@@ -27,6 +27,7 @@ import {
   readCursorInTx,
   readObservationRuleInTx,
   readSubscriptionInTx,
+  workflowMilestoneSubscriptionPrefix,
 } from "../observationStore.ts";
 import { denyPendingRuleDeliveriesInTx } from "./automationRuleCrud.ts";
 import { isSupportedObservationSourceKind, unsupportedSourceKindError } from "./sourceKindSupport.ts";
@@ -80,10 +81,13 @@ export const createSubscription = Effect.fn("ObservationCrud.createSubscription"
   now: ObservationInstant,
   registry: Registry,
 ) {
+  const subscriptionId = payload.subscriptionId ?? ObservationSubscriptionId.make(uuidV4Unsafe());
+  if (subscriptionId.startsWith(workflowMilestoneSubscriptionPrefix)) {
+    return yield* Effect.fail(invalidated);
+  }
   if (!isSupportedObservationSourceKind(payload.sourceKind, registry)) {
     return yield* Effect.fail(unsupportedSourceKindError(payload.sourceKind));
   }
-  const subscriptionId = payload.subscriptionId ?? ObservationSubscriptionId.make(uuidV4Unsafe());
   if ((yield* readSubscriptionInTx(subscriptionId)) !== undefined) {
     return yield* Effect.fail(invalidated);
   }

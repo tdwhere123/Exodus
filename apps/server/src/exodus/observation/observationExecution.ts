@@ -50,13 +50,13 @@ import {
   appendObservationDeliveryInTx,
   listObservationRulesInTx,
   notifyObservationCommitted,
+  ObservationProcessGeneration,
   readCursorInTx,
   readObservationDeliveryInTx,
   readSubscriptionInTx,
   recordDeliveryInTx,
 } from "./observationStore.ts";
 
-const generation = uuidV4Unsafe();
 const monotonicNow = () => NonNegativeInt.make(Math.floor(performance.now()));
 const denied = WORKFLOW_ADMISSION_DENIED;
 const encodeObservationWake = Schema.encodeEffect(
@@ -91,6 +91,7 @@ export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.que
   defaultWindowMs = 0,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const generation = yield* ObservationProcessGeneration;
   const rules = yield* listObservationRulesInTx(event.subscriptionId);
   const now = monotonicNow();
   let queued = false;
@@ -105,9 +106,10 @@ export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.que
     }
     const channel =
       rule.executorKind === "deterministic_workflow" ? "deterministic_execution" : "worker_execution";
+    const offline = offlineBatch !== undefined;
     const bucketGroup = offlineBatch ?? (rule.coalesceWindowMs > 0 ? "rule" : group);
     const status = rule.status === "paused" ? "withheld_rule_paused"
-      : offlineBatch !== undefined && !rule.offlineCatchupEnabled ? "suppressed_offline"
+      : offline && !rule.offlineCatchupEnabled ? "suppressed_offline"
       : "pending";
     const [existing] = status !== "pending" ? [] : yield* sql<{
       deliveryId: string;
@@ -116,7 +118,10 @@ export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.que
       SELECT delivery_id AS deliveryId, coalesce_key AS coalesceKey FROM exodus_observation_deliveries
       WHERE rule_id = ${rule.ruleId} AND rule_version = ${rule.version} AND channel = ${channel}
         AND status = 'pending' AND timing_generation = ${generation} AND due_mono_ms > ${now}
-        AND CASE WHEN json_valid(coalesce_key) THEN json_extract(coalesce_key, '$.group') END = ${bucketGroup}
+        AND CASE WHEN json_valid(coalesce_key) THEN
+          json_extract(coalesce_key, '$.group') = ${bucketGroup}
+          AND json_extract(coalesce_key, '$.offline') = ${Number(offline)}
+        END
       ORDER BY due_mono_ms, delivery_id LIMIT 1
     `;
     const found = existing === undefined ? Option.none() : decodeBucket(existing.coalesceKey);
@@ -152,7 +157,7 @@ export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.que
       coalesceKey: yield* encodeBucket({
         id: deliveryId,
         group: bucketGroup,
-        offline: offlineBatch !== undefined,
+        offline,
         expiries: { [event.eventId]: expiresAt ?? null },
       }),
       eventIds: [event.eventId],
@@ -332,6 +337,7 @@ const readCausalFanOut = Effect.fn("ObservationExecution.readCausalFanOut")(func
 
 const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (deliveryId: string) {
   const sql = yield* SqlClient.SqlClient;
+  const generation = yield* ObservationProcessGeneration;
   const delivery = yield* readObservationDeliveryInTx(deliveryId);
   if (delivery?.status !== "pending" || delivery.ruleId === null) return;
   const subscription = yield* readSubscriptionInTx(delivery.subscriptionId);
@@ -441,6 +447,7 @@ const claimInTx = Effect.fn("ObservationExecution.claim")(function* (
   executionRef: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const generation = yield* ObservationProcessGeneration;
   const live = yield* readClaim(prepared.delivery.deliveryId).pipe(
     Effect.catchTags({ SchemaError: () => Effect.fail(denied) }),
   );
@@ -602,6 +609,7 @@ export function makeObservationExecution(dependencies: typeof ObservationExecuti
   const drain = Effect.fn("ObservationExecution.drain")(function* () {
     if (dependencies.work === undefined && dependencies.workflows === undefined) return;
     const sql = yield* SqlClient.SqlClient;
+    const generation = yield* ObservationProcessGeneration;
     const due = yield* sql<{ deliveryId: string }>`
       SELECT delivery_id AS deliveryId FROM exodus_observation_deliveries
       WHERE status = 'pending' AND (

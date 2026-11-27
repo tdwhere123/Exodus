@@ -15,7 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { drainAutomationFeed } from "../../../../src/exodus/observation/core/automationFeedConsumer.ts";
-import { createRuleInTx } from "../../../../src/exodus/observation/observationStore.ts";
+import { createRuleInTx, ObservationProcessGeneration } from "../../../../src/exodus/observation/observationStore.ts";
 import * as SqlitePersistence from "../../../../src/persistence/Sqlite.ts";
 import { batch, ledger, memoryLedger, observedAt, seedSubscription } from "./observationLedger.testkit.ts";
 
@@ -121,4 +121,45 @@ it.effect("queues only rules whose resume boundary precedes the committed fact",
       { dedupeKey: "after-boundary", ruleId: "resumed" },
     ]);
   }).pipe(Effect.provide(memoryLedger)),
+);
+
+it.effect("suppresses facts left unconsumed across restart and queues new facts for the same rule", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(observedAt));
+    const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const filename = (yield* Path.Path).join(directory, "automation-restart.sqlite");
+    const live = ledger.pipe(Layer.provideMerge(SqlitePersistence.layerFromPath(filename)));
+
+    const version = yield* Effect.gen(function* () {
+      yield* seedSubscription(subscriptionId, overrides.sourceKind);
+      yield* seedRule("offline-disabled");
+      const sink = yield* ObservationFactSink;
+      const receipt = yield* sink.commit(batch(["before-restart"], 1, overrides), null);
+      assert.deepEqual(yield* deliveries, []);
+      assert.isUndefined(yield* position);
+      return receipt.cursor.version;
+    }).pipe(
+      Effect.provide(live),
+      Effect.provideService(ObservationProcessGeneration, "first-process"),
+    );
+
+    yield* Effect.gen(function* () {
+      const sink = yield* ObservationFactSink;
+      yield* sink.commit(batch(["after-restart"], 2, overrides), version);
+      yield* drainAutomationFeed();
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepEqual(yield* sql`
+        SELECT e.dedupe_key AS dedupeKey, d.status, json_extract(d.coalesce_key, '$.offline') AS offline
+        FROM exodus_observation_deliveries d
+        JOIN exodus_observation_events e ON e.event_id = json_extract(d.event_ids_json, '$[0]')
+        WHERE d.rule_id = 'offline-disabled' ORDER BY d.rowid
+      `, [
+        { dedupeKey: "before-restart", status: "suppressed_offline", offline: 1 },
+        { dedupeKey: "after-restart", status: "pending", offline: 0 },
+      ]);
+    }).pipe(
+      Effect.provide(live),
+      Effect.provideService(ObservationProcessGeneration, "second-process"),
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
 );

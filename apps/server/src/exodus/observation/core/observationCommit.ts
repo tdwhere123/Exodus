@@ -1,6 +1,5 @@
 import {
   EntityVersion,
-  ObservationDeliveryId,
   type ObservationInstant,
   Revision,
   ObservationEvent,
@@ -17,13 +16,12 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
 import * as EventStore from "../../../persistence/OrchestrationEventStore.ts";
 import {
   readCursorInTx,
   readSubscriptionInTx,
-  recordDeliveryInTx,
+  recordNotificationViewInTx,
 } from "../observationStore.ts";
 import * as SinkLive from "./ObservationFactSinkLive.ts";
 
@@ -39,7 +37,7 @@ const decodeEventPayload = Schema.decodeUnknownEffect(Schema.fromJsonString(Sche
 const decodeObservationEvent = Schema.decodeUnknownEffect(ObservationEvent);
 const encodeAutomationTiming = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
-export const commitObservationBatchInTx = Effect.fn("ObservationCommit.commitBatch")(function* (
+const commitObservationBatchInTx = Effect.fn("ObservationCommit.commitBatch")(function* (
   batch: ObservationFactBatch,
   expectedCursorVersion: EntityVersion | null,
 ) {
@@ -58,35 +56,7 @@ export const commitObservationBatchInTx = Effect.fn("ObservationCommit.commitBat
   ).pipe(Effect.provide(layer));
 });
 
-export const recordObservationViewInTx = Effect.fn("ObservationCommit.recordView")(function* (
-  event: ObservationEvent,
-) {
-  const inserted = yield* recordDeliveryInTx({
-    deliveryId: ObservationDeliveryId.make(uuidV4Unsafe()),
-    subscriptionId: event.subscriptionId,
-    ruleId: null,
-    ruleVersion: null,
-    grantId: null,
-    grantRevision: null,
-    sealedAction: null,
-    timingGeneration: null,
-    dueMonoMs: null,
-    claimGeneration: null,
-    claimedMonoMs: null,
-    channel: "notification_view",
-    coalesceKey: event.dedupeKey,
-    eventIds: [event.eventId],
-    sourceRefs: [event.sourceRef],
-    status: "delivered",
-    executionRef: null,
-    reason: null,
-    createdAt: event.createdAt,
-    updatedAt: event.createdAt,
-  });
-  if (!inserted) return yield* Effect.fail({ _tag: "ObservationWriteConflict", message: "Notification view already exists" } as const);
-});
-
-export const attachAutomationTimingInTx = Effect.fn("ObservationCommit.attachTiming")(function* (
+const attachAutomationTimingInTx = Effect.fn("ObservationCommit.attachTiming")(function* (
   eventId: ObservationEvent["eventId"],
   timing: AutomationFactTiming,
 ) {
@@ -183,7 +153,7 @@ export const recordObservationThroughSinkInTx = Effect.fn("ObservationCommit.rec
       createdAt: receipt.committedAt,
     };
     if (input.timing !== undefined) yield* attachAutomationTimingInTx(event.eventId, input.timing);
-    if (input.notificationView === true) yield* recordObservationViewInTx(event);
+    if (input.notificationView === true) yield* recordNotificationViewInTx(event);
     return { kind: "recorded", event } as const;
   }));
 });

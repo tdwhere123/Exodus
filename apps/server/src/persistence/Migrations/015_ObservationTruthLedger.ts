@@ -4,6 +4,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 const rebuildSubscriptions = Effect.fn("ObservationTruthLedger.rebuildSubscriptions")(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`CREATE TEMP TABLE observation_subscriptions_backup AS SELECT * FROM exodus_observation_subscriptions`;
+  const columns = yield* sql<{ name: string }>`PRAGMA table_info(exodus_observation_subscriptions)`;
+  if (!columns.some(({ name }) => name === "collection_generation")) {
+    yield* sql`ALTER TABLE observation_subscriptions_backup ADD COLUMN collection_generation INTEGER NOT NULL DEFAULT 1`;
+  }
   yield* sql`DROP TABLE exodus_observation_subscriptions`;
   yield* sql`
     CREATE TABLE exodus_observation_subscriptions (
@@ -45,11 +49,11 @@ const rebuildSubscriptions = Effect.fn("ObservationTruthLedger.rebuildSubscripti
     INSERT INTO exodus_observation_subscriptions (
       subscription_id, source_kind, target_key, credential_scope_key, filter_digest, owner_kind,
       owner_id, project_id, exclusive_bot_id, schedule_json, next_due_at, status, version,
-      created_at, updated_at
+      created_at, updated_at, collection_generation
     )
     SELECT subscription_id, source_kind, target_key, credential_scope_key, filter_digest, owner_kind,
       owner_id, project_id, exclusive_bot_id, schedule_json, next_due_at, status, version,
-      created_at, updated_at FROM observation_subscriptions_backup
+      created_at, updated_at, collection_generation FROM observation_subscriptions_backup
   `;
   yield* sql`DROP TABLE observation_subscriptions_backup`;
 });
@@ -60,6 +64,18 @@ const rebuildEvents = Effect.fn("ObservationTruthLedger.rebuildEvents")(function
     CREATE TEMP TABLE observation_events_backup AS
     SELECT * FROM exodus_observation_events ORDER BY rowid
   `;
+  const columns = new Set(
+    (yield* sql<{ name: string }>`PRAGMA table_info(exodus_observation_events)`).map(({ name }) => name),
+  );
+  if (!columns.has("is_baseline")) {
+    yield* sql`ALTER TABLE observation_events_backup ADD COLUMN is_baseline INTEGER NOT NULL DEFAULT 0`;
+  }
+  if (!columns.has("fact_details_json")) {
+    yield* sql`ALTER TABLE observation_events_backup ADD COLUMN fact_details_json TEXT`;
+  }
+  if (!columns.has("collection_generation")) {
+    yield* sql`ALTER TABLE observation_events_backup ADD COLUMN collection_generation INTEGER NOT NULL DEFAULT 1`;
+  }
   yield* sql`DROP TABLE exodus_observation_events`;
   yield* sql`
     CREATE TABLE exodus_observation_events (
@@ -77,6 +93,7 @@ const rebuildEvents = Effect.fn("ObservationTruthLedger.rebuildEvents")(function
       is_baseline INTEGER NOT NULL DEFAULT 0 CHECK (is_baseline IN (0, 1)),
       fact_details_json TEXT CHECK (fact_details_json IS NULL OR json_valid(fact_details_json)),
       collection_generation INTEGER NOT NULL DEFAULT 1 CHECK (collection_generation >= 1),
+      producer_generation TEXT,
       UNIQUE (subscription_id, collection_generation, dedupe_key)
     ) STRICT
   `;
@@ -87,10 +104,12 @@ const rebuildEvents = Effect.fn("ObservationTruthLedger.rebuildEvents")(function
   yield* sql`
     INSERT INTO exodus_observation_events (
       event_id, subscription_id, dedupe_key, source_id, source_revision, occurred_at, received_at,
-      relay_received_at, summary_title, payload_json, created_at
+      relay_received_at, summary_title, payload_json, created_at, is_baseline, fact_details_json,
+      collection_generation
     )
     SELECT event_id, subscription_id, dedupe_key, source_id, source_revision, occurred_at, received_at,
-      relay_received_at, summary_title, payload_json, created_at FROM observation_events_backup
+      relay_received_at, summary_title, payload_json, created_at, is_baseline, fact_details_json,
+      collection_generation FROM observation_events_backup
     ORDER BY rowid
   `;
   yield* sql`DROP TABLE observation_events_backup`;
@@ -212,31 +231,41 @@ const rebuildDeliveries = Effect.fn("ObservationTruthLedger.rebuildDeliveries")(
       due_mono_ms, claim_generation, claimed_mono_ms, status, execution_ref, reason, created_at, updated_at
     )
     SELECT delivery_id, subscription_id, rule_id, rule_version, channel, grant_id, grant_revision,
-      coalesce_key, event_ids_json, source_refs_json, sealed_action_json, timing_generation,
+      CASE WHEN channel = 'notification_view' AND json_array_length(event_ids_json) = 1
+        THEN json_extract(event_ids_json, '$[0]') ELSE coalesce_key END,
+      event_ids_json, source_refs_json, sealed_action_json, timing_generation,
       due_mono_ms, claim_generation, claimed_mono_ms, status, execution_ref, reason, created_at, updated_at
     FROM observation_deliveries_backup
   `;
   yield* sql`DROP TABLE observation_deliveries_backup`;
 });
 
-export default Effect.gen(function* () {
+const addCoverageDetails = Effect.fn("ObservationTruthLedger.addCoverageDetails")(function* () {
   const sql = yield* SqlClient.SqlClient;
-  // All rebuilt tables keep their original names and keys. Check references after restoring the rows.
-  yield* sql`PRAGMA defer_foreign_keys = ON`;
-  yield* rebuildSubscriptions();
-  yield* rebuildEvents();
-  yield* rebuildDeliveries();
-  yield* sql`
-    ALTER TABLE exodus_observation_cursors ADD COLUMN coverage_details_json TEXT
-      CHECK (coverage_details_json IS NULL OR json_valid(coverage_details_json))
-  `;
-  yield* sql`
-    ALTER TABLE exodus_observation_coverage_intervals ADD COLUMN coverage_details_json TEXT
-      CHECK (coverage_details_json IS NULL OR json_valid(coverage_details_json))
+  const cursors = yield* sql<{ name: string }>`PRAGMA table_info(exodus_observation_cursors)`;
+  if (!cursors.some(({ name }) => name === "coverage_details_json")) {
+    yield* sql`
+      ALTER TABLE exodus_observation_cursors ADD COLUMN coverage_details_json TEXT
+        CHECK (coverage_details_json IS NULL OR json_valid(coverage_details_json))
+    `;
+  }
+  const intervals = yield* sql<{ name: string }>`PRAGMA table_info(exodus_observation_coverage_intervals)`;
+  if (!intervals.some(({ name }) => name === "coverage_details_json")) {
+    yield* sql`
+      ALTER TABLE exodus_observation_coverage_intervals ADD COLUMN coverage_details_json TEXT
+        CHECK (coverage_details_json IS NULL OR json_valid(coverage_details_json))
+    `;
+  }
+});
+
+const ensureLedger = Effect.fn("ObservationTruthLedger.ensureLedger")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const [existingFeed] = yield* sql`
+    SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'exodus_observation_changes'
   `;
 
   yield* sql`
-    CREATE TABLE exodus_observation_entities (
+    CREATE TABLE IF NOT EXISTS exodus_observation_entities (
       subscription_id TEXT NOT NULL REFERENCES exodus_observation_subscriptions(subscription_id),
       entity_key TEXT NOT NULL CHECK (length(trim(entity_key)) > 0),
       state_json TEXT NOT NULL CHECK (json_valid(state_json)),
@@ -250,7 +279,7 @@ export default Effect.gen(function* () {
 
   // Consumer ordering survives projection-log retention and includes coverage-only commits.
   yield* sql`
-    CREATE TABLE exodus_observation_changes (
+    CREATE TABLE IF NOT EXISTS exodus_observation_changes (
       sequence INTEGER PRIMARY KEY AUTOINCREMENT,
       subscription_id TEXT NOT NULL REFERENCES exodus_observation_subscriptions(subscription_id),
       event_id TEXT UNIQUE REFERENCES exodus_observation_events(event_id),
@@ -266,22 +295,22 @@ export default Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE INDEX exodus_observation_changes_subscription_idx
+    CREATE INDEX IF NOT EXISTS exodus_observation_changes_subscription_idx
     ON exodus_observation_changes (subscription_id, sequence)
   `;
   yield* sql`
-    CREATE TABLE exodus_observation_baselines (
+    CREATE TABLE IF NOT EXISTS exodus_observation_baselines (
       event_id TEXT PRIMARY KEY REFERENCES exodus_observation_events(event_id),
       subscription_id TEXT NOT NULL REFERENCES exodus_observation_subscriptions(subscription_id),
       collection_generation INTEGER NOT NULL CHECK (collection_generation >= 1)
     ) STRICT
   `;
   yield* sql`
-    CREATE INDEX exodus_observation_baselines_generation_idx
+    CREATE INDEX IF NOT EXISTS exodus_observation_baselines_generation_idx
     ON exodus_observation_baselines (subscription_id, collection_generation)
   `;
   yield* sql`
-    CREATE TABLE exodus_observation_consumer_cursors (
+    CREATE TABLE IF NOT EXISTS exodus_observation_consumer_cursors (
       consumer_kind TEXT NOT NULL CHECK (consumer_kind IN ('automation', 'workflow', 'awareness', 'alaya')),
       consumer_id TEXT NOT NULL CHECK (length(trim(consumer_id)) > 0),
       scope_key TEXT NOT NULL CHECK (length(trim(scope_key)) > 0),
@@ -291,18 +320,39 @@ export default Effect.gen(function* () {
     ) STRICT
   `;
 
-  // Reconstruct a stable order from the original record times and insertion order within each table.
+  if (existingFeed === undefined) {
+    // Reconstruct order from record times and insertion order within each table.
+    yield* sql`
+      INSERT INTO exodus_observation_changes (subscription_id, event_id, cursor_version, interval_ordinal)
+      SELECT subscription_id, event_id, cursor_version, interval_ordinal FROM (
+        SELECT subscription_id, event_id, NULL AS cursor_version, NULL AS interval_ordinal,
+          created_at, 0 AS record_kind, rowid AS record_order
+        FROM exodus_observation_events
+        UNION ALL
+        SELECT subscription_id, NULL, cursor_version, interval_ordinal, created_at, 1, rowid
+        FROM exodus_observation_coverage_intervals
+      ) ORDER BY created_at, record_kind, record_order
+    `;
+  }
   yield* sql`
-    INSERT INTO exodus_observation_changes (subscription_id, event_id, cursor_version, interval_ordinal)
-    SELECT subscription_id, event_id, cursor_version, interval_ordinal FROM (
-      SELECT subscription_id, event_id, NULL AS cursor_version, NULL AS interval_ordinal,
-        created_at, 0 AS record_kind, rowid AS record_order
-      FROM exodus_observation_events
-      UNION ALL
-      SELECT subscription_id, NULL, cursor_version, interval_ordinal, created_at, 1, rowid
-      FROM exodus_observation_coverage_intervals
-    ) ORDER BY created_at, record_kind, record_order
+    INSERT INTO exodus_observation_baselines (event_id, subscription_id, collection_generation)
+    SELECT event_id, subscription_id, collection_generation
+    FROM exodus_observation_events WHERE is_baseline = 1
+    ON CONFLICT (event_id) DO NOTHING
   `;
+});
+
+export default Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  // Rebuilt tables keep their original keys. Ledger triggers resume after the copy.
+  yield* sql`PRAGMA defer_foreign_keys = ON`;
+  yield* sql`DROP TRIGGER IF EXISTS exodus_observation_events_append_change`;
+  yield* sql`DROP TRIGGER IF EXISTS exodus_observation_coverage_append_change`;
+  yield* rebuildSubscriptions();
+  yield* rebuildEvents();
+  yield* rebuildDeliveries();
+  yield* addCoverageDetails();
+  yield* ensureLedger();
 
   yield* sql`
     CREATE TRIGGER exodus_observation_events_append_change

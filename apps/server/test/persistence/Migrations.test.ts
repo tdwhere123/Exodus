@@ -73,6 +73,15 @@ const readSchema = Effect.gen(function* () {
   `;
 });
 
+const observationRuleAction = JSON.stringify({
+  schemaVersion: 1,
+  executorKind: "deterministic_workflow",
+  toolIds: [],
+  audience: { kind: "user_private" },
+  subject: "Inspect observation",
+  params: {},
+});
+
 const seedObservationHistory = Effect.fn("MigrationTest.seedObservationHistory")(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
@@ -114,14 +123,8 @@ const seedObservationHistory = Effect.fn("MigrationTest.seedObservationHistory")
     INSERT INTO exodus_observation_rules (
       rule_id, subscription_id, executor_kind, workflow_name, creator_kind, action_json,
       status, version, created_at, updated_at
-    ) VALUES ('rule', 'sub', 'deterministic_workflow', 'watch', 'user', ${JSON.stringify({
-      schemaVersion: 1,
-      executorKind: "deterministic_workflow",
-      toolIds: [],
-      audience: { kind: "user_private" },
-      subject: "Inspect observation",
-      params: {},
-    })}, 'active', 1, ${now}, ${now})
+    ) VALUES ('rule', 'sub', 'deterministic_workflow', 'watch', 'user', ${observationRuleAction},
+      'active', 1, ${now}, ${now})
   `;
   yield* sql`
     INSERT INTO exodus_observation_deliveries (
@@ -130,7 +133,153 @@ const seedObservationHistory = Effect.fn("MigrationTest.seedObservationHistory")
     ) VALUES ('delivery', 'sub', 'rule', 1, 'deterministic_execution', 'occurrence',
       '["event"]', '[{"sourceId":"source","revision":1}]', 'pending', ${now}, ${now})
   `;
+  yield* sql`
+    INSERT INTO exodus_observation_deliveries (
+      delivery_id, subscription_id, channel, coalesce_key,
+      event_ids_json, source_refs_json, status, created_at, updated_at
+    ) VALUES ('view', 'sub', 'notification_view', 'upstream-id',
+      '["event"]', '[{"sourceId":"source","revision":1}]', 'delivered', ${now}, ${now})
+  `;
 });
+
+const prepareObservationLedgerPredecessor = Effect.fn("MigrationTest.prepareLedgerPredecessor")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    ALTER TABLE exodus_observation_cursors ADD COLUMN coverage_details_json TEXT
+      CHECK (coverage_details_json IS NULL OR json_valid(coverage_details_json))
+  `;
+  yield* sql`
+    ALTER TABLE exodus_observation_coverage_intervals ADD COLUMN coverage_details_json TEXT
+      CHECK (coverage_details_json IS NULL OR json_valid(coverage_details_json))
+  `;
+  yield* sql`
+    ALTER TABLE exodus_observation_events ADD COLUMN is_baseline INTEGER NOT NULL DEFAULT 0
+      CHECK (is_baseline IN (0, 1))
+  `;
+  yield* sql`
+    ALTER TABLE exodus_observation_events ADD COLUMN fact_details_json TEXT
+      CHECK (fact_details_json IS NULL OR json_valid(fact_details_json))
+  `;
+  yield* sql`
+    CREATE TABLE exodus_observation_entities (
+      subscription_id TEXT NOT NULL REFERENCES exodus_observation_subscriptions(subscription_id),
+      entity_key TEXT NOT NULL CHECK (length(trim(entity_key)) > 0),
+      state_json TEXT NOT NULL CHECK (json_valid(state_json)),
+      source_id TEXT NOT NULL REFERENCES exodus_source_refs(source_id),
+      source_revision INTEGER NOT NULL CHECK (source_revision >= 1),
+      observed_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (subscription_id, entity_key)
+    ) STRICT
+  `;
+  yield* sql`
+    CREATE TABLE exodus_observation_changes (
+      sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+      subscription_id TEXT NOT NULL REFERENCES exodus_observation_subscriptions(subscription_id),
+      event_id TEXT UNIQUE REFERENCES exodus_observation_events(event_id),
+      cursor_version INTEGER,
+      interval_ordinal INTEGER,
+      UNIQUE (subscription_id, cursor_version, interval_ordinal),
+      FOREIGN KEY (subscription_id, cursor_version, interval_ordinal)
+        REFERENCES exodus_observation_coverage_intervals(subscription_id, cursor_version, interval_ordinal),
+      CHECK (
+        (event_id IS NOT NULL AND cursor_version IS NULL AND interval_ordinal IS NULL)
+        OR (event_id IS NULL AND cursor_version IS NOT NULL AND interval_ordinal IS NOT NULL)
+      )
+    ) STRICT
+  `;
+  yield* sql`
+    CREATE INDEX exodus_observation_changes_subscription_idx
+    ON exodus_observation_changes (subscription_id, sequence)
+  `;
+  yield* sql`
+    CREATE TRIGGER exodus_observation_events_append_change
+    AFTER INSERT ON exodus_observation_events
+    BEGIN
+      INSERT INTO exodus_observation_changes (subscription_id, event_id)
+      VALUES (NEW.subscription_id, NEW.event_id);
+    END
+  `;
+  yield* sql`
+    CREATE TRIGGER exodus_observation_coverage_append_change
+    AFTER INSERT ON exodus_observation_coverage_intervals
+    BEGIN
+      INSERT INTO exodus_observation_changes (subscription_id, cursor_version, interval_ordinal)
+      VALUES (NEW.subscription_id, NEW.cursor_version, NEW.interval_ordinal);
+    END
+  `;
+});
+
+const coverageDetails = '{"coverageMode":"push_stream","historyGap":null}';
+const cursorDetails = '{"coverageMode":"push_stream","historyGap":null,"version":1}';
+const factDetails = '{"entityKey":"issue:1","stateSnapshot":{"open":true},"correlationHints":[]}';
+
+const seedObservationLedgerPredecessor = Effect.fn("MigrationTest.seedLedgerPredecessor")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* seedObservationHistory();
+  yield* sql`
+    UPDATE exodus_observation_cursors
+    SET coverage_mode = 'latest_snapshot', coverage_details_json = ${cursorDetails}
+  `;
+  yield* sql`UPDATE exodus_observation_events SET fact_details_json = ${factDetails} WHERE event_id = 'event'`;
+  yield* sql`
+    INSERT INTO exodus_observation_entities (
+      subscription_id, entity_key, state_json, source_id, source_revision, observed_at, updated_at
+    ) VALUES ('sub', 'issue:1', '{"open":true}', 'source', 1, ${now}, ${now})
+  `;
+  yield* sql`UPDATE sqlite_sequence SET seq = 8 WHERE name = 'exodus_observation_changes'`;
+  yield* sql`
+    INSERT INTO exodus_source_refs (
+      source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+      author_kind, revision, digest, publication_status, created_at
+    ) VALUES ('baseline-source', 'user_private', 'user', 'environment_event', 'sub', 'baseline',
+      'system', 1, 'digest', 'committed', ${now})
+  `;
+  yield* sql`
+    INSERT INTO exodus_observation_events (
+      event_id, subscription_id, dedupe_key, source_id, source_revision, occurred_at,
+      received_at, summary_title, payload_json, created_at, is_baseline
+    ) VALUES ('baseline', 'sub', 'baseline:baseline', 'baseline-source', 1, ${now}, ${now}, 'Baseline',
+      json_object('baselineId', 'initial', 'capturedAt', ${now}, 'replacesPriorBaseline', json('false'), 'entities', json('[]')),
+      ${now}, 1)
+  `;
+  yield* sql`
+    INSERT INTO exodus_observation_coverage_intervals (
+      subscription_id, cursor_version, interval_ordinal, coverage_mode, created_at, coverage_details_json
+    ) VALUES ('sub', 1, 1, 'latest_snapshot', ${now}, ${coverageDetails})
+  `;
+});
+
+// The ledger predecessor predates these tables. Also exercise databases that already have them.
+const seedExistingLedgerPositions = Effect.fn("MigrationTest.seedExistingLedgerPositions")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    CREATE TABLE exodus_observation_baselines (
+      event_id TEXT PRIMARY KEY REFERENCES exodus_observation_events(event_id),
+      subscription_id TEXT NOT NULL REFERENCES exodus_observation_subscriptions(subscription_id),
+      collection_generation INTEGER NOT NULL CHECK (collection_generation >= 1)
+    ) STRICT
+  `;
+  yield* sql`
+    CREATE TABLE exodus_observation_consumer_cursors (
+      consumer_kind TEXT NOT NULL CHECK (consumer_kind IN ('automation', 'workflow', 'awareness', 'alaya')),
+      consumer_id TEXT NOT NULL CHECK (length(trim(consumer_id)) > 0),
+      scope_key TEXT NOT NULL CHECK (length(trim(scope_key)) > 0),
+      sequence INTEGER NOT NULL REFERENCES exodus_observation_changes(sequence),
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (consumer_kind, consumer_id, scope_key)
+    ) STRICT
+  `;
+  yield* sql`INSERT INTO exodus_observation_baselines VALUES ('baseline', 'sub', 1)`;
+  yield* sql`INSERT INTO exodus_observation_consumer_cursors VALUES ('workflow', 'consumer', 'scope', 9, ${now})`;
+});
+
+const readFreshSchema = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`PRAGMA foreign_keys = ON`;
+  yield* runMigrations();
+  return yield* readSchema;
+}).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" })));
 
 describe("runMigrations", () => {
   it.effect("resumes the baselines after an interrupted migration sequence", () =>
@@ -191,13 +340,10 @@ describe("runMigrations", () => {
       assert.deepStrictEqual(yield* runMigrations(), [[15, "ObservationTruthLedger"]]);
       assert.deepStrictEqual(yield* sql`PRAGMA foreign_keys`, [{ foreign_keys: 1 }]);
       assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
-      const freshSchema = yield* Effect.gen(function* () {
-        const fresh = yield* SqlClient.SqlClient;
-        yield* fresh`PRAGMA foreign_keys = ON`;
-        yield* runMigrations();
-        return yield* readSchema;
-      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" })));
-      assert.deepStrictEqual(yield* readSchema, freshSchema);
+      assert.deepStrictEqual(yield* readSchema, yield* readFreshSchema);
+      assert.deepStrictEqual(yield* sql`
+        SELECT coalesce_key FROM exodus_observation_deliveries WHERE delivery_id = 'view'
+      `, [{ coalesce_key: "event" }]);
 
       assert.deepStrictEqual(yield* sql`
         SELECT s.source_kind AS sourceKind, s.collection_generation AS subscriptionGeneration,
@@ -227,6 +373,60 @@ describe("runMigrations", () => {
         { sequence: 3, eventId: null, cursorVersion: 2 },
       ]);
     }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect.each([false, true])(
+    "preserves a populated observation ledger through the upgrade (existing consumer positions: %s)",
+    (hasConsumerPositions) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA foreign_keys = ON`;
+        yield* runMigrations({ toMigrationInclusive: 3 });
+        yield* prepareObservationLedgerPredecessor();
+        yield* seedObservationLedgerPredecessor();
+        if (hasConsumerPositions) yield* seedExistingLedgerPositions();
+
+        assert.deepStrictEqual(yield* runMigrations(), [[15, "ObservationTruthLedger"]]);
+        assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+        assert.deepStrictEqual(normalizeSchema(yield* readSchema), normalizeSchema(yield* readFreshSchema));
+        assert.deepStrictEqual(yield* sql`
+          SELECT event_id, is_baseline, fact_details_json FROM exodus_observation_events ORDER BY event_id
+        `, [
+          { event_id: "baseline", is_baseline: 1, fact_details_json: null },
+          { event_id: "event", is_baseline: 0, fact_details_json: factDetails },
+        ]);
+        assert.deepStrictEqual(yield* sql`SELECT * FROM exodus_observation_baselines`, [
+          { event_id: "baseline", subscription_id: "sub", collection_generation: 1 },
+        ]);
+        assert.deepStrictEqual(yield* sql`SELECT * FROM exodus_observation_entities`, [{
+          subscription_id: "sub", entity_key: "issue:1", state_json: '{"open":true}',
+          source_id: "source", source_revision: 1, observed_at: now, updated_at: now,
+        }]);
+        assert.deepStrictEqual(yield* sql`SELECT * FROM exodus_observation_consumer_cursors`,
+          hasConsumerPositions ? [{
+            consumer_kind: "workflow", consumer_id: "consumer", scope_key: "scope", sequence: 9, updated_at: now,
+          }] : [],
+        );
+        assert.deepStrictEqual(yield* sql`
+          SELECT c.coverage_details_json AS cursor, i.coverage_details_json AS interval
+          FROM exodus_observation_cursors c JOIN exodus_observation_coverage_intervals i USING (subscription_id)
+          WHERE i.interval_ordinal = 1
+        `, [{ cursor: cursorDetails, interval: coverageDetails }]);
+        yield* sql`
+          INSERT INTO exodus_observation_coverage_intervals (
+            subscription_id, cursor_version, interval_ordinal, coverage_mode, created_at
+          ) VALUES ('sub', 2, 0, 'latest_snapshot', ${now})
+        `;
+        assert.deepStrictEqual(yield* sql`
+          SELECT sequence, event_id, cursor_version, interval_ordinal FROM exodus_observation_changes ORDER BY sequence
+        `, [
+          { sequence: 1, event_id: null, cursor_version: 1, interval_ordinal: 0 },
+          { sequence: 2, event_id: "event", cursor_version: null, interval_ordinal: null },
+          { sequence: 9, event_id: "baseline", cursor_version: null, interval_ordinal: null },
+          { sequence: 10, event_id: null, cursor_version: 1, interval_ordinal: 1 },
+          { sequence: 11, event_id: null, cursor_version: 2, interval_ordinal: 0 },
+        ]);
+      }).pipe(Effect.provide(sqlite)),
   );
 
   it.effect("enforces Bot skill and batch constraints", () =>

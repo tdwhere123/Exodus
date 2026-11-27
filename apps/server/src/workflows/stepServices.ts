@@ -1,9 +1,7 @@
 // Host services for workflow runs, trigger observations, and their steps.
 import { ProjectId } from "@exodus/contracts";
-import {
-  EntityVersion,
-  ObservationSubscriptionId,
-} from "@exodus/contracts/exodus";
+import { ObservationSubscriptionId } from "@exodus/contracts/exodus";
+import { BUILTIN_OBSERVATION_SOURCE_KINDS as observationKinds } from "@exodus/observation-core/source";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -14,11 +12,12 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { recordObservationThroughSinkInTx } from "../exodus/observation/core/observationCommit.ts";
 import {
   createSubscriptionInTx,
   readCursorInTx,
   notifyObservationCommitted,
-  recordObservationFactInTx,
+  readSubscriptionInTx,
   upsertCursorInTx,
 } from "../exodus/observation/observationStore.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -103,16 +102,15 @@ export const makeTriggerAccounting = Effect.fn("WorkflowTriggers.makeAccounting"
         : trigger.kind === "pullRequests"
           ? "pull_request"
           : trigger.kind;
+    const factSourceKind = sourceKind === "pull_request"
+      ? observationKinds.pullRequest
+      : observationKinds[sourceKind];
     const receivedAt = coverage.updatedAt;
     return yield* sql
       .withTransaction(
         Effect.gen(function* () {
-          const [stored] = yield* sql<{ status: string; version: EntityVersion }>`
-        SELECT status, version FROM exodus_observation_subscriptions
-        WHERE subscription_id = ${subscriptionId}
-      `;
           const subscription =
-            stored ??
+            (yield* readSubscriptionInTx(subscriptionId)) ??
             (yield* createSubscriptionInTx({
               subscriptionId,
               sourceKind,
@@ -162,17 +160,31 @@ export const makeTriggerAccounting = Effect.fn("WorkflowTriggers.makeAccounting"
             yield* saveCursor;
             return undefined;
           }
-          const result = yield* recordObservationFactInTx({
-            subscriptionId,
-            expectedSubscriptionVersion: subscription.version,
-            cursor,
-            dedupeKey: fact.key,
-            occurredAt: fact.occurredAt,
-            receivedAt,
-            relayReceivedAt: null,
-            summaryTitle: fact.title.trim().slice(0, 256) || "Workflow trigger",
-            payload: fact.payload,
-            createdAt: receivedAt,
+          const result = yield* recordObservationThroughSinkInTx({
+            subscription,
+            sourceKind: factSourceKind,
+            now: receivedAt,
+            cursorValue: coverage.watermarkAt,
+            fact: {
+              dedupeKey: fact.key,
+              occurredAt: fact.occurredAt,
+              receivedAt,
+              summary: fact.title.trim().slice(0, 256) || "Workflow trigger",
+              payload: fact.payload,
+            },
+            coverage: {
+              coverageMode: coverage.coverageMode === "history_gap"
+                ? "latest_snapshot"
+                : coverage.coverageMode,
+              coveredFromAt: coverage.coveredFromAt,
+              coveredThroughAt: coverage.coveredToAt,
+              historyGap: coverage.gapReason === null ? null : {
+                reason: coverage.gapReason,
+                gapFromAt: coverage.gapFromAt,
+                gapThroughAt: coverage.gapToAt,
+                detectedAt: receivedAt,
+              },
+            },
             notificationView: true,
           });
           if (result.kind === "duplicate" && trigger.kind !== "webhook") yield* saveCursor;

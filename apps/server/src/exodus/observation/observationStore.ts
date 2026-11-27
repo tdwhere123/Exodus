@@ -25,6 +25,7 @@ import {
 import { NonNegativeInt, ProjectId } from "@exodus/contracts";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS as builtins } from "@exodus/observation-core/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
@@ -68,12 +69,28 @@ const ProposalJson = Schema.fromJsonString(AutomationRuleProposal);
 const SealedActionJson = Schema.fromJsonString(SealedObservationAction);
 const encodeChange = Schema.encodeEffect(Schema.fromJsonString(ObservationProjectionChange));
 
+export const workflowMilestoneSubscriptionPrefix = "workflow:";
+
+const processGeneration = uuidV4Unsafe();
+export class ObservationProcessGeneration extends Context.Reference<string>(
+  "@exodus/server/exodus/observation/ObservationProcessGeneration",
+  { defaultValue: () => processGeneration },
+) {}
+
 export const appendObservationChangeInTx = Effect.fn("ObservationStore.appendChange")(function* (
   change: ObservationProjectionChange,
   occurredAt: string,
   requestId: RequestId | null = null,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  if (change.kind === "upsert" && change.entity.entity === "event") {
+    // Both fact writers publish here inside the fact transaction. Retain the producer after projection pruning.
+    const generation = yield* ObservationProcessGeneration;
+    yield* sql`
+      UPDATE exodus_observation_events SET producer_generation = ${generation}
+      WHERE event_id = ${change.entity.value.eventId} AND producer_generation IS NULL
+    `;
+  }
   const payload = yield* encodeChange(change);
   yield* sql`
     INSERT INTO orchestration_events (
@@ -276,8 +293,8 @@ interface DueKey {
 }
 
 const scheduleKinds = sourceKindAliases(builtins.schedule);
-const botlessScheduleMatches = (sql: SqlClient.SqlClient) =>
-  sql`source_kind IN ${sql.in(scheduleKinds)} AND exclusive_bot_id IS NULL AND owner_kind <> 'bot_private'`;
+const independentScheduleMatches = (sql: SqlClient.SqlClient) =>
+  sql`source_kind IN ${sql.in(scheduleKinds)} AND exclusive_bot_id IS NULL`;
 
 export const listDueSubscriptionsInTx = Effect.fn("ObservationStore.listDueSubscriptions")(
   function* (
@@ -294,7 +311,7 @@ export const listDueSubscriptionsInTx = Effect.fn("ObservationStore.listDueSubsc
     const rows = yield* sql`
     SELECT ${subscriptionColumns(sql)} FROM exodus_observation_subscriptions
     WHERE status = 'active' AND next_due_at IS NOT NULL AND next_due_at <= ${now}
-      ${botlessScheduleOnly ? sql`AND ${botlessScheduleMatches(sql)}` : sql``}
+      ${botlessScheduleOnly ? sql`AND ${independentScheduleMatches(sql)}` : sql``}
       ${after === undefined ? sql`` : sql`AND (next_due_at, subscription_id) > (${after.nextDueAt}, ${after.subscriptionId})`}
     ORDER BY next_due_at, subscription_id LIMIT ${limit}
   `.pipe(NodeSqliteClient.readOnly);
@@ -309,7 +326,7 @@ export const nextBotlessScheduleDueAt = Effect.fn("ObservationStore.nextBotlessS
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql<{ nextDueAt: string | null }>`
       SELECT MIN(next_due_at) AS nextDueAt FROM exodus_observation_subscriptions
-      WHERE status = 'active' AND next_due_at IS NOT NULL AND ${botlessScheduleMatches(sql)}
+      WHERE status = 'active' AND next_due_at IS NOT NULL AND ${independentScheduleMatches(sql)}
     `.pipe(NodeSqliteClient.readOnly);
     return row?.nextDueAt ?? null;
   },
@@ -561,7 +578,12 @@ export const recordDeliveryInTx = Effect.fn("ObservationStore.recordDelivery")(f
   input: ObservationDelivery,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const delivery = yield* decodeDelivery(input);
+  const [eventId] = input.eventIds;
+  const delivery = yield* decodeDelivery(
+    input.channel === "notification_view" && input.eventIds.length === 1 && eventId !== undefined
+      ? { ...input, coalesceKey: eventId }
+      : input,
+  );
   const eventIds = yield* encodeEventIds(delivery.eventIds);
   const sourceRefs = yield* encodeSourceRefs(delivery.sourceRefs);
   const sealedAction = yield* encodeNullableSealedAction(delivery.sealedAction);
@@ -636,7 +658,7 @@ export const advanceScheduledSubscriptionInTx = Effect.fn("ObservationStore.adva
       UPDATE exodus_observation_subscriptions
       SET next_due_at = ${dueAt}, updated_at = ${updatedAt}, version = version + 1
       WHERE subscription_id = ${current.subscriptionId} AND version = ${current.version}
-        AND next_due_at = ${current.nextDueAt} AND status = 'active' AND ${botlessScheduleMatches(sql)}
+        AND next_due_at = ${current.nextDueAt} AND status = 'active' AND ${independentScheduleMatches(sql)}
       RETURNING version
     `;
     if (rows.length === 0)
@@ -650,7 +672,7 @@ export const advanceScheduledSubscriptionInTx = Effect.fn("ObservationStore.adva
   },
 );
 
-const recordNotificationViewInTx = Effect.fn("ObservationStore.recordNotificationView")(function* (
+export const recordNotificationViewInTx = Effect.fn("ObservationStore.recordNotificationView")(function* (
   event: ObservationEvent,
 ) {
   const inserted = yield* recordDeliveryInTx({
@@ -666,7 +688,7 @@ const recordNotificationViewInTx = Effect.fn("ObservationStore.recordNotificatio
     claimGeneration: null,
     claimedMonoMs: null,
     channel: "notification_view",
-    coalesceKey: event.dedupeKey,
+    coalesceKey: event.eventId,
     eventIds: [event.eventId],
     sourceRefs: [event.sourceRef],
     status: "delivered",

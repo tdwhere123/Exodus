@@ -11,8 +11,10 @@ import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { recordObservationThroughSinkInTx } from "../../../../src/exodus/observation/core/observationCommit.ts";
 import { updateSubscription } from "../../../../src/exodus/observation/crud/subscriptionCrud.ts";
 import { readObservationEventBody } from "../../../../src/exodus/observation/observationSourceReader.ts";
+import { readSubscriptionInTx } from "../../../../src/exodus/observation/observationStore.ts";
 import { lookupFormalSource } from "../../../../src/exodus/sources/SourceReader.ts";
 import { OrchestrationEventStore } from "../../../../src/persistence/OrchestrationEventStore.ts";
 import {
@@ -155,6 +157,55 @@ it.effect("accepts reused dedupe keys and earlier entity times after credential 
       SELECT collection_generation AS generation FROM exodus_observation_baselines
     `, [{ generation: 1 }]);
   }).pipe(Effect.provide(memoryLedger)),
+);
+
+it.effect(
+  "keeps distinct notification views when credentials rotate and an upstream key is reused",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const sourceKind = builtins.webhook;
+      yield* seedSubscription(subscriptionId, sourceKind);
+      const subscription = yield* readSubscriptionInTx(subscriptionId);
+      if (subscription === undefined) return yield* Effect.die("Expected the seeded subscription");
+      const input = {
+        sourceKind,
+        fact: { dedupeKey: "same-upstream-key", occurredAt: observedAt, summary: "Observed", payload: {} },
+        now: observedAt,
+        cursorValue: "position",
+        coverage: {
+          coverageMode: "push_stream",
+          coveredFromAt: observedAt,
+          coveredThroughAt: observedAt,
+          historyGap: null,
+        },
+        notificationView: true,
+      } as const;
+      const first = yield* recordObservationThroughSinkInTx({ ...input, subscription });
+      const rotated = yield* sql.withTransaction(updateSubscription({
+        command: "observation.subscription.update",
+        requestId: RequestId.make("rotate-notification-target"),
+        expectedVersion: subscription.version,
+        payload: { subscriptionId, credentialScopeKey: "rotated-credentials" },
+      }, later, undefined));
+      const second = yield* recordObservationThroughSinkInTx({
+        ...input, now: later, subscription: rotated.subscription,
+      });
+      assert.equal(first.kind, "recorded");
+      assert.equal(second.kind, "recorded");
+      assert.notEqual(first.event.eventId, second.event.eventId);
+      assert.deepEqual(yield* sql`
+        SELECT e.collection_generation AS generation, e.dedupe_key AS dedupeKey,
+          e.event_id AS eventId, d.coalesce_key AS coalesceKey
+        FROM exodus_observation_events e
+        JOIN exodus_observation_deliveries d
+          ON d.subscription_id = e.subscription_id AND json_extract(d.event_ids_json, '$[0]') = e.event_id
+        WHERE e.subscription_id = ${subscriptionId} AND d.channel = 'notification_view'
+        ORDER BY e.collection_generation
+      `, [first.event, second.event].map(({ eventId }, index) => ({
+        generation: index + 1, dedupeKey: input.fact.dedupeKey, eventId, coalesceKey: eventId,
+      })));
+    }).pipe(Effect.provide(memoryLedger)),
 );
 
 it.effect(

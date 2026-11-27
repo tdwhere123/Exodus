@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EventStore from "../../../persistence/OrchestrationEventStore.ts";
 import { queueObservationExecutionInTx } from "../observationExecution.ts";
-import { notifyObservationCommitted } from "../observationStore.ts";
+import { notifyObservationCommitted, ObservationProcessGeneration } from "../observationStore.ts";
 import * as FeedLive from "./ObservationFeedLive.ts";
 import { advanceConsumerCursorInTx, readConsumerCursorInTx } from "./observationConsumerCursor.ts";
 
@@ -29,9 +29,15 @@ const queueFact = Effect.fn("AutomationFeedConsumer.queueFact")(function* (
   fact: ObservationFactRecord,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const generation = yield* ObservationProcessGeneration;
   // Rule resume boundaries are positions in the orchestration projection log.
-  const [current] = yield* sql<{ timing: string | null; projectionSequence: number | null }>`
+  const [current] = yield* sql<{
+    timing: string | null;
+    producerGeneration: string | null;
+    projectionSequence: number | null;
+  }>`
     SELECT json_extract(e.fact_details_json, '$.automationTiming') AS timing,
+      e.producer_generation AS producerGeneration,
       CASE WHEN EXISTS (
         SELECT 1 FROM exodus_observation_rules r
         WHERE r.subscription_id = e.subscription_id AND r.resume_after_sequence IS NOT NULL
@@ -52,6 +58,9 @@ const queueFact = Effect.fn("AutomationFeedConsumer.queueFact")(function* (
   `;
   if (current === undefined) return false;
   const timing = current.timing === null ? undefined : yield* decodeTiming(current.timing);
+  // Pre-upgrade facts lack producer provenance and are also backlog.
+  const offlineBatch = timing?.offlineBatch ??
+    (current.producerGeneration === generation ? undefined : `restart:${generation}`);
   return yield* queueObservationExecutionInTx(
     {
       eventId: fact.eventId,
@@ -67,7 +76,7 @@ const queueFact = Effect.fn("AutomationFeedConsumer.queueFact")(function* (
     },
     current.projectionSequence,
     timing?.group ?? fact.sourceKind,
-    timing?.offlineBatch,
+    offlineBatch,
     timing?.expiresAt,
     timing?.defaultWindowMs,
   );
