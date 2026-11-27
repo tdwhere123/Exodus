@@ -1008,9 +1008,6 @@ importers:
       '@exodus/secret-provider-definitions':
         specifier: workspace:*
         version: link:../../packages/secret-provider-definitions
-      '@exodus/secret-provider-onepassword':
-        specifier: workspace:*
-        version: link:../../packages/secret-provider-onepassword
       '@exodus/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -1369,9 +1366,6 @@ importers:
       '@exodus/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@exodus/issue-tracker-linear':
-        specifier: workspace:*
-        version: link:../issue-tracker-linear
       '@exodus/provider-core':
         specifier: workspace:*
         version: link:../provider-core
@@ -1683,12 +1677,18 @@ importers:
 
   packages/secret-provider-definitions:
     dependencies:
+      '@exodus/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@exodus/secret-provider-core':
         specifier: workspace:*
         version: link:../secret-provider-core
       '@exodus/secret-provider-onepassword':
         specifier: workspace:*
         version: link:../secret-provider-onepassword
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28)
 
   packages/secret-provider-onepassword:
     dependencies:
@@ -1901,6 +1901,12 @@ importers:
 
   packages/source-control-definitions:
     dependencies:
+      '@exodus/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@exodus/issue-tracker-linear':
+        specifier: workspace:*
+        version: link:../issue-tracker-linear
       '@exodus/source-control-azure-devops':
         specifier: workspace:*
         version: link:../source-control-azure-devops

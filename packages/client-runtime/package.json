@@ -666,7 +666,6 @@
   },
   "dependencies": {
     "@exodus/contracts": "workspace:*",
-    "@exodus/issue-tracker-linear": "workspace:*",
     "@exodus/provider-core": "workspace:*",
     "@exodus/provider-pi": "workspace:*",
     "@exodus/secret-provider-definitions": "workspace:*",
