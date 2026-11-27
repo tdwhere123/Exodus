@@ -7,7 +7,8 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
-import * as NodeProcess from "node:process";
+// oxlint-disable-next-line exodus/namespace-node-imports -- Node 24 native ESM exposes EventEmitter methods on the default process export, not the module namespace.
+import NodeProcess from "node:process";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeTimersPromises from "node:timers/promises";
 
@@ -61,19 +62,32 @@ const protectedPath = /["</]\.(?:t3|pi|codex|claude|env(?:\.[^"/>]+)?)(?=["/>])/
 const metadataCall =
   /^\s*(?:\d+\s+)?(?:statx?|lstat|stat64|lstat64|newfstatat|fstatat64|readlink(?:at)?)\(/;
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 export function inspectProtectedTrace(trace: string, home: string) {
   const decoyRoots = protectedHomeNames.map((name) => JSON.stringify(NodePath.join(home, name)));
+  const isolatedPrefix = escapeRegExp(`${home}/.exodus/`);
+  const isolatedPathToken = new RegExp(
+    `(?:"${isolatedPrefix}[^"]*"|<${isolatedPrefix}[^>]*>)`,
+    "g",
+  );
   let metadataProbes = 0;
   const violations: string[] = [];
   for (const line of trace.split("\n")) {
-    if (!protectedPath.test(line)) continue;
-    const root = decoyRoots.find((path) => line.includes(path));
+    // Strip isolated EXODUS_HOME tokens (excluding traversal) so dual-path calls still trigger checks.
+    const sanitized = line.replace(isolatedPathToken, (match) =>
+      match.includes("..") ? match : '"<isolated>"',
+    );
+    if (!protectedPath.test(sanitized)) continue;
+    const root = decoyRoots.find((path) => sanitized.includes(path));
     // The server canonicalizes protected roots before accepting its own data directory.
-    if (root && metadataCall.test(line) && !protectedPath.test(line.replace(root, ""))) {
+    if (root && metadataCall.test(sanitized) && !protectedPath.test(sanitized.replace(root, ""))) {
       metadataProbes++;
-    } else {
-      violations.push(line);
+      continue;
     }
+    violations.push(line);
   }
   return { metadataProbes, violations };
 }
@@ -185,7 +199,7 @@ function startTracedServer(env: NodeJS.ProcessEnv, cwd: string, tracePath: strin
     spawnError = error;
   });
   const closed = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
-    child.once("close", (code, signal) => resolve({ code, signal }));
+    child.once("exit", (code, signal) => resolve({ code, signal }));
   });
   const diagnostics = () => spawnError?.message || stderr.trim() || "No child diagnostics.";
   return { child, closed, diagnostics, spawnError: () => spawnError };
@@ -273,7 +287,8 @@ async function waitForClose(server: ReturnType<typeof startTracedServer>, ms: nu
 async function stopServer(server: ReturnType<typeof startTracedServer>) {
   const { child } = server;
   if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
-  const exit = await waitForClose(server, 10_000);
+  // File-syscall tracing can leave the server in uninterruptible sleep until those calls return.
+  const exit = await waitForClose(server, 45_000);
   if (exit) return exit;
   if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
   if (!(await waitForClose(server, 5_000))) child.stderr.destroy();
@@ -336,7 +351,8 @@ async function verifyWithSentinel(home: string, sentinelPort: number, signal: Ab
     const lock = NodeFS.statSync(config.paths.ownershipLock, { bigint: true });
     assertLockHeld(config.paths.ownershipLock);
     const exit = await stop();
-    NodeAssert.deepEqual(exit, { code: 0, signal: null }, server.diagnostics());
+    // Effect runMain interrupts on SIGTERM without InterruptExitCode, so teardown exits 130.
+    NodeAssert.deepEqual(exit, { code: 130, signal: null }, server.diagnostics());
     NodeAssert.equal(
       NodeFS.lstatSync(config.paths.runtime, { throwIfNoEntry: false }),
       undefined,
@@ -397,7 +413,7 @@ if (import.meta.main) {
     NodeProcess.stderr.write(
       `Exodus coexistence: ${error instanceof Error ? error.message : String(error)}\n`,
     );
-    process.exitCode = 1;
+    NodeProcess.exitCode = 1;
   } finally {
     NodeProcess.off("SIGTERM", interrupt).off("SIGINT", interrupt);
   }

@@ -50,7 +50,12 @@ describe("standalone launcher", () => {
         "--no-browser",
       ],
       environment: config.environment,
-      unsetEnvironment: ["VITE_DEV_SERVER_URL", "EXODUS_BOOTSTRAP_FD", "EXODUS_MODE", "EXODUS_NO_BROWSER"],
+      unsetEnvironment: [
+        "VITE_DEV_SERVER_URL",
+        "EXODUS_BOOTSTRAP_FD",
+        "EXODUS_MODE",
+        "EXODUS_NO_BROWSER",
+      ],
       paths: {
         stateDir,
         database: NodePath.join(stateDir, "statev2.sqlite"),
@@ -190,13 +195,34 @@ describe("coexistence evidence", () => {
   it("allows decoy root metadata probes and reports attempts to open or enumerate protected data", () => {
     const home = "/tmp/exodus-audit";
     const metadata = `51 newfstatat(AT_FDCWD, "${home}/.t3", {}, 0) = 0`;
+    const isolatedPi = `51 openat(AT_FDCWD, "${home}/.exodus/.pi/cache", O_RDONLY) = 7`;
+    const isolatedPiFd = `51 getdents64(7<${home}/.exodus/.pi/cache>, 0xeb00, 32768) = 64`;
+    const dualPathEscape = `51 rename("${home}/.exodus/.pi/cache", "/home/operator/.pi/auth") = 0`;
+    const traversalEscape = `51 openat(AT_FDCWD, "${home}/.exodus/../.pi/auth", O_RDONLY) = 7`;
     const openRoot = `51 openat(AT_FDCWD, "${home}/.t3", O_RDONLY|O_DIRECTORY) = 8`;
     const openCanary = `51 openat(AT_FDCWD, "${home}/.t3/canary", O_RDONLY) = 8`;
     const list = `51 getdents64(8<${home}/.pi>, 0xeb00, 32768) = 120`;
     const env = '51 openat(AT_FDCWD, ".env", O_RDONLY) = -1 ENOENT';
     const foreign = '51 newfstatat(AT_FDCWD, "/home/operator/.t3", {}, 0) = 0';
     expect(
-      inspectProtectedTrace([metadata, openRoot, openCanary, list, env, foreign].join("\n"), home),
-    ).toEqual({ metadataProbes: 1, violations: [openRoot, openCanary, list, env, foreign] });
+      inspectProtectedTrace(
+        [
+          metadata,
+          isolatedPi,
+          isolatedPiFd,
+          dualPathEscape,
+          traversalEscape,
+          openRoot,
+          openCanary,
+          list,
+          env,
+          foreign,
+        ].join("\n"),
+        home,
+      ),
+    ).toEqual({
+      metadataProbes: 1,
+      violations: [dualPathEscape, traversalEscape, openRoot, openCanary, list, env, foreign],
+    });
   });
 });
