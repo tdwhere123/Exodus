@@ -1,6 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Verify the pinned fixture before registering tests.
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
+import { RejectProjectGrantRequestCommand } from "@exodus/contracts/access";
 import {
   CommandId,
   EventId,
@@ -21,6 +22,7 @@ import { deriveBotSkillId, SetBotSkillsConfigCommand } from "@exodus/contracts/b
 import { ExecutionSnapshotId, ToolId } from "@exodus/contracts/execution";
 import {
   StartWorkerResult,
+  WorkProjectGrantPending,
   WorkAnswerRuntimeRequestCommand,
   WorkRetryCommand,
   WorkCancelCommand,
@@ -83,6 +85,7 @@ import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "..
 requirePinnedPiExecutable(NodeFS.existsSync);
 
 const readAccepted = Schema.decodeUnknownSync(StartWorkerResult);
+const readGrantPending = Schema.decodeUnknownSync(WorkProjectGrantPending);
 const waitForWork = Effect.fn("WorkerExecutionTest.waitForWork")(
   function* (childThreadId: ThreadId) {
     const events = yield* OrchestrationEventStore;
@@ -127,6 +130,7 @@ it.live("runs protected Workers in a granted target project from active and idle
           ],
         },
         { chunks: [{ text: "Target Worker result." }] },
+        { chunks: [{ text: "Worker completion received." }] },
         { chunks: [{ text: "Standalone Worker result." }] },
         { status: 401, message: "Local fixture rejects this attempt" },
         { chunks: [{ text: "Retry result." }] },
@@ -426,17 +430,34 @@ it.live("runs protected Workers in a granted target project from active and idle
           },
         },
       } as const;
-      expect(yield* startFromMcp("blocked-cross-project-worker")).toEqual({
-        kind: "project_grant_required",
-        botId: bot.botId,
-        projectId,
+      const blocked = readGrantPending(yield* startFromMcp("blocked-cross-project-worker"));
+      expect(blocked).toMatchObject({
+        kind: "project_grant_pending",
+        request: { status: "pending", botId: bot.botId, projectId, targetKind: "worker_dispatch" },
+        workItem: { status: "waiting", waitingReason: "project_grant_approval", currentAttemptId: null },
       });
-      expect(
-        yield* sql`SELECT work_item_id FROM exodus_work_items WHERE status <> 'cancelled'`,
-      ).toEqual([]);
       expect(
         yield* sql`SELECT thread_id FROM orchestration_v2_projection_threads WHERE project_id = ${projectId}`,
       ).toEqual([]);
+      const rejected = yield* dispatch({
+        command: RejectProjectGrantRequestCommand,
+        requestId: RequestId.make("reject-cross-project-worker"),
+        payload: {
+          requestId: blocked.request.requestId,
+          expectedVersion: blocked.request.version,
+          reason: "Project access denied",
+        },
+      });
+      expect(rejected.outcome).toMatchObject({
+        kind: "success",
+        value: {
+          request: { status: "rejected" },
+          rejectedWorkItem: { workItemId: blocked.workItem.workItemId, status: "rejected", currentAttemptId: null },
+        },
+      });
+      expect(yield* sql`
+        SELECT bot_id FROM exodus_bot_project_grants WHERE bot_id = ${bot.botId} AND project_id = ${projectId}
+      `).toEqual([]);
       expect(pi.endpoint.requests).toHaveLength(1);
       yield* grantProject("target-grant", { botId: bot.botId, projectId });
 
@@ -588,6 +609,23 @@ it.live("runs protected Workers in a granted target project from active and idle
       expect(yield* listWorkDeliveriesForItemInTx(delegated.workItem.workItemId)).toMatchObject([
         { observedByRunId: run.id, observedAt: expect.any(String) },
       ]);
+      const completion = yield* orchestration
+        .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "message.updated" })
+        .pipe(
+          Stream.filter(({ event }) =>
+            event.type === "message.updated" &&
+            event.payload.delegatedCompletion?.taskIds.includes(terminal!.delegatedTaskId!) === true,
+          ),
+          Stream.runHead,
+          Effect.timeout("15 seconds"),
+          Effect.map(Option.getOrThrow),
+        );
+      if (completion.event.type !== "message.updated") return yield* Effect.die("Expected a Worker wake.");
+      const completionMessageId = completion.event.payload.id;
+      const pendingWake = (yield* orchestration.getThreadProjection(threadId)).runs.find(
+        ({ userMessageId }) => userMessageId === completionMessageId,
+      );
+      expect(pendingWake?.status).toBe("queued");
       expect(pi.endpoint.requests).toHaveLength(3);
       release.resolve();
       yield* orchestration
@@ -596,7 +634,7 @@ it.live("runs protected Workers in a granted target project from active and idle
           Stream.filter(
             ({ event }) =>
               event.type === "run.updated" &&
-              event.payload.id === run.id &&
+              event.payload.userMessageId === completionMessageId &&
               event.payload.status === "completed",
           ),
           Stream.runHead,
@@ -675,10 +713,11 @@ it.live("runs protected Workers in a granted target project from active and idle
       expect(yield* readWorkItemInTx(standalone.workItem.workItemId)).toMatchObject({
         status: "completed",
       });
-      expect((yield* orchestration.getThreadProjection(threadId)).runs.map(({ id }) => id)).toEqual(
-        [run.id],
-      );
-      expect(pi.endpoint.requests).toHaveLength(4);
+      expect((yield* orchestration.getThreadProjection(threadId)).runs).toMatchObject([
+        { id: run.id, status: "completed" },
+        { userMessageId: completionMessageId, status: "completed" },
+      ]);
+      expect(pi.endpoint.requests).toHaveLength(5);
 
       const startIdle = Effect.fn("WorkerExecutionTest.startIdle")(function* (key: string) {
         const receipt = yield* work.startWorker(

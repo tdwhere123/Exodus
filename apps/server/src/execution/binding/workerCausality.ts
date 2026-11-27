@@ -1,4 +1,4 @@
-import type { RunId, ThreadId, WorkItemId } from "@exodus/contracts/protocol/identity";
+import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import * as Effect from "effect/Effect";
@@ -56,7 +56,7 @@ export const readWorkerFanOut = Effect.fn("WorkerCausality.readFanOut")(function
   return count?.total ?? 0;
 });
 
-export const readWorkerWakeCount = Effect.fn("WorkerCausality.readWakeCount")(function* (
+const readWorkerWakeCount = Effect.fn("WorkerCausality.readWakeCount")(function* (
   rootId: string,
   excludingMessageId: string,
 ) {

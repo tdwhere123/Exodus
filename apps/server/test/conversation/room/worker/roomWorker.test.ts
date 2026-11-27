@@ -39,6 +39,7 @@ import { ProviderInstanceRegistry } from "../../../../src/execution/provider/reg
 import { ProviderRegistry } from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { makeCommandDispatch } from "../../../../src/composition/runtime/CommandDispatch.ts";
+import { layerWorkBotParticipant } from "../../../../src/composition/runtime/botLifecycleParticipants.ts";
 import {
   layer as authTestLayer,
   operatorPrincipal,
@@ -108,6 +109,7 @@ const baseLayer = Layer.mergeAll(
 );
 
 const testLayer = baseLayer.pipe(
+  Layer.provide(layerWorkBotParticipant),
   Layer.provideMerge(authTestLayer),
   Layer.provideMerge(NodeServices.layer),
 );

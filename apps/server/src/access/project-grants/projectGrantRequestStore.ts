@@ -118,7 +118,7 @@ const REQUEST_WITH_PAYLOAD_COLUMNS = `
   pending_payload_json AS pendingPayloadJson
 `;
 
-export const projectGrantRequestChange = (
+const projectGrantRequestChange = (
   value: ProjectGrantRequest,
 ): DomainProjectionChange => ({
   kind: "upsert",
@@ -144,7 +144,7 @@ const toProjectGrantRequestWithPayload = Effect.fn(
   return { request, pendingPayloadJson };
 });
 
-export const readProjectGrantRequestInTx = Effect.fn("ProjectGrantRequestStore.read")(function* (
+const readProjectGrantRequestInTx = Effect.fn("ProjectGrantRequestStore.read")(function* (
   requestId: ProjectGrantRequestId,
 ): Effect.fn.Return<ProjectGrantRequest | undefined, SqlError, SqlClient.SqlClient> {
   const sql = yield* SqlClient.SqlClient;
@@ -174,24 +174,6 @@ export const readProjectGrantRequestWithPayloadInTx = Effect.fn(
     LIMIT 1
   `;
   return row === undefined ? undefined : yield* toProjectGrantRequestWithPayload(row);
-});
-
-export const listPendingProjectGrantRequestsInTx = Effect.fn(
-  "ProjectGrantRequestStore.listPending",
-)(function* (filter?: {
-  readonly botId?: BotId;
-  readonly projectId?: ProjectId;
-}): Effect.fn.Return<ReadonlyArray<ProjectGrantRequest>, SqlError, SqlClient.SqlClient> {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<ProjectGrantRequestRow>`
-    SELECT ${sql.unsafe(REQUEST_COLUMNS)}
-    FROM exodus_project_grant_requests
-    WHERE status = 'pending'
-      ${filter?.botId === undefined ? sql`` : sql`AND bot_id = ${filter.botId}`}
-      ${filter?.projectId === undefined ? sql`` : sql`AND project_id = ${filter.projectId}`}
-    ORDER BY created_at ASC, request_id ASC
-  `;
-  return yield* Effect.forEach(rows, toProjectGrantRequest);
 });
 
 const findExistingPendingRequestInTx = Effect.fn("ProjectGrantRequestStore.findExistingPending")(
@@ -375,13 +357,11 @@ export const markProjectGrantRequestRejectedInTx = Effect.fn(
   });
 });
 
-const cancelPendingRequestsInTx = Effect.fnUntraced(function* (input: {
-  readonly scope: "work_item" | "main_switch_conversation";
-  readonly workItemId?: WorkItemId;
-  readonly conversationId?: ConversationId;
-  readonly reason?: string | null;
-  readonly now?: string;
-}): Effect.fn.Return<
+const cancelPendingRequestsInTx = Effect.fnUntraced(function* (input: (
+  | { readonly scope: "work_item"; readonly workItemId: WorkItemId }
+  | { readonly scope: "main_switch_conversation"; readonly conversationId: ConversationId }
+  | { readonly scope: "bot"; readonly botId: BotId }
+) & { readonly reason?: string | null; readonly now?: string }): Effect.fn.Return<
   {
     readonly requests: ReadonlyArray<ProjectGrantRequest>;
     readonly changes: ReadonlyArray<DomainProjectionChange>;
@@ -403,8 +383,10 @@ const cancelPendingRequestsInTx = Effect.fnUntraced(function* (input: {
     WHERE status = 'pending'
       AND ${
         input.scope === "work_item"
-          ? sql`work_item_id = ${input.workItemId!}`
-          : sql`target_kind = 'main_project_switch' AND conversation_id = ${input.conversationId!}`
+          ? sql`work_item_id = ${input.workItemId}`
+          : input.scope === "bot"
+            ? sql`bot_id = ${input.botId}`
+            : sql`target_kind = 'main_project_switch' AND conversation_id = ${input.conversationId}`
       }
     RETURNING ${sql.unsafe(REQUEST_COLUMNS)}
   `;
@@ -413,6 +395,13 @@ const cancelPendingRequestsInTx = Effect.fnUntraced(function* (input: {
     requests,
     changes: requests.map(projectGrantRequestChange),
   };
+});
+
+export const cancelPendingProjectGrantRequestsForBotInTx = Effect.fn(
+  "ProjectGrantRequestStore.cancelForBot",
+)(function* (botId: BotId, reason: string, now: string) {
+  const { changes } = yield* cancelPendingRequestsInTx({ scope: "bot", botId, reason, now });
+  return changes;
 });
 
 export const cancelPendingProjectGrantRequestsForWorkItemInTx = Effect.fn(

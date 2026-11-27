@@ -33,7 +33,7 @@ const questionWakePrefix = "message:delegated-task-question:";
 export const questionWakeMessageId = (threadId: ThreadId, requestId: RuntimeRequestId) =>
   MessageId.make(`${questionWakePrefix}${threadId}:${requestId}`);
 
-export const isDelegatedTaskQuestionWake = (command: MessageDispatch): boolean =>
+const isDelegatedTaskQuestionWake = (command: MessageDispatch): boolean =>
   command.notification?.source.kind === "delegated_task" &&
   command.messageId.startsWith(questionWakePrefix);
 

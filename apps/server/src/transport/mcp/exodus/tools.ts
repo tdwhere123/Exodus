@@ -1,11 +1,9 @@
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import {
-  ProjectId,
   ConversationId,
   EntityVersion,
   Revision,
   SourceId,
-  BotId,
   RequestId,
 } from "@exodus/contracts/protocol/identity";
 import {
@@ -19,7 +17,7 @@ import {
 } from "@exodus/contracts/bot";
 import { RichUiPersistedComponent, RichViewId, RichViewStatus } from "@exodus/contracts/content";
 import { SourceRevisionRef } from "@exodus/contracts/source";
-import { StartWorkerPayload, StartWorkerResult } from "@exodus/contracts/work";
+import { StartWorkerCommandResult, StartWorkerPayload } from "@exodus/contracts/work";
 import { isExodusMcpToolAllowed } from "@exodus/provider-core/server/toolCeiling";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Context from "effect/Context";
@@ -117,15 +115,9 @@ const CreateBotsTool = Tool.make(CreateBotsToolName, {
   .annotate(ExodusToolCategoryTag, "bot_management")
   .annotate(McpSchema.EnabledWhen, enabledForExecution(CreateBotsToolName, { allowWorker: false }));
 
-export const WorkerGrantRequired = Schema.Struct({
-  kind: Schema.Literal("project_grant_required"),
-  botId: BotId,
-  projectId: ProjectId,
-});
-
 const StartWorkerTool = Tool.make(StartWorkerToolName, {
   description:
-    "Start a background Worker in a granted local project or managed scratch. Completion and questions do not wake this Run.",
+    "Start a background Worker in a local project or managed scratch. If the project needs a grant, the result is a blocking project-grant request and the Worker waits for human approval before starting. A Bot-dispatched Worker routes task questions to the dispatching Bot, which can answer or escalate them to the user. Only the human user can decide approvals. Unobserved results queue a completion wake for the dispatching Bot's conversation.",
   parameters: Schema.Struct({
     requestId: RequestId,
     projectId: StartWorkerPayload.fields.projectId,
@@ -137,7 +129,7 @@ const StartWorkerTool = Tool.make(StartWorkerToolName, {
     explicitSources: Schema.optionalKey(Schema.Array(SourceRevisionRef)),
     allowedSkillIds: StartWorkerPayload.fields.allowedSkillIds,
   }),
-  success: Schema.Union([StartWorkerResult, WorkerGrantRequired]),
+  success: StartWorkerCommandResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
   dependencies: [

@@ -11,7 +11,7 @@ import {
   type SourceId,
 } from "@exodus/contracts/protocol/identity";
 import { RichViewCreateError } from "@exodus/contracts/content";
-import { StartWorkerResult } from "@exodus/contracts/work";
+import { StartWorkerCommandResult } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -29,14 +29,12 @@ import {
   requirePersonaCaller,
   type ToolExecutionCredential,
 } from "../../../source/reader/personaAccess.ts";
-import { ExodusToolkit, StartWorkerToolName, WorkerGrantRequired } from "./tools.ts";
+import { ExodusToolkit, StartWorkerToolName } from "./tools.ts";
 import { WorkService } from "../../../work/item/workService.ts";
 
 const isMcpFailure = Schema.is(OrchestratorMcpFailure);
 const isCreateViewError = Schema.is(RichViewCreateError);
-const decodeWorkerReceipt = Schema.decodeUnknownEffect(
-  Schema.Union([StartWorkerResult, WorkerGrantRequired]),
-);
+const decodeWorkerReceipt = Schema.decodeUnknownEffect(StartWorkerCommandResult);
 const isTooLarge = Schema.is(PersonaDocumentTooLargeError);
 const failWrite = (message: string) =>
   new OrchestratorMcpFailure({ code: "orchestration_error", message });

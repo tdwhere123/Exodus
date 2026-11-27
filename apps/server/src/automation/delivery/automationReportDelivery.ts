@@ -96,7 +96,7 @@ type TargetAudience =
       readonly liveMemberBotIds: ReadonlyArray<BotId>;
     };
 
-export function automationReportProjectionChange(
+function automationReportProjectionChange(
   report: AutomationReportProjection,
 ): DomainProjectionChange {
   return { kind: "upsert", entity: { entity: "automation_report", value: report } };

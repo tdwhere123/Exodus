@@ -21,7 +21,6 @@ export {
   ApproveProjectGrantRequestPayload,
   ApproveProjectGrantRequestResult,
   ProjectGrantRequestCommand,
-  ProjectGrantRequestCommandDescriptors,
   ProjectGrantRequestUserCommands,
   RejectProjectGrantRequestCommand,
   RejectProjectGrantRequestPayload,

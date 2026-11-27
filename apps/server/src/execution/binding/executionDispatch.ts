@@ -29,6 +29,9 @@ export const ReturnUnreadSteer = Context.Reference<
 export const runtimeResponseMessageId = (requestId: string) =>
   MessageId.make(`async-answer:${requestId}`);
 
+export const workerOverrideMessageId = (commandId: CommandId) =>
+  MessageId.make(`human-override:${commandId}`);
+
 export const workerContinuationSnapshotPrefix = (snapshotId: ExecutionSnapshotId) =>
   `worker-response:${snapshotId}:`;
 
@@ -162,6 +165,8 @@ const prepareWorkerResponse = Effect.fn("ExodusExecution.prepareWorkerResponse")
       ? command.answeredBy?.kind !== "bot"
       : actor === "agent" && (yield* RuntimeRequestBotActor) !== undefined;
   if (!canPrepare) return { command };
+  const canOverride =
+    actor === "user" && command.decision === undefined && command.feedback === undefined;
   const [worker] = yield* sql<{
     snapshotId: ExecutionSnapshotId | null;
     responseRunId: RunId | null;
@@ -173,8 +178,17 @@ const prepareWorkerResponse = Effect.fn("ExodusExecution.prepareWorkerResponse")
     JOIN exodus_execution_bindings AS binding ON binding.thread_id = request.thread_id
     LEFT JOIN exodus_work_attempts AS attempt ON attempt.binding_id = binding.binding_id
     WHERE request.thread_id = ${command.threadId} AND request.runtime_request_id = ${command.requestId}
-      AND request.status = 'pending' AND request.kind = 'user_input'
-      AND json_extract(request.payload_json, '$.responseCapability.type') = 'message'
+      AND request.kind = 'user_input' AND (
+        (request.status = 'pending'
+          AND json_extract(request.payload_json, '$.responseCapability.type') = 'message')
+        OR (${canOverride ? 1 : 0} = 1 AND request.status = 'resolved'
+          AND json_extract(request.payload_json, '$.answeredBy.kind') = 'bot'
+          AND json_extract(request.payload_json, '$.responseCapability.type') IN ('live', 'message')
+          AND binding.status = 'valid' AND attempt.phase <> 'result_committed' AND EXISTS (
+            SELECT 1 FROM exodus_work_items AS work
+            WHERE work.current_attempt_id = attempt.attempt_id AND work.status IN ('open', 'running', 'waiting')
+          ))
+      )
       AND binding.kind = 'ephemeral_worker'
   `;
   if (worker === undefined) return { command };

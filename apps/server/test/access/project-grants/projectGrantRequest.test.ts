@@ -299,7 +299,7 @@ it.effect(
 
       const resumedItem = yield* readWorkItemInTx(pending.workItem.workItemId);
       const resumedAttempt = yield* readWorkAttemptInTx(approved.resumedWorkItem!.currentAttemptId!);
-      expect(resumedItem?.waitingReason).toBeUndefined();
+      expect(resumedItem?.status).toBe("running");
       expect(resumedAttempt).toMatchObject({
         attemptOrdinal: 1,
         launchMode: "parent_run_delegation",

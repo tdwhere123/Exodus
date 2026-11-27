@@ -7,6 +7,7 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
+  ExecutionSnapshotId,
   OrchestrationV2DomainEvent,
   OrchestrationV2LimitRecoveryUpdate,
   OrchestrationV2Run,
@@ -29,7 +30,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as SourceAuthorization from "../../../../access/disclosure/SourceAuthorization.ts";
-import { prepareExecutionDispatch } from "../../../binding/executionDispatch.ts";
+import {
+  prepareExecutionDispatch,
+  workerOverrideMessageId,
+} from "../../../binding/executionDispatch.ts";
 import { DispatchExecutionSnapshot } from "../../../binding/executionSnapshots.ts";
 import { withCommandMetrics } from "../../../../platform/observability/Metrics.ts";
 import { AcceptedCommandSettlement } from "../../../../platform/sqlite/OrchestrationCommandReceipts.ts";
@@ -268,6 +272,24 @@ const createSystemEventWriter = (
   return { makeSystemEvent, writeSystemEvents };
 };
 
+const resolveCommandExecutionAttachment = Effect.fn("Orchestrator.resolveExecutionAttachment")(
+  function* (
+    command: OrchestrationV2ServerCommand,
+    events: ReadonlyArray<OrchestrationV2DomainEvent>,
+    snapshotId: ExecutionSnapshotId | undefined,
+  ) {
+    if (command.type === "runtime-request.respond" && snapshotId !== undefined) {
+      const messageId = workerOverrideMessageId(command.commandId);
+      const run = events.find((event) =>
+        event.type === "run.created" && event.threadId === command.threadId &&
+        event.payload.userMessageId === messageId,
+      );
+      if (run?.type === "run.created") return { snapshotId, runId: run.payload.id, threadId: run.threadId };
+    }
+    return yield* resolveExecutionRunAttachment(command, events, snapshotId);
+  },
+);
+
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
   const executionSql = yield* Effect.serviceOption(SqlClient.SqlClient);
   const sourceAuthorization = Option.getOrUndefined(
@@ -424,7 +446,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       provideDispatchContext(command, executionSql, execution.snapshotId),
       Effect.provideService(PullRequestWatchPort, watch),
       Effect.flatMap((planned) =>
-        validateDispatchPlan(command, planned, { protectedSteer: execution.protectedSteer }),
+        validateDispatchPlan(command, planned, "protectedSteer" in execution ? execution : {}),
       ),
       Effect.catch((cause) =>
         Effect.gen(function* () {
@@ -484,7 +506,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       } satisfies OrchestratorV2DispatchResult;
     }
     const acceptedAt = plan.events.at(-1)?.occurredAt ?? (yield* DateTime.now);
-    const executionAttachment = yield* resolveExecutionRunAttachment(
+    const executionAttachment = yield* resolveCommandExecutionAttachment(
       command,
       plan.events,
       execution.snapshotId,

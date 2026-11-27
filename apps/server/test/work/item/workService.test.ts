@@ -4,7 +4,6 @@ import { PI_DRIVER_KIND, ExecutionSnapshot } from "@exodus/contracts/execution";
 import {
   ProviderInstanceId,
   ObservationDeliveryId,
-  ProjectId,
   RunId,
   RuntimeRequestId,
   ThreadId,

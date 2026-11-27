@@ -135,6 +135,20 @@ export const reconcileEffectsAfterProcessLoss = Effect.fn("NativeEffectRecovery.
                 THEN json_extract(effect.payload_json, '$.requestId')
               END
               AND request.thread_id = effect.thread_id AND request.status <> 'pending'
+              -- An unstarted human override still has work to do after a Bot resolves the question.
+              AND NOT EXISTS (
+                SELECT 1
+                FROM exodus_work_attempts AS attempt
+                JOIN exodus_work_items AS work ON work.current_attempt_id = attempt.attempt_id
+                JOIN exodus_execution_bindings AS binding ON binding.binding_id = attempt.binding_id
+                WHERE attempt.child_thread_id = request.thread_id
+                  AND attempt.phase <> 'result_committed'
+                  AND work.status IN ('open', 'running', 'waiting') AND binding.status = 'valid'
+                  AND request.status = 'resolved' AND request.kind = 'user_input'
+                  AND json_extract(request.payload_json, '$.answeredBy.kind') = 'bot'
+                  AND CASE WHEN json_valid(effect.payload_json)
+                    THEN json_extract(effect.payload_json, '$.response.kind') END = 'user_input'
+              )
           ))
         )
         RETURNING effect_id

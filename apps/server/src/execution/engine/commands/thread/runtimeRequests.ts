@@ -2,6 +2,7 @@ import {
   MessageId,
   TrimmedNonEmptyString,
   TurnItemId,
+  type BotId,
   type RunId,
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
@@ -31,6 +32,7 @@ import {
   RuntimeRequestActor,
   RuntimeRequestBotActor,
   workerQuestionEscalation,
+  workerOverrideMessageId,
   workerResponseDispatchModel,
 } from "../../../binding/executionDispatch.ts";
 import { questionWakeMessageId } from "../../../binding/systemWakeSnapshot.ts";
@@ -118,10 +120,7 @@ function normalizeAttachmentsRecord(
 function isSameResolvedRuntimeResponse(
   runtimeRequest: OrchestrationV2RuntimeRequest,
   item: OrchestrationV2TurnItem | undefined,
-  command: Pick<
-    Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
-    "decision" | "feedback" | "attachmentsByQuestionId"
-  >,
+  command: Pick<RuntimeResponse, "decision" | "feedback" | "attachmentsByQuestionId">,
   normalizedAnswers: unknown,
 ): boolean {
   if ((runtimeRequest.decision ?? undefined) !== command.decision) return false;
@@ -295,10 +294,7 @@ export const isIdenticalResolvedReplay = Effect.fn("Orchestrator.isIdenticalReso
   function* (
     runtimeRequest: OrchestrationV2RuntimeRequest,
     item: OrchestrationV2TurnItem | undefined,
-    command: Pick<
-      Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
-      "decision" | "feedback" | "answers" | "attachmentsByQuestionId"
-    >,
+    command: Pick<RuntimeResponse, "decision" | "feedback" | "answers" | "attachmentsByQuestionId">,
   ) {
     if (runtimeRequest.status !== "resolved") return false;
     let replayAnswers: unknown = command.answers;
@@ -311,6 +307,51 @@ export const isIdenticalResolvedReplay = Effect.fn("Orchestrator.isIdenticalReso
   },
 );
 
+const formatRuntimeQuestionReplies = Effect.fn("Orchestrator.formatRuntimeQuestionReplies")(
+  function* (
+    deps: RuntimeRequestCommandDeps,
+    command: RuntimeResponse,
+    thread: OrchestrationV2AppThread,
+    item: OrchestrationV2TurnItem | undefined,
+    answers: RuntimeResponse["answers"],
+  ) {
+    const reject = (cause: string) => new OrchestratorDispatchError({
+      commandId: command.commandId, commandType: command.type, cause,
+    });
+    if (item?.type !== "user_input_request") {
+      return yield* reject("The question for this request was not found.");
+    }
+    const settings = yield* deps.serverSettings.getSettings.pipe(Effect.orDie);
+    if (!resolveProjectProviderInstanceEnabled(
+      settings,
+      thread.projectId,
+      workerResponseDispatchModel(command)?.instanceId ?? thread.providerInstanceId,
+    )) {
+      return yield* reject("The provider for this project is disabled.");
+    }
+    const questionIds = new Set(item.questions.map((question) => question.id));
+    const missingAnswer = "Answer each question before sending.";
+    if (!Object.entries(answers ?? {}).every(
+      ([questionId, answer]) => questionIds.has(questionId) || isMessageQuestionAnswer(answer),
+    )) {
+      return yield* reject(missingAnswer);
+    }
+    const replies: string[] = [];
+    for (const question of item.questions) {
+      const answer = answers?.[question.id];
+      if (!isMessageQuestionAnswer(answer)) {
+        // Clients send an empty string for skipped optional questions.
+        if (question.required === false) continue;
+        return yield* reject(missingAnswer);
+      }
+      const text = typeof answer === "string" ? answer : answer.join(", ");
+      replies.push(`${question.question}\n${text.trim()}`);
+    }
+    if (replies.length === 0) return yield* reject("Enter an answer before sending.");
+    return replies;
+  },
+);
+
 const dispatchRuntimeResponseMessage = Effect.fn("Orchestrator.dispatchRuntimeResponseMessage")(
   function* (
     deps: RuntimeRequestCommandDeps,
@@ -319,6 +360,7 @@ const dispatchRuntimeResponseMessage = Effect.fn("Orchestrator.dispatchRuntimeRe
     answeredBy: RuntimeRequestAnswerActor | undefined,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    overrideOfBotId?: BotId,
   ) {
     const modelSelection = workerResponseDispatchModel(command);
     let dispatchMode: Extract<
@@ -346,10 +388,14 @@ const dispatchRuntimeResponseMessage = Effect.fn("Orchestrator.dispatchRuntimeRe
       type: "message.dispatch",
       commandId: command.commandId,
       threadId: command.threadId,
-      messageId: runtimeResponseMessageId(command.requestId),
-      text: answeredBy?.kind === "bot"
-        ? `Answer from dispatching Bot ${answeredBy.botId}:\n\n${text}`
-        : text,
+      messageId: overrideOfBotId === undefined
+        ? runtimeResponseMessageId(command.requestId)
+        : workerOverrideMessageId(command.commandId),
+      text: overrideOfBotId !== undefined
+        ? `Human override of Bot ${overrideOfBotId} answer:\n\n${text}`
+        : answeredBy?.kind === "bot"
+          ? `Answer from dispatching Bot ${answeredBy.botId}:\n\n${text}`
+          : text,
       attachments: [],
       createdBy: answeredBy?.kind === "bot" ? "agent" : "user",
       creationSource: "server",
@@ -364,11 +410,11 @@ const dispatchRuntimeResponseMessage = Effect.fn("Orchestrator.dispatchRuntimeRe
 );
 
 export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
-  const { projectionStore, idAllocator, serverSettings } = deps;
+  const { projectionStore, idAllocator } = deps;
 
   const dispatchRuntimeRequestRespond = Effect.fn("Orchestrator.dispatchRuntimeRequestRespond")(
     function* (
-      command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
+      command: RuntimeResponse,
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
       effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
     ) {
@@ -396,9 +442,22 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
           answeredBy, events,
         );
       }
-      const emitEvent = emitCommandEvent(idAllocator, events, command);
       if (yield* isIdenticalResolvedReplay(runtimeRequest, context.item, command)) {
         return true as const;
+      }
+      if (
+        runtimeRequest.status === "resolved" && runtimeRequest.kind === "user_input" &&
+        runtimeRequest.answeredBy?.kind === "bot" && answeredBy?.kind === "user" &&
+        command.decision === undefined && command.feedback === undefined &&
+        workerResponseDispatchModel(command) !== undefined
+      ) {
+        const decoded = yield* decodeUserInputAnswers(command.answers ?? {}).pipe(mapDispatchError(command));
+        const replies = yield* formatRuntimeQuestionReplies(
+          deps, command, thread, context.item, normalizeDecodedUserInputAnswers(decoded),
+        );
+        return yield* dispatchRuntimeResponseMessage(
+          deps, command, replies, answeredBy, events, effects, runtimeRequest.answeredBy.botId,
+        );
       }
       if (runtimeRequest.status !== "pending") {
         return yield* new OrchestratorDispatchError({
@@ -451,69 +510,11 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
         command.decision === "decline" || command.decision === "cancel"
           ? ("cancelled" as const)
           : ("completed" as const);
-      const replies: string[] = [];
-      if (
-        runtimeRequest.responseCapability.type === "message" &&
-        resolvedNodeStatus !== "cancelled"
-      ) {
-        if (approvalTurnItem?.type !== "user_input_request") {
-          return yield* new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause: "The question for this request was not found.",
-          });
-        }
-        const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
-        if (
-          !resolveProjectProviderInstanceEnabled(
-            settings,
-            thread.projectId,
-            workerResponseDispatchModel(command)?.instanceId ?? thread.providerInstanceId,
-          )
-        ) {
-          return yield* new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause: "The provider for this project is disabled.",
-          });
-        }
-        const questionIds = new Set(approvalTurnItem.questions.map((question) => question.id));
-        if (
-          !Object.entries(answers ?? {}).every(
-            ([questionId, answer]) =>
-              questionIds.has(questionId) || isMessageQuestionAnswer(answer),
-          )
-        ) {
-          return yield* new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause: "Answer each question before sending.",
-          });
-        }
-        for (const question of approvalTurnItem.questions) {
-          const answer = answers?.[question.id];
-          const answered = isMessageQuestionAnswer(answer);
-          // Clients send "" for a skipped optional question, such as an attachment-only answer.
-          if (!answered && question.required === false) continue;
-          if (!answered) {
-            return yield* new OrchestratorDispatchError({
-              commandId: command.commandId,
-              commandType: command.type,
-              cause: "Answer each question before sending.",
-            });
-          }
-          const text = typeof answer === "string" ? answer : answer.join(", ");
-          replies.push(`${question.question}\n${text.trim()}`);
-        }
-        if (replies.length === 0) {
-          return yield* new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause: "Enter an answer before sending.",
-          });
-        }
-      }
+      const replies = runtimeRequest.responseCapability.type === "message" && resolvedNodeStatus !== "cancelled"
+        ? yield* formatRuntimeQuestionReplies(deps, command, thread, approvalTurnItem, answers)
+        : [];
 
+      const emitEvent = emitCommandEvent(idAllocator, events, command);
       const now = yield* DateTime.now;
       const resolvedRequest = {
         ...runtimeRequest,

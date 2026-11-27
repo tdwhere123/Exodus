@@ -24,13 +24,15 @@ import {
   type BotId,
   type RunId,
 } from "@exodus/contracts/protocol/identity";
-import { StartWorkerResult } from "@exodus/contracts/work";
+import { StartWorkerResult, WorkAnswerRuntimeRequestCommand } from "@exodus/contracts/work";
+import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schedule from "effect/Schedule";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 
 import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
@@ -80,8 +82,21 @@ const layerQuestions = Layer.merge(
   ),
 );
 
-const waitUntil = <A, E, R>(effect: Effect.Effect<A, E, R>, until: (value: A) => boolean) =>
-  effect.pipe(Effect.repeat({ schedule: Schedule.spaced("25 millis"), until }), Effect.timeout("15 seconds"));
+const waitForThread = Effect.fn("WorkerQuestionTest.waitForThread")(
+  function* (threadId: ThreadId, until: (state: OrchestrationV2ThreadProjection) => boolean) {
+    const orchestration = yield* OrchestratorV2;
+    const read = orchestration.getThreadProjection(threadId);
+    const current = yield* read;
+    if (until(current)) return current;
+    return yield* orchestration.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
+      Stream.mapEffect(() => read),
+      Stream.filter(until),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    );
+  },
+  Effect.timeout("15 seconds"),
+);
 
 const startBot = Effect.fn("WorkerQuestionTest.startBot")(function* (pi: PiHarness, name: string) {
   const orchestration = yield* OrchestratorV2;
@@ -309,9 +324,16 @@ const expectDenied = Effect.fn("WorkerQuestionTest.expectDenied")(function* (
   expect(yield* encodeJson(response)).toContain("capability_denied");
 });
 
+interface ScenarioControls {
+  readonly waitForModelRequest: (ordinal: 1 | 2 | 3) => Effect.Effect<void, Cause.TimeoutError>;
+  readonly releaseParent: () => void;
+  readonly releaseWorker: () => void;
+}
+
 const startScenario = Effect.fn("WorkerQuestionTest.startScenario")(function* (
   pi: PiHarness,
   channel: "bot" | "automation",
+  { waitForModelRequest }: ScenarioControls,
 ) {
   yield* (yield* ProjectService).create({
     projectId, workspaceRoot: pi.cwd, title: "Question project",
@@ -321,39 +343,50 @@ const startScenario = Effect.fn("WorkerQuestionTest.startScenario")(function* (
   const orchestration = yield* OrchestratorV2;
   const parent = yield* startBot(pi, "Origin");
   const parentState = orchestration.getThreadProjection(parent.threadId);
-  const active = yield* waitUntil(parentState, ({ runs }) => runs[0]?.status === "running");
+  const active = yield* waitForThread(parent.threadId, ({ runs }) => runs[0]?.status === "running");
   const parentRunId = active.runs[0]!.id;
-  yield* waitUntil(Effect.sync(() => pi.endpoint.requests.length), (count) => count === 1);
-  const { childThreadId } = channel === "automation"
+  yield* waitForModelRequest(1);
+  const worker = channel === "automation"
     ? yield* admitAutomationWorker(parent.bot.botId)
     : yield* admitBotWorker(parent, parentRunId);
-  yield* waitUntil(Effect.sync(() => pi.endpoint.requests.length), (count) => count === 2);
-  return { parent, parentRunId, parentState, childThreadId, orchestration };
+  yield* waitForModelRequest(2);
+  return { parent, parentRunId, parentState, childThreadId: worker.childThreadId, worker, orchestration };
 });
 
 const questionWake = (state: OrchestrationV2ThreadProjection) =>
   state.runs.find(({ userMessageId }) => userMessageId?.startsWith("message:delegated-task-question:"));
 
 const withScenario = <E, R>(
-  scenario: "answer" | "escalate" | "approval" | "automation",
+  scenario: "answer" | "override" | "escalate" | "approval" | "automation",
   run: (
     pi: PiHarness,
-    releaseParent: () => void,
+    controls: ScenarioControls,
   ) => Effect.Effect<void, E, R>,
 ) =>
   Effect.gen(function* () {
     const parent = Promise.withResolvers<void>();
     const worker = Promise.withResolvers<void>();
     const laterBot = Promise.withResolvers<void>();
+    const entered = {
+      1: Promise.withResolvers<void>(),
+      2: Promise.withResolvers<void>(),
+      3: Promise.withResolvers<void>(),
+    };
+    const beforeReply = (ordinal: 1 | 2 | 3, reply: Promise<void> = Promise.resolve()) => () => {
+      entered[ordinal].resolve();
+      return reply;
+    };
     const pi = yield* makePiTestHarness({
       replies: [
-        { chunks: [{ text: "Parent finished." }], beforeReply: () => parent.promise },
+        { chunks: [{ text: "Parent finished." }], beforeReply: beforeReply(1, parent.promise) },
         scenario === "approval"
           ? { chunks: [{ toolCalls: [{ id: "request-write", name: "write", arguments: {
               path: "approved.txt", content: "Approved by the user.",
-            } }] }] }
-          : { chunks: [{ text: "Worker finished." }], beforeReply: () => worker.promise },
-        { chunks: [{ text: "Result recorded." }], beforeReply: () => laterBot.promise },
+            } }] }], beforeReply: beforeReply(2) }
+          : { chunks: [{ text: "Worker finished." }], beforeReply: beforeReply(2, worker.promise) },
+        ...(scenario === "override"
+          ? [{ chunks: [{ text: "Bot answer recorded." }] }, { chunks: [{ text: "Human override recorded." }] }]
+          : [{ chunks: [{ text: "Result recorded." }], beforeReply: beforeReply(3, laterBot.promise) }]),
       ],
     });
     yield* Effect.addFinalizer(() => Effect.sync(() => {
@@ -361,7 +394,11 @@ const withScenario = <E, R>(
       worker.resolve();
       laterBot.resolve();
     }));
-    yield* run(pi, () => parent.resolve()).pipe(
+    yield* run(pi, {
+      waitForModelRequest: (ordinal) => Effect.promise(() => entered[ordinal].promise).pipe(Effect.timeout("15 seconds")),
+      releaseParent: parent.resolve,
+      releaseWorker: worker.resolve,
+    }).pipe(
       Effect.provide(layerQuestions),
       Effect.provide(productionPiLayer(pi)),
     );
@@ -370,14 +407,14 @@ const withScenario = <E, R>(
 it.live("queues a protected Worker question under a hold and records its origin Bot's answer", () =>
   withScenario("answer", Effect.fn("WorkerQuestionTest.answer")(function* (
     pi: PiHarness,
-    releaseParent: () => void,
+    controls: ScenarioControls,
   ) {
-    const fixture = yield* startScenario(pi, "bot");
+    const fixture = yield* startScenario(pi, "bot", controls);
     const { parent, parentState, childThreadId, orchestration } = fixture;
     yield* orchestration.dispatch({
       type: "thread.stop", commandId: CommandId.make("hold-origin"), threadId: parent.threadId,
     });
-    releaseParent();
+    controls.releaseParent();
     const question = yield* appendDurableQuestion(childThreadId);
     const reactor = yield* QuestionReactor.DelegatedTaskQuestionReactor;
     yield* reactor.handle(question);
@@ -390,7 +427,7 @@ it.live("queues a protected Worker question under a hold and records its origin 
     expect((yield* readExecutionSnapshot({ runId: wake.id }))?.allowedToolIds)
       .toContain(ToolId.make("mcp__exodus__pending_request"));
 
-    const settled = yield* waitUntil(parentState, ({ thread }) => {
+    const settled = yield* waitForThread(parent.threadId, ({ thread }) => {
       const status = thread.queuePause?.hold?.steerClear.status;
       return status !== undefined && status !== "pending" && status !== "returning";
     });
@@ -398,8 +435,8 @@ it.live("queues a protected Worker question under a hold and records its origin 
       type: "queue.resume", commandId: CommandId.make("resume-origin"),
       threadId: parent.threadId, expectedPauseVersion: settled.thread.queuePause!.version,
     });
-    yield* waitUntil(parentState, (state) => questionWake(state)?.status === "running");
-    yield* waitUntil(Effect.sync(() => pi.endpoint.requests.length), (count) => count === 3);
+    yield* waitForThread(parent.threadId, (state) => questionWake(state)?.status === "running");
+    yield* controls.waitForModelRequest(3);
     const call = yield* pendingRequestTool(parent, wake.id, pi.instanceId);
     const target = { threadId: childThreadId, requestId: question.payload.id };
     expect((yield* call({ action: "list", threadId: childThreadId })).structuredContent)
@@ -426,17 +463,98 @@ it.live("queues a protected Worker question under a hold and records its origin 
   })),
 );
 
+it.live("delivers a human override to the active Worker and preserves the Bot's original answer", () =>
+  withScenario("override", Effect.fn("WorkerQuestionTest.override")(function* (
+    pi: PiHarness,
+    controls: ScenarioControls,
+  ) {
+    const { parent, parentRunId, childThreadId, worker, orchestration } = yield* startScenario(pi, "bot", controls);
+    const question = yield* appendDurableQuestion(childThreadId);
+    const target = { threadId: childThreadId, requestId: question.payload.id };
+    const call = yield* pendingRequestTool(parent, parentRunId, pi.instanceId);
+    expect((yield* call({ ...target, action: "respond", answers: { color: "Blue" } })).isError)
+      .not.toBe(true);
+
+    const readChild = orchestration.getThreadProjection(childThreadId);
+    const original = yield* readChild;
+    const originalAnswer = original.runtimeRequests.find(({ id }) => id === target.requestId);
+    expect(originalAnswer).toMatchObject({
+      status: "resolved", answeredBy: { kind: "bot", botId: parent.bot.botId }, answers: { color: "Blue" },
+    });
+    const questionItem = (state: OrchestrationV2ThreadProjection) =>
+      state.turnItems.find((item) => item.type === "user_input_request" && item.requestId === target.requestId);
+    expect(questionItem(original)).toMatchObject({ questionAnswer: { answers: { color: "Blue" } } });
+
+    const actor = yield* (yield* SourceAuthorization).readLiveCallerByThread(parent.threadId);
+    const botOverride = yield* Effect.result(orchestration.dispatch({
+      ...target, type: "runtime-request.respond", commandId: CommandId.make("bot-tries-to-override"),
+      answers: { color: "Red" },
+    }).pipe(
+      Effect.provideService(RuntimeRequestActor, "agent"),
+      Effect.provideService(RuntimeRequestBotActor, actor),
+    ));
+    expect(botOverride).toMatchObject({ _tag: "Failure", failure: { cause: expect.stringContaining("is resolved") } });
+
+    const work = yield* WorkService;
+    const answer = {
+      command: WorkAnswerRuntimeRequestCommand,
+      requestId: RequestId.make("human-overrides-worker-answer"),
+      expectedVersion: null,
+      payload: {
+        workItemId: worker.workItem.workItemId,
+        attemptId: worker.attempt.attemptId,
+        childThreadId,
+        runtimeRequestId: target.requestId,
+        response: { kind: "user_input", answers: { color: "Green" } },
+      },
+    } as const;
+    const identical = yield* work.dispatch({
+      ...answer,
+      requestId: RequestId.make("repeat-worker-answer"),
+      payload: { ...answer.payload, response: { kind: "user_input", answers: { color: "Blue" } } },
+    });
+    expect(identical.outcome).toMatchObject({ kind: "success", value: { alreadyResolved: true } });
+    const receipt = yield* work.dispatch(answer);
+    expect(receipt.outcome).toMatchObject({ kind: "success", value: { alreadyResolved: false } });
+    expect(yield* work.dispatch(answer)).toEqual(receipt);
+
+    const queued = yield* waitForThread(childThreadId, ({ messages }) =>
+      messages.some(({ id }) => id.startsWith("human-override:")),
+    );
+    const overrides = queued.messages.filter(({ id }) => id.startsWith("human-override:"));
+    expect(overrides).toEqual([expect.objectContaining({
+      createdBy: "user", creationSource: "server", text: expect.stringContaining("\nGreen"),
+    })]);
+    const overrideRun = queued.runs.find(({ userMessageId }) => userMessageId === overrides[0]?.id);
+    if (overrideRun === undefined) return yield* Effect.die("Expected a queued human override.");
+    expect(overrideRun.status).toBe("queued");
+    expect(yield* readExecutionSnapshot({ runId: overrideRun.id })).toMatchObject({
+      bindingId: worker.workerBindingId,
+      modelSelection: (yield* readExecutionSnapshot({ runId: original.runs[0]!.id }))?.modelSelection,
+    });
+
+    controls.releaseWorker();
+    const finished = yield* waitForThread(childThreadId, ({ runs }) =>
+      runs.some(({ id, status }) => id === overrideRun.id && status === "completed"),
+    );
+    expect(finished.runtimeRequests.find(({ id }) => id === target.requestId)).toEqual(originalAnswer);
+    expect(questionItem(finished)).toEqual(questionItem(original));
+    expect(JSON.stringify(pi.endpoint.requests[3]?.body)).toContain(`Human override of Bot ${parent.bot.botId} answer:`);
+    expect(JSON.stringify(pi.endpoint.requests[3]?.body)).toContain("Green");
+  })),
+);
+
 it.live("escalates once, cancels the queued Bot wake, and lets the user answer", () =>
-  withScenario("escalate", Effect.fn("WorkerQuestionTest.escalate")(function* (pi: PiHarness) {
-    const { parent, parentRunId, parentState, childThreadId, orchestration } = yield* startScenario(pi, "bot");
+  withScenario("escalate", Effect.fn("WorkerQuestionTest.escalate")(function* (pi: PiHarness, controls: ScenarioControls) {
+    const { parent, parentRunId, parentState, childThreadId, orchestration } = yield* startScenario(pi, "bot", controls);
     const question = yield* appendDurableQuestion(childThreadId);
     const reactor = yield* QuestionReactor.DelegatedTaskQuestionReactor;
     yield* reactor.handle(question);
     expect(questionWake(yield* parentState)?.status).toBe("queued");
 
     const other = yield* startBot(pi, "Another");
-    const otherState = yield* waitUntil(
-      orchestration.getThreadProjection(other.threadId),
+    const otherState = yield* waitForThread(
+      other.threadId,
       ({ runs }) => runs[0]?.status === "running",
     );
     const callOther = yield* pendingRequestTool(other, otherState.runs[0]!.id, pi.instanceId);
@@ -475,10 +593,10 @@ it.live("escalates once, cancels the queued Bot wake, and lets the user answer",
 );
 
 it.live("keeps a native Worker write approval human-only even for the origin Bot", () =>
-  withScenario("approval", Effect.fn("WorkerQuestionTest.approval")(function* (pi: PiHarness) {
-    const { parent, parentRunId, parentState, childThreadId, orchestration } = yield* startScenario(pi, "bot");
+  withScenario("approval", Effect.fn("WorkerQuestionTest.approval")(function* (pi: PiHarness, controls: ScenarioControls) {
+    const { parent, parentRunId, parentState, childThreadId, orchestration } = yield* startScenario(pi, "bot", controls);
     const childState = orchestration.getThreadProjection(childThreadId);
-    const waiting = yield* waitUntil(childState, ({ runtimeRequests }) =>
+    const waiting = yield* waitForThread(childThreadId, ({ runtimeRequests }) =>
       runtimeRequests.some(({ kind, status }) => kind !== "user_input" && status === "pending"));
     const request = waiting.runtimeRequests.find(
       ({ kind, status }) => kind !== "user_input" && status === "pending",
@@ -512,8 +630,8 @@ it.live("keeps a native Worker write approval human-only even for the origin Bot
 );
 
 it.live("keeps an Automation Worker's question with the user without a Bot wake", () =>
-  withScenario("automation", Effect.fn("WorkerQuestionTest.automation")(function* (pi: PiHarness) {
-    const { parent, parentRunId, parentState, childThreadId, orchestration } = yield* startScenario(pi, "automation");
+  withScenario("automation", Effect.fn("WorkerQuestionTest.automation")(function* (pi: PiHarness, controls: ScenarioControls) {
+    const { parent, parentRunId, parentState, childThreadId, orchestration } = yield* startScenario(pi, "automation", controls);
     const question = yield* appendDurableQuestion(childThreadId);
     yield* (yield* QuestionReactor.DelegatedTaskQuestionReactor).handle(question);
     const call = yield* pendingRequestTool(parent, parentRunId, pi.instanceId);

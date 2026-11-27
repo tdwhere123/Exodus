@@ -421,24 +421,24 @@ export function makeCompletionCohort({
             taskIds: [...pending],
           }
         : null;
-    const events = tasks.flatMap((task) => {
+    const events: Array<Omit<OrchestrationV2DomainEvent, "id">> = tasks.flatMap((task) => {
       const state = nextDelivery !== null && pending.has(task.id)
         ? "claimed"
         : carried.has(task.id) && task.completionDelivery?.state === "claimed" ? settled : undefined;
       if (state === undefined) return [];
       return [subagentUpdatedEvent(threadId, task, now, withCompletionState(task, state, now))];
     });
-    return {
-      nextDelivery,
-      events: [...events, cohortRunUpdatedEvent(threadId, parentRun, now, {
+    events.push(
+      cohortRunUpdatedEvent(threadId, parentRun, now, {
         ...parentRun,
         delegatedCompletion: {
           ...cohort,
           nextGeneration: cohort.nextGeneration + (nextDelivery === null ? 0 : 1),
           delivery: nextDelivery,
         },
-      })],
-    };
+      }),
+    );
+    return { nextDelivery, events };
   });
 
   const acceptDelegatedCompletionDelivery = Effect.fn(

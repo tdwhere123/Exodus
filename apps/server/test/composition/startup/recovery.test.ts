@@ -48,6 +48,7 @@ import * as ProviderRecovery from "../../../src/execution/engine/reactions/Provi
 import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
+import { createProjectGrantRequestInTx } from "../../../src/access/project-grants/projectGrantRequestStore.ts";
 import {
   botId,
   grantProject,
@@ -57,6 +58,7 @@ import {
   layer as authorizationLayer,
   mainCaller,
   projectA,
+  projectB,
   revokeProject,
   seedMainBot,
   seedWorker,
@@ -65,6 +67,7 @@ import {
 import { InternalStartWorkerCommand, type WorkService } from "../../../src/work/item/workService.ts";
 import { nativeCommandReferences } from "../../../src/execution/binding/DispatchEffect.ts";
 import { establishDeletionBarrierInTx } from "../../../src/bot/lifecycle/permanentDeletion.ts";
+import { layerBotLifecycleParticipants } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
 import { makeObservationExecution } from "../../../src/automation/delivery/observationExecution.ts";
 import {
   createRuleInTx,
@@ -113,7 +116,7 @@ const baseLayer = Layer.mergeAll(
   ),
 ).pipe(Layer.provideMerge(authorizationLayer));
 const services = ProviderRecovery.layer.pipe(
-  Layer.provideMerge(baseLayer),
+  Layer.provideMerge(Layer.merge(baseLayer, layerBotLifecycleParticipants)),
   Layer.provide(ServerSettings.layerTest()),
 );
 const noDeletionJobs = Layer.mock(LifecycleService)({
@@ -910,6 +913,35 @@ it.effect(
         ],
       );
     }).pipe(Effect.provide(services)),
+);
+
+it.effect("cancels a pending Main project switch at the Bot deletion barrier", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seedMainBot();
+    const { conversationId, bindingId } = mainCaller;
+    if (conversationId === null) return yield* Effect.die("Expected a Main conversation.");
+    const { request } = yield* createProjectGrantRequestInTx({
+      targetKind: "main_project_switch",
+      botId,
+      projectId: projectB,
+      conversationId,
+      workItemId: null,
+      pendingPayload: {
+        kind: "main_project_switch", botId, conversationId, projectId: projectB,
+        expectedBindingId: bindingId, expectedVersion: null,
+      },
+    });
+    const { changes } = yield* establishDeletionBarrierInTx({ botId });
+    assert.deepEqual(yield* sql`
+      SELECT status, reason, version FROM exodus_project_grant_requests
+      WHERE request_id = ${request.requestId}
+    `, [{ status: "cancelled", reason: "Bot deleted", version: 2 }]);
+    assert.isTrue(changes.some((change) =>
+      change.kind === "upsert" && change.entity.entity === "project_grant_request" &&
+      change.entity.value.requestId === request.requestId && change.entity.value.status === "cancelled",
+    ));
+  }).pipe(Effect.provide(services)),
 );
 
 it.effect.each(["pending", "running", "admitted"] as const)(

@@ -74,7 +74,7 @@ type AutomationReportRow = {
   readonly updatedAt: string;
 };
 
-export const decodeArtifactsJson = Schema.decodeUnknownEffect(
+const decodeArtifactsJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Array(SourceRevisionRef)),
 );
 const decodeAudienceJson = Schema.decodeUnknownEffect(Schema.fromJsonString(SourceOwner));

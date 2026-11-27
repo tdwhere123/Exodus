@@ -67,10 +67,9 @@ const make = Effect.gen(function* () {
       createdBy: "agent",
       creationSource: "server",
     }).pipe(
-      Effect.catch((error) =>
-        error._tag === "OrchestratorDispatchError" && isSystemWakeDisposed(error.cause)
-          ? Effect.void
-          : Effect.fail(error),
+      Effect.catchIf(
+        (error) => error._tag === "OrchestratorDispatchError" && isSystemWakeDisposed(error.cause),
+        () => Effect.void,
       ),
     );
   });

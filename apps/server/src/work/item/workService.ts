@@ -83,7 +83,6 @@ import {
   markDeliveryUserViewedInTx,
   readWorkAttemptInTx,
   readWorkItemInTx,
-  rejectWorkItemForProjectGrantInTx,
 } from "./workStore.ts";
 
 export { rejectWorkItemForProjectGrantInTx } from "./workStore.ts";
@@ -467,11 +466,16 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const tx = yield* SqlClient.SqlClient;
         const [request] = yield* tx<{
-          readonly status: string;
+          readonly status: "pending" | "resolved";
           readonly payload: string;
           readonly nodeId: string;
+          readonly active: 0 | 1;
         }>`
-          SELECT request.status, request.payload_json AS payload, request.node_id AS nodeId
+          SELECT request.status, request.payload_json AS payload, request.node_id AS nodeId,
+            CASE WHEN work.current_attempt_id = attempt.attempt_id
+              AND attempt.phase <> 'result_committed'
+              AND work.status IN ('open', 'running', 'waiting') AND binding.status = 'valid'
+              THEN 1 ELSE 0 END AS active
           FROM orchestration_v2_projection_runtime_requests AS request
           JOIN exodus_work_attempts AS attempt ON attempt.child_thread_id = request.thread_id
           JOIN exodus_work_items AS work ON work.work_item_id = attempt.work_item_id
@@ -480,20 +484,18 @@ const make = Effect.gen(function* () {
             AND request.thread_id = ${payload.childThreadId}
             AND attempt.attempt_id = ${payload.attemptId}
             AND attempt.work_item_id = ${payload.workItemId}
-            AND (request.status = 'resolved' OR (
-              request.status = 'pending' AND work.current_attempt_id = attempt.attempt_id
-              AND attempt.phase <> 'result_committed'
-              AND work.status IN ('open', 'running', 'waiting') AND binding.status = 'valid'
-            ))
+            AND request.status IN ('pending', 'resolved')
             AND ${
               payload.response.kind === "user_input"
                 ? tx`request.kind = 'user_input'`
                 : tx`request.kind NOT IN ('user_input', 'dynamic_tool_call', 'auth_refresh')`
             }
         `;
-        if (request === undefined) return yield* Effect.fail(invalidated);
-        const alreadyResolved = request.status === "resolved";
-        if (alreadyResolved) {
+        if (request === undefined || (request.status === "pending" && request.active !== 1)) {
+          return yield* Effect.fail(invalidated);
+        }
+        let alreadyResolved = false;
+        if (request.status === "resolved") {
           const resolved = yield* decodeRuntimeRequestPayload(request.payload).pipe(
             Effect.mapError(() => internalFault),
           );
@@ -511,8 +513,11 @@ const make = Effect.gen(function* () {
                   Effect.mapError(() => internalFault),
                 );
           const { kind: _kind, ...response } = payload.response;
-          if (!(yield* isIdenticalResolvedReplay(resolved, item, response)))
-            return yield* Effect.fail(invalidated);
+          alreadyResolved = yield* isIdenticalResolvedReplay(resolved, item, response);
+          const canOverride =
+            request.active === 1 && payload.response.kind === "user_input" &&
+            resolved.kind === "user_input" && resolved.answeredBy?.kind === "bot";
+          if (!alreadyResolved && !canOverride) return yield* Effect.fail(invalidated);
         }
         return {
           value: {

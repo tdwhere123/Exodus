@@ -611,7 +611,7 @@ it.effect("reconciles completed deterministic_workflow runs into L1 automation r
             return { runId };
           }).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.mapError((error) => new Error(String(error))),
+            Effect.orDie,
           ),
       },
     });

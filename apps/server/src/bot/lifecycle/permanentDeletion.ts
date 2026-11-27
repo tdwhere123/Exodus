@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { cancelPendingProjectGrantRequestsForBotInTx } from "../../access/project-grants/projectGrantRequestStore.ts";
 import { readBotById } from "../identity/botStore.ts";
 import {
   BotArchiveBlockedError,
@@ -89,7 +90,12 @@ export const establishDeletionBarrierInTx = Effect.fn("ExodusLifecycle.establish
         }
         const participants = yield* BotLifecycleParticipants;
         const workChanges = yield* participants.onDeleteInTx.cancelDeletionWork(bot.botId, now);
-        changes.push(...workChanges);
+        const grantRequestChanges = yield* cancelPendingProjectGrantRequestsForBotInTx(
+          bot.botId,
+          "Bot deleted",
+          now,
+        );
+        changes.push(...workChanges, ...grantRequestChanges);
         const job = yield* insertDeletionJobInTx(
           BotDeletionJobId.make(uuidV4Unsafe()),
           bot.botId,
