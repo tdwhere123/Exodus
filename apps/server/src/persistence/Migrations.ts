@@ -12,6 +12,7 @@ import WorkflowsBaseline from "./Migrations/002_WorkflowsBaseline.ts";
 import ExodusBaseline from "./Migrations/003_ExodusBaseline.ts";
 import ObservationTruthLedger from "./Migrations/015_ObservationTruthLedger.ts";
 import ObservationLedgerHardening from "./Migrations/016_ObservationLedgerHardening.ts";
+import ObservationLedgerGenerationRepair from "./Migrations/017_ObservationLedgerGenerationRepair.ts";
 
 const migrationEntries = [
   [1, "EngineBaselineV2", EngineBaselineV2],
@@ -19,6 +20,7 @@ const migrationEntries = [
   [3, "ExodusBaseline", ExodusBaseline],
   [15, "ObservationTruthLedger", ObservationTruthLedger],
   [16, "ObservationLedgerHardening", ObservationLedgerHardening],
+  [17, "ObservationLedgerGenerationRepair", ObservationLedgerGenerationRepair],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

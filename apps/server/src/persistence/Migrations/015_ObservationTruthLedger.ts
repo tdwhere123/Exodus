@@ -65,7 +65,9 @@ const rebuildEvents = Effect.fn("ObservationTruthLedger.rebuildEvents")(function
     SELECT * FROM exodus_observation_events ORDER BY rowid
   `;
   const columns = new Set(
-    (yield* sql<{ name: string }>`PRAGMA table_info(exodus_observation_events)`).map(({ name }) => name),
+    (yield* sql<{ name: string }>`PRAGMA table_info(exodus_observation_events)`).map(
+      ({ name }) => name,
+    ),
   );
   if (!columns.has("is_baseline")) {
     yield* sql`ALTER TABLE observation_events_backup ADD COLUMN is_baseline INTEGER NOT NULL DEFAULT 0`;
@@ -249,13 +251,53 @@ const addCoverageDetails = Effect.fn("ObservationTruthLedger.addCoverageDetails"
         CHECK (coverage_details_json IS NULL OR json_valid(coverage_details_json))
     `;
   }
-  const intervals = yield* sql<{ name: string }>`PRAGMA table_info(exodus_observation_coverage_intervals)`;
+  const intervals = yield* sql<{
+    name: string;
+  }>`PRAGMA table_info(exodus_observation_coverage_intervals)`;
   if (!intervals.some(({ name }) => name === "coverage_details_json")) {
     yield* sql`
       ALTER TABLE exodus_observation_coverage_intervals ADD COLUMN coverage_details_json TEXT
         CHECK (coverage_details_json IS NULL OR json_valid(coverage_details_json))
     `;
   }
+});
+
+const disambiguateGenerationDedupeKeys = Effect.fn(
+  "ObservationTruthLedger.disambiguateGenerationDedupeKeys",
+)(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  // Each committed sequence owns a distinct key prefix. Check every stored generation for
+  // keys already using that prefix and keep the earliest fact as the dedupe target.
+  yield* sql`
+    WITH RECURSIVE ranked_events AS (
+      SELECT e.event_id, e.subscription_id, t.sequence, row_number() OVER (
+        PARTITION BY e.subscription_id, t.generation, e.dedupe_key
+        ORDER BY t.sequence, e.event_id
+      ) AS precedence
+      FROM observation_generation_timeline t
+      JOIN exodus_observation_events e USING (event_id, subscription_id)
+    ),
+    candidate_keys(event_id, subscription_id, key_prefix, suffix) AS (
+      SELECT event_id, subscription_id, 'generation-repair:' || sequence || ':', 0
+      FROM ranked_events WHERE precedence > 1
+      UNION ALL
+      SELECT candidate.event_id, candidate.subscription_id, candidate.key_prefix, candidate.suffix + 1
+      FROM candidate_keys candidate
+      WHERE EXISTS (
+        SELECT 1 FROM exodus_observation_events existing
+        WHERE existing.subscription_id = candidate.subscription_id
+          AND existing.dedupe_key = candidate.key_prefix || candidate.suffix
+      )
+    )
+    UPDATE exodus_observation_events AS e
+    SET dedupe_key = candidate.key_prefix || candidate.suffix
+    FROM candidate_keys candidate
+    WHERE e.event_id = candidate.event_id AND NOT EXISTS (
+      SELECT 1 FROM exodus_observation_events existing
+      WHERE existing.subscription_id = candidate.subscription_id
+        AND existing.dedupe_key = candidate.key_prefix || candidate.suffix
+    )
+  `;
 });
 
 export const reconstructCollectionGenerations = Effect.fn(
@@ -274,7 +316,7 @@ export const reconstructCollectionGenerations = Effect.fn(
         AND i.interval_ordinal = 0 AND i.coverage_details_json IS NULL
         AND i.covered_from_at = i.created_at AND i.covered_through_at = i.created_at
     )
-    SELECT c.event_id, c.subscription_id,
+    SELECT c.event_id, c.subscription_id, c.sequence,
       1 + count(r.sequence) OVER (
         PARTITION BY c.subscription_id ORDER BY c.sequence ROWS UNBOUNDED PRECEDING
       ) AS generation
@@ -282,6 +324,7 @@ export const reconstructCollectionGenerations = Effect.fn(
     JOIN (SELECT DISTINCT subscription_id FROM resets) affected USING (subscription_id)
     LEFT JOIN resets r ON r.sequence = c.sequence
   `;
+  yield* disambiguateGenerationDedupeKeys();
   const [range] = yield* sql<{ generationOffset: number | null }>`
     SELECT max(max(generation), (SELECT max(collection_generation) FROM exodus_observation_events))
       AS generationOffset FROM observation_generation_timeline
