@@ -14,7 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { isSameSchedule } from "../../scheduledTasks/Schedule.ts";
+import { isSameSchedule } from "../../host/perception/scheduleClockPrimitives.ts";
 import { canonicalJsonDigest } from "../persistence/CommandReceipts.ts";
 import {
   automationScopeInTx,

@@ -59,11 +59,11 @@ import {
   makeObservationExecution,
   ObservationExecutionAdmission,
 } from "../exodus/observation/observationExecution.ts";
+import { makeScheduledObservation } from "../exodus/observation/scheduledObservation.ts";
 import {
-  makeScheduledObservation,
   planScheduledOccurrences,
   scheduledOccurrenceCoverage,
-} from "../exodus/observation/scheduledObservation.ts";
+} from "../host/perception/scheduleClockPrimitives.ts";
 import {
   bindScheduledTaskOwnerInTx,
   readScheduledTaskObservation,

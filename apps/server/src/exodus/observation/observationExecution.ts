@@ -25,15 +25,18 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
-import type { Workflows } from "../../workflows/Workflows.ts";
 import { verifyLiveSourceDisclosureInTx } from "../authorization/sourceDisclosureStore.ts";
 import { lookupFormalSource } from "../sources/SourceReader.ts";
 import { canonicalJsonDigest } from "../persistence/CommandReceipts.ts";
 import type { WorkService } from "../work/workService.ts";
 import { automationScopeInTx, evaluateAutomationGrant, listAutomationGrantsInTx } from "./automationGrants.ts";
+import {
+  AuthorizedObservationWorkflow,
+  WORKFLOW_ADMISSION_DENIED,
+  type WorkflowStartPort,
+} from "./core/workflowAdmissionPort.ts";
 import {
   appendObservationDeliveryInTx,
   listObservationRulesInTx,
@@ -46,7 +49,7 @@ import {
 
 const generation = uuidV4Unsafe();
 const monotonicNow = () => NonNegativeInt.make(Math.floor(performance.now()));
-const denied = { _tag: "permission_denied" } as const;
+const denied = WORKFLOW_ADMISSION_DENIED;
 const encodeObservationWake = Schema.encodeEffect(
   Schema.fromJsonString(ThinObservationWakeHeader),
 );
@@ -475,18 +478,9 @@ const settleDelivery = Effect.fn("ObservationExecution.settle")(function* (
   if (updated) yield* notifyObservationCommitted;
 });
 
-export class AuthorizedObservationWorkflow extends Context.Reference<{
-  readonly name: string;
-  readonly version: number;
-  readonly key: string;
-  readonly claimInTx: (runId: string) => Effect.Effect<void, SqlError | typeof denied, SqlClient.SqlClient>;
-} | undefined>("@exodus/server/exodus/observation/AuthorizedObservationWorkflow", {
-  defaultValue: () => undefined,
-}) {}
-
 export class ObservationExecutionAdmission extends Context.Reference<{
   readonly work?: Pick<WorkService["Service"], "startWorker">;
-  readonly workflows?: Pick<Workflows["Service"], "start">;
+  readonly workflows?: WorkflowStartPort;
 }>("@exodus/server/exodus/observation/ObservationExecutionAdmission", {
   defaultValue: () => ({}),
 }) {}

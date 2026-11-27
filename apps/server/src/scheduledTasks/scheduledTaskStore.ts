@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import type { Fragment } from "effect/sql/Statement";
-import { planScheduledOccurrences } from "../exodus/observation/scheduledObservation.ts";
+import { planScheduledOccurrences } from "../host/perception/scheduleClockPrimitives.ts";
 import { nextScheduledRunAt } from "./Schedule.ts";
 import { taskError, type ScheduledTaskTarget } from "./scheduledTaskExecutionGuards.ts";
 

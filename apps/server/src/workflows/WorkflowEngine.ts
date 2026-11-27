@@ -10,7 +10,6 @@ import {
   Sharding,
   SingleRunner,
 } from "effect/cluster";
-import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -27,10 +26,10 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import { DurableDeferred, WorkflowEngine } from "effect/workflow";
 
-import { AuthorizedObservationWorkflow } from "../exodus/observation/observationExecution.ts";
+import { constantTimeEquals } from "@exodus/connector-webhook/verification";
+import { AuthorizedObservationWorkflow } from "../exodus/observation/core/workflowAdmissionPort.ts";
+import { isMissedFixedTimeRun } from "../host/perception/scheduleClockPrimitives.ts";
 import { checkOutput } from "../orchestration-v2/policy/messages/runOutput.ts";
-import { isMissedFixedTimeRun } from "../scheduledTasks/Schedule.ts";
-import { constantTimeEquals } from "../scheduledTasks/webhookVerification.ts";
 import {
   END_STEP,
   type EngineWorkflow,
@@ -138,7 +137,6 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
   const agents = yield* WorkflowAgents;
   const stopTurn = plain(agents.interrupt);
   const random = yield* SecureRandom.SecureRandom;
-  const digest = yield* Digest.Digest;
   const context = yield* Effect.context<WorkflowEngine.WorkflowEngine>();
   // The engine keeps 64-bit ids, which this SQLite client only reads when asked for BigInts.
   const withEngine = <A, E>(effect: Effect.Effect<A, E, WorkflowEngine.WorkflowEngine>) =>
@@ -551,12 +549,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     function* (delivery) {
       const hook = hooks.find((candidate) => candidate.hookId === delivery.hookId);
       // A wrong token reads the same as an unknown hook, so the URL does not say which exist.
-      const known =
-        hook !== undefined &&
-        (yield* constantTimeEquals(delivery.token, hook.token).pipe(
-          Effect.provideService(Digest.Digest, digest),
-          Effect.orElseSucceed(() => false),
-        ));
+      const known = hook !== undefined && constantTimeEquals(delivery.token, hook.token);
       if (!known) return Option.none();
       const authored = yield* Effect.try({
         try: () => hook.trigger.key?.(delivery.request),

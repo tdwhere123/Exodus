@@ -17,6 +17,7 @@ import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { WorkflowMilestoneFactParticipant } from "../exodus/observation/core/workflowAdmissionPort.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 
 export { WorkflowRun, WorkflowRunStatus, WorkflowStep };
@@ -438,35 +439,37 @@ export const make = Effect.gen(function* () {
   // healthy run, so a database that cannot take it is a defect of the process instead.
   const write = <A, E>(runId: string, effect: Effect.Effect<A, E>) =>
     effect.pipe(Effect.orDie, Effect.andThen(PubSub.publish(changes, runId)), Effect.asVoid);
+  const inTx = <A, E>(effect: Effect.Effect<A, E>) => sql.withTransaction(effect).pipe(Effect.orDie);
   const waitColumns = sql`run_id, name, token, schema_json, request_json, watch_json, deadline, opened_at, woke_json`;
 
   const hub = yield* Effect.serviceOption(MilestoneHub.MilestoneHub);
-  /** Tells the milestone hub of a transition this store just wrote, under an id stable for it. */
+  const builtParticipant = yield* WorkflowMilestoneFactParticipant;
+  const getParticipant = Effect.map(WorkflowMilestoneFactParticipant, (p) => p ?? builtParticipant);
   const tell = Effect.fn("WorkflowStore.tell")(function* (
-    runId: string,
-    key: string,
-    at: string,
-    news: WorkflowMilestoneNews,
+    runId: string, key: string, at: string, news: WorkflowMilestoneNews,
   ) {
-    if (Option.isNone(hub)) return;
+    const participant = yield* getParticipant;
+    if (Option.isNone(hub) && participant === undefined) return;
     const [run] = yield* sql<Pick<RunRow, "workflow" | "title" | "parent_run_id">>`
       SELECT workflow, title, parent_run_id FROM workflow_runs WHERE run_id = ${runId}
     `;
     if (run === undefined) return;
-    yield* hub.value.publish({
-      id: MilestoneId.make(`${news.type}:${key}`),
-      occurredAt: at,
-      projectId: null,
-      threadId: null,
-      parentThreadId: null,
-      actor: { type: "system" },
+    const milestoneId = MilestoneId.make(`${news.type}:${key}`);
+    const base = {
+      occurredAt: at, workflowRunId: runId, workflow: run.workflow,
+      runTitle: run.title, parentWorkflowRunId: run.parent_run_id,
       isSubagentChild: run.parent_run_id !== null,
-      workflowRunId: runId,
-      workflow: run.workflow,
-      runTitle: run.title,
-      parentWorkflowRunId: run.parent_run_id,
-      ...news,
-    } as WorkflowMilestone);
+    };
+    const milestone = {
+      id: milestoneId, projectId: null, threadId: null, parentThreadId: null,
+      actor: { type: "system" as const }, ...base, ...news,
+    };
+    if (participant !== undefined) {
+      yield* participant
+        .recordMilestoneInTx({ milestoneId, eventType: news.type, ...base, payload: milestone as Schema.Json })
+        .pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.provideService(SqlClient.SafeIntegers, false));
+    }
+    if (Option.isSome(hub)) yield* sql.afterCommit(hub.value.publish(milestone as WorkflowMilestone));
   }, Effect.orDie);
   const questionTitle = (wait: Pick<WaitRow, "name" | "request_json">) => {
     const request = wait.request_json === null ? null : jsonValue(wait.request_json);
@@ -478,12 +481,9 @@ export const make = Effect.gen(function* () {
   };
   /** A question claimed by an answer or its timeout is resolved, whichever claimed it. */
   const questionClaimed = Effect.fn("WorkflowStore.questionClaimed")(function* (
-    runId: string,
-    name: string,
-    woke: Schema.Json,
-    at: string,
+    runId: string, name: string, woke: Schema.Json, at: string,
   ) {
-    if (Option.isNone(hub)) return;
+    if (Option.isNone(hub) && (yield* getParticipant) === undefined) return;
     const [wait] = yield* sql<Pick<WaitRow, "request_json" | "opened_at">>`
       SELECT request_json, opened_at FROM workflow_waits WHERE run_id = ${runId} AND name = ${name}
     `;
@@ -518,9 +518,9 @@ export const make = Effect.gen(function* () {
           RETURNING run_id
         `;
       if (inserted.length === 0) return;
-      yield* PubSub.publish(changes, run.runId);
+      yield* sql.afterCommit(PubSub.publish(changes, run.runId));
       yield* tell(run.runId, run.runId, at, { type: "workflow.run_started" });
-    }, Effect.orDie),
+    }, inTx),
     runStatus: Effect.fn("WorkflowStore.runStatus")(function* (runId, status, detail) {
       const at = yield* now;
       yield* write(
@@ -563,11 +563,11 @@ export const make = Effect.gen(function* () {
         WHERE run_id = ${runId} AND ended_at IS NULL AND status != 'paused'
         RETURNING run_id
       `;
-      yield* PubSub.publish(changes, runId);
+      yield* sql.afterCommit(PubSub.publish(changes, runId));
       if (paused.length > 0) {
         yield* tell(runId, `${runId}:${at}`, at, { type: "workflow.run_paused", reason });
       }
-    }, Effect.orDie),
+    }, inTx),
     runUnpaused: Effect.fn("WorkflowStore.runUnpaused")(function* (runId, current) {
       const at = yield* now;
       const rows = yield* sql`
@@ -577,11 +577,11 @@ export const make = Effect.gen(function* () {
             OR (pauses = ${current?.pauses ?? 0} AND updated_at = ${current?.updatedAt ?? ""}))
         RETURNING run_id
       `;
-      yield* PubSub.publish(changes, runId);
+      yield* sql.afterCommit(PubSub.publish(changes, runId));
       if (rows.length === 0) return false;
       yield* tell(runId, `${runId}:${at}`, at, { type: "workflow.run_resumed" });
       return true;
-    }, Effect.orDie),
+    }, inTx),
     runUnheld: Effect.fn("WorkflowStore.runUnheld")(function* (runId) {
       // A pause since then set its own `held`.
       yield* write(
@@ -593,7 +593,7 @@ export const make = Effect.gen(function* () {
       const at = yield* now;
       const resultJson = jsonText(result);
       // False when another outcome was recorded first: the run ended some other way.
-      const ended = yield* sql.withTransaction(
+      return yield* sql.withTransaction(
         Effect.gen(function* () {
           const rows = yield* sql`
             UPDATE workflow_runs
@@ -602,25 +602,24 @@ export const make = Effect.gen(function* () {
             WHERE run_id = ${runId} AND ended_at IS NULL
             RETURNING run_id
           `;
-          const closed = yield* sql<Pick<WaitRow, "name" | "request_json" | "opened_at">>`
+          const closed = yield* sql<Pick<WaitRow, "name" | "request_json" | "opened_at" | "woke_json">>`
             DELETE FROM workflow_waits WHERE run_id = ${runId}
-            RETURNING name, request_json, opened_at
+            RETURNING name, request_json, opened_at, woke_json
           `;
-          return { ended: rows.length > 0, closed };
+          yield* sql.afterCommit(PubSub.publish(changes, runId));
+          if (rows.length === 0) return false;
+          for (const wait of closed) {
+            if (wait.request_json === null || wait.woke_json !== null) continue;
+            yield* tell(runId, `${runId}:${wait.name}:${wait.opened_at}`, at, {
+              type: "workflow.input_resolved",
+              step: wait.name,
+              resolution: "cancelled",
+            });
+          }
+          yield* tell(runId, runId, at, { type: "workflow.run_ended", outcome: status, detail });
+          return true;
         }),
       );
-      yield* PubSub.publish(changes, runId);
-      if (!ended.ended) return false;
-      for (const wait of ended.closed) {
-        if (wait.request_json === null) continue;
-        yield* tell(runId, `${runId}:${wait.name}:${wait.opened_at}`, at, {
-          type: "workflow.input_resolved",
-          step: wait.name,
-          resolution: "cancelled",
-        });
-      }
-      yield* tell(runId, runId, at, { type: "workflow.run_ended", outcome: status, detail });
-      return true;
     }, Effect.orDie),
     runTitle: Effect.fn("WorkflowStore.runTitle")(function* (runId, title) {
       yield* write(
@@ -677,14 +676,14 @@ export const make = Effect.gen(function* () {
         ON CONFLICT (run_id, name) DO NOTHING
         RETURNING name
       `;
-      yield* PubSub.publish(changes, wait.runId);
+      yield* sql.afterCommit(PubSub.publish(changes, wait.runId));
       if (opened.length === 0 || wait.requestJson === null) return;
       yield* tell(wait.runId, `${wait.runId}:${wait.name}:${at}`, at, {
         type: "workflow.needs_input",
         step: wait.name,
         question: questionTitle({ name: wait.name, request_json: wait.requestJson }),
       });
-    }, Effect.orDie),
+    }, inTx),
     waitClosed: Effect.fn("WorkflowStore.waitClosed")(function* (runId, name) {
       yield* write(
         runId,
@@ -720,20 +719,17 @@ export const make = Effect.gen(function* () {
           // The id already woke a wait, so this one is not claimed: the transaction undoes it.
           if (receipt.length === 0) return yield* Effect.fail("seen" as const);
         }
-        return taken.length > 0;
+        if (taken.length === 0) return false;
+        yield* questionClaimed(runId, name, woke, at);
+        return true;
       },
-      (effect, runId, name, woke) =>
+      (effect) =>
         sql.withTransaction(effect).pipe(
           Effect.catchIf(
             (error) => error === "seen",
             () => Effect.succeed(false),
           ),
           Effect.orDie,
-          Effect.tap((taken) =>
-            taken
-              ? Effect.flatMap(now, (at) => questionClaimed(runId, name, woke, at))
-              : Effect.void,
-          ),
         ),
     ),
     waitsToWake: Effect.gen(function* () {
@@ -753,7 +749,7 @@ export const make = Effect.gen(function* () {
     }, Effect.orDie),
     mailDeliver: Effect.fn("WorkflowStore.mailDeliver")(function* (signalId, runId, name, woke) {
       const at = yield* now;
-      const outcome = yield* sql
+      return yield* sql
         .withTransaction(
           Effect.gen(function* () {
             // A kept copy of an id that already woke a wait straight is spent: it is dropped, so
@@ -784,6 +780,7 @@ export const make = Effect.gen(function* () {
             `;
             // Delivered straight in the meantime: undone, and the next look drops the copy above.
             if (receipt.length === 0) return yield* Effect.fail("gone" as const);
+            yield* questionClaimed(runId, name, woke, at);
             return "delivered" as const;
           }),
         )
@@ -793,8 +790,6 @@ export const make = Effect.gen(function* () {
             () => Effect.succeed("gone" as const),
           ),
         );
-      if (outcome === "delivered") yield* questionClaimed(runId, name, woke, at);
-      return outcome;
     }, Effect.orDie),
     prunable: Effect.fn("WorkflowStore.prunable")(function* (before, limit) {
       return yield* sql<{ run_id: string; engine_tag: string }>`

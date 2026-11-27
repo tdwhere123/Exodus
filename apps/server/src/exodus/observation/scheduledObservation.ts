@@ -1,11 +1,13 @@
-import type { ScheduledTaskSchedule } from "@exodus/contracts";
 import type { ObservationCursor } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { nextScheduledRunAt } from "../../scheduledTasks/Schedule.ts";
+import {
+  planScheduledOccurrences,
+  scheduledOccurrenceCoverage,
+} from "../../host/perception/scheduleClockPrimitives.ts";
 import * as DueHint from "../../scheduling/DueHint.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import {
@@ -22,73 +24,6 @@ const DEFAULT_CATCHUP_LIMIT = 64;
 const localNow = DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
 const iso = (time: DateTime.DateTime) => DateTime.formatIso(DateTime.toUtc(time));
 type DueSubscription = Effect.Success<ReturnType<typeof listDueSubscriptionsInTx>>[number];
-type TimedSchedule = Exclude<ScheduledTaskSchedule, { type: "webhook" }>;
-
-function latestOccurrence(
-  schedule: TimedSchedule,
-  first: DateTime.DateTime,
-  now: DateTime.DateTime,
-) {
-  if (schedule.type === "once") return first;
-  if (schedule.type === "interval") {
-    const firstMs = DateTime.toEpochMillis(first);
-    const step = DateTime.toEpochMillis(nextScheduledRunAt(schedule, first)!) - firstMs;
-    const elapsed = DateTime.toEpochMillis(now) - firstMs;
-    return DateTime.addDuration(first, Math.floor(elapsed / step) * step);
-  }
-  // A fixed-time schedule recurs at least weekly. Search the final local week, including DST.
-  const searchFrom = DateTime.subtract(now, { days: 8 });
-  let latest = first;
-  let next = nextScheduledRunAt(
-    schedule,
-    DateTime.isGreaterThan(searchFrom, first) ? searchFrom : first,
-  );
-  while (next !== null && !DateTime.isGreaterThan(next, now)) {
-    latest = next;
-    next = nextScheduledRunAt(schedule, latest);
-  }
-  return latest;
-}
-
-export function planScheduledOccurrences(
-  schedule: TimedSchedule,
-  first: DateTime.DateTime,
-  now: DateTime.DateTime,
-  catchup: "full_catchup" | "latest_snapshot" = "full_catchup",
-  limit = DEFAULT_CATCHUP_LIMIT,
-) {
-  const due: DateTime.DateTime[] = [];
-  let next: DateTime.DateTime | null = first;
-  const budget = catchup === "latest_snapshot" ? 1 : limit;
-  while (next !== null && !DateTime.isGreaterThan(next, now)) {
-    if (due.length === budget) {
-      const latest = latestOccurrence(schedule, first, now);
-      return {
-        due: [latest],
-        next: nextScheduledRunAt(schedule, latest),
-        coverageMode: catchup === "latest_snapshot" ? "latest_snapshot" : "history_gap",
-        gapReason:
-          catchup === "latest_snapshot"
-            ? null
-            : `Scheduled catchup exceeded ${limit} occurrences from ${iso(first)}`,
-      } as const;
-    }
-    due.push(next);
-    next = schedule.type === "once" ? null : nextScheduledRunAt(schedule, next);
-  }
-  return { due, next, coverageMode: catchup, gapReason: null } as const;
-}
-
-export const scheduledOccurrenceCoverage = (
-  plan: ReturnType<typeof planScheduledOccurrences>,
-  occurredAt: string,
-) => ({
-  cursorValue: occurredAt,
-  coverageMode: plan.coverageMode,
-  coveredFromAt: iso(plan.due[0]!),
-  coveredThroughAt: occurredAt,
-  gapReason: plan.gapReason,
-});
 
 const settleDueSubscription = Effect.fn("ScheduledObservation.settleDueSubscription")(function* (
   sub: DueSubscription,

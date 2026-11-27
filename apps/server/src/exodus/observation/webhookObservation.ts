@@ -3,14 +3,14 @@ import { ObservationSubscriptionId, type ObservationSubscription } from "@exodus
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { webhookDedupeKey } from "../../scheduledTasks/webhookDedupe.ts";
+import { computeWebhookDedupeKey } from "@exodus/connector-webhook/dedupe";
 import {
-  redactHeaders,
-  redactQuery,
-  type WebhookRequest,
-} from "../../scheduledTasks/webhookTemplate.ts";
+  redactWebhookHeaders,
+  redactWebhookQuery,
+  type WebhookDeliveryRequest,
+} from "@exodus/connector-webhook/redaction";
+import type { scheduledOccurrenceCoverage } from "../../host/perception/scheduleClockPrimitives.ts";
 import { queueObservationExecutionInTx } from "./observationExecution.ts";
-import type { scheduledOccurrenceCoverage } from "./scheduledObservation.ts";
 import {
   createSubscriptionInTx,
   readCursorInTx,
@@ -25,7 +25,7 @@ export const recordScheduledWebhookInTx = Effect.fn("WebhookObservation.record")
   readonly task: ScheduledTask & {
     readonly schedule: Extract<ScheduledTask["schedule"], { type: "webhook" }>;
   };
-  readonly request: WebhookRequest;
+  readonly request: WebhookDeliveryRequest;
   readonly deliveryId: string;
   readonly now: string;
   readonly relayReceivedAt: string | null;
@@ -67,9 +67,9 @@ export const recordScheduledWebhookInTx = Effect.fn("WebhookObservation.record")
   ) {
     return { kind: "disabled" } as const;
   }
-  const replay = webhookDedupeKey(task.schedule.dedupe?.replayKey, request);
-  const dedupeKey = replay === "" ? input.deliveryId : `replay:${replay}`;
-  const group = webhookDedupeKey(task.schedule.dedupe?.coalesceKey, request);
+  const replay = computeWebhookDedupeKey(task.schedule.dedupe?.replayKey, request);
+  const dedupeKey = replay === null ? input.deliveryId : `replay:${replay}`;
+  const group = computeWebhookDedupeKey(task.schedule.dedupe?.coalesceKey, request) ?? "";
   return yield* recordScheduledObservationInTx({
     subscription,
     dedupeKey,
@@ -80,8 +80,8 @@ export const recordScheduledWebhookInTx = Effect.fn("WebhookObservation.record")
     payload: {
       method: request.method,
       path: request.path,
-      query: redactQuery(request.query),
-      headers: redactHeaders(request.headers),
+      query: redactWebhookQuery(request.query),
+      headers: redactWebhookHeaders(request.headers),
       body: request.bodyText,
     },
     group,

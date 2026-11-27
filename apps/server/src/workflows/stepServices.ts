@@ -22,7 +22,7 @@ import {
   upsertCursorInTx,
 } from "../exodus/observation/observationStore.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import { nextScheduledRunAt } from "../scheduledTasks/Schedule.ts";
+import { nextScheduledRunAt } from "../host/perception/scheduleClockPrimitives.ts";
 import { checkOptions, isProjectPath } from "./options.ts";
 import { type StepReferences, stepReferences } from "./runReferences.ts";
 import type { OpenedTrigger, ScheduleTrigger, WebhookTrigger } from "./triggers.ts";
