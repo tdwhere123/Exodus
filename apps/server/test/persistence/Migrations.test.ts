@@ -30,6 +30,29 @@ const normalizeSchema = (rows: ReadonlyArray<SchemaEntry>) =>
         ?.join(" ") ?? null,
   }));
 
+// The observation migration tests cover the deliberately revised tables and their new indexes.
+const revisedObservationTables = new Set([
+  "exodus_observation_changes",
+  "exodus_observation_coverage_intervals",
+  "exodus_observation_cursors",
+  "exodus_observation_entities",
+  "exodus_observation_events",
+  "exodus_observation_subscriptions",
+]);
+
+const unchangedSchema = (rows: ReadonlyArray<SchemaEntry>) =>
+  normalizeSchema(
+    rows.filter(
+      ({ type, name, tbl_name }) =>
+        !revisedObservationTables.has(tbl_name) ||
+        (type !== "table" &&
+          tbl_name !== "exodus_observation_changes" &&
+          tbl_name !== "exodus_observation_entities" &&
+          name !== "exodus_observation_events_append_change" &&
+          name !== "exodus_observation_coverage_append_change"),
+    ),
+  );
+
 const readHistory = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ readonly migration_id: number; readonly name: string }>`
@@ -65,7 +88,7 @@ describe("runMigrations", () => {
       `;
 
       // The historical catalog and final DDL include automatic indexes, FTS shadow tables and the ledger.
-      assert.deepStrictEqual(normalizeSchema(schema), normalizeSchema(preSquashSchema));
+      assert.deepStrictEqual(unchangedSchema(schema), unchangedSchema(preSquashSchema));
       assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
       assert.deepStrictEqual(
         yield* sql`

@@ -20,10 +20,12 @@ it.effect("installs strict observation tables on a fresh database", () =>
     assert.deepEqual(
       tables,
       [
+        "changes",
         "correlations",
         "coverage_intervals",
         "cursors",
         "deliveries",
+        "entities",
         "events",
         "rules",
         "subscriptions",
@@ -56,6 +58,8 @@ it.effect("enforces audience, cursor, executor, and relationship constraints in 
       updated_at: now,
     } as const;
     for (const patch of [
+      { source_kind: "" },
+      { source_kind: " \t\n " },
       { owner_id: "another-user" },
       { owner_kind: "project", owner_id: "project", project_id: "wrong" },
       { owner_kind: "project", owner_id: "project" },
@@ -68,6 +72,11 @@ it.effect("enforces audience, cursor, executor, and relationship constraints in 
       );
     }
     yield* sql`INSERT INTO exodus_observation_subscriptions ${sql.insert(sub)}`;
+    yield* sql`INSERT INTO exodus_observation_subscriptions ${sql.insert({
+      ...sub,
+      subscription_id: "external-sub",
+      source_kind: "acme.news-feed",
+    })}`;
     for (const reason of [null, "   ", "\t\n"]) {
       yield* Effect.flip(sql`
         INSERT INTO exodus_observation_cursors (subscription_id, coverage_mode, gap_reason, last_sync_at, version)

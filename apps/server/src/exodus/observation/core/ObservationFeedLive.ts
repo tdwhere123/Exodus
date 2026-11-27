@@ -1,0 +1,478 @@
+import { PositiveInt } from "@exodus/contracts";
+import { ObservationInstant, type ObservationSubscriptionId } from "@exodus/contracts/exodus";
+import {
+  ObservationAudience,
+  ObservationBaselineSnapshot,
+} from "@exodus/observation-core/collector";
+import {
+  ObservationBaselineRecord,
+  ObservationChangeFeed,
+  ObservationFactRecord,
+  ObservationFeedCursor,
+  ObservationTruthQuery,
+  type ObservationChangeFeedEvent,
+  type ObservationConsumerScope,
+  type ObservationFeedCoverage,
+  ObservationFeedError,
+} from "@exodus/observation-core/feed";
+import {
+  ObservationCoverageInterval,
+  ObservationCursor,
+  type ObservationSourceKind,
+} from "@exodus/observation-core/source";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
+
+import { OrchestrationEventStore } from "../../../persistence/OrchestrationEventStore.ts";
+import {
+  decodeCoverageDetails,
+  decodeCursorDetails,
+  decodeFactDetails,
+  parseOffset,
+  readSourceKind,
+  scopeKey,
+  sourceKindAliases,
+  sourceOwnerInput,
+  sourceTrustTier,
+} from "./observationLedgerCodec.ts";
+
+const pageSize = PositiveInt.make(128);
+const decodeFact = Schema.decodeUnknownEffect(ObservationFactRecord);
+const decodeAudience = Schema.decodeUnknownEffect(ObservationAudience);
+const decodeCoverageInterval = Schema.decodeUnknownEffect(ObservationCoverageInterval);
+const decodeCursor = Schema.decodeUnknownEffect(ObservationCursor);
+const decodeBaseline = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(ObservationBaselineSnapshot),
+);
+const decodeEntity = Schema.decodeUnknownEffect(ObservationBaselineRecord);
+const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
+const isFeedError = Schema.is(ObservationFeedError);
+const mapReadError = (error: unknown) =>
+  isFeedError(error)
+    ? Effect.fail(error)
+    : Effect.logError("Observation ledger read failed", error).pipe(
+        Effect.andThen(Effect.fail({ _tag: "internal_fault" } as const)),
+      );
+
+interface Filters {
+  readonly sourceKind?: ObservationSourceKind;
+  readonly subscriptionId?: ObservationSubscriptionId;
+  readonly botId?: ObservationConsumerScope["botId"];
+}
+
+interface SequenceRange {
+  readonly after: number;
+  readonly through?: number;
+}
+
+interface CoverageFields {
+  readonly coverageMode: "full_catchup" | "latest_snapshot" | "history_gap";
+  readonly coveredFromAt: ObservationInstant | null;
+  readonly coveredThroughAt: ObservationInstant | null;
+  readonly gapReason: string | null;
+  readonly coverageDetails: string | null;
+}
+
+function scopeFilter(sql: SqlClient.SqlClient, filters: Filters) {
+  const { subscriptionId, sourceKind, botId } = filters;
+  return sql`
+    ${subscriptionId === undefined ? sql`` : sql`AND s.subscription_id = ${subscriptionId}`}
+    ${sourceKind === undefined ? sql`` : sql`AND s.source_kind IN ${sql.in(sourceKindAliases(sourceKind))}`}
+    ${
+      botId === undefined
+        ? sql``
+        : sql`AND s.owner_kind = 'bot_private' AND s.owner_id = ${botId}
+      AND (s.exclusive_bot_id IS NULL OR s.exclusive_bot_id = ${botId})`
+    }
+  `;
+}
+
+function sequenceFilter(sql: SqlClient.SqlClient, range: SequenceRange) {
+  return sql`AND c.sequence > ${range.after}
+    ${range.through === undefined ? sql`` : sql`AND c.sequence <= ${range.through}`}`;
+}
+
+function legacyCoverage(row: CoverageFields, detectedAt: ObservationInstant) {
+  if (row.coverageMode === "history_gap") {
+    return {
+      coverageMode: "latest_snapshot" as const,
+      coveredFromAt: null,
+      coveredThroughAt: null,
+      historyGap: {
+        reason: row.gapReason,
+        gapFromAt: row.coveredFromAt,
+        gapThroughAt: row.coveredThroughAt,
+        detectedAt,
+      },
+    };
+  }
+  return {
+    coverageMode: row.coverageMode,
+    coveredFromAt: row.coveredFromAt,
+    coveredThroughAt: row.coveredThroughAt,
+    historyGap: null,
+  };
+}
+
+const readSubscriptionKind = Effect.fn("ObservationTruthQuery.readSubscriptionKind")(function* (
+  subscriptionId: ObservationSubscriptionId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ sourceKind: string }>`
+    SELECT source_kind AS sourceKind FROM exodus_observation_subscriptions
+    WHERE subscription_id = ${subscriptionId}
+  `;
+  if (row === undefined)
+    return yield* Effect.fail({ _tag: "subscription_not_found", subscriptionId } as const);
+  return yield* readSourceKind(row.sourceKind);
+});
+
+const readCursor = Effect.fn("ObservationTruthQuery.readCursor")(function* (
+  subscriptionId: ObservationSubscriptionId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<
+    CoverageFields & {
+      cursorToken: string | null;
+      syncedAt: ObservationInstant;
+      version: number;
+    }
+  >`
+    SELECT cursor_value AS cursorToken, coverage_mode AS coverageMode,
+      covered_from_at AS coveredFromAt, covered_through_at AS coveredThroughAt,
+      gap_reason AS gapReason, last_sync_at AS syncedAt, version, coverage_details_json AS coverageDetails
+    FROM exodus_observation_cursors WHERE subscription_id = ${subscriptionId}
+  `;
+  if (row === undefined) return null;
+  const { cursorToken, syncedAt, version } = row;
+  const details =
+    row.coverageDetails === null ? null : yield* decodeCursorDetails(row.coverageDetails);
+  const coverage =
+    details?.version !== version
+      ? legacyCoverage(row, syncedAt)
+      : {
+          coverageMode: details.coverageMode,
+          historyGap: details.historyGap,
+          coveredFromAt: row.coveredFromAt,
+          coveredThroughAt: row.coveredThroughAt,
+        };
+  return yield* decodeCursor({ subscriptionId, cursorToken, syncedAt, version, ...coverage });
+});
+
+const readIntervals = Effect.fn("ObservationTruthQuery.readIntervals")(function* (
+  filters: Filters,
+  range: SequenceRange = { after: 0 },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<
+    CoverageFields & {
+      subscriptionId: ObservationSubscriptionId;
+      cursorVersion: number;
+      intervalOrdinal: number;
+      recordedAt: ObservationInstant;
+    }
+  >`
+    SELECT i.subscription_id AS subscriptionId, i.cursor_version AS cursorVersion,
+      i.interval_ordinal AS intervalOrdinal, i.coverage_mode AS coverageMode, i.gap_reason AS gapReason,
+      i.covered_from_at AS coveredFromAt, i.covered_through_at AS coveredThroughAt,
+      i.created_at AS recordedAt, i.coverage_details_json AS coverageDetails
+    FROM exodus_observation_changes c
+    JOIN exodus_observation_coverage_intervals i USING (subscription_id, cursor_version, interval_ordinal)
+    JOIN exodus_observation_subscriptions s ON s.subscription_id = c.subscription_id
+    WHERE c.event_id IS NULL ${scopeFilter(sql, filters)} ${sequenceFilter(sql, range)}
+    ORDER BY c.sequence
+  `;
+  return yield* Effect.forEach(rows, (row) =>
+    Effect.gen(function* () {
+      const { subscriptionId, cursorVersion, intervalOrdinal, recordedAt } = row;
+      const coverage =
+        row.coverageDetails === null
+          ? legacyCoverage(row, recordedAt)
+          : {
+              ...(yield* decodeCoverageDetails(row.coverageDetails)),
+              coveredFromAt: row.coveredFromAt,
+              coveredThroughAt: row.coveredThroughAt,
+            };
+      return yield* decodeCoverageInterval({
+        subscriptionId,
+        cursorVersion,
+        intervalOrdinal,
+        recordedAt,
+        ...coverage,
+      });
+    }),
+  );
+});
+
+function summarizeIntervals(
+  intervals: ReadonlyArray<ObservationCoverageInterval>,
+): ObservationFeedCoverage {
+  const gaps = intervals.flatMap(({ historyGap }) => (historyGap === null ? [] : [historyGap]));
+  return { intervals, gaps, hasHistoryGap: gaps.length > 0 };
+}
+
+const readCoverageSummary = Effect.fn("ObservationTruthQuery.readCoverageSummary")(function* (
+  subscriptionId: ObservationSubscriptionId,
+) {
+  const cursor = yield* readCursor(subscriptionId);
+  const { intervals, gaps } = summarizeIntervals(yield* readIntervals({ subscriptionId }));
+  const latestGap = gaps.reduce<ObservationCoverageInterval["historyGap"]>(
+    (latest, gap) => (latest === null || gap.detectedAt >= latest.detectedAt ? gap : latest),
+    cursor?.historyGap ?? null,
+  );
+  return { cursor, intervals, hasHistoryGap: latestGap !== null, latestGap };
+});
+
+const readFacts = Effect.fn("ObservationTruthQuery.readFacts")(function* (
+  filters: Filters,
+  range: SequenceRange,
+  limit: number,
+  recent = false,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{
+    sequence: number;
+    sourceKind: string;
+    ownerKind: string;
+    ownerId: string;
+    sourceId: string;
+    revision: number;
+    payload: string;
+    details: string | null;
+  }>`
+    SELECT c.sequence, e.event_id AS eventId, e.subscription_id AS subscriptionId,
+      s.source_kind AS sourceKind, r.owner_kind AS ownerKind, r.owner_id AS ownerId,
+      e.dedupe_key AS dedupeKey, e.source_id AS sourceId, e.source_revision AS revision,
+      e.occurred_at AS occurredAt, e.received_at AS receivedAt, e.relay_received_at AS relayReceivedAt,
+      e.summary_title AS summary, e.payload_json AS payload, e.created_at AS createdAt,
+      e.fact_details_json AS details
+    FROM exodus_observation_changes c JOIN exodus_observation_events e ON e.event_id = c.event_id
+    JOIN exodus_source_refs r ON r.source_id = e.source_id
+    JOIN exodus_observation_subscriptions s ON s.subscription_id = c.subscription_id
+    WHERE e.is_baseline = 0 AND r.deleted_at IS NULL
+      ${filters.botId === undefined ? sql`` : sql`AND r.owner_kind = 'bot_private' AND r.owner_id = ${filters.botId}`}
+      ${scopeFilter(sql, filters)} ${sequenceFilter(sql, range)}
+    ORDER BY c.sequence ${recent ? sql`DESC` : sql`ASC`} LIMIT ${limit}
+  `;
+  return yield* Effect.forEach(rows, (row) =>
+    Effect.gen(function* () {
+      const {
+        sequence,
+        sourceKind: storedKind,
+        ownerKind,
+        ownerId,
+        payload,
+        sourceId,
+        revision,
+        details,
+        ...fact
+      } = row;
+      const sourceKind = yield* readSourceKind(storedKind);
+      const audience =
+        ownerKind === "restricted_work"
+          ? { kind: "restricted_work" as const }
+          : yield* decodeAudience(sourceOwnerInput(ownerKind, ownerId));
+      const record = yield* decodeFact({
+        ...fact,
+        sourceKind,
+        trustTier: sourceTrustTier(sourceKind),
+        audience,
+        sourceRef: { sourceId, revision },
+        payload: yield* decodeJson(payload),
+        ...(details === null ? { correlationHints: [] } : yield* decodeFactDetails(details)),
+      });
+      return { sequence, record };
+    }),
+  );
+});
+
+const readBaseline = Effect.fn("ObservationTruthQuery.readBaseline")(function* (
+  subscriptionId: ObservationSubscriptionId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ payload: string }>`
+    SELECT e.payload_json AS payload FROM exodus_observation_changes c
+    JOIN exodus_observation_events e ON e.event_id = c.event_id
+    JOIN exodus_source_refs r ON r.source_id = e.source_id
+    WHERE c.subscription_id = ${subscriptionId} AND e.is_baseline = 1 AND r.deleted_at IS NULL
+    ORDER BY c.sequence DESC LIMIT 1
+  `;
+  return row === undefined ? null : yield* decodeBaseline(row.payload);
+});
+
+const readEntities = Effect.fn("ObservationTruthQuery.readEntities")(function* (
+  subscriptionId: ObservationSubscriptionId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ state: string; sourceId: string; revision: number }>`
+    SELECT e.entity_key AS entityKey, e.state_json AS state, e.source_id AS sourceId,
+      e.source_revision AS revision, e.observed_at AS observedAt, e.updated_at AS updatedAt
+    FROM exodus_observation_entities e JOIN exodus_source_refs r ON r.source_id = e.source_id
+    WHERE e.subscription_id = ${subscriptionId} AND r.deleted_at IS NULL
+    ORDER BY e.entity_key
+  `;
+  return yield* Effect.forEach(rows, ({ state, sourceId, revision, ...entity }) =>
+    Effect.gen(function* () {
+      return yield* decodeEntity({
+        ...entity,
+        subscriptionId,
+        state: yield* decodeJson(state),
+        sourceRef: { sourceId, revision },
+      });
+    }),
+  );
+});
+
+const readOffsets = Effect.fn("ObservationChangeFeed.readOffsets")(function* (
+  filters: Filters,
+  after: number,
+  limit: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<{ sequence: number }>`
+    SELECT c.sequence FROM exodus_observation_changes c
+    JOIN exodus_observation_subscriptions s ON s.subscription_id = c.subscription_id
+    WHERE c.sequence > ${after} ${scopeFilter(sql, filters)}
+    ORDER BY c.sequence LIMIT ${limit}
+  `;
+});
+
+const makeTruth = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const read = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    sql
+      .withTransaction(effect)
+      .pipe(NodeSqliteClient.readOnly, Effect.provideService(SqlClient.SqlClient, sql));
+
+  const readTruthSnapshot: ObservationTruthQuery["Service"]["readTruthSnapshot"] = Effect.fn(
+    "ObservationTruthQuery.readTruthSnapshot",
+  )(function* ({ subscriptionId, factLimit }) {
+    const filters = { subscriptionId };
+    return {
+      subscriptionId,
+      ...(yield* read(
+        Effect.gen(function* () {
+          const sourceKind = yield* readSubscriptionKind(subscriptionId);
+          const coverage = yield* readCoverageSummary(subscriptionId);
+          const facts = yield* readFacts(filters, { after: 0 }, factLimit ?? pageSize, true);
+          return {
+            sourceKind,
+            trustTier: sourceTrustTier(sourceKind),
+            cursor: coverage.cursor,
+            coverage,
+            baseline: yield* readBaseline(subscriptionId),
+            entities: yield* readEntities(subscriptionId),
+            recentFacts: facts.map(({ record }) => record),
+            capturedAt: ObservationInstant.make(DateTime.formatIso(yield* DateTime.now)),
+          };
+        }),
+      )),
+    };
+  }, Effect.catch(mapReadError));
+
+  const listFacts: ObservationTruthQuery["Service"]["listFacts"] = Effect.fn(
+    "ObservationTruthQuery.listFacts",
+  )(function* ({ afterCursor, limit, ...filters }) {
+    const key = scopeKey(filters);
+    const after = yield* parseOffset(afterCursor ?? null, key);
+    return yield* read(
+      Effect.gen(function* () {
+        if (filters.subscriptionId !== undefined)
+          yield* readSubscriptionKind(filters.subscriptionId);
+        const rows = yield* readFacts(filters, { after }, limit + 1);
+        const page = rows.slice(0, limit);
+        const through = page.at(-1)?.sequence;
+        return {
+          facts: page.map(({ record }) => record),
+          nextCursor: through === undefined ? (afterCursor ?? null) : `${key}:${through}`,
+          hasMore: rows.length > limit,
+          coverage: summarizeIntervals(yield* readIntervals(filters)),
+        };
+      }),
+    );
+  }, Effect.catch(mapReadError));
+
+  const readCoverage: ObservationTruthQuery["Service"]["readCoverage"] = Effect.fn(
+    "ObservationTruthQuery.readCoverage",
+  )(
+    (subscriptionId) =>
+      read(
+        Effect.gen(function* () {
+          yield* readSubscriptionKind(subscriptionId);
+          return yield* readCoverageSummary(subscriptionId);
+        }),
+      ),
+    Effect.catch(mapReadError),
+  );
+
+  return ObservationTruthQuery.of({ readTruthSnapshot, listFacts, readCoverage });
+});
+
+const makeFeed = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const eventStore = yield* OrchestrationEventStore;
+  const readAfter: ObservationChangeFeed["Service"]["readAfter"] = Effect.fn(
+    "ObservationChangeFeed.readAfter",
+  )(function* (scope, afterCursor, limit) {
+    if (afterCursor !== null && afterCursor.consumer !== scope.consumer) {
+      return yield* Effect.fail({ _tag: "invalid_cursor", reason: "consumer_mismatch" } as const);
+    }
+    const key = scopeKey(scope);
+    const after = yield* parseOffset(afterCursor?.token ?? null, key);
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const offsets = yield* readOffsets(scope, after, limit + 1);
+          const through = offsets.slice(0, limit).at(-1)?.sequence ?? after;
+          const range = { after, through };
+          const facts = yield* readFacts(scope, range, limit);
+          return {
+            facts: facts.map(({ record }) => record),
+            nextCursor:
+              through === after
+                ? afterCursor
+                : ObservationFeedCursor.make({
+                    consumer: scope.consumer,
+                    token: `${key}:${through}`,
+                  }),
+            hasMore: offsets.length > limit,
+            coverage: summarizeIntervals(yield* readIntervals(scope, range)),
+          };
+        }),
+      )
+      .pipe(NodeSqliteClient.readOnly, Effect.provideService(SqlClient.SqlClient, sql));
+  }, Effect.catch(mapReadError));
+
+  const subscribe: ObservationChangeFeed["Service"]["subscribe"] = (scope, afterCursor) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const { commits } = yield* eventStore.subscribeExodusCommits;
+        const next = Effect.fn("ObservationChangeFeed.next")(function* (
+          cursor: ObservationFeedCursor | null,
+        ) {
+          while (true) {
+            const page = yield* readAfter(scope, cursor, pageSize);
+            if (page.nextCursor !== cursor) {
+              const event: ObservationChangeFeedEvent = { _tag: "facts", page };
+              return [event, page.nextCursor] as const;
+            }
+            yield* PubSub.take(commits);
+          }
+        });
+        return Stream.unfold(afterCursor, next);
+      }),
+    );
+
+  return ObservationChangeFeed.of({ readAfter, subscribe });
+});
+
+export const layer = Layer.merge(
+  Layer.effect(ObservationTruthQuery, makeTruth),
+  Layer.effect(ObservationChangeFeed, makeFeed),
+);

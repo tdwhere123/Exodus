@@ -33,6 +33,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/platform-node-shared": "catalog:",
     "@exodus/issue-tracker-linear": "workspace:*",
+    "@exodus/observation-core": "workspace:*",
     "@exodus/provider-core": "workspace:*",
     "@exodus/provider-pi": "workspace:*",
     "@exodus/source-control-azure-devops": "workspace:*",
