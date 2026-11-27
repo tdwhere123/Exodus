@@ -851,13 +851,20 @@ it.effect(
       if (detachedStart.outcome.kind !== "success") return;
       const detachedItem = decodeStartWorkerResult(detachedStart.outcome.value).workItem;
 
-      const resolvedDetached = yield* deepLink.openForPrincipal(
-        { kind: "workItem", workItemId: detachedItem.workItemId },
+      const resolvedDetached = yield* deepLink.resolveForPrincipal(
+        {
+          kind: "background-work",
+          filter: { workItemId: detachedItem.workItemId },
+        },
         principal,
       );
       expect(resolvedDetached).toEqual({
         status: "allowed",
         route: {
+          resource: {
+            kind: "background-work",
+            filter: { workItemId: detachedItem.workItemId },
+          },
           workItemId: detachedItem.workItemId,
           botId: bot.botId,
           projectId: PROJECT_ALPHA,

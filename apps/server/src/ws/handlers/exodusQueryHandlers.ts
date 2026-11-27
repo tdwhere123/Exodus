@@ -193,7 +193,7 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
       if (principal === undefined) {
         return { status: "denied", reason: "source_scope_denied" } as const;
       }
-      return yield* milestoneDeepLink.openForPrincipal(input.target, principal);
+      return yield* milestoneDeepLink.resolveForPrincipal(input.target, principal);
     }, Effect.catch(asInternalFault)),
     [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot]: () =>
       physicalResourceProjection.readSnapshot().pipe(Effect.catch(asInternalFault)),

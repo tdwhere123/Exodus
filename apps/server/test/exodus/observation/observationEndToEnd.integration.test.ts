@@ -560,8 +560,13 @@ it.live(
         const page = yield* reader.read(pull);
         expect(page.kind).toBe("page");
         expect(JSON.stringify(page)).toContain(secret);
-        const deepLink = { kind: "source", sourceId: first.sourceId } as const;
-        expect((yield* links.open(deepLink, target.caller)).status).toBe("allowed");
+        const deepLink = {
+          kind: "observation",
+          subscriptionId: hook.subscriptionId,
+          eventId: events[0]!.eventId,
+          sourceId: first.sourceId,
+        } as const;
+        expect((yield* links.resolveForCaller(deepLink, target.caller)).status).toBe("allowed");
         expect(pi.endpoint.requestCount).toBe(1);
 
         yield* hook.send("over-quota", body);
@@ -569,7 +574,7 @@ it.live(
         expect(pi.endpoint.requestCount).toBe(1);
         yield* target.grant(RevokeBotProjectCommand);
         expect(yield* reader.read(pull)).toEqual({ kind: "unauthorized" });
-        expect((yield* links.open(deepLink, target.caller)).status).toBe("denied");
+        expect((yield* links.resolveForCaller(deepLink, target.caller)).status).toBe("denied");
         yield* hook.send("after-revocation", body);
         yield* waitForWake(hook.subscriptionId, ["admitted", "suppressed_quota", "denied_auth"]);
         expect(yield* factsFor(hook.subscriptionId)).toHaveLength(5);

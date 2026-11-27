@@ -22,6 +22,7 @@ import {
   BotDeletionJobId,
   BotDeletionStepKinds,
   BotId,
+  ConversationId,
   type CommandEnvelope,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
@@ -37,6 +38,7 @@ import {
   ExodusRpcGroup,
   GrantSourceDisclosureCommand,
   ObservationCursor,
+  ObservationEventId,
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
@@ -51,8 +53,11 @@ import {
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import { type RpcMessage, RpcSerialization, RpcServer } from "effect/rpc";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -244,6 +249,53 @@ const buildRpcClients = Effect.fn("ExodusQueryHandlersTest.clients")(function* (
     );
   };
 
+  const sendWireRequest = (
+    scopes: ReadonlyArray<typeof AuthOrchestrationReadScope | typeof AuthOrchestrationOperateScope>,
+    tag: string,
+    payload: unknown,
+  ) =>
+    Effect.gen(function* () {
+      const responses = yield* Queue.unbounded<RpcMessage.FromServerEncoded>();
+      const receive = yield* Deferred.make<Parameters<RpcServer.Protocol["Service"]["run"]>[0]>();
+      const protocol = yield* RpcServer.Protocol.make((write) =>
+        Effect.gen(function* () {
+          yield* Deferred.succeed(receive, write);
+          const serialization = yield* RpcSerialization.RpcSerialization;
+          return {
+            disconnects: yield* Queue.unbounded<number>(),
+            send: (_clientId, response) => Queue.offer(responses, response),
+            end: () => Effect.void,
+            clientIds: Effect.succeed(new Set([0])),
+            initialMessage: Effect.succeedNone,
+            supportsAck: true,
+            supportsTransferables: false,
+            supportsSpanPropagation: false,
+            supportsNotifications: true,
+            codecFor: serialization.codecFor,
+          };
+        }),
+      );
+      const sessionLayer = Layer.succeed(VerifiedHostWsSession, {
+        sessionId: AuthSessionId.make("ws-verified-human"),
+        subject: "human-owner",
+        method: "browser-session-cookie",
+        scopes: [...scopes],
+      });
+      yield* RpcServer.make(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            handlers.pipe(Layer.provide(sessionLayer)),
+            RpcAuthorization.layer([...scopes]),
+          ),
+        ),
+        Effect.provideService(RpcServer.Protocol, protocol),
+        Effect.forkScoped,
+      );
+      const write = yield* Deferred.await(receive);
+      yield* write(0, { _tag: "Request", id: "wire-1", tag, payload, headers: [] });
+      return yield* Queue.take(responses);
+    }).pipe(Effect.scoped, Effect.provide(RpcSerialization.layerJson));
+
   return {
     none: yield* makeClient([]),
     unverifiedSession: yield* makeClient([AuthOrchestrationReadScope], { verifiedSession: false }),
@@ -253,6 +305,7 @@ const buildRpcClients = Effect.fn("ExodusQueryHandlersTest.clients")(function* (
     ),
     readOnly: yield* makeClient([AuthOrchestrationReadScope]),
     operator: yield* makeClient([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]),
+    sendWireRequest,
   };
 });
 
@@ -320,7 +373,7 @@ it.effect(
         ],
       });
 
-      const { none, unverifiedSession, unverifiedOperator, readOnly, operator } =
+      const { none, unverifiedSession, unverifiedOperator, readOnly, operator, sendWireRequest } =
         yield* buildRpcClients();
 
       // Unscoped calls fail authorization cleanly across all 8 new RPCs.
@@ -343,8 +396,7 @@ it.effect(
       yield* expectUnauthorized(none[EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob]({ botId }));
       yield* expectUnauthorized(
         none[EXODUS_MILESTONE_DEEP_LINK_METHODS.open]({
-          target: { kind: "thread", threadId },
-          caller: mainCaller,
+          target: { kind: "conversation", conversationId: mainCaller.conversationId },
         }),
       );
 
@@ -473,7 +525,7 @@ it.effect(
         detail: { _tag: "rich_view_invalidated", viewId, reason: "view_invalidated" },
       });
 
-      // milestoneDeepLink.open derives human principal from verified WS session (ignores forged client caller, allows user_private source, denies without verified session)
+      // milestoneDeepLink.open derives human principal from verified WS session (rejects legacy thread targets and forged client caller, allows user_private observation source, denies without verified session)
       yield* createFormalSource({
         sourceId: privateSourceId,
         revision: Revision.make(1),
@@ -488,30 +540,99 @@ it.effect(
         publicationStatus: "committed",
         createdAt: now,
       });
+      const convResolution = yield* readOnly[EXODUS_MILESTONE_DEEP_LINK_METHODS.open]({
+        target: { kind: "conversation", conversationId: mainCaller.conversationId },
+      });
+      expect(convResolution).toEqual({
+        status: "allowed",
+        route: {
+          resource: { kind: "conversation", conversationId: mainCaller.conversationId },
+          conversationId: mainCaller.conversationId,
+          botId,
+          bindingId: mainCaller.bindingId,
+          projectId: projectA,
+        },
+      });
+      if (convResolution.status === "allowed") {
+        expect("threadId" in convResolution.route).toBe(false);
+      }
       expect(
         yield* readOnly[EXODUS_MILESTONE_DEEP_LINK_METHODS.open]({
-          target: { kind: "thread", threadId },
-          caller: roomCaller,
+          target: {
+            kind: "observation",
+            subscriptionId: ObservationSubscriptionId.make("sub:private"),
+            eventId: ObservationEventId.make("evt-private-1"),
+            sourceId: privateSourceId,
+          },
         }),
-      ).toMatchObject({ status: "allowed", route: { threadId, botId } });
-      expect(
-        yield* readOnly[EXODUS_MILESTONE_DEEP_LINK_METHODS.open]({
-          target: { kind: "source", sourceId: privateSourceId },
-          caller: roomCaller,
-        }),
-      ).toMatchObject({ status: "allowed", route: { sourceId: privateSourceId } });
+      ).toMatchObject({
+        status: "allowed",
+        route: {
+          sourceId: privateSourceId,
+          subscriptionId: ObservationSubscriptionId.make("sub:private"),
+        },
+      });
       expect(
         yield* unverifiedSession[EXODUS_MILESTONE_DEEP_LINK_METHODS.open]({
-          target: { kind: "thread", threadId },
-          caller: mainCaller,
+          target: { kind: "conversation", conversationId: mainCaller.conversationId },
         }),
       ).toEqual({ status: "denied", reason: "source_scope_denied" });
       expect(
         yield* readOnly[EXODUS_MILESTONE_DEEP_LINK_METHODS.open]({
-          target: { kind: "thread", threadId: ThreadId.make("thread:missing") },
-          caller: mainCaller,
+          target: {
+            kind: "conversation",
+            conversationId: ConversationId.make("conversation:missing"),
+          },
         }),
       ).toEqual({ status: "denied", reason: "not_found" });
+      expect(
+        yield* readOnly[EXODUS_MILESTONE_DEEP_LINK_METHODS.open]({
+          target: { kind: "contacts" },
+        }),
+      ).toEqual({ status: "denied", reason: "unsupported_resource_kind" });
+      const validWireExit = yield* sendWireRequest(
+        [AuthOrchestrationReadScope],
+        EXODUS_MILESTONE_DEEP_LINK_METHODS.open,
+        {
+          target: { kind: "conversation", conversationId: mainCaller.conversationId },
+        },
+      );
+      expect(validWireExit).toMatchObject({
+        _tag: "Exit",
+        exit: { _tag: "Success" },
+      });
+      const forgedCallerWireExit = yield* sendWireRequest(
+        [AuthOrchestrationReadScope],
+        EXODUS_MILESTONE_DEEP_LINK_METHODS.open,
+        {
+          target: { kind: "conversation", conversationId: mainCaller.conversationId },
+          caller: roomCaller,
+        },
+      );
+      expect(forgedCallerWireExit).toMatchObject({
+        _tag: "Exit",
+        exit: { _tag: "Failure" },
+      });
+      const legacyThreadWireExit = yield* sendWireRequest(
+        [AuthOrchestrationReadScope],
+        EXODUS_MILESTONE_DEEP_LINK_METHODS.open,
+        {
+          target: { kind: "thread", threadId },
+        },
+      );
+      expect(legacyThreadWireExit).toMatchObject({
+        _tag: "Exit",
+        exit: { _tag: "Failure" },
+      });
+      const legacyThreadClientExit = yield* (
+        readOnly[EXODUS_MILESTONE_DEEP_LINK_METHODS.open] as (input: unknown) => Effect.Effect<
+          unknown,
+          unknown
+        >
+      )({
+        target: { kind: "thread", threadId },
+      }).pipe(Effect.exit);
+      expect(Exit.isFailure(legacyThreadClientExit)).toBe(true);
 
       // usage.query
       const runId = RunId.make("run-rpc-usage");
