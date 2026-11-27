@@ -906,6 +906,208 @@ describe("client-runtime observation projections and selectors", () => {
     });
   });
 
+  it("applies same-sequence cascaded entity removals on subscription delete while keeping replays and stale removes idempotent", () => {
+    const projectInterval = decodeInterval({
+      subscriptionId: botlessProjectSub.subscriptionId,
+      cursorVersion: Revision.make(1),
+      intervalOrdinal: 0,
+      coverageMode: "history_gap",
+      coveredFromAt: null,
+      coveredThroughAt: t1,
+      gapReason: "Offline backlog",
+      createdAt: t1,
+    });
+    const projectDisclosure = decodeDisclosure({
+      disclosureId: SourceDisclosureId.make("disclosure:project-alpha"),
+      targetBotId: botMain,
+      ruleId: null,
+      sourceId: null,
+      sourceRevision: null,
+      subscriptionId: botlessProjectSub.subscriptionId,
+      expiresAt: null,
+      revokedAt: null,
+      revision: Revision.make(1),
+      commandRequestId: grantRequestId,
+      createdAt: t1,
+      updatedAt: t1,
+    });
+
+    const initial = applyObservationProjectionStreamItem(buildSampleState(), {
+      kind: "snapshot",
+      snapshot: {
+        cursor: ProjectionCursor.make({ streamId: "exodus_observation", sequence: 10 }),
+        subscriptions: [botlessPersonalSub, botlessProjectSub],
+        cursors: [fullCursor, gapCursor],
+        coverageIntervals: [projectInterval, preservedGapInterval],
+        events: [personalEvent, projectEvent],
+        correlations: [roomCorrelation, conversationCorrelation],
+        rules: [activeWorkflowRule, pausedBotRule],
+        deliveries: [
+          personalNotificationDelivery,
+          projectNotificationDelivery,
+          withheldPausedDelivery,
+        ],
+        automationGrants: [grantAlpha],
+        disclosureGrants: [disclosurePersonal, projectDisclosure],
+      },
+    });
+
+    const seq11 = ProjectionCursor.make({ streamId: "exodus_observation", sequence: 11 });
+    const removeDelta = (
+      id: string,
+      key: Extract<ObservationProjectionStreamItem, { kind: "delta" }>["delta"]["change"] extends infer C
+        ? C extends { kind: "remove"; key: infer K }
+          ? K
+          : never
+        : never,
+      version: number,
+    ) =>
+      decodeStreamItem({
+        kind: "delta",
+        delta: {
+          cursor: seq11,
+          eventId: EventId.make(id),
+          requestId: null,
+          occurredAt: t3,
+          change: { kind: "remove", key, version },
+        },
+      });
+
+    const cascadedBatch = [
+      removeDelta("evt-rem-sub", { entity: "subscription", subscriptionId: botlessProjectSub.subscriptionId }, 2),
+      removeDelta("evt-rem-cursor", { entity: "cursor", subscriptionId: botlessProjectSub.subscriptionId }, 2),
+      removeDelta(
+        "evt-rem-interval",
+        {
+          entity: "coverage_interval",
+          subscriptionId: botlessProjectSub.subscriptionId,
+          cursorVersion: Revision.make(1),
+          intervalOrdinal: 0,
+        },
+        2,
+      ),
+      removeDelta("evt-rem-event", { entity: "event", eventId: projectEvent.eventId }, 2),
+      removeDelta(
+        "evt-rem-corr",
+        { entity: "correlation", correlationId: conversationCorrelation.correlationId },
+        2,
+      ),
+      removeDelta("evt-rem-rule-wf", { entity: "rule", ruleId: activeWorkflowRule.ruleId }, 2),
+      removeDelta("evt-rem-rule-bot", { entity: "rule", ruleId: pausedBotRule.ruleId }, 2),
+      removeDelta(
+        "evt-rem-del-notif",
+        { entity: "delivery", deliveryId: projectNotificationDelivery.deliveryId },
+        2,
+      ),
+      removeDelta(
+        "evt-rem-del-exec",
+        { entity: "delivery", deliveryId: withheldPausedDelivery.deliveryId },
+        2,
+      ),
+      removeDelta(
+        "evt-rem-disc",
+        { entity: "disclosure_grant", disclosureId: projectDisclosure.disclosureId },
+        2,
+      ),
+    ] as const;
+
+    const afterCascade = foldObservationProjectionStream(cascadedBatch, initial);
+    expect(afterCascade.cursor).toEqual(seq11);
+    expect(afterCascade.subscriptions[botlessProjectSub.subscriptionId]).toBeUndefined();
+    expect(afterCascade.cursors[botlessProjectSub.subscriptionId]).toBeUndefined();
+    expect(
+      afterCascade.coverageIntervals[coverageIntervalKey(botlessProjectSub.subscriptionId, 1, 0)],
+    ).toBeUndefined();
+    expect(afterCascade.events[projectEvent.eventId]).toBeUndefined();
+    expect(afterCascade.correlations[conversationCorrelation.correlationId]).toBeUndefined();
+    expect(afterCascade.rules[activeWorkflowRule.ruleId]).toBeUndefined();
+    expect(afterCascade.rules[pausedBotRule.ruleId]).toBeUndefined();
+    expect(afterCascade.deliveries[projectNotificationDelivery.deliveryId]).toBeUndefined();
+    expect(afterCascade.deliveries[withheldPausedDelivery.deliveryId]).toBeUndefined();
+    expect(afterCascade.disclosureGrants[projectDisclosure.disclosureId]).toBeUndefined();
+
+    // Unrelated subscription, its children, and grants remain intact.
+    expect(afterCascade.subscriptions[botlessPersonalSub.subscriptionId]).toEqual(botlessPersonalSub);
+    expect(afterCascade.cursors[botlessPersonalSub.subscriptionId]).toEqual(fullCursor);
+    expect(afterCascade.events[personalEvent.eventId]).toEqual(personalEvent);
+    expect(afterCascade.correlations[roomCorrelation.correlationId]).toEqual(roomCorrelation);
+    expect(afterCascade.deliveries[personalNotificationDelivery.deliveryId]).toEqual(
+      personalNotificationDelivery,
+    );
+    expect(afterCascade.disclosureGrants[disclosurePersonal.disclosureId]).toEqual(
+      disclosurePersonal,
+    );
+    expect(afterCascade.automationGrants[grantAlphaId]).toEqual(grantAlpha);
+
+    // Same-sequence duplicate upsert and duplicate/stale removes remain idempotent.
+    const replayedUpsert = applyObservationProjectionStreamItem(
+      afterCascade,
+      decodeStreamItem({
+        kind: "delta",
+        delta: {
+          cursor: seq11,
+          eventId: EventId.make("evt-dup-upsert"),
+          requestId: null,
+          occurredAt: t3,
+          change: {
+            kind: "upsert",
+            entity: { entity: "subscription", value: { ...botlessProjectSub, version: EntityVersion.make(2) } },
+          },
+        },
+      }),
+    );
+    expect(replayedUpsert).toBe(afterCascade);
+
+    const replayedRemove = foldObservationProjectionStream(cascadedBatch, afterCascade);
+    expect(replayedRemove).toBe(afterCascade);
+
+    const staleRemove = applyObservationProjectionStreamItem(
+      afterCascade,
+      decodeStreamItem({
+        kind: "delta",
+        delta: {
+          cursor: ProjectionCursor.make({ streamId: "exodus_observation", sequence: 10 }),
+          eventId: EventId.make("evt-stale-remove"),
+          requestId: null,
+          occurredAt: t3,
+          change: {
+            kind: "remove",
+            key: { entity: "subscription", subscriptionId: botlessPersonalSub.subscriptionId },
+            version: 2,
+          },
+        },
+      }),
+    );
+    expect(staleRemove).toBe(afterCascade);
+
+    // Defense-in-depth: removing a subscription alone also clears any child entities still in state.
+    const seq12 = ProjectionCursor.make({ streamId: "exodus_observation", sequence: 12 });
+    const afterSubscriptionOnlyRemove = applyObservationProjectionStreamItem(
+      afterCascade,
+      decodeStreamItem({
+        kind: "delta",
+        delta: {
+          cursor: seq12,
+          eventId: EventId.make("evt-rem-personal-sub-only"),
+          requestId: null,
+          occurredAt: t3,
+          change: {
+            kind: "remove",
+            key: { entity: "subscription", subscriptionId: botlessPersonalSub.subscriptionId },
+            version: 2,
+          },
+        },
+      }),
+    );
+    expect(afterSubscriptionOnlyRemove.subscriptions).toEqual({});
+    expect(afterSubscriptionOnlyRemove.cursors).toEqual({});
+    expect(afterSubscriptionOnlyRemove.events).toEqual({});
+    expect(afterSubscriptionOnlyRemove.correlations).toEqual({});
+    expect(afterSubscriptionOnlyRemove.deliveries).toEqual({});
+    expect(afterSubscriptionOnlyRemove.disclosureGrants).toEqual({});
+    expect(afterSubscriptionOnlyRemove.automationGrants[grantAlphaId]).toEqual(grantAlpha);
+  });
+
   it("exposes recent events and non-authorizing correlation hints without payload leakage or conversation side effects", () => {
     const state = buildSampleState();
     const recent = selectRecentObservationEvents(state);

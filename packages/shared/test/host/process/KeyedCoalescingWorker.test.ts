@@ -2,6 +2,9 @@ import { it } from "@effect/vitest";
 import { describe, expect } from "vite-plus/test";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Scope from "effect/Scope";
 
 import { makeKeyedCoalescingWorker } from "../../../src/host/process/KeyedCoalescingWorker.ts";
 
@@ -203,5 +206,53 @@ describe("makeKeyedCoalescingWorker", () => {
           expect(processed).toEqual(["second:healthy", "first:recovered"]);
         }),
       ),
+  );
+
+  it.effect("unblocks drainKey when Scope closes while a key is active or queued and ignores post-close enqueues", () =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const processed: string[] = [];
+      const activeStarted = yield* Deferred.make<void>();
+      const workerFiberRef = yield* Deferred.make<Fiber.Fiber<unknown, unknown>>();
+
+      const worker = yield* makeKeyedCoalescingWorker<string, string, never, never>({
+        merge: (_current, next) => next,
+        process: (key, value) =>
+          Effect.gen(function* () {
+            processed.push(`${key}:${value}`);
+            yield* Deferred.succeed(workerFiberRef, yield* Effect.fiber);
+            yield* Deferred.succeed(activeStarted, undefined);
+            return yield* Effect.never;
+          }),
+      }).pipe(Scope.provide(scope));
+
+      yield* worker.enqueue("busy", "1");
+      yield* Deferred.await(activeStarted);
+      yield* worker.enqueue("queued", "1");
+
+      const drainBusy = yield* Effect.forkChild(worker.drainKey("busy"), {
+        startImmediately: true,
+      });
+      const drainQueued = yield* Effect.forkChild(worker.drainKey("queued"), {
+        startImmediately: true,
+      });
+      expect(drainBusy.pollUnsafe()).toBeUndefined();
+      expect(drainQueued.pollUnsafe()).toBeUndefined();
+
+      yield* Scope.close(scope, Exit.void);
+
+      expect(Exit.hasInterrupts(yield* Fiber.await(yield* Deferred.await(workerFiberRef)))).toBe(
+        true,
+      );
+      expect(yield* Fiber.await(drainBusy)).toEqual(Exit.void);
+      expect(yield* Fiber.await(drainQueued)).toEqual(Exit.void);
+
+      yield* worker.enqueue("after-close", "1");
+      const drainAfterClose = yield* Effect.forkChild(worker.drainKey("after-close"), {
+        startImmediately: true,
+      });
+      expect(drainAfterClose.pollUnsafe()).toEqual(Exit.void);
+      expect(processed).toEqual(["busy:1"]);
+    }),
   );
 });

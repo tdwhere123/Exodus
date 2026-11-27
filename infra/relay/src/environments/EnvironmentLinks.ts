@@ -38,6 +38,20 @@ export class EnvironmentLinkUpsertPersistenceError extends Schema.TaggedError<En
   }
 }
 
+export class EnvironmentLinkKeyMismatchError extends Schema.TaggedError<EnvironmentLinkKeyMismatchError>()(
+  "EnvironmentLinkKeyMismatchError",
+  {
+    userId: Schema.String,
+    environmentId: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `Environment '${this.environmentId}' already has an active link with a different key for user '${this.userId}'`;
+  }
+}
+
+const isEnvironmentLinkKeyMismatchError = Schema.is(EnvironmentLinkKeyMismatchError);
+
 export class EnvironmentLinkUserListPersistenceError extends Schema.TaggedError<EnvironmentLinkUserListPersistenceError>()(
   "EnvironmentLinkUserListPersistenceError",
   {
@@ -108,7 +122,10 @@ export class EnvironmentLinks extends Context.Service<
       readonly request: RelayEnvironmentLinkRequest;
       readonly proof: RelayEnvironmentLinkProofPayload;
       readonly endpoint: RelayManagedEndpoint;
-    }) => Effect.Effect<void, EnvironmentLinkUpsertPersistenceError>;
+    }) => Effect.Effect<
+      void,
+      EnvironmentLinkKeyMismatchError | EnvironmentLinkUpsertPersistenceError
+    >;
     readonly listDeliveryUsersForEnvironment: (input: {
       readonly environmentId: string;
       readonly environmentPublicKey: string;
@@ -196,10 +213,33 @@ const make = Effect.gen(function* () {
       yield* db.$client
         .withTransaction(
           Effect.gen(function* () {
-            // Serialize account switches for the same proven environment identity.
+            // Serialize concurrent link attempts and account switches per environmentId without
+            // keying on environmentPublicKey so competing keys cannot race.
             yield* db.execute(
-              sql`select pg_advisory_xact_lock(hashtext(${environmentId}), hashtext(${proof.environmentPublicKey}))`,
+              sql`select pg_advisory_xact_lock(hashtextextended(${`environment-link:${environmentId}`}, 0))`,
             );
+            const existing = yield* db
+              .select({
+                environmentPublicKey: relayEnvironmentLinks.environmentPublicKey,
+              })
+              .from(relayEnvironmentLinks)
+              .where(
+                and(
+                  eq(relayEnvironmentLinks.userId, input.userId),
+                  eq(relayEnvironmentLinks.environmentId, environmentId),
+                  isNull(relayEnvironmentLinks.revokedAt),
+                ),
+              )
+              .limit(1);
+            if (
+              existing[0] !== undefined &&
+              existing[0].environmentPublicKey !== proof.environmentPublicKey
+            ) {
+              return yield* new EnvironmentLinkKeyMismatchError({
+                userId: input.userId,
+                environmentId,
+              });
+            }
             yield* db
               .insert(relayEnvironmentLinks)
               .values({
@@ -250,14 +290,15 @@ const make = Effect.gen(function* () {
           }),
         )
         .pipe(
-          Effect.mapError(
-            (cause) =>
-              new EnvironmentLinkUpsertPersistenceError({
-                userId: input.userId,
-                environmentId,
-                ...(request.deviceId === undefined ? {} : { deviceId: request.deviceId }),
-                cause,
-              }),
+          Effect.mapError((cause) =>
+            isEnvironmentLinkKeyMismatchError(cause)
+              ? cause
+              : new EnvironmentLinkUpsertPersistenceError({
+                  userId: input.userId,
+                  environmentId,
+                  ...(request.deviceId === undefined ? {} : { deviceId: request.deviceId }),
+                  cause,
+                }),
           ),
         );
     }),

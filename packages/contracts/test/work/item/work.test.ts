@@ -284,9 +284,38 @@ describe("Exodus Work contracts", () => {
     });
     expectRoundTrip(WorkDelegationRowL1, row);
     expect(row.title).toBe(workItem.goal);
+    expect(row.rejectionReason).toBeNull();
     expect(row.uiDeliveredAt).toBe(timestamp);
     expect(row.userViewedAt).toBeNull();
     expect(row.hasPendingHumanRequest).toBe(true);
+
+    const rejectedWorkItem = decodeWorkItemSync({
+      ...baseWorkItem,
+      workItemId: "work-rejected",
+      status: "rejected",
+      rejectionReason: "Project grant denied by user",
+    });
+    const rejectedRow = deriveWorkDelegationRowL1({
+      workItem: rejectedWorkItem,
+      latestDelivery: null,
+      hasPendingHumanRequest: false,
+    });
+    expectRoundTrip(WorkDelegationRowL1, rejectedRow);
+    expect(rejectedRow.status).toBe("rejected");
+    expect(rejectedRow.rejectionReason).toBe("Project grant denied by user");
+
+    const rejectedWithoutReason = decodeWorkItemSync({
+      ...baseWorkItem,
+      workItemId: "work-rejected-empty",
+      status: "rejected",
+    });
+    const rejectedWithoutReasonRow = deriveWorkDelegationRowL1({
+      workItem: rejectedWithoutReason,
+      latestDelivery: null,
+      hasPendingHumanRequest: false,
+    });
+    expectRoundTrip(WorkDelegationRowL1, rejectedWithoutReasonRow);
+    expect(rejectedWithoutReasonRow.rejectionReason).toBeNull();
 
     const attempt = decodeAttemptSync(baseAttempt);
     const cursor = { streamId: "stream-1", sequence: 5 } as const;

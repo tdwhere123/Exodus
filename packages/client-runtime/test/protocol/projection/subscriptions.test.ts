@@ -43,6 +43,12 @@ import {
   createExodusEnvironmentStreams,
   getExodusEnvironmentStreams,
 } from "../../../src/protocol/projection/subscriptions.ts";
+import {
+  createExodusAutomationRuleGetCommand,
+  createExodusAutomationRuleListCommand,
+  createExodusObservationSubscriptionGetCommand,
+  createExodusObservationSubscriptionListCommand,
+} from "../../../src/protocol/command/queries.ts";
 
 const t0 = "2026-11-26T00:00:00.000Z";
 const t1 = "2026-11-26T00:01:00.000Z";
@@ -378,6 +384,18 @@ describe("shared Exodus client-runtime subscriptions", () => {
     expect(first.lifecycleArchiveImpact).toBeDefined();
     expect(first.lifecycleDeletionJob).toBeDefined();
     expect(first.openDeepLink).toBeDefined();
+    expect(createExodusObservationSubscriptionGetCommand(runtime)).toBe(
+      createExodusObservationSubscriptionGetCommand(runtime),
+    );
+    expect(createExodusObservationSubscriptionListCommand(runtime)).toBe(
+      createExodusObservationSubscriptionListCommand(runtime),
+    );
+    expect(createExodusAutomationRuleGetCommand(runtime)).toBe(
+      createExodusAutomationRuleGetCommand(runtime),
+    );
+    expect(createExodusAutomationRuleListCommand(runtime)).toBe(
+      createExodusAutomationRuleListCommand(runtime),
+    );
 
     const atomRegistry = AtomRegistry.make();
     const unmount = atomRegistry.mount(first.hostResources({ environmentId: envId, input: {} }));

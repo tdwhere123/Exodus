@@ -1,5 +1,6 @@
-import * as Scope from "effect/Scope";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Scope from "effect/Scope";
 import * as TxQueue from "effect/TxQueue";
 import * as TxRef from "effect/TxRef";
 
@@ -9,6 +10,7 @@ export interface KeyedCoalescingWorker<K, V> {
 }
 
 interface KeyedCoalescingWorkerState<K, V> {
+  readonly closed: boolean;
   readonly latestByKey: Map<K, V>;
   readonly queuedKeys: Set<K>;
   readonly activeKeys: Set<K>;
@@ -22,6 +24,7 @@ export const makeKeyedCoalescingWorker = Effect.fn(
 }): Effect.fn.Return<KeyedCoalescingWorker<K, V>, never, Scope.Scope | R> {
   const queue = yield* Effect.acquireRelease(TxQueue.unbounded<K>(), TxQueue.shutdown);
   const stateRef = yield* TxRef.make<KeyedCoalescingWorkerState<K, V>>({
+    closed: false,
     latestByKey: new Map(),
     queuedKeys: new Set(),
     activeKeys: new Set(),
@@ -32,7 +35,7 @@ export const makeKeyedCoalescingWorker = Effect.fn(
       const activeKeys = new Set(state.activeKeys);
       activeKeys.delete(key);
 
-      if (state.latestByKey.has(key) && !state.queuedKeys.has(key)) {
+      if (!state.closed && state.latestByKey.has(key) && !state.queuedKeys.has(key)) {
         const queuedKeys = new Set(state.queuedKeys);
         queuedKeys.add(key);
         return [true, { ...state, activeKeys, queuedKeys }] as const;
@@ -45,11 +48,15 @@ export const makeKeyedCoalescingWorker = Effect.fn(
       Effect.asVoid,
     );
 
-  yield* TxQueue.take(queue).pipe(
+  const workerFiber = yield* TxQueue.take(queue).pipe(
     Effect.flatMap((key) =>
       TxRef.modify(stateRef, (state) => {
         const queuedKeys = new Set(state.queuedKeys);
         queuedKeys.delete(key);
+
+        if (state.closed) {
+          return [null, { ...state, queuedKeys }] as const;
+        }
 
         const value = state.latestByKey.get(key);
         if (value === undefined) {
@@ -79,8 +86,29 @@ export const makeKeyedCoalescingWorker = Effect.fn(
     Effect.forkScoped,
   );
 
+  // Stop taking new work, wait for the worker fiber to unwind, and clear pending keys
+  // so any caller blocked in drainKey unblocks cleanly on Scope close.
+  yield* Effect.addFinalizer(() =>
+    TxRef.update(stateRef, (state) => ({ ...state, closed: true })).pipe(
+      Effect.tx,
+      Effect.andThen(Fiber.interrupt(workerFiber)),
+      Effect.andThen(
+        TxRef.set(stateRef, {
+          closed: true,
+          latestByKey: new Map(),
+          queuedKeys: new Set(),
+          activeKeys: new Set(),
+        }).pipe(Effect.tx),
+      ),
+    ),
+  );
+
   const enqueue: KeyedCoalescingWorker<K, V>["enqueue"] = (key, value) =>
     TxRef.modify(stateRef, (state) => {
+      if (state.closed) {
+        return [false, state] as const;
+      }
+
       const latestByKey = new Map(state.latestByKey);
       const existing = latestByKey.get(key);
       latestByKey.set(key, existing === undefined ? value : options.merge(existing, value));

@@ -102,7 +102,7 @@ export interface BotPresenceSelectionInput {
   readonly providers?: ReadonlyArray<ServerProvider> | null;
   readonly threads?: Iterable<ThreadAttentionInput>;
   readonly attentionItems?: ReadonlyArray<PendingAttentionItem>;
-  /** Known read-cursor unread counts by botId; omit or leave undefined until read-cursor ships. */
+  /** Optional unread count overrides by botId; when omitted, derived from `domainState.conversationReadStates`. */
   readonly unreadCountsByBotId?: Readonly<Record<string, number | undefined>>;
   readonly cwd?: string | null;
 }
@@ -235,6 +235,49 @@ function indexThreads(
   return byId;
 }
 
+function collectBotConversationIds(
+  domainState: DomainProjectionState,
+  botId: BotId,
+): ReadonlySet<ConversationId> {
+  const ids = new Set<ConversationId>();
+  for (const conversation of Object.values(domainState.conversations)) {
+    if (conversation.kind === "main" && conversation.botId === botId) {
+      ids.add(conversation.conversationId);
+    } else if (conversation.kind === "fork" && conversation.botId === botId) {
+      const fork = domainState.forks[conversation.conversationId];
+      if (fork === undefined || fork.status === "active") {
+        ids.add(conversation.conversationId);
+      }
+    }
+  }
+  for (const fork of Object.values(domainState.forks)) {
+    if (fork.botId === botId && fork.status === "active") {
+      ids.add(fork.forkConversationId);
+    }
+  }
+  return ids;
+}
+
+function resolveBotUnreadPresence(
+  domainState: DomainProjectionState,
+  botId: BotId,
+  unreadCountsByBotId: BotPresenceSelectionInput["unreadCountsByBotId"],
+): BotUnreadPresenceDimension {
+  const rawUnread = unreadCountsByBotId?.[botId];
+  if (rawUnread !== undefined) {
+    return { status: "known", count: Math.max(0, Math.floor(rawUnread)) };
+  }
+  let hasReadState = false;
+  let totalUnread = 0;
+  for (const conversationId of collectBotConversationIds(domainState, botId)) {
+    const readState = domainState.conversationReadStates[conversationId];
+    if (readState === undefined) continue;
+    hasReadState = true;
+    totalUnread += Math.max(0, Math.floor(readState.unreadCount));
+  }
+  return hasReadState ? { status: "known", count: totalUnread } : { status: "unknown" };
+}
+
 function buildBotPresence(
   bot: Bot,
   input: BotPresenceSelectionInput,
@@ -245,11 +288,7 @@ function buildBotPresence(
   const backgroundWork = resolveBackgroundWorkPresence(input.domainState, bot.botId);
   const botAttentionItems = allAttentionItems.filter((item) => item.botId === bot.botId);
   const unviewed = selectUnviewedWorkDeliveriesForBot(input.domainState, bot.botId);
-  const rawUnread = input.unreadCountsByBotId?.[bot.botId];
-  const unread: BotUnreadPresenceDimension =
-    rawUnread === undefined
-      ? { status: "unknown" }
-      : { status: "known", count: Math.max(0, Math.floor(rawUnread)) };
+  const unread = resolveBotUnreadPresence(input.domainState, bot.botId, input.unreadCountsByBotId);
   const storedReadiness = input.domainState.botReadiness[bot.botId];
   const modelReadiness = selectBotModelReadiness(bot, input.providers, {
     ...(input.cwd === undefined ? {} : { cwd: input.cwd }),

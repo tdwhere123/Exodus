@@ -5,8 +5,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
-import type { SQL } from "drizzle-orm";
+import { and, eq, type SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 import * as RelayDb from "../db.ts";
@@ -14,14 +15,25 @@ import { relayEnvironmentLinks } from "../persistence/schema.ts";
 import * as EnvironmentLinks from "./EnvironmentLinks.ts";
 
 describe("EnvironmentLinks", () => {
-  it.effect("carries the webhook-hold opt-in over only from links with the same key", () => {
+  it.effect("carries the webhook-hold opt-in over only from links with the same key and locks without key", () => {
     const inserted: Array<Record<string, unknown>> = [];
     const revoked: Array<{ values: Record<string, unknown>; condition: unknown }> = [];
+    const executed: Array<unknown> = [];
     const fakeDb = {
       $client: {
         withTransaction: (effect: Effect.Effect<unknown>) => effect,
       },
-      execute: () => Effect.void,
+      execute: (statement: unknown) =>
+        Effect.sync(() => {
+          executed.push(statement);
+        }),
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: () => Effect.succeed([]),
+          }),
+        }),
+      }),
       update: () => ({
         set: (values: Record<string, unknown>) => ({
           where: (condition: unknown) =>
@@ -54,6 +66,11 @@ describe("EnvironmentLinks", () => {
         } as never,
         endpoint: { httpBaseUrl: "https://a.example", wsBaseUrl: "wss://a.example" } as never,
       });
+      const lockQuery = new PgDialect().sqlToQuery(executed[0] as never);
+      expect(lockQuery.sql).toContain("pg_advisory_xact_lock");
+      expect(lockQuery.params).toEqual(["environment-link:env-1"]);
+      expect(lockQuery.params).not.toContain("public-key-1");
+
       const query = new PgDialect().sqlToQuery(inserted[0]?.holdWebhooksWhileOffline as never);
       expect(query.sql).toContain("environment_public_key");
       expect(query.params).toEqual(["env-1", "public-key-1"]);
@@ -202,4 +219,119 @@ describe("EnvironmentLinks", () => {
       ),
     );
   });
+
+  it.effect("rejects conflicting environment keys while active and allows same-key or post-revoke re-links", () =>
+    Effect.gen(function* () {
+      const pg = yield* Effect.acquireRelease(
+        Effect.promise(() => PGlite.create()),
+        (client) => Effect.promise(() => client.close()),
+      );
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const migrationsDir = yield* path.fromFileUrl(
+        new URL("../../migrations/postgres/", import.meta.url),
+      );
+      for (const name of (yield* fs.readDirectory(migrationsDir)).toSorted()) {
+        const migration = yield* fs.readFileString(`${migrationsDir}${name}/migration.sql`);
+        yield* Effect.promise(() => pg.exec(migration));
+      }
+
+      const db = drizzle({ client: pg });
+      const effectDb = {
+        $client: {
+          withTransaction: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+            Effect.acquireUseRelease(
+              Effect.promise(() => pg.exec("BEGIN")),
+              () => effect,
+              (_res, exit) => Effect.promise(() => pg.exec(Exit.isSuccess(exit) ? "COMMIT" : "ROLLBACK")),
+            ),
+        },
+        execute: (statement: SQL) => Effect.promise(() => db.execute(statement)),
+        select: (fields: Record<string, unknown>) => ({
+          from: (table: typeof relayEnvironmentLinks) => ({
+            where: (condition: SQL | undefined) => ({
+              limit: (count: number) =>
+                Effect.promise(() => db.select(fields as never).from(table).where(condition).limit(count)),
+            }),
+          }),
+        }),
+        insert: (table: typeof relayEnvironmentLinks) => ({
+          values: (values: typeof relayEnvironmentLinks.$inferInsert) => ({
+            onConflictDoUpdate: (config: unknown) =>
+              Effect.promise(() => db.insert(table).values(values).onConflictDoUpdate(config as never)),
+          }),
+        }),
+        update: (table: typeof relayEnvironmentLinks) => ({
+          set: (values: Partial<typeof relayEnvironmentLinks.$inferInsert>) => ({
+            where: (condition: SQL | undefined) =>
+              Effect.promise(() => db.update(table).set(values).where(condition)),
+          }),
+        }),
+      } as unknown as RelayDb.RelayDb["Service"];
+
+      const links = yield* Effect.service(EnvironmentLinks.EnvironmentLinks).pipe(
+        Effect.provide(
+          EnvironmentLinks.layer.pipe(Layer.provide(Layer.succeed(RelayDb.RelayDb, effectDb))),
+        ),
+      );
+
+      const makeInput = (environmentPublicKey: string, httpBaseUrl: string) => ({
+        userId: "user-1",
+        request: {
+          notificationsEnabled: true,
+          liveActivitiesEnabled: true,
+          managedTunnelsEnabled: false,
+        } as never,
+        proof: {
+          environmentId: "env-1",
+          environmentPublicKey,
+          descriptor: { label: "Laptop" },
+        } as never,
+        endpoint: {
+          httpBaseUrl,
+          wsBaseUrl: httpBaseUrl.replace("https://", "wss://"),
+          providerKind: "manual",
+        } as never,
+      });
+
+      yield* links.upsert(makeInput("key-1", "https://first.example"));
+
+      const conflict = yield* Effect.flip(
+        links.upsert(makeInput("key-2", "https://attacker.example")),
+      );
+      expect(conflict._tag).toBe("EnvironmentLinkKeyMismatchError");
+
+      const afterConflict = yield* Effect.promise(() => db.select().from(relayEnvironmentLinks));
+      expect(afterConflict).toHaveLength(1);
+      expect(afterConflict[0]?.environmentPublicKey).toBe("key-1");
+      expect(afterConflict[0]?.endpointHttpBaseUrl).toBe("https://first.example");
+
+      yield* links.upsert(makeInput("key-1", "https://relinked.example"));
+      const afterSameKeyRelink = yield* Effect.promise(() =>
+        db.select().from(relayEnvironmentLinks),
+      );
+      expect(afterSameKeyRelink[0]?.environmentPublicKey).toBe("key-1");
+      expect(afterSameKeyRelink[0]?.endpointHttpBaseUrl).toBe("https://relinked.example");
+
+      yield* Effect.promise(() =>
+        db
+          .update(relayEnvironmentLinks)
+          .set({ revokedAt: "2026-01-02T00:00:00.000Z" })
+          .where(
+            and(
+              eq(relayEnvironmentLinks.userId, "user-1"),
+              eq(relayEnvironmentLinks.environmentId, "env-1"),
+            ),
+          ),
+      );
+
+      yield* links.upsert(makeInput("key-2", "https://rotated.example"));
+      const afterRevokeRelink = yield* Effect.promise(() =>
+        db.select().from(relayEnvironmentLinks),
+      );
+      expect(afterRevokeRelink[0]?.environmentPublicKey).toBe("key-2");
+      expect(afterRevokeRelink[0]?.revokedAt).toBeNull();
+      expect(afterRevokeRelink[0]?.endpointHttpBaseUrl).toBe("https://rotated.example");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

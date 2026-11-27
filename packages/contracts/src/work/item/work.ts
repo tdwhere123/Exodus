@@ -257,6 +257,7 @@ export const WorkDelegationRowL1 = Schema.Struct({
   projectId: Schema.NullOr(ProjectId),
   status: WorkItemStatus,
   waitingReason: Schema.NullOr(WorkWaitingReason),
+  rejectionReason: Schema.NullOr(Schema.String),
   result: Schema.NullOr(SourceRevisionRef),
   artifacts: Schema.Array(SourceRevisionRef),
   latestDeliveryId: Schema.NullOr(DeliveryId),
@@ -269,8 +270,12 @@ export const WorkDelegationRowL1 = Schema.Struct({
   Schema.makeFilter(
     (row) =>
       (row.originConversationId !== null) === (row.originBindingId !== null) &&
-      (row.waitingReason !== null) === (row.status === "waiting"),
-    { expected: "paired origin handles and waitingReason iff status is waiting" },
+      (row.waitingReason !== null) === (row.status === "waiting") &&
+      (row.rejectionReason === null || row.status === "rejected"),
+    {
+      expected:
+        "paired origin handles, waitingReason iff status is waiting, and rejectionReason only when rejected",
+    },
   ),
 );
 export type WorkDelegationRowL1 = typeof WorkDelegationRowL1.Type;
@@ -423,6 +428,7 @@ export function deriveWorkDelegationRowL1(input: {
     projectId: workItem.projectId,
     status: workItem.status,
     waitingReason: workItem.status === "waiting" ? workItem.waitingReason : null,
+    rejectionReason: workItem.status === "rejected" ? (workItem.rejectionReason ?? null) : null,
     result: workItem.result,
     artifacts: workItem.artifacts,
     latestDeliveryId: latestDelivery?.deliveryId ?? null,

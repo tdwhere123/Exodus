@@ -37,6 +37,7 @@ const bindRoom = BindingId.make("bind-room");
 const projectId = ProjectId.make("proj-1");
 const work1 = WorkItemId.make("work-1");
 const work2 = WorkItemId.make("work-2");
+const workRejected = WorkItemId.make("work-rejected");
 const att1 = WorkAttemptId.make("att-1");
 const att2 = WorkAttemptId.make("att-2");
 const del1 = DeliveryId.make("del-1");
@@ -148,6 +149,29 @@ describe("Work client-runtime envelopes and selectors", () => {
       version: 2,
       createdAt: t2,
       updatedAt: t2,
+    });
+    const itemRejected = decodeWorkItem({
+      workItemId: workRejected,
+      title: "Access restricted repo",
+      goal: "Inspect restricted repo",
+      completionCondition: "Report written",
+      origin: {
+        conversationId: convMain,
+        bindingId: bindMain,
+        messageId: null,
+        initiator: { kind: "bot", botId },
+        audience: { kind: "bot_private", botId },
+      },
+      responsibleBotId: botId,
+      projectId,
+      currentAttemptId: null,
+      result: null,
+      artifacts: [],
+      status: "rejected",
+      rejectionReason: "Project grant denied by user",
+      version: 1,
+      createdAt: t3,
+      updatedAt: t3,
     });
     const attempt1 = decodeWorkAttempt({
       attemptId: att1,
@@ -270,7 +294,7 @@ describe("Work client-runtime envelopes and selectors", () => {
           conversations: [],
           bindings: [],
           currentBindings: [],
-          workItems: [item2, item1],
+          workItems: [itemRejected, item2, item1],
           workAttempts: [attempt2, staleAttempt, attempt1],
           workDeliveries: [lateArchivedDelivery, authoritativeDelivery, observedDelivery],
         },
@@ -319,6 +343,7 @@ describe("Work client-runtime envelopes and selectors", () => {
         projectId,
         status: "completed",
         waitingReason: null,
+        rejectionReason: null,
         result: { sourceId: "src-1", revision: 1 },
         artifacts: [],
         latestDeliveryId: del2,
@@ -342,6 +367,7 @@ describe("Work client-runtime envelopes and selectors", () => {
         projectId: null,
         status: "waiting",
         waitingReason: "user_decision",
+        rejectionReason: null,
         result: null,
         artifacts: [],
         latestDeliveryId: del1,
@@ -350,6 +376,30 @@ describe("Work client-runtime envelopes and selectors", () => {
         userViewedAt: t3,
         hasPendingHumanRequest: true,
         version: 2,
+      },
+      {
+        kind: "work_delegation",
+        workItemId: workRejected,
+        currentAttemptId: null,
+        responsibleBotId: botId,
+        originConversationId: convMain,
+        originBindingId: bindMain,
+        originMessageId: null,
+        title: "Access restricted repo",
+        goal: "Inspect restricted repo",
+        completionCondition: "Report written",
+        projectId,
+        status: "rejected",
+        waitingReason: null,
+        rejectionReason: "Project grant denied by user",
+        result: null,
+        artifacts: [],
+        latestDeliveryId: null,
+        publishedAt: null,
+        uiDeliveredAt: null,
+        userViewedAt: null,
+        hasPendingHumanRequest: false,
+        version: 1,
       },
     ]);
   });

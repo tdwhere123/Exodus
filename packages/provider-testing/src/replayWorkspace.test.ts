@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -7,7 +7,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { vi } from "vite-plus/test";
 
-import { checkpointWorkspace } from "./replayWorkspace.ts";
+import { checkpointWorkspace, makeCheckpointWorkspace } from "./replayWorkspace.ts";
 
 const git = (cwd: string, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
@@ -78,6 +78,34 @@ it.layer(NodeServices.layer)("checkpointWorkspace", (it) => {
         (yield* git(workspace, ["ls-files"])).trim().split("\n").join(","),
         "README.md,src/a.txt",
       );
+    }),
+  );
+
+  it.effect("removes the temporary directory when workspace setup fails", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const tmpRoot = yield* fs.makeTempDirectoryScoped({
+        prefix: "t3-replay-workspace-leak-check-",
+      });
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
+      vi.stubEnv("TMPDIR", tmpRoot);
+
+      // Fail during fixture write (parent path is a regular file: README.md/blocked).
+      const scopedError = yield* Effect.scoped(
+        checkpointWorkspace("leak-check", { "README.md/blocked": "content\n" }),
+      ).pipe(Effect.flip);
+      expect(scopedError).toBeDefined();
+
+      const unscopedError = yield* Effect.tryPromise({
+        try: () => makeCheckpointWorkspace("leak-check-unscoped", { "README.md/blocked": "content\n" }),
+        catch: (error) => error,
+      }).pipe(Effect.flip);
+      expect(unscopedError).toBeDefined();
+
+      const entries = yield* fs.readDirectory(tmpRoot);
+      expect(
+        entries.filter((entry) => entry.startsWith("t3-orchestrator-v2-leak-check")),
+      ).toEqual([]);
     }),
   );
 });

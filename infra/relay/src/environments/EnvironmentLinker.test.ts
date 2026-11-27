@@ -116,6 +116,7 @@ function layerTest(input?: {
   readonly prepareDeprovision?: ManagedEndpointProvider.ManagedEndpointProvider["Service"]["prepareDeprovision"];
   readonly consume?: DpopProofs.DpopProofReplay["Service"]["consume"];
   readonly deprovision?: ManagedEndpointProvider.ManagedEndpointProvider["Service"]["deprovision"];
+  readonly createCredential?: EnvironmentCredentials.EnvironmentCredentials["Service"]["create"];
 }) {
   return EnvironmentLinker.layer.pipe(
     Layer.provideMerge(RelayTokens.layer.pipe(Layer.provide(CloudMintSigner.layer))),
@@ -140,7 +141,7 @@ function layerTest(input?: {
           revokeForUser: () => Effect.succeed(false),
         }),
         Layer.succeed(EnvironmentCredentials.EnvironmentCredentials, {
-          create: () => Effect.succeed("t3env_credential_secret"),
+          create: input?.createCredential ?? (() => Effect.succeed("t3env_credential_secret")),
           authenticate: () => Effect.succeedNone,
           revokeForEnvironmentPublicKey: () => Effect.succeed(false),
         }),
@@ -329,6 +330,40 @@ describe("EnvironmentLinker", () => {
           getForUser: () => Effect.succeed(activeLink(linkedKey)),
           upsert: () => Effect.sync(() => void touched.push("upsert")),
           deprovision: () => Effect.sync(() => touched.push("deprovision") > 0),
+        }),
+      ),
+    );
+  });
+
+  it.effect("rejects a concurrent key conflict caught inside upsert without issuing a credential", () => {
+    let credentialCreated = false;
+    return Effect.gen(function* () {
+      const linker = yield* EnvironmentLinker.EnvironmentLinker;
+      const error = yield* linker
+        .link({ userId: "user_123", request: (yield* makeRequest).request })
+        .pipe(Effect.flip);
+      expect(error).toMatchObject({
+        _tag: "EnvironmentLinkProofInvalid",
+        reason: "environment_key_mismatch",
+        stage: "validate_existing_link",
+      });
+      expect(credentialCreated).toBe(false);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          getForUser: () => Effect.succeed(null),
+          upsert: (args) =>
+            Effect.fail(
+              new EnvironmentLinks.EnvironmentLinkKeyMismatchError({
+                userId: args.userId,
+                environmentId: args.proof.environmentId,
+              }),
+            ),
+          createCredential: () =>
+            Effect.sync(() => {
+              credentialCreated = true;
+              return "should-not-issue";
+            }),
         }),
       ),
     );

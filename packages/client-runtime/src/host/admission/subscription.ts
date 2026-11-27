@@ -3,36 +3,45 @@ import {
   type PhysicalResourceAdmissionProjectionSnapshotSchema,
 } from "@exodus/contracts/protocol/rpc";
 import type { HostResourcesSnapshot, ResourceTelemetrySnapshot } from "@exodus/contracts/host";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import * as SubscriptionRef from "effect/SubscriptionRef";
 
-import * as EnvironmentSupervisor from "../connection/supervisor/supervisor.ts";
-import { isRpcClientError, subscriptionRetryDelay } from "../../transport/rpc/client.ts";
+import {
+  isAuthorizationFailure,
+  isRpcClientError,
+  subscribeDynamicMapped,
+  subscriptionRetryDelay,
+} from "../../transport/rpc/client.ts";
 
 const PHYSICAL_RESOURCE_RETRY_DELAY = "250 millis";
 
-function isOnlyRpcClientError(cause: {
-  readonly reasons: ReadonlyArray<{ readonly _tag: string; readonly error?: unknown }>;
-}): boolean {
+function isTransientStreamCause(cause: Cause.Cause<unknown>): boolean {
+  if (cause.reasons.length === 0 || isAuthorizationFailure(cause)) {
+    return false;
+  }
   return (
-    cause.reasons.length > 0 &&
-    cause.reasons.every((reason) => reason._tag === "Fail" && isRpcClientError(reason.error))
+    cause.reasons.every((reason) => reason._tag === "Fail") ||
+    cause.reasons.every((reason) => reason._tag === "Die" && Schema.isSchemaError(reason.defect))
   );
 }
 
-export function followPhysicalResourceAdmission<E, R>(
-  open: () => Stream.Stream<PhysicalResourceAdmissionProjectionSnapshotSchema, E, R>,
-): Stream.Stream<PhysicalResourceAdmissionProjectionSnapshotSchema, E, R> {
-  return Stream.suspend(() => {
-    let latest: { readonly epoch: string; readonly revision: number } | null = null;
-    let retries = 0;
-    const waitBeforeRetry = Effect.suspend(() =>
-      Effect.sleep(subscriptionRetryDelay(PHYSICAL_RESOURCE_RETRY_DELAY, retries++)),
-    );
-    const attempt = Stream.suspend(() =>
-      open().pipe(
+function isNonTransportTransientFailure(cause: Cause.Cause<unknown>): boolean {
+  return (
+    isTransientStreamCause(cause) &&
+    cause.reasons.every((reason) => reason._tag === "Fail" && !isRpcClientError(reason.error))
+  );
+}
+
+function physicalResourceFollower() {
+  let latest: { readonly epoch: string; readonly revision: number } | null = null;
+  let retries = 0;
+  return {
+    apply: <E, R>(
+      stream: Stream.Stream<PhysicalResourceAdmissionProjectionSnapshotSchema, E, R>,
+    ) =>
+      stream.pipe(
         Stream.filter((snapshot) => {
           if (
             latest !== null &&
@@ -45,10 +54,24 @@ export function followPhysicalResourceAdmission<E, R>(
           retries = 0;
           return true;
         }),
+      ),
+    waitBeforeRetry: Effect.suspend(() =>
+      Effect.sleep(subscriptionRetryDelay(PHYSICAL_RESOURCE_RETRY_DELAY, retries++)),
+    ),
+  };
+}
+
+export function followPhysicalResourceAdmission<E, R>(
+  open: () => Stream.Stream<PhysicalResourceAdmissionProjectionSnapshotSchema, E, R>,
+): Stream.Stream<PhysicalResourceAdmissionProjectionSnapshotSchema, E, R> {
+  return Stream.suspend(() => {
+    const follower = physicalResourceFollower();
+    const attempt = Stream.suspend(() =>
+      follower.apply(open()).pipe(
         Stream.catchCause((cause) =>
-          isOnlyRpcClientError(cause) ? Stream.empty : Stream.failCause(cause),
+          isTransientStreamCause(cause) ? Stream.empty : Stream.failCause(cause),
         ),
-        Stream.concat(Stream.fromEffect(waitBeforeRetry).pipe(Stream.drain)),
+        Stream.concat(Stream.fromEffect(follower.waitBeforeRetry).pipe(Stream.drain)),
       ),
     );
     return attempt.pipe(Stream.forever);
@@ -56,22 +79,30 @@ export function followPhysicalResourceAdmission<E, R>(
 }
 
 export function subscribePhysicalResourceAdmission() {
-  return Stream.unwrap(
-    Effect.gen(function* () {
-      const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-      return SubscriptionRef.changes(supervisor.session).pipe(
-        Stream.switchMap(
-          Option.match({
-            onNone: () => Stream.empty,
-            onSome: (session) =>
-              followPhysicalResourceAdmission(() =>
-                session.client[EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe]({}),
-              ),
-          }),
+  return Stream.suspend(() => {
+    const follower = physicalResourceFollower();
+    return subscribeDynamicMapped(
+      EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe,
+      () => Effect.succeed({}),
+      (_session, _input, stream) =>
+        follower.apply(stream).pipe(
+          Stream.catchCause((cause) =>
+            isNonTransportTransientFailure(cause)
+              ? Stream.fromEffect(
+                  Effect.logWarning(
+                    "Physical resource admission stream failed transiently; resubscribing.",
+                    { cause: Cause.pretty(cause) },
+                  ),
+                ).pipe(Stream.drain)
+              : Stream.failCause(cause),
+          ),
         ),
-      );
-    }),
-  );
+      {
+        retryExpectedFailureAfter: PHYSICAL_RESOURCE_RETRY_DELAY,
+        waitBeforeRetryOnEnd: follower.waitBeforeRetry,
+      },
+    );
+  });
 }
 
 export interface PhysicalResourceWaitSummary {

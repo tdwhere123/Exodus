@@ -325,6 +325,87 @@ function upsertRevised<
   };
 }
 
+function omitMatching<T>(
+  record: Readonly<Record<string, T>>,
+  shouldOmit: (value: T, key: string) => boolean,
+): { readonly next: Readonly<Record<string, T>>; readonly removedKeys: Array<string> } {
+  const removedKeys: Array<string> = [];
+  let copy: Record<string, T> | null = null;
+  for (const [key, value] of Object.entries(record)) {
+    if (!shouldOmit(value, key)) continue;
+    removedKeys.push(key);
+    copy ??= { ...record };
+    delete copy[key];
+  }
+  return { next: copy ?? record, removedKeys };
+}
+
+function cascadeRemoveSubscriptionChildren(
+  state: ObservationProjectionState,
+  subscriptionId: ObservationSubscriptionId,
+  sequence: number | undefined,
+): Pick<
+  ObservationProjectionState,
+  | "cursors"
+  | "coverageIntervals"
+  | "events"
+  | "correlations"
+  | "rules"
+  | "deliveries"
+  | "disclosureGrants"
+  | "deliverySequences"
+> {
+  const cursors =
+    subscriptionId in state.cursors
+      ? omitMatching(state.cursors, (_cursor, key) => key === subscriptionId).next
+      : state.cursors;
+  const coverageIntervals = omitMatching(
+    state.coverageIntervals,
+    (interval) => interval.subscriptionId === subscriptionId,
+  ).next;
+  const removedEvents = omitMatching(
+    state.events,
+    (event) => event.subscriptionId === subscriptionId,
+  );
+  const removedEventIds = new Set(removedEvents.removedKeys);
+  const correlations =
+    removedEventIds.size === 0
+      ? state.correlations
+      : omitMatching(state.correlations, (corr) => removedEventIds.has(corr.eventId)).next;
+  const rules = omitMatching(
+    state.rules,
+    (rule) => rule.subscriptionId === subscriptionId,
+  ).next;
+  const removedDeliveries = omitMatching(
+    state.deliveries,
+    (delivery) => delivery.subscriptionId === subscriptionId,
+  );
+  const disclosureGrants = omitMatching(
+    state.disclosureGrants,
+    (grant) => grant.subscriptionId === subscriptionId,
+  ).next;
+
+  let deliverySequences = state.deliverySequences;
+  if (sequence !== undefined && removedDeliveries.removedKeys.length > 0) {
+    const nextSequences = { ...state.deliverySequences };
+    for (const deliveryId of removedDeliveries.removedKeys) {
+      nextSequences[deliveryId] = Math.max(nextSequences[deliveryId] ?? -1, sequence);
+    }
+    deliverySequences = nextSequences;
+  }
+
+  return {
+    cursors,
+    coverageIntervals,
+    events: removedEvents.next,
+    correlations,
+    rules,
+    deliveries: removedDeliveries.next,
+    disclosureGrants,
+    deliverySequences,
+  };
+}
+
 function removeByKey(
   state: ObservationProjectionState,
   key: ObservationProjectionKey,
@@ -340,6 +421,7 @@ function removeByKey(
       return {
         ...state,
         subscriptions,
+        ...cascadeRemoveSubscriptionChildren(state, key.subscriptionId, sequence),
         watermarks: { ...state.watermarks, [wKey]: version },
       };
     }
@@ -534,9 +616,21 @@ function applyStreamDelta(
   if (state.resync !== null) return state;
   if (state.cursor === null) return requireSnapshot(state, "gap");
   if (state.cursor.streamId !== cursor.streamId) return requireSnapshot(state, "stream_changed");
-  if (cursor.sequence <= state.cursor.sequence) return state;
+  // Cascaded child removals emitted from a single event share the parent's sequence;
+  // removeByKey guards each entity against duplicate replays via watermarks/sequences.
+  if (
+    change.kind === "remove"
+      ? cursor.sequence < state.cursor.sequence
+      : cursor.sequence <= state.cursor.sequence
+  ) {
+    return state;
+  }
+  const next = applyObservationChange(state, change, cursor.sequence);
+  if (next === state && cursor.sequence === state.cursor.sequence) {
+    return state;
+  }
   return {
-    ...applyObservationChange(state, change, cursor.sequence),
+    ...next,
     cursor,
   };
 }

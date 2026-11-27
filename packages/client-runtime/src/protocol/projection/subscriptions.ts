@@ -82,6 +82,22 @@ export function createExodusEnvironmentStreams<R, E>(
       label: "environment-data:exodus:observation-history",
       tag: EXODUS_OBSERVATION_QUERY_METHODS.history,
     }),
+    observationSubscriptionGet: createEnvironmentRpcCommand(runtime, {
+      label: `environment-data:${EXODUS_OBSERVATION_QUERY_METHODS.subscriptionGet}`,
+      tag: EXODUS_OBSERVATION_QUERY_METHODS.subscriptionGet,
+    }),
+    observationSubscriptionList: createEnvironmentRpcCommand(runtime, {
+      label: `environment-data:${EXODUS_OBSERVATION_QUERY_METHODS.subscriptionList}`,
+      tag: EXODUS_OBSERVATION_QUERY_METHODS.subscriptionList,
+    }),
+    automationRuleGet: createEnvironmentRpcCommand(runtime, {
+      label: `environment-data:${EXODUS_OBSERVATION_QUERY_METHODS.ruleGet}`,
+      tag: EXODUS_OBSERVATION_QUERY_METHODS.ruleGet,
+    }),
+    automationRuleList: createEnvironmentRpcCommand(runtime, {
+      label: `environment-data:${EXODUS_OBSERVATION_QUERY_METHODS.ruleList}`,
+      tag: EXODUS_OBSERVATION_QUERY_METHODS.ruleList,
+    }),
     richContentList: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:exodus:rich-content-list",
       tag: EXODUS_RICH_CONTENT_QUERY_METHODS.list,

@@ -97,6 +97,9 @@ export class EnvironmentLinker extends Context.Service<
 >()("@exodus/relay/environments/EnvironmentLinker") {}
 
 const decodeProof = Schema.decodeUnknownEffect(RelayEnvironmentLinkProofPayload);
+const isEnvironmentLinkKeyMismatchError = Schema.is(
+  EnvironmentLinks.EnvironmentLinkKeyMismatchError,
+);
 
 function proofAuthorizesRequestedCapabilities(
   proof: RelayEnvironmentLinkProofPayload,
@@ -368,15 +371,23 @@ const make = Effect.gen(function* () {
           ),
         )
         .pipe(
-          Effect.mapError((cause) =>
-            SqlError.isSqlError(cause)
+          Effect.mapError((cause) => {
+            if (isEnvironmentLinkKeyMismatchError(cause)) {
+              return new EnvironmentLinkProofInvalid({
+                userId: input.userId,
+                environmentId: verified.environmentId,
+                reason: "environment_key_mismatch",
+                stage: "validate_existing_link",
+              });
+            }
+            return SqlError.isSqlError(cause)
               ? new EnvironmentLinks.EnvironmentLinkUpsertPersistenceError({
                   userId: input.userId,
                   environmentId: verified.environmentId,
                   cause,
                 })
-              : cause,
-          ),
+              : cause;
+          }),
         );
       return {
         environmentId: verified.environmentId,

@@ -41,6 +41,12 @@ import {
 } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ObservationQuery from "../../../src/observation/awareness/observationQuery.ts";
 import { partitionSnapshotStreamItems } from "../../../src/observation/awareness/observationProjectionStream.ts";
+import {
+  applyObservationProjectionStreamItem,
+  coverageIntervalKey,
+  emptyObservationProjectionState,
+  foldObservationProjectionStream,
+} from "../../../../packages/client-runtime/src/observation/truth/state.ts";
 
 const t0 = "2026-11-26T00:00:00.000Z";
 const t1 = "2026-11-26T00:01:00.000Z";
@@ -640,5 +646,135 @@ it.effect(
       expect(streamedPages.at(-1)?.kind).toBe("synchronized");
       expect(streamedPages.slice(0, -1).every((item) => item.kind === "snapshotPage")).toBe(true);
       expect(decodeEvent(firstPage.events[0]!).eventId).toBe("obs-evt-pr");
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "folds real ObservationQuery.subscribeStream subscription deletion cascades cleanly into client-runtime ObservationProjectionState",
+  () =>
+    Effect.gen(function* () {
+      yield* insertBaseFixtures;
+      const sql = yield* SqlClient.SqlClient;
+      const query = yield* ObservationQuery.ObservationQuery;
+      const eventStore = yield* OrchestrationEventStore;
+
+      yield* sql`
+        INSERT INTO exodus_observation_correlations (
+          correlation_id, event_id, target_kind, target_id, created_at
+        ) VALUES (
+          'obs-corr-pr', 'obs-evt-pr', 'project', ${projectA}, ${t1}
+        )
+      `;
+      yield* sql`
+        INSERT INTO exodus_source_disclosure_grants (
+          disclosure_id, target_bot_id, rule_id, source_id, source_revision, subscription_id,
+          expires_at, revoked_at, revision, command_request_id, created_at, updated_at
+        ) VALUES (
+          ${disclosureA}, ${botA}, NULL, NULL, NULL, ${subProject},
+          NULL, NULL, 1, ${reqSeed}, ${t1}, ${t1}
+        )
+      `;
+
+      const synced = yield* Deferred.make<void>();
+      const fiber = yield* query.subscribeStream().pipe(
+        Stream.tap((item) =>
+          item.kind === "synchronized" ? Deferred.succeed(synced, undefined) : Effect.void,
+        ),
+        Stream.takeUntil(
+          (item) =>
+            item.kind === "delta" &&
+            item.delta.change.kind === "remove" &&
+            item.delta.change.key.entity === "disclosure_grant" &&
+            item.delta.change.key.disclosureId === disclosureA,
+        ),
+        Stream.runCollect,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(synced);
+
+      const deletedSub = decodeSub({
+        subscriptionId: subProject,
+        sourceKind: "pull_request",
+        targetKey: "repo/pr#1",
+        credentialScopeKey: "cred:a",
+        filterDigest: "digest:a",
+        ownerKind: "project",
+        ownerId: projectA,
+        projectId: projectA,
+        exclusiveBotId: null,
+        schedule: null,
+        nextDueAt: null,
+        status: "deleted",
+        version: 2,
+        createdAt: t0,
+        updatedAt: t2,
+      });
+
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`
+            UPDATE exodus_observation_subscriptions
+            SET status = 'deleted', version = 2, updated_at = ${t2}
+            WHERE subscription_id = ${subProject}
+          `;
+          yield* ObservationQuery.appendObservationEventsInTx(sql, [
+            {
+              eventId: EventId.make("oe-delete-sub-project"),
+              requestId: reqSeed,
+              occurredAt: t2,
+              change: { kind: "upsert", entity: { entity: "subscription", value: deletedSub } },
+            },
+          ]);
+        }),
+      );
+      yield* eventStore.notifyExodusCommitted;
+
+      const streamItems = Array.from(yield* Fiber.join(fiber));
+      const syncIndex = streamItems.findIndex((item) => item.kind === "synchronized");
+      expect(syncIndex).toBeGreaterThan(0);
+
+      const beforeDelete = foldObservationProjectionStream(streamItems.slice(0, syncIndex + 1));
+      expect(beforeDelete.subscriptions[subProject]).toBeDefined();
+      expect(beforeDelete.cursors[subProject]).toBeDefined();
+      expect(beforeDelete.coverageIntervals[coverageIntervalKey(subProject, 1, 0)]).toBeDefined();
+      expect(beforeDelete.events["obs-evt-pr"]).toBeDefined();
+      expect(beforeDelete.correlations["obs-corr-pr"]).toBeDefined();
+      expect(beforeDelete.rules[ruleA]).toBeDefined();
+      expect(beforeDelete.deliveries["obs-del-ruleless-pr"]).toBeDefined();
+      expect(beforeDelete.deliveries["obs-del-paused-exec"]).toBeDefined();
+      expect(beforeDelete.disclosureGrants[disclosureA]).toBeDefined();
+
+      const cascadeDeltas = streamItems.slice(syncIndex + 1);
+      expect(cascadeDeltas).toHaveLength(9);
+      const sequences = new Set(
+        cascadeDeltas.map((item) => {
+          expect(item.kind).toBe("delta");
+          return item.kind === "delta" ? item.delta.cursor.sequence : -1;
+        }),
+      );
+      expect(sequences.size).toBe(1);
+
+      let incremental = emptyObservationProjectionState;
+      for (const item of streamItems) {
+        incremental = applyObservationProjectionStreamItem(incremental, item);
+      }
+      const afterDelete = foldObservationProjectionStream(streamItems);
+      expect(incremental).toEqual(afterDelete);
+
+      expect(afterDelete.subscriptions[subProject]).toBeUndefined();
+      expect(afterDelete.cursors[subProject]).toBeUndefined();
+      expect(afterDelete.coverageIntervals[coverageIntervalKey(subProject, 1, 0)]).toBeUndefined();
+      expect(afterDelete.events["obs-evt-pr"]).toBeUndefined();
+      expect(afterDelete.correlations["obs-corr-pr"]).toBeUndefined();
+      expect(afterDelete.rules[ruleA]).toBeUndefined();
+      expect(afterDelete.deliveries["obs-del-ruleless-pr"]).toBeUndefined();
+      expect(afterDelete.deliveries["obs-del-paused-exec"]).toBeUndefined();
+      expect(afterDelete.disclosureGrants[disclosureA]).toBeUndefined();
+
+      expect(afterDelete.subscriptions[subBotB]).toBeDefined();
+      expect(afterDelete.subscriptions[subPrivate]).toBeDefined();
+      expect(afterDelete.rules[ruleB]).toBeDefined();
+      expect(afterDelete.events["obs-evt-priv"]).toBeDefined();
+      expect(afterDelete.automationGrants[grantA]).toBeDefined();
     }).pipe(Effect.provide(testLayer)),
 );

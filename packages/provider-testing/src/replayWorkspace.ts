@@ -46,15 +46,13 @@ function runGit(
 
 export type ReplayWorkspaceFiles = Readonly<Record<string, string>>;
 
-const makeCheckpointWorkspaceEffect = Effect.fn("makeCheckpointWorkspace")(function* (
+const initializeCheckpointWorkspace = Effect.fn("initializeCheckpointWorkspace")(function* (
+  cwd: string,
   fixtureName: string,
   files: ReplayWorkspaceFiles = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const cwd = yield* fs.makeTempDirectory({
-    prefix: `t3-orchestrator-v2-${fixtureName}-`,
-  });
   yield* runGit(cwd, ["init"]);
   yield* runGit(cwd, ["config", "user.name", "T3 Code Test"]);
   yield* runGit(cwd, ["config", "user.email", "t3code-test@example.com"]);
@@ -66,7 +64,6 @@ const makeCheckpointWorkspaceEffect = Effect.fn("makeCheckpointWorkspace")(funct
   }
   yield* runGit(cwd, ["add", "README.md", ...Object.keys(files)]);
   yield* runGit(cwd, ["commit", "-m", "initial"]);
-  return cwd;
 });
 
 const removeCheckpointWorkspaceEffect = Effect.fn("removeCheckpointWorkspace")(function* (
@@ -76,16 +73,39 @@ const removeCheckpointWorkspaceEffect = Effect.fn("removeCheckpointWorkspace")(f
   yield* fs.remove(cwd, { recursive: true });
 });
 
+const acquireCheckpointWorkspaceEffect = Effect.fn("checkpointWorkspace")(function* (
+  fixtureName: string,
+  files?: ReplayWorkspaceFiles,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const cwd = yield* Effect.acquireRelease(
+    fs.makeTempDirectory({ prefix: `t3-orchestrator-v2-${fixtureName}-` }),
+    (dir) => removeCheckpointWorkspaceEffect(dir).pipe(Effect.orDie),
+  );
+  yield* initializeCheckpointWorkspace(cwd, fixtureName, files);
+  return cwd;
+});
+
 export const checkpointWorkspace = (fixtureName: string, files?: ReplayWorkspaceFiles) =>
-  Effect.acquireRelease(makeCheckpointWorkspaceEffect(fixtureName, files), (cwd) =>
-    removeCheckpointWorkspaceEffect(cwd).pipe(Effect.orDie),
-  ).pipe(Effect.provide(NodeServices.layer));
+  acquireCheckpointWorkspaceEffect(fixtureName, files).pipe(Effect.provide(NodeServices.layer));
+
+const makeUnscopedCheckpointWorkspaceEffect = Effect.fn("makeCheckpointWorkspace")(function* (
+  fixtureName: string,
+  files?: ReplayWorkspaceFiles,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const cwd = yield* fs.makeTempDirectory({ prefix: `t3-orchestrator-v2-${fixtureName}-` });
+  yield* initializeCheckpointWorkspace(cwd, fixtureName, files).pipe(
+    Effect.onError(() => removeCheckpointWorkspaceEffect(cwd).pipe(Effect.ignore)),
+  );
+  return cwd;
+});
 
 export async function makeCheckpointWorkspace(
   fixtureName: string,
   files?: ReplayWorkspaceFiles,
 ): Promise<string> {
   return await Effect.runPromise(
-    makeCheckpointWorkspaceEffect(fixtureName, files).pipe(Effect.provide(NodeServices.layer)),
+    makeUnscopedCheckpointWorkspaceEffect(fixtureName, files).pipe(Effect.provide(NodeServices.layer)),
   );
 }
