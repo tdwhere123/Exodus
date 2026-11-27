@@ -7,6 +7,7 @@ import * as CommandAdmission from "../../execution/binding/CommandAdmission.ts";
 import * as AccessHostPorts from "./accessHostPorts.ts";
 import * as CommandDispatch from "./CommandDispatch.ts";
 import * as WorkerReconciler from "../../work/attempt/workReconciler.ts";
+import { WorkResultAutomationReportParticipant } from "../../work/result/workResultPublication.ts";
 import * as WorkerService from "../../work/item/workService.ts";
 import * as SourceAuthorization from "../../access/disclosure/SourceAuthorization.ts";
 import { fenceScheduledTaskTools } from "../../access/session/McpAccess.ts";
@@ -24,6 +25,7 @@ import * as MainService from "../../conversation/main/MainService.ts";
 import * as LifecycleService from "../../bot/lifecycle/lifecycleService.ts";
 import * as MilestoneDeepLink from "../../observation/awareness/milestoneDeepLink.ts";
 import { awaitStartupRecovery } from "../../execution/recovery/startupBarriers.ts";
+import { deliverAutomationReportForCompletedWorkInTx } from "../../automation/delivery/automationReportDelivery.ts";
 import { ObservationExecutionAdmission } from "../../automation/delivery/observationExecution.ts";
 import { layerAutomationGrants } from "../../automation/grant/automationGrants.ts";
 import * as ObservationFactSinkLive from "../../observation/fact-sink/ObservationFactSinkLive.ts";
@@ -469,9 +471,18 @@ const layerThreadTitleRegenerationProvided = ThreadTitleRegenerationService.laye
     ),
   ),
 );
+const layerWorkResultAutomationReportParticipant = Layer.succeed(
+  WorkResultAutomationReportParticipant,
+  { deliverForAutomationWorkInTx: deliverAutomationReportForCompletedWorkInTx },
+);
 const layerWorkerReconciler = WorkerReconciler.layer.pipe(
   Layer.provide(
-    Layer.mergeAll(layerThreadManagementProvided, layerEventInfrastructure, layerWorkBotParticipant),
+    Layer.mergeAll(
+      layerThreadManagementProvided,
+      layerEventInfrastructure,
+      layerWorkBotParticipant,
+      layerWorkResultAutomationReportParticipant,
+    ),
   ),
 );
 const layerEffectExecutorProvided = EffectWorker.layerExecutor.pipe(
@@ -693,6 +704,7 @@ export const withRuntimeInfrastructure = <A, E, R>(target: Layer.Layer<A, E, R>)
     Layer.provideMerge(layerObservationSources),
     Layer.provideMerge(layerBotLifecycleParticipants),
     Layer.provideMerge(layerWorkBotParticipant),
+    Layer.provideMerge(layerWorkResultAutomationReportParticipant),
     Layer.provideMerge(layerEventInfrastructure),
     Layer.provideMerge(layerRuntimeDefaults),
   );

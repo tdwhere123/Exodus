@@ -2,6 +2,7 @@ import type {
   ProjectId,
   AutomationGrantId,
   BotId,
+  ConversationId,
   ObservationRuleId,
   ObservationSubscriptionId,
 } from "@exodus/contracts/protocol/identity";
@@ -45,6 +46,68 @@ export const listAutomationGrantsInTx = Effect.fn("AutomationGrants.list")(funct
   return yield* Effect.forEach(rows, (row) => decodeGrant(row));
 });
 
+export function resolvedRuleReportTarget(
+  rule: Pick<ObservationRule, "action" | "reportTargetConversationId">,
+): ConversationId | null {
+  return rule.action.reportTargetConversationId !== undefined
+    ? rule.action.reportTargetConversationId
+    : (rule.reportTargetConversationId ?? null);
+}
+
+export const validateReportTargetConversationInTx = Effect.fn(
+  "AutomationRuleActivation.validateReportTarget",
+)(function* (conversationId: ConversationId) {
+  const sql = yield* SqlClient.SqlClient;
+  const [conversation] = yield* sql<{
+    readonly kind: string;
+    readonly botId: string | null;
+    readonly roomId: string | null;
+  }>`
+    SELECT kind, bot_id AS botId, room_id AS roomId
+    FROM exodus_conversations
+    WHERE conversation_id = ${conversationId}
+    LIMIT 1
+  `;
+  if (conversation === undefined || (conversation.kind !== "main" && conversation.kind !== "room")) {
+    return yield* Effect.fail(invalidated);
+  }
+  if (conversation.kind === "main") {
+    if (conversation.botId === null) return yield* Effect.fail(invalidated);
+    const [bot] = yield* sql`
+      SELECT 1 FROM exodus_bots
+      WHERE bot_id = ${conversation.botId}
+        AND lifecycle = 'active'
+        AND deletion_barrier_at IS NULL
+      LIMIT 1
+    `;
+    if (bot === undefined) return yield* Effect.fail(invalidated);
+    return;
+  }
+  if (conversation.roomId === null) return yield* Effect.fail(invalidated);
+  const [room] = yield* sql`
+    SELECT 1 FROM exodus_rooms room
+    WHERE room.room_id = ${conversation.roomId}
+      AND (
+        EXISTS (
+          SELECT 1 FROM exodus_bots coord
+          WHERE coord.bot_id = room.coordinator_bot_id
+            AND coord.lifecycle = 'active'
+            AND coord.deletion_barrier_at IS NULL
+        )
+        OR EXISTS (
+          SELECT 1 FROM exodus_room_members member
+          INNER JOIN exodus_bots bot ON bot.bot_id = member.bot_id
+          WHERE member.room_id = room.room_id
+            AND member.status = 'active'
+            AND bot.lifecycle = 'active'
+            AND bot.deletion_barrier_at IS NULL
+        )
+      )
+    LIMIT 1
+  `;
+  if (room === undefined) return yield* Effect.fail(invalidated);
+});
+
 export function evaluateAutomationGrant(input: {
   readonly subscription: ObservationSubscription;
   readonly rule: Pick<
@@ -54,6 +117,7 @@ export function evaluateAutomationGrant(input: {
     | "action"
     | "executorKind"
     | "workflowName"
+    | "reportTargetConversationId"
     | "offlineCatchupEnabled"
     | "maxWakesPerWindow"
     | "quotaWindowMs"
@@ -130,7 +194,11 @@ export function evaluateAutomationGrant(input: {
     ((subscription.sourceKind !== "webhook" && subscription.sourceKind !== "builtin.webhook") ||
       ceiling.allowWebhook) &&
     (!rule.offlineCatchupEnabled || ceiling.allowOfflineCatchup);
-  return { source, project, tools, execution, cadence };
+  const resolvedReportTarget = resolvedRuleReportTarget(rule);
+  const reportTarget =
+    resolvedReportTarget === null ||
+    (ceiling.allowedReportConversationIds?.includes(resolvedReportTarget) ?? false);
+  return { source, project, tools, execution, cadence, reportTarget };
 }
 
 const hasPrivateObservationRead = Effect.fn("AutomationGrants.hasPrivateObservationRead")(
@@ -227,6 +295,10 @@ export const checkRuleActivationInTx = Effect.fn("AutomationRuleActivation.check
   }
   if (!isSupportedObservationSourceKind(subscription.sourceKind, registry)) {
     return yield* Effect.fail(unsupportedSourceKindError(subscription.sourceKind));
+  }
+  const reportTarget = resolvedRuleReportTarget(rule);
+  if (reportTarget !== null) {
+    yield* validateReportTargetConversationInTx(reportTarget);
   }
 
   const botId = rule.responsibleBotId;

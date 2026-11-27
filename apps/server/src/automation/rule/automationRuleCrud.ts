@@ -3,6 +3,7 @@ import {
   PositiveInt,
   EntityVersion,
   ObservationRuleId,
+  type ConversationId,
   type ObservationDeliveryId,
   type RequestId,
   type Revision,
@@ -34,7 +35,12 @@ import {
   readObservationDeliveryInTx,
   readObservationRuleInTx,
 } from "../../observation/truth/observationStore.ts";
-import { automationProposalDigest, checkRuleActivationInTx } from "./automationRuleActivation.ts";
+import {
+  automationProposalDigest,
+  checkRuleActivationInTx,
+  resolvedRuleReportTarget,
+  validateReportTargetConversationInTx,
+} from "./automationRuleActivation.ts";
 
 type Registry = EnvironmentSourceRegistry["Service"] | undefined;
 type SetRuleStatusCommand =
@@ -74,6 +80,41 @@ function propose(
   };
 }
 
+function syncRuleReportTarget(input: {
+  readonly action: ObservationRule["action"];
+  readonly explicitTarget: ConversationId | null | undefined;
+  readonly hasExplicitActionTarget: boolean;
+  readonly previousTarget?: ConversationId | null;
+}) {
+  const { action, explicitTarget, hasExplicitActionTarget, previousTarget = null } = input;
+  if (
+    explicitTarget !== undefined &&
+    hasExplicitActionTarget &&
+    action.reportTargetConversationId !== undefined &&
+    explicitTarget !== action.reportTargetConversationId
+  ) {
+    return { ok: false } as const;
+  }
+  const target =
+    explicitTarget !== undefined
+      ? explicitTarget
+      : hasExplicitActionTarget && action.reportTargetConversationId !== undefined
+        ? action.reportTargetConversationId
+        : previousTarget;
+  const { reportTargetConversationId: _omitted, ...actionRest } = action;
+  const normalizedAction: ObservationRule["action"] =
+    target !== null
+      ? { ...actionRest, reportTargetConversationId: target }
+      : previousTarget !== null || action.reportTargetConversationId === null
+        ? { ...actionRest, reportTargetConversationId: null }
+        : actionRest;
+  return {
+    ok: true,
+    action: normalizedAction,
+    reportTargetConversationId: target,
+  } as const;
+}
+
 export const createRule = Effect.fn("ObservationCrud.createRule")(function* (
   { payload, requestId }: CommandEnvelope<typeof AutomationRuleCreateCommand>,
   now: ObservationInstant,
@@ -84,6 +125,14 @@ export const createRule = Effect.fn("ObservationCrud.createRule")(function* (
   if ((yield* readObservationRuleInTx(ruleId)) !== undefined) {
     return yield* Effect.fail(invalidated);
   }
+  const synced = syncRuleReportTarget({
+    action: payload.action,
+    explicitTarget: payload.reportTargetConversationId,
+    hasExplicitActionTarget: payload.action.reportTargetConversationId !== undefined,
+  });
+  if (!synced.ok) return yield* Effect.fail(invalidated);
+  const { reportTargetConversationId: _ignoredTarget, action: _ignoredAction, ...restPayload } =
+    payload;
   const version = EntityVersion.make(1);
   const policy = {
     coalesceWindowMs: payload.coalesceWindowMs ?? NonNegativeInt.make(0),
@@ -91,9 +140,13 @@ export const createRule = Effect.fn("ObservationCrud.createRule")(function* (
     maxWakesPerWindow: payload.maxWakesPerWindow ?? PositiveInt.make(10),
     quotaWindowMs: payload.quotaWindowMs ?? PositiveInt.make(3_600_000),
   };
-  const proposal = propose({ action: payload.action, ...policy }, version, null, requestId);
+  const proposal = propose({ action: synced.action, ...policy }, version, null, requestId);
   const candidate = yield* decodeRule({
-    ...payload,
+    ...restPayload,
+    action: synced.action,
+    ...(synced.reportTargetConversationId === null
+      ? {}
+      : { reportTargetConversationId: synced.reportTargetConversationId }),
     ruleId,
     creatorKind: "user",
     grantId: null,
@@ -121,13 +174,8 @@ export const createRule = Effect.fn("ObservationCrud.createRule")(function* (
     `;
     if (project === undefined) return yield* Effect.fail(invalidated);
   }
-  const reportTargetConversationId =
-    candidate.reportTargetConversationId ?? candidate.action.reportTargetConversationId ?? null;
-  if (reportTargetConversationId !== null) {
-    const [conversation] = yield* sql`
-      SELECT 1 FROM exodus_conversations WHERE conversation_id = ${reportTargetConversationId}
-    `;
-    if (conversation === undefined) return yield* Effect.fail(invalidated);
+  if (synced.reportTargetConversationId !== null) {
+    yield* validateReportTargetConversationInTx(synced.reportTargetConversationId);
   }
   const { grant, authorized } = yield* checkRuleActivationInTx(
     candidate,
@@ -172,40 +220,43 @@ export const writeRuleInTx = Effect.fn("ObservationCrud.writeRule")(function* (
   requestId: RequestId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const action = yield* encodeAction(rule.action);
-  const proposal = rule.pendingProposal === null ? null : yield* encodeProposal(rule.pendingProposal);
-  const reportTargetConversationId =
-    rule.reportTargetConversationId ?? rule.action.reportTargetConversationId ?? null;
+  const reportTargetConversationId = resolvedRuleReportTarget(rule);
+  const { reportTargetConversationId: _ignoredRuleTarget, ...ruleRest } = rule;
+  const syncedRule: ObservationRule =
+    reportTargetConversationId === null
+      ? ruleRest
+      : { ...ruleRest, reportTargetConversationId };
+  const action = yield* encodeAction(syncedRule.action);
+  const proposal =
+    syncedRule.pendingProposal === null ? null : yield* encodeProposal(syncedRule.pendingProposal);
   const [updated] = yield* sql`
     UPDATE exodus_observation_rules
-    SET status = ${rule.status}, action_json = ${action}, pending_proposal_json = ${proposal},
-        grant_id = ${rule.grantId}, grant_revision = ${rule.grantRevision},
+    SET status = ${syncedRule.status}, action_json = ${action}, pending_proposal_json = ${proposal},
+        grant_id = ${syncedRule.grantId}, grant_revision = ${syncedRule.grantRevision},
         report_target_conversation_id = ${reportTargetConversationId},
-        coalesce_window_ms = ${rule.coalesceWindowMs},
-        offline_catchup_enabled = ${Number(rule.offlineCatchupEnabled)},
-        max_wakes_per_window = ${rule.maxWakesPerWindow}, quota_window_ms = ${rule.quotaWindowMs},
-        resume_after_sequence = ${rule.resumeAfterSequence},
-        updated_at = ${rule.updatedAt}, version = ${rule.version}
-    WHERE rule_id = ${rule.ruleId} AND version = ${rule.version - 1}
+        coalesce_window_ms = ${syncedRule.coalesceWindowMs},
+        offline_catchup_enabled = ${Number(syncedRule.offlineCatchupEnabled)},
+        max_wakes_per_window = ${syncedRule.maxWakesPerWindow}, quota_window_ms = ${syncedRule.quotaWindowMs},
+        resume_after_sequence = ${syncedRule.resumeAfterSequence},
+        updated_at = ${syncedRule.updatedAt}, version = ${syncedRule.version}
+    WHERE rule_id = ${syncedRule.ruleId} AND version = ${syncedRule.version - 1}
     RETURNING rule_id
   `;
   if (updated === undefined) return yield* Effect.fail(invalidated);
   yield* appendObservationChangeInTx(
-    { kind: "upsert", entity: { entity: "rule", value: rule } },
-    rule.updatedAt,
+    { kind: "upsert", entity: { entity: "rule", value: syncedRule } },
+    syncedRule.updatedAt,
     requestId,
   );
 });
 
-function resolvedReportTarget(rule: ObservationRule) {
-  return rule.reportTargetConversationId ?? rule.action.reportTargetConversationId ?? null;
-}
-
 function widensRule(current: ObservationRule, next: ObservationRule): boolean {
+  const currentTarget = resolvedRuleReportTarget(current);
+  const nextTarget = resolvedRuleReportTarget(next);
   return (
     next.action.toolIds.some((tool) => !current.action.toolIds.includes(tool)) ||
     canonicalJsonDigest(next.action.audience) !== canonicalJsonDigest(current.action.audience) ||
-    resolvedReportTarget(next) !== resolvedReportTarget(current) ||
+    (nextTarget !== null && nextTarget !== currentTarget) ||
     next.action.executorKind !== current.action.executorKind ||
     next.action.workflowVersion !== current.action.workflowVersion ||
     next.action.subject !== current.action.subject ||
@@ -223,16 +274,30 @@ export const updateRule = Effect.fn("ObservationCrud.updateRule")(function* (
   registry: Registry,
 ) {
   const current = yield* readRuleForMutation(envelope);
-  const { grantId, ...patch } = envelope.payload;
+  const { grantId, action: patchedAction, reportTargetConversationId: patchedTarget, ...policyPatch } =
+    envelope.payload;
+  const previousTarget = resolvedRuleReportTarget(current);
+  const synced = syncRuleReportTarget({
+    action: patchedAction ?? current.action,
+    explicitTarget: patchedTarget,
+    hasExplicitActionTarget: patchedAction?.reportTargetConversationId !== undefined,
+    previousTarget,
+  });
+  if (!synced.ok) return yield* Effect.fail(invalidated);
   const nextVersion = EntityVersion.make(current.version + 1);
-  const candidate = { ...current, ...patch, updatedAt: now, version: nextVersion };
-  const nextReportTarget = resolvedReportTarget(candidate);
-  if (nextReportTarget !== null) {
-    const sql = yield* SqlClient.SqlClient;
-    const [conversation] = yield* sql`
-      SELECT 1 FROM exodus_conversations WHERE conversation_id = ${nextReportTarget}
-    `;
-    if (conversation === undefined) return yield* Effect.fail(invalidated);
+  const { reportTargetConversationId: _ignoredCurrentTarget, ...currentWithoutTarget } = current;
+  const candidate: ObservationRule = {
+    ...currentWithoutTarget,
+    ...policyPatch,
+    action: synced.action,
+    ...(synced.reportTargetConversationId === null
+      ? {}
+      : { reportTargetConversationId: synced.reportTargetConversationId }),
+    updatedAt: now,
+    version: nextVersion,
+  };
+  if (synced.reportTargetConversationId !== null) {
+    yield* validateReportTargetConversationInTx(synced.reportTargetConversationId);
   }
   const { grant, authorized } = yield* checkRuleActivationInTx(
     candidate,
@@ -240,9 +305,17 @@ export const updateRule = Effect.fn("ObservationCrud.updateRule")(function* (
     registry,
   );
   const canApply = authorized && grant !== undefined && !widensRule(current, candidate);
+  const appliedAction =
+    canApply && synced.reportTargetConversationId === null && candidate.action.reportTargetConversationId === null
+      ? (() => {
+          const { reportTargetConversationId: _cleared, ...rest } = candidate.action;
+          return rest;
+        })()
+      : candidate.action;
   const rule: ObservationRule = canApply
     ? {
         ...candidate,
+        action: appliedAction,
         grantId: grant.grantId,
         grantRevision: grant.revision,
         pendingProposal: null,

@@ -1,4 +1,5 @@
 import {
+  EventId,
   Revision,
   SourceId,
   type MessageId,
@@ -10,15 +11,20 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import type { ExecutionDisclosureRef } from "@exodus/contracts/execution";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import type { SourceRef, SourceRevisionRef } from "@exodus/contracts/source";
 import type { WorkAttempt, WorkItem, WorkOrigin } from "@exodus/contracts/work";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import { type SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { verifyLiveSourceDisclosureInTx } from "../../access/disclosure/sourceDisclosureStore.ts";
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
+import * as DomainEvents from "../../platform/sqlite/DomainEvents.ts";
 import { mainMessageDigest } from "../../source/reader/mainMessageSources.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import { createFormalSource } from "../../source/reader/sourceStore.ts";
@@ -26,7 +32,27 @@ import { readWorkAttemptByChildThreadInTx, readWorkItemInTx } from "../item/work
 
 const denied = { _tag: "permission_denied" } as const;
 
-const hasActiveProjectGrant = Effect.fn("WorkResultPublication.hasProjectGrant")(function* (
+export interface WorkResultAutomationReportInput {
+  readonly workItem: WorkItem;
+  readonly attempt: WorkAttempt | undefined;
+  readonly result: SourceRevisionRef;
+  readonly bodyText: string;
+  readonly now: string;
+}
+
+export class WorkResultAutomationReportParticipant extends Context.Reference<{
+  readonly deliverForAutomationWorkInTx?: (
+    input: WorkResultAutomationReportInput,
+  ) => Effect.Effect<
+    ReadonlyArray<DomainProjectionChange>,
+    SqlError | Schema.SchemaError,
+    SqlClient.SqlClient
+  >;
+}>("@exodus/server/work/result/workResultPublication/WorkResultAutomationReportParticipant", {
+  defaultValue: () => ({}),
+}) {}
+
+export const hasActiveProjectGrant = Effect.fn("WorkResultPublication.hasProjectGrant")(function* (
   botId: BotId,
   projectId: ProjectId,
 ) {
@@ -39,7 +65,7 @@ const hasActiveProjectGrant = Effect.fn("WorkResultPublication.hasProjectGrant")
   return grant !== undefined;
 });
 
-const hasActiveRoomMembership = Effect.fn("WorkResultPublication.hasRoomMember")(function* (
+export const hasActiveRoomMembership = Effect.fn("WorkResultPublication.hasRoomMember")(function* (
   roomId: string,
   botId: BotId,
 ) {
@@ -52,7 +78,7 @@ const hasActiveRoomMembership = Effect.fn("WorkResultPublication.hasRoomMember")
   return member !== undefined;
 });
 
-const verifyPinnedDisclosureInTx = Effect.fn("WorkResultPublication.verifyPinnedDisclosure")(
+export const verifyPinnedDisclosureInTx = Effect.fn("WorkResultPublication.verifyPinnedDisclosure")(
   function* (
     pinned: ExecutionDisclosureRef,
     targetBotId: BotId,
@@ -85,7 +111,7 @@ const verifyPinnedDisclosureInTx = Effect.fn("WorkResultPublication.verifyPinned
   },
 );
 
-const verifyWorkDependencyDisclosuresLive = Effect.fn(
+export const verifyWorkDependencyDisclosuresLive = Effect.fn(
   "WorkResultPublication.verifyDependencyWork",
 )(function* (
   workItemId: WorkItem["workItemId"],
@@ -318,6 +344,29 @@ export const publishCompletedWorkResultInTx = Effect.fn("WorkResultPublication.p
     publicationStatus: "committed",
     createdAt: now,
   });
+  if (workItem.origin.initiator.kind === "automation") {
+    const participant = yield* WorkResultAutomationReportParticipant;
+    if (participant.deliverForAutomationWorkInTx !== undefined) {
+      const changes = yield* participant.deliverForAutomationWorkInTx({
+        workItem,
+        attempt,
+        result: { sourceId, revision },
+        bodyText: message.text,
+        now,
+      });
+      if (changes.length > 0) {
+        yield* DomainEvents.append(
+          sql,
+          changes.map((change) => ({
+            eventId: EventId.make(uuidV4Unsafe()),
+            requestId: null,
+            occurredAt: now,
+            change,
+          })),
+        );
+      }
+    }
+  }
   return { sourceId, revision };
 });
 

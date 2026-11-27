@@ -1,4 +1,5 @@
 import {
+  EventId,
   NonNegativeInt,
   ObservationDeliveryId,
   ObservationEventId,
@@ -33,9 +34,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
 import { verifyLiveSourceDisclosureInTx } from "../../access/disclosure/sourceDisclosureStore.ts";
+import * as DomainEvents from "../../platform/sqlite/DomainEvents.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
 import type { WorkService } from "../../work/item/workService.ts";
+import { reconcileDeterministicWorkflowReportsInTx } from "./automationReportDelivery.ts";
 import { automationScopeInTx, evaluateAutomationGrant, listAutomationGrantsInTx } from "../grant/automationGrants.ts";
 import {
   AuthorizedObservationWorkflow,
@@ -522,6 +525,31 @@ export class ObservationExecutionAdmission extends Context.Reference<{
 }) {}
 
 export function makeObservationExecution(dependencies: typeof ObservationExecutionAdmission.Service) {
+  const reconcileCompletedWorkflowReports = Effect.fn(
+    "ObservationExecution.reconcileWorkflowReports",
+  )(function* () {
+    if (dependencies.workflows === undefined) return;
+    const sql = yield* SqlClient.SqlClient;
+    const emitted = yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const changes = yield* reconcileDeterministicWorkflowReportsInTx();
+        if (changes.length === 0) return false;
+        const occurredAt = DateTime.formatIso(yield* DateTime.now);
+        yield* DomainEvents.append(
+          sql,
+          changes.map((change) => ({
+            eventId: EventId.make(uuidV4Unsafe()),
+            requestId: null,
+            occurredAt,
+            change,
+          })),
+        );
+        return true;
+      }),
+    );
+    if (emitted) yield* notifyObservationCommitted;
+  });
+
   const dispatch = Effect.fn("ObservationExecution.dispatch")(function* (deliveryId: string) {
     const sql = yield* SqlClient.SqlClient;
     const prepared = yield* sql.withTransaction(readClaim(deliveryId));
@@ -546,6 +574,7 @@ export function makeObservationExecution(dependencies: typeof ObservationExecuti
           claimInTx: (runId) => claimInTx(prepared, runId).pipe(Effect.asVoid),
         }),
         Effect.tap(() => notifyObservationCommitted),
+        Effect.tap(() => reconcileCompletedWorkflowReports()),
         Effect.catch((error) => Effect.gen(function* () {
           const current = yield* sql.withTransaction(readClaim(deliveryId));
           if (current?.kind === "refused")
@@ -623,6 +652,13 @@ export function makeObservationExecution(dependencies: typeof ObservationExecuti
         deliveryId, error,
       })),
     ), { discard: true });
+    yield* reconcileCompletedWorkflowReports().pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Completed deterministic workflow reports could not be reconciled", {
+          error,
+        }),
+      ),
+    );
   });
   return { dispatch, drain };
 }
