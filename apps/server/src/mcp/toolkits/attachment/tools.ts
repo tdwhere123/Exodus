@@ -16,6 +16,7 @@ import { Tool, Toolkit } from "effect/ai";
 import * as ServerSecretStore from "../../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as DocumentText from "../../../attachments/DocumentText.ts";
+import { ExodusToolCategoryTag } from "../../../exodus/tool-policy/toolExposurePolicy.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/threads/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
@@ -40,13 +41,17 @@ const AttachmentUploadTool = Tool.make("exodus_attachment_prepare_upload", {
     ...AttachmentCreateUploadUrlResult.fields,
     uploadUrl: Schema.optionalKey(Schema.String),
   }),
-}).annotate(Tool.Destructive, true);
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(ExodusToolCategoryTag, "conversation_attachment");
 const AttachmentDiscardTool = Tool.make("exodus_attachment_discard", {
   ...shared,
   description: "Discard a pending upload (not a sent attachment).",
   parameters: AttachmentDeleteInput,
   success: Schema.Struct({}),
-}).annotate(Tool.Destructive, true);
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(ExodusToolCategoryTag, "conversation_attachment");
 const AttachmentSendTool = Tool.make("exodus_thread_send_attachments", {
   ...shared,
   dependencies: [...shared.dependencies, DocumentText.DocumentText],
@@ -68,7 +73,8 @@ const AttachmentSendTool = Tool.make("exodus_thread_send_attachments", {
   }),
 })
   .annotate(Tool.Destructive, true)
-  .annotate(Tool.OpenWorld, true);
+  .annotate(Tool.OpenWorld, true)
+  .annotate(ExodusToolCategoryTag, "conversation_attachment");
 export const AttachmentToolkit = Toolkit.make(
   AttachmentUploadTool,
   AttachmentDiscardTool,

@@ -52,6 +52,11 @@ import * as PullRequestService from "../../src/pullRequest/PullRequestService.ts
 import * as ServerConfig from "../../src/config.ts";
 import * as ServerHttp from "../../src/http/http.ts";
 import * as ServerSettings from "../../src/settings/serverSettings.ts";
+import {
+  type ExodusToolCategory,
+  ExodusToolCategoryTag,
+  ExodusToolExposureHintsTag,
+} from "../../src/exodus/tool-policy/toolExposurePolicy.ts";
 import { advertisedJsonSchema } from "../../src/mcp/advertisedJsonSchema.ts";
 import * as McpHttpServer from "../../src/mcp/McpHttpServer.ts";
 import * as McpToolAccess from "../../src/mcp/McpToolAccess.ts";
@@ -1088,7 +1093,7 @@ it.effect("answers 2026-07-28 discovery and keeps 2025-06-18 as the initialize f
         Tool.make("probe", {
           description: "Reports success.",
           success: Schema.Struct({ ok: Schema.Boolean }),
-        }),
+        }).annotate(ExodusToolCategoryTag, "conversation_core"),
       );
       const layerServer = McpHttpServer.layerMcpTransport(
         McpHttpServer.toolkitRegistration(
@@ -1251,7 +1256,7 @@ it.effect("admits provider and OAuth client credentials and points only clients 
           failure: OrchestratorMcpFailure,
           failureMode: "return",
           dependencies: [McpInvocationContext.McpInvocationContext],
-        }),
+        }).annotate(ExodusToolCategoryTag, "conversation_core"),
       );
       const serverLayer = McpHttpServer.layerMcpTransport(
         McpHttpServer.toolkitRegistration(
@@ -1623,14 +1628,16 @@ it.effect("hides tools for links and refuses another environment while the beta 
           success: Schema.Struct({ links: Schema.Number }),
           failure: OrchestratorMcpFailure,
           failureMode: "return",
-        }).annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff),
+        })
+          .annotate(ExodusToolCategoryTag, "project_orchestration")
+          .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff),
         Tool.make("where", {
           description: "Says where it ran.",
           parameters: Schema.Struct({ environmentId: OrchestratorMcpEnvironmentTarget }),
           success: Schema.Struct({ ranIn: Schema.String }),
           failure: OrchestratorMcpFailure,
           failureMode: "return",
-        }),
+        }).annotate(ExodusToolCategoryTag, "project_orchestration"),
       );
       const settingsContext = yield* Layer.build(ServerSettings.layerTest());
       const settings = Context.get(settingsContext, ServerSettings.ServerSettingsService);
@@ -1875,7 +1882,7 @@ it.effect(
               McpInvocationContext.McpInvocationContext,
               ThreadManagementService.ThreadManagementService,
             ],
-          }),
+          }).annotate(ExodusToolCategoryTag, "project_orchestration"),
         );
         const serverLayer = McpHttpServer.layerMcpTransport(
           McpHttpServer.toolkitRegistration(
@@ -2010,17 +2017,24 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         ["deferringToken", scopeFor("deferringToken")],
         ["otherToken", scopeFor("otherToken")],
       ]);
-      const tool = (name: string, description: string) =>
+      const tool = (
+        name: string,
+        description: string,
+        category: ExodusToolCategory = "project_orchestration",
+        nativeDirect = false,
+      ) =>
         Tool.make(name, {
           description,
           success: Schema.Struct({}),
           failure: OrchestratorMcpFailure,
           failureMode: "return",
-        });
+        })
+          .annotate(ExodusToolCategoryTag, category)
+          .annotate(ExodusToolExposureHintsTag, nativeDirect ? { nativeDirect: true } : {});
       const OptionalToolkit = Toolkit.make(
-        tool("delegate_task", "Delegates a task."),
-        tool("preview_open", "Opens a browser preview."),
-        tool("schedule_task", "Schedules a task."),
+        tool("delegate_task", "Delegates a task.", "project_orchestration", true),
+        tool("preview_open", "Opens a browser preview.", "project_preview"),
+        tool("schedule_task", "Schedules a task.", "project_orchestration"),
       );
       const reads = McpToolAccess.reads(() => Effect.succeed({}));
       const serverLayer = McpHttpServer.layerMcpTransport(
@@ -2139,17 +2153,24 @@ it.effect(
           ["catalogToken", scopeFor("catalogToken")],
           ["directToken", scopeFor("directToken")],
         ]);
-        const tool = (name: string, description: string) =>
+        const tool = (
+          name: string,
+          description: string,
+          category: ExodusToolCategory = "project_orchestration",
+          nativeDirect = false,
+        ) =>
           Tool.make(name, {
             description,
             success: Schema.Struct({}),
             failure: OrchestratorMcpFailure,
             failureMode: "return",
-          });
+          })
+            .annotate(ExodusToolCategoryTag, category)
+            .annotate(ExodusToolExposureHintsTag, nativeDirect ? { nativeDirect: true } : {});
         const OptionalToolkit = Toolkit.make(
-          tool("delegate_task", "Delegates a task."),
-          tool("preview_open", "Opens a browser preview."),
-          tool("schedule_task", "Schedules a task."),
+          tool("delegate_task", "Delegates a task.", "project_orchestration", true),
+          tool("preview_open", "Opens a browser preview.", "project_preview"),
+          tool("schedule_task", "Schedules a task.", "project_orchestration"),
         );
         const reads = McpToolAccess.reads(() => Effect.succeed({}));
         const serverLayer = McpHttpServer.layerMcpTransport(

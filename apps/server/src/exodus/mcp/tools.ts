@@ -35,6 +35,7 @@ import { RICH_CONTENT_CHANNEL_SELECTION } from "../../mcp/toolkits/html/tools.ts
 import { BotService } from "../bots/BotService.ts";
 import * as PersonaDocuments from "../persona/PersonaDocuments.ts";
 import { ExodusUiToolName } from "../rich-content/richContentService.ts";
+import { ExodusToolCategoryTag } from "../tool-policy/toolExposurePolicy.ts";
 
 const enabledForExecution = (toolName: string, { allowWorker }: { allowWorker: boolean }) =>
   McpToolAccess.onlyFromCallingThreadWhen(() => {
@@ -72,6 +73,7 @@ const UpdateSelfAgreementTool = Tool.make(UpdateSelfAgreementToolName, {
   .annotate(Tool.Title, "Update self-agreement")
   .annotate(Tool.Strict, true)
   .annotate(Tool.Destructive, true)
+  .annotate(ExodusToolCategoryTag, "persona_self_write")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const UpdateSelfHabitsTool = Tool.make(UpdateSelfHabitsToolName, {
@@ -88,6 +90,7 @@ const UpdateSelfHabitsTool = Tool.make(UpdateSelfHabitsToolName, {
   .annotate(Tool.Title, "Update self-habits")
   .annotate(Tool.Strict, true)
   .annotate(Tool.Destructive, true)
+  .annotate(ExodusToolCategoryTag, "persona_self_write")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const CreateBotsTool = Tool.make(CreateBotsToolName, {
@@ -106,6 +109,7 @@ const CreateBotsTool = Tool.make(CreateBotsToolName, {
   .annotate(Tool.Title, "Create Bots")
   .annotate(Tool.Strict, true)
   .annotate(Tool.Destructive, true)
+  .annotate(ExodusToolCategoryTag, "bot_management")
   .annotate(McpSchema.EnabledWhen, enabledForExecution(CreateBotsToolName, { allowWorker: false }));
 
 export const StartWorkerToolName = "exodus_start_worker";
@@ -140,6 +144,7 @@ const StartWorkerTool = Tool.make(StartWorkerToolName, {
 })
   .annotate(Tool.Title, "Start Worker")
   .annotate(Tool.Strict, true)
+  .annotate(ExodusToolCategoryTag, "worker_dispatch")
   .annotate(
     McpSchema.EnabledWhen,
     enabledForExecution(StartWorkerToolName, { allowWorker: false }),
@@ -187,6 +192,7 @@ const ExodusUiTool = Tool.make(ExodusUiToolName, {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, false)
+  .annotate(ExodusToolCategoryTag, "conversation_rich")
   .annotate(McpSchema.EnabledWhen, enabledForExecution(ExodusUiToolName, { allowWorker: true }));
 
 export const ExodusToolkit = Toolkit.make(

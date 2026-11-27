@@ -14,6 +14,7 @@ import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/threads/ThreadManagementService.ts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
+import { ExodusToolCategoryTag } from "../../../exodus/tool-policy/toolExposurePolicy.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as WorktreeMcpService from "../../WorktreeMcpService.ts";
 
@@ -39,6 +40,7 @@ const WorktreeHandoffTool = Tool.make("exodus_worktree_handoff", {
   .annotate(Tool.Destructive, true)
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, true)
+  .annotate(ExodusToolCategoryTag, "project_repository")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const WorktreeStatusTool = Tool.make("exodus_worktree_status", {
@@ -58,6 +60,7 @@ const WorktreeStatusTool = Tool.make("exodus_worktree_status", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false)
+  .annotate(ExodusToolCategoryTag, "project_repository")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const WorktreeListTool = Tool.make("exodus_worktree_list", {
@@ -83,7 +86,8 @@ const WorktreeListTool = Tool.make("exodus_worktree_list", {
   ],
 })
   .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false);
+  .annotate(Tool.Destructive, false)
+  .annotate(ExodusToolCategoryTag, "project_repository");
 export const WorktreeToolkit = Toolkit.make(
   WorktreeHandoffTool,
   WorktreeStatusTool,

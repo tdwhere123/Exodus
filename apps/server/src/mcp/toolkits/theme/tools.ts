@@ -6,6 +6,7 @@ import {
 } from "@exodus/contracts";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
+import { ExodusToolCategoryTag } from "../../../exodus/tool-policy/toolExposurePolicy.ts";
 import * as EnvironmentTheme from "../../../settings/environmentTheme.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/commit/ThreadCommandExecutor.ts";
@@ -50,7 +51,8 @@ const ThemeReadTool = Tool.make("exodus_theme_read", {
   }),
 })
   .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false);
+  .annotate(Tool.Destructive, false)
+  .annotate(ExodusToolCategoryTag, "appearance_and_environment");
 
 const ThemeSetTool = Tool.make("exodus_theme_set", {
   ...shared,
@@ -66,6 +68,8 @@ const ThemeSetTool = Tool.make("exodus_theme_set", {
     appearance: Schema.optionalKey(Appearance),
     published: Schema.Boolean,
   }),
-}).annotate(Tool.Destructive, true);
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(ExodusToolCategoryTag, "appearance_and_environment");
 
 export const ThemeToolkit = Toolkit.make(ThemeReadTool, ThemeSetTool);

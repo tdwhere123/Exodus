@@ -41,6 +41,10 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
+import {
+  ExodusToolCategoryTag,
+  ExodusToolExposureHintsTag,
+} from "../../../exodus/tool-policy/toolExposurePolicy.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/threads/ThreadManagementService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
@@ -83,7 +87,9 @@ const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
   .annotate(Tool.Title, "Get orchestration capabilities")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
+  .annotate(Tool.Idempotent, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration")
+  .annotate(ExodusToolExposureHintsTag, { nativeDirect: true });
 
 const DelegateTaskTool = Tool.make("delegate_task", {
   description:
@@ -97,6 +103,8 @@ const DelegateTaskTool = Tool.make("delegate_task", {
   .annotate(Tool.Title, "Delegate a child task")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration")
+  .annotate(ExodusToolExposureHintsTag, { nativeDirect: true })
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const TaskStatusTool = Tool.make("task_status", {
@@ -112,6 +120,8 @@ const TaskStatusTool = Tool.make("task_status", {
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration")
+  .annotate(ExodusToolExposureHintsTag, { nativeDirect: true })
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const TaskCancelTool = Tool.make("task_cancel", {
@@ -125,6 +135,7 @@ const TaskCancelTool = Tool.make("task_cancel", {
 })
   .annotate(Tool.Title, "Cancel delegated task")
   .annotate(Tool.Destructive, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const BackgroundWaitTool = Tool.make("exodus_background_wait", {
@@ -149,6 +160,7 @@ const BackgroundWaitTool = Tool.make("exodus_background_wait", {
   // Only marks which tasks keep the thread Working; Claude Plan mode blocks tools without this.
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
+  .annotate(ExodusToolCategoryTag, "project_orchestration")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutBackgroundWait);
 
 const ScheduleTaskTool = Tool.make("schedule_task", {
@@ -162,7 +174,8 @@ const ScheduleTaskTool = Tool.make("schedule_task", {
 })
   .annotate(Tool.Title, "Schedule a task")
   .annotate(Tool.Destructive, true)
-  .annotate(Tool.OpenWorld, true);
+  .annotate(Tool.OpenWorld, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration");
 
 const ListScheduledTasksTool = Tool.make("list_scheduled_tasks", {
   parameters: OrchestratorMcpListScheduledTasksInput,
@@ -176,7 +189,8 @@ const ListScheduledTasksTool = Tool.make("list_scheduled_tasks", {
   .annotate(Tool.Title, "List scheduled tasks")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
+  .annotate(Tool.Idempotent, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration");
 
 const DeleteScheduledTaskTool = Tool.make("delete_scheduled_task", {
   description:
@@ -188,7 +202,8 @@ const DeleteScheduledTaskTool = Tool.make("delete_scheduled_task", {
   dependencies,
 })
   .annotate(Tool.Title, "Delete a scheduled task")
-  .annotate(Tool.Destructive, true);
+  .annotate(Tool.Destructive, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration");
 
 const RequestSecretTool = Tool.make("request_secret", {
   description:
@@ -203,6 +218,7 @@ const RequestSecretTool = Tool.make("request_secret", {
   .annotate(Tool.Destructive, false)
   // Claude Code defers MCP tools behind ToolSearch; agents that never load this one ask in chat.
   .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
+  .annotate(ExodusToolCategoryTag, "conversation_core")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const CreateThreadsTool = Tool.make("create_threads", {
@@ -217,6 +233,7 @@ const CreateThreadsTool = Tool.make("create_threads", {
   .annotate(Tool.Title, "Create Exodus threads")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const ThreadListTool = Tool.make("exodus_thread_list", {
@@ -231,7 +248,8 @@ const ThreadListTool = Tool.make("exodus_thread_list", {
   .annotate(Tool.Title, "List Exodus threads")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
+  .annotate(Tool.Idempotent, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration");
 
 const ThreadReadTool = Tool.make("exodus_thread_read", {
   description:
@@ -246,7 +264,8 @@ const ThreadReadTool = Tool.make("exodus_thread_read", {
   .annotate(Tool.Strict, true)
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
+  .annotate(Tool.Idempotent, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration");
 
 const ThreadUpdateTool = Tool.make("exodus_thread_update", {
   description:
@@ -263,7 +282,8 @@ const ThreadUpdateTool = Tool.make("exodus_thread_update", {
 })
   .annotate(Tool.Title, "Update Exodus thread metadata")
   .annotate(Tool.Destructive, true)
-  .annotate(Tool.Idempotent, false);
+  .annotate(Tool.Idempotent, false)
+  .annotate(ExodusToolCategoryTag, "project_orchestration");
 
 const ThreadSendTool = Tool.make("exodus_thread_send", {
   description:
@@ -276,7 +296,8 @@ const ThreadSendTool = Tool.make("exodus_thread_send", {
 })
   .annotate(Tool.Title, "Send to an Exodus thread")
   .annotate(Tool.Destructive, true)
-  .annotate(Tool.OpenWorld, true);
+  .annotate(Tool.OpenWorld, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration");
 
 const ThreadWaitTool = Tool.make("exodus_thread_wait", {
   description:
@@ -290,7 +311,8 @@ const ThreadWaitTool = Tool.make("exodus_thread_wait", {
   .annotate(Tool.Title, "Wait for an Exodus thread")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
+  .annotate(Tool.Idempotent, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration");
 
 const ThreadInterruptTool = Tool.make("exodus_thread_interrupt", {
   description:
@@ -302,7 +324,8 @@ const ThreadInterruptTool = Tool.make("exodus_thread_interrupt", {
   dependencies,
 })
   .annotate(Tool.Title, "Interrupt an Exodus thread")
-  .annotate(Tool.Destructive, true);
+  .annotate(Tool.Destructive, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration");
 
 const EnvironmentLinksTool = Tool.make("exodus_environment_links", {
   description:
@@ -316,6 +339,7 @@ const EnvironmentLinksTool = Tool.make("exodus_environment_links", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
 
 const EnvironmentLinkTool = Tool.make("exodus_environment_link", {
@@ -330,6 +354,7 @@ const EnvironmentLinkTool = Tool.make("exodus_environment_link", {
   .annotate(Tool.Title, "Link another environment")
   .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
 
 const EnvironmentUnlinkTool = Tool.make("exodus_environment_unlink", {
@@ -344,6 +369,7 @@ const EnvironmentUnlinkTool = Tool.make("exodus_environment_unlink", {
   .annotate(Tool.Title, "Forget a linked environment")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.Idempotent, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
 
 export const OrchestratorToolkit = Toolkit.make(

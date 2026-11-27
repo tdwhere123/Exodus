@@ -1,6 +1,9 @@
 import type { ProjectId } from "@exodus/contracts";
 import type { ExecutionCallerContext } from "@exodus/contracts/exodus";
 import { isExodusMcpToolAllowed } from "@exodus/provider-pi/server/toolCeiling";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
 export const TOOL_SEARCH_NAME = "tool_search";
 export const EXODUS_DIRECT_TOOLS_HEADER = "x-exodus-direct-tools";
@@ -11,21 +14,78 @@ export type PolicySessionKind = ExecutionCallerContext["kind"] | "native_thread"
 
 export type McpToolExposureMode = "deferred" | "catalog" | "direct" | "default";
 
-export type ToolCategory =
-  | "discovery"
-  | "persona_self_write"
-  | "bot_management"
-  | "worker_dispatch"
-  | "conversation_core"
-  | "conversation_rich"
-  | "conversation_attachment"
-  | "appearance_and_environment"
-  | "project_orchestration"
-  | "project_repository"
-  | "project_pull_request"
-  | "project_issue"
-  | "project_preview"
-  | "project_device";
+export const EXODUS_TOOL_CATEGORIES = [
+  "discovery",
+  "persona_self_write",
+  "bot_management",
+  "worker_dispatch",
+  "conversation_core",
+  "conversation_rich",
+  "conversation_attachment",
+  "appearance_and_environment",
+  "project_orchestration",
+  "project_repository",
+  "project_pull_request",
+  "project_issue",
+  "project_preview",
+  "project_device",
+] as const;
+
+export type ExodusToolCategory = (typeof EXODUS_TOOL_CATEGORIES)[number];
+
+export interface ExodusToolExposureHints {
+  /** Legacy non-Exodus threads receive these tools directly instead of behind tool_search. */
+  readonly nativeDirect?: boolean;
+  /** Whether ephemeral Workers are allowed to invoke this tool when otherwise permitted. */
+  readonly allowEphemeralWorker?: boolean;
+}
+
+export class ExodusToolCategoryTag extends Context.Service<
+  ExodusToolCategoryTag,
+  ExodusToolCategory
+>()("@exodus/server/exodus/tool-policy/toolExposurePolicy/ExodusToolCategoryTag") {}
+
+export class ExodusToolExposureHintsTag extends Context.Service<
+  ExodusToolExposureHintsTag,
+  ExodusToolExposureHints
+>()("@exodus/server/exodus/tool-policy/toolExposurePolicy/ExodusToolExposureHintsTag") {}
+
+export interface ExodusToolRegistrationDescriptor {
+  readonly name: string;
+  readonly description?: string | undefined;
+  readonly annotations: Context.Context<never>;
+}
+
+export interface ExodusToolCatalogEntry {
+  readonly name: string;
+  readonly description: string;
+  readonly category: ExodusToolCategory;
+  readonly nativeDirect: boolean;
+  readonly allowEphemeralWorker: boolean;
+}
+
+export interface ExodusToolCatalog {
+  readonly entries: ReadonlyArray<ExodusToolCatalogEntry>;
+  readonly byName: ReadonlyMap<string, ExodusToolCatalogEntry>;
+}
+
+export class ToolCatalogValidationError extends Schema.TaggedError<
+  ToolCatalogValidationError,
+  { readonly brand: unique symbol }
+>()("ToolCatalogValidationError", {
+  code: Schema.Literals([
+    "invalid_tool_id",
+    "missing_category",
+    "invalid_category",
+    "duplicate_tool_id",
+  ]),
+  toolName: Schema.String,
+  detail: Schema.String,
+}) {
+  override get message(): string {
+    return this.detail;
+  }
+}
 
 export interface ToolExposureSessionContext {
   readonly kind: PolicySessionKind;
@@ -37,130 +97,9 @@ export interface ToolExposureSessionContext {
   readonly failClosed?: boolean;
 }
 
-export const NATIVE_DIRECT_TOOLS: ReadonlySet<string> = new Set([
-  "orchestrator_capabilities",
-  "delegate_task",
-  "task_status",
-]);
+const VALID_EXODUS_TOOL_CATEGORIES: ReadonlySet<string> = new Set(EXODUS_TOOL_CATEGORIES);
 
-const TOOL_GROUPS: Readonly<Record<ToolCategory, ReadonlyArray<string>>> = {
-  discovery: [TOOL_SEARCH_NAME],
-  persona_self_write: ["update_self_agreement", "update_self_habits"],
-  bot_management: ["exodus_create_bots"],
-  worker_dispatch: ["exodus_start_worker"],
-  conversation_core: [
-    "send_to_user",
-    "request_secret",
-    "exodus_submit_output",
-    "exodus_pending_request",
-  ],
-  conversation_rich: ["html_preview", "html_render", "exodus_ui"],
-  conversation_attachment: [
-    "exodus_attachment_prepare_upload",
-    "exodus_attachment_discard",
-    "exodus_thread_send_attachments",
-  ],
-  appearance_and_environment: [
-    "exodus_theme_read",
-    "exodus_theme_set",
-    "exodus_environment_read",
-    "exodus_environment_preferences_update",
-  ],
-  project_orchestration: [
-    "orchestrator_capabilities",
-    "delegate_task",
-    "task_status",
-    "task_cancel",
-    "exodus_background_wait",
-    "schedule_task",
-    "list_scheduled_tasks",
-    "delete_scheduled_task",
-    "run_scheduled_task_now",
-    "create_threads",
-    "exodus_thread_list",
-    "exodus_thread_read",
-    "exodus_thread_update",
-    "exodus_thread_send",
-    "exodus_thread_wait",
-    "exodus_thread_interrupt",
-    "exodus_thread_launch",
-    "exodus_thread_search",
-    "exodus_thread_configure",
-    "exodus_thread_transfer",
-    "exodus_thread_organize",
-    "exodus_queue",
-    "exodus_environment_links",
-    "exodus_environment_link",
-    "exodus_environment_unlink",
-    "exodus_workflow",
-  ],
-  project_repository: [
-    "exodus_project_list",
-    "exodus_project_read",
-    "exodus_project_create",
-    "exodus_project_update",
-    "exodus_project_delete",
-    "exodus_project_clone",
-    "exodus_worktree_handoff",
-    "exodus_worktree_status",
-    "exodus_worktree_list",
-  ],
-  project_pull_request: [
-    "link_pull_request",
-    "link_pull_requests",
-    "unlink_pull_request",
-    "unlink_pull_requests",
-    "list_thread_pull_requests",
-    "watch_pull_request",
-    "unwatch_pull_request",
-    "write_pull_request_guides",
-    "read_pull_request_guide",
-    "pull_request_read",
-    "pull_request_list",
-    "pull_request_create",
-    "pull_request_update",
-    "pull_request_respond",
-    "pull_request_review",
-    "pull_request_merge",
-    "ci_logs",
-    "ci_rerun",
-  ],
-  project_issue: [
-    "list_issues",
-    "read_issue",
-    "create_issue",
-    "comment_on_issue",
-    "set_issue_state",
-    "link_issue",
-    "unlink_issue",
-    "list_thread_issues",
-  ],
-  project_preview: [
-    "preview_status",
-    "preview_open",
-    "preview_dialog",
-    "preview_navigate",
-    "preview_resize",
-    "preview_set_appearance",
-    "preview_snapshot",
-    "preview_act",
-    "preview_evaluate",
-    "preview_wait_for",
-    "preview_recording_start",
-    "preview_recording_stop",
-    "exodus_preview_list",
-    "exodus_preview_close",
-  ],
-  project_device: ["device_list", "device_open", "device_screenshot", "device_close"],
-};
-
-const TOOL_CATEGORY_BY_NAME: ReadonlyMap<string, ToolCategory> = new Map(
-  (
-    Object.entries(TOOL_GROUPS) as ReadonlyArray<readonly [ToolCategory, ReadonlyArray<string>]>
-  ).flatMap(([category, names]) => names.map((name) => [name, category] as const)),
-);
-
-const PROJECT_SCOPED_CATEGORIES: ReadonlySet<ToolCategory> = new Set([
+const PROJECT_SCOPED_CATEGORIES: ReadonlySet<ExodusToolCategory> = new Set([
   "project_orchestration",
   "project_repository",
   "project_pull_request",
@@ -175,8 +114,101 @@ const PERSONA_BEARING_KINDS: ReadonlySet<PolicySessionKind> = new Set([
   "bot_fork",
 ]);
 
-export function classifyMcpToolCategory(toolName: string): ToolCategory | undefined {
-  return TOOL_CATEGORY_BY_NAME.get(toolName);
+export function isValidExodusToolCategory(value: unknown): value is ExodusToolCategory {
+  return typeof value === "string" && VALID_EXODUS_TOOL_CATEGORIES.has(value);
+}
+
+export function readDeclaredExodusToolCategory(
+  annotations: Context.Context<never>,
+): ExodusToolCategory | undefined {
+  const category = Context.getOrUndefined(annotations, ExodusToolCategoryTag);
+  return isValidExodusToolCategory(category) ? category : undefined;
+}
+
+export function validateToolCatalogEntry(
+  existingToolNames: ReadonlySet<string>,
+  descriptor: ExodusToolRegistrationDescriptor,
+): ExodusToolCatalogEntry {
+  if (descriptor.name.trim().length === 0) {
+    throw new ToolCatalogValidationError({
+      code: "invalid_tool_id",
+      toolName: descriptor.name,
+      detail: "MCP tool registration requires a non-empty tool ID.",
+    });
+  }
+  if (existingToolNames.has(descriptor.name)) {
+    throw new ToolCatalogValidationError({
+      code: "duplicate_tool_id",
+      toolName: descriptor.name,
+      detail: `Duplicate MCP tool ID "${descriptor.name}" is already registered.`,
+    });
+  }
+  const declaredCategory: unknown = Context.getOrUndefined(
+    descriptor.annotations,
+    ExodusToolCategoryTag,
+  );
+  if (declaredCategory === undefined) {
+    throw new ToolCatalogValidationError({
+      code: "missing_category",
+      toolName: descriptor.name,
+      detail: `MCP tool "${descriptor.name}" is missing a required ExodusToolCategory annotation.`,
+    });
+  }
+  if (!isValidExodusToolCategory(declaredCategory)) {
+    throw new ToolCatalogValidationError({
+      code: "invalid_category",
+      toolName: descriptor.name,
+      detail: `MCP tool "${descriptor.name}" declared invalid ExodusToolCategory "${String(declaredCategory)}".`,
+    });
+  }
+  const hints = Context.getOrUndefined(descriptor.annotations, ExodusToolExposureHintsTag);
+  return {
+    name: descriptor.name,
+    description: descriptor.description ?? "",
+    category: declaredCategory,
+    nativeDirect: hints?.nativeDirect === true,
+    allowEphemeralWorker: hints?.allowEphemeralWorker ?? true,
+  };
+}
+
+export function buildToolCatalog(
+  descriptors: Iterable<ExodusToolRegistrationDescriptor>,
+): ExodusToolCatalog {
+  const seenNames = new Set<string>();
+  const entries: Array<ExodusToolCatalogEntry> = [];
+  const byName = new Map<string, ExodusToolCatalogEntry>();
+  for (const descriptor of descriptors) {
+    const entry = validateToolCatalogEntry(seenNames, descriptor);
+    seenNames.add(entry.name);
+    entries.push(entry);
+    byName.set(entry.name, entry);
+  }
+  return { entries, byName };
+}
+
+const isToolCatalogValidationError = Schema.is(ToolCatalogValidationError);
+
+export function validateToolCatalog(
+  descriptors: Iterable<ExodusToolRegistrationDescriptor>,
+): Effect.Effect<ExodusToolCatalog, ToolCatalogValidationError> {
+  return Effect.try({
+    try: () => buildToolCatalog(descriptors),
+    catch: (error) =>
+      isToolCatalogValidationError(error)
+        ? error
+        : new ToolCatalogValidationError({
+            code: "invalid_tool_id",
+            toolName: "",
+            detail: error instanceof Error ? error.message : String(error),
+          }),
+  });
+}
+
+export function getCatalogToolCategory(
+  catalog: ExodusToolCatalog,
+  toolName: string,
+): ExodusToolCategory | undefined {
+  return catalog.byName.get(toolName)?.category;
 }
 
 export function isExodusExecutionKind(kind: PolicySessionKind): boolean {
@@ -199,13 +231,16 @@ export function parseMcpToolExposureMode(
   }
 }
 
-export function resolvePolicyTier(
+export function resolveToolExposureTier(
+  catalog: ExodusToolCatalog,
   session: ToolExposureSessionContext,
   toolName: string,
 ): ToolExposureTier {
   if (session.failClosed === true) return "forbidden";
-  const category = TOOL_CATEGORY_BY_NAME.get(toolName);
-  if (category === "discovery") {
+  const entry = catalog.byName.get(toolName);
+  if (entry === undefined) return "forbidden";
+
+  if (entry.category === "discovery") {
     if (session.kind === "outside_client" || !session.deferredToolSearchEnabled) {
       return "forbidden";
     }
@@ -217,57 +252,64 @@ export function resolvePolicyTier(
     }
     return "direct";
   }
+
   if (
     session.allowedToolIds !== undefined &&
     !isExodusMcpToolAllowed(session.allowedToolIds, toolName)
   ) {
     return "forbidden";
   }
-  if (category === "persona_self_write") {
+
+  if (entry.category === "persona_self_write") {
     return PERSONA_BEARING_KINDS.has(session.kind) ? "direct" : "forbidden";
   }
-  if (category === "bot_management") {
+  if (entry.category === "bot_management") {
     return session.kind === "bot_main" && session.isMainBot ? "direct" : "forbidden";
   }
-  if (category === "worker_dispatch") {
+  if (entry.category === "worker_dispatch") {
     if (!PERSONA_BEARING_KINDS.has(session.kind)) return "forbidden";
     return session.projectId === null || session.hasActiveProjectGrant ? "deferred" : "forbidden";
   }
   if (session.kind === "outside_client") return "direct";
   if (session.kind === "native_thread") {
-    return NATIVE_DIRECT_TOOLS.has(toolName) ? "direct" : "deferred";
+    return entry.nativeDirect ? "direct" : "deferred";
   }
-  if (category === undefined) return "forbidden";
-  if (session.kind === "ephemeral_worker" && toolName === "send_to_user") return "forbidden";
-  if (category === "conversation_core") return "direct";
+  if (session.kind === "ephemeral_worker" && !entry.allowEphemeralWorker) return "forbidden";
+  if (entry.category === "conversation_core") return "direct";
   if (
-    category === "conversation_rich" ||
-    category === "conversation_attachment" ||
-    category === "appearance_and_environment"
+    entry.category === "conversation_rich" ||
+    entry.category === "conversation_attachment" ||
+    entry.category === "appearance_and_environment"
   ) {
     return "deferred";
   }
-  if (PROJECT_SCOPED_CATEGORIES.has(category)) {
+  if (PROJECT_SCOPED_CATEGORIES.has(entry.category)) {
     return session.projectId !== null && session.hasActiveProjectGrant ? "deferred" : "forbidden";
   }
   return "forbidden";
 }
 
 export function isToolCallableByPolicy(
+  catalog: ExodusToolCatalog,
   session: ToolExposureSessionContext,
   toolName: string,
 ): boolean {
-  return resolvePolicyTier(session, toolName) !== "forbidden";
+  return resolveToolExposureTier(catalog, session, toolName) !== "forbidden";
 }
 
 export function isToolSearchableByPolicy(
+  catalog: ExodusToolCatalog,
   session: ToolExposureSessionContext,
   toolName: string,
 ): boolean {
-  return toolName !== TOOL_SEARCH_NAME && resolvePolicyTier(session, toolName) !== "forbidden";
+  return (
+    toolName !== TOOL_SEARCH_NAME &&
+    resolveToolExposureTier(catalog, session, toolName) !== "forbidden"
+  );
 }
 
 export function isToolListedByPolicy(
+  catalog: ExodusToolCatalog,
   session: ToolExposureSessionContext,
   toolName: string,
   options: {
@@ -275,7 +317,7 @@ export function isToolListedByPolicy(
     readonly isDeferredLoaded: boolean;
   },
 ): boolean {
-  const tier = resolvePolicyTier(session, toolName);
+  const tier = resolveToolExposureTier(catalog, session, toolName);
   if (tier === "forbidden") return false;
   if (toolName === TOOL_SEARCH_NAME) {
     return options.mode === "deferred";
@@ -293,10 +335,12 @@ export function isToolListedByPolicy(
 }
 
 export function listDirectToolNamesForSession(
+  catalog: ExodusToolCatalog,
   session: ToolExposureSessionContext,
   toolNames: ReadonlyArray<string>,
 ): ReadonlyArray<string> {
   return toolNames.filter(
-    (name) => name !== TOOL_SEARCH_NAME && resolvePolicyTier(session, name) === "direct",
+    (name) =>
+      name !== TOOL_SEARCH_NAME && resolveToolExposureTier(catalog, session, name) === "direct",
   );
 }

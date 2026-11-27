@@ -25,6 +25,7 @@ import * as ProviderAdapterRegistry from "../../src/orchestration-v2/sessions/Pr
 import * as ThreadManagement from "../../src/orchestration-v2/threads/ThreadManagementService.ts";
 import * as ServerSettings from "../../src/settings/serverSettings.ts";
 import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import { ExodusToolCategoryTag } from "../../src/exodus/tool-policy/toolExposurePolicy.ts";
 import * as McpHttpServer from "../../src/mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../../src/mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../src/mcp/McpToolAccess.ts";
@@ -58,7 +59,7 @@ const RenameTool = Tool.make("rename", {
     McpInvocationContext.McpInvocationContext,
     ThreadManagement.ThreadManagementService,
   ],
-});
+}).annotate(ExodusToolCategoryTag, "project_orchestration");
 const RenameToolkit = Toolkit.make(RenameTool);
 
 const supervisedClient: McpInvocationContext.McpInvocationScope = {

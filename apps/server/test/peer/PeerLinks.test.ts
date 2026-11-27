@@ -28,6 +28,7 @@ import {
   HttpServerResponse,
 } from "effect/http";
 
+import { ExodusToolCategoryTag } from "../../src/exodus/tool-policy/toolExposurePolicy.ts";
 import * as ServerSecretStore from "../../src/auth/ServerSecretStore.ts";
 import * as McpHttpServer from "../../src/mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../../src/mcp/McpInvocationContext.ts";
@@ -54,13 +55,13 @@ const ProbeToolkit = Toolkit.make(
     failure: OrchestratorMcpFailure,
     failureMode: "return",
     dependencies: [McpInvocationContext.McpInvocationContext],
-  }),
+  }).annotate(ExodusToolCategoryTag, "project_orchestration"),
   Tool.make("refuse", {
     description: "Always refuses.",
     success: Probe,
     failure: OrchestratorMcpFailure,
     failureMode: "return",
-  }),
+  }).annotate(ExodusToolCategoryTag, "project_orchestration"),
 );
 
 const probeHandlers = McpToolAccess.toLayer(ProbeToolkit, {

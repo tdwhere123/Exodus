@@ -20,6 +20,7 @@ import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { OrchestratorProjectionError } from "../../src/orchestration-v2/commands/Orchestrator.ts";
 import * as PeerForwarding from "../../src/peer/PeerForwarding.ts";
 import * as ThreadManagement from "../../src/orchestration-v2/threads/ThreadManagementService.ts";
+import { ExodusToolCategoryTag } from "../../src/exodus/tool-policy/toolExposurePolicy.ts";
 import * as McpHttpServer from "../../src/mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../../src/mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../src/mcp/McpToolAccess.ts";
@@ -114,29 +115,33 @@ const probe = {
   ],
 };
 const ProbeToolkit = Toolkit.make(
-  Tool.make("reads", probe),
-  Tool.make("reads_as_caller", probe).annotate(
-    McpSchema.EnabledWhen,
-    McpInvocationContext.hiddenFromOutsideClients,
+  Tool.make("reads", probe).annotate(ExodusToolCategoryTag, "conversation_core"),
+  Tool.make("reads_as_caller", probe)
+    .annotate(ExodusToolCategoryTag, "conversation_core")
+    .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients),
+  Tool.make("acts_as_caller", probe)
+    .annotate(ExodusToolCategoryTag, "conversation_core")
+    .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients),
+  Tool.make("writes", probe).annotate(ExodusToolCategoryTag, "project_orchestration"),
+  Tool.make("writes_with_capability", probe).annotate(
+    ExodusToolCategoryTag,
+    "project_orchestration",
   ),
-  Tool.make("acts_as_caller", probe).annotate(
-    McpSchema.EnabledWhen,
-    McpInvocationContext.hiddenFromOutsideClients,
-  ),
-  Tool.make("writes", probe),
-  Tool.make("writes_with_capability", probe),
   Tool.make("writes_threads", {
     ...probe,
     parameters: Schema.Struct({ threadId: Schema.optional(ThreadId) }),
-  }),
+  }).annotate(ExodusToolCategoryTag, "project_orchestration"),
   Tool.make("starts_threads", {
     ...probe,
     parameters: Schema.Struct({
       runtimeMode: Schema.optional(RuntimeMode),
       interactionMode: Schema.optional(ProviderInteractionMode),
     }),
-  }),
-  Tool.make("writes_environment", probe),
+  }).annotate(ExodusToolCategoryTag, "project_orchestration"),
+  Tool.make("writes_environment", probe).annotate(
+    ExodusToolCategoryTag,
+    "appearance_and_environment",
+  ),
 );
 const ran = Effect.succeed({ ran: "ran" });
 const probeHandlers: McpToolAccess.Handlers<typeof ProbeToolkit.tools> = {
@@ -376,12 +381,18 @@ const linkedProbe = {
   }),
 };
 const LinkedProbeToolkit = Toolkit.make(
-  Tool.make("reads", linkedProbe),
-  Tool.make("writes", linkedProbe),
-  Tool.make("writes_with_capability", linkedProbe),
-  Tool.make("writes_threads", linkedProbe),
-  Tool.make("starts_threads", linkedProbe),
-  Tool.make("writes_environment", linkedProbe),
+  Tool.make("reads", linkedProbe).annotate(ExodusToolCategoryTag, "conversation_core"),
+  Tool.make("writes", linkedProbe).annotate(ExodusToolCategoryTag, "project_orchestration"),
+  Tool.make("writes_with_capability", linkedProbe).annotate(
+    ExodusToolCategoryTag,
+    "project_orchestration",
+  ),
+  Tool.make("writes_threads", linkedProbe).annotate(ExodusToolCategoryTag, "project_orchestration"),
+  Tool.make("starts_threads", linkedProbe).annotate(ExodusToolCategoryTag, "project_orchestration"),
+  Tool.make("writes_environment", linkedProbe).annotate(
+    ExodusToolCategoryTag,
+    "appearance_and_environment",
+  ),
 );
 /** Runs here, and tells whether `environmentId` reached the handler. */
 const ranHere = <P extends object>(params: P) =>
@@ -462,10 +473,9 @@ it.effect.each([
 it.effect("refuses a linked environment to a tool that acts as its calling thread", () =>
   Effect.gen(function* () {
     const CallerToolkit = Toolkit.make(
-      Tool.make("acts_as_caller", linkedProbe).annotate(
-        McpSchema.EnabledWhen,
-        McpInvocationContext.hiddenFromOutsideClients,
-      ),
+      Tool.make("acts_as_caller", linkedProbe)
+        .annotate(ExodusToolCategoryTag, "project_orchestration")
+        .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients),
     );
     const built = yield* Layer.build(
       McpToolAccess.HandlersLayer.layer(
@@ -497,7 +507,9 @@ it.effect.each(["reads_as_caller", "acts_as_caller"] as const)(
 
 it.effect("refuses to build a thread-bound tool that outside clients would be offered", () =>
   Effect.gen(function* () {
-    const CallerToolkit = Toolkit.make(Tool.make("reads_as_caller", probe));
+    const CallerToolkit = Toolkit.make(
+      Tool.make("reads_as_caller", probe).annotate(ExodusToolCategoryTag, "project_orchestration"),
+    );
     const built = yield* Layer.build(
       McpToolAccess.HandlersLayer.layer(
         McpToolAccess.toLayer(CallerToolkit, {

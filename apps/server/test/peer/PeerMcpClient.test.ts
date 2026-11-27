@@ -21,6 +21,7 @@ import { Tool, Toolkit } from "effect/ai";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
+import { ExodusToolCategoryTag } from "../../src/exodus/tool-policy/toolExposurePolicy.ts";
 import * as McpHttpServer from "../../src/mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../../src/mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../src/mcp/McpToolAccess.ts";
@@ -34,18 +35,18 @@ const toolkit = Toolkit.make(
     description: "Returns this request's mode limits.",
     success: Result,
     dependencies: [McpInvocationContext.McpInvocationContext],
-  }),
+  }).annotate(ExodusToolCategoryTag, "project_orchestration"),
   Tool.make("hold", {
     description: "Holds a tool request open.",
     success: Result,
     dependencies: [McpInvocationContext.McpInvocationContext],
-  }),
+  }).annotate(ExodusToolCategoryTag, "project_orchestration"),
   Tool.make("refuse", {
     description: "Refuses the call.",
     success: Result,
     failure: OrchestratorMcpFailure,
     failureMode: "return",
-  }),
+  }).annotate(ExodusToolCategoryTag, "project_orchestration"),
 );
 
 /** One `probe` call to a linked peer at a remote address, answered by `http`. */
@@ -102,7 +103,7 @@ const senderToolkit = Toolkit.make(
     description: "Returns the thread this request is made for.",
     success: Schema.Struct({ senderThread: Schema.NullOr(OrchestrationV2LinkedSender) }),
     dependencies: [McpInvocationContext.McpInvocationContext],
-  }),
+  }).annotate(ExodusToolCategoryTag, "project_orchestration"),
 );
 
 it.effect("tells the peer which thread a call is made for", () =>

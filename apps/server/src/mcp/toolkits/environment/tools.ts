@@ -9,6 +9,7 @@ import {
 } from "@exodus/contracts";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
+import { ExodusToolCategoryTag } from "../../../exodus/tool-policy/toolExposurePolicy.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/commit/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/threads/ThreadManagementService.ts";
@@ -52,7 +53,8 @@ const EnvironmentReadTool = Tool.make("exodus_environment_read", {
   }),
 })
   .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false);
+  .annotate(Tool.Destructive, false)
+  .annotate(ExodusToolCategoryTag, "appearance_and_environment");
 const EnvironmentPreferencesTool = Tool.make("exodus_environment_preferences_update", {
   ...shared,
   description:
@@ -66,5 +68,7 @@ const EnvironmentPreferencesTool = Tool.make("exodus_environment_preferences_upd
     sourceControlWritingStyle: ServerSettingsPatch.fields.sourceControlWritingStyle,
   }),
   success: Schema.Struct(PreferenceFields),
-}).annotate(Tool.Destructive, true);
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(ExodusToolCategoryTag, "appearance_and_environment");
 export const EnvironmentToolkit = Toolkit.make(EnvironmentReadTool, EnvironmentPreferencesTool);

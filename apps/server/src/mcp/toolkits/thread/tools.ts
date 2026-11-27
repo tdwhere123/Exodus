@@ -25,6 +25,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
+import { ExodusToolCategoryTag } from "../../../exodus/tool-policy/toolExposurePolicy.ts";
 import * as ThreadSearch from "../../../orchestration-v2/streams/ThreadSearch.ts";
 import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/threads/ThreadManagementService.ts";
@@ -63,7 +64,8 @@ const ThreadOrganizeTool = Tool.make("exodus_thread_organize", {
 })
   .annotate(Tool.Title, "Organize a thread")
   .annotate(Tool.Strict, true)
-  .annotate(Tool.Destructive, true);
+  .annotate(Tool.Destructive, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration");
 
 const commandTool = {
   success: OrchestrationV2DispatchCommandResult,
@@ -102,7 +104,9 @@ const QueueTool = Tool.make("exodus_queue", {
     queueEntry,
     OrchestrationV2DispatchCommandResult,
   ]),
-}).annotate(Tool.Destructive, true);
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration");
 
 const question = Schema.Struct({
   id: Schema.String,
@@ -139,7 +143,8 @@ const PendingRequestTool = Tool.make("exodus_pending_request", {
   ]),
 })
   .annotate(Tool.Destructive, true)
-  .annotate(Tool.OpenWorld, true);
+  .annotate(Tool.OpenWorld, true)
+  .annotate(ExodusToolCategoryTag, "conversation_core");
 
 const threadConfiguration = Schema.Struct({
   threadId: ThreadId,
@@ -157,7 +162,9 @@ const ThreadConfigureTool = Tool.make("exodus_thread_configure", {
     modelSelection: Schema.optional(ModelSelection),
   }),
   success: Schema.Union([threadConfiguration, OrchestrationV2DispatchCommandResult]),
-}).annotate(Tool.Destructive, true);
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration");
 
 const ThreadTransferTool = Tool.make("exodus_thread_transfer", {
   ...commandTool,
@@ -184,7 +191,9 @@ const ThreadTransferTool = Tool.make("exodus_thread_transfer", {
       ),
     }),
   ]),
-}).annotate(Tool.Destructive, true);
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration");
 
 const ThreadSearchTool = Tool.make("exodus_thread_search", {
   ...commandTool,
@@ -212,7 +221,8 @@ const ThreadSearchTool = Tool.make("exodus_thread_search", {
   dependencies: [...commandTool.dependencies, ThreadSearch.ThreadSearch],
 })
   .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false);
+  .annotate(Tool.Destructive, false)
+  .annotate(ExodusToolCategoryTag, "project_orchestration");
 
 const ScheduledTaskRunTool = Tool.make("run_scheduled_task_now", {
   ...commandTool,
@@ -234,7 +244,8 @@ const ScheduledTaskRunTool = Tool.make("run_scheduled_task_now", {
   dependencies: [...commandTool.dependencies, ScheduledTaskService.ScheduledTaskService],
 })
   .annotate(Tool.Destructive, true)
-  .annotate(Tool.OpenWorld, true);
+  .annotate(Tool.OpenWorld, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration");
 
 const SubmitOutputTool = Tool.make("exodus_submit_output", {
   ...commandTool,
@@ -247,6 +258,7 @@ const SubmitOutputTool = Tool.make("exodus_submit_output", {
   // It writes only the caller's own run, so a read-only or plan-mode agent can still answer.
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
+  .annotate(ExodusToolCategoryTag, "conversation_core")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 export const ThreadToolkit = Toolkit.make(

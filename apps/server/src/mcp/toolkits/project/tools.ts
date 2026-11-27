@@ -37,6 +37,7 @@ import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/threads/ThreadManagementService.ts";
 import * as SourceControlRepositoryService from "../../../sourceControl/SourceControlRepositoryService.ts";
+import { ExodusToolCategoryTag } from "../../../exodus/tool-policy/toolExposurePolicy.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
@@ -66,7 +67,8 @@ const ProjectListTool = Tool.make("exodus_project_list", {
   }),
 })
   .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false);
+  .annotate(Tool.Destructive, false)
+  .annotate(ExodusToolCategoryTag, "project_repository");
 const ProjectReadTool = Tool.make("exodus_project_read", {
   ...shared,
   description: "Read one project: workspace and saved scripts.",
@@ -76,7 +78,8 @@ const ProjectReadTool = Tool.make("exodus_project_read", {
   }),
 })
   .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false);
+  .annotate(Tool.Destructive, false)
+  .annotate(ExodusToolCategoryTag, "project_repository");
 const ProjectCreateTool = Tool.make("exodus_project_create", {
   ...shared,
   description:
@@ -88,7 +91,9 @@ const ProjectCreateTool = Tool.make("exodus_project_create", {
   }),
   success: Schema.Struct({ ...Project.fields, commitError: Schema.optional(Schema.String) }),
   dependencies: [...shared.dependencies, ManagedProjectFolders.ManagedProjectFolders],
-}).annotate(Tool.Destructive, true);
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(ExodusToolCategoryTag, "project_repository");
 const ProjectUpdateTool = Tool.make("exodus_project_update", {
   ...shared,
   description: "Update one project's settings. Omitted fields are unchanged.",
@@ -97,7 +102,9 @@ const ProjectUpdateTool = Tool.make("exodus_project_update", {
     projectId: ProjectId,
     ...ProjectUpdatePayload.fields,
   }),
-}).annotate(Tool.Destructive, true);
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(ExodusToolCategoryTag, "project_repository");
 const ProjectDeleteTool = Tool.make("exodus_project_delete", {
   ...shared,
   description: "Delete one project. Nonempty needs `force: true`. Folder on disk stays.",
@@ -111,7 +118,9 @@ const ProjectDeleteTool = Tool.make("exodus_project_delete", {
     ProjectCloneTracker.ProjectCloneTracker,
     ManagedProjectFolders.ManagedProjectFolders,
   ],
-}).annotate(Tool.Destructive, true);
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(ExodusToolCategoryTag, "project_repository");
 const ProjectCloneTool = Tool.make("exodus_project_clone", {
   ...shared,
   description:
@@ -127,7 +136,8 @@ const ProjectCloneTool = Tool.make("exodus_project_clone", {
   ],
 })
   .annotate(Tool.Destructive, true)
-  .annotate(Tool.OpenWorld, true);
+  .annotate(Tool.OpenWorld, true)
+  .annotate(ExodusToolCategoryTag, "project_repository");
 const ThreadLaunchTool = Tool.make("exodus_thread_launch", {
   ...shared,
   description:
@@ -191,7 +201,8 @@ const ThreadLaunchTool = Tool.make("exodus_thread_launch", {
   ],
 })
   .annotate(Tool.Destructive, true)
-  .annotate(Tool.OpenWorld, true);
+  .annotate(Tool.OpenWorld, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration");
 
 export const ProjectToolkit = Toolkit.make(
   ThreadLaunchTool,

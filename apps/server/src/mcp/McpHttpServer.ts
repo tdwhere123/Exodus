@@ -12,12 +12,16 @@ import * as ExecutionPermitHttp from "../exodus/authorization/ExecutionPermitHtt
 import { layer as layerExodusHandlers } from "../exodus/mcp/handlers.ts";
 import { ExodusToolkit } from "../exodus/mcp/tools.ts";
 import {
+  buildToolCatalog,
   EXODUS_DIRECT_TOOLS_HEADER,
   isExodusExecutionKind,
   isToolCallableByPolicy,
   isToolListedByPolicy,
   listDirectToolNamesForSession,
   parseMcpToolExposureMode,
+  TOOL_SEARCH_NAME,
+  validateToolCatalogEntry,
+  type ExodusToolCatalog,
   type ToolExposureSessionContext,
 } from "../exodus/tool-policy/toolExposurePolicy.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
@@ -81,6 +85,71 @@ export {
   PreviewScreenshotSaveError,
 } from "./transport/previewSnapshot.ts";
 
+const isToolEnabledInCurrentRequest = (annotations: Context.Context<never>): boolean => {
+  const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);
+  return enabledWhen === undefined || enabledWhen({ protocolVersion: "", capabilities: {} });
+};
+
+const cachedServerCatalogs = new WeakMap<
+  McpServer.McpServer["Service"],
+  {
+    readonly registeredTools: ReadonlyArray<McpServer.McpServer["Service"]["tools"][number]>;
+    readonly catalog: ExodusToolCatalog;
+  }
+>();
+
+const getValidatedServerToolCatalog = (
+  server: McpServer.McpServer["Service"],
+): ExodusToolCatalog => {
+  const currentTools = server.tools;
+  const cached = cachedServerCatalogs.get(server);
+  if (
+    cached !== undefined &&
+    cached.registeredTools.length === currentTools.length &&
+    cached.registeredTools.every((entry, index) => entry === currentTools[index])
+  ) {
+    return cached.catalog;
+  }
+  const snapshot = [...currentTools];
+  const catalog = buildToolCatalog(
+    snapshot.map(({ tool, annotations }) => ({
+      name: tool.name,
+      description: tool.description ?? "",
+      annotations,
+    })),
+  );
+  cachedServerCatalogs.set(server, { registeredTools: snapshot, catalog });
+  return catalog;
+};
+
+const withValidatedToolRegistration = Effect.fn("McpHttpServer.withValidatedToolRegistration")(
+  function* <A, E, R>(registration: Effect.Effect<A, E, R>) {
+    const server = yield* McpServer.McpServer;
+    const validatedServer = McpServer.McpServer.of({
+      ...server,
+      addTool: Effect.fn("McpHttpServer.validatedAddTool")((options) => {
+        try {
+          const existingNames = new Set(server.tools.map(({ tool }) => tool.name));
+          validateToolCatalogEntry(existingNames, {
+            name: options.tool.name,
+            description: options.tool.description ?? "",
+            annotations: options.annotations,
+          });
+        } catch (error) {
+          return Effect.die(error);
+        }
+        return server.addTool(options);
+      }),
+    });
+    return yield* registration.pipe(Effect.provideService(McpServer.McpServer, validatedServer));
+  },
+);
+
+const validatedImageToolRegistration = <Tools extends Record<string, Tool.Any>, A, E, R, EX, RX>(
+  register: Effect.Effect<A, E, R>,
+  handlers: McpToolAccess.HandlersLayer<Tools, EX, RX>,
+) => imageToolRegistration(withValidatedToolRegistration(register), handlers);
+
 /** `McpServer.registerToolkit` advertises the full codec schema; agents get the compact one. */
 const withAdvertisedSchemas = Effect.fn("McpHttpServer.withAdvertisedSchemas")(function* <
   Tools extends Record<string, Tool.Any>,
@@ -132,9 +201,24 @@ export const toolkitRegistration = <Tools extends Record<string, Tool.Any>, EX, 
   handlers: McpToolAccess.HandlersLayer<Tools, EX, RX>,
 ) =>
   Layer.effectDiscard(
-    withToolSpans(
-      withAdvertisedSchemas(toolkit, McpServer.registerToolkit(decodeAsAdvertised(toolkit))),
-    ),
+    Effect.suspend(() => {
+      try {
+        buildToolCatalog(
+          Object.values(toolkit.tools).map((tool) => ({
+            name: tool.name,
+            description: Tool.getDescription(tool),
+            annotations: tool.annotations,
+          })),
+        );
+      } catch (error) {
+        return Effect.die(error);
+      }
+      return withValidatedToolRegistration(
+        withToolSpans(
+          withAdvertisedSchemas(toolkit, McpServer.registerToolkit(decodeAsAdvertised(toolkit))),
+        ),
+      );
+    }),
   ).pipe(
     Layer.provide(
       provideRegistrationServices<
@@ -147,7 +231,7 @@ export const toolkitRegistration = <Tools extends Record<string, Tool.Any>, EX, 
 
 export const layerHtmlToolkit = Layer.mergeAll(
   toolkitRegistration(HtmlRenderToolkit, HtmlHandlers.layerRender),
-  imageToolRegistration(registerHtmlPreview(), HtmlHandlers.layerPreview),
+  validatedImageToolRegistration(registerHtmlPreview(), HtmlHandlers.layerPreview),
 ).pipe(Layer.provide(HtmlRender.layer));
 
 const layerPreviewStandardToolkitRegistration = toolkitRegistration(
@@ -155,7 +239,7 @@ const layerPreviewStandardToolkitRegistration = toolkitRegistration(
   PreviewHandlers.layerStandard,
 );
 
-const layerPreviewSnapshotRegistration = imageToolRegistration(
+const layerPreviewSnapshotRegistration = validatedImageToolRegistration(
   registerPreviewSnapshot(),
   PreviewHandlers.layerSnapshot,
 );
@@ -214,7 +298,7 @@ const layerDeviceStandardToolkitRegistration = toolkitRegistration(
   DeviceHandlers.layerStandard,
 );
 
-const layerDeviceScreenshotRegistration = imageToolRegistration(
+const layerDeviceScreenshotRegistration = validatedImageToolRegistration(
   registerDeviceScreenshot(),
   DeviceHandlers.layerScreenshot,
 );
@@ -244,15 +328,19 @@ export const layerInProcessMcpServer = McpServer.middleware<{
 ).pipe(Layer.provideMerge(McpServer.McpServer.layer));
 
 const layerExecutionToolCeiling = McpServer.visibility(
-  Effect.fnUntraced(function* ({ method, target }: McpServer.MiddlewareOptions) {
-    if (method !== "tools/list" && method !== "tools/call") return true;
-    const scope = Option.getOrUndefined(
-      yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
-    );
-    const session = yield* McpToolExposure.resolveInvocationPolicySession(scope, {
-      deferredToolSearchEnabled: true,
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    // Untraced: runs once per tool on every tools/list and tools/call check.
+    return Effect.fnUntraced(function* ({ method, target }: McpServer.MiddlewareOptions) {
+      if (method !== "tools/list" && method !== "tools/call") return true;
+      const scope = Option.getOrUndefined(
+        yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+      );
+      const session = yield* McpToolExposure.resolveToolExposureSession(scope, {
+        deferredToolSearchEnabled: true,
+      });
+      return isToolCallableByPolicy(getValidatedServerToolCatalog(server), session, target);
     });
-    return isToolCallableByPolicy(session, target);
   }),
   { global: true },
 );
@@ -291,24 +379,21 @@ const layerToolExposure = Layer.effect(
   McpToolExposure.McpToolExposure,
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
-    return McpToolExposure.make(
-      () =>
-        server.tools
-          // Search finds only what this caller could list; these predicates read the request's scope.
-          .filter(({ annotations }) => {
-            const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);
-            return (
-              enabledWhen === undefined || enabledWhen({ protocolVersion: "", capabilities: {} })
-            );
-          })
-          .map(({ tool }) => ({ name: tool.name, description: tool.description ?? "" })),
-      () => server.notifications["notifications/tools/list_changed"]({}),
-    );
+    return McpToolExposure.createToolExposureService({
+      getCatalog: () => getValidatedServerToolCatalog(server),
+      // Search finds only what this caller could list; these predicates read the request's scope.
+      isToolEnabledForRequest: (toolName) => {
+        const registered = server.tools.find(({ tool }) => tool.name === toolName);
+        return registered !== undefined && isToolEnabledInCurrentRequest(registered.annotations);
+      },
+      announceListChanged: () => server.notifications["notifications/tools/list_changed"]({}),
+    });
   }),
 );
 
 const attachDirectToolsHeaderIfHttp = (
   server: McpServer.McpServer["Service"],
+  catalog: ExodusToolCatalog,
   taggedRequests: WeakSet<object>,
   session: ToolExposureSessionContext,
 ) =>
@@ -319,12 +404,9 @@ const attachDirectToolsHeaderIfHttp = (
     if (request === undefined || taggedRequests.has(request)) return;
     taggedRequests.add(request);
     const eligibleNames = server.tools
-      .filter(({ annotations }) => {
-        const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);
-        return enabledWhen === undefined || enabledWhen({ protocolVersion: "", capabilities: {} });
-      })
+      .filter(({ annotations }) => isToolEnabledInCurrentRequest(annotations))
       .map(({ tool }) => tool.name);
-    const directNames = listDirectToolNamesForSession(session, eligibleNames);
+    const directNames = listDirectToolNamesForSession(catalog, session, eligibleNames);
     HttpEffect.appendPreResponseHandlerUnsafe(fiber.context, (_req, response) =>
       Effect.succeed(
         HttpServerResponse.setHeader(response, EXODUS_DIRECT_TOOLS_HEADER, directNames.join(",")),
@@ -348,11 +430,12 @@ const layerDeferredListing = McpServer.visibility(
         yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
       );
       const mode = parseMcpToolExposureMode(headers[MCP_TOOL_EXPOSURE_HEADER]);
-      const session = yield* McpToolExposure.resolveInvocationPolicySession(scope, {
+      const session = yield* McpToolExposure.resolveToolExposureSession(scope, {
         deferredToolSearchEnabled: mode === "deferred" || mode === "catalog",
       });
+      const catalog = getValidatedServerToolCatalog(server);
       if (mode === "catalog" || mode === "direct") {
-        yield* attachDirectToolsHeaderIfHttp(server, taggedDirectHeaderRequests, session);
+        yield* attachDirectToolsHeaderIfHttp(server, catalog, taggedDirectHeaderRequests, session);
       }
       const providerSessionId = scope?.thread?.providerSessionId;
       if (
@@ -360,11 +443,11 @@ const layerDeferredListing = McpServer.visibility(
         providerSessionId === undefined &&
         !isExodusExecutionKind(session.kind)
       ) {
-        return target !== McpToolExposure.TOOL_SEARCH;
+        return target !== TOOL_SEARCH_NAME;
       }
       const isDeferredLoaded =
-        providerSessionId !== undefined && exposure.isLoaded(providerSessionId, target);
-      return isToolListedByPolicy(session, target, { mode, isDeferredLoaded });
+        providerSessionId !== undefined && exposure.isToolLoaded(providerSessionId, target);
+      return isToolListedByPolicy(catalog, session, target, { mode, isDeferredLoaded });
     });
   }),
   { global: true },

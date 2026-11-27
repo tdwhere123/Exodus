@@ -2,10 +2,14 @@ import { OrchestratorMcpFailure } from "@exodus/contracts";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
+import {
+  ExodusToolCategoryTag,
+  TOOL_SEARCH_NAME,
+} from "../../../exodus/tool-policy/toolExposurePolicy.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolExposure from "../../McpToolExposure.ts";
 
-const ToolSearchTool = Tool.make(McpToolExposure.TOOL_SEARCH, {
+const ToolSearchTool = Tool.make(TOOL_SEARCH_NAME, {
   description:
     "Load Exodus tools you do not have yet, then call them by name. Search by name or purpose: threads (exodus_thread_*), projects (exodus_project_*), worktrees, preview_* browser, device_*, html_preview/html_render, schedule_task, pull requests and guides, attachments, request_secret, environment links. Exact names work too.",
   parameters: Schema.Struct({ query: Schema.String.check(Schema.isMaxLength(500)) }),
@@ -18,6 +22,7 @@ const ToolSearchTool = Tool.make(McpToolExposure.TOOL_SEARCH, {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
+  .annotate(ExodusToolCategoryTag, "discovery")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 export const ToolSearchToolkit = Toolkit.make(ToolSearchTool);

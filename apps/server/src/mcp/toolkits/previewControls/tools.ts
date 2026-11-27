@@ -8,6 +8,7 @@ import {
 } from "@exodus/contracts";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
+import { ExodusToolCategoryTag } from "../../../exodus/tool-policy/toolExposurePolicy.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/threads/ThreadManagementService.ts";
 import * as PreviewManager from "../../../preview/Manager.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
@@ -38,6 +39,7 @@ const PreviewListTool = Tool.make("exodus_preview_list", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
+  .annotate(ExodusToolCategoryTag, "project_preview")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 const PreviewCloseTool = Tool.make("exodus_preview_close", {
   ...shared,
@@ -47,5 +49,6 @@ const PreviewCloseTool = Tool.make("exodus_preview_close", {
   success: Schema.Struct({}),
 })
   .annotate(Tool.Destructive, true)
+  .annotate(ExodusToolCategoryTag, "project_preview")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 export const PreviewControlsToolkit = Toolkit.make(PreviewListTool, PreviewCloseTool);

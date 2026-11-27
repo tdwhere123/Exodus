@@ -14,6 +14,7 @@ import * as Path from "effect/Path";
 import * as ServerConfig from "../../../config.ts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
+import { ExodusToolCategoryTag } from "../../../exodus/tool-policy/toolExposurePolicy.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as DeviceService from "../../../device/DeviceService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/threads/ThreadManagementService.ts";
@@ -46,6 +47,7 @@ const DeviceListTool = Tool.make("device_list", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false)
+  .annotate(ExodusToolCategoryTag, "project_device")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const DeviceOpenTool = Tool.make("device_open", {
@@ -68,6 +70,7 @@ const DeviceOpenTool = Tool.make("device_open", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, true)
+  .annotate(ExodusToolCategoryTag, "project_device")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 export const DeviceScreenshotTool = Tool.make("device_screenshot", {
@@ -83,6 +86,7 @@ export const DeviceScreenshotTool = Tool.make("device_screenshot", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, true)
+  .annotate(ExodusToolCategoryTag, "project_device")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const DeviceCloseTool = Tool.make("device_close", {
@@ -98,6 +102,7 @@ const DeviceCloseTool = Tool.make("device_close", {
   .annotate(Tool.Destructive, true)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, true)
+  .annotate(ExodusToolCategoryTag, "project_device")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 export const DeviceStandardToolkit = Toolkit.make(DeviceListTool, DeviceOpenTool, DeviceCloseTool);

@@ -3,6 +3,10 @@ import { SEND_TO_USER_MAX_LENGTH, SEND_TO_USER_TOOL_NAME } from "@exodus/shared/
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
+import {
+  ExodusToolCategoryTag,
+  ExodusToolExposureHintsTag,
+} from "../../../exodus/tool-policy/toolExposurePolicy.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/threads/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
@@ -33,6 +37,8 @@ const SendToUserTool = Tool.make(SEND_TO_USER_TOOL_NAME, {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, false)
+  .annotate(ExodusToolCategoryTag, "conversation_core")
+  .annotate(ExodusToolExposureHintsTag, { allowEphemeralWorker: false })
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients)
   // Anthropic clients defer MCP tools behind ToolSearch; declare alwaysLoad from the first request.
   .annotate(Tool.Meta, { "anthropic/alwaysLoad": true });

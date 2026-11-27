@@ -2,27 +2,23 @@ import { CreateBotsToolName } from "@exodus/contracts/exodus";
 import { isExodusMcpToolAllowed } from "@exodus/provider-pi/server/toolCeiling";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Result from "effect/Result";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 
 import * as SourceAuthorization from "../exodus/authorization/SourceAuthorization.ts";
 import {
-  NATIVE_DIRECT_TOOLS,
   TOOL_SEARCH_NAME,
+  type ExodusToolCatalog,
+  type ExodusToolCatalogEntry,
   type ToolExposureSessionContext,
 } from "../exodus/tool-policy/toolExposurePolicy.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
-
-export const TOOL_SEARCH = TOOL_SEARCH_NAME;
-
-/** Fallback direct set for legacy native threads in deferring mode. */
-const DIRECT_TOOLS: ReadonlySet<string> = new Set([...NATIVE_DIRECT_TOOLS, TOOL_SEARCH]);
 
 const MAX_RESULTS = 10;
 // Sessions that ended are never reported here, so keep only the newest.
 const MAX_SESSIONS = 256;
 
-export interface ListedTool {
+export interface SearchableToolSummary {
   readonly name: string;
   readonly description: string;
 }
@@ -30,14 +26,15 @@ export interface ListedTool {
 export class McpToolExposure extends Context.Service<
   McpToolExposure,
   {
+    readonly getCatalog: () => ExodusToolCatalog;
     /** Finds tools for the query and lists them to the session from now on. */
-    readonly search: (
+    readonly searchDeferredTools: (
       providerSessionId: string,
       query: string,
-      allows?: (name: string) => boolean,
-    ) => Effect.Effect<ReadonlyArray<ListedTool>>;
-    readonly isLoaded: (providerSessionId: string, tool: string) => boolean;
-    readonly isListed: (providerSessionId: string, tool: string) => boolean;
+      allows?: (entry: ExodusToolCatalogEntry) => boolean,
+    ) => Effect.Effect<ReadonlyArray<SearchableToolSummary>>;
+    readonly isToolLoaded: (providerSessionId: string, toolName: string) => boolean;
+    readonly isToolListed: (providerSessionId: string, toolName: string) => boolean;
   }
 >()("@exodus/server/mcp/McpToolExposure") {}
 
@@ -59,7 +56,7 @@ const resolvedBaseSessions = new WeakMap<
   ResolvedBaseSession
 >();
 
-const resolveProtectedBaseSession = Effect.fnUntraced(function* (
+const resolveAuthorizedExecutionBaseSession = Effect.fnUntraced(function* (
   scope: McpInvocationContext.McpInvocationScope,
 ): Effect.fn.Return<ResolvedBaseSession> {
   const cached = resolvedBaseSessions.get(scope);
@@ -86,7 +83,9 @@ const resolveProtectedBaseSession = Effect.fnUntraced(function* (
   }
   let hasActiveProjectGrant = false;
   if (liveCaller.projectId !== null) {
-    const grant = yield* Effect.result(sourceAuth.authorizeProjectAccess(liveCaller, liveCaller.projectId));
+    const grant = yield* Effect.result(
+      sourceAuth.authorizeProjectAccess(liveCaller, liveCaller.projectId),
+    );
     if (Result.isFailure(grant)) return FAIL_CLOSED_BASE_SESSION;
     hasActiveProjectGrant = grant.success.decision === "allow";
   }
@@ -103,7 +102,7 @@ const resolveProtectedBaseSession = Effect.fnUntraced(function* (
   return resolved;
 });
 
-export const resolveInvocationPolicySession = Effect.fnUntraced(function* (
+export const resolveToolExposureSession = Effect.fnUntraced(function* (
   scope: McpInvocationContext.McpInvocationScope | undefined,
   options: { readonly deferredToolSearchEnabled: boolean },
 ): Effect.fn.Return<ToolExposureSessionContext> {
@@ -127,16 +126,16 @@ export const resolveInvocationPolicySession = Effect.fnUntraced(function* (
       allowedToolIds: scope.executionToolIds,
     };
   }
-  const base = yield* resolveProtectedBaseSession(scope);
+  const base = yield* resolveAuthorizedExecutionBaseSession(scope);
   return {
     ...base,
     deferredToolSearchEnabled: options.deferredToolSearchEnabled,
   };
 });
 
-const score = (tool: ListedTool, terms: ReadonlyArray<string>) => {
-  const name = tool.name.toLowerCase();
-  const description = tool.description.toLowerCase();
+const scoreToolSearchMatch = (entry: ExodusToolCatalogEntry, terms: ReadonlyArray<string>) => {
+  const name = entry.name.toLowerCase();
+  const description = entry.description.toLowerCase();
   let total = 0;
   for (const term of terms) {
     if (term === name) total += 100;
@@ -146,48 +145,63 @@ const score = (tool: ListedTool, terms: ReadonlyArray<string>) => {
   return total;
 };
 
-export const make = (
-  tools: () => ReadonlyArray<ListedTool>,
-  announceListChanged: () => Effect.Effect<void>,
-) => {
-  const loaded = new Map<string, Set<string>>();
-  const load = (providerSessionId: string, names: ReadonlyArray<string>) => {
-    const listed = loaded.get(providerSessionId) ?? new Set<string>();
-    loaded.delete(providerSessionId);
-    loaded.set(providerSessionId, listed);
-    for (const name of names) listed.add(name);
-    for (const oldest of loaded.keys()) {
-      if (loaded.size <= MAX_SESSIONS) break;
-      loaded.delete(oldest);
+export const createToolExposureService = (options: {
+  readonly getCatalog: () => ExodusToolCatalog;
+  readonly isToolEnabledForRequest?: (toolName: string) => boolean;
+  readonly announceListChanged: () => Effect.Effect<void>;
+}) => {
+  const loadedToolsBySession = new Map<string, Set<string>>();
+  const recordLoadedToolsForSession = (
+    providerSessionId: string,
+    toolNames: ReadonlyArray<string>,
+  ) => {
+    const listed = loadedToolsBySession.get(providerSessionId) ?? new Set<string>();
+    loadedToolsBySession.delete(providerSessionId);
+    loadedToolsBySession.set(providerSessionId, listed);
+    for (const name of toolNames) listed.add(name);
+    for (const oldest of loadedToolsBySession.keys()) {
+      if (loadedToolsBySession.size <= MAX_SESSIONS) break;
+      loadedToolsBySession.delete(oldest);
     }
   };
-  const isLoaded = (providerSessionId: string, tool: string) =>
-    loaded.get(providerSessionId)?.has(tool) === true;
+  const isToolLoaded = (providerSessionId: string, toolName: string) =>
+    loadedToolsBySession.get(providerSessionId)?.has(toolName) === true;
 
   return McpToolExposure.of({
-    search: Effect.fn("McpToolExposure.search")(function* (providerSessionId, query, allows) {
-      const terms = query
-        .toLowerCase()
-        .split(/[^a-z0-9_]+/u)
-        .filter(Boolean);
-      const found = tools()
-        .filter((tool) => tool.name !== TOOL_SEARCH && (allows?.(tool.name) ?? true))
-        .map((tool) => ({ tool, score: score(tool, terms) }))
-        .filter((match) => match.score > 0)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, MAX_RESULTS)
-        .map((match) => match.tool);
-      if (found.length > 0) {
-        load(
-          providerSessionId,
-          found.map((tool) => tool.name),
-        );
-        yield* announceListChanged();
-      }
-      return found;
-    }),
-    isLoaded,
-    isListed: (providerSessionId, tool) =>
-      DIRECT_TOOLS.has(tool) || isLoaded(providerSessionId, tool),
+    getCatalog: options.getCatalog,
+    searchDeferredTools: Effect.fn("McpToolExposure.searchDeferredTools")(
+      function* (providerSessionId, query, allows) {
+        const terms = query
+          .toLowerCase()
+          .split(/[^a-z0-9_]+/u)
+          .filter(Boolean);
+        const catalog = options.getCatalog();
+        const found = catalog.entries
+          .filter(
+            (entry) =>
+              entry.name !== TOOL_SEARCH_NAME &&
+              (options.isToolEnabledForRequest?.(entry.name) ?? true) &&
+              (allows?.(entry) ?? true),
+          )
+          .map((entry) => ({ entry, score: scoreToolSearchMatch(entry, terms) }))
+          .filter((match) => match.score > 0)
+          .sort((a, b) => b.score - a.score)
+          .slice(0, MAX_RESULTS)
+          .map(({ entry }) => ({ name: entry.name, description: entry.description }));
+        if (found.length > 0) {
+          recordLoadedToolsForSession(
+            providerSessionId,
+            found.map((tool) => tool.name),
+          );
+          yield* options.announceListChanged();
+        }
+        return found;
+      },
+    ),
+    isToolLoaded,
+    isToolListed: (providerSessionId, toolName) =>
+      toolName === TOOL_SEARCH_NAME ||
+      options.getCatalog().byName.get(toolName)?.nativeDirect === true ||
+      isToolLoaded(providerSessionId, toolName),
   });
 };

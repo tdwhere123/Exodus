@@ -34,6 +34,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 
+import { ExodusToolCategoryTag } from "../../src/exodus/tool-policy/toolExposurePolicy.ts";
 import * as ServerConfig from "../../src/config.ts";
 import * as McpHttpServer from "../../src/mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../../src/mcp/McpInvocationContext.ts";
@@ -83,7 +84,10 @@ const rootNode = NodeId.make("node:laptop:root");
 
 /** The box needs no tools of its own: linking only signs in to its /mcp. */
 const NoTools = Toolkit.make(
-  Tool.make("noop", { success: Schema.Struct({}), failure: OrchestratorMcpFailure }),
+  Tool.make("noop", { success: Schema.Struct({}), failure: OrchestratorMcpFailure }).annotate(
+    ExodusToolCategoryTag,
+    "project_orchestration",
+  ),
 );
 const serveBox = servePeer(
   box,

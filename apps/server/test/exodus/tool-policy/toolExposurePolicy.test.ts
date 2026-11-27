@@ -1,16 +1,42 @@
 import { ProjectId } from "@exodus/contracts";
-import { describe, expect, it } from "@effect/vitest";
 import { resolvePiToolCeiling } from "@exodus/provider-pi/server/toolCeiling";
+import { describe, expect, it } from "@effect/vitest";
+import { Schema } from "effect";
+import { Tool } from "effect/ai";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 
 import { ExodusToolkit } from "../../../src/exodus/mcp/tools.ts";
+import {
+  buildToolCatalog,
+  EXODUS_TOOL_CATEGORIES,
+  ExodusToolCategoryTag,
+  ExodusToolExposureHintsTag,
+  getCatalogToolCategory,
+  isToolCallableByPolicy,
+  isToolListedByPolicy,
+  isToolSearchableByPolicy,
+  isValidExodusToolCategory,
+  listDirectToolNamesForSession,
+  parseMcpToolExposureMode,
+  readDeclaredExodusToolCategory,
+  resolveToolExposureTier,
+  TOOL_SEARCH_NAME,
+  ToolCatalogValidationError,
+  validateToolCatalog,
+  type ExodusToolCategory,
+  type ExodusToolRegistrationDescriptor,
+  type ToolExposureSessionContext,
+} from "../../../src/exodus/tool-policy/toolExposurePolicy.ts";
 import { AttachmentToolkit } from "../../../src/mcp/toolkits/attachment/tools.ts";
-import { DeviceStandardToolkit } from "../../../src/mcp/toolkits/device/tools.ts";
+import { DeviceToolkit } from "../../../src/mcp/toolkits/device/tools.ts";
 import { EnvironmentToolkit } from "../../../src/mcp/toolkits/environment/tools.ts";
-import { HtmlRenderToolkit } from "../../../src/mcp/toolkits/html/tools.ts";
+import { HtmlToolkit } from "../../../src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../../src/mcp/toolkits/issues/tools.ts";
 import { MessageToolkit } from "../../../src/mcp/toolkits/message/tools.ts";
 import { OrchestratorToolkit } from "../../../src/mcp/toolkits/orchestrator/tools.ts";
-import { PreviewStandardToolkit } from "../../../src/mcp/toolkits/preview/tools.ts";
+import { PreviewToolkit } from "../../../src/mcp/toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "../../../src/mcp/toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "../../../src/mcp/toolkits/project/tools.ts";
 import { PullRequestsToolkit } from "../../../src/mcp/toolkits/pullRequests/tools.ts";
@@ -19,42 +45,42 @@ import { ThreadToolkit } from "../../../src/mcp/toolkits/thread/tools.ts";
 import { ToolSearchToolkit } from "../../../src/mcp/toolkits/toolSearch/tools.ts";
 import { WorkflowToolkit } from "../../../src/mcp/toolkits/workflow/tools.ts";
 import { WorktreeToolkit } from "../../../src/mcp/toolkits/worktree/tools.ts";
-import {
-  classifyMcpToolCategory,
-  isToolCallableByPolicy,
-  isToolListedByPolicy,
-  isToolSearchableByPolicy,
-  listDirectToolNamesForSession,
-  parseMcpToolExposureMode,
-  resolvePolicyTier,
-  TOOL_SEARCH_NAME,
-  type ToolExposureSessionContext,
-} from "../../../src/exodus/tool-policy/toolExposurePolicy.ts";
 
 const projectId = ProjectId.make("project:policy-test");
 
-const ALL_REGISTERED_TOOLS = [
-  ...Object.keys(ExodusToolkit.tools),
-  ...Object.keys(MessageToolkit.tools),
-  ...Object.keys(HtmlRenderToolkit.tools),
-  "html_preview",
-  ...Object.keys(ToolSearchToolkit.tools),
-  ...Object.keys(OrchestratorToolkit.tools),
-  ...Object.keys(ThreadToolkit.tools),
-  ...Object.keys(WorkflowToolkit.tools),
-  ...Object.keys(AttachmentToolkit.tools),
-  ...Object.keys(ProjectToolkit.tools),
-  ...Object.keys(EnvironmentToolkit.tools),
-  ...Object.keys(ThemeToolkit.tools),
-  ...Object.keys(PreviewControlsToolkit.tools),
-  ...Object.keys(WorktreeToolkit.tools),
-  ...Object.keys(PullRequestsToolkit.tools),
-  ...Object.keys(IssuesToolkit.tools),
-  ...Object.keys(PreviewStandardToolkit.tools),
-  "preview_snapshot",
-  ...Object.keys(DeviceStandardToolkit.tools),
-  "device_screenshot",
+const ALL_PRODUCTION_TOOLKITS = [
+  ExodusToolkit,
+  MessageToolkit,
+  HtmlToolkit,
+  ToolSearchToolkit,
+  OrchestratorToolkit,
+  ThreadToolkit,
+  WorkflowToolkit,
+  AttachmentToolkit,
+  ProjectToolkit,
+  EnvironmentToolkit,
+  ThemeToolkit,
+  PreviewControlsToolkit,
+  WorktreeToolkit,
+  PullRequestsToolkit,
+  IssuesToolkit,
+  PreviewToolkit,
+  DeviceToolkit,
 ] as const;
+
+const descriptorFromTool = (tool: Tool.Any): ExodusToolRegistrationDescriptor => ({
+  name: tool.name,
+  description: Tool.getDescription(tool),
+  annotations: tool.annotations,
+});
+
+const PRODUCTION_DESCRIPTORS: ReadonlyArray<ExodusToolRegistrationDescriptor> =
+  ALL_PRODUCTION_TOOLKITS.flatMap((toolkit) =>
+    Object.values(toolkit.tools as Record<string, Tool.Any>).map(descriptorFromTool),
+  );
+
+const PRODUCTION_CATALOG = buildToolCatalog(PRODUCTION_DESCRIPTORS);
+const ALL_REGISTERED_TOOLS = PRODUCTION_CATALOG.entries.map((entry) => entry.name);
 
 const ALL_MCP_CEILING = resolvePiToolCeiling({
   allowedToolIds: ALL_REGISTERED_TOOLS.map((name) => `mcp__exodus__${name}`),
@@ -73,15 +99,106 @@ const makeSession = (
 });
 
 describe("toolExposurePolicy", () => {
-  it("explicitly classifies every MCP tool exposed by the server toolkits", () => {
-    const unclassified = ALL_REGISTERED_TOOLS.filter(
-      (name) => classifyMcpToolCategory(name) === undefined,
+  it("builds and validates the full production tool catalog from declared categories without duplicates", () => {
+    expect(PRODUCTION_CATALOG.entries.length).toBe(PRODUCTION_DESCRIPTORS.length);
+    expect(PRODUCTION_CATALOG.byName.has("html_preview")).toBe(true);
+    expect(PRODUCTION_CATALOG.byName.has("preview_snapshot")).toBe(true);
+    expect(PRODUCTION_CATALOG.byName.has("device_screenshot")).toBe(true);
+    expect(PRODUCTION_CATALOG.byName.has(TOOL_SEARCH_NAME)).toBe(true);
+
+    const declaredCategories = new Set(PRODUCTION_CATALOG.entries.map((entry) => entry.category));
+    expect(declaredCategories).toEqual(new Set(EXODUS_TOOL_CATEGORIES));
+
+    for (const toolName of ALL_REGISTERED_TOOLS) {
+      const category = getCatalogToolCategory(PRODUCTION_CATALOG, toolName);
+      expect(isValidExodusToolCategory(category)).toBe(true);
+    }
+
+    expect(getCatalogToolCategory(PRODUCTION_CATALOG, TOOL_SEARCH_NAME)).toBe("discovery");
+    expect(getCatalogToolCategory(PRODUCTION_CATALOG, "send_to_user")).toBe("conversation_core");
+    expect(getCatalogToolCategory(PRODUCTION_CATALOG, "update_self_agreement")).toBe(
+      "persona_self_write",
     );
-    expect(unclassified).toEqual([]);
+    expect(getCatalogToolCategory(PRODUCTION_CATALOG, "exodus_create_bots")).toBe("bot_management");
+    expect(getCatalogToolCategory(PRODUCTION_CATALOG, "exodus_start_worker")).toBe(
+      "worker_dispatch",
+    );
+    expect(getCatalogToolCategory(PRODUCTION_CATALOG, "delegate_task")).toBe(
+      "project_orchestration",
+    );
+    expect(PRODUCTION_CATALOG.byName.get("delegate_task")?.nativeDirect).toBe(true);
+    expect(PRODUCTION_CATALOG.byName.get("send_to_user")?.allowEphemeralWorker).toBe(false);
+
+    expect(readDeclaredExodusToolCategory(Context.empty())).toBeUndefined();
+    expect(
+      readDeclaredExodusToolCategory(
+        Context.make(ExodusToolCategoryTag, "unknown_category" as ExodusToolCategory),
+      ),
+    ).toBeUndefined();
+    expect(
+      readDeclaredExodusToolCategory(Context.make(ExodusToolCategoryTag, "project_issue")),
+    ).toBe("project_issue");
   });
 
+  it.effect("fails closed on missing, invalid, empty, or duplicate tool declarations", () =>
+    Effect.gen(function* () {
+      const missingCategory: ExodusToolRegistrationDescriptor = {
+        name: "unannotated_tool",
+        description: "Missing category",
+        annotations: Context.empty(),
+      };
+      const missingResult = yield* Effect.result(validateToolCatalog([missingCategory]));
+      expect(Result.isFailure(missingResult)).toBe(true);
+      if (Result.isFailure(missingResult)) {
+        expect(missingResult.failure).toBeInstanceOf(ToolCatalogValidationError);
+        expect(missingResult.failure.code).toBe("missing_category");
+        expect(missingResult.failure.toolName).toBe("unannotated_tool");
+      }
+
+      const invalidCategory: ExodusToolRegistrationDescriptor = {
+        name: "bad_category_tool",
+        description: "Bad category",
+        annotations: Context.make(ExodusToolCategoryTag, "not_a_category" as ExodusToolCategory),
+      };
+      const invalidResult = yield* Effect.result(validateToolCatalog([invalidCategory]));
+      expect(Result.isFailure(invalidResult)).toBe(true);
+      if (Result.isFailure(invalidResult)) {
+        expect(invalidResult.failure.code).toBe("invalid_category");
+        expect(invalidResult.failure.toolName).toBe("bad_category_tool");
+      }
+
+      const emptyToolId: ExodusToolRegistrationDescriptor = {
+        name: "   ",
+        description: "Blank ID",
+        annotations: Context.make(ExodusToolCategoryTag, "conversation_core"),
+      };
+      const emptyResult = yield* Effect.result(validateToolCatalog([emptyToolId]));
+      expect(Result.isFailure(emptyResult)).toBe(true);
+      if (Result.isFailure(emptyResult)) {
+        expect(emptyResult.failure.code).toBe("invalid_tool_id");
+      }
+
+      const firstTool: ExodusToolRegistrationDescriptor = {
+        name: "duplicate_tool",
+        description: "First copy",
+        annotations: Context.make(ExodusToolCategoryTag, "conversation_core"),
+      };
+      const secondTool: ExodusToolRegistrationDescriptor = {
+        name: "duplicate_tool",
+        description: "Second copy",
+        annotations: Context.make(ExodusToolCategoryTag, "project_issue"),
+      };
+      const duplicateResult = yield* Effect.result(validateToolCatalog([firstTool, secondTool]));
+      expect(Result.isFailure(duplicateResult)).toBe(true);
+      if (Result.isFailure(duplicateResult)) {
+        expect(duplicateResult.failure.code).toBe("duplicate_tool_id");
+        expect(duplicateResult.failure.toolName).toBe("duplicate_tool");
+      }
+    }),
+  );
+
   it("blocks all repository, PR, issue, worktree, preview, device, and ADE tools on projectless sessions", () => {
-    const adeTools = [
+    const projectTools = [
       "exodus_project_list",
       "exodus_project_create",
       "exodus_worktree_handoff",
@@ -104,15 +221,20 @@ describe("toolExposurePolicy", () => {
         hasActiveProjectGrant: true,
         isMainBot: kind === "bot_main",
       });
-      for (const tool of adeTools) {
-        expect(resolvePolicyTier(session, tool)).toBe("forbidden");
-        expect(isToolSearchableByPolicy(session, tool)).toBe(false);
-        expect(isToolCallableByPolicy(session, tool)).toBe(false);
+      for (const tool of projectTools) {
+        expect(resolveToolExposureTier(PRODUCTION_CATALOG, session, tool)).toBe("forbidden");
+        expect(isToolSearchableByPolicy(PRODUCTION_CATALOG, session, tool)).toBe(false);
+        expect(isToolCallableByPolicy(PRODUCTION_CATALOG, session, tool)).toBe(false);
         expect(
-          isToolListedByPolicy(session, tool, { mode: "deferred", isDeferredLoaded: true }),
+          isToolListedByPolicy(PRODUCTION_CATALOG, session, tool, {
+            mode: "deferred",
+            isDeferredLoaded: true,
+          }),
         ).toBe(false);
       }
-      expect(resolvePolicyTier(session, "unknown_future_tool")).toBe("forbidden");
+      expect(resolveToolExposureTier(PRODUCTION_CATALOG, session, "unknown_future_tool")).toBe(
+        "forbidden",
+      );
     }
   });
 
@@ -122,30 +244,49 @@ describe("toolExposurePolicy", () => {
       projectId: null,
       isMainBot: true,
     });
-    expect(resolvePolicyTier(mainProjectless, "update_self_agreement")).toBe("direct");
-    expect(resolvePolicyTier(mainProjectless, "update_self_habits")).toBe("direct");
-    expect(resolvePolicyTier(mainProjectless, "exodus_create_bots")).toBe("direct");
-    expect(resolvePolicyTier(mainProjectless, "send_to_user")).toBe("direct");
-    expect(resolvePolicyTier(mainProjectless, "exodus_start_worker")).toBe("deferred");
-    expect(resolvePolicyTier(mainProjectless, "html_render")).toBe("deferred");
-    expect(resolvePolicyTier(mainProjectless, "html_preview")).toBe("deferred");
-    expect(resolvePolicyTier(mainProjectless, "exodus_ui")).toBe("deferred");
-    expect(isToolSearchableByPolicy(mainProjectless, "exodus_ui")).toBe(true);
     expect(
-      isToolListedByPolicy(mainProjectless, "exodus_ui", {
+      resolveToolExposureTier(PRODUCTION_CATALOG, mainProjectless, "update_self_agreement"),
+    ).toBe("direct");
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, mainProjectless, "update_self_habits")).toBe(
+      "direct",
+    );
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, mainProjectless, "exodus_create_bots")).toBe(
+      "direct",
+    );
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, mainProjectless, "send_to_user")).toBe(
+      "direct",
+    );
+    expect(
+      resolveToolExposureTier(PRODUCTION_CATALOG, mainProjectless, "exodus_start_worker"),
+    ).toBe("deferred");
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, mainProjectless, "html_render")).toBe(
+      "deferred",
+    );
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, mainProjectless, "html_preview")).toBe(
+      "deferred",
+    );
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, mainProjectless, "exodus_ui")).toBe(
+      "deferred",
+    );
+    expect(isToolSearchableByPolicy(PRODUCTION_CATALOG, mainProjectless, "exodus_ui")).toBe(true);
+    expect(
+      isToolListedByPolicy(PRODUCTION_CATALOG, mainProjectless, "exodus_ui", {
         mode: "deferred",
         isDeferredLoaded: false,
       }),
     ).toBe(false);
     expect(
-      isToolListedByPolicy(mainProjectless, "exodus_ui", {
+      isToolListedByPolicy(PRODUCTION_CATALOG, mainProjectless, "exodus_ui", {
         mode: "deferred",
         isDeferredLoaded: true,
       }),
     ).toBe(true);
 
     const listedDeferred = ALL_REGISTERED_TOOLS.filter((tool) =>
-      isToolListedByPolicy(mainProjectless, tool, { mode: "deferred", isDeferredLoaded: false }),
+      isToolListedByPolicy(PRODUCTION_CATALOG, mainProjectless, tool, {
+        mode: "deferred",
+        isDeferredLoaded: false,
+      }),
     );
     expect(listedDeferred.sort()).toEqual(
       [
@@ -165,47 +306,69 @@ describe("toolExposurePolicy", () => {
       makeSession({ kind: "room_member", isMainBot: true }),
       makeSession({ kind: "bot_fork", isMainBot: true }),
     ]) {
-      expect(resolvePolicyTier(restricted, "exodus_create_bots")).toBe("forbidden");
-      expect(resolvePolicyTier(restricted, "update_self_agreement")).toBe("direct");
-      expect(resolvePolicyTier(restricted, "exodus_start_worker")).toBe("deferred");
+      expect(resolveToolExposureTier(PRODUCTION_CATALOG, restricted, "exodus_create_bots")).toBe(
+        "forbidden",
+      );
+      expect(resolveToolExposureTier(PRODUCTION_CATALOG, restricted, "update_self_agreement")).toBe(
+        "direct",
+      );
+      expect(resolveToolExposureTier(PRODUCTION_CATALOG, restricted, "exodus_start_worker")).toBe(
+        "deferred",
+      );
     }
   });
 
-  it("moves project ADE tools into deferred catalog only when projectId and grant are both active", () => {
+  it("moves project tools into deferred catalog only when projectId and grant are both active", () => {
     const grantedMain = makeSession({
       kind: "bot_main",
       projectId,
       hasActiveProjectGrant: true,
       isMainBot: true,
     });
-    expect(resolvePolicyTier(grantedMain, "pull_request_list")).toBe("deferred");
-    expect(resolvePolicyTier(grantedMain, "exodus_worktree_status")).toBe("deferred");
-    expect(resolvePolicyTier(grantedMain, "list_issues")).toBe("deferred");
-    expect(resolvePolicyTier(grantedMain, "preview_snapshot")).toBe("deferred");
-    expect(resolvePolicyTier(grantedMain, "device_list")).toBe("deferred");
-    expect(resolvePolicyTier(grantedMain, "exodus_start_worker")).toBe("deferred");
-    expect(resolvePolicyTier(grantedMain, "exodus_ui")).toBe("deferred");
-    expect(resolvePolicyTier(grantedMain, "html_render")).toBe("deferred");
-    expect(isToolSearchableByPolicy(grantedMain, "exodus_ui")).toBe(true);
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, grantedMain, "pull_request_list")).toBe(
+      "deferred",
+    );
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, grantedMain, "exodus_worktree_status")).toBe(
+      "deferred",
+    );
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, grantedMain, "list_issues")).toBe(
+      "deferred",
+    );
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, grantedMain, "preview_snapshot")).toBe(
+      "deferred",
+    );
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, grantedMain, "device_list")).toBe(
+      "deferred",
+    );
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, grantedMain, "exodus_start_worker")).toBe(
+      "deferred",
+    );
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, grantedMain, "exodus_ui")).toBe("deferred");
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, grantedMain, "html_render")).toBe(
+      "deferred",
+    );
+    expect(isToolSearchableByPolicy(PRODUCTION_CATALOG, grantedMain, "exodus_ui")).toBe(true);
     expect(
-      isToolListedByPolicy(grantedMain, "exodus_ui", {
+      isToolListedByPolicy(PRODUCTION_CATALOG, grantedMain, "exodus_ui", {
         mode: "deferred",
         isDeferredLoaded: false,
       }),
     ).toBe(false);
     expect(
-      isToolListedByPolicy(grantedMain, "pull_request_list", {
+      isToolListedByPolicy(PRODUCTION_CATALOG, grantedMain, "pull_request_list", {
         mode: "deferred",
         isDeferredLoaded: false,
       }),
     ).toBe(false);
     expect(
-      isToolListedByPolicy(grantedMain, "pull_request_list", {
+      isToolListedByPolicy(PRODUCTION_CATALOG, grantedMain, "pull_request_list", {
         mode: "deferred",
         isDeferredLoaded: true,
       }),
     ).toBe(true);
-    expect(isToolSearchableByPolicy(grantedMain, "pull_request_list")).toBe(true);
+    expect(isToolSearchableByPolicy(PRODUCTION_CATALOG, grantedMain, "pull_request_list")).toBe(
+      true,
+    );
 
     const revokedMain = makeSession({
       kind: "bot_main",
@@ -213,13 +376,21 @@ describe("toolExposurePolicy", () => {
       hasActiveProjectGrant: false,
       isMainBot: true,
     });
-    expect(resolvePolicyTier(revokedMain, "pull_request_list")).toBe("forbidden");
-    expect(resolvePolicyTier(revokedMain, "exodus_worktree_status")).toBe("forbidden");
-    expect(resolvePolicyTier(revokedMain, "exodus_start_worker")).toBe("forbidden");
-    expect(isToolSearchableByPolicy(revokedMain, "pull_request_list")).toBe(false);
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, revokedMain, "pull_request_list")).toBe(
+      "forbidden",
+    );
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, revokedMain, "exodus_worktree_status")).toBe(
+      "forbidden",
+    );
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, revokedMain, "exodus_start_worker")).toBe(
+      "forbidden",
+    );
+    expect(isToolSearchableByPolicy(PRODUCTION_CATALOG, revokedMain, "pull_request_list")).toBe(
+      false,
+    );
   });
 
-  it("forbids persona self-writes, exodus_create_bots, and exodus_start_worker for Workers even under wide ceilings", () => {
+  it("forbids persona self-writes, exodus_create_bots, exodus_start_worker, and worker-restricted tools for Workers", () => {
     const worker = makeSession({
       kind: "ephemeral_worker",
       projectId,
@@ -234,12 +405,16 @@ describe("toolExposurePolicy", () => {
       "exodus_start_worker",
       "send_to_user",
     ]) {
-      expect(resolvePolicyTier(worker, forbidden)).toBe("forbidden");
-      expect(isToolCallableByPolicy(worker, forbidden)).toBe(false);
-      expect(isToolSearchableByPolicy(worker, forbidden)).toBe(false);
+      expect(resolveToolExposureTier(PRODUCTION_CATALOG, worker, forbidden)).toBe("forbidden");
+      expect(isToolCallableByPolicy(PRODUCTION_CATALOG, worker, forbidden)).toBe(false);
+      expect(isToolSearchableByPolicy(PRODUCTION_CATALOG, worker, forbidden)).toBe(false);
     }
-    expect(resolvePolicyTier(worker, "exodus_submit_output")).toBe("direct");
-    expect(resolvePolicyTier(worker, "pull_request_read")).toBe("deferred");
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, worker, "exodus_submit_output")).toBe(
+      "direct",
+    );
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, worker, "pull_request_read")).toBe(
+      "deferred",
+    );
 
     const narrowWorker = makeSession({
       kind: "ephemeral_worker",
@@ -247,11 +422,15 @@ describe("toolExposurePolicy", () => {
       hasActiveProjectGrant: true,
       allowedToolIds: resolvePiToolCeiling({ allowedToolIds: ["tool_search", "read"] }),
     });
-    expect(resolvePolicyTier(narrowWorker, "pull_request_read")).toBe("forbidden");
-    expect(resolvePolicyTier(narrowWorker, "exodus_submit_output")).toBe("forbidden");
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, narrowWorker, "pull_request_read")).toBe(
+      "forbidden",
+    );
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, narrowWorker, "exodus_submit_output")).toBe(
+      "forbidden",
+    );
   });
 
-  it("exposes ONLY the declared direct set when search is OFF (never dumping deferred ADE tools)", () => {
+  it("exposes ONLY the declared direct set when search is OFF (never dumping deferred tools)", () => {
     const grantedSearchOff = makeSession({
       kind: "bot_main",
       projectId,
@@ -260,13 +439,35 @@ describe("toolExposurePolicy", () => {
     });
     for (const mode of ["default", "direct"] as const) {
       const listed = ALL_REGISTERED_TOOLS.filter((tool) =>
-        isToolListedByPolicy(grantedSearchOff, tool, { mode, isDeferredLoaded: false }),
+        isToolListedByPolicy(PRODUCTION_CATALOG, grantedSearchOff, tool, {
+          mode,
+          isDeferredLoaded: false,
+        }),
       );
       expect(listed).not.toContain(TOOL_SEARCH_NAME);
       expect(listed).not.toContain("pull_request_list");
       expect(listed).not.toContain("exodus_worktree_handoff");
       expect(listed).not.toContain("exodus_start_worker");
-      expect(listed).toEqual([
+      expect(listed.sort()).toEqual(
+        [
+          "update_self_agreement",
+          "update_self_habits",
+          "exodus_create_bots",
+          "send_to_user",
+          "request_secret",
+          "exodus_pending_request",
+          "exodus_submit_output",
+        ].sort(),
+      );
+    }
+    expect(
+      listDirectToolNamesForSession(
+        PRODUCTION_CATALOG,
+        grantedSearchOff,
+        ALL_REGISTERED_TOOLS,
+      ).toSorted(),
+    ).toEqual(
+      [
         "update_self_agreement",
         "update_self_habits",
         "exodus_create_bots",
@@ -274,17 +475,8 @@ describe("toolExposurePolicy", () => {
         "request_secret",
         "exodus_pending_request",
         "exodus_submit_output",
-      ]);
-    }
-    expect(listDirectToolNamesForSession(grantedSearchOff, ALL_REGISTERED_TOOLS)).toEqual([
-      "update_self_agreement",
-      "update_self_habits",
-      "exodus_create_bots",
-      "send_to_user",
-      "request_secret",
-      "exodus_pending_request",
-      "exodus_submit_output",
-    ]);
+      ].sort(),
+    );
   });
 
   it("supports native_thread progressive exposure while failing closed on failClosed sessions", () => {
@@ -295,29 +487,107 @@ describe("toolExposurePolicy", () => {
       hasActiveProjectGrant: false,
       allowedToolIds: undefined,
     });
-    expect(resolvePolicyTier(nativeThread, "delegate_task")).toBe("direct");
-    expect(resolvePolicyTier(nativeThread, "preview_open")).toBe("deferred");
-    expect(resolvePolicyTier(nativeThread, "update_self_agreement")).toBe("forbidden");
-    expect(resolvePolicyTier(nativeThread, "exodus_create_bots")).toBe("forbidden");
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, nativeThread, "delegate_task")).toBe(
+      "direct",
+    );
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, nativeThread, "preview_open")).toBe(
+      "deferred",
+    );
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, nativeThread, "update_self_agreement")).toBe(
+      "forbidden",
+    );
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, nativeThread, "exodus_create_bots")).toBe(
+      "forbidden",
+    );
     expect(
-      isToolListedByPolicy(nativeThread, "preview_open", {
+      isToolListedByPolicy(PRODUCTION_CATALOG, nativeThread, "preview_open", {
         mode: "direct",
         isDeferredLoaded: false,
       }),
     ).toBe(false);
     expect(
-      isToolListedByPolicy(nativeThread, "preview_open", {
+      isToolListedByPolicy(PRODUCTION_CATALOG, nativeThread, "preview_open", {
         mode: "default",
         isDeferredLoaded: false,
       }),
     ).toBe(true);
 
     const closed = makeSession({ failClosed: true });
-    expect(resolvePolicyTier(closed, "update_self_agreement")).toBe("forbidden");
-    expect(resolvePolicyTier(closed, TOOL_SEARCH_NAME)).toBe("forbidden");
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, closed, "update_self_agreement")).toBe(
+      "forbidden",
+    );
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, closed, TOOL_SEARCH_NAME)).toBe("forbidden");
     expect(parseMcpToolExposureMode(["catalog"])).toBe("catalog");
     expect(parseMcpToolExposureMode("direct")).toBe("direct");
     expect(parseMcpToolExposureMode("deferred")).toBe("deferred");
     expect(parseMcpToolExposureMode(undefined)).toBe("default");
+  });
+
+  it("derives exposure tiers from declarative categories and hints on custom catalogs without central lists", () => {
+    const syntheticTools = [
+      Tool.make("custom_preview_probe", {
+        description: "Custom preview check.",
+        success: Schema.Struct({}),
+      }).annotate(ExodusToolCategoryTag, "project_preview"),
+      Tool.make("custom_native_direct_orchestration", {
+        description: "Custom orchestration direct for native threads.",
+        success: Schema.Struct({}),
+      })
+        .annotate(ExodusToolCategoryTag, "project_orchestration")
+        .annotate(ExodusToolExposureHintsTag, { nativeDirect: true }),
+      Tool.make("custom_worker_blocked_core", {
+        description: "Custom core tool blocked for workers.",
+        success: Schema.Struct({}),
+      })
+        .annotate(ExodusToolCategoryTag, "conversation_core")
+        .annotate(ExodusToolExposureHintsTag, { allowEphemeralWorker: false }),
+    ];
+    const customCatalog = buildToolCatalog(syntheticTools.map(descriptorFromTool));
+
+    const grantedMain = makeSession({
+      kind: "bot_main",
+      projectId,
+      hasActiveProjectGrant: true,
+      allowedToolIds: undefined,
+    });
+    const projectlessMain = makeSession({
+      kind: "bot_main",
+      projectId: null,
+      hasActiveProjectGrant: false,
+      allowedToolIds: undefined,
+    });
+    const worker = makeSession({
+      kind: "ephemeral_worker",
+      projectId,
+      hasActiveProjectGrant: true,
+      isMainBot: false,
+      allowedToolIds: undefined,
+    });
+    const nativeThread = makeSession({
+      kind: "native_thread",
+      projectId: null,
+      isMainBot: false,
+      hasActiveProjectGrant: false,
+      allowedToolIds: undefined,
+    });
+
+    expect(resolveToolExposureTier(customCatalog, grantedMain, "custom_preview_probe")).toBe(
+      "deferred",
+    );
+    expect(resolveToolExposureTier(customCatalog, projectlessMain, "custom_preview_probe")).toBe(
+      "forbidden",
+    );
+    expect(
+      resolveToolExposureTier(customCatalog, nativeThread, "custom_native_direct_orchestration"),
+    ).toBe("direct");
+    expect(
+      resolveToolExposureTier(customCatalog, grantedMain, "custom_native_direct_orchestration"),
+    ).toBe("deferred");
+    expect(resolveToolExposureTier(customCatalog, worker, "custom_worker_blocked_core")).toBe(
+      "forbidden",
+    );
+    expect(
+      resolveToolExposureTier(customCatalog, projectlessMain, "custom_worker_blocked_core"),
+    ).toBe("direct");
   });
 });

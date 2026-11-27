@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
+import { ExodusToolCategoryTag } from "../../../exodus/tool-policy/toolExposurePolicy.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/threads/ThreadManagementService.ts";
 import * as Workflows from "../../../workflows/Workflows.ts";
 import { WorkflowRun, WorkflowRunStatus, WorkflowStep } from "../../../workflows/WorkflowStore.ts";
@@ -62,6 +63,7 @@ const WorkflowTool = Tool.make("exodus_workflow", {
 })
   .annotate(Tool.Title, "Workflow runs")
   .annotate(Tool.Destructive, true)
+  .annotate(ExodusToolCategoryTag, "project_orchestration")
   // Outside clients and the CLI drive workflows. An agent in a thread reaches them through the
   // CLI, so the tool costs no thread any context.
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
