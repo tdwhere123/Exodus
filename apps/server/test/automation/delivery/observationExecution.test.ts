@@ -284,13 +284,27 @@ it.effect.each(["subscription", "exact", "first_member_only"] as const)(
       expect(calls).toBe(scope === "first_member_only" ? 0 : 1);
       expect(
         yield* sql`
-      SELECT status, json_extract(sealed_action_json, '$.disclosures[0].revision') AS revision
+      SELECT
+        status,
+        json_extract(sealed_action_json, '$.disclosures[0].revision') AS revision,
+        json_type(sealed_action_json, '$.reportTargetConversationId') AS frozenReportTargetType,
+        json_extract(sealed_action_json, '$.reportTargetConversationId') AS frozenReportTarget
       FROM exodus_observation_deliveries WHERE rule_id = ${rule.ruleId}
     `,
       ).toEqual([
         scope === "first_member_only"
-          ? { status: "denied_auth", revision: null }
-          : { status: "admitted", revision: 1 },
+          ? {
+              status: "denied_auth",
+              revision: null,
+              frozenReportTargetType: null,
+              frozenReportTarget: null,
+            }
+          : {
+              status: "admitted",
+              revision: 1,
+              frozenReportTargetType: "null",
+              frozenReportTarget: null,
+            },
       ]);
     }).pipe(Effect.provide(layerAutomationGrants.pipe(Layer.provideMerge(authorizationLayer)))),
 );

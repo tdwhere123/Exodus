@@ -1,4 +1,5 @@
 import {
+  ConversationId,
   EventId,
   NonNegativeInt,
   ObservationDeliveryId,
@@ -84,7 +85,14 @@ const encodeBucket = Schema.encodeEffect(BucketJson);
 const encodeSourceRef = Schema.encodeEffect(Schema.fromJsonString(SourceRevisionRef));
 const encodeSourceRefs = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(SourceRevisionRef)));
 const encodeEventIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(ObservationEventId)));
-const encodeSealedAction = Schema.encodeEffect(Schema.fromJsonString(SealedObservationAction));
+const SealedDeliveryAction = Schema.StructWithRest(
+  Schema.Struct({
+    ...SealedObservationAction.fields,
+    reportTargetConversationId: Schema.NullOr(ConversationId),
+  }),
+  [Schema.Record(Schema.String, Schema.Unknown)],
+);
+const encodeSealedAction = Schema.encodeEffect(Schema.fromJsonString(SealedDeliveryAction));
 
 export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.queue")(function* (
   event: ObservationEvent,
@@ -414,6 +422,8 @@ const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (deliver
   const authorized = yield* readClaimMembers(delivery, subscription, rule, target.botId, bucket.value.expiries, now);
   if (authorized.kind === "refused") return authorized;
   const { members, last, disclosures, wakeDisclosures } = authorized;
+  const reportTargetConversationId =
+    rule.reportTargetConversationId ?? rule.action.reportTargetConversationId ?? null;
   const sealedAction = {
     schemaVersion: 1,
     targetKind: rule.executorKind,
@@ -421,10 +431,13 @@ const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (deliver
     causalParentId: null,
     causalDepth: NonNegativeInt.make(0),
     disclosures,
+    reportTargetConversationId,
     members,
     action: rule.action,
     target: { botId: target.botId, projectId: target.projectId, workflowName: rule.workflowName },
-  } satisfies SealedObservationAction & Record<string, unknown>;
+  } satisfies SealedObservationAction & {
+    readonly reportTargetConversationId: ConversationId | null;
+  } & Record<string, unknown>;
   if ((yield* readCausalFanOut(sealedAction.causalRootId)) >= ceiling.maxFanOut)
     return refused("suppressed_quota", "The occurrence fan-out limit is exhausted");
   const cursor = yield* readCursorInTx(delivery.subscriptionId);

@@ -24,6 +24,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import { dispatchDisclosureCommand } from "../../../src/access/disclosure/sourceDisclosureStore.ts";
 import { verifyHumanReadPrincipal } from "../../../src/access/session/HumanPrincipal.ts";
@@ -46,7 +47,11 @@ import * as DomainEvents from "../../../src/platform/sqlite/DomainEvents.ts";
 import { canonicalJsonDigest } from "../../../src/protocol/command/CommandReceipts.ts";
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
 import { mainMessageDigest } from "../../../src/source/reader/mainMessageSources.ts";
-import { createWorkItemWithInitialAttemptInTx } from "../../../src/work/item/workStore.ts";
+import {
+  cancelWorkItemInTx,
+  createWorkItemWithInitialAttemptInTx,
+  recordAttemptTerminalInTx,
+} from "../../../src/work/item/workStore.ts";
 import { publishCompletedWorkResultInTx, WorkResultAutomationReportParticipant } from "../../../src/work/result/workResultPublication.ts";
 import {
   botId,
@@ -120,12 +125,14 @@ const seedProjectAndRoom = Effect.fn("ReportDeliveryFixture.seedRoom")(function*
 });
 
 function buildGrantCeiling(input: {
+  readonly responsibleBotId?: BotId;
   readonly ownerKind?: "project" | "user_private";
   readonly executorKind?: "bot_worker" | "deterministic_workflow";
   readonly workflowName?: string;
   readonly allowedReportConversationIds?: ReadonlyArray<ConversationId>;
 }) {
-  const audience = { kind: "bot_private" as const, botId };
+  const targetBotId = input.responsibleBotId ?? botId;
+  const audience = { kind: "bot_private" as const, botId: targetBotId };
   const allowedAction =
     input.executorKind === "deterministic_workflow"
       ? { schemaVersion: 1 as const, executorKind: "deterministic_workflow" as const, workflowName: input.workflowName ?? "repo-watch", workflowVersion: PositiveInt.make(1), audience }
@@ -153,42 +160,45 @@ function buildGrantCeiling(input: {
 
 const putReportGrant = Effect.fn("ReportDeliveryFixture.putGrant")(function* (input: {
   readonly grantId: AutomationGrantId;
+  readonly responsibleBotId?: BotId;
   readonly allowedReportConversationIds?: ReadonlyArray<ConversationId>;
   readonly ownerKind?: "project" | "user_private";
   readonly executorKind?: "bot_worker" | "deterministic_workflow";
   readonly workflowName?: string;
   readonly expectedVersion?: Revision | null;
 }) {
+  const targetBotId = input.responsibleBotId ?? botId;
   const grants = yield* AutomationGrants;
   const receipt = yield* grants.dispatchCommand({
     command: "automation.putGrant",
     requestId: RequestId.make(`grant:${input.grantId}:${input.expectedVersion ?? 0}`),
     expectedVersion: input.expectedVersion ?? null,
-    payload: { grantId: input.grantId, botId, projectId: projectA, ceiling: buildGrantCeiling(input) },
+    payload: { grantId: input.grantId, botId: targetBotId, projectId: projectA, ceiling: buildGrantCeiling(input) },
   });
   expect(receipt.outcome.kind).toBe("success");
 });
 
 const seedWebhookRuleAndEvent = Effect.fn("ReportDeliveryFixture.seedRuleEvent")(function* (input: {
   readonly suffix: string;
+  readonly responsibleBotId?: BotId;
   readonly ownerKind?: "project" | "user_private";
   readonly executorKind?: "bot_worker" | "deterministic_workflow";
   readonly workflowName?: string;
   readonly subject?: string;
   readonly allowedReportConversationIds: ReadonlyArray<ConversationId>;
-  readonly reportTargetConversationId: ConversationId;
+  readonly reportTargetConversationId: ConversationId | null;
   readonly payload?: Record<string, string>;
 }) {
   const sql = yield* SqlClient.SqlClient;
+  const targetBotId = input.responsibleBotId ?? botId;
   const grantId = AutomationGrantId.make(`grant:${input.suffix}`);
   yield* putReportGrant({
     grantId,
+    ...(input.responsibleBotId === undefined ? {} : { responsibleBotId: input.responsibleBotId }),
     ...(input.ownerKind === undefined ? {} : { ownerKind: input.ownerKind }),
     ...(input.executorKind === undefined ? {} : { executorKind: input.executorKind }),
     ...(input.workflowName === undefined ? {} : { workflowName: input.workflowName }),
-    ...(input.allowedReportConversationIds === undefined
-      ? {}
-      : { allowedReportConversationIds: input.allowedReportConversationIds }),
+    allowedReportConversationIds: input.allowedReportConversationIds,
   });
   const sub = yield* createSubscriptionInTx({
     subscriptionId: ObservationSubscriptionId.make(`sub:${input.suffix}`),
@@ -210,7 +220,7 @@ const seedWebhookRuleAndEvent = Effect.fn("ReportDeliveryFixture.seedRuleEvent")
     ruleId: ObservationRuleId.make(`rule:${input.suffix}`),
     subscriptionId: sub.subscriptionId,
     executorKind: input.executorKind ?? "bot_worker",
-    responsibleBotId: botId,
+    responsibleBotId: targetBotId,
     targetProjectId: projectA,
     workflowName: input.executorKind === "deterministic_workflow" ? (input.workflowName ?? "repo-watch") : null,
     creatorKind: "user",
@@ -223,10 +233,14 @@ const seedWebhookRuleAndEvent = Effect.fn("ReportDeliveryFixture.seedRuleEvent")
       subject: input.subject ?? `Watch ${input.suffix}`,
       params: {},
       toolIds: [],
-      audience: { kind: "bot_private", botId },
-      reportTargetConversationId: input.reportTargetConversationId,
+      audience: { kind: "bot_private", botId: targetBotId },
+      ...(input.reportTargetConversationId === null
+        ? {}
+        : { reportTargetConversationId: input.reportTargetConversationId }),
     },
-    reportTargetConversationId: input.reportTargetConversationId,
+    ...(input.reportTargetConversationId === null
+      ? {}
+      : { reportTargetConversationId: input.reportTargetConversationId }),
     pendingProposal: null,
     resumeAfterSequence: null,
     coalesceWindowMs: 0,
@@ -627,5 +641,542 @@ it.effect("reconciles completed deterministic_workflow runs into L1 automation r
     expect(yield* (yield* openObservationSourceReader(mainCaller)).read({ sourceRef: wfReport!.sourceId as never, revision: Revision.make(1), cursor: null, limit: 200 })).toMatchObject({ kind: "page", text: "# Workflow Report\n\nDeterministic workflow processed `abc123`." });
     expect(yield* sql`SELECT effect_id FROM orchestration_v2_effect_outbox`).toHaveLength(0);
     expect(yield* sql`SELECT run_id FROM orchestration_v2_projection_runs WHERE thread_id = ${mainCaller.threadId}`).toHaveLength(0);
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("withholds project-scoped Room reports when the Room unmounts the project even if members keep grants", () =>
+  Effect.gen(function* () {
+    yield* seedProjectAndRoom();
+    yield* grantProject("grant:unmount:bot1", { botId, projectId: projectA });
+    yield* grantProject("grant:unmount:bot2", { botId: otherBotId, projectId: projectA });
+    const sql = yield* SqlClient.SqlClient;
+    const { rule, deliveryId } = yield* seedWebhookRuleAndEvent({
+      suffix: "room-unmount",
+      allowedReportConversationIds: [roomCaller.conversationId],
+      reportTargetConversationId: roomCaller.conversationId,
+    });
+    yield* sql`UPDATE exodus_rooms SET project_id = NULL WHERE room_id = ${roomId}`;
+
+    const changes = yield* sql.withTransaction(
+      deliverAutomationReportInTx({
+        deliveryId,
+        ruleId: rule.ruleId,
+        workItemId: null,
+        responsibleBotId: botId,
+        title: "Unmounted Room Report",
+        summary: "Room no longer mounts project",
+        bodyMarkdown: "Project A confidential digest",
+        evidenceRefs: [],
+        now: t1,
+      }),
+    );
+    expect(changes).toHaveLength(1);
+
+    const [report] = yield* sql<{
+      readonly sourceId: string;
+      readonly deliveryStatus: string;
+      readonly withheldReason: string | null;
+    }>`
+      SELECT source_id AS sourceId, delivery_status AS deliveryStatus, withheld_reason AS withheldReason
+      FROM exodus_automation_reports WHERE delivery_id = ${deliveryId}
+    `;
+    expect(report?.deliveryStatus).toBe("withheld_disclosure");
+    expect(report?.withheldReason).toBeTruthy();
+    expect((yield* lookupFormalSource(report!.sourceId as never))?.owner).toEqual({
+      kind: "restricted_work",
+      workItemId: deliveryId,
+    });
+    for (const member of [roomCaller, otherRoomCaller]) {
+      const reader = yield* openObservationSourceReader(member);
+      expect(
+        (yield* reader.read({ sourceRef: report!.sourceId as never, revision: Revision.make(1), cursor: null, limit: 100 })).kind,
+      ).toBe("unauthorized");
+    }
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("evaluates live disclosure expiry at workflow report delivery time instead of historical endedAt", () =>
+  Effect.gen(function* () {
+    const expiresAt = "2026-11-28T01:00:00.000Z";
+    const endedAt = "2026-11-28T00:30:00.000Z";
+    const afterExpiry = "2026-11-28T02:00:00.000Z";
+    yield* TestClock.setTime(Date.parse(t1));
+    yield* seedProjectAndRoom();
+    yield* grantProject("grant:wf-expiry", { botId, projectId: projectA });
+    const sql = yield* SqlClient.SqlClient;
+    const { subscription, rule, deliveryId } = yield* seedWebhookRuleAndEvent({
+      suffix: "wf-expiring",
+      ownerKind: "user_private",
+      executorKind: "deterministic_workflow",
+      workflowName: "repo-watch",
+      subject: "Expiring Workflow Report",
+      allowedReportConversationIds: [mainCaller.conversationId],
+      reportTargetConversationId: mainCaller.conversationId,
+    });
+    const disclosureId = SourceDisclosureId.make("disc:wf-expiring");
+    expect(
+      (yield* dispatchDisclosureCommand({
+        command: GrantSourceDisclosureCommand,
+        requestId: RequestId.make("grant:disc:wf-expiring"),
+        payload: {
+          disclosureId,
+          targetBotId: botId,
+          ruleId: rule.ruleId,
+          subscriptionId: subscription.subscriptionId,
+          expiresAt,
+        },
+      })).outcome.kind,
+    ).toBe("success");
+
+    const runId = "wf-run-expiring-1";
+    const resultJson = yield* encodeWorkflowResult({
+      title: "Delayed Digest",
+      summary: "Summary from private source",
+      bodyMarkdown: "Confidential private digest",
+    });
+    const execution = makeObservationExecution({
+      workflows: {
+        start: (workflow, _input, options) =>
+          Effect.gen(function* () {
+            const auth = yield* AuthorizedObservationWorkflow;
+            if (auth === undefined) return yield* Effect.die("Expected AuthorizedObservationWorkflow");
+            yield* sql.withTransaction(
+              Effect.gen(function* () {
+                yield* auth.claimInTx(runId);
+                yield* sql`
+                  INSERT INTO workflow_runs (run_id, workflow, version, engine_tag, idempotency_key, title, status, result_json, started_at, updated_at, ended_at)
+                  VALUES (${runId}, ${workflow}, ${options.version ?? 1}, 'test', ${options.idempotencyKey}, 'Expiring Watch', 'running', NULL, ${t1}, ${t1}, NULL)
+                `;
+              }),
+            );
+            return { runId };
+          }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie),
+      },
+    });
+    yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE rule_id = ${rule.ruleId}`;
+    yield* execution.drain();
+
+    yield* sql`
+      UPDATE workflow_runs
+      SET status = 'completed', result_json = ${resultJson}, ended_at = ${endedAt}, updated_at = ${endedAt}
+      WHERE run_id = ${runId}
+    `;
+    yield* TestClock.setTime(Date.parse(afterExpiry));
+    yield* execution.drain();
+
+    const [report] = yield* sql<{
+      readonly sourceId: string;
+      readonly deliveryStatus: string;
+      readonly createdAt: string;
+      readonly withheldReason: string | null;
+    }>`
+      SELECT source_id AS sourceId, delivery_status AS deliveryStatus, created_at AS createdAt, withheld_reason AS withheldReason
+      FROM exodus_automation_reports WHERE delivery_id = ${deliveryId}
+    `;
+    expect(report).toMatchObject({
+      deliveryStatus: "withheld_disclosure",
+      createdAt: afterExpiry,
+    });
+    expect(report?.withheldReason).toBeTruthy();
+    expect((yield* lookupFormalSource(report!.sourceId as never))?.owner).toEqual({
+      kind: "restricted_work",
+      workItemId: deliveryId,
+    });
+    expect(
+      (yield* (yield* openObservationSourceReader(mainCaller)).read({
+        sourceRef: report!.sourceId as never,
+        revision: Revision.make(1),
+        cursor: null,
+        limit: 200,
+      })).kind,
+    ).toBe("unauthorized");
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("withholds restricted_work evidence targeting another Bot Main even with zero disclosure pins", () =>
+  Effect.gen(function* () {
+    yield* seedProjectAndRoom();
+    yield* seedWorker();
+    yield* grantProject("grant:cross:bot1", { botId, projectId: projectA });
+    yield* grantProject("grant:cross:bot2", { botId: otherBotId, projectId: projectA });
+    const sql = yield* SqlClient.SqlClient;
+
+    const { workItem: botAWork } = yield* sql.withTransaction(
+      createWorkItemWithInitialAttemptInTx({
+        goal: "Bot A private analysis",
+        completionCondition: "Produce private work result",
+        origin: {
+          conversationId: mainCaller.conversationId,
+          bindingId: mainCaller.bindingId,
+          messageId: MessageId.make("msg:origin:bota"),
+          initiator: { kind: "bot", botId },
+          audience: { kind: "bot_private", botId },
+        },
+        responsibleBotId: botId,
+        projectId: projectA,
+        bindingId: workerCaller.bindingId,
+        childThreadId: workerCaller.threadId,
+        launchMode: "idle_standalone",
+        parentRunId: null,
+        delegatedTaskId: null,
+        now: t1,
+      }),
+    );
+    const botARunId = RunId.make("run:cross-bota");
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_messages (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
+      VALUES (${MessageId.make("msg:cross-bota")}, ${workerCaller.threadId}, ${botARunId}, 'assistant', 0, ${t1}, ${t1}, '{"text":"Bot A private output"}')
+    `;
+    const botAResult = yield* sql.withTransaction(
+      publishCompletedWorkResultInTx(workerCaller.threadId, botAWork, botARunId, t1),
+    );
+    expect(botAResult).not.toBeNull();
+    expect((yield* lookupFormalSource(botAResult!.sourceId))?.owner).toEqual({
+      kind: "restricted_work",
+      workItemId: botAWork.workItemId,
+    });
+
+    const botB = yield* seedWebhookRuleAndEvent({
+      suffix: "cross-botb",
+      responsibleBotId: otherBotId,
+      allowedReportConversationIds: [otherCaller.conversationId],
+      reportTargetConversationId: otherCaller.conversationId,
+    });
+    const changes = yield* sql.withTransaction(
+      deliverAutomationReportInTx({
+        deliveryId: botB.deliveryId,
+        ruleId: botB.rule.ruleId,
+        workItemId: null,
+        responsibleBotId: otherBotId,
+        title: "Cross-Bot Evidence",
+        summary: "Should be withheld",
+        bodyMarkdown: "Attempted cross-Bot restricted_work citation",
+        evidenceRefs: [botAResult!],
+        now: t1,
+      }),
+    );
+    expect(changes).toHaveLength(1);
+
+    const [report] = yield* sql<{
+      readonly sourceId: string;
+      readonly deliveryStatus: string;
+      readonly withheldReason: string | null;
+    }>`
+      SELECT source_id AS sourceId, delivery_status AS deliveryStatus, withheld_reason AS withheldReason
+      FROM exodus_automation_reports WHERE delivery_id = ${botB.deliveryId}
+    `;
+    expect(report?.deliveryStatus).toBe("withheld_disclosure");
+    expect(report?.withheldReason).toBeTruthy();
+    expect((yield* lookupFormalSource(report!.sourceId as never))?.owner).toEqual({
+      kind: "restricted_work",
+      workItemId: botB.deliveryId,
+    });
+    expect(
+      (yield* (yield* openObservationSourceReader(otherCaller)).read({
+        sourceRef: report!.sourceId as never,
+        revision: Revision.make(1),
+        cursor: null,
+        limit: 200,
+      })).kind,
+    ).toBe("unauthorized");
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("binds report target intent to each delivery occurrence across rule target updates", () =>
+  Effect.gen(function* () {
+    yield* seedProjectAndRoom();
+    yield* grantProject("grant:frozen:target", { botId, projectId: projectA });
+    const sql = yield* SqlClient.SqlClient;
+    const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+    const { subscription, rule, deliveryId: silentDeliveryId } = yield* seedWebhookRuleAndEvent({
+      suffix: "frozen-target",
+      executorKind: "deterministic_workflow",
+      workflowName: "repo-watch",
+      subject: "Frozen Target Digest",
+      allowedReportConversationIds: [mainCaller.conversationId, roomCaller.conversationId],
+      reportTargetConversationId: null,
+    });
+
+    const runQueue = ["wf-run-silent", "wf-run-main", "wf-run-room"];
+    const execution = makeObservationExecution({
+      workflows: {
+        start: (workflow, _input, options) =>
+          Effect.gen(function* () {
+            const auth = yield* AuthorizedObservationWorkflow;
+            const runId = runQueue.shift();
+            if (auth === undefined || runId === undefined) {
+              return yield* Effect.die("Expected AuthorizedObservationWorkflow and queued runId");
+            }
+            yield* sql.withTransaction(
+              Effect.gen(function* () {
+                yield* auth.claimInTx(runId);
+                yield* sql`
+                  INSERT INTO workflow_runs (run_id, workflow, version, engine_tag, idempotency_key, title, status, result_json, started_at, updated_at, ended_at)
+                  VALUES (${runId}, ${workflow}, ${options.version ?? 1}, 'test', ${options.idempotencyKey}, ${runId}, 'running', NULL, ${t1}, ${t1}, NULL)
+                `;
+              }),
+            );
+            return { runId };
+          }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie),
+      },
+    });
+
+    yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE delivery_id = ${silentDeliveryId}`;
+    yield* execution.drain();
+    expect(
+      yield* sql<{
+        readonly frozenType: string | null;
+        readonly frozenTarget: string | null;
+      }>`
+        SELECT
+          json_type(sealed_action_json, '$.reportTargetConversationId') AS frozenType,
+          json_extract(sealed_action_json, '$.reportTargetConversationId') AS frozenTarget
+        FROM exodus_observation_deliveries WHERE delivery_id = ${silentDeliveryId}
+      `,
+    ).toEqual([{ frozenType: "null", frozenTarget: null }]);
+    yield* sql`
+      UPDATE workflow_runs SET status = 'completed', result_json = '"Silent run"', ended_at = ${t1}, updated_at = ${t1}
+      WHERE run_id = 'wf-run-silent'
+    `;
+    yield* execution.drain();
+    expect(yield* sql`SELECT report_id FROM exodus_automation_reports WHERE delivery_id = ${silentDeliveryId}`).toHaveLength(0);
+
+    const enableMain = yield* dispatch<"automation.rule.update">({
+      command: "automation.rule.update",
+      requestId: RequestId.make("frozen:enable-main"),
+      expectedVersion: rule.version,
+      payload: { subscriptionId: subscription.subscriptionId, ruleId: rule.ruleId, reportTargetConversationId: mainCaller.conversationId },
+    });
+    expect(enableMain.outcome.kind).toBe("success");
+    if (enableMain.outcome.kind !== "success") return;
+    const mainProp = enableMain.outcome.value.rule.pendingProposal!;
+    expect(
+      (yield* dispatch<"automation.confirmProposal">({
+        command: "automation.confirmProposal",
+        requestId: RequestId.make("frozen:confirm-main"),
+        expectedVersion: enableMain.outcome.value.rule.version,
+        payload: {
+          subscriptionId: subscription.subscriptionId,
+          ruleId: rule.ruleId,
+          grantId: rule.grantId!,
+          expectedGrantRevision: Revision.make(1),
+          proposalDigest: mainProp.proposalDigest,
+          proposalRequestId: mainProp.requestId,
+        },
+      })).outcome.kind,
+    ).toBe("success");
+
+    yield* execution.drain();
+    expect(yield* sql`SELECT report_id FROM exodus_automation_reports WHERE delivery_id = ${silentDeliveryId}`).toHaveLength(0);
+
+    yield* sql.withTransaction(
+      recordScheduledObservationInTx({
+        subscription,
+        dedupeKey: "event:frozen-main",
+        now: t1,
+        occurredAt: t1,
+        relayReceivedAt: null,
+        summaryTitle: "Main Run",
+        payload: { seq: "2" },
+        group: "all",
+      }),
+    );
+    const [mainDelivery] = yield* sql<{ readonly deliveryId: ObservationDeliveryId }>`
+      SELECT delivery_id AS deliveryId FROM exodus_observation_deliveries
+      WHERE rule_id = ${rule.ruleId} AND delivery_id <> ${silentDeliveryId} LIMIT 1
+    `;
+    yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE delivery_id = ${mainDelivery!.deliveryId}`;
+    yield* execution.drain();
+    yield* sql`
+      UPDATE workflow_runs SET status = 'completed', result_json = '"Main run"', ended_at = ${t1}, updated_at = ${t1}
+      WHERE run_id = 'wf-run-main'
+    `;
+    yield* execution.drain();
+    expect(
+      yield* sql<{ readonly targetConversationId: ConversationId; readonly deliveryStatus: string }>`
+        SELECT target_conversation_id AS targetConversationId, delivery_status AS deliveryStatus
+        FROM exodus_automation_reports WHERE delivery_id = ${mainDelivery!.deliveryId}
+      `,
+    ).toEqual([{ targetConversationId: mainCaller.conversationId, deliveryStatus: "delivered" }]);
+
+    const mainActiveRule = (yield* readObservationRuleInTx(rule.ruleId))!;
+    const switchRoom = yield* dispatch<"automation.rule.update">({
+      command: "automation.rule.update",
+      requestId: RequestId.make("frozen:switch-room"),
+      expectedVersion: mainActiveRule.version,
+      payload: { subscriptionId: subscription.subscriptionId, ruleId: rule.ruleId, reportTargetConversationId: roomCaller.conversationId },
+    });
+    expect(switchRoom.outcome.kind).toBe("success");
+    if (switchRoom.outcome.kind !== "success") return;
+    const roomProp = switchRoom.outcome.value.rule.pendingProposal!;
+    expect(
+      (yield* dispatch<"automation.confirmProposal">({
+        command: "automation.confirmProposal",
+        requestId: RequestId.make("frozen:confirm-room"),
+        expectedVersion: switchRoom.outcome.value.rule.version,
+        payload: {
+          subscriptionId: subscription.subscriptionId,
+          ruleId: rule.ruleId,
+          grantId: rule.grantId!,
+          expectedGrantRevision: Revision.make(1),
+          proposalDigest: roomProp.proposalDigest,
+          proposalRequestId: roomProp.requestId,
+        },
+      })).outcome.kind,
+    ).toBe("success");
+
+    yield* execution.drain();
+    expect(
+      yield* sql<{ readonly targetConversationId: ConversationId }>`
+        SELECT target_conversation_id AS targetConversationId
+        FROM exodus_automation_reports WHERE delivery_id = ${mainDelivery!.deliveryId}
+      `,
+    ).toEqual([{ targetConversationId: mainCaller.conversationId }]);
+
+    yield* sql.withTransaction(
+      recordScheduledObservationInTx({
+        subscription,
+        dedupeKey: "event:frozen-room",
+        now: t1,
+        occurredAt: t1,
+        relayReceivedAt: null,
+        summaryTitle: "Room Run",
+        payload: { seq: "3" },
+        group: "all",
+      }),
+    );
+    const [roomDelivery] = yield* sql<{ readonly deliveryId: ObservationDeliveryId }>`
+      SELECT delivery_id AS deliveryId FROM exodus_observation_deliveries
+      WHERE rule_id = ${rule.ruleId} AND delivery_id NOT IN (${silentDeliveryId}, ${mainDelivery!.deliveryId})
+      LIMIT 1
+    `;
+    yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE delivery_id = ${roomDelivery!.deliveryId}`;
+    yield* execution.drain();
+    expect(
+      yield* sql<{ readonly frozenTarget: string | null }>`
+        SELECT json_extract(sealed_action_json, '$.reportTargetConversationId') AS frozenTarget
+        FROM exodus_observation_deliveries WHERE delivery_id = ${roomDelivery!.deliveryId}
+      `,
+    ).toEqual([{ frozenTarget: roomCaller.conversationId }]);
+
+    const roomActiveRule = (yield* readObservationRuleInTx(rule.ruleId))!;
+    const clearTarget = yield* dispatch<"automation.rule.update">({
+      command: "automation.rule.update",
+      requestId: RequestId.make("frozen:clear-after-claim"),
+      expectedVersion: roomActiveRule.version,
+      payload: { subscriptionId: subscription.subscriptionId, ruleId: rule.ruleId, reportTargetConversationId: null },
+    });
+    expect(clearTarget.outcome.kind).toBe("success");
+
+    yield* sql`
+      UPDATE workflow_runs SET status = 'completed', result_json = '"Room run"', ended_at = ${t1}, updated_at = ${t1}
+      WHERE run_id = 'wf-run-room'
+    `;
+    yield* execution.drain();
+    expect(
+      yield* sql<{ readonly targetConversationId: ConversationId; readonly deliveryStatus: string }>`
+        SELECT target_conversation_id AS targetConversationId, delivery_status AS deliveryStatus
+        FROM exodus_automation_reports WHERE delivery_id = ${roomDelivery!.deliveryId}
+      `,
+    ).toEqual([{ targetConversationId: roomCaller.conversationId, deliveryStatus: "delivered" }]);
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("suppresses conversation report publication when a cancelled Automation Worker finishes late", () =>
+  Effect.gen(function* () {
+    yield* seedProjectAndRoom();
+    yield* seedWorker();
+    yield* grantProject("grant:cancelled:worker", { botId, projectId: projectA });
+    const sql = yield* SqlClient.SqlClient;
+    const { deliveryId } = yield* seedWebhookRuleAndEvent({
+      suffix: "cancelled-worker",
+      subject: "Cancelled Worker Digest",
+      allowedReportConversationIds: [mainCaller.conversationId],
+      reportTargetConversationId: mainCaller.conversationId,
+    });
+
+    const created = yield* sql.withTransaction(
+      createWorkItemWithInitialAttemptInTx({
+        goal: "Summarize observation",
+        completionCondition: "Report ready",
+        origin: {
+          conversationId: null,
+          bindingId: null,
+          messageId: null,
+          initiator: { kind: "automation", deliveryId },
+          audience: { kind: "bot_private", botId },
+        },
+        responsibleBotId: botId,
+        projectId: projectA,
+        bindingId: workerCaller.bindingId,
+        childThreadId: workerCaller.threadId,
+        launchMode: "idle_standalone",
+        parentRunId: null,
+        delegatedTaskId: null,
+        now: t1,
+      }),
+    );
+    const cancelled = yield* sql.withTransaction(
+      cancelWorkItemInTx({
+        workItemId: created.workItem.workItemId,
+        expectedVersion: created.workItem.version,
+        now: t1,
+      }),
+    );
+    expect(cancelled.workItem.status).toBe("cancelled");
+
+    const runId = RunId.make("worker-run-cancelled-late");
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_messages (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
+      VALUES (${MessageId.make("worker-msg-cancelled-late")}, ${workerCaller.threadId}, ${runId}, 'assistant', 0, ${t1}, ${t1}, '{"text":"Late completion after cancellation"}')
+    `;
+
+    const lateOutcome = yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const result = yield* publishCompletedWorkResultInTx(
+          workerCaller.threadId,
+          cancelled.workItem,
+          runId,
+          t1,
+        );
+        const settled = yield* recordAttemptTerminalInTx({
+          attemptId: created.attempt.attemptId,
+          outcome: "completed",
+          result,
+          now: t1,
+        });
+        return { result, settled };
+      }),
+    );
+    expect(lateOutcome.result).not.toBeNull();
+    expect(lateOutcome.settled.attempt.isArchivedLateResult).toBe(true);
+    expect(lateOutcome.settled.delivery?.kind).toBe("archived_late_result");
+    expect(yield* sql`SELECT report_id FROM exodus_automation_reports WHERE delivery_id = ${deliveryId}`).toHaveLength(0);
+
+    const events = yield* DomainEvents.readPage(sql, {
+      afterSequence: 0,
+      throughSequence: Number.MAX_SAFE_INTEGER,
+      limit: 50,
+    });
+    expect(
+      events.some(
+        (entry) =>
+          entry.event.change.kind === "upsert" &&
+          entry.event.change.entity.entity === "automation_report" &&
+          entry.event.change.entity.value.deliveryId === deliveryId,
+      ),
+    ).toBe(false);
+    expect(
+      yield* sql.withTransaction(
+        deliverAutomationReportForCompletedWorkInTx({
+          workItem: cancelled.workItem,
+          attempt: lateOutcome.settled.attempt,
+          result: lateOutcome.result!,
+          bodyText: "Late completion after cancellation",
+          now: t1,
+        }),
+      ),
+    ).toEqual([]);
+    expect(yield* sql`SELECT report_id FROM exodus_automation_reports WHERE delivery_id = ${deliveryId}`).toHaveLength(0);
   }).pipe(Effect.provide(services)),
 );

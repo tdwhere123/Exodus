@@ -345,25 +345,40 @@ export const publishCompletedWorkResultInTx = Effect.fn("WorkResultPublication.p
     createdAt: now,
   });
   if (workItem.origin.initiator.kind === "automation") {
-    const participant = yield* WorkResultAutomationReportParticipant;
-    if (participant.deliverForAutomationWorkInTx !== undefined) {
-      const changes = yield* participant.deliverForAutomationWorkInTx({
-        workItem,
-        attempt,
-        result: { sourceId, revision },
-        bodyText: message.text,
-        now,
-      });
-      if (changes.length > 0) {
-        yield* DomainEvents.append(
-          sql,
-          changes.map((change) => ({
-            eventId: EventId.make(uuidV4Unsafe()),
-            requestId: null,
-            occurredAt: now,
-            change,
-          })),
-        );
+    const liveWorkItem = yield* readWorkItemInTx(workItem.workItemId);
+    const isCurrentActiveAttempt =
+      attempt !== undefined &&
+      attempt.workItemId === workItem.workItemId &&
+      workItem.status !== "cancelled" &&
+      workItem.status !== "rejected" &&
+      workItem.status !== "completed" &&
+      workItem.currentAttemptId === attempt.attemptId &&
+      liveWorkItem !== undefined &&
+      liveWorkItem.status !== "cancelled" &&
+      liveWorkItem.status !== "rejected" &&
+      liveWorkItem.status !== "completed" &&
+      liveWorkItem.currentAttemptId === attempt.attemptId;
+    if (isCurrentActiveAttempt) {
+      const participant = yield* WorkResultAutomationReportParticipant;
+      if (participant.deliverForAutomationWorkInTx !== undefined) {
+        const changes = yield* participant.deliverForAutomationWorkInTx({
+          workItem: liveWorkItem,
+          attempt,
+          result: { sourceId, revision },
+          bodyText: message.text,
+          now,
+        });
+        if (changes.length > 0) {
+          yield* DomainEvents.append(
+            sql,
+            changes.map((change) => ({
+              eventId: EventId.make(uuidV4Unsafe()),
+              requestId: null,
+              occurredAt: now,
+              change,
+            })),
+          );
+        }
       }
     }
   }
