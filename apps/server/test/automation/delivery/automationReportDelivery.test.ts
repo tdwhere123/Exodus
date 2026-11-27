@@ -48,6 +48,7 @@ import { canonicalJsonDigest } from "../../../src/protocol/command/CommandReceip
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
 import { mainMessageDigest } from "../../../src/source/reader/mainMessageSources.ts";
 import {
+  attachAttemptRunIdInTx,
   cancelWorkItemInTx,
   createWorkItemWithInitialAttemptInTx,
   recordAttemptTerminalInTx,
@@ -886,6 +887,7 @@ it.effect("binds report target intent to each delivery occurrence across rule ta
   Effect.gen(function* () {
     yield* seedProjectAndRoom();
     yield* grantProject("grant:frozen:target", { botId, projectId: projectA });
+    yield* grantProject("grant:frozen:target:other", { botId: otherBotId, projectId: projectA });
     const sql = yield* SqlClient.SqlClient;
     const dispatch = yield* makeCommandDispatch(operatorPrincipal);
     const { subscription, rule, deliveryId: silentDeliveryId } = yield* seedWebhookRuleAndEvent({
@@ -1116,16 +1118,23 @@ it.effect("suppresses conversation report publication when a cancelled Automatio
         now: t1,
       }),
     );
+    const runId = RunId.make("worker-run-cancelled-late");
+    const attached = yield* sql.withTransaction(
+      attachAttemptRunIdInTx({
+        attemptId: created.attempt.attemptId,
+        runId,
+        now: t1,
+      }),
+    );
     const cancelled = yield* sql.withTransaction(
       cancelWorkItemInTx({
         workItemId: created.workItem.workItemId,
-        expectedVersion: created.workItem.version,
+        expectedVersion: attached.workItem.version,
         now: t1,
       }),
     );
     expect(cancelled.workItem.status).toBe("cancelled");
 
-    const runId = RunId.make("worker-run-cancelled-late");
     yield* sql`
       INSERT INTO orchestration_v2_projection_messages (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
       VALUES (${MessageId.make("worker-msg-cancelled-late")}, ${workerCaller.threadId}, ${runId}, 'assistant', 0, ${t1}, ${t1}, '{"text":"Late completion after cancellation"}')

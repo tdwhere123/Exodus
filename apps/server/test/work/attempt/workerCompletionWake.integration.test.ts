@@ -9,6 +9,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { StartWorkerResult } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
@@ -18,7 +19,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
-import { resolveExecutionWorkspace } from "../../../src/execution/binding/executionStart.ts";
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
@@ -27,6 +27,7 @@ import { WorkService } from "../../../src/work/item/workService.ts";
 import { readWorkAttemptByChildThreadInTx } from "../../../src/work/item/workStore.ts";
 import { ManagedProjectFolders } from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
+import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStore.ts";
 import { grantProject, insertBinding } from "../../access/session/Authorization.testkit.ts";
 import { productionPiLayer } from "../../testkit/execution/executionRuntime.testkit.ts";
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "../../testkit/pi/piTestHarness.ts";
@@ -78,6 +79,8 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
   const orchestration = yield* OrchestratorV2;
   const bots = yield* BotService;
   const projects = yield* ProjectService;
+  const projectStore = yield* ProjectStoreV2;
+  const fs = yield* FileSystem.FileSystem;
   const sql = yield* SqlClient.SqlClient;
   const managed = yield* ManagedProjectFolders;
   const model = { instanceId: pi.instanceId, model: "local-contract/baseline", effort: "off" } as const;
@@ -99,12 +102,15 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
     runtimeMode: "full-access", interactionMode: "default", branch: null, worktreePath: null,
     createdBy: "user", creationSource: "web",
   });
-  const { thread } = yield* orchestration.getThreadProjection(threadId);
-  const { workspaceIdentity } = yield* resolveExecutionWorkspace(
-    { snapshotId, bindingId, t3ThreadId: threadId, projectId: originProjectId, modelSelection: model },
-    thread,
-    managed.isScratchProject,
-  );
+  const rawCwd = projectless
+    ? (yield* projectStore.get(nativeProjectId).pipe(Effect.map(Option.getOrThrow))).workspaceRoot
+    : pi.cwd;
+  const workspaceIdentity = {
+    cwd: yield* fs.realPath(rawCwd),
+    cwdSource: "projectRoot" as const,
+    trackedRoots: [],
+    extraRoots: [],
+  };
   yield* sql`
     INSERT INTO exodus_execution_bindings (
       binding_id, conversation_id, bot_id, kind, generation, project_id, cwd, thread_id,

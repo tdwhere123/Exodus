@@ -28,7 +28,6 @@ import type {
   CommandReceipt,
 } from "@exodus/contracts/protocol/command";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
-import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -92,9 +91,6 @@ export { rejectWorkItemForProjectGrantInTx } from "./workStore.ts";
 const invalidated = { _tag: "target_invalidated" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
 const internalFault = { _tag: "internal_fault" } as const;
-const isWorkerGrantChanged = (cause: Cause.Cause<unknown>) =>
-  cause.reasons.length === 1 &&
-  cause.reasons.some((reason) => Cause.isDieReason(reason) && reason.defect === workerGrantChanged);
 
 export const InternalStartWorkerCommand = "internal.work.startWorker" as const;
 
@@ -466,8 +462,14 @@ const make = Effect.gen(function* () {
       if (replay !== undefined) return replay;
 
       const receipt = yield* admitStartWorker(request.requestId, payload, actor).pipe(
-        Effect.catchCauseIf(isWorkerGrantChanged, () => admitStartWorker(request.requestId, payload, actor)),
-        Effect.catchCauseIf(isWorkerGrantChanged, () => Effect.fail(invalidated)),
+        Effect.catchDefect((defect) =>
+          defect === workerGrantChanged
+            ? admitStartWorker(request.requestId, payload, actor)
+            : Effect.die(defect),
+        ),
+        Effect.catchDefect((defect) =>
+          defect === workerGrantChanged ? Effect.fail(invalidated) : Effect.die(defect),
+        ),
       );
       return yield* toStartWorkerReceipt(receipt);
     },
