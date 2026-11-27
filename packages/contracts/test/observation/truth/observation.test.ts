@@ -140,7 +140,6 @@ it("round-trips automation grants, disclosure grants, rules, deliveries, and sco
           executorKind: "bot_worker",
           toolIds: ["read_file"],
           audience: { kind: "restricted_work" },
-          reportTargetConversationId: "conv-report-1",
         },
       ],
       allowedReportConversationIds: ["conv-report-1"],

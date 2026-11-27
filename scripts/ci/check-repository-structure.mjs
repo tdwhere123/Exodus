@@ -69,9 +69,13 @@ const evaluateBannedDirectoriesAndRetiredPaths = (graph, policy) => {
   }
 
   const addRetired = createCollector(findings, "retired-paths");
-  for (const retired of policy.retiredPaths ?? []) {
-    if (NodeFS.existsSync(NodePath.join(graph.rootDir, retired))) {
-      addRetired("error", retired, `Retired path must remain absent: ${retired}`);
+  if (policy.retiredPaths !== undefined && !Array.isArray(policy.retiredPaths)) {
+    addRetired("error", ".", "policy.retiredPaths must be an array of paths");
+  } else {
+    for (const retired of policy.retiredPaths ?? []) {
+      if (NodeFS.existsSync(NodePath.join(graph.rootDir, retired))) {
+        addRetired("error", retired, `Retired path must remain absent: ${retired}`);
+      }
     }
   }
   return findings;

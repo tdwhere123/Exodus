@@ -4,6 +4,7 @@ import { assert, it } from "@effect/vitest";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import { EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -134,216 +135,229 @@ it.effect(
 it.live.each(["before_check", "before_work_tx"] as const)(
   "denies child workflow Worker start when parent workflow Bot loses its project grant (%s)",
   (timing) =>
-    Effect.gen(function* () {
-      yield* seedMainBot();
-      yield* seedOtherBot();
-      assert.equal((yield* grantProject("grant-parent-wf", { botId, projectId: projectA })).outcome.kind, "success");
-      assert.equal(
-        (yield* grantProject("grant-child-wf", { botId: otherBotId, projectId: projectA })).outcome.kind,
-        "success",
-      );
-      const sql = yield* SqlClient.SqlClient;
-      const now = "2026-11-26T00:00:00.000Z";
-      const piInstanceId = ProviderInstanceId.make("pi-main");
-      yield* sql`
-        UPDATE exodus_bots
-        SET default_provider_instance_id = ${piInstanceId},
-            default_model = 'openai/gpt-5',
-            default_effort = 'off'
-        WHERE bot_id IN (${botId}, ${otherBotId})
-      `;
-      yield* sql`
-        INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
-        VALUES (${projectA}, 'Project A', '/tmp/project-wf', '[]', ${now}, ${now})
-      `;
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const projectRoot = yield* fs.makeTempDirectoryScoped({ prefix: "wf-project-" });
+        yield* seedMainBot();
+        yield* seedOtherBot();
+        assert.equal((yield* grantProject("grant-parent-wf", { botId, projectId: projectA })).outcome.kind, "success");
+        assert.equal(
+          (yield* grantProject("grant-child-wf", { botId: otherBotId, projectId: projectA })).outcome.kind,
+          "success",
+        );
+        const sql = yield* SqlClient.SqlClient;
+        const now = "2026-11-26T00:00:00.000Z";
+        const piInstanceId = ProviderInstanceId.make("pi-main");
+        yield* sql`
+          UPDATE exodus_bots
+          SET default_provider_instance_id = ${piInstanceId},
+              default_model = 'openai/gpt-5',
+              default_effort = 'off'
+          WHERE bot_id IN (${botId}, ${otherBotId})
+        `;
+        yield* sql`
+          INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+          VALUES (${projectA}, 'Project A', ${projectRoot}, '[]', ${now}, ${now})
+        `;
 
-      const childWorkflow = workflow(
-        "child-worker-grant-check",
-        {
-          version: 1,
-          payload: Schema.Struct({}),
-          returns: Schema.String,
-          agent: { botId: otherBotId, projectId: projectA, target: { kind: "worker" } },
-        },
-        () =>
-          Effect.map(
-            agent("worker-step", { brief: "Inspect project" }),
-            (result) => `${result.ending}:${result.detail ?? ""}`,
-          ),
-      );
-      const parentWorkflow = workflow(
-        "parent-worker-grant-check",
-        {
-          version: 1,
-          payload: Schema.Struct({}),
-          returns: Schema.String,
-          agent: { botId, projectId: projectA, target: { kind: "worker" } },
-        },
-        () =>
-          Effect.gen(function* () {
-            if (timing === "before_check") {
-              yield* step(
-                "revoke-parent-grant",
-                { returns: Schema.Void },
-                revokeProject("revoke-parent-midrun", { botId, projectId: projectA }).pipe(
-                  Effect.asVoid,
-                  Effect.orDie,
-                ),
-              );
-            }
-            const ended = yield* invoke("run-child", childWorkflow, {});
-            return ended.outcome === "completed" ? ended.value : `${ended.outcome}:${ended.reason}`;
-          }),
-      );
-
-      const engineLayer = Layer.unwrap(
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "wf-ancestor-grant-" });
-          const piProvider: ServerProvider = {
-            provider: "openai",
-            driver: PI_DRIVER_KIND,
-            instanceId: piInstanceId,
-            enabled: true,
-            installed: true,
-            availability: "available",
-            status: "ready",
-            auth: { status: "authenticated" },
-            models: [{ slug: "openai/gpt-5", name: "GPT-5" }],
-          } as unknown as ServerProvider;
-          const workInfra = Layer.mergeAll(
-            Layer.mock(ServerConfig)({ stateDir } as never),
-            Layer.mock(ThreadManagementService)({}),
-            Layer.mock(RuntimePolicyV2)({
-              resolve: () =>
-                Effect.succeed({
-                  cwd: "/tmp/project-wf",
-                  workspaceResolution: { cwdSource: "projectRoot", multiRootDegraded: false },
-                } as never),
-            }),
-            Layer.mock(ProjectStoreV2)({
-              get: (id) =>
-                Effect.succeed(
-                  id === projectA
-                    ? Option.some({
-                        projectId: projectA,
-                        title: "Project A",
-                        workspaceRoot: "/tmp/project-wf",
-                        defaultModelSelection: null,
-                        defaultThreadEnvMode: null,
-                        hasCustomTitle: false,
-                        autoPull: false,
-                        faviconPath: null,
-                        projectIcon: null,
-                        scripts: [],
-                        trackedFolders: [],
-                        pinnedAt: null,
-                        archivedAt: null,
-                        createdAt: now as never,
-                        updatedAt: now as never,
-                        deletedAt: null,
-                      })
-                    : Option.none(),
-                ),
-            }),
-            Layer.mock(ProviderInstanceRegistry)({
-              getInstance: (id) =>
-                Effect.succeed(
-                  id === piInstanceId
-                    ? ({
-                        driverKind: PI_DRIVER_KIND,
-                        enabled: true,
-                        snapshot: { getSnapshot: Effect.succeed(piProvider) },
-                        snapshotForCwd: () => Effect.succeed(piProvider),
-                      } as never)
-                    : undefined,
-                ),
-            }),
-            Layer.mock(ProviderRegistry)({
-              getProviders: Effect.succeed([piProvider]),
-            }),
-            layerNoScratchProjects,
-            layerWorkBotParticipant,
-            NodeServices.layer,
-          );
-          const realWork = workLayer.pipe(Layer.provide(workInfra));
-          const workServiceLayer =
-            timing === "before_work_tx"
-              ? Layer.effect(
-                  WorkService,
-                  Effect.gen(function* () {
-                    const inner = yield* WorkService;
-                    let revoked = false;
-                    return WorkService.of({
-                      ...inner,
-                      startWorker: (request, actor, options) =>
-                        Effect.gen(function* () {
-                          if (!revoked) {
-                            revoked = true;
-                            const res = yield* revokeProject("revoke-parent-before-work-tx", {
-                              botId,
-                              projectId: projectA,
-                            }).pipe(Effect.orDie);
-                            assert.equal(res.outcome.kind, "success");
-                          }
-                          return yield* inner.startWorker(request, actor, options);
-                        }),
-                    });
-                  }),
-                ).pipe(Layer.provide(realWork))
-              : realWork;
-          const projects = Layer.mock(ProjectService)({
-            getById: (id) =>
-              Effect.succeedSome({ id, workspaceRoot: "/tmp/project-wf", deletedAt: null } as never),
-          });
-          const agentThreadsDeps = Layer.mergeAll(
-            Layer.mock(ServerEnvironment)({
-              getEnvironmentId: Effect.succeed(EnvironmentId.make("here")),
-            }),
-            projects,
-            Layer.mock(MainService)({}),
-            workServiceLayer,
-            Layer.mock(ThreadManagementService)({}),
-            Layer.mock(ThreadLaunchService)({}),
-            Layer.mock(ThreadIssueService)({}),
-            Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([piProvider]) }),
-            Layer.mock(ServerSettingsService)({}),
-            Layer.mock(PeerLinks)({}),
-            Layer.mock(PeerMcpClient)({}),
-            Layer.succeed(WorkflowForge, unavailable),
-            NodeCrypto.layer,
-          );
-          return WorkflowEngine.layer([parentWorkflow, childWorkflow]).pipe(
-            Layer.provideMerge(
-              Layer.mergeAll(
-                projects,
-                layer.pipe(Layer.provide(agentThreadsDeps)),
-                Layer.succeed(WorkflowForge, unavailable),
-                NodeCrypto.layer,
-              ),
+        const childWorkflow = workflow(
+          "child-worker-grant-check",
+          {
+            version: 1,
+            payload: Schema.Struct({}),
+            returns: Schema.String,
+            agent: { botId: otherBotId, projectId: projectA, target: { kind: "worker" } },
+          },
+          () =>
+            Effect.map(
+              agent.try("worker-step", { brief: "Inspect project" }),
+              (result) => (result.outcome === "done" ? result.value : `failed:${result.reason}`),
             ),
-          );
-        }),
-      );
-
-      yield* Effect.gen(function* () {
-        const workflows = yield* Workflows;
-        const started = yield* workflows.start(
+        );
+        const parentWorkflow = workflow(
           "parent-worker-grant-check",
-          {},
-          { idempotencyKey: `k-${timing}` },
+          {
+            version: 1,
+            payload: Schema.Struct({}),
+            returns: Schema.String,
+            agent: { botId, projectId: projectA, target: { kind: "worker" } },
+          },
+          () =>
+            Effect.gen(function* () {
+              if (timing === "before_check") {
+                yield* step(
+                  "revoke-parent-grant",
+                  { returns: Schema.Void },
+                  revokeProject("revoke-parent-midrun", { botId, projectId: projectA }).pipe(
+                    Effect.asVoid,
+                    Effect.orDie,
+                  ),
+                );
+              }
+              const ended = yield* invoke("run-child", childWorkflow, {});
+              return ended.outcome === "completed" ? ended.value : `${ended.outcome}:${ended.reason}`;
+            }),
         );
-        const completed = yield* workflows.waitFor(
-          started.runId,
-          (run) => run.status === "completed",
+
+        const engineLayer = Layer.unwrap(
+          Effect.gen(function* () {
+            const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "wf-ancestor-grant-" });
+            const checkedAt = DateTime.formatIso(yield* DateTime.now);
+            const piProvider = {
+              provider: "pi",
+              driver: PI_DRIVER_KIND,
+              instanceId: piInstanceId,
+              enabled: true,
+              installed: true,
+              version: "1.6.0",
+              availability: "available",
+              status: "ready",
+              auth: { status: "authenticated", type: "pi" },
+              checkedAt,
+              models: [{ slug: "openai/gpt-5", name: "GPT-5", isCustom: false, capabilities: null }],
+              slashCommands: [],
+              skills: [],
+            } as unknown as ServerProvider;
+            const workInfra = Layer.mergeAll(
+              Layer.mock(ServerConfig)({ stateDir } as never),
+              Layer.mock(ThreadManagementService)({}),
+              Layer.mock(RuntimePolicyV2)({
+                resolve: () =>
+                  Effect.succeed({
+                    cwd: projectRoot,
+                    workspaceResolution: { cwdSource: "projectRoot", multiRootDegraded: false },
+                  } as never),
+              }),
+              Layer.mock(ProjectStoreV2)({
+                get: (id) =>
+                  Effect.succeed(
+                    id === projectA
+                      ? Option.some({
+                          projectId: projectA,
+                          title: "Project A",
+                          workspaceRoot: projectRoot,
+                          defaultModelSelection: null,
+                          defaultThreadEnvMode: null,
+                          hasCustomTitle: false,
+                          autoPull: false,
+                          faviconPath: null,
+                          projectIcon: null,
+                          scripts: [],
+                          trackedFolders: [],
+                          pinnedAt: null,
+                          archivedAt: null,
+                          createdAt: now as never,
+                          updatedAt: now as never,
+                          deletedAt: null,
+                        })
+                      : Option.none(),
+                  ),
+              }),
+              Layer.mock(ProviderInstanceRegistry)({
+                getInstance: (id) =>
+                  Effect.succeed(
+                    id === piInstanceId
+                      ? ({
+                          driverKind: PI_DRIVER_KIND,
+                          enabled: true,
+                          snapshot: { getSnapshot: Effect.succeed(piProvider) },
+                          snapshotForCwd: () => Effect.succeed(piProvider),
+                        } as never)
+                      : undefined,
+                  ),
+              }),
+              Layer.mock(ProviderRegistry)({
+                getProviders: Effect.succeed([piProvider]),
+              }),
+              layerNoScratchProjects,
+              layerWorkBotParticipant,
+              NodeServices.layer,
+            );
+            const realWork = workLayer.pipe(Layer.provide(workInfra));
+            const workServiceLayer =
+              timing === "before_work_tx"
+                ? Layer.effect(
+                    WorkService,
+                    Effect.gen(function* () {
+                      const inner = yield* WorkService;
+                      let revoked = false;
+                      return WorkService.of({
+                        ...inner,
+                        startWorker: (request, actor, options) =>
+                          Effect.gen(function* () {
+                            if (!revoked) {
+                              revoked = true;
+                              const res = yield* revokeProject("revoke-parent-before-work-tx", {
+                                botId,
+                                projectId: projectA,
+                              }).pipe(Effect.orDie);
+                              assert.equal(res.outcome.kind, "success");
+                            }
+                            return yield* inner.startWorker(request, actor, options);
+                          }),
+                      });
+                    }),
+                  ).pipe(Layer.provide(realWork))
+                : realWork;
+            const projects = Layer.mock(ProjectService)({
+              getById: (id) =>
+                Effect.succeedSome({
+                  id,
+                  workspaceRoot: projectRoot,
+                  archivedAt: null,
+                  deletedAt: null,
+                } as never),
+            });
+            const agentThreadsDeps = Layer.mergeAll(
+              Layer.mock(ServerEnvironment)({
+                getEnvironmentId: Effect.succeed(EnvironmentId.make("here")),
+              }),
+              projects,
+              Layer.mock(MainService)({}),
+              workServiceLayer,
+              Layer.mock(ThreadManagementService)({}),
+              Layer.mock(ThreadLaunchService)({}),
+              Layer.mock(ThreadIssueService)({}),
+              Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([piProvider]) }),
+              Layer.mock(ServerSettingsService)({}),
+              Layer.mock(PeerLinks)({}),
+              Layer.mock(PeerMcpClient)({}),
+              Layer.succeed(WorkflowForge, unavailable),
+              NodeCrypto.layer,
+            );
+            return WorkflowEngine.layer([parentWorkflow, childWorkflow]).pipe(
+              Layer.provideMerge(
+                Layer.mergeAll(
+                  projects,
+                  layer.pipe(Layer.provide(agentThreadsDeps)),
+                  Layer.succeed(WorkflowForge, unavailable),
+                  NodeCrypto.layer,
+                ),
+              ),
+            );
+          }),
         );
-        assert.include(String(completed.result), "failed:");
-        if (timing === "before_check") {
-          assert.include(String(completed.result), "no active grant");
-        } else {
-          assert.include(String(completed.result), "permission_denied");
-        }
-        assert.lengthOf(yield* sql`SELECT work_item_id FROM exodus_work_items`, 0);
-      }).pipe(Effect.provide(engineLayer));
-    }).pipe(Effect.provide(authorization.pipe(Layer.provideMerge(NodeServices.layer)))),
+
+        yield* Effect.gen(function* () {
+          const workflows = yield* Workflows;
+          const started = yield* workflows.start(
+            "parent-worker-grant-check",
+            {},
+            { idempotencyKey: `k-${timing}` },
+          );
+          const completed = yield* workflows.waitFor(
+            started.runId,
+            (run) => run.status === "completed",
+          );
+          assert.include(String(completed.result), "failed:");
+          if (timing === "before_check") {
+            assert.include(String(completed.result), "no active grant");
+          } else {
+            assert.include(String(completed.result), "permission_denied");
+          }
+          assert.lengthOf(yield* sql`SELECT work_item_id FROM exodus_work_items`, 0);
+        }).pipe(Effect.provide(engineLayer));
+      }),
+    ).pipe(Effect.provide(authorization.pipe(Layer.provideMerge(NodeServices.layer)))),
 );

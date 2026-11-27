@@ -1029,7 +1029,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const now = DateTime.toEpochMillis(DateTime.unsafeMake("2026-11-26T00:01:00.000Z"));
+      const now = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-26T00:01:00.000Z"));
       yield* TestClock.setTime(now);
       const primary = yield* sql.withTransaction(
         createBotInTx({ name: "PrimaryMain", identityColor: "cobalt" }, undefined),

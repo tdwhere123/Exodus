@@ -251,22 +251,32 @@ function collectors(options?: {
   const make = makeForgeObservationCollectors().pipe(
     Effect.provide(Layer.merge(baseDeps, bindingsLayer)),
   );
-  const makeWithLedger = () => {
-    const sinkDeps = Layer.mergeAll(
-      OrchestrationEventStore.layer,
-      layerFromDefinitions([pullRequestSourceDefinition, issueSourceDefinition]).pipe(Layer.orDie),
-    ).pipe(Layer.provideMerge(dbLayer));
-    const sinkLayer = ObservationFactSinkLive.layer.pipe(Layer.provideMerge(sinkDeps));
+  const withLedger = <A, E, R>(
+    use: (ctx: {
+      readonly drivers: Effect.Success<ReturnType<typeof makeForgeObservationCollectors>>;
+      readonly sql: SqlClient.SqlClient;
+      readonly sink: ObservationFactSink["Service"];
+    }) => Effect.Effect<A, E, R>,
+  ) => {
+    const sinkLayer = ObservationFactSinkLive.layer.pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          OrchestrationEventStore.layer,
+          layerFromDefinitions([pullRequestSourceDefinition, issueSourceDefinition]).pipe(Layer.orDie),
+        ),
+      ),
+    );
+    const ledgerLayer = Layer.mergeAll(baseDeps, IssueTrackerBindings.layer, sinkLayer).pipe(
+      Layer.provideMerge(dbLayer),
+    );
     return Effect.gen(function* () {
       const drivers = yield* makeForgeObservationCollectors();
       const sql = yield* SqlClient.SqlClient;
       const sink = yield* ObservationFactSink;
-      return { drivers, sql, sink };
-    }).pipe(
-      Effect.provide(Layer.mergeAll(baseDeps, IssueTrackerBindings.layer.pipe(Layer.provideMerge(dbLayer)), sinkLayer)),
-    );
+      return yield* use({ drivers, sql, sink });
+    }).pipe(Effect.provide(ledgerLayer));
   };
-  return { make, makeWithLedger, calls };
+  return { make, withLedger, calls };
 }
 
 it.effect("refuses a rotated forge credential scope before any Issue or pull request read", () =>
@@ -549,32 +559,35 @@ it.effect("recovers overflowed PR checkpoints from SQLite exodus_observation_bas
       },
     });
 
-    const { drivers, sql, sink } = yield* fixture.makeWithLedger();
-    const repoConfig = { host: "github.com", repository: "acme/exodus", watchFilter: { state: "all" as const } };
-    const sub = subscription(pullRequestSourceDefinition, repoConfig, activeScope);
+    yield* fixture.withLedger(({ drivers, sql, sink }) =>
+      Effect.gen(function* () {
+        const repoConfig = { host: "github.com", repository: "acme/exodus", watchFilter: { state: "all" as const } };
+        const sub = subscription(pullRequestSourceDefinition, repoConfig, activeScope);
 
-    yield* sql`
-      INSERT INTO exodus_observation_subscriptions (
-        subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
-        owner_kind, owner_id, project_id, status, version, created_at, updated_at
-      ) VALUES (
-        ${sub.subscriptionId}, ${sub.sourceKind}, ${sub.normalizedTarget}, ${activeScope},
-        ${sub.normalizedFilter}, 'project', ${project.id}, ${project.id}, 'active', 1, ${at}, ${at}
-      )
-    `;
+        yield* sql`
+          INSERT INTO exodus_observation_subscriptions (
+            subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+            owner_kind, owner_id, project_id, status, version, created_at, updated_at
+          ) VALUES (
+            ${sub.subscriptionId}, ${sub.sourceKind}, ${sub.normalizedTarget}, ${activeScope},
+            ${sub.normalizedFilter}, 'project', ${project.id}, ${project.id}, 'active', 1, ${at}, ${at}
+          )
+        `;
 
-    const pollBudget = { maxFacts: PositiveInt.make(16), timeoutMs: PositiveInt.make(5_000) };
-    const batch1 = yield* drivers.pullRequest.collect(sub, null, pollBudget);
-    assert.equal(batch1.facts.length, 0);
-    assert.isUndefined(batch1.historyGap);
-    assert.include(batch1.nextCursor.cursorToken ?? "", '"baselineOverflow":true');
-    yield* sink.commit(batch1, null);
+        const pollBudget = { maxFacts: PositiveInt.make(16), timeoutMs: PositiveInt.make(5_000) };
+        const batch1 = yield* drivers.pullRequest.collect(sub, null, pollBudget);
+        assert.equal(batch1.facts.length, 0);
+        assert.isUndefined(batch1.historyGap);
+        assert.include(batch1.nextCursor.cursorToken ?? "", '"baselineOverflow":true');
+        yield* sink.commit(batch1, null);
 
-    mergedNumber = 7;
-    yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:05:00.000Z")));
-    const batch2 = yield* drivers.pullRequest.collect(sub, batch1.nextCursor, pollBudget);
-    assert.equal(batch2.facts.length, 1);
-    assert.include(batch2.facts[0]!.dedupeKey, "#7:pull_request_merged:");
-    assert.isUndefined(batch2.historyGap);
+        mergedNumber = 7;
+        yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:05:00.000Z")));
+        const batch2 = yield* drivers.pullRequest.collect(sub, batch1.nextCursor, pollBudget);
+        assert.equal(batch2.facts.length, 1);
+        assert.include(batch2.facts[0]!.dedupeKey, "#7:pull_request_merged:");
+        assert.isUndefined(batch2.historyGap);
+      }),
+    );
   }),
 );

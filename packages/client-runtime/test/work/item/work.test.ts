@@ -304,6 +304,7 @@ describe("Work client-runtime envelopes and selectors", () => {
     expect(selectWorkItemById(state, work1)).toEqual(item1);
     expect(selectWorkItemsByOriginConversation(state, convMain).map((w) => w.workItemId)).toEqual([
       work1,
+      workRejected,
     ]);
     expect(selectWorkItemsByOriginBinding(state, bindRoom).map((w) => w.workItemId)).toEqual([
       work2,

@@ -1095,7 +1095,7 @@ it.effect(
       const sql = yield* SqlClient.SqlClient;
       const lifecycle = yield* LifecycleService;
       const obsQuery = yield* ObservationQuery.ObservationQuery;
-      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.unsafeMake("2026-11-26T00:02:00.000Z")));
+      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-26T00:02:00.000Z")));
 
       const { result } = yield* createBotInTx(
         { name: "PrivateSchedDeleteBot", identityColor: "cobalt" },

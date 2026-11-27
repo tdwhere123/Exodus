@@ -32,6 +32,7 @@ import {
   AutomationGrants,
   evaluateAutomationGrant,
   layerAutomationGrants,
+  listAutomationGrantsInTx,
 } from "../../../src/automation/grant/automationGrants.ts";
 import {
   ObservationCrud,
@@ -403,24 +404,28 @@ it.effect(
         toolIds: [],
         audience: restrictedAudience,
       };
-      expect(
-        evaluateAutomationGrant({
-          grant: grantResult.outcome.value.grant,
-          subscription: restrictedSub,
-          rule: {
-            executorKind: "bot_worker",
-            responsibleBotId: botId,
-            targetProjectId: projectA,
-            workflowName: null,
-            action: restrictedAction,
-            coalesceWindowMs: 0,
-            offlineCatchupEnabled: false,
-            maxWakesPerWindow: 1,
-            quotaWindowMs: 60_000,
-          },
-          now,
-        }),
-      ).toBeNull();
+      const [storedGrant] = yield* listAutomationGrantsInTx(botId, projectA);
+      expect(storedGrant).toBeDefined();
+      const evaluated = evaluateAutomationGrant({
+        grant: storedGrant!,
+        subscription: restrictedSub,
+        rule: {
+          executorKind: "bot_worker",
+          responsibleBotId: botId,
+          targetProjectId: projectA,
+          workflowName: null,
+          action: restrictedAction,
+          offlineCatchupEnabled: false,
+          maxWakesPerWindow: PositiveInt.make(1),
+          quotaWindowMs: PositiveInt.make(60_000),
+        },
+        liveSourceRead: true,
+        projectGranted: true,
+        effectiveToolIds: [],
+        intervalMs: 0,
+      });
+      expect(evaluated.execution).toBe(false);
+      expect(Object.values(evaluated).every(Boolean)).toBe(false);
 
       const rejectedCreate = yield* crud.dispatchCommand({
         command: "automation.rule.create",
@@ -560,7 +565,7 @@ it.effect.each(["full_catchup", "history_gap"] as const)(
       const audience = { kind: "bot_private", botId } as const;
       const baseTime = "2026-11-26T00:00:00.000Z";
       const startupAt = "2026-11-26T00:03:30.000Z";
-      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.unsafeMake(startupAt)));
+      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe(startupAt)));
 
       const grantResult = yield* grants.dispatchCommand({
         command: "automation.putGrant",
@@ -668,9 +673,9 @@ it.effect(
       const sql = yield* SqlClient.SqlClient;
       const grants = yield* AutomationGrants;
       const audience = { kind: "bot_private", botId } as const;
-      const baseMs = DateTime.toEpochMillis(DateTime.unsafeMake("2026-11-26T00:00:00.000Z"));
+      const baseMs = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-26T00:00:00.000Z"));
       const isoAt = (offsetSec: number) =>
-        DateTime.formatIso(DateTime.unsafeFromDate(new Date(baseMs + offsetSec * 1000)));
+        DateTime.formatIso(DateTime.makeUnsafe(new Date(baseMs + offsetSec * 1000)));
       const createdAt = isoAt(0);
       yield* TestClock.setTime(baseMs + 70_000);
       const receivedAt = isoAt(70);

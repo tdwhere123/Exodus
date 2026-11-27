@@ -46,7 +46,7 @@ import {
   coverageIntervalKey,
   emptyObservationProjectionState,
   foldObservationProjectionStream,
-} from "../../../../packages/client-runtime/src/observation/truth/state.ts";
+} from "../../../../../packages/client-runtime/src/observation/truth/state.ts";
 
 const t0 = "2026-11-26T00:00:00.000Z";
 const t1 = "2026-11-26T00:01:00.000Z";

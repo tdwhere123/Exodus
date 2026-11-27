@@ -761,9 +761,20 @@ describe("Merge-base guard ratchets", () => {
         env: {},
       });
       expect(report.ok, label).toBe(false);
-      expect(report.findings, label).toEqual([
-        expect.objectContaining({ rule: "ratchet-expansion", details: { label } }),
-      ]);
+      if (
+        "retiredPaths" in changes &&
+        changes.retiredPaths !== undefined &&
+        !Array.isArray(changes.retiredPaths)
+      ) {
+        expect(report.findings, label).toEqual([
+          expect.objectContaining({ rule: "retired-paths", severity: "error", file: "." }),
+          expect.objectContaining({ rule: "ratchet-expansion", details: { label } }),
+        ]);
+      } else {
+        expect(report.findings, label).toEqual([
+          expect.objectContaining({ rule: "ratchet-expansion", details: { label } }),
+        ]);
+      }
     }
 
     using extendedFixture = createFixture({});
@@ -880,7 +891,7 @@ describe("Connector, shared legacy, and live naming coverage", () => {
       forbiddenIds: livePolicy.forbiddenIds,
     });
 
-    const report = runStructureCheck({ rootDir: fixture.root, policyPath, env: {} });
+    const report = runStructureCheck({ rootDir: fixture.rootDir, policyPath, env: {} });
     expect(report.ok).toBe(false);
     expect(report.findings).toEqual(
       expect.arrayContaining([

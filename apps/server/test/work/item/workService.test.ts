@@ -22,6 +22,7 @@ import {
   WorkCancelCommand,
 } from "@exodus/contracts/work";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -700,6 +701,9 @@ it.effect(
       yield* grantProject("grant-ancestor-a", { botId: mainCaller.botId, projectId: projectA });
       yield* grantProject("grant-child-a", { botId: otherBotId, projectId: projectA });
       const sql = yield* SqlClient.SqlClient;
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig;
+      const projectRoot = path.join(config.stateDir, "project");
       const service = yield* WorkService;
       const now = "2026-11-26T00:00:00.000Z";
       const instanceId = ProviderInstanceId.make("pi-main");
@@ -713,8 +717,8 @@ it.effect(
       yield* sql`
         INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
         VALUES
-          (${projectA}, 'Project A', '/tmp/project-wf', '[]', ${now}, ${now}),
-          (${projectB}, 'Project B', '/tmp/project-wf', '[]', ${now}, ${now})
+          (${projectA}, 'Project A', ${projectRoot}, '[]', ${now}, ${now}),
+          (${projectB}, 'Project B', ${projectRoot}, '[]', ${now}, ${now})
       `;
       yield* sql`
         INSERT INTO workflow_runs (
@@ -725,8 +729,8 @@ it.effect(
           ('wf-child-run', 'child', 1, 'child@1', 'child-k', 'Child run', '{}', 'running', 'wf-parent-run', ${now}, ${now})
       `;
       yield* sql`
-        INSERT INTO workflow_steps (run_id, name, kind, status, started_at, updated_at)
-        VALUES ('wf-child-run', 'worker-step', 'agent', 'running', ${now}, ${now})
+        INSERT INTO workflow_steps (run_id, name, kind, status, started_at)
+        VALUES ('wf-child-run', 'worker-step', 'agent', 'running', ${now})
       `;
 
       const startChildWorker = (requestId: string, projectId: ProjectId) =>
@@ -798,23 +802,31 @@ it.effect(
         Layer.unwrap(
           Effect.gen(function* () {
             const fs = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
             const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "work-svc-ancestor-" });
-            const piProvider: ServerProvider = {
-              provider: "openai",
+            const projectRoot = path.join(stateDir, "project");
+            yield* fs.makeDirectory(projectRoot, { recursive: true });
+            const checkedAt = DateTime.formatIso(yield* DateTime.now);
+            const piProvider = {
+              provider: "pi",
               driver: PI_DRIVER_KIND,
               instanceId: ProviderInstanceId.make("pi-main"),
               enabled: true,
               installed: true,
+              version: "1.6.0",
               availability: "available",
               status: "ready",
-              auth: { status: "authenticated" },
-              models: [{ slug: "openai/gpt-5", name: "GPT-5" }],
+              auth: { status: "authenticated", type: "pi" },
+              checkedAt,
+              models: [{ slug: "openai/gpt-5", name: "GPT-5", isCustom: false, capabilities: null }],
+              slashCommands: [],
+              skills: [],
             } as unknown as ServerProvider;
             const projectRow = (id: ProjectId) =>
               Option.some({
                 projectId: id,
                 title: "Workflow Project",
-                workspaceRoot: "/tmp/project-wf",
+                workspaceRoot: projectRoot,
                 defaultModelSelection: null,
                 defaultThreadEnvMode: null,
                 hasCustomTitle: false,
@@ -835,7 +847,7 @@ it.effect(
               Layer.mock(RuntimePolicyV2)({
                 resolve: () =>
                   Effect.succeed({
-                    cwd: "/tmp/project-wf",
+                    cwd: projectRoot,
                     workspaceResolution: { cwdSource: "projectRoot", multiRootDegraded: false },
                   } as never),
               }),
