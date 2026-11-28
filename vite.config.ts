@@ -222,8 +222,8 @@ export default defineConfig({
     ],
     plugins: ["eslint", "oxc", "react", "unicorn", "typescript"],
     jsPlugins: [
-      "./oxlint-plugin-exodus/index.ts",
-      "./oxlint-plugin-exodus/nativeComposerSuppressions.ts",
+      "./oxlint-plugin-exodus/src/index.ts",
+      "./oxlint-plugin-exodus/src/nativeComposerSuppressions.ts",
       "@shadcn/lint",
     ],
     settings: {
