@@ -96,10 +96,12 @@ describe("SmartBranchRail", () => {
     await page.viewport(1200, 800);
     await using screen = await render(<Host width={900} />, { router: false });
     const forkNode = screen.container.querySelector<HTMLElement>('[data-turn-id="f1"]')!;
+    const sameRowMainNode = screen.container.querySelector<HTMLElement>('[data-turn-id="u2"]')!;
     const farNode = screen.container.querySelector<HTMLElement>('[data-turn-id="u1"]')!;
     await userEvent.hover(forkNode);
     await vi.waitFor(() => {
       expect(Number(forkNode.style.getPropertyValue("--ex-node-k"))).toBeGreaterThan(0.98);
+      expect(Number(sameRowMainNode.style.getPropertyValue("--ex-node-k"))).toBeLessThan(0.75);
       expect(Number(farNode.style.getPropertyValue("--ex-node-k"))).toBeLessThan(0.1);
     });
     const preview = screen.container.querySelector('[data-branch-part="preview"]');

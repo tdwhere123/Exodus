@@ -14,6 +14,8 @@ describe("Visual north star specimen", () => {
     await page.viewport(1440, 900);
     await using screen = await render(<SpecimenPage />, { router: false });
     await expect.element(screen.getByTestId("specimen-timeline")).toBeVisible();
+    const studioBar = screen.container.querySelector<HTMLElement>('[data-sp~="studio"]')!;
+    expect(studioBar.getBoundingClientRect().height).toBeLessThanOrEqual(36);
     expect(screen.getByTestId("specimen-topbar-trail").element().childElementCount).toBe(0);
     await expect.element(screen.getByTestId("specimen-composer")).toBeVisible();
     await expect.element(screen.getByText("已停止 · 3 条排队已暂停")).toBeVisible();
@@ -51,6 +53,15 @@ describe("Visual north star specimen", () => {
     await expect
       .element(screen.getByTestId("specimen-root"))
       .toHaveAttribute("data-exodus-theme", theme);
+    const rootStyle = getComputedStyle(document.documentElement);
+    const shellStyle = getComputedStyle(screen.getByTestId("specimen-root").element());
+    expect(rootStyle.getPropertyValue("--ex-diff-add").trim()).toBe(
+      shellStyle.getPropertyValue("--ex-diff-add").trim(),
+    );
+    expect(rootStyle.getPropertyValue("--ex-diff-add")).not.toContain("oklch");
+    expect(rootStyle.getPropertyValue("--ex-focus-ring").trim()).toBe(
+      rootStyle.getPropertyValue("--ex-accent").trim(),
+    );
 
     await openScene(screen, "empty-option-c");
     await expect.element(screen.getByTestId("specimen-first-meeting")).toBeVisible();
@@ -65,6 +76,15 @@ describe("Visual north star specimen", () => {
 
     await openScene(screen, "precision-workbench");
     await expect.element(screen.getByRole("tablist", { name: "资源区" })).toBeVisible();
+    if (theme === "dark") {
+      const changedFilesCard = screen.container.querySelector<HTMLElement>(
+        '[data-changed-files-state="tree"]',
+      )!;
+      const channels =
+        getComputedStyle(changedFilesCard).backgroundColor.match(/\d+/gu)?.map(Number) ?? [];
+      expect(channels.length).toBeGreaterThanOrEqual(3);
+      expect(Math.max(channels[0] ?? 255, channels[1] ?? 255, channels[2] ?? 255)).toBeLessThan(40);
+    }
     await userEvent.click(screen.getByRole("tab", { name: "Git" }));
     await expect.element(screen.getByText("feat/annotation-merge")).toBeVisible();
 

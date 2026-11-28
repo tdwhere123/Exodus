@@ -136,10 +136,10 @@
 
 [data-exodus-shell] [data-branch-part="preview"] {
   position: absolute;
-  right: calc(100% + 10px);
+  right: calc(100% + 8px);
   z-index: 30;
-  width: 252px;
-  padding: 9px 12px 10px;
+  width: 196px;
+  padding: 9px 11px 10px;
   border-radius: var(--ex-radius-card);
   translate: 0 -50%;
   pointer-events: none;

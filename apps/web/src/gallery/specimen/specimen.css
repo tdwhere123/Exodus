@@ -49,6 +49,7 @@
   left: 50%;
   z-index: 100;
   display: flex;
+  width: max-content;
   max-width: calc(100vw - 24px);
   flex-wrap: wrap;
   align-items: center;
@@ -843,7 +844,7 @@
   top: 0;
   right: 0;
   left: 0;
-  height: 26px;
+  height: 52px;
   pointer-events: none;
 }
 
@@ -1019,8 +1020,8 @@
   position: relative;
   display: grid;
   width: 228px;
-  height: 182px;
-  place-items: end center;
+  height: 220px;
+  place-items: center;
 }
 
 [data-exodus-shell] [data-sp~="first-stage"] img {

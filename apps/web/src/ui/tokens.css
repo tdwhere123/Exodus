@@ -195,9 +195,14 @@
   --sidebar: var(--ex-rail);
   --card: var(--ex-surface);
   --surface-raised: var(--ex-surface-subtle);
+  --secondary: var(--ex-surface-subtle);
+  --secondary-foreground: var(--ex-text);
+  --muted: var(--ex-surface-subtle);
   --foreground: var(--ex-text);
   --muted-foreground: var(--ex-text-muted);
   --border: var(--ex-border);
+  --input: var(--ex-border);
+  --ring: var(--ex-focus-ring);
   --accent: var(--ex-accent);
   --primary: var(--ex-action-bg);
   --primary-foreground: var(--ex-action-fg);
@@ -205,6 +210,8 @@
   --warning: var(--ex-warning);
   --error: var(--ex-error);
   --code-background: var(--ex-code-bg);
+  --diff-addition-foreground: var(--ex-diff-add);
+  --diff-deletion-foreground: var(--ex-diff-del);
   --glass-blur: var(--ex-glass-blur);
   --glass-opacity: var(--ex-glass-opacity);
   --glass-saturation: var(--ex-glass-saturation);
@@ -293,10 +300,10 @@
   --ex-glass-saturation: 1.08;
   --ex-glass-specular: inset 0 1px rgb(255 255 255 / 4%);
   --ex-avatar-backdrop: radial-gradient(
-    circle at 50% 46%,
+    circle closest-side at 50% 50%,
     rgba(244, 238, 224, 0.17) 0%,
-    rgba(244, 238, 224, 0.06) 52%,
-    transparent 74%
+    rgba(244, 238, 224, 0.06) 56%,
+    transparent 100%
   );
 
   --ex-focus-halo: color-mix(in srgb, var(--ex-accent) 14%, transparent);

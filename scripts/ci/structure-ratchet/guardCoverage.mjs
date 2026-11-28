@@ -459,7 +459,13 @@ export const checkGuardCoverage = (add, basePolicy, candidatePolicy, baseFiles, 
         // Existing private modules cannot be retroactively exposed (even via rename), while
         // newly created domain modules and renames of already-public entries are permitted.
         const weakened = addedEntries.some((entry) => {
-          if (!domainPrefix || !entry.startsWith(domainPrefix) || !baseFiles) return true;
+          if (
+            typeof entry !== "string" ||
+            !domainPrefix ||
+            !entry.startsWith(domainPrefix) ||
+            !baseFiles
+          )
+            return true;
           const priorPath = newToOld?.get(entry);
           if (priorPath !== undefined) return !before.publicEntries.includes(priorPath);
           return baseFiles.has(entry);

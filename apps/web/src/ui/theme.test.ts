@@ -75,6 +75,15 @@ describe("theme", () => {
 
     expect(indexCss).not.toContain("data-exodus-shell");
     expect(indexCss).not.toContain("--ex-canvas");
+
+    const crateCss = NodeFS.readFileSync(NodePath.join(uiDir, "crate.css"), "utf8");
+    expect(crateCss).toContain(":where(:root) {");
+    expect(crateCss).toContain(":where(:root.dark) {");
+    expect(crateCss).not.toMatch(/(?:^|\n)\s*:root(?:\.dark)?\s*\{/u);
+    expect(tokensCss).toContain("--secondary: var(--ex-surface-subtle);");
+    expect(tokensCss).toContain("--diff-addition-foreground: var(--ex-diff-add);");
+    expect(tokensCss).toContain("--diff-deletion-foreground: var(--ex-diff-del);");
+    expect(tokensCss).toContain("circle closest-side at 50% 50%");
   });
 
   it("keeps offline CJK font CSS self-contained and excludes Basic Latin", () => {

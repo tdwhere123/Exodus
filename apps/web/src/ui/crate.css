@@ -3,9 +3,10 @@
 /*
  * Baseline token defaults outside [data-exodus-shell] and shared optics/scroll
  * primitives derived strictly from --ex-* variables (zero literal colors).
- * Inside the shell, tokens.css is the single authority for every value below.
+ * Zero-specificity :where() ensures [data-exodus-shell] in tokens.css always wins
+ * on <html> across every theme (Ember, Grove, Ocean, Dark).
  */
-:root {
+:where(:root) {
   --ex-diff-add: var(--success, var(--ex-accent));
   --ex-diff-del: var(--destructive, var(--ex-error));
 
@@ -51,13 +52,13 @@
   --ex-highlight-active: color-mix(in srgb, var(--ex-warning) 56%, transparent);
 }
 
-:root.dark {
+:where(:root.dark) {
   --ex-ink-shadow: var(--ex-rail);
   --ex-backdrop-scrim: color-mix(in srgb, var(--ex-rail) 68%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root {
+  :where(:root) {
     --ex-duration-micro: 0ms;
     --ex-duration-card: 0ms;
     --ex-duration-panel: 0ms;

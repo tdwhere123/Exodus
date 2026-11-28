@@ -82,7 +82,11 @@ export function SmartBranchRail({
   const rootRef = useRef<HTMLElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const pointerFrame = useRef({ frame: 0, clientY: null as number | null });
+  const pointerFrame = useRef({
+    frame: 0,
+    clientX: null as number | null,
+    clientY: null as number | null,
+  });
   const [hostWidth, setHostWidth] = useState<number | null>(null);
   const [viewportHeight, setViewportHeight] = useState(0);
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -164,16 +168,21 @@ export function SmartBranchRail({
     pointerFrame.current.frame = 0;
     const content = contentRef.current;
     if (!content) return;
-    const { clientY } = pointerFrame.current;
-    const top = content.getBoundingClientRect().top;
+    const { clientX, clientY } = pointerFrame.current;
+    const { left, top } = content.getBoundingClientRect();
     for (const element of content.querySelectorAll<HTMLElement>("[data-branch-node]")) {
+      const x = Number(element.dataset.x);
       const y = Number(element.dataset.y);
-      const proximity = clientY === null ? 0 : resolveBranchRailProximity(clientY - top - y);
+      const proximity =
+        clientX === null || clientY === null
+          ? 0
+          : resolveBranchRailProximity(Math.hypot((clientX - left - x) * 1.8, clientY - top - y));
       element.style.setProperty("--ex-node-k", proximity.toFixed(3));
     }
   };
 
-  const trackPointer = (clientY: number | null) => {
+  const trackPointer = (clientX: number | null, clientY: number | null) => {
+    pointerFrame.current.clientX = clientX;
     pointerFrame.current.clientY = clientY;
     if (pointerFrame.current.frame === 0) {
       pointerFrame.current.frame = requestAnimationFrame(writeProximity);
@@ -219,8 +228,8 @@ export function SmartBranchRail({
         <div
           ref={viewportRef}
           data-branch-part="rail-viewport"
-          onPointerMove={(event) => trackPointer(event.clientY)}
-          onPointerLeave={() => trackPointer(null)}
+          onPointerMove={(event) => trackPointer(event.clientX, event.clientY)}
+          onPointerLeave={() => trackPointer(null, null)}
         >
           <div
             ref={contentRef}
@@ -262,6 +271,7 @@ export function SmartBranchRail({
                   data-branch-node=""
                   data-turn-id={turn.id}
                   data-role={turn.role}
+                  data-x={x}
                   data-y={y}
                   data-lit={lit || undefined}
                   data-current={current || undefined}
