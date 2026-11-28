@@ -5,11 +5,28 @@ import { isClearComposerCommand, parseSideChatCommand } from "@exodus/shared/com
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
-  mergeDirectPreviewAnnotation, resolveBackgroundDraftWorkspaceOptions, shouldDockDraftHeroForSubmission, buildExpiredTerminalContextToastCopy, deriveComposerSendState, boundAttachmentIds, formatOutgoingPrompt, optimisticMessageAttachments, planComposerTurn, sendTitleFallbackLabels, snapshotComposerSend, withMessageContext, makeThreadErrorSetter, } from "../ChatView.logic";
+  mergeDirectPreviewAnnotation,
+  resolveBackgroundDraftWorkspaceOptions,
+  shouldDockDraftHeroForSubmission,
+  buildExpiredTerminalContextToastCopy,
+  deriveComposerSendState,
+  boundAttachmentIds,
+  formatOutgoingPrompt,
+  optimisticMessageAttachments,
+  planComposerTurn,
+  sendTitleFallbackLabels,
+  snapshotComposerSend,
+  withMessageContext,
+  makeThreadErrorSetter,
+} from "../ChatView.logic";
 import { isUsageLimitsCommand } from "@exodus/shared/usageLimits";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  DEFAULT_MODEL, ProviderInteractionMode, RuntimeMode, type ModelSelection, } from "@exodus/contracts/execution";
+  DEFAULT_MODEL,
+  ProviderInteractionMode,
+  RuntimeMode,
+  type ModelSelection,
+} from "@exodus/contracts/execution";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { PreviewAnnotationPayload, ScopedThreadRef } from "@exodus/contracts/host";
 import type { ResponseContextRecord, ThreadContextRecord } from "@exodus/contracts/content";
@@ -35,7 +52,6 @@ import {
   collapseExpandedComposerCursor,
 } from "../../composer-logic";
 import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
-import { recordPromptSent } from "../GitHubStarPrompt";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { newMessageId, newThreadId } from "~/lib/utils";
@@ -1532,7 +1548,6 @@ export function useComposerSend(input: ComposerSendInput) {
         ) {
           handleNewThreadInActiveProject();
         }
-        void recordPromptSent(environmentId);
       }
     }
 

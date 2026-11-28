@@ -345,8 +345,8 @@ export function McpConsent({
             />
             <p className="text-xs text-muted-foreground">
               <T>
-                Get one from Use T3 Code in another app (MCP), Settings → Sharing & access, or{" "}
-                <code>t3 auth pairing create</code> on this machine.
+                Get one from Settings → Sharing & access, or <code>t3 auth pairing create</code> on
+                this machine.
               </T>
             </p>
           </div>
@@ -430,7 +430,7 @@ function ConnectAgentHeading({
 }
 
 /** One access level in a radio group; `description` replaces the level's own, null hides it. */
-export function AccessOption({
+function AccessOption({
   access,
   selected,
   disabledReason,
