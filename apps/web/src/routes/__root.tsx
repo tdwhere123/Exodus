@@ -61,6 +61,17 @@ import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
 
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
+    if (
+      (import.meta.env.DEV || import.meta.env.MODE === "test") &&
+      location.pathname.startsWith("/_gallery")
+    ) {
+      return {
+        authGateState: {
+          status: "hosted-static",
+        } as const,
+      };
+    }
+
     if (location.pathname === "/pair" && hasHostedPairingRequest(new URL(window.location.href))) {
       return {
         authGateState: {
@@ -135,10 +146,21 @@ function RootRouteView() {
   return (
     <ToastProvider>
       <AnchoredToastProvider>
-        <RootRouteBranch />
+        <RootRouteGate />
       </AnchoredToastProvider>
     </ToastProvider>
   );
+}
+
+function RootRouteGate() {
+  const pathname = useLocation({ select: (location) => location.pathname });
+  if (
+    (import.meta.env.DEV || import.meta.env.MODE === "test") &&
+    pathname.startsWith("/_gallery")
+  ) {
+    return <Outlet />;
+  }
+  return <RootRouteBranch />;
 }
 
 function RootRouteBranch() {
