@@ -40,14 +40,16 @@
 | `--ex-accent`         | `#9a5234`（窑陶暖棕）  | `#2c6a51`（深苔松绿）  | `#325e88`（海湾灰蓝）  | **`#82ba9c`（林雾松绿）** | 主强调、焦点环、当前态                                   |
 | `--ex-action-bg / fg` | `#29231d` / `#faf8f3`  | `#234537` / `#f6faf8`  | `#233b54` / `#f7f9fc`  | **`#82ba9c` / `#0b1410`** | 主发送按钮与高优主操作                                   |
 | `--ex-bubble-user`    | `#ede7dc`              | `#e3ece5`              | `#e3eaf2`              | `#161616`                 | 用户轻气泡（Bot 无气泡）                                 |
-| `--ex-warning`        | `#c87b16`              | `#c87b16`              | `#c87b16`              | `#eba026`                 | 壳层「待处理」暖灯、队列暂停                             |
+| `--ex-warning`        | `#c87b16`              | `#c87b16`              | `#c87b16`              | `#eba026`                 | 壳层「待处理」暖灯、队列暂停（图标与装饰灯）             |
+| `--ex-warning-text`   | `#965909`              | `#965909`              | `#965909`              | `#eba026`                 | 警告/暂停正文墨色（浅色降明以达 WCAG AA ≥ 4.5:1）        |
 | `--ex-error`          | `#b73b33`              | `#b73b33`              | `#b73b33`              | `#e8625c`                 | 失败、拒批、危险操作                                     |
 | `--ex-code-bg`        | `#f1ede3`              | `#edf2ec`              | `#edf1f6`              | `#111111`                 | 代码块与 Diff 基准底                                     |
 
 ### 光学与扩展语义变量
 
 - **毛玻璃浮岛与浮卡**：`--ex-glass-blur: 12px`（暗黑 `16px`）、`--ex-glass-opacity: 80%`、`--ex-glass-saturation: 1.14`（暗黑 `1.08`）、暗黑顶缘柔高光 `inset 0 1px rgb(255 255 255 / 4%)`；不支持 `backdrop-filter` 时自动降级为不透明 `--ex-surface`。
-- **智能分支轨道**：`--ex-branch-active`（主路径线与激活节点，取 `--ex-text` / `--ex-accent`）、`--ex-branch-muted`（非活动分支与柔和曲线）、`--ex-branch-fade`（轨道上下两端边缘渐隐遮罩）。
+- **智能分支轨道**：`--ex-branch-active`（激活路径与节点，取 `--ex-accent`）、`--ex-branch-trunk`（主干细线）、`--ex-branch-muted`（非活动分支曲线）、`--ex-branch-node`（节点点色）、`--ex-branch-window` / `--ex-branch-halo`（窗口与悬停光晕）、`--ex-branch-fade`（轨道上下两端边缘渐隐遮罩）。
+- **连通右栏与窄屏抽屉**：`--ex-panel-tab-fill`（激活 Tab 与正文同色衔接底）、`--ex-panel-tab-rest`（静息 Tab 墨色）、`--ex-panel-tab-hover`（悬停底）、`--ex-sheet-handle`（窄屏底部 Sheet 拖拽条）。
 - **Diff 静音色**（与主题底协调、不发荧光）：
   - 浅色：增 `#2b6b49`（底 `rgba(43,107,73,0.095)`）/ 删 `#a13830`（底 `rgba(161,56,48,0.095)`）
   - 纯黑暗黑：增 `#79bf95`（底 `rgba(121,191,149,0.125)`）/ 删 `#e28079`（底 `rgba(226,128,121,0.13)`）
