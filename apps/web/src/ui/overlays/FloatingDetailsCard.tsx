@@ -1,7 +1,9 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { T, useGT, Var } from "gt-react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import {
+  useId,
   useLayoutEffect,
   useState,
   type ComponentProps,
@@ -151,7 +153,7 @@ export function FloatingDetailsCard({
   const card = (
     <div
       className={cn(
-        "isolate contain-paint grid max-h-full w-70 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl border border-(--ex-border)",
+        "isolate contain-paint grid max-h-full w-70 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-(--ex-radius-floating) border border-(--ex-border)",
         className,
       )}
       style={
@@ -167,41 +169,27 @@ export function FloatingDetailsCard({
       data-slot="floating-details-card"
     >
       <ScrollArea scrollFade className="min-h-0">
-        <div ref={setContentElement} className="p-2">
+        <div ref={setContentElement} className="p-1.5">
           {content}
         </div>
       </ScrollArea>
     </div>
   );
 
-  if (mode === "docked" && !anchor) {
-    if (!open) return null;
-    return (
-      <aside
-        aria-label={ariaLabel}
-        className={cn(
-          "z-20",
-          placement && "absolute",
-          topInset > 0 && "transition-[top] duration-150 ease-out motion-reduce:transition-none",
-          dockedClassName,
-        )}
-        style={
-          placement
-            ? {
-                right: placement.right,
-                top: placement.y,
-                width: placement.width,
-                maxHeight: placement.height,
-              }
-            : undefined
-        }
-        data-density={density}
-        data-floating-details-panel="docked"
-      >
-        {card}
-      </aside>
-    );
-  }
+  const docked = (
+    <FloatingDetailsDock
+      open={mode === "docked" && open}
+      ariaLabel={ariaLabel}
+      placement={placement}
+      topInset={topInset}
+      density={density}
+      className={dockedClassName}
+    >
+      {card}
+    </FloatingDetailsDock>
+  );
+
+  if (mode === "docked" && !anchor) return docked;
 
   return (
     <Popover
@@ -209,31 +197,7 @@ export function FloatingDetailsCard({
       open={mode === "popover" && open}
       onOpenChange={(nextOpen) => onOpenChange?.(nextOpen)}
     >
-      {mode === "docked" && open ? (
-        <aside
-          aria-label={ariaLabel}
-          className={cn(
-            "z-20",
-            placement && "absolute",
-            topInset > 0 && "transition-[top] duration-150 ease-out motion-reduce:transition-none",
-            dockedClassName,
-          )}
-          style={
-            placement
-              ? {
-                  right: placement.right,
-                  top: placement.y,
-                  width: placement.width,
-                  maxHeight: placement.height,
-                }
-              : undefined
-          }
-          data-density={density}
-          data-floating-details-panel="docked"
-        >
-          {card}
-        </aside>
-      ) : null}
+      {docked}
       <PopoverPopup
         anchor={anchor}
         align="end"
@@ -256,12 +220,160 @@ export function FloatingDetailsCard({
   );
 }
 
+// Inter-component layer: a short settle (opacity + 4px Y + 0.985 scale), no overshoot.
+const DOCK_TRANSITION = { duration: 0.19, ease: [0.22, 0.61, 0.36, 1] } as const;
+const DOCK_HIDDEN = { opacity: 0, y: -4, scale: 0.985 } as const;
+const DOCK_SHOWN = { opacity: 1, y: 0, scale: 1 } as const;
+
+function FloatingDetailsDock({
+  open,
+  ariaLabel,
+  placement,
+  topInset,
+  density,
+  className,
+  children,
+}: {
+  readonly open: boolean;
+  readonly ariaLabel: string | undefined;
+  readonly placement: FloatingDetailsCardPlacement | null;
+  readonly topInset: number;
+  readonly density: FloatingDetailsDensity;
+  readonly className: string | undefined;
+  readonly children: ReactNode;
+}) {
+  return (
+    <MotionConfig reducedMotion="user">
+      <AnimatePresence initial={false}>
+        {open ? (
+          <motion.aside
+            key="floating-details-dock"
+            aria-label={ariaLabel}
+            className={cn(
+              "z-20",
+              placement && "absolute",
+              topInset > 0 &&
+                "transition-[top] duration-150 ease-out motion-reduce:transition-none",
+              className,
+            )}
+            style={
+              placement
+                ? {
+                    right: placement.right,
+                    top: placement.y,
+                    width: placement.width,
+                    maxHeight: placement.height,
+                  }
+                : {}
+            }
+            initial={DOCK_HIDDEN}
+            animate={DOCK_SHOWN}
+            exit={DOCK_HIDDEN}
+            transition={DOCK_TRANSITION}
+            data-density={density}
+            data-floating-details-panel="docked"
+            data-slot="floating-details-dock"
+          >
+            {children}
+          </motion.aside>
+        ) : null}
+      </AnimatePresence>
+    </MotionConfig>
+  );
+}
+
+/** Compact identity header: portrait, name, role/presence subtitle and a trailing overflow slot. */
+export function FloatingDetailsHeader({
+  portrait,
+  title,
+  subtitle,
+  actions,
+  className,
+  ...props
+}: Omit<ComponentProps<"div">, "title" | "children"> & {
+  readonly portrait?: ReactNode;
+  readonly title: ReactNode;
+  readonly subtitle?: ReactNode;
+  readonly actions?: ReactNode;
+}) {
+  return (
+    <div
+      data-slot="floating-details-header"
+      className={cn("flex min-w-0 items-center gap-2.5 px-2 pt-1.5 pb-2", className)}
+      {...props}
+    >
+      {portrait ? (
+        <span
+          data-slot="floating-details-portrait"
+          className="relative flex size-10 shrink-0 items-end justify-center rounded-full [&>img]:size-full [&>img]:object-contain"
+        >
+          {portrait}
+        </span>
+      ) : null}
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-base leading-snug font-semibold tracking-tight text-(color:--ex-text)">
+          {title}
+        </div>
+        {subtitle ? (
+          <div className="flex min-w-0 items-center gap-1.5 truncate text-xs text-(color:--ex-text-muted) tabular-nums">
+            {subtitle}
+          </div>
+        ) : null}
+      </div>
+      {actions ? (
+        <div className="flex shrink-0 items-center gap-0.5 self-start">{actions}</div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Hairline that quiets at rest and firms up while the card is hovered or focused. */
+export function FloatingDetailsDivider({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <div
+      role="separator"
+      aria-orientation="horizontal"
+      data-slot="floating-details-divider"
+      className={cn("mx-2 my-1 h-px bg-(--ex-border)", className)}
+      {...props}
+    />
+  );
+}
+
+export function FloatingDetailsSection({
+  label,
+  className,
+  children,
+  ...props
+}: ComponentProps<"div"> & { readonly label?: ReactNode }) {
+  const labelId = useId();
+  return (
+    <div
+      role="group"
+      aria-labelledby={label ? labelId : undefined}
+      data-slot="floating-details-section"
+      className={cn("flex flex-col gap-px", className)}
+      {...props}
+    >
+      {label ? (
+        <div
+          id={labelId}
+          className="px-2.5 pt-1.5 pb-1 text-2xs leading-snug font-medium tracking-wide text-(color:--ex-text-muted)"
+        >
+          {label}
+        </div>
+      ) : null}
+      {children}
+    </div>
+  );
+}
+
 const detailsControlPartClasses = {
-  row: "h-8 w-full min-w-0 justify-start gap-2.5 px-2.5 text-left text-sm font-medium text-(color:--ex-text) rounded-(--ex-radius-row)",
+  row: "h-8 w-full min-w-0 justify-start gap-2.5 px-2.5 text-left text-[13px] font-medium tabular-nums text-(color:--ex-text) rounded-(--ex-radius-row) [&>svg]:text-(color:--ex-text-muted)",
   title:
-    "h-auto min-h-8 w-full min-w-0 justify-start items-start gap-2.5 px-2.5 pt-1.5 pb-0 text-left text-sm font-medium text-(color:--ex-text) rounded-(--ex-radius-row) disabled:opacity-100 [&>svg]:mt-px",
-  icon: "size-6 justify-center rounded-(--ex-radius-control) p-0",
-  meta: "h-6 gap-1 rounded-(--ex-radius-control) px-1.5 text-xs font-medium text-(color:--ex-text-muted)",
+    "h-auto min-h-8 w-full min-w-0 justify-start items-start gap-2.5 px-2.5 pt-1.5 pb-0 text-left text-[13px] font-medium text-(color:--ex-text) rounded-(--ex-radius-row) disabled:opacity-100 [&>svg]:mt-px [&>svg]:text-(color:--ex-text-muted)",
+  icon: "size-7 justify-center rounded-(--ex-radius-row) p-0 text-(color:--ex-text-muted) hover:text-(color:--ex-text)",
+  meta: "h-6 gap-1 rounded-(--ex-radius-control) px-1.5 text-xs font-medium tabular-nums text-(color:--ex-text-muted)",
 } as const;
 
 export function FloatingDetailsControl({
@@ -291,7 +403,7 @@ export function FloatingDetailsControl({
             multiline && "h-auto min-h-8 py-1.5 whitespace-normal disabled:opacity-100",
             tone === "muted" && "text-(color:--ex-text-muted) hover:text-(color:--ex-text)",
             tone === "primary" && "bg-(--ex-hover-fill) text-(color:--ex-text)",
-            tone === "destructive" && "text-(color:--ex-error)",
+            tone === "destructive" && "text-(color:--ex-error) [&>svg]:text-current",
             className,
           ),
         },

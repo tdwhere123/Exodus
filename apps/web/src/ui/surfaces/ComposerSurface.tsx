@@ -27,7 +27,7 @@ function Host({
       data-slot={contextRow ? "composer-host" : "composer-surface"}
       data-context-row={contextRow ? "true" : undefined}
       className={cn(
-        "relative z-10 w-full rounded-2xl border border-(--ex-border) text-(color:--ex-text)",
+        "relative z-10 w-full rounded-(--ex-radius-floating) border border-(--ex-border) text-(color:--ex-text)",
         className,
       )}
       {...props}
@@ -39,7 +39,7 @@ function Main({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
       data-slot="composer-main"
-      className={cn("group relative z-10 rounded-2xl p-px", className)}
+      className={cn("group relative z-10 rounded-(--ex-radius-floating) p-px", className)}
       {...props}
     />
   );
@@ -59,4 +59,19 @@ function ContextStrip({ className, ...props }: ComponentProps<"div">) {
   );
 }
 
-export const ComposerSurface = { Shell, Host, Main, ContextStrip };
+/**
+ * Bottom veil that softens timeline prose as it scrolls beneath the floating island.
+ * Mount it inside the positioned scroll frame, behind the composer shell.
+ */
+function Veil({ className, ...props }: Omit<ComponentProps<"div">, "children">) {
+  return (
+    <div
+      aria-hidden
+      data-slot="composer-veil"
+      className={cn("pointer-events-none absolute inset-x-0 bottom-0 h-28", className)}
+      {...props}
+    />
+  );
+}
+
+export const ComposerSurface = { Shell, Host, Main, ContextStrip, Veil };

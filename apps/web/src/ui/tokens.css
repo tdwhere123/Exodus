@@ -70,7 +70,13 @@
   --ex-font-reading: "LXGW WenKai Lite", "Noto Sans SC", "PingFang SC", serif;
 }
 
-/* Authoritative isolated space foundation: Ember warm paper by default. */
+/*
+ * Authoritative isolated space foundation: Ember warm paper by default.
+ * Muted ink is calibrated to >= 4.5:1 against canvas, rail, surface and
+ * surface-subtle; body ink stays >= 10:1 (enforced by theme.test.ts).
+ * Derived tokens (fills, halos, shadows) are declared once here and resolve
+ * per element, so each theme block only overrides its palette anchors.
+ */
 [data-exodus-shell],
 [data-exodus-shell][data-exodus-theme="ember"] {
   color-scheme: light;
@@ -80,7 +86,7 @@
   --ex-surface: #fcfbf8;
   --ex-surface-subtle: #efeae0;
   --ex-text: #221e19;
-  --ex-text-muted: #847a6e;
+  --ex-text-muted: #71675c;
   --ex-border: rgba(45, 36, 25, 0.095);
   --ex-accent: #9a5234;
   --ex-action-bg: #29231d;
@@ -89,17 +95,42 @@
   --ex-warning: #c87b16;
   --ex-error: #b73b33;
   --ex-code-bg: #f1ede3;
+  --ex-shadow-ink: #2b1f12;
 
   --ex-diff-add: #2b6b49;
   --ex-diff-add-bg: rgba(43, 107, 73, 0.095);
   --ex-diff-del: #a13830;
   --ex-diff-del-bg: rgba(161, 56, 48, 0.095);
 
+  --ex-glass-base: var(--ex-surface);
   --ex-glass-blur: 12px;
   --ex-glass-opacity: 80%;
+  --ex-dropdown-opacity: 90%;
   --ex-glass-saturation: 1.14;
-  --ex-glass-specular: inset 0 1px rgb(255 255 255 / 45%);
+  --ex-glass-specular: inset 0 1px rgb(255 255 255 / 55%);
   --ex-avatar-backdrop: none;
+
+  --ex-focus-ring: var(--ex-accent);
+  --ex-focus-halo: color-mix(in srgb, var(--ex-accent) 12%, transparent);
+  --ex-focus-rim: color-mix(in srgb, var(--ex-accent) 36%, var(--ex-border));
+  --ex-hover-fill: color-mix(in srgb, var(--ex-text) 5%, transparent);
+  --ex-hover-fill-strong: color-mix(in srgb, var(--ex-text) 9%, transparent);
+  --ex-pressed-fill: color-mix(in srgb, var(--ex-text) 11%, transparent);
+  --ex-selected-fill: color-mix(in srgb, var(--ex-text) 8%, transparent);
+  --ex-control-border: color-mix(in srgb, var(--ex-text) 14%, transparent);
+  --ex-selection: color-mix(in srgb, var(--ex-accent) 20%, transparent);
+  --ex-highlight-inactive: color-mix(in srgb, var(--ex-warning) 26%, transparent);
+  --ex-highlight-active: color-mix(in srgb, var(--ex-warning) 56%, transparent);
+
+  --ex-shadow-subtle: 0 1px 2px color-mix(in srgb, var(--ex-shadow-ink) 6%, transparent);
+  --ex-shadow-raised:
+    0 1px 2px color-mix(in srgb, var(--ex-shadow-ink) 5%, transparent),
+    0 6px 16px -8px color-mix(in srgb, var(--ex-shadow-ink) 12%, transparent);
+  --ex-shadow-floating:
+    0 1px 2px color-mix(in srgb, var(--ex-shadow-ink) 5%, transparent),
+    0 10px 24px -12px color-mix(in srgb, var(--ex-shadow-ink) 14%, transparent),
+    0 28px 56px -28px color-mix(in srgb, var(--ex-shadow-ink) 20%, transparent);
+  --ex-backdrop-scrim: color-mix(in srgb, var(--ex-shadow-ink) 22%, transparent);
 
   --ex-text-display: 20px;
   --ex-text-title: 16px;
@@ -115,23 +146,29 @@
   --ex-leading-caption: 1.45;
   --ex-leading-micro: 1.4;
 
+  --ex-weight-regular: 400;
+  --ex-weight-medium: 500;
+  --ex-weight-semibold: 600;
+
   --ex-tracking-display: -0.02em;
   --ex-tracking-title: -0.01em;
   --ex-tracking-micro: 0.02em;
 
+  --ex-radius-inline: 4px;
   --ex-radius-control: 6px;
   --ex-radius-row: 8px;
   --ex-radius-card: 12px;
-  --ex-radius-overlay: 14px;
+  --ex-radius-overlay: 12px;
   --ex-radius-floating: 16px;
   --ex-radius-pill: 9999px;
 
-  --ex-ease-crisp: cubic-bezier(0.22, 1, 0.36, 1);
-  --ex-ease-smooth: cubic-bezier(0.25, 1, 0.5, 1);
+  --ex-ease-crisp: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ex-ease-smooth: cubic-bezier(0.32, 0.72, 0, 1);
   --ex-ease-exit: cubic-bezier(0.32, 0.72, 0, 1);
   --ex-duration-micro: 140ms;
   --ex-duration-card: 200ms;
   --ex-duration-panel: 220ms;
+  --ex-press-scale: 0.97;
 
   --background: var(--ex-canvas);
   --sidebar: var(--ex-rail);
@@ -157,6 +194,8 @@
   color: var(--ex-text);
   font-family: var(--ex-font-sans);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  font-synthesis-style: none;
+  font-synthesis-weight: none;
 }
 
 [data-exodus-shell][data-exodus-theme="grove"] {
@@ -167,7 +206,7 @@
   --ex-surface: #fafcfa;
   --ex-surface-subtle: #e7ede5;
   --ex-text: #1c2420;
-  --ex-text-muted: #73827a;
+  --ex-text-muted: #5e6c65;
   --ex-border: rgba(26, 42, 33, 0.092);
   --ex-accent: #2c6a51;
   --ex-action-bg: #234537;
@@ -176,6 +215,7 @@
   --ex-warning: #c87b16;
   --ex-error: #b73b33;
   --ex-code-bg: #edf2ec;
+  --ex-shadow-ink: #13241b;
 }
 
 [data-exodus-shell][data-exodus-theme="ocean"] {
@@ -186,7 +226,7 @@
   --ex-surface: #fafcfe;
   --ex-surface-subtle: #e6ecf2;
   --ex-text: #1b222a;
-  --ex-text-muted: #758292;
+  --ex-text-muted: #5e6a79;
   --ex-border: rgba(24, 36, 50, 0.092);
   --ex-accent: #325e88;
   --ex-action-bg: #233b54;
@@ -195,6 +235,7 @@
   --ex-warning: #c87b16;
   --ex-error: #b73b33;
   --ex-code-bg: #edf1f6;
+  --ex-shadow-ink: #111d2b;
 }
 
 [data-exodus-shell][data-exodus-theme="dark"] {
@@ -205,7 +246,7 @@
   --ex-surface: #0f0f0f;
   --ex-surface-subtle: #161616;
   --ex-text: #eceae4;
-  --ex-text-muted: #7a7770;
+  --ex-text-muted: #84817a;
   --ex-border: rgba(255, 255, 255, 0.088);
   --ex-accent: #82ba9c;
   --ex-action-bg: #82ba9c;
@@ -214,14 +255,17 @@
   --ex-warning: #eba026;
   --ex-error: #e8625c;
   --ex-code-bg: #111111;
+  --ex-shadow-ink: #000000;
 
   --ex-diff-add: #79bf95;
   --ex-diff-add-bg: rgba(121, 191, 149, 0.125);
   --ex-diff-del: #e28079;
   --ex-diff-del-bg: rgba(226, 128, 121, 0.13);
 
+  --ex-glass-base: #131313;
   --ex-glass-blur: 16px;
   --ex-glass-opacity: 80%;
+  --ex-dropdown-opacity: 92%;
   --ex-glass-saturation: 1.08;
   --ex-glass-specular: inset 0 1px rgb(255 255 255 / 4%);
   --ex-avatar-backdrop: radial-gradient(
@@ -230,6 +274,22 @@
     rgba(244, 238, 224, 0.06) 52%,
     transparent 74%
   );
+
+  --ex-focus-halo: color-mix(in srgb, var(--ex-accent) 14%, transparent);
+  --ex-focus-rim: color-mix(in srgb, var(--ex-accent) 42%, var(--ex-border));
+  --ex-hover-fill: color-mix(in srgb, var(--ex-text) 6%, transparent);
+  --ex-hover-fill-strong: color-mix(in srgb, var(--ex-text) 10%, transparent);
+  --ex-pressed-fill: color-mix(in srgb, var(--ex-text) 12%, transparent);
+  --ex-selected-fill: color-mix(in srgb, var(--ex-text) 9%, transparent);
+  --ex-control-border: color-mix(in srgb, var(--ex-text) 16%, transparent);
+  --ex-selection: color-mix(in srgb, var(--ex-accent) 28%, transparent);
+
+  --ex-shadow-subtle: 0 1px 2px rgb(0 0 0 / 40%);
+  --ex-shadow-raised: 0 1px 2px rgb(0 0 0 / 45%), 0 8px 20px -10px rgb(0 0 0 / 60%);
+  --ex-shadow-floating:
+    0 1px 2px rgb(0 0 0 / 50%), 0 14px 32px -14px rgb(0 0 0 / 72%),
+    0 32px 64px -32px rgb(0 0 0 / 64%);
+  --ex-backdrop-scrim: rgb(0 0 0 / 62%);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -237,24 +297,43 @@
     --ex-duration-micro: 0ms;
     --ex-duration-card: 0ms;
     --ex-duration-panel: 0ms;
+    --ex-press-scale: 1;
   }
 }
 
+[data-exodus-shell] ::selection {
+  background-color: var(--ex-selection);
+}
+
+/* Chinese never renders in italics; numerals in chrome always align. */
+[data-exodus-shell] :is(em, i, cite, dfn, var, address):lang(zh) {
+  font-style: normal;
+}
+
+[data-exodus-shell] :is(time, kbd, data) {
+  font-variant-numeric: tabular-nums;
+}
+
 [data-exodus-shell] .ex-surface-glass {
-  background-color: var(--ex-surface);
-  background-color: color-mix(in srgb, var(--ex-surface) var(--ex-glass-opacity), transparent);
+  background-color: var(--ex-glass-base);
+  background-color: color-mix(in srgb, var(--ex-glass-base) var(--ex-glass-opacity), transparent);
   backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
   -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
-  box-shadow: var(--ex-glass-specular);
+  box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
   border: 1px solid var(--ex-border);
 }
 
 [data-exodus-shell] .ex-dropdown-glass {
-  background-color: var(--ex-surface);
-  background-color: color-mix(in srgb, var(--ex-surface) 92%, transparent);
+  background-color: var(--ex-glass-base);
+  background-color: color-mix(
+    in srgb,
+    var(--ex-glass-base) var(--ex-dropdown-opacity),
+    transparent
+  );
   backdrop-filter: blur(calc(var(--ex-glass-blur) + 4px)) saturate(var(--ex-glass-saturation));
   -webkit-backdrop-filter: blur(calc(var(--ex-glass-blur) + 4px))
     saturate(var(--ex-glass-saturation));
+  box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
   border: 1px solid var(--ex-border);
 }
 

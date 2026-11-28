@@ -138,5 +138,72 @@ describe("theme", () => {
     expect(tokensCss).toContain("--ex-duration-micro: 140ms;");
     expect(tokensCss).toContain("--ex-duration-card: 200ms;");
     expect(tokensCss).toContain("--ex-duration-panel: 220ms;");
+    for (const weight of ["400", "500", "600"]) {
+      expect(tokensCss).toMatch(new RegExp(`--ex-weight-\\w+: ${weight};`, "u"));
+    }
+    for (const radius of ["4px", "6px", "8px", "12px", "16px"]) {
+      expect(tokensCss).toMatch(new RegExp(`--ex-radius-\\w+: ${radius};`, "u"));
+    }
+    expect(tokensCss).not.toMatch(/--ex-radius-\w+: (?:2|3|5|7|9|10|11|13|14|15)px;/u);
+  });
+
+  it("keeps body ink >= 10:1 and muted ink >= 4.5:1 on every reading surface of all four themes", () => {
+    const tokensCss = NodeFS.readFileSync(NodePath.join(uiDir, "tokens.css"), "utf8");
+    const palettes = readThemePalettes(tokensCss);
+    expect(Object.keys(palettes).toSorted()).toEqual([...EXODUS_THEME_IDS].toSorted());
+
+    for (const themeId of EXODUS_THEME_IDS) {
+      const palette = palettes[themeId] ?? {};
+      const ink = requireToken(palette, themeId, "text");
+      const muted = requireToken(palette, themeId, "text-muted");
+      for (const surface of BODY_SURFACES) {
+        const ratio = contrastRatio(ink, requireToken(palette, themeId, surface));
+        expect(ratio, `${themeId} body ink on --ex-${surface}`).toBeGreaterThanOrEqual(10);
+      }
+      for (const surface of MUTED_SURFACES) {
+        const ratio = contrastRatio(muted, requireToken(palette, themeId, surface));
+        expect(ratio, `${themeId} muted ink on --ex-${surface}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
 });
+
+const BODY_SURFACES = ["canvas", "rail", "surface", "surface-subtle", "bubble-user", "code-bg"];
+const MUTED_SURFACES = ["canvas", "rail", "surface", "surface-subtle"];
+
+function readThemePalettes(cssText: string): Record<string, Record<string, string>> {
+  const palettes: Record<string, Record<string, string>> = {};
+  const blocks = cssText.matchAll(
+    /\[data-exodus-shell\]\[data-exodus-theme="(\w+)"\]\s*\{([^}]*)\}/gu,
+  );
+  for (const [, themeId, body] of blocks) {
+    if (!themeId || body === undefined) continue;
+    const palette: Record<string, string> = {};
+    for (const [, name, hex] of body.matchAll(/--ex-([\w-]+):\s*(#[0-9a-f]{6});/giu)) {
+      if (name && hex) palette[name] = hex;
+    }
+    palettes[themeId] = palette;
+  }
+  return palettes;
+}
+
+function requireToken(palette: Record<string, string>, themeId: string, name: string): string {
+  const value = palette[name];
+  if (!value) throw new Error(`Theme ${themeId} is missing an opaque --ex-${name} token`);
+  return value;
+}
+
+function relativeLuminance(hex: string): number {
+  const channels = [1, 3, 5].map((offset) => {
+    const value = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  const [red = 0, green = 0, blue = 0] = channels;
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+function contrastRatio(foreground: string, background: string): number {
+  const a = relativeLuminance(foreground);
+  const b = relativeLuminance(background);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}

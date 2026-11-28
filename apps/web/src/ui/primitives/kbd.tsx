@@ -13,7 +13,7 @@ function Kbd({
   return (
     <kbd
       className={cn(
-        "pointer-events-none inline-flex h-5 min-w-5 select-none items-center justify-center gap-1 rounded-(--ex-radius-control) px-1 font-medium font-sans text-(color:--ex-text-muted) text-xs [&_svg:not([class*='size-'])]:size-3",
+        "pointer-events-none inline-flex h-5 min-w-5 select-none items-center justify-center gap-1 rounded-(--ex-radius-inline) px-1 font-medium font-sans text-(color:--ex-text-muted) text-xs tabular-nums [&_svg:not([class*='size-'])]:size-3",
         variant === "outline"
           ? "border border-b-2 border-(--ex-control-border) bg-(--ex-surface) px-1.5"
           : "bg-(--ex-surface-subtle)",

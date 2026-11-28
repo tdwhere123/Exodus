@@ -17,9 +17,13 @@ import { formatFindCount, nextFindAnnouncement, stepFindIndex } from "./overlays
 import {
   FLOATING_DETAILS_CARD_GAP,
   FLOATING_DETAILS_CARD_WIDTH,
+  FloatingDetailsDivider,
+  FloatingDetailsHeader,
+  FloatingDetailsSection,
   resolveFloatingDetailsCardLayout,
   resolveFloatingDetailsDensity,
 } from "./overlays/FloatingDetailsCard";
+import { ComposerBanner } from "./surfaces/ComposerBanner";
 import { ComposerSurface } from "./surfaces/ComposerSurface";
 
 describe("FloatingDetailsCard pure layout & density", () => {
@@ -158,5 +162,56 @@ describe("Layout and SSR markup primitives", () => {
     const split = splitForMiddleTruncate("apps/web/src/ui/overlays/FloatingDetailsCard.tsx");
     expect(split).not.toBeNull();
     expect(split?.tail).toContain("Card.tsx");
+  });
+});
+
+describe("Signature floating surfaces SSR markup", () => {
+  it("renders the companion card identity header, labelled sections and hairline dividers", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        "div",
+        null,
+        createElement(FloatingDetailsHeader, {
+          portrait: createElement("img", { alt: "", src: "portrait.webp" }),
+          title: "Ada",
+          subtitle: "Default bot",
+          actions: createElement("button", { type: "button" }, "More"),
+        }),
+        createElement(FloatingDetailsDivider),
+        createElement(FloatingDetailsSection, { label: "Context" }, "Row"),
+        createElement(FloatingDetailsSection, null, "Unlabelled"),
+      ),
+    );
+    expect(html).toContain('data-slot="floating-details-header"');
+    expect(html).toContain('data-slot="floating-details-portrait"');
+    expect(html).toContain("Ada");
+    expect(html).toContain("Default bot");
+    expect(html).toContain('role="separator"');
+    expect(html.match(/role="group"/gu)).toHaveLength(2);
+    expect(html.match(/aria-labelledby=/gu)).toHaveLength(1);
+  });
+
+  it("renders the banner drawer stack in order and the composer veil as decorative", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        ComposerSurface.Shell,
+        null,
+        createElement(ComposerSurface.Veil),
+        createElement(ComposerBanner.Stack, {
+          items: [
+            { id: "paused", content: createElement("span", null, "Queue paused") },
+            { id: "notice", content: createElement("span", null, "Status notice") },
+          ],
+        }),
+      ),
+    );
+    expect(html).toContain('data-slot="composer-veil"');
+    expect(html).toContain('aria-hidden="true"');
+    expect(html.match(/data-slot="composer-banner-stack-item"/gu)).toHaveLength(2);
+    expect(html.indexOf("Queue paused")).toBeLessThan(html.indexOf("Status notice"));
+
+    const empty = renderToStaticMarkup(createElement(ComposerBanner.Stack, { items: [] }));
+    expect(empty).toContain('data-slot="composer-banner-stack"');
+    expect(empty).not.toContain("composer-banner-stack-item");
   });
 });

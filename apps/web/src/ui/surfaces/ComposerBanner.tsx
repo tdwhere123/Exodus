@@ -1,6 +1,7 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
-import type { ComponentProps } from "react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "../cn";
 import { CaretDown, X } from "../icons";
@@ -243,6 +244,51 @@ function Dismiss({ className, children, ...props }: ComponentProps<typeof Button
   );
 }
 
+export interface ComposerBannerStackItem {
+  readonly id: string;
+  readonly content: ReactNode;
+}
+
+// Critically damped: the drawer settles without overshoot inside the inter-component window.
+const BANNER_DRAWER_TRANSITION = { type: "spring", duration: 0.19, bounce: 0 } as const;
+const BANNER_DRAWER_HIDDEN = { opacity: 0, y: 10 } as const;
+const BANNER_DRAWER_SHOWN = { opacity: 1, y: 0 } as const;
+
+/**
+ * Ordered drawer of attached banners. Entries slide up from behind the composer
+ * lip and tuck back under it on exit, animating only transform and opacity.
+ */
+function Stack({
+  items,
+  className,
+  ...props
+}: Omit<ComponentProps<"div">, "children"> & { items: readonly ComposerBannerStackItem[] }) {
+  return (
+    <MotionConfig reducedMotion="user">
+      <div
+        data-slot="composer-banner-stack"
+        className={cn("relative flex w-full flex-col empty:hidden", className)}
+        {...props}
+      >
+        <AnimatePresence initial={false}>
+          {items.map((item) => (
+            <motion.div
+              key={item.id}
+              data-slot="composer-banner-stack-item"
+              initial={BANNER_DRAWER_HIDDEN}
+              animate={BANNER_DRAWER_SHOWN}
+              exit={BANNER_DRAWER_HIDDEN}
+              transition={BANNER_DRAWER_TRANSITION}
+            >
+              {item.content}
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
+    </MotionConfig>
+  );
+}
+
 export const ComposerBanner = {
   Surface,
   Attachment,
@@ -261,4 +307,5 @@ export const ComposerBanner = {
   Dot,
   ToggleIcon,
   Dismiss,
+  Stack,
 };

@@ -3,55 +3,57 @@
 /*
  * Baseline token defaults outside [data-exodus-shell] and shared optics/scroll
  * primitives derived strictly from --ex-* variables (zero literal colors).
+ * Inside the shell, tokens.css is the single authority for every value below.
  */
 :root {
   --ex-diff-add: var(--success, var(--ex-accent));
   --ex-diff-del: var(--destructive, var(--ex-error));
 
+  --ex-radius-inline: var(--radius-sm, 4px);
   --ex-radius-control: var(--radius-md, 6px);
   --ex-radius-row: var(--radius-lg, 8px);
   --ex-radius-card: var(--radius-xl, 12px);
-  --ex-radius-overlay: 14px;
+  --ex-radius-overlay: var(--radius-xl, 12px);
   --ex-radius-floating: var(--radius-2xl, 16px);
   --ex-radius-pill: 9999px;
 
   --ex-duration-micro: 140ms;
   --ex-duration-card: 200ms;
   --ex-duration-panel: 220ms;
-  --ex-ease-crisp: cubic-bezier(0.22, 1, 0.36, 1);
-  --ex-ease-smooth: cubic-bezier(0.25, 1, 0.5, 1);
+  --ex-ease-crisp: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ex-ease-smooth: cubic-bezier(0.32, 0.72, 0, 1);
   --ex-ease-exit: cubic-bezier(0.32, 0.72, 0, 1);
+  --ex-press-scale: 0.97;
 
+  --ex-glass-base: var(--ex-surface);
   --ex-glass-blur: var(--glass-blur, 12px);
   --ex-glass-opacity: var(--glass-opacity, 80%);
+  --ex-dropdown-opacity: 92%;
   --ex-glass-saturation: var(--glass-saturation, 1.14);
   --ex-glass-specular: inset 0 1px color-mix(in srgb, var(--ex-surface) 45%, transparent);
   --ex-focus-ring: var(--ring, var(--ex-action-bg));
   --ex-ink-shadow: var(--ex-text);
   --ex-backdrop-scrim: color-mix(in srgb, var(--ex-ink-shadow) 28%, transparent);
-}
 
-:root.dark,
-[data-exodus-shell][data-exodus-theme="dark"] {
-  --ex-ink-shadow: var(--ex-rail);
-  --ex-backdrop-scrim: color-mix(in srgb, var(--ex-rail) 68%, transparent);
-}
-
-[data-exodus-shell] {
-  --ex-focus-ring: var(--ex-accent);
-  --ex-ink-shadow: var(--ex-text);
-}
-
-:root,
-[data-exodus-shell] {
+  --ex-focus-halo: color-mix(in srgb, var(--ex-focus-ring) 12%, transparent);
+  --ex-focus-rim: color-mix(in srgb, var(--ex-focus-ring) 36%, var(--ex-border));
   --ex-hover-fill: color-mix(in srgb, var(--ex-text) 5%, transparent);
   --ex-hover-fill-strong: color-mix(in srgb, var(--ex-text) 9%, transparent);
+  --ex-pressed-fill: color-mix(in srgb, var(--ex-text) 11%, transparent);
   --ex-selected-fill: color-mix(in srgb, var(--ex-text) 8%, transparent);
   --ex-control-border: color-mix(in srgb, var(--ex-text) 14%, transparent);
   --ex-shadow-subtle: 0 1px 2px color-mix(in srgb, var(--ex-ink-shadow) 6%, transparent);
+  --ex-shadow-raised:
+    0 1px 2px color-mix(in srgb, var(--ex-ink-shadow) 5%, transparent),
+    0 6px 16px -8px color-mix(in srgb, var(--ex-ink-shadow) 12%, transparent);
   --ex-shadow-floating: 0 16px 40px -18px color-mix(in srgb, var(--ex-ink-shadow) 42%, transparent);
   --ex-highlight-inactive: color-mix(in srgb, var(--ex-warning) 26%, transparent);
   --ex-highlight-active: color-mix(in srgb, var(--ex-warning) 56%, transparent);
+}
+
+:root.dark {
+  --ex-ink-shadow: var(--ex-rail);
+  --ex-backdrop-scrim: color-mix(in srgb, var(--ex-rail) 68%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -59,12 +61,11 @@
     --ex-duration-micro: 0ms;
     --ex-duration-card: 0ms;
     --ex-duration-panel: 0ms;
+    --ex-press-scale: 1;
   }
 }
 
-/* Reusable glass surfaces keyed by data-slot to avoid uncompiled class warnings. */
-[data-slot="composer-surface"],
-[data-slot="floating-details-card"],
+/* Floating overlays share one frosted optic keyed by data-slot (no uncompiled classes). */
 [data-slot="select-popup"],
 [data-slot="popover-popup"],
 [data-slot="menu-popup"],
@@ -73,26 +74,80 @@
 [data-slot="sheet-popup"],
 [data-slot="command-dialog-popup"],
 [data-slot="toast-popup"],
+[data-slot="floating-details-card"],
 [data-slot="tooltip-popup"][data-variant="glass"],
 [data-slot="input-group"][data-variant="popover"] {
-  background-color: var(--ex-surface);
-  background-color: color-mix(in srgb, var(--ex-surface) 92%, transparent);
+  background-color: var(--ex-glass-base);
+  background-color: color-mix(
+    in srgb,
+    var(--ex-glass-base) var(--ex-dropdown-opacity),
+    transparent
+  );
   backdrop-filter: blur(calc(var(--ex-glass-blur) + 4px)) saturate(var(--ex-glass-saturation));
   -webkit-backdrop-filter: blur(calc(var(--ex-glass-blur) + 4px))
     saturate(var(--ex-glass-saturation));
   border-color: var(--ex-border);
   color: var(--ex-text);
-  box-shadow: var(--ex-shadow-floating);
+  box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
+}
+
+/* The floating composer island stays a touch more translucent than menus. */
+[data-slot="composer-surface"],
+[data-slot="composer-host"][data-context-row="true"]::before,
+[data-slot="composer-banner"][data-composer-banner-surface]::before {
+  background-color: var(--ex-glass-base);
+  background-color: color-mix(in srgb, var(--ex-glass-base) var(--ex-glass-opacity), transparent);
+  backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+  -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
 }
 
 [data-slot="composer-surface"],
-[data-slot="floating-details-card"],
-[data-slot="composer-banner"][data-composer-banner-surface]::before {
-  background-color: var(--ex-surface);
-  background-color: color-mix(in srgb, var(--ex-surface) var(--ex-glass-opacity), transparent);
-  backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
-  -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+[data-slot="composer-host"][data-context-row="true"] {
+  border-color: var(--ex-border);
+  color: var(--ex-text);
+  transition:
+    border-color var(--ex-duration-card) var(--ex-ease-crisp),
+    box-shadow var(--ex-duration-card) var(--ex-ease-crisp);
+}
+
+[data-slot="composer-surface"],
+[data-slot="composer-host"][data-context-row="true"]::before {
   box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
+  transition: box-shadow var(--ex-duration-card) var(--ex-ease-crisp);
+}
+
+/* Composing softly lights the rim: a tinted hairline plus a faint halo, never a glow. */
+[data-slot="composer-surface"]:focus-within,
+[data-slot="composer-host"][data-context-row="true"]:focus-within {
+  border-color: var(--ex-focus-rim);
+}
+
+[data-slot="composer-surface"]:focus-within,
+[data-slot="composer-host"][data-context-row="true"]:focus-within::before {
+  box-shadow:
+    var(--ex-glass-specular),
+    0 0 0 3px var(--ex-focus-halo),
+    var(--ex-shadow-floating);
+}
+
+[data-slot="composer-host"][data-context-row="true"]::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--ex-radius-floating);
+}
+
+/* Bottom veil softening timeline prose as it scrolls beneath the floating composer. */
+[data-slot="composer-veil"] {
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    var(--ex-canvas) 0%,
+    color-mix(in srgb, var(--ex-canvas) 78%, transparent) 42%,
+    transparent 100%
+  );
 }
 
 [data-slot="popover-popup"][data-variant="panel"] {
@@ -124,6 +179,8 @@
 
 @supports not (backdrop-filter: blur(1px)) {
   [data-slot="composer-surface"],
+  [data-slot="composer-host"][data-context-row="true"]::before,
+  [data-slot="composer-banner"][data-composer-banner-surface]::before,
   [data-slot="floating-details-card"],
   [data-slot="select-popup"],
   [data-slot="popover-popup"]:not([data-variant="panel"]),
@@ -165,28 +222,68 @@
   -webkit-app-region: no-drag;
 }
 
-[data-slot="floating-details-card"] {
-  width: 280px;
+/* In-component layer: transform/opacity/tint only, 140ms crisp, zero overshoot. */
+[data-slot="button"],
+[data-slot="toggle"],
+[data-slot="tabs-tab"],
+[data-slot="select-trigger"],
+[data-slot="floating-details-control"] {
+  transition-property: transform, background-color, border-color, color, opacity, box-shadow;
+  transition-duration: var(--ex-duration-micro);
+  transition-timing-function: var(--ex-ease-crisp);
+}
+
+[data-slot="input-control"],
+[data-slot="textarea-control"],
+[data-slot="input-group"] {
+  transition-property: border-color, box-shadow, opacity;
+  transition-duration: var(--ex-duration-micro);
+  transition-timing-function: var(--ex-ease-crisp);
 }
 
 [data-slot="button"]:not([aria-haspopup]):not(:disabled):not([aria-disabled="true"]):active,
+[data-slot="toggle"]:not(:disabled):not([data-disabled]):active,
 [data-slot="floating-details-control"]:not([aria-haspopup]):not(:disabled):not(
     [aria-disabled="true"]
   ):active {
-  transform: scale(0.97);
+  transform: scale(var(--ex-press-scale));
 }
 
-[data-slot="floating-details-control"] {
-  transition:
-    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
-    color var(--ex-duration-micro) var(--ex-ease-crisp),
-    transform var(--ex-duration-micro) var(--ex-ease-crisp);
+[data-slot="tabs-tab"]:not([data-disabled]):active {
+  transform: scale(0.98);
+}
+
+/* Companion card: content-hugging 280px frost with resting-borderless rows. */
+[data-slot="floating-details-card"] {
+  width: 280px;
 }
 
 [data-slot="floating-details-control"]:hover,
 [data-slot="floating-details-control"][data-pressed],
 [data-slot="floating-details-control"][data-popup-open] {
   background-color: var(--ex-hover-fill);
+}
+
+[data-slot="floating-details-control"]:not(:disabled):active {
+  background-color: var(--ex-pressed-fill);
+}
+
+[data-slot="floating-details-portrait"] {
+  background: var(--ex-avatar-backdrop);
+}
+
+[data-slot="floating-details-divider"] {
+  opacity: 0.55;
+  transition: opacity var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="floating-details-card"]:is(:hover, :focus-within)
+  [data-slot="floating-details-divider"] {
+  opacity: 1;
+}
+
+[data-slot="floating-details-dock"] {
+  transform-origin: top right;
 }
 
 /* Numeric & search input reset */
@@ -287,9 +384,10 @@
   border-bottom-color: transparent;
   background-color: color-mix(
     in srgb,
-    var(--ex-banner-tint, var(--ex-surface)) 10%,
-    color-mix(in srgb, var(--ex-surface) var(--ex-glass-opacity), transparent)
+    var(--ex-banner-tint, var(--ex-glass-base)) 8%,
+    color-mix(in srgb, var(--ex-glass-base) var(--ex-glass-opacity), transparent)
   );
+  box-shadow: var(--ex-glass-specular);
   mask-image: linear-gradient(to top, transparent 0, var(--ex-text) 16px);
   -webkit-mask-image: linear-gradient(to top, transparent 0, var(--ex-text) 16px);
 }
@@ -302,35 +400,39 @@
   z-index: -1;
   border-radius: var(--ex-radius-floating);
   border: 1px solid var(--ex-banner-outline, var(--ex-border));
+  box-shadow: var(--ex-glass-specular), var(--ex-shadow-raised);
   background-color: color-mix(
     in srgb,
-    var(--ex-banner-tint, var(--ex-surface)) 10%,
-    color-mix(in srgb, var(--ex-surface) var(--ex-glass-opacity), transparent)
+    var(--ex-banner-tint, var(--ex-glass-base)) 8%,
+    color-mix(in srgb, var(--ex-glass-base) var(--ex-glass-opacity), transparent)
   );
 }
 
 [data-slot="composer-banner"][data-variant="error"] {
-  --ex-banner-outline: color-mix(in srgb, var(--ex-error) 36%, transparent);
+  --ex-banner-outline: color-mix(in srgb, var(--ex-error) 28%, transparent);
   --ex-banner-tint: var(--ex-error);
 }
 
 [data-slot="composer-banner"][data-variant="warning"] {
-  --ex-banner-outline: color-mix(in srgb, var(--ex-warning) 36%, transparent);
+  --ex-banner-outline: color-mix(in srgb, var(--ex-warning) 28%, transparent);
   --ex-banner-tint: var(--ex-warning);
 }
 
 [data-slot="composer-banner"][data-variant="success"] {
-  --ex-banner-outline: color-mix(in srgb, var(--ex-diff-add) 36%, transparent);
+  --ex-banner-outline: color-mix(in srgb, var(--ex-diff-add) 28%, transparent);
   --ex-banner-tint: var(--ex-diff-add);
 }
 
 [data-slot="composer-banner"][data-variant="info"] {
-  --ex-banner-outline: color-mix(in srgb, var(--ex-accent) 36%, transparent);
+  --ex-banner-outline: color-mix(in srgb, var(--ex-accent) 28%, transparent);
   --ex-banner-tint: var(--ex-accent);
 }
 
 [data-slot="composer-banner-attachment"]
   + [data-slot="composer-banner-attachment"]
+  [data-slot="composer-banner"][data-composer-banner-surface="attached"]::before,
+[data-slot="composer-banner-stack-item"]
+  + [data-slot="composer-banner-stack-item"]
   [data-slot="composer-banner"][data-composer-banner-surface="attached"]::before {
   border-radius: 0;
   border-top-width: 0;
@@ -411,19 +513,6 @@
   text-box: trim-both cap alphabetic;
 }
 
-[data-slot="composer-host"][data-context-row="true"]::before {
-  content: "";
-  pointer-events: none;
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: var(--ex-radius-floating);
-  background-color: var(--ex-surface);
-  background-color: color-mix(in srgb, var(--ex-surface) var(--ex-glass-opacity), transparent);
-  backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
-  -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
-}
-
 @media (prefers-reduced-motion: reduce) {
   [data-slot="skeleton"],
   [data-slot="spinner"][data-visible-animation="running"],
@@ -477,6 +566,16 @@
 [data-slot="tooltip-popup"][data-ending-style] {
   opacity: 0;
   transform: scale(0.98);
+}
+
+[data-slot="popover-popup"][data-variant="panel"] {
+  transition-duration: var(--ex-duration-card);
+}
+
+[data-slot="popover-popup"][data-variant="panel"][data-starting-style],
+[data-slot="popover-popup"][data-variant="panel"][data-ending-style] {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.985);
 }
 
 [data-slot="sheet-popup"] {
