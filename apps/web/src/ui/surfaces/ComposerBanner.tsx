@@ -38,7 +38,7 @@ function Attachment({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
       data-slot="composer-banner-attachment"
-      className={cn("mx-auto -mb-4 w-full px-5", className)}
+      className={cn("mx-auto -mb-4 w-full px-4", className)}
       {...props}
     />
   );
@@ -82,7 +82,7 @@ function Root({
   return (
     <Surface
       className={cn(
-        "min-w-0 px-1.5 text-xs text-(color:--ex-text)",
+        "min-w-0 px-2 text-xs text-(color:--ex-text)",
         detached ? "py-1.5" : "pt-1.5 pb-5",
         density === "comfortable" && "pt-2",
         density === "spacious" && "px-3 pt-3",
@@ -107,8 +107,8 @@ function Row({
 }) {
   const rowProps = {
     className: cn(
-      "group/banner-row grid min-h-7 w-full min-w-0 grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-x-1 text-start",
-      "not-has-[>[data-slot=composer-banner-actions]]:grid-cols-[1.75rem_minmax(0,1fr)]",
+      "group/banner-row grid min-h-6 w-full min-w-0 grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-x-1 text-start",
+      "not-has-[>[data-slot=composer-banner-actions]]:grid-cols-[1.5rem_minmax(0,1fr)]",
       "[&:is(button)]:cursor-pointer [&:is(button)]:rounded-(--ex-radius-card) [&:is(button)]:hover:bg-(--ex-hover-fill) [&:is(button)]:focus-visible:outline-2 [&:is(button)]:focus-visible:-outline-offset-2 [&:is(button)]:focus-visible:outline-(--ex-focus-ring)",
       layout === "wrap-actions" && "flex flex-wrap gap-y-1",
       layout === "approval" && "items-start gap-x-2 gap-y-3",
@@ -249,10 +249,10 @@ export interface ComposerBannerStackItem {
   readonly content: ReactNode;
 }
 
-// Critically damped: the drawer settles without overshoot inside the inter-component window.
-const BANNER_DRAWER_TRANSITION = { type: "spring", duration: 0.19, bounce: 0 } as const;
-const BANNER_DRAWER_HIDDEN = { opacity: 0, y: 10 } as const;
-const BANNER_DRAWER_SHOWN = { opacity: 1, y: 0 } as const;
+// Critically damped: the drawer settles cleanly without overshoot inside the inter-component window.
+const BANNER_DRAWER_TRANSITION = { type: "spring", duration: 0.22, bounce: 0 } as const;
+const BANNER_DRAWER_HIDDEN = { opacity: 0, y: 12, scale: 0.99 } as const;
+const BANNER_DRAWER_SHOWN = { opacity: 1, y: 0, scale: 1 } as const;
 
 /**
  * Ordered drawer of attached banners. Entries slide up from behind the composer

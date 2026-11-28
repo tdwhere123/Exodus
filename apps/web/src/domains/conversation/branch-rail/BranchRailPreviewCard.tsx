@@ -2,9 +2,9 @@ import { motion } from "motion/react";
 
 import { ChatCircleDots, GitFork, UserCircle } from "~/ui/icons";
 
-// Inter-component layer: a short settle from the rail side, no overshoot.
-const CARD_TRANSITION = { duration: 0.18, ease: [0.22, 0.61, 0.36, 1] } as const;
-const CARD_HIDDEN = { opacity: 0, x: 6, scale: 0.98 } as const;
+// Inter-component layer: a crisp frosted settle from the rail side, no overshoot.
+const CARD_TRANSITION = { duration: 0.19, ease: [0.22, 0.61, 0.36, 1] } as const;
+const CARD_HIDDEN = { opacity: 0, x: 10, scale: 0.96 } as const;
 const CARD_SHOWN = { opacity: 1, x: 0, scale: 1 } as const;
 
 export function BranchRailPreviewCard({

@@ -61,6 +61,26 @@
   opacity: 1;
 }
 
+[data-exodus-shell] [data-connected="tab"]::after {
+  position: absolute;
+  top: 9px;
+  right: -1px;
+  bottom: 9px;
+  width: 1px;
+  background-color: var(--ex-border);
+  content: "";
+  opacity: 0.7;
+  transition: opacity var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-connected="tab"]:last-child::after,
+[data-exodus-shell] [data-connected="tab"][data-active]::after,
+[data-exodus-shell] [data-connected="tab"]:hover::after,
+[data-exodus-shell] [data-connected="tab"]:has(+ [data-connected="tab"][data-active])::after,
+[data-exodus-shell] [data-connected="tab"]:has(+ [data-connected="tab"]:hover)::after {
+  opacity: 0;
+}
+
 [data-exodus-shell] [data-connected="tab"][data-active] {
   color: var(--ex-text);
 }

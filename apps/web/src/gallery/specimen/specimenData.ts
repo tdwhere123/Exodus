@@ -20,6 +20,7 @@ export type SpecimenSceneId =
   | "empty-option-c"
   | "companion-card"
   | "precision-workbench"
+  | "settings"
   | "neighbor-bench";
 
 export type SpecimenFrame = "full" | "wide" | "narrow";
@@ -28,6 +29,8 @@ export type SpecimenFrame = "full" | "wide" | "narrow";
 export interface SpecimenContext {
   readonly scene: SpecimenSceneId;
   readonly locale: SpecimenLocale;
+  readonly onLocaleChange: (locale: SpecimenLocale) => void;
+  readonly onSceneChange: (scene: SpecimenSceneId) => void;
   readonly appearance: "light" | "dark";
   readonly theme: ExodusThemeId;
   readonly onThemeChange: (theme: ExodusThemeId) => void;
@@ -44,6 +47,7 @@ export const SPECIMEN_SCENES: readonly {
   { id: "empty-option-c", name: { zh: "空态 · 方案 C", en: "First meeting" } },
   { id: "companion-card", name: { zh: "伴侣小卡", en: "Companion card" } },
   { id: "precision-workbench", name: { zh: "精密工作台", en: "Workbench" } },
+  { id: "settings", name: { zh: "设置", en: "Settings" } },
   { id: "neighbor-bench", name: { zh: "12 邻居验收台", en: "Neighbor bench" } },
 ];
 
@@ -228,19 +232,6 @@ export const PRESENCE_DIMENSIONS: readonly {
   { tone: "result", name: { zh: "新成果", en: "New result" } },
   { tone: "unread", name: { zh: "未读", en: "Unread" } },
   { tone: "idle", name: { zh: "生命周期 · 正常", en: "Lifecycle · healthy" } },
-];
-
-export const SETTINGS_GROUPS: readonly Bilingual[] = [
-  { zh: "通用", en: "General" },
-  { zh: "关于我", en: "About me" },
-  { zh: "模型与连接", en: "Models and connections" },
-  { zh: "项目与准入", en: "Projects and access" },
-  { zh: "空间与组件", en: "Spaces and components" },
-  { zh: "用量", en: "Usage" },
-  { zh: "设备与连接", en: "Devices" },
-  { zh: "语音、浏览器与快捷键", en: "Voice, browser and shortcuts" },
-  { zh: "诊断维护", en: "Diagnostics" },
-  { zh: "开源许可", en: "Open source licenses" },
 ];
 
 export const neighbor = (id: NeighborAvatarId) =>

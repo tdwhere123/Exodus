@@ -220,10 +220,10 @@ export function FloatingDetailsCard({
   );
 }
 
-// Inter-component layer: a short settle (opacity + 4px Y + 0.985 scale), no overshoot.
-const DOCK_TRANSITION = { duration: 0.19, ease: [0.22, 0.61, 0.36, 1] } as const;
-const DOCK_HIDDEN = { opacity: 0, y: -4, scale: 0.985 } as const;
-const DOCK_SHOWN = { opacity: 1, y: 0, scale: 1 } as const;
+// Inter-component layer: glides crisply in from the right margin, no overshoot.
+const DOCK_TRANSITION = { duration: 0.21, ease: [0.22, 0.61, 0.36, 1] } as const;
+const DOCK_HIDDEN = { opacity: 0, x: 14, scale: 0.975 } as const;
+const DOCK_SHOWN = { opacity: 1, x: 0, scale: 1 } as const;
 
 function FloatingDetailsDock({
   open,

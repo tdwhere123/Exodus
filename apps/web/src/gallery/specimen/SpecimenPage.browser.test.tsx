@@ -86,10 +86,27 @@ describe("Visual north star specimen", () => {
       expect(Math.max(channels[0] ?? 255, channels[1] ?? 255, channels[2] ?? 255)).toBeLessThan(40);
     }
     await userEvent.click(screen.getByRole("tab", { name: "Git" }));
-    await expect.element(screen.getByText("feat/annotation-merge")).toBeVisible();
+    await expect.element(screen.getByText("feat/annotation-merge").first()).toBeVisible();
+    await userEvent.click(screen.getByRole("tab", { name: "sync-notes.md" }));
+    await expect.element(screen.getByText("离线批注同步设计笔记")).toBeVisible();
+    await expect.element(screen.getByText("Mira 正在润色这份文档…")).toBeVisible();
+
+    await openScene(screen, "settings");
+    await expect.element(screen.getByTestId("specimen-settings-page")).toBeVisible();
 
     await openScene(screen, "neighbor-bench");
     expect(screen.container.querySelectorAll('[data-testid^="specimen-bench-"]')).toHaveLength(12);
+  });
+
+  it("docks the companion card on the right even at 1280px desktop width", async () => {
+    await page.viewport(1280, 800);
+    await using screen = await render(<SpecimenPage />, { router: false });
+    await openScene(screen, "companion-card");
+    const dock = screen.getByRole("complementary", { name: "Mira" });
+    await expect.element(dock).toBeVisible();
+    const rect = dock.element().getBoundingClientRect();
+    expect(rect.left).toBeGreaterThan(800);
+    expect(1280 - rect.right).toBeLessThan(32);
   });
 
   it("degrades the workbench panel to a sheet in the 760px frame and speaks English", async () => {

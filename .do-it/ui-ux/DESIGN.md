@@ -47,7 +47,7 @@
 
 ### 光学与扩展语义变量
 
-- **毛玻璃浮岛与浮卡**：`--ex-glass-blur: 12px`（暗黑 `16px`）、`--ex-glass-opacity: 80%`、`--ex-glass-saturation: 1.14`（暗黑 `1.08`）、暗黑顶缘柔高光 `inset 0 1px rgb(255 255 255 / 4%)`；不支持 `backdrop-filter` 时自动降级为不透明 `--ex-surface`。
+- **毛玻璃浮岛与浮卡**：`--ex-glass-blur: 18px`（暗黑 `20px`）、`--ex-glass-opacity: 54%`（暗黑 `56%`）、`--ex-glass-saturation: 1.65`（暗黑 `1.45`）、双层内嵌高光边 `--ex-glass-specular` + 顶缘微透光渐变 `--ex-glass-sheen`；底缘薄雾仅作用于最底端不遮挡玻璃下方滑过的正文；不支持 `backdrop-filter` 时自动降级为不透明 `--ex-surface`。
 - **智能分支轨道**：`--ex-branch-active`（激活路径与节点，取 `--ex-accent`）、`--ex-branch-trunk`（主干细线）、`--ex-branch-muted`（非活动分支曲线）、`--ex-branch-node`（节点点色）、`--ex-branch-window` / `--ex-branch-halo`（窗口与悬停光晕）、`--ex-branch-fade`（轨道上下两端边缘渐隐遮罩）。
 - **连通右栏与窄屏抽屉**：`--ex-panel-tab-fill`（激活 Tab 与正文同色衔接底）、`--ex-panel-tab-rest`（静息 Tab 墨色）、`--ex-panel-tab-hover`（悬停底）、`--ex-sheet-handle`（窄屏底部 Sheet 拖拽条）。
 - **Diff 静音色**（与主题底协调、不发荧光）：

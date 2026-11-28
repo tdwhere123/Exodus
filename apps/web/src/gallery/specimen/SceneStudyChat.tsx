@@ -1,4 +1,4 @@
-import { useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import {
   type CSSProperties,
   type ReactNode,
@@ -98,6 +98,7 @@ function sameRange(left: BranchRailVisibleRange | null, right: BranchRailVisible
 export interface StudyConversationProps {
   readonly context: SpecimenContext;
   readonly nameRef?: Ref<HTMLButtonElement>;
+  readonly rightAnchorRef?: Ref<HTMLSpanElement>;
   readonly nameExpanded?: boolean;
   readonly onNameClick?: () => void;
   readonly headerAccessory?: ReactNode;
@@ -110,6 +111,7 @@ export interface StudyConversationProps {
 export function StudyConversation({
   context,
   nameRef,
+  rightAnchorRef,
   nameExpanded,
   onNameClick,
   headerAccessory,
@@ -122,9 +124,11 @@ export function StudyConversation({
   const timelineRef = useRef<HTMLDivElement>(null);
   const frame = useRef(0);
   const [branchId, setBranchId] = useState(MAIN_BRANCH);
+  const [extraMessages, setExtraMessages] = useState<readonly SpecimenMessage[]>([]);
   const [visibleRange, setVisibleRange] = useState<BranchRailVisibleRange | null>(null);
   const [atLatest, setAtLatest] = useState(true);
-  const path = specimenPath(branchId);
+  const basePath = specimenPath(branchId);
+  const path = branchId === MAIN_BRANCH ? [...basePath, ...extraMessages] : basePath;
   const companion = neighbor(COMPANION_ID);
 
   const measure = () => {
@@ -194,6 +198,7 @@ export function StudyConversation({
           {companion.displayName}
         </button>
         {headerAccessory}
+        {rightAnchorRef ? <span ref={rightAnchorRef} data-sp="conv-right-anchor" /> : null}
       </header>
       <div data-sp="timeline-frame">
         <div
@@ -219,40 +224,49 @@ export function StudyConversation({
                 </button>
               </div>
             ) : null}
-            {path.map((entry, index) => (
-              <div key={entry.id} data-sp="turn">
-                <TimelineMessage entry={entry} index={index} context={context} />
-                {entry.id === SPECIMEN_WORKER.afterId ? (
-                  <div data-sp="worker-row">
-                    <Robot aria-hidden size={14} weight="light" />
-                    <span>
-                      {companion.displayName} {pick(COPY.delegated, locale)}
-                    </span>
-                  </div>
-                ) : null}
-                {SPECIMEN_FORKS.filter(
-                  (fork) =>
-                    fork.id !== branchId &&
-                    SPECIMEN_MESSAGES.find((candidate) => candidate.branchId === fork.id)
-                      ?.parentId === entry.id,
-                ).map((fork) => (
-                  <button
-                    key={fork.id}
-                    type="button"
-                    data-sp="fork-chip"
-                    onClick={() =>
-                      showBranch(
-                        fork.id,
-                        SPECIMEN_MESSAGES.find((candidate) => candidate.branchId === fork.id)?.id,
-                      )
-                    }
-                  >
-                    <GitFork aria-hidden size={12} weight="duotone" />
-                    {pick(COPY.forkHere, locale)} · {pick(fork.label, locale)}
-                  </button>
-                ))}
-              </div>
-            ))}
+            {path.map((entry, index) => {
+              const isNew = entry.id.startsWith("user-draft-");
+              return (
+                <motion.div
+                  key={entry.id}
+                  data-sp="turn"
+                  initial={isNew ? { opacity: 0, y: 10 } : false}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.2, ease: [0.22, 0.61, 0.36, 1] }}
+                >
+                  <TimelineMessage entry={entry} index={index} context={context} />
+                  {entry.id === SPECIMEN_WORKER.afterId ? (
+                    <div data-sp="worker-row">
+                      <Robot aria-hidden size={14} weight="light" />
+                      <span>
+                        {companion.displayName} {pick(COPY.delegated, locale)}
+                      </span>
+                    </div>
+                  ) : null}
+                  {SPECIMEN_FORKS.filter(
+                    (fork) =>
+                      fork.id !== branchId &&
+                      SPECIMEN_MESSAGES.find((candidate) => candidate.branchId === fork.id)
+                        ?.parentId === entry.id,
+                  ).map((fork) => (
+                    <button
+                      key={fork.id}
+                      type="button"
+                      data-sp="fork-chip"
+                      onClick={() =>
+                        showBranch(
+                          fork.id,
+                          SPECIMEN_MESSAGES.find((candidate) => candidate.branchId === fork.id)?.id,
+                        )
+                      }
+                    >
+                      <GitFork aria-hidden size={12} weight="duotone" />
+                      {pick(COPY.forkHere, locale)} · {pick(fork.label, locale)}
+                    </button>
+                  ))}
+                </motion.div>
+              );
+            })}
           </div>
         </div>
         <div aria-hidden data-sp="top-fade" data-ex-scroll-fade="" />
@@ -285,7 +299,29 @@ export function StudyConversation({
               {pick(COPY.backToLatest, locale)}
             </button>
           )}
-          <SpecimenComposer context={context} recipientName={companion.displayName} />
+          <SpecimenComposer
+            context={context}
+            recipientName={companion.displayName}
+            onSend={(text) => {
+              const parentId = path.at(-1)?.id ?? null;
+              const next: SpecimenMessage = {
+                id: `user-draft-${Date.now()}`,
+                role: "user",
+                branchId: MAIN_BRANCH,
+                parentId,
+                time: "09:36",
+                body: { zh: text, en: text },
+              };
+              setExtraMessages((prev) => [...prev, next]);
+              requestAnimationFrame(() => {
+                const timeline = timelineRef.current;
+                timeline?.scrollTo({
+                  top: timeline.scrollHeight,
+                  behavior: reducedMotion ? "auto" : "smooth",
+                });
+              });
+            }}
+          />
         </div>
         {overlay}
       </div>

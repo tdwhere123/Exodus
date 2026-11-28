@@ -20,8 +20,8 @@ export interface ConnectedPanelTab {
 
 export type ConnectedTabBarVariant = "connected" | "sheet";
 
-// Inter-component layer: critically damped so the flare settles without overshoot.
-const FLARE_TRANSITION = { type: "spring", duration: 0.19, bounce: 0 } as const;
+// Inter-component layer: critically damped so the concave flare glides visibly without overshoot.
+const FLARE_TRANSITION = { type: "spring", duration: 0.24, bounce: 0 } as const;
 const FLANKS = resolveConnectedTabFlanks();
 
 function FlareFlank({ side, animated }: { side: "start" | "end"; animated: boolean }) {

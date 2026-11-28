@@ -64,60 +64,156 @@ export const CHANGED_TOTALS = { count: 3, additions: 40, deletions: 5 };
 
 export interface GitFileRow {
   readonly path: string;
+  readonly status: "M" | "A" | "U";
   readonly additions: number;
   readonly deletions: number;
 }
 
 export const STAGED_FILES: readonly GitFileRow[] = [
-  { path: MERGE_FILE_PATH, additions: 20, deletions: 4 },
-  { path: "src/sync/vectorClock.ts", additions: 14, deletions: 0 },
+  { path: MERGE_FILE_PATH, status: "M", additions: 20, deletions: 4 },
+  { path: "src/sync/vectorClock.ts", status: "A", additions: 14, deletions: 0 },
 ];
 
 export const WORKING_FILES: readonly GitFileRow[] = [
-  { path: "docs/sync-notes.md", additions: 6, deletions: 1 },
-  { path: "src/sync/annotation.ts", additions: 3, deletions: 1 },
-  { path: "test/sync/mergeAnnotations.test.ts", additions: 42, deletions: 0 },
+  { path: "docs/sync-notes.md", status: "M", additions: 6, deletions: 1 },
+  { path: "src/sync/annotation.ts", status: "M", additions: 3, deletions: 1 },
+  { path: "test/sync/mergeAnnotations.test.ts", status: "U", additions: 42, deletions: 0 },
 ];
 
 export const GIT_BRANCH = "feat/annotation-merge";
 
-export const RECENT_COMMITS: readonly {
+export interface CommitGraphNode {
   readonly hash: string;
   readonly subject: Bilingual;
   readonly age: Bilingual;
+  readonly author: string;
+  readonly lane: 0 | 1;
+  readonly parentHashes: readonly string[];
   readonly unpushed: boolean;
-}[] = [
+  readonly refs?: readonly string[] | undefined;
+  readonly stats: {
+    readonly files: number;
+    readonly additions: number;
+    readonly deletions: number;
+  };
+}
+
+export const RECENT_COMMITS: readonly CommitGraphNode[] = [
   {
     hash: "a3f91c2",
     subject: { zh: "同步：为批注引入向量时钟", en: "sync: add vector clocks to annotations" },
-    age: { zh: "12 分钟前", en: "12 min ago" },
+    age: { zh: "12 分钟前", en: "12m" },
+    author: "Mira",
+    lane: 0,
+    parentHashes: ["7be0d44"],
     unpushed: true,
+    refs: ["HEAD", "feat/annotation-merge"],
+    stats: { files: 2, additions: 34, deletions: 4 },
   },
   {
     hash: "7be0d44",
-    subject: { zh: "同步：抽出 compareClocks", en: "sync: extract compareClocks" },
-    age: { zh: "40 分钟前", en: "40 min ago" },
+    subject: { zh: "同步：抽出 compareClocks 判定", en: "sync: extract compareClocks order check" },
+    age: { zh: "40 分钟前", en: "40m" },
+    author: "Mira",
+    lane: 0,
+    parentHashes: ["19c2a8e"],
     unpushed: true,
+    stats: { files: 2, additions: 28, deletions: 6 },
   },
   {
     hash: "19c2a8e",
-    subject: { zh: "文档：记录离线同步取舍", en: "docs: record offline sync trade-offs" },
-    age: { zh: "昨天", en: "Yesterday" },
+    subject: {
+      zh: "合并：并发批注测试并入主干",
+      en: "merge: concurrent annotation tests into main",
+    },
+    age: { zh: "昨天", en: "1d" },
+    author: "You",
+    lane: 0,
+    parentHashes: ["e45d7b0", "f18a902"],
     unpushed: false,
+    refs: ["origin/main"],
+    stats: { files: 3, additions: 54, deletions: 3 },
+  },
+  {
+    hash: "f18a902",
+    subject: { zh: "测试：补齐并发批注合并用例", en: "test: cover concurrent annotation merges" },
+    age: { zh: "昨天", en: "1d" },
+    author: "Ren",
+    lane: 1,
+    parentHashes: ["e45d7b0"],
+    unpushed: false,
+    stats: { files: 3, additions: 54, deletions: 0 },
   },
   {
     hash: "e45d7b0",
     subject: { zh: "阅读：书签跨设备恢复", en: "reading: restore bookmarks across devices" },
-    age: { zh: "2 天前", en: "2 days ago" },
+    age: { zh: "2 天前", en: "2d" },
+    author: "You",
+    lane: 0,
+    parentHashes: ["0c8f316"],
     unpushed: false,
+    stats: { files: 4, additions: 61, deletions: 12 },
   },
   {
     hash: "0c8f316",
     subject: { zh: "界面：批注侧栏留白调整", en: "ui: loosen annotation sidebar spacing" },
-    age: { zh: "3 天前", en: "3 days ago" },
+    age: { zh: "3 天前", en: "3d" },
+    author: "You",
+    lane: 0,
+    parentHashes: [],
     unpushed: false,
+    stats: { files: 2, additions: 14, deletions: 9 },
   },
 ];
+
+export const NOTES_DOC_PATH = "docs/sync-notes.md";
+
+export const NOTES_DOC_MARKDOWN: Bilingual = {
+  zh: `# 离线批注同步设计笔记
+
+> 批注是**短而有意图的文字**。同步机制的第一原则是绝不静默丢字，把最终决定权留给人。
+
+## 三条核心约束
+
+1. **本地优先落盘**：每台设备先写入本地 SQLite，联网后再按增量交换变更。
+2. **向量时钟定序**：通过 \`compareClocks(local, remote)\` 判断先后，仅在 \`concurrent\` 时标记冲突。
+3. **三方合并 + 双版本兜底**：无歧义修改自动收敛；真正并发修改保留双版本交由用户挑选。
+
+## 策略对比
+
+| 策略 | 优点 | 代价 |
+| --- | --- | --- |
+| 最后写入胜出 | 实现最简单 | 静默覆盖离线改动 |
+| 三方合并 | 保留双方改动 | 需要共同祖先基线 |
+| 保留双版本 | 绝不丢字 | 需人工确认一次 |
+
+## 下一步清单
+
+- 补全 \`mergeAnnotations.ts\` 的并发边界测试
+- 周末读《夜晚的潜水艇》，摘录段落同步归档`,
+  en: `# Offline Annotation Sync Notes
+
+> Annotations are **short, intentional text**. Never silently drop a sentence; always leave the final choice to the reader.
+
+## Three Core Constraints
+
+1. **Local-first writes**: every device writes to local SQLite first, exchanging deltas once online.
+2. **Vector clock ordering**: \`compareClocks(local, remote)\` detects causality; only \`concurrent\` marks a conflict.
+3. **Three-way merge + keep-both fallback**: clean edits converge automatically; true conflicts preserve both drafts.
+
+## Strategy Comparison
+
+| Strategy | Upside | Cost |
+| --- | --- | --- |
+| Last write wins | Simplest | Silently drops offline edits |
+| Three-way merge | Keeps both edits | Needs a common ancestor |
+| Keep both versions | Never loses text | One manual resolution step |
+
+## Next Steps
+
+- Finish concurrent edge-case tests in \`mergeAnnotations.ts\`
+- Read *The Night Submarine* over the weekend and sync excerpts`,
+};
 
 export const WORKBENCH_COPY = {
   diffTab: { zh: "Diff", en: "Diff" },

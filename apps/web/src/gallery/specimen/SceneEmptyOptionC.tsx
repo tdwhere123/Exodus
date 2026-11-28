@@ -8,7 +8,8 @@ import { SpecimenShell } from "./SpecimenShell";
 import { COPY, neighbor, pick, type SpecimenContext } from "./specimenData";
 
 const PORTRAIT_HEIGHT = 156;
-const PORTRAIT_TRANSITION = { duration: 0.2, ease: [0.22, 0.61, 0.36, 1] } as const;
+const PORTRAIT_TRANSITION = { duration: 0.22, ease: [0.22, 0.61, 0.36, 1] } as const;
+const RING_SPRING = { type: "spring", duration: 0.24, bounce: 0 } as const;
 
 /** Option C: a small centered half-body above a short greeting, the composer floating below. */
 export function FirstMeeting({
@@ -36,9 +37,9 @@ export function FirstMeeting({
               alt=""
               width={portraitWidth}
               height={PORTRAIT_HEIGHT}
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
+              initial={{ opacity: 0, y: 8, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -4, scale: 0.98 }}
               transition={PORTRAIT_TRANSITION}
             />
           </AnimatePresence>
@@ -52,20 +53,31 @@ export function FirstMeeting({
             {pick(COPY.meetNeighbor, locale)}
           </span>
           <div data-sp="neighbor-strip-row">
-            {NEIGHBOR_AVATARS.map((candidate) => (
-              <button
-                key={candidate.id}
-                type="button"
-                data-sp="neighbor-chip"
-                data-ex-avatar-stage=""
-                aria-label={candidate.displayName}
-                aria-pressed={candidate.id === entry.id}
-                data-testid={`specimen-neighbor-${candidate.id}`}
-                onClick={() => onNeighborChange(candidate.id)}
-              >
-                <img src={candidate.headshot.src} alt="" />
-              </button>
-            ))}
+            {NEIGHBOR_AVATARS.map((candidate) => {
+              const selected = candidate.id === entry.id;
+              return (
+                <button
+                  key={candidate.id}
+                  type="button"
+                  data-sp="neighbor-chip"
+                  data-ex-avatar-stage=""
+                  aria-label={candidate.displayName}
+                  aria-pressed={selected}
+                  data-testid={`specimen-neighbor-${candidate.id}`}
+                  onClick={() => onNeighborChange(candidate.id)}
+                >
+                  {selected ? (
+                    <motion.span
+                      aria-hidden
+                      layoutId="specimen-neighbor-ring"
+                      data-sp="neighbor-ring"
+                      transition={RING_SPRING}
+                    />
+                  ) : null}
+                  <img src={candidate.headshot.src} alt="" />
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>

@@ -1,10 +1,17 @@
 [data-exodus-shell] [data-branch-rail] {
-  --ex-branch-scale-max: 1.45;
+  --ex-branch-scale-max: 1.55;
   --ex-branch-rail-bg: var(--ex-canvas);
+  --ex-rail-dot-base: 0.52;
   position: relative;
   height: 100%;
   min-width: 24px;
+  padding-inline: 6px;
+  margin-inline-end: -6px;
   touch-action: pan-y;
+}
+
+[data-exodus-shell] [data-branch-rail]:is(:hover, :focus-within) {
+  --ex-rail-dot-base: 1;
 }
 
 [data-exodus-shell] [data-branch-rail][hidden] {
@@ -24,6 +31,7 @@
   transition: transform var(--ex-duration-panel) var(--ex-ease-smooth);
 }
 
+/* Quiet at rest: viewport highlight appears only when inspecting the rail. */
 [data-exodus-shell] [data-branch-part="rail-window"] {
   position: absolute;
   top: 0;
@@ -31,7 +39,14 @@
   right: 3px;
   border-radius: var(--ex-radius-pill);
   background-color: var(--ex-branch-window);
-  transition: transform var(--ex-duration-card) var(--ex-ease-crisp);
+  opacity: 0;
+  transition:
+    transform var(--ex-duration-card) var(--ex-ease-crisp),
+    opacity var(--ex-duration-panel) var(--ex-ease-smooth);
+}
+
+[data-exodus-shell] [data-branch-rail]:is(:hover, :focus-within) [data-branch-part="rail-window"] {
+  opacity: 1;
 }
 
 [data-exodus-shell] [data-branch-part="rail-edges"] {
@@ -40,6 +55,12 @@
   left: 0;
   overflow: visible;
   pointer-events: none;
+  opacity: 0.16;
+  transition: opacity var(--ex-duration-panel) var(--ex-ease-smooth);
+}
+
+[data-exodus-shell] [data-branch-rail]:is(:hover, :focus-within) [data-branch-part="rail-edges"] {
+  opacity: 1;
 }
 
 [data-exodus-shell] [data-branch-part="rail-edges"] path {
@@ -71,7 +92,7 @@
 
 [data-exodus-shell] [data-branch-node] {
   --ex-node-k: 0;
-  --ex-node-rest: 0.36;
+  --ex-node-rest: 0.16;
   --ex-node-color: var(--ex-text-muted);
   position: absolute;
   display: grid;
@@ -89,13 +110,25 @@
 }
 
 [data-exodus-shell] [data-branch-node][data-lit] {
-  --ex-node-rest: 0.62;
+  --ex-node-rest: 0.24;
   --ex-node-color: var(--ex-branch-node);
 }
 
 [data-exodus-shell] [data-branch-node][data-current] {
-  --ex-node-rest: 1;
+  --ex-node-rest: 0.68;
   --ex-node-color: var(--ex-branch-active);
+}
+
+[data-exodus-shell] [data-branch-rail]:is(:hover, :focus-within) [data-branch-node] {
+  --ex-node-rest: 0.42;
+}
+
+[data-exodus-shell] [data-branch-rail]:is(:hover, :focus-within) [data-branch-node][data-lit] {
+  --ex-node-rest: 0.72;
+}
+
+[data-exodus-shell] [data-branch-rail]:is(:hover, :focus-within) [data-branch-node][data-current] {
+  --ex-node-rest: 1;
 }
 
 [data-exodus-shell] [data-branch-dot] {
@@ -104,11 +137,25 @@
   border-radius: var(--ex-radius-pill);
   background-color: var(--ex-node-color);
   opacity: calc(var(--ex-node-rest) + (1 - var(--ex-node-rest)) * var(--ex-node-k));
-  transform: scale(calc(1 + (var(--ex-branch-scale-max) - 1) * var(--ex-node-k)));
+  transform: scale(
+    calc(
+      var(--ex-rail-dot-base) + (var(--ex-branch-scale-max) - var(--ex-rail-dot-base)) *
+        var(--ex-node-k)
+    )
+  );
   transition:
-    transform 120ms var(--ex-ease-crisp),
-    opacity 120ms var(--ex-ease-crisp),
+    transform var(--ex-duration-card) var(--ex-ease-smooth),
+    opacity var(--ex-duration-card) var(--ex-ease-smooth),
     box-shadow var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-branch-node][data-current] [data-branch-dot] {
+  transform: scale(
+    calc(
+      max(0.76, var(--ex-rail-dot-base)) +
+        (var(--ex-branch-scale-max) - max(0.76, var(--ex-rail-dot-base))) * var(--ex-node-k)
+    )
+  );
 }
 
 [data-exodus-shell] [data-branch-node][data-role="user"] [data-branch-dot] {
@@ -116,11 +163,17 @@
   box-shadow: inset 0 0 0 1.5px var(--ex-node-color);
 }
 
-[data-exodus-shell] [data-branch-node][data-current] [data-branch-dot] {
+[data-exodus-shell]
+  [data-branch-rail]:is(:hover, :focus-within)
+  [data-branch-node][data-current]
+  [data-branch-dot] {
   box-shadow: 0 0 0 3px var(--ex-branch-halo);
 }
 
-[data-exodus-shell] [data-branch-node][data-current][data-role="user"] [data-branch-dot] {
+[data-exodus-shell]
+  [data-branch-rail]:is(:hover, :focus-within)
+  [data-branch-node][data-current][data-role="user"]
+  [data-branch-dot] {
   box-shadow:
     inset 0 0 0 1.5px var(--ex-node-color),
     0 0 0 3px var(--ex-branch-halo);

@@ -84,27 +84,29 @@
     var(--ex-glass-base) var(--ex-dropdown-opacity),
     transparent
   );
-  backdrop-filter: blur(calc(var(--ex-glass-blur) + 4px)) saturate(var(--ex-glass-saturation));
-  -webkit-backdrop-filter: blur(calc(var(--ex-glass-blur) + 4px))
+  background-image: var(--ex-glass-sheen, none);
+  backdrop-filter: blur(calc(var(--ex-glass-blur) + 2px)) saturate(var(--ex-glass-saturation));
+  -webkit-backdrop-filter: blur(calc(var(--ex-glass-blur) + 2px))
     saturate(var(--ex-glass-saturation));
-  border-color: var(--ex-border);
+  border-color: var(--ex-glass-border, var(--ex-border));
   color: var(--ex-text);
   box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
 }
 
-/* The floating composer island stays a touch more translucent than menus. */
+/* The floating composer island stays luminous and translucent so scrolled prose refracts behind it. */
 [data-slot="composer-surface"],
 [data-slot="composer-host"][data-context-row="true"]::before,
 [data-slot="composer-banner"][data-composer-banner-surface]::before {
   background-color: var(--ex-glass-base);
   background-color: color-mix(in srgb, var(--ex-glass-base) var(--ex-glass-opacity), transparent);
+  background-image: var(--ex-glass-sheen, none);
   backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
   -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
 }
 
 [data-slot="composer-surface"],
 [data-slot="composer-host"][data-context-row="true"] {
-  border-color: var(--ex-border);
+  border-color: var(--ex-glass-border, var(--ex-border));
   color: var(--ex-text);
   transition:
     border-color var(--ex-duration-card) var(--ex-ease-crisp),
@@ -140,13 +142,13 @@
   border-radius: var(--ex-radius-floating);
 }
 
-/* Bottom veil softening timeline prose as it scrolls beneath the floating composer. */
+/* Light bottom mist that keeps scrolled prose luminous and visible behind the frosted composer. */
 [data-slot="composer-veil"] {
   pointer-events: none;
   background: linear-gradient(
     to top,
-    var(--ex-canvas) 0%,
-    color-mix(in srgb, var(--ex-canvas) 78%, transparent) 42%,
+    color-mix(in srgb, var(--ex-canvas) 68%, transparent) 0%,
+    color-mix(in srgb, var(--ex-canvas) 18%, transparent) 48%,
     transparent 100%
   );
 }

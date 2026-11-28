@@ -1,8 +1,9 @@
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 
 import type { NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
 import {
+  Bell,
   BookOpen,
   CaretDown,
   ChatCircle,
@@ -17,13 +18,11 @@ import {
   Plus,
   PushPin,
   Queue,
-  Bell,
   SidebarSimple,
-  X,
 } from "~/ui/icons";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/ui/overlays/menu";
+import { Popover, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
-import { EXODUS_THEME_IDS, resolveExodusThemeAttributes } from "~/ui/theme";
 
 import {
   type Bilingual,
@@ -32,15 +31,13 @@ import {
   PRESENCE_DIMENSIONS,
   type PresenceTone,
   pick,
-  SETTINGS_GROUPS,
   SPECIMEN_CONTACTS,
   SPECIMEN_ROOM,
-  THEME_NAMES,
   type SpecimenContact,
   type SpecimenContext,
 } from "./specimenData";
 
-const SPATIAL = { duration: 0.22, ease: [0.32, 0.72, 0, 1] } as const;
+const PILL_SPRING = { type: "spring", duration: 0.22, bounce: 0 } as const;
 
 const SPACES: readonly { readonly id: string; readonly icon: Icon; readonly name: Bilingual }[] = [
   { id: "default", icon: House, name: COPY.defaultSpace },
@@ -89,14 +86,40 @@ function TopBar({ context }: { readonly context: SpecimenContext }) {
       </div>
       <div data-sp="topbar-trail" data-testid="specimen-topbar-trail">
         {pendingCount > 0 ? (
-          <button
-            type="button"
-            data-sp="pending"
-            aria-label={`${pendingCount} ${pick(COPY.pendingLabel, locale)}`}
-          >
-            <span aria-hidden data-sp="pending-dot" />
-            <span data-sp="pending-count">{pendingCount}</span>
-          </button>
+          <Popover>
+            <PopoverTrigger
+              render={
+                <button
+                  type="button"
+                  data-sp="pending"
+                  aria-label={`${pendingCount} ${pick(COPY.pendingLabel, locale)}`}
+                />
+              }
+            >
+              <span aria-hidden data-sp="pending-dot" />
+              <span data-sp="pending-count">{pendingCount}</span>
+            </PopoverTrigger>
+            <PopoverPopup align="end" sideOffset={8} data-sp="pending-popover">
+              <div data-sp="pending-pop-title">
+                {pick({ zh: "待处理请求", en: "Waiting for you" }, locale)}
+              </div>
+              <div data-sp="pending-pop-item">
+                <span data-sp="pending-pop-who">{neighbor("ada").displayName}</span>
+                <span>
+                  {pick(
+                    { zh: "请求写入 docs/sync-notes.md", en: "Write docs/sync-notes.md" },
+                    locale,
+                  )}
+                </span>
+              </div>
+              <div data-sp="pending-pop-item">
+                <span data-sp="pending-pop-who">{neighbor("ren").displayName}</span>
+                <span>
+                  {pick({ zh: "确认运行同步回归测试", en: "Run sync regression suite" }, locale)}
+                </span>
+              </div>
+            </PopoverPopup>
+          </Popover>
         ) : null}
       </div>
     </header>
@@ -172,6 +195,14 @@ function ContactRow({
             />
           }
         >
+          {active ? (
+            <motion.span
+              aria-hidden
+              layoutId="specimen-contact-pill"
+              data-sp="contact-pill"
+              transition={PILL_SPRING}
+            />
+          ) : null}
           <span data-sp="contact-avatar" data-ex-avatar-stage="">
             <img
               src={entry.headshot.src}
@@ -249,79 +280,6 @@ function UtilityCluster({
   );
 }
 
-function SettingsOverlay({
-  context,
-  onClose,
-}: {
-  readonly context: SpecimenContext;
-  readonly onClose: () => void;
-}) {
-  const { locale } = context;
-  const [groupIndex, setGroupIndex] = useState(0);
-  return (
-    <motion.div
-      role="dialog"
-      aria-label={pick(COPY.settings, locale)}
-      data-sp="settings"
-      initial={{ opacity: 0, scale: 0.99 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.99 }}
-      transition={SPATIAL}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") onClose();
-      }}
-    >
-      <nav data-sp="settings-nav">
-        {SETTINGS_GROUPS.map((group, index) => (
-          <button
-            key={group.en}
-            type="button"
-            aria-current={index === groupIndex ? "page" : undefined}
-            onClick={() => setGroupIndex(index)}
-          >
-            {pick(group, locale)}
-          </button>
-        ))}
-      </nav>
-      <section data-sp="settings-body">
-        <header>
-          <h2>{pick(COPY.appearance, locale)}</h2>
-          <button
-            type="button"
-            data-sp="icon-btn"
-            aria-label={pick(COPY.closeSettings, locale)}
-            onClick={onClose}
-          >
-            <X aria-hidden size={15} />
-          </button>
-        </header>
-        <p>{pick(COPY.appearanceHint, locale)}</p>
-        <div data-sp="theme-swatches">
-          {EXODUS_THEME_IDS.map((themeId) => (
-            <button
-              key={themeId}
-              type="button"
-              aria-pressed={context.theme === themeId}
-              data-sp="theme-swatch"
-              onClick={() => context.onThemeChange(themeId)}
-            >
-              <span {...resolveExodusThemeAttributes(themeId)} data-sp="theme-swatch-art">
-                <span data-part="rail" />
-                <span data-part="canvas">
-                  <span data-part="line" />
-                  <span data-part="line" />
-                  <span data-part="accent" />
-                </span>
-              </span>
-              <span data-sp="theme-swatch-name">{pick(THEME_NAMES[themeId], locale)}</span>
-            </button>
-          ))}
-        </div>
-      </section>
-    </motion.div>
-  );
-}
-
 export function SpecimenShell({
   context,
   contactId,
@@ -335,7 +293,6 @@ export function SpecimenShell({
 }) {
   const { locale } = context;
   const [collapsed, setCollapsed] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   return (
     <div data-sp="shell">
       <TopBar context={context} />
@@ -363,7 +320,7 @@ export function SpecimenShell({
               <ContactRow
                 key={contact.id}
                 contact={contact}
-                active={contact.id === contactId}
+                active={context.scene !== "settings" && contact.id === contactId}
                 collapsed={collapsed}
                 locale={locale}
                 onSelect={() => onContactChange(contact.id)}
@@ -389,16 +346,14 @@ export function SpecimenShell({
               </button>
             </li>
           </ul>
-          <UtilityCluster locale={locale} onOpenSettings={() => setSettingsOpen(true)} />
+          <UtilityCluster
+            locale={locale}
+            onOpenSettings={() =>
+              context.onSceneChange(context.scene === "settings" ? "study-chat" : "settings")
+            }
+          />
         </nav>
-        <main data-sp="activity">
-          {children}
-          <AnimatePresence>
-            {settingsOpen ? (
-              <SettingsOverlay context={context} onClose={() => setSettingsOpen(false)} />
-            ) : null}
-          </AnimatePresence>
-        </main>
+        <main data-sp="activity">{children}</main>
       </div>
     </div>
   );

@@ -1,10 +1,9 @@
 import { RunId } from "@exodus/contracts/protocol/identity";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 
 import type { NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
-import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { WorkspaceEntryIcon } from "~/domains/files/preview-core/WorkspaceEntryIcon";
 import { DiffPanel } from "~/domains/git/core/DiffPanel";
 import type { DiffPanelContent } from "~/domains/git/core/diffPanelProps";
@@ -22,16 +21,13 @@ import {
   ConnectedRightPanel,
 } from "~/space/connected-panel/ConnectedRightPanel";
 import {
-  ArrowUp,
   BookOpen,
   CheckCircle,
   CornersIn,
   CornersOut,
   FileText,
   GitBranch,
-  GitCommit,
   GitDiff,
-  Lock,
   SidebarSimple,
   WarningCircle,
 } from "~/ui/icons";
@@ -41,41 +37,40 @@ import { FirstMeeting } from "./SceneEmptyOptionC";
 import { StudyConversation } from "./SceneStudyChat";
 import { SpecimenShell } from "./SpecimenShell";
 import { COPY, pick, type SpecimenContext } from "./specimenData";
+import { SpecimenDocTab } from "./workbench/SpecimenDocTab";
+import { SpecimenGitTab } from "./workbench/SpecimenGitTab";
 import {
   CHANGED_FILES,
   CHANGED_TOTALS,
-  GIT_BRANCH,
-  type GitFileRow,
   MERGE_FILE_LINES,
   MERGE_FILE_PATH,
-  RECENT_COMMITS,
-  STAGED_FILES,
   WORKBENCH_COPY,
   WORKBENCH_PATCH,
-  WORKING_FILES,
 } from "./workbenchData";
 
 // The conversation keeps a 420px reading floor beside a 280px panel before the panel turns into a sheet.
 const CONVERSATION_FLOOR = 420;
 const PANEL_FLOOR = 280;
 const SPATIAL = { duration: 0.24, ease: [0.32, 0.72, 0, 1] } as const;
+const TAB_CONTENT_TRANSITION = { duration: 0.16, ease: [0.22, 0.61, 0.36, 1] } as const;
 const RUN_ID = RunId.make("specimen-run");
 
 const parsedPatch = getRenderablePatch(WORKBENCH_PATCH, "specimen-workbench");
 const patchFiles = parsedPatch?.kind === "files" ? parsedPatch.files : [];
 const diffEntries = buildFileDiffEntries(patchFiles);
 
-type TabId = "diff" | "git" | "file" | "notes";
+type TabId = "diff" | "git" | "notes" | "file";
 type Locale = SpecimenContext["locale"];
 
 function DiffTab({ context }: { readonly context: SpecimenContext }) {
   const { appearance, locale } = context;
   const [collapsed, setCollapsed] = useState<Readonly<Record<string, boolean>>>({});
   const [treeExpanded, setTreeExpanded] = useState(true);
+  const [diffStyle, setDiffStyle] = useState<"unified" | "split">("unified");
   const content: DiffPanelContent = {
     kind: "diff",
     codeView: {
-      codeViewKey: `specimen-diff-${appearance}`,
+      codeViewKey: `specimen-diff-${appearance}-${diffStyle}`,
       sectionId: "specimen-diff",
       sectionTitle: pick(WORKBENCH_COPY.workingChanges, locale),
       className: "h-full min-h-0 overflow-auto",
@@ -86,7 +81,7 @@ function DiffTab({ context }: { readonly context: SpecimenContext }) {
       })),
       pendingFiles: [],
       options: {
-        diffStyle: "unified",
+        diffStyle,
         theme: resolveDiffThemeName(appearance),
         themeType: appearance,
       },
@@ -110,9 +105,29 @@ function DiffTab({ context }: { readonly context: SpecimenContext }) {
       </div>
       <div data-sp="diff-body">
         <DiffPanel
-          key={appearance}
+          key={`${appearance}-${diffStyle}`}
           scope={<span data-sp="diff-scope">{pick(WORKBENCH_COPY.workingChanges, locale)}</span>}
-          displayControls={<DiffStatLabel additions={34} deletions={4} />}
+          displayControls={
+            <div data-sp="diff-toolbar">
+              <DiffStatLabel additions={34} deletions={4} layout="inline" />
+              <div data-sp="segmented">
+                <button
+                  type="button"
+                  aria-pressed={diffStyle === "unified"}
+                  onClick={() => setDiffStyle("unified")}
+                >
+                  {pick({ zh: "单栏", en: "Unified" }, locale)}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={diffStyle === "split"}
+                  onClick={() => setDiffStyle("split")}
+                >
+                  {pick({ zh: "分栏", en: "Split" }, locale)}
+                </button>
+              </div>
+            </div>
+          }
           content={content}
         />
       </div>
@@ -120,90 +135,9 @@ function DiffTab({ context }: { readonly context: SpecimenContext }) {
   );
 }
 
-function GitFiles({
-  title,
-  files,
-  appearance,
-}: {
-  readonly title: string;
-  readonly files: readonly GitFileRow[];
-  readonly appearance: SpecimenContext["appearance"];
-}) {
-  return (
-    <section data-sp="git-section">
-      <h3>
-        {title}
-        <span data-sp="git-count">{files.length}</span>
-      </h3>
-      <ul>
-        {files.map((file) => {
-          const slash = file.path.lastIndexOf("/");
-          return (
-            <li key={file.path} data-sp="git-row">
-              <WorkspaceEntryIcon path={file.path} theme={appearance} />
-              <span data-sp="git-name">{file.path.slice(slash + 1)}</span>
-              <span data-sp="git-dir">{file.path.slice(0, slash)}</span>
-              <DiffStatLabel additions={file.additions} deletions={file.deletions} />
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-function GitTab({ context }: { readonly context: SpecimenContext }) {
-  const { appearance, locale } = context;
-  return (
-    <div data-sp="git">
-      <section data-sp="git-commit">
-        <textarea
-          rows={2}
-          defaultValue={pick(WORKBENCH_COPY.commitDraft, locale)}
-          aria-label={pick(WORKBENCH_COPY.commitPlaceholder, locale)}
-        />
-        <div data-sp="git-commit-row">
-          <span data-sp="git-branch">
-            <GitBranch aria-hidden size={13} />
-            {GIT_BRANCH}
-          </span>
-          <Button size="xs">{pick(WORKBENCH_COPY.commit, locale)}</Button>
-        </div>
-      </section>
-      <GitFiles
-        title={pick(WORKBENCH_COPY.staged, locale)}
-        files={STAGED_FILES}
-        appearance={appearance}
-      />
-      <GitFiles
-        title={pick(WORKBENCH_COPY.unstaged, locale)}
-        files={WORKING_FILES}
-        appearance={appearance}
-      />
-      <section data-sp="git-section">
-        <h3>{pick(WORKBENCH_COPY.branchAndCommits, locale)}</h3>
-        <p data-sp="git-unpushed">
-          <ArrowUp aria-hidden size={12} weight="bold" />
-          {pick(WORKBENCH_COPY.unpushed, locale)}
-        </p>
-        <ol data-sp="git-commits">
-          {RECENT_COMMITS.map((commit) => (
-            <li key={commit.hash} data-unpushed={commit.unpushed || undefined}>
-              <GitCommit aria-hidden size={13} weight="light" />
-              <code>{commit.hash}</code>
-              <span data-sp="git-subject">{pick(commit.subject, locale)}</span>
-              <span data-sp="git-age">{pick(commit.age, locale)}</span>
-            </li>
-          ))}
-        </ol>
-      </section>
-    </div>
-  );
-}
-
 type Resolution = "conflict" | "kept" | "reloaded";
 
-function FileTab({
+function CodeFileTab({
   context,
   onCompareDiff,
 }: {
@@ -211,7 +145,6 @@ function FileTab({
   readonly onCompareDiff: () => void;
 }) {
   const { appearance, locale } = context;
-  const [locked, setLocked] = useState(true);
   const [resolution, setResolution] = useState<Resolution>("conflict");
   return (
     <div data-sp="file">
@@ -219,18 +152,6 @@ function FileTab({
         <WorkspaceEntryIcon path={MERGE_FILE_PATH} theme={appearance} />
         <code>{MERGE_FILE_PATH}</code>
       </div>
-      {locked ? (
-        <div data-sp="file-lock" role="status">
-          <Lock aria-hidden size={14} weight="duotone" />
-          <span>{pick(WORKBENCH_COPY.writerLock, locale)}</span>
-          <Button size="xs" variant="ghost" onClick={() => setLocked(false)}>
-            {pick(WORKBENCH_COPY.unlock, locale)}
-          </Button>
-          <Button size="xs" variant="ghost-destructive">
-            {pick(WORKBENCH_COPY.stopRun, locale)}
-          </Button>
-        </div>
-      ) : null}
       {resolution === "conflict" ? (
         <div data-sp="file-conflict" role="status">
           <WarningCircle aria-hidden size={14} weight="duotone" />
@@ -253,7 +174,7 @@ function FileTab({
           {pick(resolution === "kept" ? WORKBENCH_COPY.keptMine : WORKBENCH_COPY.reloaded, locale)}
         </div>
       )}
-      <ol data-sp="code" data-readonly={locked || undefined}>
+      <ol data-sp="code">
         {MERGE_FILE_LINES.map((line, index) => (
           // oxlint-disable-next-line react/no-array-index-key -- source lines are positional
           <li key={index}>
@@ -269,16 +190,16 @@ function tabsFor(locale: Locale, open: readonly TabId[]): ConnectedPanelTab[] {
   const all: Record<TabId, ConnectedPanelTab> = {
     diff: { id: "diff", title: pick(WORKBENCH_COPY.diffTab, locale), icon: GitDiff },
     git: { id: "git", title: pick(WORKBENCH_COPY.gitTab, locale), icon: GitBranch },
+    notes: {
+      id: "notes",
+      title: "sync-notes.md",
+      icon: BookOpen,
+      closable: true,
+    },
     file: {
       id: "file",
       title: pick(WORKBENCH_COPY.fileTab, locale),
       icon: FileText,
-      closable: true,
-    },
-    notes: {
-      id: "notes",
-      title: pick(WORKBENCH_COPY.previewTab, locale),
-      icon: BookOpen,
       closable: true,
     },
   };
@@ -291,7 +212,7 @@ function Workbench({ context }: { readonly context: SpecimenContext }) {
   const [width, setWidth] = useState<number | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [resizing, setResizing] = useState(false);
-  const [openTabs, setOpenTabs] = useState<readonly TabId[]>(["diff", "git", "file", "notes"]);
+  const [openTabs, setOpenTabs] = useState<readonly TabId[]>(["diff", "git", "notes", "file"]);
   const [activeTab, setActiveTab] = useState<TabId>("diff");
   const [focusMode, setFocusMode] = useState(false);
 
@@ -306,20 +227,19 @@ function Workbench({ context }: { readonly context: SpecimenContext }) {
   const narrow = width !== null && width < CONVERSATION_FLOOR + PANEL_FLOOR + 24;
   const tabs = tabsFor(locale, openTabs);
   const activeTitle = tabs.find(({ id }) => id === activeTab)?.title ?? "";
+  const openFileFromGit = (path: string) => {
+    const target: TabId = path.endsWith(".md") ? "notes" : "diff";
+    if (!openTabs.includes(target)) setOpenTabs([...openTabs, target]);
+    setActiveTab(target);
+  };
+
   const renderTab = (): ReactNode => {
-    if (activeTab === "git") return <GitTab context={context} />;
-    if (activeTab === "file")
-      return <FileTab context={context} onCompareDiff={() => setActiveTab("diff")} />;
-    if (activeTab === "notes") {
-      return (
-        <div data-sp="notes">
-          <ChatMarkdown
-            text={pick(WORKBENCH_COPY.notesBody, locale)}
-            cwd={undefined}
-            theme={context.appearance}
-          />
-        </div>
-      );
+    if (activeTab === "git") {
+      return <SpecimenGitTab context={context} onOpenFile={openFileFromGit} />;
+    }
+    if (activeTab === "notes") return <SpecimenDocTab context={context} />;
+    if (activeTab === "file") {
+      return <CodeFileTab context={context} onCompareDiff={() => setActiveTab("diff")} />;
     }
     return <DiffTab context={context} />;
   };
@@ -356,7 +276,18 @@ function Workbench({ context }: { readonly context: SpecimenContext }) {
       {focusMode ? (
         <div data-sp="focus-placeholder">{pick(WORKBENCH_COPY.focusMode, locale)}</div>
       ) : (
-        renderTab()
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={activeTab}
+            data-sp="tab-pane"
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -2 }}
+            transition={TAB_CONTENT_TRANSITION}
+          >
+            {renderTab()}
+          </motion.div>
+        </AnimatePresence>
       )}
     </ConnectedRightPanel>
   );

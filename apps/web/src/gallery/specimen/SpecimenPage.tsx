@@ -21,6 +21,7 @@ import { SceneCompanionCard } from "./SceneCompanionCard";
 import { SceneEmptyOptionC } from "./SceneEmptyOptionC";
 import { SceneNeighborBench } from "./SceneNeighborBench";
 import { ScenePrecisionWorkbench } from "./ScenePrecisionWorkbench";
+import { SceneSettings } from "./SceneSettings";
 import { SceneStudyChat } from "./SceneStudyChat";
 import zh from "./specimen.zh.json";
 import {
@@ -130,12 +131,7 @@ function StudioBar({
     );
   }
   return (
-    <div
-      data-sp="studio"
-      data-ex-glass="dropdown"
-      role="toolbar"
-      aria-label={pick(COPY.studio, locale)}
-    >
+    <div data-sp="studio" role="toolbar" aria-label={pick(COPY.studio, locale)}>
       <a
         data-sp="studio-icon"
         href={GALLERY_ROUTE_PATH}
@@ -208,6 +204,8 @@ function SceneOutlet({ context }: { readonly context: SpecimenContext }) {
       return <SceneCompanionCard context={context} />;
     case "precision-workbench":
       return <ScenePrecisionWorkbench context={context} />;
+    case "settings":
+      return <SceneSettings context={context} />;
     case "neighbor-bench":
       return <SceneNeighborBench context={context} />;
     default:
@@ -237,6 +235,8 @@ export function SpecimenPage() {
   const context: SpecimenContext = {
     scene: state.scene,
     locale: state.locale,
+    onLocaleChange: (locale) => update({ locale }),
+    onSceneChange: (scene) => update({ scene }),
     appearance: state.theme === "dark" ? "dark" : "light",
     theme: state.theme,
     onThemeChange: (theme) => update({ theme }),
@@ -257,6 +257,7 @@ export function SpecimenPage() {
               data-testid="specimen-root"
               lang={state.locale === "zh" ? "zh-CN" : "en"}
             >
+              {state.studioOpen ? <StudioBar state={state} update={update} /> : null}
               <div data-sp="stage" data-frame={state.frame}>
                 <motion.div
                   key={state.scene}
@@ -264,12 +265,12 @@ export function SpecimenPage() {
                   data-scene={state.scene}
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  transition={{ duration: 0.2, ease: [0.32, 0.72, 0, 1] }}
+                  transition={{ duration: 0.18, ease: [0.32, 0.72, 0, 1] }}
                 >
                   <SceneOutlet context={context} />
                 </motion.div>
               </div>
-              <StudioBar state={state} update={update} />
+              {state.studioOpen ? null : <StudioBar state={state} update={update} />}
             </div>
           </TooltipProvider>
         </ExodusIconProvider>

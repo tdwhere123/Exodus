@@ -34,6 +34,7 @@ import { type Bilingual, COPY, neighbor, pick, type SpecimenContext } from "./sp
 const HEADER_HEIGHT = 48;
 const COMPOSER_CLEARANCE = 148;
 const READING_COLUMN = 680;
+const DOCK_MIN_CONTENT_WIDTH = 440;
 const COLUMN_MARGIN = 24;
 
 const WORK_ROWS: readonly {
@@ -151,6 +152,7 @@ function CompanionCardBody({ context }: { readonly context: SpecimenContext }) {
 function CompanionConversation({ context }: { readonly context: SpecimenContext }) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLButtonElement>(null);
+  const rightAnchorRef = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(true);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
 
@@ -166,7 +168,7 @@ function CompanionConversation({ context }: { readonly context: SpecimenContext 
   const placement = size
     ? resolveFloatingDetailsCardLayout({
         container: size,
-        lane: { padding: COLUMN_MARGIN, minContentWidth: READING_COLUMN },
+        lane: { padding: COLUMN_MARGIN, minContentWidth: DOCK_MIN_CONTENT_WIDTH },
         topInset: HEADER_HEIGHT,
         blockedBottomY: size.height - COMPOSER_CLEARANCE,
       })
@@ -175,9 +177,12 @@ function CompanionConversation({ context }: { readonly context: SpecimenContext 
   const columnShift = docked
     ? Math.max(
         0,
-        FLOATING_DETAILS_CARD_WIDTH +
-          FLOATING_DETAILS_CARD_GAP * 2 -
-          (size.width - READING_COLUMN) / 2,
+        Math.min(
+          160,
+          FLOATING_DETAILS_CARD_WIDTH +
+            FLOATING_DETAILS_CARD_GAP * 2 -
+            (size.width - READING_COLUMN) / 2,
+        ),
       )
     : 0;
 
@@ -191,6 +196,7 @@ function CompanionConversation({ context }: { readonly context: SpecimenContext 
       <StudyConversation
         context={context}
         nameRef={nameRef}
+        rightAnchorRef={rightAnchorRef}
         nameExpanded={open}
         onNameClick={() => setOpen(!open)}
         columnShift={columnShift}
@@ -202,8 +208,8 @@ function CompanionConversation({ context }: { readonly context: SpecimenContext 
         open={open}
         onOpenChange={setOpen}
         placement={placement}
-        anchor={nameRef}
-        topInset={placement ? HEADER_HEIGHT : 6}
+        anchor={rightAnchorRef}
+        topInset={placement ? HEADER_HEIGHT : 8}
         ariaLabel={neighbor("mira").displayName}
         contentKey={context.locale}
       >

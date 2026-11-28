@@ -20,12 +20,18 @@ function PausedQueueBanner({ context }: { readonly context: SpecimenContext }) {
             {pick(COPY.queueStopped, locale)}
           </ComposerBanner.Content>
           <ComposerBanner.Actions>
-            <Button size="xs" variant="ghost" onClick={() => context.onQueuePausedChange(false)}>
+            <Button
+              size="xs"
+              variant="ghost"
+              className="h-6 px-2 text-xs"
+              onClick={() => context.onQueuePausedChange(false)}
+            >
               {pick(COPY.queueResume, locale)}
             </Button>
             <Button
               size="xs"
               variant="ghost-muted"
+              className="h-6 px-2 text-xs"
               onClick={() => context.onQueuePausedChange(false)}
             >
               {pick(COPY.queueClear, locale)}
@@ -41,13 +47,21 @@ function PausedQueueBanner({ context }: { readonly context: SpecimenContext }) {
 export function SpecimenComposer({
   context,
   recipientName,
+  onSend,
 }: {
   readonly context: SpecimenContext;
   readonly recipientName: string;
+  readonly onSend?: (text: string) => void;
 }) {
   const { locale } = context;
   const [draft, setDraft] = useState("");
   const placeholder = pick(COPY.composerPlaceholder, locale).replace("{name}", recipientName);
+  const submit = () => {
+    const trimmed = draft.trim();
+    if (!trimmed) return;
+    onSend?.(trimmed);
+    setDraft("");
+  };
   return (
     <ComposerSurface.Shell data-sp="composer" data-testid="specimen-composer">
       <ComposerBanner.Stack
@@ -66,6 +80,12 @@ export function SpecimenComposer({
             placeholder={placeholder}
             aria-label={placeholder}
             onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                submit();
+              }
+            }}
           />
           <div data-sp="composer-row">
             <button type="button" data-sp="icon-btn" aria-label={pick(COPY.attach, locale)}>
@@ -92,7 +112,7 @@ export function SpecimenComposer({
               data-sp="send"
               aria-label={pick(COPY.send, locale)}
               disabled={draft.trim().length === 0}
-              onClick={() => setDraft("")}
+              onClick={submit}
             >
               <ArrowUp aria-hidden size={15} weight="bold" />
             </button>
