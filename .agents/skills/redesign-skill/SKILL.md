@@ -1,6 +1,6 @@
 ---
 name: redesign-skill
-description: "Repository-local Exodus UI visual QA, real-screenshot audit, and detail polish skill, used by visual reviewers (Opus 5.5 / Neon) and F2 polish passes against DESIGN.md (Grove/Ember/Ocean light + pure-black dark)."
+description: "Repository-local Exodus UI visual QA, real-screenshot audit, and detail polish skill, used by visual reviewers (Opus 5.5 / Neon) and F0R3/F2 polish passes against DESIGN.md (Ember default / Grove / Ocean light + pure-black Sage dark)."
 ---
 
 # Exodus UI Visual Audit & Detail Polish Skill (`redesign-skill`)
@@ -12,9 +12,9 @@ description: "Repository-local Exodus UI visual QA, real-screenshot audit, and d
 
 Before approving or polishing any frontend slice, capture real rendered screenshots in the isolated app (`test-exodus-app`) and the dev five-state gallery (`exodus/gallery/`):
 
-1. **Theme Matrix:** `Grove` Light (default) + `Ember` Light + `Ocean` Light + pure-black neutral Dark (`T3_CODE_DARK_THEME_COLORS`).
-2. **Viewport Matrix:** Desktop wide (`1440×900`) + narrow desktop / split state (verifying conversation retains ≥`380–420px` and left-edge spine hides below `560px`).
-3. **State Matrix:** Normal, loading skeleton, empty, error, and key interactive states (hovering bottom-corner cluster, hovering left-edge spine, Companion Card open, right-click menu, Composer paused queue bar).
+1. **Theme Matrix:** **`Ember` Light (default)** + `Grove` Light + `Ocean` Light + **pure-black neutral Dark with Sage 松绿 accent** (verify zero leftover T3 electric blue `#346bf1` or plum text).
+2. **Viewport Matrix:** Desktop wide (`1440×900`) + narrow desktop / split state (verifying conversation retains ≥`380–420px`, branch rail hides below `560px`, Companion Card degrades cleanly from docked float to anchored Popover, right panel degrades cleanly to Sheet).
+3. **State Matrix:** Normal, loading skeleton, empty (Option C centered airy `half-body`), error, and key interactive states (scrolling messages passing behind frosted-glass Composer, hovering smart branch rail nodes & curves, Companion Card floating open, bottom-corner cluster hover, right-click menu, Composer paused queue banner, Open Vetta concave-arc tab sliding).
 
 ## 2. Six-Point Aesthetic & Ergonomic Audit
 
@@ -24,22 +24,22 @@ Inspect every screenshot and rendered DOM tree against these concrete checks:
    - Is the top bar truly empty on the right when there are zero Pending items?
    - Have settings, background work, activity, automation, and search stayed out of the top chrome?
    - Does the conversation header stay minimal (name + optional project pill, zero extra icon clutter)?
-2. **Surface Hierarchy & Hairline Discipline:**
-   - Are surfaces cleanly separated by `DESIGN.md` luminance steps (Light `Grove`/`Ember`/`Ocean` or pure-black neutral Dark) and `1px solid var(--border)` rather than heavy shadows or boxed SaaS cards?
-   - Are work surfaces (messages, Composer, code, Diff, terminal) 100% opaque with zero texture bleed or blurry glass?
-   - Do right-panel connected tabs seamlessly merge into the top-left bordered panel frame without double borders or pixel jitter?
-3. **Chinese / Mixed Typography & Numeric Alignment:**
+2. **Materiality, Glass Optics & Signature Pieces:**
+   - Do reading surfaces (prose, code, Diff, terminal) stay clean opaque while floating layers (Composer, `280px` content-hugging Companion Card, branch-rail preview card) render crisp frosted glass (`blur + saturate` + subtle dark top rim highlight)?
+   - Does the Open Vetta connected right panel render seamless SVG outer concave join arcs fusing cleanly into the `rounded-tl-xl` top-left `1px`-bordered card frame without double borders, seam gaps, or resize jitter?
+   - Does the smart branch rail show smooth cubic-Bézier curves, proximity magnification/gradient, and zero Workers?
+3. **Chinese / Mixed Typography, Icons & Alignment:**
    - Clean `Inter Variable` + `Noto Sans SC` + `JetBrains Mono` hierarchy (`11 / 12 / 13 / 14.5 / 16 / 20px`), `400/500/600` weights only, zero Chinese italics, `tabular-nums` on all timestamps/counts/metrics.
-   - Check CJK/Latin baseline alignment, line-height breathing (`1.72` body, max `680px` reading measure), and zero awkward wrapping in narrow widths.
+   - Unified `@phosphor-icons/react` weights (`regular` / `duotone` / `fill` / `light`), zero emojis, crisp 12-neighbor transparent WebP edges with soft dark radial backdrop (zero 1px paper fringe on pure black).
 4. **Honest Status & Accessibility:**
-   - Check contrast on both Light and Dark variants (body ≥`10:1`, muted text ≥`4.5:1`).
+   - Check contrast on all 4 themes (body ≥`10:1`, muted text ≥`4.5:1`).
    - Verify no status relies solely on color; Activity/background completions never show red dots; Bot avatars never get recolored to express errors or activity.
-5. **Anti-Slop Check:**
-   - Flag and remove any leaked marketing aesthetics (oversized radii, `py-24` gaps, Bento grids, double-bezel cards, emoji icons, AI filler copy, perpetual shimmer/float loops, or unbacked fake controls).
-6. **Functional Contract Preservation:**
-   - Polishing must never break `@exodus/client-runtime/*` single authority, RPC boundaries, keyboard navigation, Chinese IME composition, `keepAlive` state preservation, zero-wake browsing, or `prefers-reduced-motion`.
+5. **Anti-Slop & Anti-Mediocrity Check:**
+   - Flag both marketing slop (oversized radii, Bento grids, emoji icons, perpetual loops) AND flat/generic "HTML wireframe" mediocrity (missing glass depth, stretched full-height sidebars masquerading as Companion Cards, flat rectangular tabs instead of concave-arc connected tabs).
+6. **Functional Contract & Legacy Isolation Preservation:**
+   - Polishing must never break `@exodus/client-runtime/*` single authority, `exodus/` ↔ legacy isolation, keyboard navigation, Chinese IME composition, `keepAlive` state preservation, zero-wake browsing, or `prefers-reduced-motion`.
 
 ## 3. Severity Bar for Visual Review Findings
 
-- **P0 / P1 (Blocking):** Unreadable contrast, clipped/overlapping interactive controls, broken layout under narrow width or dark theme, top-bar chrome bloat violating `DESIGN.md`, hardcoded non-token colors, fake/misleading state cues, or broken IME/keyboard access.
+- **P0 / P1 (Blocking):** Unreadable contrast, clipped/overlapping interactive controls, broken layout under narrow width or dark theme, top-bar chrome bloat violating `DESIGN.md`, hardcoded non-token colors, legacy `components/ui/` or `index.css` bleed into `exodus/`, broken concave-arc tab seam, fake/misleading state cues, or broken IME/keyboard access.
 - **P2 (Non-blocking polish note):** Minor `2–4px` spacing rhythm refinements, subtle hover transition smoothing, or optional density tuning (fix opportunistically or track for `F2`).

@@ -1,8 +1,8 @@
-# F1c — Composer：独立交互能力、发送、队列与停止
+# F1c — 液态毛玻璃 Composer：独立交互能力、发送、队列与停止
 
-| 状态    | 依赖       | 实现                                                       | 评审                                                                           |
-| ------- | ---------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| planned | F0R1、F0R2 | Sol（队列与停止处置）+ AGY2/1 Hydrogen xhigh（外壳与控件） | 代码红线 `Astra high` + 轻量交叉看图 `AGY1 Opus 5.5 high`（额度紧回退 `Neon`） |
+| 状态    | 依赖 | 实现                                                           | 评审                                                                           |
+| ------- | ---- | -------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| planned | F0R3 | Sol（队列与停止处置）+ AGY2/1 Hydrogen xhigh（外壳与控件组装） | 代码红线 `Astra high` + 轻量交叉看图 `AGY1 Opus 5.5 high`（额度紧回退 `Neon`） |
 
 **规范**：[product](../../specs/product.md) D22、D30；[conversations §6](../../specs/conversations.md#6-发送队列插话停止与资源等待)；[space-architecture §8](../../ui-ux/space-architecture.md#8-交互目标与草稿)；[DESIGN.md §4](../../ui-ux/DESIGN.md)。
 
@@ -40,12 +40,12 @@ Composer 成为可独立挂载于任意容器与资源旁的极简交互能力�
 
 ## 分片与并行计划
 
-| 波次           | 切片   | 模型                    | 独占写入范围                   | 内容与自绿检查                                         |
-| -------------- | ------ | ----------------------- | ------------------------------ | ------------------------------------------------------ |
-| Wave 1         | `F1c1` | AGY2/1 Hydrogen `xhigh` | `exodus/interaction/composer/` | 严守 `F0R1` 原语与样板实现极简外壳、目标绑定与发送状态 |
-| Wave 2（并行） | `F1c2` | Sol `high`              | `exodus/interaction/queue/`    | 队列、插话、停止与暂停版本处置竞态测试                 |
-| Wave 2（并行） | `F1c3` | AGY2/1 Hydrogen `xhigh` | `exodus/interaction/controls/` | 模型/推理胶囊、附件、两类结构化提及                    |
-| Wave 2（可选） | `F1c4` | AGY2/1 Hydrogen `xhigh` | `exodus/interaction/voice/`    | 语音听写接入                                           |
+| 波次           | 切片   | 模型                    | 独占写入范围                   | 内容与自绿检查                                                          |
+| -------------- | ------ | ----------------------- | ------------------------------ | ----------------------------------------------------------------------- |
+| Wave 1         | `F1c1` | AGY2/1 Hydrogen `xhigh` | `exodus/interaction/composer/` | 复用 `F0R2`/`F0R3` 液态毛玻璃浮岛与原语实现极简外壳、目标绑定与发送状态 |
+| Wave 2（并行） | `F1c2` | Sol `high`              | `exodus/interaction/queue/`    | 队列、插话、停止与暂停版本处置竞态测试                                  |
+| Wave 2（并行） | `F1c3` | AGY2/1 Hydrogen `xhigh` | `exodus/interaction/controls/` | 模型/推理胶囊、附件、两类结构化提及                                     |
+| Wave 2（可选） | `F1c4` | AGY2/1 Hydrogen `xhigh` | `exodus/interaction/voice/`    | 语音听写接入                                                            |
 
 ## 关键事实与落点
 

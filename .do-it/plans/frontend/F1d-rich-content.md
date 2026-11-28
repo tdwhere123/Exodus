@@ -20,7 +20,7 @@
 - **富内容注册表与宿主**（`exodus/conversation/rich-content/registry/`）：L1 业务域卡片登记（批量创建结果 `F1a`、带摘要续接确认 `F1b`、Fork 锚点 `F1e`、委派卡/审批卡/Automation 报告卡 `F1f`）、单组件独立失败降级卡、无可用视图时的通用资源卡（`F0R1`）。
 - **`exodus_ui` 只读类**（`display/`）：`table`（本地排序/筛选）、`metric_compare`、`excerpt`（作者/范围/版本，可回跳原位置，撤权或变化显失效）、`artifact_preview`（打开文件预览或 Diff，不改变 Composer 工作目录）。
 - **`exodus_ui` 交互类**（`actions/`）：`choice_checklist`、`form`；动作信封带 `actionId`、`viewId`、`sourceVersion`；四类错误（已失效/无权限/版本冲突/重复）清晰区分；「按此选择继续」作为用户输入发送。
-- **`html_render` 框**（`html/`）：接入 `F0R2` 抽出的加固框，高度上报、需用户激活外链与看图，主题变量取自当前语义 Token（浅色 `Grove / Ember / Ocean` + 纯黑暗黑）。
+- **`html_render` 框**（`html/`）：接入 `F0R2` 抽出的加固框，高度上报、需用户激活外链与看图，主题变量取自 `exodus.css` 当前语义 Token（浅色 `Ember` 默认 / `Grove` / `Ocean` + 纯黑松绿）。
 
 ## 范围外
 
@@ -42,7 +42,6 @@
 ## 关键事实与落点
 
 - 按 `B13R2` 从 `@exodus/client-runtime/content` 消费：`makeChoiceSubmitEnvelope`、`makeFormSubmitEnvelope`、`makeContinueWithSelectionEnvelope`、`makeOpenArtifactPreviewEnvelope`、`routeRichViewAction`、`applyRichViewLocalAction`、`selectTableDisplayRows`、`selectVisibleRichComponents`。
-- 现有 `McpAppTimelineRow` 依赖 `runtime.mcpApps`，绝不依赖。
 
 ## 验收
 

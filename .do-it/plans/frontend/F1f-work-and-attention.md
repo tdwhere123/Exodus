@@ -15,7 +15,7 @@
 
 ## 范围内
 
-- **注意力汇总选择器**（`packages/client-runtime/src/observation/awareness/`，唯一权威，对齐 `B13R2`）：仅纳入后端状态为“等用户”的项——审批通道请求（Main/Room/Fork/Worker）、升级给用户的提问、`waiting` WorkItem（`failed`/`user_decision`/`unknown_outcome`）、`awaiting_approval` Automation、项目准入审批（`B15`）。
+- **注意力汇总选择器**（唯一权威已落在 `packages/client-runtime/src/work/attention/attention.ts` 的 `pendingAttentionItems` / `activityFeedItems`，经 `@exodus/client-runtime/work` 导出且已由 `presence.ts` 消费；按需核对扩展，绝不在 `observation/awareness/` 另建第二套注意力权威）：仅纳入后端状态为“等用户”的项——审批通道请求（Main/Room/Fork/Worker）、升级给用户的提问、`waiting` WorkItem（`failed`/`user_decision`/`unknown_outcome`）、`awaiting_approval` Automation、项目准入审批（`B15` 已完成）。
 - **顶部唯一「待处理」与底角收缩入口**（`exodus/work/attention/` + 壳层与底角单一挂载点）：
   - 顶部右上待处理暖点无事彻底隐藏；列表支持就地批准/拒绝/回答与跳回原锚点，与会话内卡片同步消失；权限审批在任何界面只接受用户本人回答；
   - 导航槽底角收缩图标组（悬停浮出 `后台运行 N · 动态 · 自动化` 摘要），点击以右栏页签或临时层打开统一「工作与动态」视图（三切页：后台工作 / 动态 / 自动化与环境订阅）。
@@ -36,17 +36,17 @@
 
 ## 写入范围
 
-`apps/web/src/exodus/work/`、`packages/client-runtime/src/observation/awareness/`（及 `@exodus/client-runtime/observation` 显式导出）、壳层待处理与导航槽底角单一挂载点、`exodus/space/` 注册表登记（单写者）。
+`apps/web/src/exodus/work/`、`packages/client-runtime/src/work/attention/`（及 `@exodus/client-runtime/work` 显式导出）、壳层待处理与导航槽底角单一挂载点、`exodus/space/` 注册表登记（单写者）。
 
 ## 分片与并行计划
 
-| 波次           | 切片   | 模型                    | 独占写入范围                                                                            | 内容与自绿检查                                                   |
-| -------------- | ------ | ----------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Wave 1         | `F1f1` | Sol `high`              | `client-runtime/src/observation/awareness/`、`exodus/work/attention/`、壳层待处理挂载点 | 汇总选择器、待处理浮层、底角收缩入口；Bot 代批被拒、两处同步消失 |
-| Wave 2（并行） | `F1f2` | AGY2/1 Hydrogen `xhigh` | `exodus/work/{worker,background}/`                                                      | Worker 临时层、委派卡、后台工作切页                              |
-| Wave 2（并行） | `F1f3` | AGY2/1 Hydrogen `xhigh` | `exodus/work/activity/`                                                                 | 动态切页与按来源提醒设置                                         |
-| Wave 2（并行） | `F1f4` | AGY2/1 Hydrogen `xhigh` | `exodus/work/automation/`                                                               | Automation 管理切页与 L1 报告卡                                  |
-| Wave 3（可选） | `F1f5` | AGY2/1 Hydrogen `xhigh` | 系统预置观察空间定义                                                                    | 观察空间预设                                                     |
+| 波次           | 切片   | 模型                    | 独占写入范围                                                                     | 内容与自绿检查                                                       |
+| -------------- | ------ | ----------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Wave 1         | `F1f1` | Sol `high`              | `client-runtime/src/work/attention/`、`exodus/work/attention/`、壳层待处理挂载点 | 汇总选择器核对、待处理浮层、底角收缩入口；Bot 代批被拒、两处同步消失 |
+| Wave 2（并行） | `F1f2` | AGY2/1 Hydrogen `xhigh` | `exodus/work/{worker,background}/`                                               | Worker 临时层、委派卡、后台工作切页                                  |
+| Wave 2（并行） | `F1f3` | AGY2/1 Hydrogen `xhigh` | `exodus/work/activity/`                                                          | 动态切页与按来源提醒设置                                             |
+| Wave 2（并行） | `F1f4` | AGY2/1 Hydrogen `xhigh` | `exodus/work/automation/`                                                        | Automation 管理切页与 L1 报告卡                                      |
+| Wave 3（可选） | `F1f5` | AGY2/1 Hydrogen `xhigh` | 系统预置观察空间定义                                                             | 观察空间预设                                                         |
 
 ## 关键事实与落点
 

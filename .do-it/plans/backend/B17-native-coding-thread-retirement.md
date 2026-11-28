@@ -35,7 +35,7 @@
 
 ## 关键事实与落点
 
-- 登记的使用方：`apps/server/src/transport/mcp/`（原 `mcp/orchestrator/scheduledTasks.ts:449`）、`ScheduledTasksSettings.tsx`、`apps/server/src/legacy-ade/`（原 `ScheduledTaskService.ts:1303` 与 `pullRequestWatchDelivery.ts:295` 对应原生遗留路径）、`ThreadPullRequestsPanel.tsx`、`useLinkedPullRequestActions.ts`（前端两项由 `F1i` 删除）。
+- 登记的使用方：`apps/server/src/transport/mcp/`（原 `mcp/orchestrator/scheduledTasks.ts:449`）、`ScheduledTasksSettings.tsx`、`apps/server/src/legacy-ade/`（原 `ScheduledTaskService.ts:1303` 与 `pullRequestWatchDelivery.ts:295` 对应原生遗留路径）、`ThreadPullRequestsPanel.tsx`（前端两项由 `F1i` 删除）。
 - 开工前确认已无已登记的原生配置；如有，先报告，不直接改动。
 
 ## 验收

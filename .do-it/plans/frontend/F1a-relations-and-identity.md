@@ -1,8 +1,8 @@
 # F1a — 关系与身份：通讯录、Presence、头像、伴侣卡、右键管理与首次启动
 
-| 状态    | 依赖                         | 实现                                                                                                             | 评审                               |
-| ------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| planned | F0R1、F0R2；未读接入依赖 B16 | Sol（Presence）+ AGY1 Opus 5.5 high（头像/通讯录/伴侣卡，回退 Neon）+ AGY2/1 Hydrogen xhigh（右键管理/首次启动） | `Neon high`（语义 + 交叉看图审美） |
+| 状态    | 依赖                | 实现                                                                                                            | 评审                               |
+| ------- | ------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| planned | F0R3、B16（已完成） | Sol（Presence）+ AGY1 Opus 5.5 high（通讯录/悬浮伴侣卡，回退 Neon）+ AGY2/1 Hydrogen xhigh（右键管理/首次启动） | `Neon high`（语义 + 交叉看图审美） |
 
 **规范**：[product](../../specs/product.md) D01、D03–D07、D31、D32；[conversations §1–§2](../../specs/conversations.md#1-bot-与创建)；[space-architecture §5、§9](../../ui-ux/space-architecture.md)；[ui-ux README §3](../../ui-ux/README.md#3-默认空间与核心交互已全部确认含议题-be-结论)；[DESIGN.md §4、§6](../../ui-ux/DESIGN.md)。
 
@@ -12,21 +12,21 @@
 
 ## 范围内
 
-- **Presence 汇总选择器**（`packages/client-runtime/src/bot/presence/`，唯一权威，对齐 `B13R2`）：
-  - 汇总六个独立维度：交流（各 binding 运行/排队/暂停/资源等待）、后台工作、等你处理、新成果（`uiDeliveredAt` / `userViewedAt`）、未读（`B16`）、生命周期（就绪/模型未就绪/归档/删除中）；
+- **Presence 汇总选择器**（基于 `B13R2`/`B15` 已落盘的 `packages/client-runtime/src/bot/presence/presence.ts` 核对补齐，不另起炉灶）：
+  - 汇总六个独立维度：交流（各 binding 运行/排队/暂停/资源等待）、后台工作、等你处理、新成果（`uiDeliveredAt` / `userViewedAt`）、未读（消费 `B16` 真实阅读游标）、生命周期（就绪/模型未就绪/归档/删除中）；
   - 输出主提示（等你处理 > 失败 > 进行中 > 新成果 > 未读，生命周期异常直接替换）与可跳转分项。
 - **邻居双构图身份头像组件**（`exodus/relations/avatar/`）：
-  - 支持 `variant: "headshot" | "half-body"` 与用户自定义上传图片；一期接入 `.do-it/tmp/asset-inbox/` 的 **12 位暖水粉邻居**（构建期按 SVG `silhouette` 略内缩去边编译为透明 WebP 落至 `apps/web/src/assets/avatars/`，总计 `< 0.5 MB`，附 12 人轻量光学重心校准）；
-  - 浅色模式默认**裸透明**不强裁发梢，纯黑暗黑模式按需启用微亮后置柔盘（`--ex-avatar-backdrop`）；状态仅由外部微徽标 + 文字表达，永不改头像色；
-  - `headshot` 服务通讯录、顶栏与消息流；`half-body` 服务空态/初见（含居中对齐 Composer 正上方等摆位方案，按实机观感精调）、选邻居与资料页；
-  - Room 为 `headshot` 叠放（Coordinator 主位，背景色垫边防粘连）；Worker 用中性线性图标无头像。
+  - 消费 `F0R1` 已编译落盘的 `apps/web/src/assets/avatars/` 12 位暖水粉邻居透明 WebP（`< 500 KB`）与 `avatarCatalog.ts`，支持 `variant: "headshot" | "half-body"` 与用户自定义上传图片；
+  - 浅色模式默认**裸透明**不强裁发梢，纯黑暗黑模式启用微亮径向后置柔盘（`--ex-avatar-backdrop`）；状态仅由外部微徽标 + 文字表达，永不改头像色；
+  - `headshot` 服务通讯录、顶栏与消息流；`half-body` 服务空态/初见（按已定案的 **方案 C 居中精巧留白**）、选邻居与资料页；
+  - Room 为 `headshot` 叠放（Coordinator 主位，底色垫边防粘连）；Worker 用中性 Phosphor 图标无头像。
 - **通讯录视图**（`contacts`，单例，挂导航槽）：
-  - Bot 与 Room 混排，主 Bot 置顶；归档 Bot 弱化或折叠；支持一键收起为 `52px` 极窄图标轨；
-  - 每行显示头像、名字、主提示与计数，悬停看分维度明细与快捷跳转；新建 Bot / Room 入口；底角保留「工作与动态」收缩图标位（`F1f` 填充）与唯一设置齿轮位（`F1h` 填充）；
+  - Bot 与 Room 混排，主 Bot 置顶；归档 Bot 弱化或折叠；支持一键收起为 `52–54px` 极窄图标轨；
+  - 每行显示头像、名字、主提示与计数，悬停看六维 Presence 明细与快捷跳转；新建 Bot / Room 入口；底角保留「工作与动态」收缩图标位（`F1f` 填充）与唯一设置入口位（`F1h` 填充）；
   - 行右键菜单提供重命名、伴侣卡/完整资料管理、人格查看、归档/删除入口。
-- **Bot 资料分层呈现（`bot-profile`，议题 C 定稿）**：
-  - **高频伴侣卡（`mode: "companion"`，`272px`）**：点击会话顶栏对象名轻开（宽屏停靠留白侧、窄屏浮层），仅呈头像、名称、默认模型、当前项目上下文、该 Bot 活跃的后台 Worker / Automation 微点跳转、生效 Skills 速览与「人格最近更新于…」只读入口；零表单、零危险操作；
-  - **低频完整管理与人格安全阀（`mode: "manage"`，右键或伴侣卡 `…` 进入）**：修改名称/头像/默认模型；人格只读正文、改动记录分页、回退上一版、重置为空；Skills 逐项开关（按稳定 Skill ID 显式区分未加载/失败/为空）；已授予 Project 准入清单与撤销入口；四维用量摘要；归档/恢复/永久删除（含影响说明与删除进度）。一期不建“长期记忆”空壳页签。
+- **Bot 资料分层呈现（`bot-profile` 复用严格 `BotProfileResourceRef { kind: "bot-profile", botId }`，由容器呈现态区分伴侣小卡 vs 完整管理）**：
+  - **高频伴侣小卡（点击对象名轻开，`280px` 悬浮 `ex-dropdown-glass rounded-2xl`，`height: auto`）**：宽屏停靠活动区右上留白、窄屏退化锚定 Popover，静息无框微行仅呈头像、名称、默认模型、当前项目上下文、该 Bot 活跃的后台 Worker / Automation 微点跳转、生效 Skills 速览与「人格最近更新于…」只读入口；零表单、零危险操作；
+  - **低频完整管理与人格安全阀（右键或伴侣卡 `…` 进入临时层/管理视图）**：修改名称/头像/默认模型；人格只读正文、改动记录分页、回退上一版、重置为空；Skills 逐项开关（按稳定 Skill ID 显式区分未加载/失败/为空）；已授予 Project 准入清单与撤销入口；四维用量摘要；归档/恢复/永久删除（含影响说明与删除进度）。一期不建“长期记忆”空壳页签。
 - **首次启动与创建 Bot**（`exodus/relations/onboarding/`）：
   - 首次启动引导：模型连接（复用 Pi provider 设置能力）→ 创建表单（名称、头像、模型、一句话定位作人格种子，无可用模型保存为未就绪）；
   - L1 批量创建结果卡：逐项回执，只重试失败项。
@@ -38,7 +38,7 @@
 
 ## 写入范围
 
-`apps/web/src/exodus/relations/`、`packages/client-runtime/src/bot/presence/`（及 `@exodus/client-runtime/bot` 显式导出）、`apps/web/src/assets/avatars/`（若终稿就绪）、`exodus/space/` 注册表登记（单写者，顺序领取）。
+`apps/web/src/exodus/relations/`、`packages/client-runtime/src/bot/presence/`（及 `@exodus/client-runtime/bot` 显式导出）、`exodus/space/` 注册表登记（单写者，顺序领取）。
 
 ## 分片与并行计划
 
@@ -53,14 +53,14 @@
 
 - 按 `B13R2` 12+2 拓扑从 `@exodus/client-runtime/{bot,work,automation,execution,conversation}` 显式子路径消费已有投影与命令（`selectActiveBots`、`selectMainBot`、`selectBotModelReadiness`、`selectAvailableSkillsForBot`、`selectBotBatchCreateCardView`、`selectIsOnboardingRequired`、`selectBotArchiveImpactView`、`selectDeletionJobProgress`、`Persona` 命名空间、`selectWorkItemsByOriginConversation`、`selectAwaitingApprovalRules`、`selectPhysicalResourceWaitSummary`、`selectMainSendEligibility` 等）。
 - 本卡是上述投影的首个正式生产 UI 消费者；若发现投影缺字段，回对应后端合同补，绝不在前端推断。
-- 未读维度在 `B16` 合入前显示为不可用态，不伪造计数。
+- `B16` 阅读游标已完成，直接接入真实未读计数，不再做不可用占位。
 
 ## 验收
 
 - Presence 六维度均来自真实投影：同一 Bot 同时回复中、有 Worker 等审批、有暂停队列时，三项分别可见且不合并忙/闲。
-- 点对象名轻开伴侣卡零表单零干扰；右键/管理中回退与重置人格生成新版本历史可查；无模型时创建出“未就绪”Bot；批量重试不复制已成功项。
+- 点对象名轻开悬浮伴侣小卡零表单零干扰；右键/管理中回退与重置人格生成新版本历史可查；无模型时创建出“未就绪”Bot；批量重试不复制已成功项。
 - 打开通讯录、折叠窄轨、悬停、打开伴侣卡与资料管理均零模型请求。
-- **看图审美验收**：`Neon high` 审阅画廊五态及浅色（`Grove / Ember / Ocean`）+ 纯黑暗黑 × 窄轨/展开真实截图。
+- **看图审美验收**：`Neon high` 审阅画廊五态及浅色（`Ember` 默认 / `Grove` / `Ocean`）+ 纯黑松绿 × 窄轨/展开/悬浮伴侣卡真实截图。
 - 分层快门禁 + 隔离浏览器测试。
 
 ## 完成记录
