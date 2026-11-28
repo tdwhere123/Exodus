@@ -97,9 +97,22 @@
       "ignoreDependencies": ["playwright-core", "electron-builder"],
     },
     "apps/web": {
-      // Worktree setup (scripts/dev/setup-worktree.ts) runs this directly, and evidence
-      // fixtures run under node.
-      "entry": ["scripts/warm-dep-cache.ts", "test/fixtures/**/*.mjs"],
+      // Worktree setup (scripts/dev/setup-worktree.ts) and offline asset generation run these directly;
+      // visual foundation stylesheets are consumed dynamically or by downstream layout modules.
+      "entry": [
+        "scripts/warm-dep-cache.ts",
+        "scripts/build-neighbor-avatars.mts",
+        "src/fonts/reading-fonts.css",
+        "src/fonts/ui-fonts.css",
+        "src/ui/tokens.css",
+        "test/fixtures/**/*.mjs",
+      ],
+      // Foundation dependencies pre-installed for UI font CSS and space panel/motion wiring.
+      "ignoreDependencies": [
+        "@fontsource-variable/jetbrains-mono",
+        "motion",
+        "react-resizable-panels",
+      ],
       // UI component modules are copied and adapted as cohesive sets. Keep their
       // named subcomponents even before they have callers; the file audit still
       // reports an entire component module when nothing imports it.

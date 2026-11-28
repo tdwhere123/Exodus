@@ -1,0 +1,230 @@
+@import "../fonts/ui-fonts.css";
+
+/* Lightweight fallback bridge for components inspecting tokens outside [data-exodus-shell]. */
+:root {
+  --ex-canvas: var(--background);
+  --ex-rail: var(--sidebar);
+  --ex-surface: var(--card);
+  --ex-surface-subtle: var(--surface-raised);
+  --ex-text: var(--foreground);
+  --ex-text-muted: var(--muted-foreground);
+  --ex-border: var(--border);
+  --ex-accent: var(--accent);
+  --ex-action-bg: var(--primary);
+  --ex-action-fg: var(--primary-foreground);
+  --ex-bubble-user: var(--message-surface);
+  --ex-warning: var(--warning);
+  --ex-error: var(--error);
+  --ex-code-bg: var(--code-background);
+
+  --ex-font-sans:
+    "Inter Variable", "Inter", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    system-ui, sans-serif;
+  --ex-font-mono:
+    "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ex-font-reading: "LXGW WenKai Lite", "Noto Sans SC", "PingFang SC", serif;
+}
+
+/* Authoritative isolated space foundation: Ember warm paper by default. */
+[data-exodus-shell],
+[data-exodus-shell][data-exodus-theme="ember"] {
+  color-scheme: light;
+
+  --ex-canvas: #f9f7f2;
+  --ex-rail: #f1ede4;
+  --ex-surface: #fcfbf8;
+  --ex-surface-subtle: #efeae0;
+  --ex-text: #221e19;
+  --ex-text-muted: #847a6e;
+  --ex-border: rgba(45, 36, 25, 0.095);
+  --ex-accent: #9a5234;
+  --ex-action-bg: #29231d;
+  --ex-action-fg: #faf8f3;
+  --ex-bubble-user: #ede7dc;
+  --ex-warning: #c87b16;
+  --ex-error: #b73b33;
+  --ex-code-bg: #f1ede3;
+
+  --ex-diff-add: #2b6b49;
+  --ex-diff-add-bg: rgba(43, 107, 73, 0.095);
+  --ex-diff-del: #a13830;
+  --ex-diff-del-bg: rgba(161, 56, 48, 0.095);
+
+  --ex-glass-blur: 12px;
+  --ex-glass-opacity: 80%;
+  --ex-glass-saturation: 1.14;
+  --ex-glass-specular: inset 0 1px rgb(255 255 255 / 45%);
+  --ex-avatar-backdrop: none;
+
+  --ex-text-display: 24px;
+  --ex-text-title: 18px;
+  --ex-text-section: 14px;
+  --ex-text-body: 14px;
+  --ex-text-caption: 12px;
+  --ex-text-micro: 11px;
+
+  --ex-leading-display: 1.25;
+  --ex-leading-title: 1.35;
+  --ex-leading-section: 1.45;
+  --ex-leading-body: 1.6;
+  --ex-leading-reading: 1.72;
+  --ex-leading-caption: 1.5;
+  --ex-leading-micro: 1.4;
+
+  --ex-tracking-display: -0.02em;
+  --ex-tracking-title: -0.01em;
+  --ex-tracking-micro: 0.02em;
+
+  --ex-radius-control: 6px;
+  --ex-radius-row: 8px;
+  --ex-radius-card: 12px;
+  --ex-radius-overlay: 14px;
+  --ex-radius-floating: 16px;
+  --ex-radius-pill: 9999px;
+
+  --ex-ease-crisp: cubic-bezier(0.22, 1, 0.36, 1);
+  --ex-ease-smooth: cubic-bezier(0.25, 1, 0.5, 1);
+  --ex-ease-exit: cubic-bezier(0.32, 0.72, 0, 1);
+  --ex-duration-micro: 120ms;
+  --ex-duration-card: 220ms;
+  --ex-duration-panel: 280ms;
+
+  --background: var(--ex-canvas);
+  --sidebar: var(--ex-rail);
+  --card: var(--ex-surface);
+  --surface-raised: var(--ex-surface-subtle);
+  --foreground: var(--ex-text);
+  --muted-foreground: var(--ex-text-muted);
+  --border: var(--ex-border);
+  --accent: var(--ex-accent);
+  --primary: var(--ex-action-bg);
+  --primary-foreground: var(--ex-action-fg);
+  --message-surface: var(--ex-bubble-user);
+  --warning: var(--ex-warning);
+  --error: var(--ex-error);
+  --code-background: var(--ex-code-bg);
+  --glass-blur: var(--ex-glass-blur);
+  --glass-opacity: var(--ex-glass-opacity);
+  --glass-saturation: var(--ex-glass-saturation);
+  --font-sans: var(--ex-font-sans);
+  --font-mono: var(--ex-font-mono);
+
+  background-color: var(--ex-canvas);
+  color: var(--ex-text);
+  font-family: var(--ex-font-sans);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+[data-exodus-shell][data-exodus-theme="grove"] {
+  color-scheme: light;
+
+  --ex-canvas: #f6f8f5;
+  --ex-rail: #ecf1ea;
+  --ex-surface: #fafcfa;
+  --ex-surface-subtle: #e7ede5;
+  --ex-text: #1c2420;
+  --ex-text-muted: #73827a;
+  --ex-border: rgba(26, 42, 33, 0.092);
+  --ex-accent: #2c6a51;
+  --ex-action-bg: #234537;
+  --ex-action-fg: #f6faf8;
+  --ex-bubble-user: #e3ece5;
+  --ex-warning: #c87b16;
+  --ex-error: #b73b33;
+  --ex-code-bg: #edf2ec;
+}
+
+[data-exodus-shell][data-exodus-theme="ocean"] {
+  color-scheme: light;
+
+  --ex-canvas: #f6f8fa;
+  --ex-rail: #ecf0f4;
+  --ex-surface: #fafcfe;
+  --ex-surface-subtle: #e6ecf2;
+  --ex-text: #1b222a;
+  --ex-text-muted: #758292;
+  --ex-border: rgba(24, 36, 50, 0.092);
+  --ex-accent: #325e88;
+  --ex-action-bg: #233b54;
+  --ex-action-fg: #f7f9fc;
+  --ex-bubble-user: #e3eaf2;
+  --ex-warning: #c87b16;
+  --ex-error: #b73b33;
+  --ex-code-bg: #edf1f6;
+}
+
+[data-exodus-shell][data-exodus-theme="dark"] {
+  color-scheme: dark;
+
+  --ex-canvas: #090909;
+  --ex-rail: #000000;
+  --ex-surface: #0f0f0f;
+  --ex-surface-subtle: #161616;
+  --ex-text: #eceae4;
+  --ex-text-muted: #7a7770;
+  --ex-border: rgba(255, 255, 255, 0.088);
+  --ex-accent: #82ba9c;
+  --ex-action-bg: #82ba9c;
+  --ex-action-fg: #0b1410;
+  --ex-bubble-user: #161616;
+  --ex-warning: #eba026;
+  --ex-error: #e8625c;
+  --ex-code-bg: #111111;
+
+  --ex-diff-add: #79bf95;
+  --ex-diff-add-bg: rgba(121, 191, 149, 0.125);
+  --ex-diff-del: #e28079;
+  --ex-diff-del-bg: rgba(226, 128, 121, 0.13);
+
+  --ex-glass-blur: 16px;
+  --ex-glass-opacity: 80%;
+  --ex-glass-saturation: 1.08;
+  --ex-glass-specular: inset 0 1px rgb(255 255 255 / 4%);
+  --ex-avatar-backdrop: radial-gradient(
+    circle at 50% 46%,
+    rgba(244, 238, 224, 0.17) 0%,
+    rgba(244, 238, 224, 0.06) 52%,
+    transparent 74%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-exodus-shell] {
+    --ex-duration-micro: 0ms;
+    --ex-duration-card: 0ms;
+    --ex-duration-panel: 0ms;
+  }
+}
+
+[data-exodus-shell] .ex-surface-glass {
+  background-color: var(--ex-surface);
+  background-color: color-mix(in srgb, var(--ex-surface) var(--ex-glass-opacity), transparent);
+  backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+  -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+  box-shadow: var(--ex-glass-specular);
+  border: 1px solid var(--ex-border);
+}
+
+[data-exodus-shell] .ex-dropdown-glass {
+  background-color: var(--ex-surface);
+  background-color: color-mix(in srgb, var(--ex-surface) 92%, transparent);
+  backdrop-filter: blur(calc(var(--ex-glass-blur) + 4px)) saturate(var(--ex-glass-saturation));
+  -webkit-backdrop-filter: blur(calc(var(--ex-glass-blur) + 4px))
+    saturate(var(--ex-glass-saturation));
+  border: 1px solid var(--ex-border);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  [data-exodus-shell] .ex-surface-glass,
+  [data-exodus-shell] .ex-dropdown-glass {
+    background-color: var(--ex-surface);
+  }
+}
+
+[data-exodus-shell] .ex-scroll-fade {
+  background: linear-gradient(to bottom, var(--ex-canvas) 0%, transparent 100%);
+}
+
+[data-exodus-shell] .ex-avatar-stage {
+  background: var(--ex-avatar-backdrop);
+}
