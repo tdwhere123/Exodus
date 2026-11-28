@@ -369,6 +369,22 @@ const siblingUnder = (path, root) => {
   return path.startsWith(prefix) ? path.slice(prefix.length).split("/", 1)[0] : undefined;
 };
 
+export const evaluateStylesheetColors = (graph, policy) => {
+  const findings = [];
+  const rule = policy.cssColorTokenGuard;
+  if (!rule) return findings;
+  const add = createCollector(findings, "css-color-tokens");
+  for (const file of graph.files.values()) {
+    if (file.ext !== ".css" || !matchesAnyGlob(file.path, rule.paths)) continue;
+    if (file.syntaxError)
+      add("error", file.path, file.syntaxError.message, { line: file.syntaxError.line });
+    if ((rule.tokenFiles ?? []).includes(file.path)) continue;
+    for (const { literal, line } of file.colorLiterals)
+      add("error", file.path, `Use a semantic --ex-* token for this color: ${literal}`, { line });
+  }
+  return findings;
+};
+
 export const evaluateDisallowedImports = (graph, policy) => {
   const findings = [];
   const add = createCollector(findings, "disallowed-imports");
@@ -380,6 +396,7 @@ export const evaluateDisallowedImports = (graph, policy) => {
       ...(rule.excludeTargetPaths ?? []),
     ];
     const allowed = new Set(rule.allowedEdges ?? []);
+    const publicEntries = new Set(rule.publicEntries ?? []);
     const seen = new Set();
     const workspaces =
       rule.allowSamePackageSelfImport === true
@@ -400,9 +417,11 @@ export const evaluateDisallowedImports = (graph, policy) => {
         const targetPath = edge.resolvedFile ?? edge.tentativeTargetPath ?? "";
         const normalizedSpec = normalizedEdgeSpecifier(edge);
         const targetSibling =
-          sourceSibling && siblingUnder(targetPath, rule.forbidCrossSiblingUnder);
+          rule.forbidCrossSiblingUnder &&
+          (sourceSibling || rule.publicEntries !== undefined) &&
+          siblingUnder(targetPath, rule.forbidCrossSiblingUnder);
         const hit =
-          (targetSibling && sourceSibling !== targetSibling) ||
+          (targetSibling && sourceSibling !== targetSibling && !publicEntries.has(targetPath)) ||
           (rule.forbidBuiltins && edge.isBuiltin) ||
           specRegexes.some((re) => re.test(normalizedSpec)) ||
           specGlobs.some((match) => match(normalizedSpec)) ||

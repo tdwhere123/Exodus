@@ -4,7 +4,7 @@ import { resolvePathLinkTarget } from "@exodus/shared/fileLinks";
 import { useNativeFileDrag } from "~/useNativeFileDrag";
 import { basenameOfPath, documentChipKindForFileName } from "~/pierre-icons";
 import { FileTagChipContent } from "~/domains/interaction/controls/FileTagChip";
-import type { ComposerInlinePresentationProps } from "~/domains/interaction/editor/composerInlineNodes";
+import type { ComposerInlinePresentationProps } from "~/domains/interaction/editor/composerPromptEditorTypes";
 import { ModelMentionChip, modelMentionKey, modelMentionKeysAtom } from "./chat/ModelMentionChip";
 import { AssistantCitationChip } from "./chat/AssistantCitationChip";
 import { SkillChipPopover, skillPopoverDescription } from "./chat/SkillInlineText";

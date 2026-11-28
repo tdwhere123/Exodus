@@ -19,34 +19,10 @@ import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection
 import { basenameOfPath } from "~/pierre-icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import type { SkillMeta } from "./doc/composer-rich-text-doc";
-
-export type ComposerInlinePresentationProps = {
-  renderFileMention?: (path: string) => ReactNode;
-  renderModelMention?: (model: { instanceId: string; model: string; source: string }) => ReactNode;
-  renderSkill?: (skill: {
-    label: string;
-    description: string | null;
-    skill: ServerProviderSkill | undefined;
-  }) => ReactNode;
-  renderContextReference?: (reference: {
-    kind: string;
-    contextId: string;
-    label: string;
-  }) => ReactNode;
-  renderCitation?: (input: {
-    citation: AssistantCitation;
-    commentEditor: {
-      open: boolean;
-      sourceAnchor?: AssistantCitationSourceAnchor | undefined;
-      onOpenChange: (open: boolean) => void;
-      onCancel?: () => void;
-      onSave: (comment: string) => boolean;
-      onDraftChange: (comment: string) => void;
-      onSaveAndSend: (comment: string) => boolean;
-      onRestoreFocus: () => void;
-    };
-  }) => ReactNode;
-};
+import type {
+  CitationInsertedSpaces,
+  ComposerInlinePresentationProps,
+} from "./composerPromptEditorTypes";
 
 export const ComposerInlinePresentation = createContext<ComposerInlinePresentationProps>({});
 export const SILENT_SELECTION_META = "composerSilentSelection";
@@ -66,8 +42,6 @@ function InlineLabel({ children, title }: { children: ReactNode; title?: string 
     label
   );
 }
-
-export type CitationInsertedSpaces = { before: boolean; after: boolean };
 
 export type OpenCitationComment = {
   key: string;

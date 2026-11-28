@@ -3,7 +3,12 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";
 import * as NodeURL from "node:url";
-import { collectRepositoryGraph, isTestOrFixturePath, toPosix } from "./structureGraph.mjs";
+import {
+  CODE_EXTENSIONS,
+  collectRepositoryGraph,
+  isTestOrFixturePath,
+  toPosix,
+} from "./structureGraph.mjs";
 import { matchesAnyGlob, matchesRootSet } from "./structureGlobs.mjs";
 import { evaluateForbiddenIds } from "./structureNaming.mjs";
 import {
@@ -13,6 +18,7 @@ import {
   evaluateDisallowedImports,
   evaluatePackageManifests,
   evaluatePrivateBarrels,
+  evaluateStylesheetColors,
   evaluateTestkitIsolation,
 } from "./structureRules.mjs";
 import {
@@ -187,7 +193,13 @@ const evaluateSiblingBudgets = (graph, policy) => {
     };
   const counts = new Map();
   for (const file of graph.files.values()) {
-    if (!matchesRootSet(file.path, rule.roots) || file.isTest || file.isTestkit || file.isGenerated)
+    if (
+      !CODE_EXTENSIONS.has(file.ext) ||
+      !matchesRootSet(file.path, rule.roots) ||
+      file.isTest ||
+      file.isTestkit ||
+      file.isGenerated
+    )
       continue;
     if (
       matchesAnyGlob(file.path, rule.excludePaths) ||
@@ -337,6 +349,7 @@ export const evaluateAllRules = (graph, policy, options = {}) => {
     ...evaluateTestkitIsolation(graph, policy),
     ...evaluatePackageManifests(graph, policy),
     ...evaluateDisallowedImports(graph, policy),
+    ...evaluateStylesheetColors(graph, policy),
     ...evaluatePrivateBarrels(graph, policy),
     ...evaluateBannedDirectoriesAndRetiredPaths(graph, policy),
     ...sizeResult.findings,
@@ -487,20 +500,42 @@ const resolveMergeBaseSha = (rootDir, explicitBaseRef, env = NodeProcess.env) =>
 
 const resolveBasePolicyExplicit = ({ rootDir, basePolicyPath, baseRef, renamedFiles, env }) => {
   const basePolicy = JSON.parse(NodeFS.readFileSync(basePolicyPath, "utf8"));
+  const base = baseRef ? resolveMergeBaseSha(rootDir, baseRef, env) : {};
+  if (base.error) return { error: base.error };
   let detectedRenames = renamedFiles;
   if (!detectedRenames && baseRef) {
-    const mb = resolveMergeBaseSha(rootDir, baseRef, env);
-    if (mb.error) return { error: mb.error };
-    detectedRenames = detectGitRenames(rootDir, mb.sha);
+    detectedRenames = detectGitRenames(rootDir, base.sha);
     if (!detectedRenames) return { error: "Failed to inspect file renames from base" };
   }
-  return { basePolicy, renamedFiles: detectedRenames };
+  return { basePolicy, renamedFiles: detectedRenames, sha: base.sha };
 };
 
 const ratchetError = (file, message) => ({
   findings: [{ rule: "ratchet-expansion", severity: "error", file, message }],
   infoNotes: [],
 });
+
+const compareWithBaseTree = (graph, basePolicy, policy, renamedFiles, baseSha) => {
+  let baseFiles;
+  const directories = (basePolicy.rootFileAllowlists ?? [])
+    .filter((rule) => rule.freeze === true && !rule.includeTests)
+    .map((rule) => `${rule.directory.replace(/\/+$/, "")}/`);
+  if (baseSha && directories.length > 0) {
+    const tree = runGit(graph.rootDir, [
+      "ls-tree",
+      "-r",
+      "-z",
+      "--name-only",
+      baseSha,
+      "--",
+      ...directories,
+    ]);
+    if (tree.status !== 0)
+      return ratchetError(".", "Failed to inspect frozen file inventories from base");
+    baseFiles = new Set(tree.stdout.split("\0"));
+  }
+  return compareBaseline(graph, basePolicy, policy, renamedFiles, baseFiles);
+};
 
 const resolveMergeBaseComparison = ({
   rootDir,
@@ -524,7 +559,13 @@ const resolveMergeBaseComparison = ({
       env,
     });
     if (explicit.error) return ratchetError(".", explicit.error);
-    return compareBaseline(graph, explicit.basePolicy, policy, explicit.renamedFiles);
+    return compareWithBaseTree(
+      graph,
+      explicit.basePolicy,
+      policy,
+      explicit.renamedFiles,
+      explicit.sha,
+    );
   }
   if (!checkMergeBase) return { findings: [], infoNotes: [] };
 
@@ -630,7 +671,7 @@ const resolveMergeBaseComparison = ({
 
   const detectedRenames = renamedFiles ?? detectGitRenames(rootDir, resolved.sha);
   if (!detectedRenames) return ratchetError(relPolicy, "Failed to inspect file renames from base");
-  return compareBaseline(graph, basePolicy, policy, detectedRenames);
+  return compareWithBaseTree(graph, basePolicy, policy, detectedRenames, resolved.sha);
 };
 
 export const runStructureCheck = ({
@@ -714,7 +755,7 @@ export const formatHumanReport = (report, options = {}) => {
   for (const note of report.infoNotes ?? []) lines.push(note);
   const status = report.ok ? "PASS" : "FAIL";
   lines.push(
-    `[structure-check] ${status}: ${report.counts.totalFilesAnalyzed} code files across ${report.counts.totalWorkspaces} workspaces | errors=${report.counts.errors} staleRatchets=${report.counts.staleRatchets} warnings=${report.counts.warnings}`,
+    `[structure-check] ${status}: ${report.counts.totalFilesAnalyzed} source files across ${report.counts.totalWorkspaces} workspaces | errors=${report.counts.errors} staleRatchets=${report.counts.staleRatchets} warnings=${report.counts.warnings}`,
   );
   return lines.join("\n");
 };

@@ -73,16 +73,18 @@ const workspaceConfig = "packages:\n  - apps/*\n  - packages/*\n";
 const source = "export const value = 1;\n";
 
 describe("Web architecture boundaries", () => {
-  it("rejects legacy imports, composition imports from UI, and sibling domain imports", async () => {
+  it("rejects legacy imports from web foundations and private imports from outside a domain", async () => {
     const { runStructureCheck } = await loadChecker();
     const live = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
       disallowedImports: Array<{ id: string }>;
       retiredPaths: string[];
     };
     const web = "apps/web/src";
+    const editor = `${web}/domains/interaction/editor`;
     using fixture = createFixture({
       "pnpm-workspace.yaml": workspaceConfig,
       "apps/web/package.json": '{"name":"@exodus/web"}',
+      "apps/web/vite.config.ts": "export default {};",
       "apps/web/tsconfig.json": '{"compilerOptions":{"paths":{"~/*":["./src/*"]}}}',
       [`${web}/domains/conversation/Message.tsx`]: [
         'import "~/components/ui/button";',
@@ -94,9 +96,21 @@ describe("Web architecture boundaries", () => {
         'export type { SpaceStore } from "~/space/spaceStore";',
         'export const load = () => import("~/domains/interaction/editor");',
       ].join("\n"),
-      [`${web}/domains/files/Preview.tsx`]: 'import "~/domains/conversation/Message";',
-      [`${web}/domains/files/Panel.tsx`]: 'import "./Preview";',
-      [`${web}/domains/files/Preview.test.tsx`]: 'import "~/domains/conversation/Message";',
+      [`${web}/ui/entry.ts`]: 'import "/src/index.css";',
+      [`${web}/ui/bad.css`]: '@import "../index.css";\n@import "../gallery/safe.css";',
+      [`${web}/gallery/bad.css`]: "@import url(/src/index.css?inline);",
+      [`${web}/gallery/safe.css`]: "/* @import '../index.css'; */\n@import '../ui/tokens.css';",
+      [`${web}/ui/tokens.css`]: "",
+      [`${web}/components/BadCaller.tsx`]: [
+        'import "~/domains/interaction/editor/input/editorCaret";',
+        'import "~/domains/interaction/editor/ComposerPromptEditorTiptap";',
+      ].join("\n"),
+      [`${web}/domains/files/BadCaller.tsx`]: [
+        'import "/src/domains/interaction/editor/input/editorCaret";',
+        'import "~/domains/interaction/editor/ComposerPromptEditorTiptap";',
+      ].join("\n"),
+      [`${editor}/ComposerPromptEditorTiptap.tsx`]: 'import "./input/editorCaret";',
+      [`${editor}/input/editorCaret.ts`]: source,
       [`${web}/components/ui/button.tsx`]: source,
       [`${web}/components/ChatView.tsx`]: source,
       [`${web}/composerDraftStore.ts`]: source,
@@ -123,17 +137,125 @@ describe("Web architecture boundaries", () => {
     });
     expect(report.ok).toBe(false);
     const errors = report.findings.filter(({ severity }) => severity === "error");
-    expect(errors.map(({ ruleId, details }) => [ruleId, details?.targetPath ?? null])).toEqual([
-      ["web-new-architecture-no-legacy", `${web}/components/ui/button.tsx`],
-      ["web-new-architecture-no-legacy", `${web}/components/ChatView.tsx`],
-      ["web-new-architecture-no-legacy", `${web}/composerDraftStore.ts`],
-      ["web-new-architecture-no-legacy", `${web}/index.css`],
-      ["web-ui-pure-boundary", `${web}/space/spaceStore.ts`],
-      ["web-ui-pure-boundary", `${web}/domains/interaction/editor/index.ts`],
-      ["web-domains-no-cross-domain-imports", `${web}/domains/conversation/Message.tsx`],
-      [undefined, null],
+    const targets = (rule: string, caller: string) =>
+      errors
+        .filter(({ ruleId, file }) => ruleId === rule && file === `${web}/${caller}`)
+        .map(({ details }) => details?.targetPath);
+
+    const legacyBoundary = "web-new-architecture-no-legacy";
+    expect(targets(legacyBoundary, "domains/conversation/Message.tsx")).toEqual([
+      `${web}/components/ui/button.tsx`,
+      `${web}/components/ChatView.tsx`,
+      `${web}/composerDraftStore.ts`,
+      `${web}/index.css`,
     ]);
+    expect(targets(legacyBoundary, "ui/entry.ts")).toEqual([`${web}/index.css`]);
+    expect(targets(legacyBoundary, "ui/bad.css")).toEqual([`${web}/index.css`]);
+    expect(targets(legacyBoundary, "gallery/bad.css")).toEqual([`${web}/index.css`]);
+    expect(targets("web-ui-pure-boundary", "ui/dialog.tsx")).toEqual([
+      `${web}/space/spaceStore.ts`,
+      `${editor}/index.ts`,
+    ]);
+    expect(targets("web-ui-pure-boundary", "ui/bad.css")).toEqual([`${web}/gallery/safe.css`]);
+    const domainBoundary = "web-domains-no-cross-domain-imports";
+    expect(targets(domainBoundary, "components/BadCaller.tsx")).toEqual([
+      `${editor}/input/editorCaret.ts`,
+    ]);
+    expect(targets(domainBoundary, "domains/files/BadCaller.tsx")).toEqual([
+      `${editor}/input/editorCaret.ts`,
+    ]);
+    expect(targets(domainBoundary, "ui/dialog.tsx")).toEqual([`${editor}/index.ts`]);
+    expect(errors).toHaveLength(14);
     expect(errors.at(-1)).toMatchObject({ rule: "retired-paths", file: `${web}/exodus` });
+  });
+
+  it("uses the base tree to admit only existing direct tests when freezing them", async () => {
+    const { runStructureCheck } = await loadChecker();
+    const directory = "apps/web/src";
+    const rule = {
+      id: "frozen-web-root",
+      directory,
+      freeze: true,
+      includeTests: false,
+      allowedFiles: ["entry.ts"],
+    };
+    using fixture = createFixture({
+      [`${directory}/entry.ts`]: source,
+      [`${directory}/retained.test.ts`]: source,
+    });
+    const policy = (files: string[]) => ({
+      rootFileAllowlists: [{ ...rule, includeTests: true, allowedFiles: files }],
+    });
+    const policyPath = fixture.writePolicy({ rootFileAllowlists: [rule] });
+    fixture.git("init", "-b", "main");
+    fixture.git("add", ".");
+    fixture.git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.org",
+      "commit",
+      "-m",
+      "Base",
+    );
+
+    const retained = ["entry.ts", "retained.test.ts"];
+    fixture.writePolicy(policy(retained));
+    const check = () => runStructureCheck({ rootDir: fixture.rootDir, policyPath, env: {} });
+    expect(check().findings).toEqual([]);
+
+    fixture.write(`${directory}/added.test.ts`, source);
+    fixture.writePolicy(policy([...retained, "added.test.ts"]));
+    expect(check().findings).toEqual([
+      expect.objectContaining({
+        rule: "ratchet-expansion",
+        details: { label: "rootFileAllowlists.frozen-web-root.allowedFiles" },
+      }),
+    ]);
+  });
+
+  it("rejects raw colors in stylesheets while allowing token definitions and non-color syntax", async () => {
+    const { runStructureCheck } = await loadChecker();
+    const live = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as Policy;
+    const web = "apps/web/src";
+    using fixture = createFixture({
+      [`${web}/ui/tokens.css`]: ":root { --ex-text: #112233; }",
+      [`${web}/gallery/bad.css`]: [
+        "/* color: #abcd; */",
+        '@import "safe.css" supports(color: hsl(0 0% 0%));',
+        "#abc { color: #112233; }",
+        ".preview { background: rgb(1, 2, 3); }",
+        ".good { color: var(--ex-text); filter: url(#abc); content: 'rgb(1, 2, 3)'; }",
+      ].join("\n"),
+      [`${web}/gallery/safe.css`]: ".safe { color: var(--ex-text); }",
+      [`${web}/domains/conversation/conversation.test.css`]: ".fixture { color: oklch(.3 .1 50); }",
+      [`${web}/index.css`]: ":root { color: #112233; }",
+    });
+    const policyPath = fixture.writePolicy({ cssColorTokenGuard: live.cssColorTokenGuard });
+    const report = runStructureCheck({ rootDir: fixture.rootDir, policyPath, env: {} });
+    expect(report.ok).toBe(false);
+    expect(report.findings).toEqual([
+      expect.objectContaining({
+        rule: "css-color-tokens",
+        file: `${web}/domains/conversation/conversation.test.css`,
+        line: 1,
+      }),
+      expect.objectContaining({
+        rule: "css-color-tokens",
+        file: `${web}/gallery/bad.css`,
+        line: 2,
+      }),
+      expect.objectContaining({
+        rule: "css-color-tokens",
+        file: `${web}/gallery/bad.css`,
+        line: 3,
+      }),
+      expect.objectContaining({
+        rule: "css-color-tokens",
+        file: `${web}/gallery/bad.css`,
+        line: 4,
+      }),
+    ]);
   });
 
   it("freezes four direct file inventories and rejects expanding them against the base policy", async () => {
@@ -148,7 +270,10 @@ describe("Web architecture boundaries", () => {
     };
     const rules = live.rootFileAllowlists
       .filter(({ freeze }) => freeze)
-      .map((rule) => ({ ...rule, allowedFiles: ["retained.ts", "removed.ts"] }));
+      .map((rule) => ({
+        ...rule,
+        allowedFiles: ["retained.ts", "retained.test.ts", "removed.ts"],
+      }));
     expect(rules.map(({ directory }) => directory)).toEqual([
       "apps/web/src",
       "apps/web/src/components",
@@ -159,8 +284,11 @@ describe("Web architecture boundaries", () => {
       Object.fromEntries(
         rules.flatMap(({ directory }) => [
           [`${directory}/retained.ts`, source],
+          [`${directory}/retained.test.ts`, source],
           [`${directory}/new.css`, ""],
           [`${directory}/new.test.ts`, source],
+          [`${directory}/new.browser.test.tsx`, source],
+          [`${directory}/new.fixture.json`, "{}"],
           [`${directory}/nested/new.ts`, source],
         ]),
       ),
@@ -174,12 +302,16 @@ describe("Web architecture boundaries", () => {
       env: {},
     });
     expect(report.ok).toBe(false);
-    expect(report.findings.map(({ rule, severity, file }) => [rule, severity, file])).toEqual(
-      rules.flatMap(({ directory }) => [
-        ["root-file-allowlist", "error", `${directory}/new.css`],
-        ["root-file-allowlist", "stale-ratchet", `${directory}/removed.ts`],
-      ]),
-    );
+    const expectedFindings = rules.flatMap(({ directory }) => [
+      ["root-file-allowlist", "error", `${directory}/new.css`],
+      ["root-file-allowlist", "error", `${directory}/new.test.ts`],
+      ["root-file-allowlist", "error", `${directory}/new.browser.test.tsx`],
+      ["root-file-allowlist", "error", `${directory}/new.fixture.json`],
+      ["root-file-allowlist", "stale-ratchet", `${directory}/removed.ts`],
+    ]);
+    expect(
+      report.findings.map(({ rule, severity, file }) => [rule, severity, file]).sort(),
+    ).toEqual(expectedFindings.sort());
 
     const compare = (rootFileAllowlists: typeof rules) =>
       evaluateRatchetExpansion({
@@ -191,6 +323,7 @@ describe("Web architecture boundaries", () => {
       compare(rules.map((rule) => ({ ...rule, allowedFiles: ["retained.ts", "new.css"] }))),
     ).toHaveLength(4);
     expect(compare(rules.map((rule) => ({ ...rule, freeze: false })))).toHaveLength(4);
+    expect(compare(rules.map((rule) => ({ ...rule, includeTests: false })))).toHaveLength(4);
     expect(compare([])).toHaveLength(4);
 
     const ui = "apps/web/src/components/ui";

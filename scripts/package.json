@@ -28,6 +28,7 @@
     "@types/plist": "catalog:",
     "esbuild": "0.28.2",
     "jszip": "3.10.1",
+    "postcss": "8.5.30",
     "postject": "1.0.0-alpha.6",
     "typescript-legacy": "npm:typescript@~6.0.3",
     "vite-plus": "catalog:"

@@ -9,6 +9,7 @@ import {
   extractFunctionLengths,
   extractFunctionLengthsFromSourceFile,
   extractModuleDependencies,
+  inspectStylesheet,
   isDeclarationFile,
   isPureReExportBarrelSourceFile,
 } from "./structureGraphAst.mjs";
@@ -48,6 +49,9 @@ const EXTENSION_CANDIDATES =
   ".ts .tsx .mts .cts .js .jsx .mjs .cjs .native.ts .native.tsx .ios.ts .ios.tsx .android.ts .android.tsx .web.ts .web.tsx".split(
     " ",
   );
+const VITE_CONFIG_FILES = ["js", "ts", "mjs", "mts", "cjs", "cts"].map(
+  (ext) => `vite.config.${ext}`,
+);
 const EXPORT_CONDITIONS = ["node", "import", "module", "browser", "default"];
 const RUNTIME_EXPORT_CONDITION_SET = new Set(EXPORT_CONDITIONS);
 const TYPE_EXPORT_CONDITION_SET = new Set(["types", ...EXPORT_CONDITIONS]);
@@ -126,6 +130,7 @@ export const discoverWorkspaces = (rootDir) => {
           dir: relDir,
           manifestPath: `${relDir}/package.json`,
           manifest,
+          usesVite: VITE_CONFIG_FILES.some((file) => isExistingFile(rootDir, `${relDir}/${file}`)),
         });
       } catch {
         // Ignore malformed fixture manifests when collecting graph metadata.
@@ -351,14 +356,18 @@ export const resolveImportEdge = (rootDir, fromFile, edge, workspaces, aliases) 
   };
   if (base.isBuiltin) return base;
 
+  const viteWorkspace = cleanSpec.startsWith("/src/")
+    ? workspaces.find((ws) => ws.usesVite && fromFile.startsWith(`${ws.dir}/`))
+    : null;
   if (
+    viteWorkspace ||
     cleanSpec.startsWith("./") ||
     cleanSpec.startsWith("../") ||
     cleanSpec === "." ||
     cleanSpec === ".."
   ) {
     const tentative = NodePath.posix.normalize(
-      NodePath.posix.join(NodePath.posix.dirname(fromFile), cleanSpec),
+      NodePath.posix.join(viteWorkspace?.dir ?? NodePath.posix.dirname(fromFile), cleanSpec),
     );
     return {
       ...base,
@@ -369,6 +378,12 @@ export const resolveImportEdge = (rootDir, fromFile, edge, workspaces, aliases) 
 
   const aliasMatch = resolveAliasTarget(rootDir, fromFile, cleanSpec, aliases);
   if (aliasMatch) return { ...base, ...aliasMatch };
+
+  if (fromFile.endsWith(".css") && !/^(?:[a-z]+:|[/#])/i.test(cleanSpec)) {
+    const tentative = NodePath.posix.join(NodePath.posix.dirname(fromFile), cleanSpec);
+    const resolvedFile = resolveFileCandidate(rootDir, tentative);
+    if (resolvedFile) return { ...base, resolvedFile, tentativeTargetPath: tentative };
+  }
 
   for (const ws of workspaces) {
     if (cleanSpec === ws.name || cleanSpec.startsWith(`${ws.name}/`)) {
@@ -540,6 +555,23 @@ export const collectRepositoryGraph = (rootDir, options = {}) => {
   const files = new Map();
   for (const relPath of allFiles) {
     const ext = NodePath.posix.extname(relPath);
+    if (ext === ".css") {
+      const { dependencies, colorLiterals, syntaxError } = inspectStylesheet(
+        relPath,
+        NodeFS.readFileSync(NodePath.join(rootDir, relPath), "utf8"),
+      );
+      files.set(relPath, {
+        path: relPath,
+        dir: NodePath.posix.dirname(relPath),
+        ext,
+        colorLiterals,
+        syntaxError,
+        edges: dependencies.map((edge) =>
+          resolveImportEdge(rootDir, relPath, edge, workspaces, aliases),
+        ),
+      });
+      continue;
+    }
     if (!CODE_EXTENSIONS.has(ext) || isDeclarationFile(relPath)) continue;
     const text = NodeFS.readFileSync(NodePath.join(rootDir, relPath), "utf8");
     const sourceFile = createTsSourceFile(relPath, text);

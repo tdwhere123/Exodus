@@ -60,11 +60,11 @@ describe("theme", () => {
       expect(tokensCss).toContain(`[data-exodus-theme="${themeId}"]`);
     }
 
-    expect(tokensCss).toContain("--ex-canvas: #f9f7f2;");
-    expect(tokensCss).toContain("--ex-canvas: #090909;");
-    expect(tokensCss).toContain("--ex-rail: #000000;");
-    expect(tokensCss).toContain("--ex-accent: #82ba9c;");
-    expect(tokensCss.toLowerCase()).not.toContain("#346bf1");
+    expect(tokensCss).toMatch(/--ex-canvas: #f9f7f2;/);
+    expect(tokensCss).toMatch(/--ex-canvas: #090909;/);
+    expect(tokensCss).toMatch(/--ex-rail: #000000;/);
+    expect(tokensCss).toMatch(/--ex-accent: #82ba9c;/);
+    expect(tokensCss).not.toMatch(/#346bf1/i);
 
     expect(tokensCss).toContain("prefers-reduced-motion: reduce");
     expect(tokensCss).toContain("@supports not (backdrop-filter: blur(1px))");

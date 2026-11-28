@@ -320,11 +320,6 @@ export default defineConfig({
     overrides: [
       {
         files: ["apps/web/src/{ui,shell,space,domains,gallery}/**/*.{ts,tsx}"],
-        excludeFiles: [
-          "**/*.test.{ts,tsx}",
-          // Fixed document colors must be concrete in canvas contexts and offscreen workers.
-          "apps/web/src/ui/documentCanvasColors.ts",
-        ],
         rules: { "exodus/no-hardcoded-color-literals": "error" },
       },
       {

@@ -9,11 +9,7 @@ import { composerTextInput, copyOrCutComposerSelection } from "./input/composerT
 import { findChildren, type JSONContent } from "@tiptap/core";
 import { isHistoryTransaction } from "@tiptap/pm/history";
 import { type Transaction } from "@tiptap/pm/state";
-import type {
-  AssistantCitation,
-  ComposerContextClipboardFragment,
-} from "@exodus/contracts/content";
-import type { ServerProviderSkill, ScopedThreadRef } from "@exodus/contracts/host";
+import type { AssistantCitation } from "@exodus/contracts/content";
 import {
   serializeAssistantCitation,
   withAssistantCitationComment,
@@ -25,7 +21,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type ReactNode,
   type RefObject,
 } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
@@ -36,21 +31,13 @@ import {
 } from "~/composer-logic";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { collapseShownMarkdownSource } from "./doc/composer-markdown-source";
-import {
-  buildDocJson,
-  skillChipReplacements,
-  type IsKnownModel,
-} from "./doc/composer-rich-text-doc";
+import { buildDocJson, skillChipReplacements } from "./doc/composer-rich-text-doc";
 import { flatToMarkdown, pmToFlat, serializeEditorDoc } from "./doc/composerDocSerialization";
 import { collectInlineContextIds } from "~/lib/composerContextReferences";
 import { cn } from "~/ui/cn";
-import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { resolveAssistantCitationCommentDismissal } from "./assistantCitationCommentDismissal";
 import { didComposerSelectionChangeVisibly } from "./doc/composerSelection";
-import {
-  captureComposerAttachmentInsertion,
-  type ComposerAttachmentInsertion,
-} from "./doc/composerAttachmentInsertion";
+import { captureComposerAttachmentInsertion } from "./doc/composerAttachmentInsertion";
 import { handleEditorPageScrollKeyDown } from "./editorPageScroll";
 import { PLAIN_TEXT_EXTENSIONS, RICH_TEXT_EXTENSIONS } from "./composerExtensions";
 import {
@@ -59,93 +46,20 @@ import {
   RichComposerSkillsContext,
   SILENT_SELECTION_META,
   composerSkillMeta,
-  type ComposerInlinePresentationProps,
-  type CitationInsertedSpaces,
   type OpenCitationComment,
 } from "./composerInlineNodes";
-import { BOT_MENTION_NODE_NAME, type BotMention } from "./doc/botMention";
+import { BOT_MENTION_NODE_NAME } from "./doc/botMention";
+import type {
+  ComposerCitationCommentRequest,
+  ComposerPromptEditorProps,
+} from "./composerPromptEditorTypes";
 import "./composerEditor.css";
 
-export interface ComposerPromptEditorHandle {
-  focus: () => void;
-  insertBotMention: (mention: BotMention) => boolean;
-  readRichDoc: () => JSONContent | undefined;
-  focusAt: (cursor: number) => void;
-  focusAtEnd: () => void;
-  readSelectionRange: () => { start: number; end: number };
-  captureAttachmentInsertion: () => ComposerAttachmentInsertion | undefined;
-  requestCitationComment: (request: ComposerCitationCommentRequest) => void;
-  readSnapshot: () => {
-    value: string;
-    cursor: number;
-    expandedCursor: number;
-    contextIds: string[];
-  };
-  isCaretOnVisualEdge: (edge: "start" | "end") => boolean;
-}
-
-export interface ComposerPromptEditorProps {
-  draftKey?: string;
-  value: string;
-  richDoc?: JSONContent | undefined;
-  cursor: number;
-  richTextEnabled?: boolean;
-  literalText?: boolean;
-  hasContext?: boolean;
-  inlinePresentation?: ComposerInlinePresentationProps;
-  isKnownModel?: IsKnownModel;
-  isFormattingShortcutReserved?: (event: KeyboardEvent) => boolean;
-  isNavigationShortcut?: (event: KeyboardEvent) => boolean;
-  readThreadTitle?: (ref: ScopedThreadRef) => string | undefined;
-  buildContextClipboardFragment?:
-    | ((contextIds: ReadonlyArray<string>) => string | null)
-    | undefined;
-  importContextFragment?:
-    | ((fragment: ComposerContextClipboardFragment) => ReadonlyMap<string, string>)
-    | undefined;
-  skills: ReadonlyArray<ServerProviderSkill>;
-  disabled: boolean;
-  placeholder: string;
-  /** Rendered after the placeholder text, such as a key hint. */
-  placeholderSuffix?: ReactNode;
-  ariaLabel?: string | undefined;
-  suggestionListId?: string | undefined;
-  activeSuggestionId?: string | undefined;
-  isPathQueryActive?: () => boolean;
-  containerClassName?: string;
-  className?: string;
-  placeholderClassName?: string;
-  onChange: (
-    nextValue: string,
-    nextCursor: number,
-    expandedCursor: number,
-    cursorAdjacentToMention: boolean,
-    contextIds: string[],
-    /** False when only the caret or selection moved. */
-    textChanged: boolean,
-    /** True when the change came from undo or redo. */
-    fromHistory?: boolean,
-  ) => void;
-  onRichDocChange?: (value: string, richDoc: JSONContent) => void;
-  onVisibleSelectionChange?: () => void;
-  onCommandKeyDown?: (key: string, event: KeyboardEvent, isTaskItem?: boolean) => boolean;
-  onPageScrollKeyDown?: (key: "PageUp" | "PageDown") => void;
-  onPageScrollKeyUp?: (key: string) => void;
-  onPageScrollRelease?: () => void;
-  onCitationSubmitAndSend?: () => boolean;
-  /** Saves unsaved citation text into replacedValue when a controlled rewrite replaces the document. */
-  onCitationDraftSave?: (replacedValue: string, savedValue: string) => void;
-  onPaste: React.ClipboardEventHandler<HTMLElement>;
-  editorRef: React.RefObject<ComposerPromptEditorHandle | null>;
-}
-
-export type ComposerCitationCommentRequest = {
-  previousValue: string;
-  value: string;
-  citationStart: number;
-  sourceAnchor: AssistantCitationSourceAnchor;
-  insertedSpaces: CitationInsertedSpaces;
-};
+export type {
+  ComposerCitationCommentRequest,
+  ComposerPromptEditorHandle,
+  ComposerPromptEditorProps,
+} from "./composerPromptEditorTypes";
 
 type TiptapEditor = NonNullable<ReturnType<typeof useEditor>>;
 

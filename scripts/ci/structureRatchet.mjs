@@ -1,6 +1,6 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-import { countFileLines, toPosix } from "./structureGraph.mjs";
+import { CODE_EXTENSIONS, countFileLines, toPosix } from "./structureGraph.mjs";
 import { isValidOwnerScope, matchesAnyGlob, matchesRootSet } from "./structureGlobs.mjs";
 import { createCollector } from "./structureRules.mjs";
 import { checkGuardCoverage, isPlainObject } from "./structure-ratchet/guardCoverage.mjs";
@@ -144,7 +144,8 @@ const buildDirRenameMap = (newToOld, graph) => {
   const graphDirFiles = new Map();
   if (graph?.files) {
     for (const file of graph.files.values()) {
-      if (file.isTest || file.isTestkit || file.isGenerated) continue;
+      if (!CODE_EXTENSIONS.has(file.ext) || file.isTest || file.isTestkit || file.isGenerated)
+        continue;
       let list = graphDirFiles.get(file.dir);
       if (!list) {
         list = [];
@@ -160,7 +161,10 @@ const buildDirRenameMap = (newToOld, graph) => {
     if (movedOut.get(oldDir)?.size !== 1) continue;
     if (graph?.files) {
       const currentFiles = graphDirFiles.get(newDir) ?? [];
-      if (currentFiles.length === 0 || !currentFiles.every((filePath) => info.newFiles.has(filePath))) {
+      if (
+        currentFiles.length === 0 ||
+        !currentFiles.every((filePath) => info.newFiles.has(filePath))
+      ) {
         continue;
       }
     } else if (info.count < 2) {
@@ -250,7 +254,15 @@ const checkRatchetOwnersExpansion = (add, basePolicy, candidatePolicy, newToOld,
   }
 };
 
-const checkMonotonicRatchets = (add, addExp, basePolicy, candidatePolicy, renamedFiles, graph) => {
+const checkMonotonicRatchets = (
+  add,
+  addExp,
+  basePolicy,
+  candidatePolicy,
+  renamedFiles,
+  graph,
+  baseFiles,
+) => {
   const { oldToNew, newToOld } = normalizeRenameMap(renamedFiles);
   const dirNewToOld = buildDirRenameMap(newToOld, graph);
 
@@ -303,7 +315,7 @@ const checkMonotonicRatchets = (add, addExp, basePolicy, candidatePolicy, rename
       }
     }
   }
-  checkGuardCoverage(addExp, basePolicy, candidatePolicy);
+  checkGuardCoverage(addExp, basePolicy, candidatePolicy, baseFiles);
   checkRatchetOwnersExpansion(add, basePolicy, candidatePolicy, newToOld, dirNewToOld);
 };
 
@@ -315,10 +327,17 @@ export const validatePolicyBaseline = (baseline) => {
   return null;
 };
 
-const comparePolicyRatchets = ({ graph, basePolicy, candidatePolicy, renamedFiles } = {}) => {
+const comparePolicyRatchets = ({
+  graph,
+  basePolicy,
+  candidatePolicy,
+  renamedFiles,
+  baseFiles,
+} = {}) => {
   const findings = [];
   const add = createCollector(findings, "ratchet-expansion");
-  const failMarker = (message) => add("error", ".", message, { details: { label: "policyBaseline" } });
+  const failMarker = (message) =>
+    add("error", ".", message, { details: { label: "policyBaseline" } });
   const result = { findings, topologyTransition: false };
   if (!candidatePolicy) return result;
 
@@ -348,7 +367,7 @@ const comparePolicyRatchets = ({ graph, basePolicy, candidatePolicy, renamedFile
   }
 
   const addExp = (file, msg, details, ruleId) => add("error", file, msg, { ruleId, details });
-  checkMonotonicRatchets(add, addExp, basePolicy, candidatePolicy, renamedFiles, graph);
+  checkMonotonicRatchets(add, addExp, basePolicy, candidatePolicy, renamedFiles, graph, baseFiles);
   return result;
 };
 
@@ -357,6 +376,7 @@ export const evaluateRatchetExpansion = (options) => comparePolicyRatchets(optio
 export const isSizeBudgetFile = (file, rule) =>
   Boolean(
     rule &&
+    CODE_EXTENSIONS.has(file.ext) &&
     matchesRootSet(file.path, rule.roots) &&
     !file.isTest &&
     !file.isTestkit &&
@@ -421,12 +441,13 @@ const checkRenamedOversizedFiles = (add, graph, basePolicy, candidatePolicy, ren
   }
 };
 
-export const compareBaseline = (graph, basePolicy, candidatePolicy, renamedFiles) => {
+export const compareBaseline = (graph, basePolicy, candidatePolicy, renamedFiles, baseFiles) => {
   const { findings, topologyTransition } = comparePolicyRatchets({
     graph,
     basePolicy,
     candidatePolicy,
     renamedFiles,
+    baseFiles,
   });
   const add = createCollector(findings, "ratchet-expansion");
   checkScanCoverage(add, basePolicy, candidatePolicy);

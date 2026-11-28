@@ -1,4 +1,5 @@
 import { expandBraces } from "../structureGlobs.mjs";
+import { isTestOrFixturePath } from "../structureGraph.mjs";
 import { cycleRoots, matchesExternalPrefix } from "../structureRules.mjs";
 import { regexPreservesPattern } from "../structureNaming.mjs";
 
@@ -351,7 +352,7 @@ const checkForbiddenIds = (report, before, after) => {
   }
 };
 
-export const checkGuardCoverage = (add, basePolicy, candidatePolicy) => {
+export const checkGuardCoverage = (add, basePolicy, candidatePolicy, baseFiles) => {
   const report = (label, file = ".", ruleId) =>
     add(file, `Ratchet weakening in ${label}`, { label }, ruleId);
   const compareRule = (section, compare) => {
@@ -374,7 +375,25 @@ export const checkGuardCoverage = (add, basePolicy, candidatePolicy) => {
         matchesExternalPrefix(trimDirectory(next), trimDirectory(old)),
       );
     if (before.allowedPrefixes && !after.allowedPrefixes?.every(within)) fail("allowedPrefixes");
-    if (!containsAll(before.allowedFiles, after.allowedFiles)) fail("allowedFiles");
+    const addedFiles = (after.allowedFiles ?? []).filter(
+      (file) => !(before.allowedFiles ?? []).includes(file),
+    );
+    const directory = trimDirectory(before.directory);
+    if (
+      addedFiles.some((file) => {
+        const path = `${directory}/${file}`;
+        return !(
+          before.freeze === true &&
+          after.freeze === true &&
+          !before.includeTests &&
+          after.includeTests === true &&
+          !file.includes("/") &&
+          isTestOrFixturePath(path) &&
+          baseFiles?.has(path)
+        );
+      })
+    )
+      fail("allowedFiles");
   });
   compareRule("directoryRanks", (before, after, fail) => {
     if (trimDirectory(before.root) !== trimDirectory(after.root)) fail("root");
@@ -427,9 +446,23 @@ export const checkGuardCoverage = (add, basePolicy, candidatePolicy) => {
       before.forbidCrossSiblingUnder !== after.forbidCrossSiblingUnder
     )
       fail("forbidCrossSiblingUnder");
-    for (const field of ["from", "forbidTargetPaths"])
-      if (!containsAll(expandPatternList(after[field]), relocateBeforePatterns(before[field])))
-        fail(field);
+    if (
+      before.publicEntries !== undefined &&
+      (!after.publicEntries || !containsAll(before.publicEntries, after.publicEntries))
+    )
+      fail("publicEntries");
+    if (
+      !after.from?.includes("**") &&
+      !containsAll(expandPatternList(after.from), relocateBeforePatterns(before.from))
+    )
+      fail("from");
+    if (
+      !containsAll(
+        expandPatternList(after.forbidTargetPaths),
+        relocateBeforePatterns(before.forbidTargetPaths),
+      )
+    )
+      fail("forbidTargetPaths");
     for (const field of [
       "forbidSpecifiers",
       "forbidPackageSubpathPatterns",
@@ -440,6 +473,14 @@ export const checkGuardCoverage = (add, basePolicy, candidatePolicy) => {
       if (!containsAll(relocateBeforePatterns(before[field]), expandPatternList(after[field])))
         fail(field);
   });
+  if (basePolicy.cssColorTokenGuard) {
+    const before = basePolicy.cssColorTokenGuard;
+    const after = candidatePolicy.cssColorTokenGuard;
+    if (!after || !containsAll(expandPatternList(after.paths), expandPatternList(before.paths)))
+      report("cssColorTokenGuard.paths");
+    if (after && !containsAll(before.tokenFiles, after.tokenFiles))
+      report("cssColorTokenGuard.tokenFiles");
+  }
   for (const [section, defaultLimit] of [
     ["sizeBudgets", 800],
     ["functionBudgets", 120],

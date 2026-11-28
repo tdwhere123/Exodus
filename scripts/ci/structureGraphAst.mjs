@@ -1,3 +1,4 @@
+import postcss from "postcss";
 import ts from "typescript-legacy";
 
 export const isDeclarationFile = (relPath) =>
@@ -239,3 +240,36 @@ export const isPureReExportBarrelSourceFile = (sourceFile) => {
   }
   return hasExport;
 };
+
+const importSpecifier = /^(?:"([^"]+)"|'([^']+)'|url\(\s*(?:"([^"]+)"|'([^']+)'|([^\s)]+))\s*\))/i;
+const cssValueToken =
+  /\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|url\(\s*(?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|(?:\\[\s\S]|[^)\\])*)\s*\)|((?<![\w-])(?:rgba?|hsla?|oklch|oklab)\(|#(?:[a-f\d]{8}|[a-f\d]{6}|[a-f\d]{4}|[a-f\d]{3})(?![\w-]))/gi;
+
+export function inspectStylesheet(path, text) {
+  const dependencies = [];
+  const colorLiterals = [];
+  let sheet;
+  try {
+    sheet = postcss.parse(text, { from: path });
+  } catch (error) {
+    if (error.name !== "CssSyntaxError") throw error;
+    return {
+      dependencies,
+      colorLiterals,
+      syntaxError: { line: error.line, message: error.reason },
+    };
+  }
+
+  sheet.walk((node) => {
+    const line = node.source.start.line;
+    if (node.type === "atrule" && node.name.toLowerCase() === "import") {
+      const rawSpecifier = importSpecifier.exec(node.params)?.slice(1).find(Boolean);
+      if (rawSpecifier) dependencies.push({ rawSpecifier, kind: "runtime", line });
+    }
+    const value = node.type === "decl" ? node.value : node.type === "atrule" ? node.params : "";
+    for (const match of value.matchAll(cssValueToken)) {
+      if (match[1]) colorLiterals.push({ literal: match[1], line });
+    }
+  });
+  return { dependencies, colorLiterals };
+}
