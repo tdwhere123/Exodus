@@ -121,27 +121,20 @@ export function useManagedRelayDevices() {
   };
 }
 
-/** How this account can raise its tunnel cap: link T3 Chat, or upgrade the linked plan. */
-export type ManagedTunnelUpgrade = "link" | "pro" | "premier" | null;
-
 // Mirrors the relay's cap: a manual override is exact, otherwise the T3 Chat plan raises the default.
-function managedTunnelCap(t3Chat: RelayT3ChatLinkResponse): {
-  readonly limit: number;
-  readonly upgrade: ManagedTunnelUpgrade;
-} {
+function managedTunnelLimit(t3Chat: RelayT3ChatLinkResponse): number {
   if (t3Chat.maxTunnelsOverride !== undefined) {
-    return { limit: t3Chat.maxTunnelsOverride, upgrade: null };
+    return t3Chat.maxTunnelsOverride;
   }
-  if (!t3Chat.available) return { limit: DEFAULT_MANAGED_TUNNEL_LIMIT, upgrade: null };
+  if (!t3Chat.available) return DEFAULT_MANAGED_TUNNEL_LIMIT;
   switch (t3Chat.link?.plan) {
     case "premier":
-      return { limit: T3CHAT_PLAN_TUNNEL_LIMITS.premier, upgrade: null };
+      return T3CHAT_PLAN_TUNNEL_LIMITS.premier;
     case "pro":
-      return { limit: T3CHAT_PLAN_TUNNEL_LIMITS.pro, upgrade: "premier" };
+      return T3CHAT_PLAN_TUNNEL_LIMITS.pro;
     case "free":
-      return { limit: DEFAULT_MANAGED_TUNNEL_LIMIT, upgrade: "pro" };
     case undefined:
-      return { limit: DEFAULT_MANAGED_TUNNEL_LIMIT, upgrade: "link" };
+      return DEFAULT_MANAGED_TUNNEL_LIMIT;
   }
 }
 
@@ -163,11 +156,10 @@ export function useManagedTunnelUsage() {
       : (environments.data?.filter(
           (environment) => environment.endpoint.providerKind === "cloudflare_tunnel",
         ).length ?? null);
-  const cap = t3Chat.accountId !== null && t3Chat.data ? managedTunnelCap(t3Chat.data) : null;
+  const limit = t3Chat.accountId !== null && t3Chat.data ? managedTunnelLimit(t3Chat.data) : null;
   return {
     used,
-    limit: cap?.limit ?? null,
-    upgrade: cap?.upgrade ?? null,
+    limit,
     refresh: refreshManagedTunnelUsage,
   };
 }

@@ -68,7 +68,7 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
         onClick={() => setOpen((value) => !value)}
       >
         {activeSpace.isDefault ? <House size={14} weight="duotone" aria-hidden="true" /> : null}
-        <span>{activeSpace.name}</span>
+        <span>{activeSpace.isDefault ? gt("Default") : activeSpace.name}</span>
         {activeSpace.isDefault ? (
           <span data-ex-space-badge="">
             <T>Default</T>
@@ -118,7 +118,7 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
                       {space.isDefault ? (
                         <House size={14} weight="duotone" aria-hidden="true" />
                       ) : null}
-                      <span>{space.name}</span>
+                      <span>{space.isDefault ? gt("Default") : space.name}</span>
                       {space.isDefault ? (
                         <span data-ex-space-badge="">
                           <T>Default</T>

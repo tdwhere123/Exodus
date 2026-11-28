@@ -1,6 +1,6 @@
 import type { ResourceRefKind, ResourceRefOf } from "@exodus/contracts/protocol/resource-ref";
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
-import { T } from "gt-react";
+import { T, useMessages } from "gt-react";
 
 import { Check, SlidersHorizontal, WarningCircle } from "~/ui/icons";
 import {
@@ -23,9 +23,12 @@ export function GenericResourceCard<K extends ResourceRefKind = ResourceRefKind>
   reason,
   onEnable,
 }: GenericResourceCardProps<K>) {
+  const translate = useMessages();
   const descriptor = describeResourceKind(resource.kind);
   const KindIcon = manifest?.icon ?? descriptor.icon;
-  const title = manifest ? manifest.title(resource) : describeResourceTitle(resource);
+  const title = manifest
+    ? manifest.title(resource, translate)
+    : describeResourceTitle(resource, translate);
   const summary = describeResourceSummary(resource);
   const identityKey = resourceRefIdentityKey(resource);
   const canEnable =
@@ -41,7 +44,7 @@ export function GenericResourceCard<K extends ResourceRefKind = ResourceRefKind>
       <div data-ex-resource-card-header="">
         <span data-ex-resource-kind-badge="">
           <KindIcon size={14} weight="duotone" aria-hidden="true" />
-          <span>{descriptor.label}</span>
+          <span>{translate(descriptor.label)}</span>
         </span>
         <span data-ex-resource-status="">
           {reason === "disabled" ? (

@@ -7,7 +7,7 @@ import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource
 import { msg } from "gt-react";
 import type { ComponentType } from "react";
 
-import { m } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import {
   Bell,
   ChatCircle,
@@ -49,7 +49,7 @@ export interface ViewProps<K extends ResourceRefKind = ResourceRefKind> {
 export interface ViewManifest<K extends ResourceRefKind = ResourceRefKind> {
   readonly kind: K;
   readonly domain: CapabilityDomain;
-  readonly title: (ref: ResourceRefOf<K>) => string;
+  readonly title: (ref: ResourceRefOf<K>, translate: MessageResolver) => string;
   readonly icon: Icon;
   readonly containers: readonly ContainerKind[];
   readonly identityKey: (ref: ResourceRefOf<K>) => string;
@@ -83,16 +83,10 @@ export interface ViewRegistry {
   unregister(kind: ResourceRefKind): void;
   get<K extends ResourceRefKind>(kind: K): ViewManifest<K> | undefined;
   list(): readonly AnyViewManifest[];
-  isEnabled(
-    kind: ResourceRefKind,
-    overrides?: Readonly<Partial<Record<ResourceRefKind, boolean>>>,
-  ): boolean;
+  isEnabled(kind: ResourceRefKind): boolean;
   getLoadState<K extends ResourceRefKind>(kind: K): ViewLoadRecord<K>;
   subscribe(listener: () => void): () => void;
-  loadView<K extends ResourceRefKind>(
-    kind: K,
-    enabled: boolean,
-  ): Promise<ComponentType<ViewProps<K>> | null>;
+  loadView<K extends ResourceRefKind>(kind: K): Promise<ComponentType<ViewProps<K>> | null>;
 }
 
 const DEFAULT_LOAD_RECORD: ViewLoadRecord = {
@@ -101,7 +95,18 @@ const DEFAULT_LOAD_RECORD: ViewLoadRecord = {
   error: null,
 };
 
-export function createViewRegistry(initialManifests?: readonly AnyViewManifest[]): ViewRegistry {
+export function isViewEnabled(
+  manifest: Pick<ViewManifest, "disableable" | "defaultEnabled"> | undefined,
+  override: boolean | undefined,
+): boolean {
+  if (!manifest) return false;
+  return manifest.disableable ? (override ?? manifest.defaultEnabled) : manifest.defaultEnabled;
+}
+
+export function createViewRegistry(
+  initialManifests?: readonly AnyViewManifest[],
+  getAvailabilityOverride?: (kind: ResourceRefKind) => boolean | undefined,
+): ViewRegistry {
   const manifests = new Map<ResourceRefKind, AnyViewManifest>();
   const records = new Map<ResourceRefKind, ViewLoadRecord>();
   const inFlight = new Map<ResourceRefKind, Promise<ComponentType<ViewProps> | null>>();
@@ -130,6 +135,9 @@ export function createViewRegistry(initialManifests?: readonly AnyViewManifest[]
     }
   }
 
+  const isEnabled = (kind: ResourceRefKind) =>
+    isViewEnabled(manifests.get(kind), getAvailabilityOverride?.(kind));
+
   return {
     register,
     registerAll: (items) => {
@@ -145,13 +153,7 @@ export function createViewRegistry(initialManifests?: readonly AnyViewManifest[]
     },
     get: <K extends ResourceRefKind>(kind: K) => manifests.get(kind) as ViewManifest<K> | undefined,
     list: () => [...manifests.values()],
-    isEnabled: (kind, overrides) => {
-      const manifest = manifests.get(kind);
-      if (!manifest) return false;
-      if (!manifest.disableable) return manifest.defaultEnabled;
-      const override = overrides?.[kind];
-      return override === undefined ? manifest.defaultEnabled : override;
-    },
+    isEnabled,
     getLoadState: <K extends ResourceRefKind>(kind: K) =>
       (records.get(kind) ?? DEFAULT_LOAD_RECORD) as ViewLoadRecord<K>,
     subscribe: (listener) => {
@@ -160,10 +162,8 @@ export function createViewRegistry(initialManifests?: readonly AnyViewManifest[]
         listeners.delete(listener);
       };
     },
-    loadView: async <K extends ResourceRefKind>(kind: K, enabled: boolean) => {
-      if (!enabled) {
-        return null;
-      }
+    loadView: async <K extends ResourceRefKind>(kind: K) => {
+      if (!isEnabled(kind)) return null;
       const manifest = manifests.get(kind);
       if (!manifest) {
         return null;
@@ -208,72 +208,74 @@ export function describeResourceKind(kind: ResourceRefKind): {
 } {
   switch (kind) {
     case "conversation":
-      return { label: m(msg("Conversation")), icon: ChatCircle };
+      return { label: msg("Conversation"), icon: ChatCircle };
     case "contacts":
-      return { label: m(msg("Contacts")), icon: UsersThree };
+      return { label: msg("Contacts"), icon: UsersThree };
     case "bot-profile":
-      return { label: m(msg("Bot profile")), icon: Robot };
+      return { label: msg("Bot profile"), icon: Robot };
     case "attention":
-      return { label: m(msg("Pending")), icon: WarningCircle };
+      return { label: msg("Pending"), icon: WarningCircle };
     case "activity-feed":
-      return { label: m(msg("Activity feed")), icon: Bell };
+      return { label: msg("Activity feed"), icon: Bell };
     case "background-work":
-      return { label: m(msg("Background work")), icon: Clock };
+      return { label: msg("Background work"), icon: Clock };
     case "automation":
-      return { label: m(msg("Automation")), icon: SlidersHorizontal };
+      return { label: msg("Automation"), icon: SlidersHorizontal };
     case "file":
-      return { label: m(msg("File")), icon: File };
+      return { label: msg("File"), icon: File };
     case "diff":
-      return { label: m(msg("Diff")), icon: Files };
+      return { label: msg("Diff"), icon: Files };
     case "git":
-      return { label: m(msg("Git")), icon: GitBranch };
+      return { label: msg("Git"), icon: GitBranch };
     case "terminal":
-      return { label: m(msg("Terminal")), icon: TerminalWindow };
+      return { label: msg("Terminal"), icon: TerminalWindow };
     case "preview":
-      return { label: m(msg("Preview")), icon: Globe };
+      return { label: msg("Preview"), icon: Globe };
     case "artifact":
-      return { label: m(msg("Artifact")), icon: Layout };
+      return { label: msg("Artifact"), icon: Layout };
     case "pr":
-      return { label: m(msg("Pull request")), icon: GitBranch };
+      return { label: msg("Pull request"), icon: GitBranch };
     case "issue":
-      return { label: m(msg("Issue")), icon: ListChecks };
+      return { label: msg("Issue"), icon: ListChecks };
     case "workflow":
-      return { label: m(msg("Workflow")), icon: Layout };
+      return { label: msg("Workflow"), icon: Layout };
     case "device":
-      return { label: m(msg("Device")), icon: Eye };
+      return { label: msg("Device"), icon: Eye };
     case "observation":
-      return { label: m(msg("Observation")), icon: Eye };
+      return { label: msg("Observation"), icon: Eye };
   }
 }
 
-export function describeResourceTitle(ref: ResourceRef): string {
+export function describeResourceTitle(ref: ResourceRef, translate: MessageResolver): string {
   switch (ref.kind) {
     case "conversation":
-      return m(msg("Conversation {id}", { id: ref.conversationId }));
+      return translate(msg("Conversation {id}", { id: ref.conversationId }));
     case "contacts":
-      return m(msg("Contacts"));
+      return translate(msg("Contacts"));
     case "bot-profile":
-      return m(msg("Bot {id}", { id: ref.botId }));
+      return translate(msg("Bot {id}", { id: ref.botId }));
     case "attention":
-      return m(msg("Pending items"));
+      return translate(msg("Pending items"));
     case "activity-feed":
-      return m(msg("Activity feed"));
+      return translate(msg("Activity feed"));
     case "background-work":
-      return m(msg("Background work"));
+      return translate(msg("Background work"));
     case "automation":
-      return ref.ruleId ? m(msg("Automation {id}", { id: ref.ruleId })) : m(msg("Automation"));
+      return ref.ruleId
+        ? translate(msg("Automation {id}", { id: ref.ruleId }))
+        : translate(msg("Automation"));
     case "file":
       return ref.path.split("/").at(-1) ?? ref.path;
     case "diff":
-      return m(msg("Changes ({scope})", { scope: ref.scope.kind }));
+      return translate(msg("Changes ({scope})", { scope: ref.scope.kind }));
     case "git":
-      return m(msg("Git workbench"));
+      return translate(msg("Git workbench"));
     case "terminal":
-      return m(msg("Terminal {id}", { id: ref.terminalId }));
+      return translate(msg("Terminal {id}", { id: ref.terminalId }));
     case "preview":
-      return m(msg("Browser preview"));
+      return translate(msg("Browser preview"));
     case "artifact":
-      return m(msg("Artifact {id}", { id: ref.artifactId }));
+      return translate(msg("Artifact {id}", { id: ref.artifactId }));
     case "pr":
       return `${ref.repository}#${ref.number}`;
     case "issue":
@@ -281,9 +283,9 @@ export function describeResourceTitle(ref: ResourceRef): string {
     case "workflow":
       return ref.workflow ?? ref.runId;
     case "device":
-      return m(msg("Device {id}", { id: ref.deviceId }));
+      return translate(msg("Device {id}", { id: ref.deviceId }));
     case "observation":
-      return m(msg("Observation {id}", { id: ref.subscriptionId }));
+      return translate(msg("Observation {id}", { id: ref.subscriptionId }));
   }
 }
 
@@ -302,5 +304,3 @@ export function describeResourceSummary(ref: ResourceRef): string {
       return identity;
   }
 }
-
-export const defaultViewRegistry = createViewRegistry();

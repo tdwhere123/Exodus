@@ -15,7 +15,6 @@ import { Route as ConnectAgentRouteImport } from './routes/connect-agent'
 import { Route as ConnectRouteImport } from './routes/connect'
 import { Route as ApproveAgentRouteImport } from './routes/approve-agent'
 import { Route as ChatRouteImport } from './routes/_chat'
-import { Route as GalleryRouteRouteImport } from './routes/[_]gallery/route'
 import { Route as ChatIndexRouteImport } from './routes/_chat.index'
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
 import { Route as ChatWorkflowsRouteImport } from './routes/_chat.workflows'
@@ -80,11 +79,6 @@ const ApproveAgentRoute = ApproveAgentRouteImport.update({
 } as any)
 const ChatRoute = ChatRouteImport.update({
   id: '/_chat',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const GalleryRouteRoute = GalleryRouteRouteImport.update({
-  id: '/_gallery',
-  path: '/_gallery',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ChatIndexRoute = ChatIndexRouteImport.update({
@@ -277,7 +271,6 @@ const ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute =
   )
 
 export interface FileRoutesByFullPath {
-  '/_gallery': typeof GalleryRouteRoute
   '/': typeof ChatIndexRoute
   '/approve-agent': typeof ApproveAgentRoute
   '/connect': typeof ConnectRoute
@@ -321,7 +314,6 @@ export interface FileRoutesByFullPath {
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
 export interface FileRoutesByTo {
-  '/_gallery': typeof GalleryRouteRoute
   '/approve-agent': typeof ApproveAgentRoute
   '/connect': typeof ConnectRoute
   '/connect-agent': typeof ConnectAgentRoute
@@ -366,7 +358,6 @@ export interface FileRoutesByTo {
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
-  '/_gallery': typeof GalleryRouteRoute
   '/_chat': typeof ChatRouteWithChildren
   '/approve-agent': typeof ApproveAgentRoute
   '/connect': typeof ConnectRoute
@@ -413,7 +404,6 @@ export interface FileRoutesById {
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    | '/_gallery'
     | '/'
     | '/approve-agent'
     | '/connect'
@@ -457,7 +447,6 @@ export interface FileRouteTypes {
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   fileRoutesByTo: FileRoutesByTo
   to:
-    | '/_gallery'
     | '/approve-agent'
     | '/connect'
     | '/connect-agent'
@@ -501,7 +490,6 @@ export interface FileRouteTypes {
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   id:
     | '__root__'
-    | '/_gallery'
     | '/_chat'
     | '/approve-agent'
     | '/connect'
@@ -547,7 +535,6 @@ export interface FileRouteTypes {
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  GalleryRouteRoute: typeof GalleryRouteRoute
   ChatRoute: typeof ChatRouteWithChildren
   ApproveAgentRoute: typeof ApproveAgentRoute
   ConnectRoute: typeof ConnectRoute
@@ -600,13 +587,6 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof ChatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/_gallery': {
-      id: '/_gallery'
-      path: '/_gallery'
-      fullPath: '/_gallery'
-      preLoaderRoute: typeof GalleryRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_chat/': {
@@ -952,7 +932,6 @@ const ChatRouteChildren: ChatRouteChildren = {
 const ChatRouteWithChildren = ChatRoute._addFileChildren(ChatRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
-  GalleryRouteRoute: GalleryRouteRoute,
   ChatRoute: ChatRouteWithChildren,
   ApproveAgentRoute: ApproveAgentRoute,
   ConnectRoute: ConnectRoute,

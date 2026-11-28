@@ -4,7 +4,6 @@ import { msg, T, useGT } from "gt-react";
 import { useState } from "react";
 
 import { NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
-import { m } from "~/i18n/messages";
 import {
   Bell,
   ChatCircle,
@@ -21,7 +20,7 @@ import {
 } from "~/ui/icons";
 import { ExodusShell } from "../shell/ExodusShell";
 import { createSpaceStore } from "../space/spaceStore";
-import { createViewRegistry, defineViewManifest, type ViewProps } from "../space/viewRegistry";
+import { defineViewManifest, type ViewProps } from "../space/viewRegistry";
 import type { ExhibitRenderContext, GalleryExhibit } from "./galleryRegistry";
 
 const DEMO_PROJECT_ID = "exodus-demo" as ProjectId;
@@ -93,7 +92,7 @@ function DemoFileView({ resource }: ViewProps<"file">) {
   const gt = useGT();
   return (
     <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 8 }}>
-      <div style={{ fontSize: "var(--ex-text-section)", fontWeight: 600 }}>{resource.path}</div>
+      <div style={{ fontSize: "var(--ex-text-title)", fontWeight: 600 }}>{resource.path}</div>
       <div style={{ fontSize: "var(--ex-text-caption)", color: "var(--ex-text-muted)" }}>
         {gt("Project {project}", { project: resource.projectId })}
       </div>
@@ -132,76 +131,74 @@ function DemoAttentionView() {
   );
 }
 
-function createDemoRegistry() {
-  return createViewRegistry([
-    defineViewManifest({
-      kind: "contacts",
-      domain: "relations",
-      title: () => m(msg("Contacts")),
-      icon: UsersThree,
-      containers: ["navigation"],
-      identityKey: (ref) => resourceRefIdentityKey(ref),
-      persistenceKey: (ref) => resourceRefIdentityKey(ref),
-      singleton: true,
-      keepAlive: true,
-      load: () => Promise.resolve({ default: DemoContactsView }),
-      defaultEnabled: true,
-      disableable: false,
-    }),
-    defineViewManifest({
-      kind: "conversation",
-      domain: "conversation",
-      title: (ref) => m(msg("Conversation {id}", { id: ref.conversationId })),
-      icon: ChatCircle,
-      containers: ["activity"],
-      identityKey: (ref) => resourceRefIdentityKey(ref),
-      persistenceKey: (ref) => resourceRefIdentityKey(ref),
-      keepAlive: true,
-      load: () => Promise.resolve({ default: DemoConversationView }),
-      defaultEnabled: true,
-      disableable: false,
-    }),
-    defineViewManifest({
-      kind: "file",
-      domain: "files",
-      title: (ref) => ref.path,
-      icon: File,
-      containers: ["resources", "sheet", "focus"],
-      identityKey: (ref) => resourceRefIdentityKey(ref),
-      persistenceKey: (ref) => resourceRefIdentityKey(ref),
-      keepAlive: true,
-      load: () => Promise.resolve({ default: DemoFileView }),
-      defaultEnabled: true,
-      disableable: true,
-    }),
-    defineViewManifest({
-      kind: "terminal",
-      domain: "environment",
-      title: (ref) => m(msg("Terminal {id}", { id: ref.terminalId })),
-      icon: TerminalWindow,
-      containers: ["resources", "sheet", "focus"],
-      identityKey: (ref) => resourceRefIdentityKey(ref),
-      persistenceKey: (ref) => resourceRefIdentityKey(ref),
-      keepAlive: true,
-      load: () => Promise.resolve({ default: DemoTerminalView }),
-      defaultEnabled: false,
-      disableable: true,
-    }),
-    defineViewManifest({
-      kind: "attention",
-      domain: "work",
-      title: () => m(msg("Pending items")),
-      icon: WarningCircle,
-      containers: ["resources", "sheet"],
-      identityKey: (ref) => resourceRefIdentityKey(ref),
-      persistenceKey: (ref) => resourceRefIdentityKey(ref),
-      singleton: true,
-      load: () => Promise.resolve({ default: DemoAttentionView }),
-      defaultEnabled: true,
-      disableable: true,
-    }),
-  ]);
-}
+const DEMO_VIEW_MANIFESTS = [
+  defineViewManifest({
+    kind: "contacts",
+    domain: "relations",
+    title: (_ref, translate) => translate(msg("Contacts")),
+    icon: UsersThree,
+    containers: ["navigation"],
+    identityKey: (ref) => resourceRefIdentityKey(ref),
+    persistenceKey: (ref) => resourceRefIdentityKey(ref),
+    singleton: true,
+    keepAlive: true,
+    load: () => Promise.resolve({ default: DemoContactsView }),
+    defaultEnabled: true,
+    disableable: false,
+  }),
+  defineViewManifest({
+    kind: "conversation",
+    domain: "conversation",
+    title: (ref, translate) => translate(msg("Conversation {id}", { id: ref.conversationId })),
+    icon: ChatCircle,
+    containers: ["activity"],
+    identityKey: (ref) => resourceRefIdentityKey(ref),
+    persistenceKey: (ref) => resourceRefIdentityKey(ref),
+    keepAlive: true,
+    load: () => Promise.resolve({ default: DemoConversationView }),
+    defaultEnabled: true,
+    disableable: false,
+  }),
+  defineViewManifest({
+    kind: "file",
+    domain: "files",
+    title: (ref) => ref.path,
+    icon: File,
+    containers: ["resources", "sheet", "focus"],
+    identityKey: (ref) => resourceRefIdentityKey(ref),
+    persistenceKey: (ref) => resourceRefIdentityKey(ref),
+    keepAlive: true,
+    load: () => Promise.resolve({ default: DemoFileView }),
+    defaultEnabled: true,
+    disableable: true,
+  }),
+  defineViewManifest({
+    kind: "terminal",
+    domain: "environment",
+    title: (ref, translate) => translate(msg("Terminal {id}", { id: ref.terminalId })),
+    icon: TerminalWindow,
+    containers: ["resources", "sheet", "focus"],
+    identityKey: (ref) => resourceRefIdentityKey(ref),
+    persistenceKey: (ref) => resourceRefIdentityKey(ref),
+    keepAlive: true,
+    load: () => Promise.resolve({ default: DemoTerminalView }),
+    defaultEnabled: false,
+    disableable: true,
+  }),
+  defineViewManifest({
+    kind: "attention",
+    domain: "work",
+    title: (_ref, translate) => translate(msg("Pending items")),
+    icon: WarningCircle,
+    containers: ["resources", "sheet"],
+    identityKey: (ref) => resourceRefIdentityKey(ref),
+    persistenceKey: (ref) => resourceRefIdentityKey(ref),
+    singleton: true,
+    load: () => Promise.resolve({ default: DemoAttentionView }),
+    defaultEnabled: true,
+    disableable: true,
+  }),
+];
 
 function ExhibitStateBanner({ state }: { readonly state: ExhibitRenderContext["state"] }) {
   if (state === "loading") {
@@ -239,8 +236,9 @@ function ExhibitStateBanner({ state }: { readonly state: ExhibitRenderContext["s
 
 function ShellSpaceExhibit({ state, theme }: ExhibitRenderContext) {
   const gt = useGT();
-  const [store] = useState(() => createSpaceStore({ storage: null, persistDebounceMs: 0 }));
-  const [registry] = useState(() => createDemoRegistry());
+  const [store] = useState(() =>
+    createSpaceStore({ storage: null, viewManifests: DEMO_VIEW_MANIFESTS }),
+  );
   const [pendingCount, setPendingCount] = useState(state === "interactive" ? 2 : 0);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -291,7 +289,6 @@ function ShellSpaceExhibit({ state, theme }: ExhibitRenderContext) {
         <ExodusShell
           theme={theme}
           store={store}
-          registry={registry}
           pendingCount={pendingCount}
           settingsOpen={settingsOpen}
           onSettingsOpenChange={setSettingsOpen}
@@ -308,6 +305,7 @@ function ShellSpaceExhibit({ state, theme }: ExhibitRenderContext) {
 
 function NeighborAvatarsExhibit({ state }: ExhibitRenderContext) {
   const gt = useGT();
+  const generations = { young: gt("Young"), middle: gt("Middle-aged"), senior: gt("Senior") };
   const [selectedId, setSelectedId] = useState<string>(NEIGHBOR_AVATARS[0]!.id);
 
   if (state === "loading" || state === "empty" || state === "error") {
@@ -345,7 +343,7 @@ function NeighborAvatarsExhibit({ state }: ExhibitRenderContext) {
             </div>
             <div data-ex-avatar-meta="">
               <strong>{neighbor.displayName}</strong>
-              <span>{neighbor.generation}</span>
+              <span>{generations[neighbor.generation]}</span>
             </div>
           </button>
         );
@@ -354,12 +352,14 @@ function NeighborAvatarsExhibit({ state }: ExhibitRenderContext) {
   );
 }
 
-const SAMPLE_CJK_PROSE =
+const PRIMARY_CHINESE_SAMPLE = "中文正文，工作与生活。";
+const EXTENDED_CHINESE_SAMPLE =
   "书房纸面保持克制与呼吸留白，长对话正文从悬浮毛玻璃下方自然滑过。数字始终等宽对齐，中文排版不使用斜体，静态卡片仅保留 1px 细线轮廓与纯色阅读表面。";
 
 function TypographyAndGlassExhibit({ state }: ExhibitRenderContext) {
   const gt = useGT();
   const [pinnedFilter, setPinnedFilter] = useState(false);
+  const [showExtendedCjk, setShowExtendedCjk] = useState(false);
 
   if (state === "loading" || state === "empty" || state === "error") {
     return <ExhibitStateBanner state={state} />;
@@ -368,6 +368,7 @@ function TypographyAndGlassExhibit({ state }: ExhibitRenderContext) {
   const scaleRows = [
     {
       name: "display",
+      label: gt("Display"),
       sizeVar: "--ex-text-display",
       leadingVar: "--ex-leading-display",
       weight: 600,
@@ -375,20 +376,23 @@ function TypographyAndGlassExhibit({ state }: ExhibitRenderContext) {
     },
     {
       name: "title",
+      label: gt("Title"),
       sizeVar: "--ex-text-title",
       leadingVar: "--ex-leading-title",
       weight: 600,
       sample: gt("Neighbor Conversation Header"),
     },
     {
-      name: "section",
-      sizeVar: "--ex-text-section",
-      leadingVar: "--ex-leading-section",
+      name: "ui",
+      label: gt("Interface"),
+      sizeVar: "--ex-text-ui",
+      leadingVar: "--ex-leading-ui",
       weight: 600,
       sample: gt("Space Composition"),
     },
     {
       name: "body",
+      label: gt("Body"),
       sizeVar: "--ex-text-body",
       leadingVar: "--ex-leading-body",
       weight: 400,
@@ -396,6 +400,7 @@ function TypographyAndGlassExhibit({ state }: ExhibitRenderContext) {
     },
     {
       name: "caption",
+      label: gt("Caption"),
       sizeVar: "--ex-text-caption",
       leadingVar: "--ex-leading-caption",
       weight: 500,
@@ -403,6 +408,7 @@ function TypographyAndGlassExhibit({ state }: ExhibitRenderContext) {
     },
     {
       name: "micro",
+      label: gt("Micro"),
       sizeVar: "--ex-text-micro",
       leadingVar: "--ex-leading-micro",
       weight: 500,
@@ -434,7 +440,7 @@ function TypographyAndGlassExhibit({ state }: ExhibitRenderContext) {
             >
               {row.sample}
             </span>
-            <span data-ex-type-meta="">{row.name}</span>
+            <span data-ex-type-meta="">{row.label}</span>
           </div>
         ))}
       </div>
@@ -452,14 +458,15 @@ function TypographyAndGlassExhibit({ state }: ExhibitRenderContext) {
         {/* oxlint-disable-next-line shadcn/no-unknown-classes -- scroll fade utility defined in apps/web/src/ui/tokens.css */}
         <div className="ex-scroll-fade" data-ex-glass-scroll-fade="" />
         <div data-ex-glass-scroll="">
-          <p style={{ marginTop: 0 }}>{SAMPLE_CJK_PROSE}</p>
+          <p lang="zh" style={{ marginTop: 0 }}>
+            {PRIMARY_CHINESE_SAMPLE}
+          </p>
           <p>
             <T>
               Floating surfaces layer over scrollable bilingual prose with frosted glass optics and
               1px border hairlines.
             </T>
           </p>
-          <p>{SAMPLE_CJK_PROSE}</p>
           <p style={{ fontVariantNumeric: "tabular-nums" }}>
             <T>{"1,024 lines · 420px center floor · 280px resource minimum"}</T>
           </p>
@@ -485,6 +492,21 @@ function TypographyAndGlassExhibit({ state }: ExhibitRenderContext) {
           </button>
         </div>
       </div>
+      <button
+        type="button"
+        data-ex-button=""
+        aria-expanded={showExtendedCjk}
+        onClick={() => {
+          if (!showExtendedCjk) {
+            // An explicit request for the specimen loads its slices even with font-display: optional.
+            void document.fonts.load('1em "Noto Sans SC"', EXTENDED_CHINESE_SAMPLE).catch(() => {});
+          }
+          setShowExtendedCjk(!showExtendedCjk);
+        }}
+      >
+        <T>Extended Chinese sample</T>
+      </button>
+      {showExtendedCjk ? <p lang="zh">{EXTENDED_CHINESE_SAMPLE}</p> : null}
     </>
   );
 }
@@ -492,30 +514,28 @@ function TypographyAndGlassExhibit({ state }: ExhibitRenderContext) {
 export const FOUNDATION_EXHIBITS: readonly GalleryExhibit[] = [
   {
     id: "shell-space-skeleton",
-    title: m(msg("Space & Shell Skeleton")),
-    domain: "shell",
-    description: m(
-      msg("Space lifecycle, temporary layer stack, resizable panels, and disabled resource cards."),
+    title: msg("Space & Shell Skeleton"),
+    domain: msg("Shell"),
+    description: msg(
+      "Space lifecycle, temporary layer stack, resizable panels, and disabled resource cards.",
     ),
     render: (ctx) => <ShellSpaceExhibit {...ctx} />,
   },
   {
     id: "neighbor-avatars",
-    title: m(msg("12-Neighbor Transparent WebP Gallery")),
-    domain: "relations",
-    description: m(
-      msg("All 12 headshot and half-body transparent WebP sprites staged over theme backdrops."),
+    title: msg("12-Neighbor Transparent WebP Gallery"),
+    domain: msg("Relations"),
+    description: msg(
+      "All 12 headshot and half-body transparent WebP sprites staged over theme backdrops.",
     ),
     render: (ctx) => <NeighborAvatarsExhibit {...ctx} />,
   },
   {
     id: "typography-icons-glass",
-    title: m(msg("Typography, Icons & Frosted Glass")),
-    domain: "ui",
-    description: m(
-      msg(
-        "6-step typography scale, tabular numerals, Phosphor weights, and frosted glass surfaces.",
-      ),
+    title: msg("Typography, Icons & Frosted Glass"),
+    domain: msg("Interface"),
+    description: msg(
+      "6-step typography scale, tabular numerals, Phosphor weights, and frosted glass surfaces.",
     ),
     render: (ctx) => <TypographyAndGlassExhibit {...ctx} />,
   },

@@ -1,6 +1,19 @@
-import { createRouter, RouterHistory } from "@tanstack/react-router";
+import { createRoute, createRouter, type RouterHistory } from "@tanstack/react-router";
 
+import { isGalleryBuildEnabled } from "./gallery/galleryGate";
+import { galleryRouteOptions } from "./gallery/galleryRoute";
 import { routeTree } from "./routeTree.gen";
+
+// Fold the guard at the import site before the bundler creates async chunks.
+if (import.meta.env.EXODUS_ENABLE_GALLERY === "true" && isGalleryBuildEnabled()) {
+  routeTree.addChildren([
+    ...Object.values(routeTree.children ?? {}),
+    createRoute({
+      getParentRoute: () => routeTree,
+      ...galleryRouteOptions(),
+    }),
+  ]);
+}
 
 export function getRouter(history: RouterHistory) {
   return createRouter({

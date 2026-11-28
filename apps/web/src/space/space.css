@@ -27,6 +27,10 @@
   width: 228px;
 }
 
+[data-exodus-shell] [data-ex-layout-animation-suppressed="true"] [data-ex-nav-rail] {
+  transition: none;
+}
+
 [data-exodus-shell] [data-ex-nav-rail][data-expanded="false"] {
   width: 54px;
 }

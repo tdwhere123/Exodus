@@ -24,6 +24,7 @@ export interface ExhibitRenderContext {
 
 export interface GalleryExhibit {
   readonly id: string;
+  /** GT messages resolved by the active Gallery provider. */
   readonly title: string;
   readonly domain: string;
   readonly description: string;

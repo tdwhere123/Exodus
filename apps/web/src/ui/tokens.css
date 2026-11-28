@@ -56,19 +56,18 @@
   --ex-glass-specular: inset 0 1px rgb(255 255 255 / 45%);
   --ex-avatar-backdrop: none;
 
-  --ex-text-display: 24px;
-  --ex-text-title: 18px;
-  --ex-text-section: 14px;
-  --ex-text-body: 14px;
+  --ex-text-display: 20px;
+  --ex-text-title: 16px;
+  --ex-text-body: 14.5px;
+  --ex-text-ui: 13px;
   --ex-text-caption: 12px;
   --ex-text-micro: 11px;
 
-  --ex-leading-display: 1.25;
-  --ex-leading-title: 1.35;
-  --ex-leading-section: 1.45;
-  --ex-leading-body: 1.6;
-  --ex-leading-reading: 1.72;
-  --ex-leading-caption: 1.5;
+  --ex-leading-display: 1.3;
+  --ex-leading-title: 1.4;
+  --ex-leading-body: 1.74;
+  --ex-leading-ui: 1.45;
+  --ex-leading-caption: 1.45;
   --ex-leading-micro: 1.4;
 
   --ex-tracking-display: -0.02em;
@@ -85,9 +84,9 @@
   --ex-ease-crisp: cubic-bezier(0.22, 1, 0.36, 1);
   --ex-ease-smooth: cubic-bezier(0.25, 1, 0.5, 1);
   --ex-ease-exit: cubic-bezier(0.32, 0.72, 0, 1);
-  --ex-duration-micro: 120ms;
-  --ex-duration-card: 220ms;
-  --ex-duration-panel: 280ms;
+  --ex-duration-micro: 140ms;
+  --ex-duration-card: 200ms;
+  --ex-duration-panel: 220ms;
 
   --background: var(--ex-canvas);
   --sidebar: var(--ex-rail);

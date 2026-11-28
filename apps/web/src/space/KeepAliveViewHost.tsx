@@ -13,7 +13,12 @@ import { observeResize } from "~/lib/observeResize";
 import { CircleNotch, WarningCircle } from "~/ui/icons";
 import { GenericResourceCard } from "./GenericResourceCard";
 import type { ViewRef } from "./spaceLayout";
-import type { ContainerKind, ViewProps, ViewRegistry } from "./viewRegistry";
+import {
+  isViewEnabled,
+  type ContainerKind,
+  type ViewProps,
+  type ViewRegistry,
+} from "./viewRegistry";
 
 export interface KeepAlivePlacement {
   readonly viewRef: ViewRef;
@@ -110,12 +115,7 @@ export function createKeepAliveController(): KeepAliveController {
   const moveRecordTo = (record: PortalRecord, target: HTMLElement | null) => {
     const destination = target ?? parkingHost;
     if (!destination) return;
-    if (record.portalElement.parentElement === destination) {
-      if (target && isElementMeasurable(target)) {
-        applyScrollPositions(record.savedScrolls);
-      }
-      return;
-    }
+    if (record.portalElement.parentElement === destination) return;
     captureFromVisible(record);
     destination.append(record.portalElement);
     if (target) {
@@ -173,36 +173,26 @@ interface ViewSlotRendererProps {
   readonly container: ContainerKind;
   readonly visible: boolean;
   readonly registry: ViewRegistry;
-  readonly viewAvailabilityOverrides: Readonly<Partial<Record<ResourceRefKind, boolean>>>;
-  readonly onEnableKind: (kind: ResourceRefKind) => void;
 }
 
 function ViewSlotContent({
   viewRef,
-  container,
-  visible,
   registry,
-  viewAvailabilityOverrides,
+  availabilityOverride,
   onEnableKind,
-}: ViewSlotRendererProps) {
+  ...placement
+}: ViewSlotRendererProps & {
+  readonly availabilityOverride: boolean | undefined;
+  readonly onEnableKind: (kind: ResourceRefKind) => void;
+}) {
   const kind = viewRef.resource.kind;
   const manifest = registry.get(kind);
-  const enabled = registry.isEnabled(kind, viewAvailabilityOverrides);
-  const loadRecord = useSyncExternalStore(registry.subscribe, () => registry.getLoadState(kind));
-
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- triggers manifest.load() only when this registered view kind is enabled
-  useEffect(() => {
-    if (!manifest || !enabled) return;
-    if (loadRecord.status === "idle") {
-      void registry.loadView(kind, true);
-    }
-  }, [enabled, kind, loadRecord.status, manifest, registry]);
 
   if (!manifest) {
     return <GenericResourceCard resource={viewRef.resource} reason="unimplemented" />;
   }
 
-  if (!enabled) {
+  if (!isViewEnabled(manifest, availabilityOverride)) {
     return (
       <GenericResourceCard
         resource={viewRef.resource}
@@ -213,6 +203,18 @@ function ViewSlotContent({
     );
   }
 
+  return <EnabledViewLoader viewRef={viewRef} registry={registry} {...placement} />;
+}
+
+function EnabledViewLoader({ viewRef, container, visible, registry }: ViewSlotRendererProps) {
+  const kind = viewRef.resource.kind;
+  const loadRecord = useSyncExternalStore(registry.subscribe, () => registry.getLoadState(kind));
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- starts lazy loading for a mounted enabled view
+  useEffect(() => {
+    if (loadRecord.status === "idle") void registry.loadView(kind);
+  }, [kind, loadRecord.status, registry]);
+
   if (loadRecord.status === "error") {
     return (
       <div data-ex-empty-slot="" role="alert">
@@ -220,7 +222,7 @@ function ViewSlotContent({
         <span>
           <T>Failed to load component.</T>
         </span>
-        <button type="button" data-ex-button="" onClick={() => void registry.loadView(kind, true)}>
+        <button type="button" data-ex-button="" onClick={() => void registry.loadView(kind)}>
           <T>Retry</T>
         </button>
       </div>
@@ -246,7 +248,7 @@ interface KeepAlivePortalEntryProps {
   readonly placement: KeepAlivePlacement;
   readonly controller: KeepAliveController;
   readonly registry: ViewRegistry;
-  readonly viewAvailabilityOverrides: Readonly<Partial<Record<ResourceRefKind, boolean>>>;
+  readonly availabilityOverride: boolean | undefined;
   readonly onEnableKind: (kind: ResourceRefKind) => void;
 }
 
@@ -254,7 +256,7 @@ function KeepAlivePortalEntry({
   placement,
   controller,
   registry,
-  viewAvailabilityOverrides,
+  availabilityOverride,
   onEnableKind,
 }: KeepAlivePortalEntryProps) {
   const { viewRef, outlet, container, visible } = placement;
@@ -275,9 +277,11 @@ function KeepAlivePortalEntry({
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- moves the stable portal DOM node between outlets and inert parking while preserving scroll
   useLayoutEffect(() => {
-    controller.registerPortal(viewRef.identityKey, portalEl);
-    controller.moveToOutlet(viewRef.identityKey, outlet);
-  }, [controller, outlet, portalEl, viewRef.identityKey]);
+    const targetOutlet = outlet?.isConnected ? outlet : null;
+    if (portalEl.parentElement !== (targetOutlet ?? controller.getParkingHost())) {
+      controller.moveToOutlet(viewRef.identityKey, targetOutlet);
+    }
+  });
 
   return createPortal(
     <ViewSlotContent
@@ -285,7 +289,7 @@ function KeepAlivePortalEntry({
       container={container}
       visible={visible}
       registry={registry}
-      viewAvailabilityOverrides={viewAvailabilityOverrides}
+      availabilityOverride={availabilityOverride}
       onEnableKind={onEnableKind}
     />,
     portalEl,
@@ -320,7 +324,7 @@ export function KeepAliveViewHost({
           placement={placement}
           controller={controller}
           registry={registry}
-          viewAvailabilityOverrides={viewAvailabilityOverrides}
+          availabilityOverride={viewAvailabilityOverrides[placement.viewRef.resource.kind]}
           onEnableKind={onEnableKind}
         />
       ))}

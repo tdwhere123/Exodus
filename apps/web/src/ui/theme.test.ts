@@ -84,6 +84,7 @@ describe("theme", () => {
       "utf8",
     );
 
+    expect(uiFontsCss).toContain('@import "@fontsource-variable/inter";');
     expect(uiFontsCss).toContain('@import "@fontsource-variable/jetbrains-mono";');
     expect(uiFontsCss).toContain('font-family: "Noto Sans SC";');
     expect(uiFontsCss).toContain("font-weight: 400 600;");
@@ -118,5 +119,24 @@ describe("theme", () => {
 
     expect(NodeFS.existsSync(NodePath.join(fontsDir, "noto-sans-sc/OFL.txt"))).toBe(true);
     expect(NodeFS.existsSync(NodePath.join(fontsDir, "lxgw-wenkai-lite/OFL.txt"))).toBe(true);
+  });
+
+  it("defines the six typography steps and three motion durations", () => {
+    const tokensCss = NodeFS.readFileSync(NodePath.join(uiDir, "tokens.css"), "utf8");
+    const typography = {
+      display: ["20px", "1.3"],
+      title: ["16px", "1.4"],
+      body: ["14.5px", "1.74"],
+      ui: ["13px", "1.45"],
+      caption: ["12px", "1.45"],
+      micro: ["11px", "1.4"],
+    };
+    for (const [step, [size, leading]] of Object.entries(typography)) {
+      expect(tokensCss).toContain(`--ex-text-${step}: ${size};`);
+      expect(tokensCss).toContain(`--ex-leading-${step}: ${leading};`);
+    }
+    expect(tokensCss).toContain("--ex-duration-micro: 140ms;");
+    expect(tokensCss).toContain("--ex-duration-card: 200ms;");
+    expect(tokensCss).toContain("--ex-duration-panel: 220ms;");
   });
 });

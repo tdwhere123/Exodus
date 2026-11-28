@@ -152,6 +152,16 @@ const browserTestProject = {
         resetPointer: async ({ page }) => {
           await page.mouse.move(-1, -1);
         },
+        panelPointer: async ({ page, iframe }, action: "down" | "move" | "up", offsetX = 0) => {
+          if (action === "up") {
+            await page.mouse.up();
+            return;
+          }
+          const separator = await iframe.locator("[data-ex-panel-separator]").boundingBox();
+          if (!separator) throw new Error("Panel separator is unavailable");
+          await page.mouse.move(separator.x + offsetX, separator.y + separator.height / 2);
+          if (action === "down") await page.mouse.down();
+        },
       },
     },
   },
@@ -354,6 +364,7 @@ export default defineConfig(({ command }) => {
       ],
     },
     define: {
+      "import.meta.env.EXODUS_ENABLE_GALLERY": JSON.stringify(command !== "build" ? "true" : ""),
       "import.meta.env.VITE_WS_URL": JSON.stringify(configuredWsUrl ?? ""),
       // Single-origin dev uses window.location.origin even when URLs are set in the parent shell.
       "import.meta.env.VITE_HTTP_URL": JSON.stringify(configuredHttpUrl ?? ""),

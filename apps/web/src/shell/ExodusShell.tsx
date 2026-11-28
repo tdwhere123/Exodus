@@ -5,6 +5,7 @@ import { T, useGT } from "gt-react";
 import { MotionConfig } from "motion/react";
 import { type ReactNode, useSyncExternalStore } from "react";
 
+import { ExodusFontPreloads } from "~/ui/ExodusFontPreloads";
 import { ArrowCounterClockwise, PushPin, X } from "~/ui/icons";
 import { ExodusIconProvider } from "~/ui/icons";
 import {
@@ -14,14 +15,12 @@ import {
 } from "~/ui/theme";
 import { defaultSpaceStore, type SpaceStore } from "../space/spaceStore";
 import { SpaceWorkspace } from "../space/SpaceWorkspace";
-import { defaultViewRegistry, type ViewRegistry } from "../space/viewRegistry";
 import { ShellBottomCluster } from "./ShellBottomCluster";
 import { ShellTopBar } from "./ShellTopBar";
 
 export interface ExodusShellProps {
   readonly theme?: ExodusThemeId;
   readonly store?: SpaceStore;
-  readonly registry?: ViewRegistry;
   readonly pendingCount?: number;
   readonly onOpenPending?: (() => void) | undefined;
   readonly onOpenSettings?: (() => void) | undefined;
@@ -76,7 +75,6 @@ function ShellOverlayHost({ open, title, onClose, children }: ShellOverlayHostPr
 export function ExodusShell({
   theme = DEFAULT_EXODUS_THEME_ID,
   store = defaultSpaceStore,
-  registry = defaultViewRegistry,
   pendingCount = 0,
   onOpenPending,
   onOpenSettings,
@@ -143,6 +141,7 @@ export function ExodusShell({
 
   return (
     <MotionConfig reducedMotion="user">
+      <ExodusFontPreloads />
       <ExodusIconProvider>
         <div {...themeAttributes} data-testid="exodus-shell">
           <ShellTopBar
@@ -187,7 +186,6 @@ export function ExodusShell({
             {children ?? (
               <SpaceWorkspace
                 store={store}
-                registry={registry}
                 renderRailFooter={(expanded) => (
                   <ShellBottomCluster
                     expanded={expanded}

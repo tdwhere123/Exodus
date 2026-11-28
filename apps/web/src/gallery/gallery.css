@@ -32,9 +32,9 @@
 
 [data-exodus-shell] [data-ex-gallery-title] {
   margin: 0;
-  font-size: var(--ex-text-section);
+  font-size: var(--ex-text-title);
   font-weight: 600;
-  line-height: 1.2;
+  line-height: var(--ex-leading-title);
 }
 
 [data-exodus-shell] [data-ex-gallery-controls] {
@@ -130,7 +130,8 @@
 
 [data-exodus-shell] [data-ex-gallery-card-title] {
   margin: 0;
-  font-size: var(--ex-text-section);
+  font-size: var(--ex-text-title);
+  line-height: var(--ex-leading-title);
   font-weight: 600;
 }
 
@@ -261,7 +262,7 @@
   overflow-y: auto;
   padding: 18px 20px 104px;
   font-size: var(--ex-text-body);
-  line-height: var(--ex-leading-reading);
+  line-height: var(--ex-leading-body);
 }
 
 [data-exodus-shell] [data-ex-glass-scroll-fade] {

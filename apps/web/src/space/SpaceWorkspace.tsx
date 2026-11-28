@@ -1,9 +1,10 @@
 import type { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { motion } from "motion/react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { observeResize } from "~/lib/observeResize";
+import type { MessageResolver } from "~/i18n/messages";
 import { ArrowsInSimple, ArrowsOutSimple, SidebarSimple, X } from "~/ui/icons";
 import {
   createKeepAliveController,
@@ -23,7 +24,6 @@ import {
 import { defaultSpaceStore, type SpaceStore, type SpaceStoreSnapshot } from "./spaceStore";
 import {
   type ContainerKind,
-  defaultViewRegistry,
   describeResourceKind,
   describeResourceTitle,
   type ViewRegistry,
@@ -31,18 +31,21 @@ import {
 
 export interface SpaceWorkspaceProps {
   readonly store?: SpaceStore;
-  readonly registry?: ViewRegistry;
   readonly layoutEngine?: LayoutEngine;
   readonly renderRailFooter?: (expanded: boolean) => ReactNode;
   readonly suppressLayoutAnimation?: boolean;
   readonly onPresentationChange?: (presentation: ResourcePresentation) => void;
 }
 
-function resolveTabTitle(viewRef: ViewRef, registry: ViewRegistry): string {
+function resolveTabTitle(
+  viewRef: ViewRef,
+  registry: ViewRegistry,
+  translate: MessageResolver,
+): string {
   const manifest = registry.get(viewRef.resource.kind);
   return manifest
-    ? manifest.title(viewRef.resource as never)
-    : describeResourceTitle(viewRef.resource);
+    ? manifest.title(viewRef.resource as never, translate)
+    : describeResourceTitle(viewRef.resource, translate);
 }
 
 function resolveTabIcon(viewRef: ViewRef, registry: ViewRegistry) {
@@ -74,12 +77,13 @@ function ViewTabStrip({
   trailingActions,
 }: TabStripProps) {
   const gt = useGT();
+  const translate = useMessages();
   return (
     <div data-ex-tab-strip="" data-ex-tab-group={group}>
       <div data-ex-tab-list="" role="tablist">
         {views.map((viewRef) => {
           const isActive = viewRef.identityKey === activeKey;
-          const label = resolveTabTitle(viewRef, registry);
+          const label = resolveTabTitle(viewRef, registry, translate);
           const TabIcon = resolveTabIcon(viewRef, registry);
           return (
             <div
@@ -147,8 +151,8 @@ function collectAllKnownViews(snapshot: SpaceStoreSnapshot): Map<string, ViewRef
   for (const space of snapshot.spaces) {
     registerFromLayout(space.saved);
   }
-  for (const entry of snapshot.temporaryStack) {
-    registerFromLayout(entry.layout);
+  for (const stack of snapshot.temporaryStacksBySpaceId.values()) {
+    for (const entry of stack) registerFromLayout(entry.layout);
   }
   return known;
 }
@@ -192,13 +196,13 @@ function computeNextRetainedKeys(
 
 export function SpaceWorkspace({
   store = defaultSpaceStore,
-  registry = defaultViewRegistry,
   layoutEngine,
   renderRailFooter,
   suppressLayoutAnimation: externalSuppressLayoutAnimation = false,
   onPresentationChange,
 }: SpaceWorkspaceProps) {
   const gt = useGT();
+  const registry = store.registry;
   const [snapshot, setSnapshot] = useState<SpaceStoreSnapshot>(() => store.getSnapshot());
   const [retainedKeepAliveKeys, setRetainedKeepAliveKeys] = useState<ReadonlySet<string>>(() =>
     computeNextRetainedKeys(new Set(), store.getSnapshot(), registry),
@@ -223,49 +227,27 @@ export function SpaceWorkspace({
   );
   const activeEngine = layoutEngine ?? internalEngine;
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- subscribes to SpaceStore updates and evacuates keep-alive portals before split panel unmount
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- subscribes to SpaceStore updates and tracks which keep-alive views have mounted
   useEffect(() => {
     return store.subscribe(() => {
       const next = store.getSnapshot();
-      const resourcesClosing =
-        next.effectiveLayout.resources.collapsed ||
-        next.effectivePresentation === "focus" ||
-        shouldUseSheetPresentation(stageWidthPx, !next.effectiveLayout.resources.collapsed);
-      if (resourcesClosing) {
-        keepAliveController.evacuateOutlet(outletsRef.current.resources);
-      }
-      if (next.effectivePresentation === "focus") {
-        keepAliveController.evacuateOutlet(outletsRef.current.activity);
-      }
       setRetainedKeepAliveKeys((previous) => computeNextRetainedKeys(previous, next, registry));
       setSnapshot(next);
     });
-  }, [keepAliveController, registry, stageWidthPx, store]);
+  }, [registry, store]);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- synchronizes workspace body width via observeResize and evacuates portals prior to dock/sheet split changes
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- derives the responsive presentation from the workspace body's measured width
   useLayoutEffect(() => {
     const stageEl = stageRef.current;
     if (!stageEl) return;
-    let previousWidth = 0;
-    const syncWidth = (nextWidth: number) => {
-      const currentSnapshot = store.getSnapshot();
-      const resourcesOpen = !currentSnapshot.effectiveLayout.resources.collapsed;
-      const wasSheet = shouldUseSheetPresentation(previousWidth, resourcesOpen);
-      const willBeSheet = shouldUseSheetPresentation(nextWidth, resourcesOpen);
-      if (wasSheet !== willBeSheet || willBeSheet) {
-        keepAliveController.evacuateOutlet(outletsRef.current.resources);
-      }
-      previousWidth = nextWidth;
-      setStageWidthPx(nextWidth);
-    };
-    syncWidth(stageEl.getBoundingClientRect().width);
+    setStageWidthPx(stageEl.getBoundingClientRect().width);
     return observeResize(stageEl, (entries) => {
       const entry = entries[0];
       if (entry) {
-        syncWidth(entry.contentRect.width);
+        setStageWidthPx(entry.contentRect.width);
       }
     });
-  }, [keepAliveController, store]);
+  }, []);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- subscribes to LayoutEngine user-commit and active-resize events
   useEffect(() => {
@@ -273,7 +255,7 @@ export function SpaceWorkspace({
       if (change.kind === "resize") {
         setIsDraggingResize(change.active);
       } else if (change.kind === "user-commit") {
-        store.applyLayoutCommit(change.layout);
+        store.commitResourcesWidth(change.revision, change.preferredWidthPx);
       }
     });
   }, [activeEngine, store]);
@@ -281,8 +263,8 @@ export function SpaceWorkspace({
   const effectiveLayout = snapshot.effectiveLayout;
   const resourcesOpen = !effectiveLayout.resources.collapsed;
   const effectivePresentation: ResourcePresentation =
-    snapshot.effectivePresentation === "focus"
-      ? "focus"
+    snapshot.effectivePresentation !== "dock"
+      ? snapshot.effectivePresentation
       : shouldUseSheetPresentation(stageWidthPx, resourcesOpen)
         ? "sheet"
         : "dock";
@@ -308,7 +290,9 @@ export function SpaceWorkspace({
   }, [activeEngine, effectiveLayout, effectivePresentation, snapshot.revision]);
 
   const bindOutlet = (slot: LayoutOutletSlot, element: HTMLElement | null) => {
-    if (outletsRef.current[slot] === element) return;
+    const previous = outletsRef.current[slot];
+    if (previous === element) return;
+    if (slot !== "navigation") keepAliveController.evacuateOutlet(previous);
     outletsRef.current = { ...outletsRef.current, [slot]: element };
     setOutlets((prev) => (prev[slot] === element ? prev : { ...prev, [slot]: element }));
   };
@@ -342,7 +326,10 @@ export function SpaceWorkspace({
       visible: true,
     });
   }
-  if (activeActivityView) {
+  if (
+    activeActivityView &&
+    (isActivityVisible || !activePlacementByKey.get(activeActivityView.identityKey)?.visible)
+  ) {
     activePlacementByKey.set(activeActivityView.identityKey, {
       viewRef: activeActivityView,
       outlet: isActivityVisible ? outlets.activity : null,
@@ -350,7 +337,10 @@ export function SpaceWorkspace({
       visible: isActivityVisible,
     });
   }
-  if (activeResourceView) {
+  if (
+    activeResourceView &&
+    (isResourcesVisible || !activePlacementByKey.get(activeResourceView.identityKey)?.visible)
+  ) {
     activePlacementByKey.set(activeResourceView.identityKey, {
       viewRef: activeResourceView,
       outlet: isResourcesVisible ? outlets.resources : null,
@@ -423,7 +413,9 @@ export function SpaceWorkspace({
             >
               <ArrowsInSimple size={14} weight="regular" aria-hidden="true" />
             </button>
-          ) : (
+          ) : !activeResourceView ||
+            (registry.get(activeResourceView.resource.kind)?.containers.includes("focus") ??
+              true) ? (
             <button
               type="button"
               data-ex-icon-btn=""
@@ -432,18 +424,12 @@ export function SpaceWorkspace({
             >
               <ArrowsOutSimple size={14} weight="regular" aria-hidden="true" />
             </button>
-          )}
+          ) : null}
           <button
             type="button"
             data-ex-icon-btn=""
             aria-label={gt("Collapse resources")}
-            onClick={() => {
-              keepAliveController.evacuateOutlet(outletsRef.current.resources);
-              if (effectivePresentation === "focus") {
-                store.popTemporaryLayer();
-              }
-              store.setResourcesCollapsed(true);
-            }}
+            onClick={() => store.setResourcesCollapsed(true)}
           >
             <X size={14} weight="regular" aria-hidden="true" />
           </button>
@@ -453,8 +439,7 @@ export function SpaceWorkspace({
   );
 
   const handleEnableKind = (kind: ResourceRefKind) => {
-    const manifest = registry.get(kind);
-    store.setViewKindEnabled(kind, true, manifest?.disableable ?? true);
+    store.setViewKindEnabled(kind, true);
   };
 
   return (
@@ -462,6 +447,7 @@ export function SpaceWorkspace({
       data-ex-space-workspace=""
       data-ex-presentation={effectivePresentation}
       data-ex-resize-active={isDraggingResize ? "true" : "false"}
+      data-ex-layout-animation-suppressed={suppressLayoutAnimation ? "true" : "false"}
     >
       <aside
         data-ex-nav-rail=""
@@ -515,11 +501,7 @@ export function SpaceWorkspace({
             resourcesHeader={resourcesHeader}
             sheetHeader={resourcesHeader}
             focusHeader={resourcesHeader}
-            onBeforeResourcesDetach={(el) => keepAliveController.evacuateOutlet(el)}
-            onCloseSheet={() => {
-              keepAliveController.evacuateOutlet(outletsRef.current.resources);
-              store.setResourcesCollapsed(true);
-            }}
+            onCloseSheet={() => store.setResourcesCollapsed(true)}
           />
         )}
         {effectiveLayout.activity.views.length === 0 ? (

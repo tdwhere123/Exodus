@@ -24,6 +24,9 @@ interface ImportMeta {
 }
 
 declare global {
+  interface ImportMetaEnv {
+    readonly EXODUS_ENABLE_GALLERY: "true" | "";
+  }
   interface Window {
     desktopBridge?: DesktopBridge;
     /** Dev builds only, from DevReplayHost. Agents call these from the browser console. */

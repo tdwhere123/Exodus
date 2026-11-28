@@ -2,15 +2,12 @@ import { TriangleAlertIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import type { ReactNode } from "react";
 
-import type { ManagedTunnelUpgrade } from "../../cloud/managedRelayState";
 import { cn } from "../../lib/utils";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 
 // Above this, one slot per tunnel is too thin to read, so the bar fills instead.
 const MAX_SEGMENTS = 10;
-
-const T3CHAT_SUBSCRIPTION_URL = "https://t3.chat/settings/subscription";
 
 /** "2 of 3 tunnels in use" with one bar slot per tunnel. */
 export function TunnelUsageMeter({
@@ -65,46 +62,26 @@ export function TunnelUsageMeter({
 
 /** Shown when the relay refuses a new tunnel because the account is at its cap. */
 export function TunnelLimitAlert({
-  upgrade,
-  onLinkT3Chat,
   onManageTunnels,
 }: {
-  readonly upgrade: ManagedTunnelUpgrade;
-  readonly onLinkT3Chat: (() => void) | null;
   readonly onManageTunnels: (() => void) | null;
 }) {
-  const gt = useGT();
-  const action =
-    upgrade === "link" && onLinkT3Chat ? (
-      <Button size="sm" onClick={onLinkT3Chat}>
-        <T>Link T3 Chat</T>
-      </Button>
-    ) : upgrade === "pro" || upgrade === "premier" ? (
-      <Button
-        size="sm"
-        render={<a href={T3CHAT_SUBSCRIPTION_URL} target="_blank" rel="noopener noreferrer" />}
-      >
-        <T>Upgrade on T3 Chat</T>
-      </Button>
-    ) : onManageTunnels ? (
-      <Button size="sm" variant="outline" onClick={onManageTunnels}>
-        <T>Manage tunnels</T>
-      </Button>
-    ) : null;
   return (
     <Alert variant="warning">
       <TriangleAlertIcon />
       <AlertTitle>
-        <T>You&apos;re out of tunnels (they cost us money).</T>
+        <T>Tunnel limit reached</T>
       </AlertTitle>
       <AlertDescription>
-        {upgrade === "link"
-          ? gt("Switch to Tailscale or get more tunnels by linking your T3 Chat sub (sorry!)")
-          : upgrade
-            ? gt("Switch to Tailscale or get more tunnels by upgrading your T3 Chat sub (sorry!)")
-            : gt("Switch to Tailscale or deregister an environment you no longer use (sorry!)")}
+        <T>Check your tunnel usage and plan, or free a tunnel by removing an unused environment.</T>
       </AlertDescription>
-      {action ? <AlertAction>{action}</AlertAction> : null}
+      {onManageTunnels ? (
+        <AlertAction>
+          <Button size="sm" variant="outline" onClick={onManageTunnels}>
+            <T>Manage tunnels</T>
+          </Button>
+        </AlertAction>
+      ) : null}
     </Alert>
   );
 }

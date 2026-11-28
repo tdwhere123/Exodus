@@ -2,10 +2,11 @@ import "../space/space.css";
 import "../shell/shell.css";
 import "./gallery.css";
 
-import { GTProvider, T, useGT } from "gt-react";
+import { GTProvider, T, useGT, useMessages } from "gt-react";
 import { MotionConfig } from "motion/react";
 import { useState } from "react";
 
+import { ExodusFontPreloads } from "~/ui/ExodusFontPreloads";
 import { ExodusIconProvider } from "~/ui/icons";
 import {
   DEFAULT_EXODUS_THEME_ID,
@@ -14,6 +15,7 @@ import {
   resolveExodusThemeAttributes,
 } from "~/ui/theme";
 import { FOUNDATION_EXHIBITS } from "./FoundationExhibits";
+import zh from "./gallery.zh.json";
 import {
   type ExhibitState,
   GALLERY_STATES,
@@ -32,9 +34,9 @@ export interface GalleryPageProps {
   readonly initialViewport?: GalleryViewport;
 }
 
-const GALLERY_EMPTY_TRANSLATIONS: Record<string, Record<string, string>> = {
+const GALLERY_TRANSLATIONS = {
   en: {},
-  zh: {},
+  zh,
 };
 
 function GalleryToolbar({
@@ -164,14 +166,15 @@ function ExhibitCard({
     readonly viewport: GalleryViewport;
   };
 }) {
+  const translate = useMessages();
   return (
     <article data-ex-gallery-card="" data-testid={`gallery-exhibit-${exhibit.id}`}>
       <div data-ex-gallery-card-head="">
         <div>
-          <h2 data-ex-gallery-card-title="">{exhibit.title}</h2>
-          <p data-ex-gallery-card-desc="">{exhibit.description}</p>
+          <h2 data-ex-gallery-card-title="">{translate(exhibit.title)}</h2>
+          <p data-ex-gallery-card-desc="">{translate(exhibit.description)}</p>
         </div>
-        <span data-ex-space-badge="">{exhibit.domain}</span>
+        <span data-ex-space-badge="">{translate(exhibit.domain)}</span>
       </div>
       <div data-ex-gallery-card-body="">{exhibit.render(context)}</div>
     </article>
@@ -203,7 +206,8 @@ export function GalleryPage({
   const themeAttributes = resolveExodusThemeAttributes(theme);
 
   return (
-    <GTProvider locale={locale} translations={GALLERY_EMPTY_TRANSLATIONS}>
+    <GTProvider locale={locale} translations={GALLERY_TRANSLATIONS}>
+      <ExodusFontPreloads />
       <MotionConfig reducedMotion="user">
         <ExodusIconProvider>
           <div {...themeAttributes} data-ex-gallery-root="" lang={locale}>

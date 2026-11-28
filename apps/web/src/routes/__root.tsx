@@ -58,13 +58,11 @@ import { readProject } from "../state/entities";
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
+import { isGalleryPathname } from "../gallery/galleryGate";
 
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
-    if (
-      (import.meta.env.DEV || import.meta.env.MODE === "test") &&
-      location.pathname.startsWith("/_gallery")
-    ) {
+    if (import.meta.env.EXODUS_ENABLE_GALLERY === "true" && isGalleryPathname(location.pathname)) {
       return {
         authGateState: {
           status: "hosted-static",
@@ -154,10 +152,7 @@ function RootRouteView() {
 
 function RootRouteGate() {
   const pathname = useLocation({ select: (location) => location.pathname });
-  if (
-    (import.meta.env.DEV || import.meta.env.MODE === "test") &&
-    pathname.startsWith("/_gallery")
-  ) {
+  if (import.meta.env.EXODUS_ENABLE_GALLERY === "true" && isGalleryPathname(pathname)) {
     return <Outlet />;
   }
   return <RootRouteBranch />;

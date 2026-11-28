@@ -35,24 +35,23 @@ describe("viewRegistry and GenericResourceCard", () => {
       disableable: true,
     });
 
-    const registry = createViewRegistry([manifest]);
-    expect(registry.isEnabled("terminal", {})).toBe(false);
+    let enabled: boolean | undefined;
+    const registry = createViewRegistry([manifest], () => enabled);
+    expect(registry.isEnabled("terminal")).toBe(false);
 
-    const disabledResult = await registry.loadView("terminal", registry.isEnabled("terminal", {}));
+    const disabledResult = await registry.loadView("terminal");
     expect(disabledResult).toBeNull();
     expect(loadSpy).not.toHaveBeenCalled();
 
-    expect(registry.isEnabled("terminal", { terminal: true })).toBe(true);
-    const firstLoad = await registry.loadView(
-      "terminal",
-      registry.isEnabled("terminal", { terminal: true }),
-    );
-    const secondLoad = await registry.loadView(
-      "terminal",
-      registry.isEnabled("terminal", { terminal: true }),
-    );
+    enabled = true;
+    expect(registry.isEnabled("terminal")).toBe(true);
+    const firstLoad = await registry.loadView("terminal");
+    const secondLoad = await registry.loadView("terminal");
     expect(firstLoad).toBe(MockTerminalView);
     expect(secondLoad).toBe(MockTerminalView);
+    expect(loadSpy).toHaveBeenCalledTimes(1);
+    enabled = false;
+    expect(await registry.loadView("terminal")).toBeNull();
     expect(loadSpy).toHaveBeenCalledTimes(1);
   });
 

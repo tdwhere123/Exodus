@@ -1,0 +1,10 @@
+import { lazyRouteComponent } from "@tanstack/react-router";
+
+import { GALLERY_ROUTE_PATH } from "./galleryGate";
+
+export function galleryRouteOptions() {
+  return {
+    path: GALLERY_ROUTE_PATH,
+    component: lazyRouteComponent(() => import("./GalleryPage"), "GalleryPage"),
+  } as const;
+}

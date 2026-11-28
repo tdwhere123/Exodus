@@ -29,6 +29,7 @@ vi.mock(import("~/state/use-atom-command"), async (original) => ({
 }));
 
 import { CloudEnvironmentConnectRows } from "./CloudEnvironmentConnectList";
+import { TunnelLimitAlert } from "./TunnelUsage";
 
 function discovered(
   environmentId: EnvironmentId,
@@ -70,6 +71,20 @@ function setup(discoveredEnvironments: Array<Discovery.RelayDiscoveredEnvironmen
 }
 
 describe("CloudEnvironmentConnectRows", () => {
+  it("provides tunnel quota recovery through the account's manage action", async () => {
+    const manage = vi.fn();
+    await using screen = await render(<TunnelLimitAlert onManageTunnels={manage} />);
+    await expect.element(screen.getByRole("alert").getByText("Tunnel limit reached")).toBeVisible();
+    await expect.element(screen.getByText(/check your tunnel usage and plan/i)).toBeVisible();
+    await expect.element(screen.getByRole("link")).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Manage tunnels" }).click();
+    expect(manage).toHaveBeenCalledTimes(1);
+    await screen.rerender(<TunnelLimitAlert onManageTunnels={null} />);
+    await expect
+      .element(screen.getByRole("button", { name: "Manage tunnels" }))
+      .not.toBeInTheDocument();
+  });
+
   it("does not offer a T3 Connect route for the desktop's own WSL backend", async () => {
     setup([
       discovered(primaryEnvironmentId, "This PC"),

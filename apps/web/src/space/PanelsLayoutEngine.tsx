@@ -50,13 +50,6 @@ export function createPanelsLayoutEngineInstance(
   const listeners = new Set<(change: LayoutChange) => void>();
 
   const emitSurfaceChange = (change: LayoutChange) => {
-    if (change.kind === "user-commit") {
-      currentFrame = {
-        ...currentFrame,
-        revision: change.revision,
-        layout: change.layout,
-      };
-    }
     for (const listener of listeners) {
       listener(change);
     }
@@ -116,7 +109,6 @@ export interface PanelsLayoutSurfaceProps {
   readonly resourcesHeader?: ReactNode;
   readonly sheetHeader?: ReactNode;
   readonly focusHeader?: ReactNode;
-  readonly onBeforeResourcesDetach?: (outlet: HTMLElement | null) => void;
   readonly onCloseSheet?: () => void;
 }
 
@@ -124,23 +116,15 @@ interface LayoutOutletContainerProps {
   readonly slot: LayoutOutletSlot;
   readonly outletName: "activity" | "resources" | "sheet" | "focus";
   readonly bindOutlet: LayoutOutletBinder;
-  readonly onBeforeDetach?: ((outlet: HTMLElement | null) => void) | undefined;
 }
 
-function LayoutOutletContainer({
-  slot,
-  outletName,
-  bindOutlet,
-  onBeforeDetach,
-}: LayoutOutletContainerProps) {
+function LayoutOutletContainer({ slot, outletName, bindOutlet }: LayoutOutletContainerProps) {
   const nodeRef = useRef<HTMLDivElement | null>(null);
   const latestBindRef = useRef(bindOutlet);
-  const latestDetachRef = useRef(onBeforeDetach);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keeps latest outlet binder and detach callback current across renders without rebinding the DOM host
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keeps the outlet binder current without rebinding the DOM host
   useLayoutEffect(() => {
     latestBindRef.current = bindOutlet;
-    latestDetachRef.current = onBeforeDetach;
   });
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- binds outlet DOM host on mount and evacuates keep-alive portals before unmount
@@ -149,7 +133,6 @@ function LayoutOutletContainer({
     if (!el) return;
     latestBindRef.current(slot, el);
     return () => {
-      latestDetachRef.current?.(el);
       latestBindRef.current(slot, null);
     };
   }, [slot]);
@@ -166,15 +149,19 @@ export function PanelsLayoutSurface({
   resourcesHeader,
   sheetHeader,
   focusHeader,
-  onBeforeResourcesDetach,
   onCloseSheet,
 }: PanelsLayoutSurfaceProps) {
   const gt = useGT();
   const [appliedFrame, setAppliedFrame] = useState<LayoutFrame>(frame);
   const groupRef = useGroupRef();
   const resourcesPanelRef = usePanelRef();
-  const isResizingRef = useRef(false);
+  const separatorRef = useRef<HTMLDivElement | null>(null);
+  const resizeRevisionRef = useRef<number | null>(null);
   const effectiveFrame = frame.revision >= appliedFrame.revision ? frame : appliedFrame;
+  const resourcesOpen = !effectiveFrame.layout.resources.collapsed;
+  const showDockedResources = resourcesOpen && effectiveFrame.resourcePresentation === "dock";
+  const showSheetResources = resourcesOpen && effectiveFrame.resourcePresentation === "sheet";
+  const showFocusOverlay = effectiveFrame.resourcePresentation === "focus";
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- binds LayoutEngine imperative apply() calls to this React surface
   useEffect(() => {
@@ -194,42 +181,41 @@ export function PanelsLayoutSurface({
     };
   }, [engine]);
 
-  const setResizing = (active: boolean) => {
-    if (isResizingRef.current === active) return;
-    isResizingRef.current = active;
-    engine.emitSurfaceChange({
-      kind: "resize",
-      revision: engine.getLatestRevision(),
-      active,
-    });
-  };
-
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- clears drag-resize layout animation suppression on window pointer release or blur
-  useEffect(() => {
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- observes the panel library's active hit region, including pointer presses outside the separator element
+  useLayoutEffect(() => {
+    if (!showDockedResources) return;
+    const separator = separatorRef.current;
+    if (!separator) return;
     const endResize = () => {
-      if (!isResizingRef.current) return;
-      isResizingRef.current = false;
-      engine.emitSurfaceChange({
-        kind: "resize",
-        revision: engine.getLatestRevision(),
-        active: false,
-      });
+      const revision = resizeRevisionRef.current;
+      if (revision === null) return;
+      resizeRevisionRef.current = null;
+      engine.emitSurfaceChange({ kind: "resize", revision, active: false });
+      if (revision !== engine.getLatestRevision()) {
+        resourcesPanelRef.current?.resize(engine.read().resources.preferredWidthPx);
+      }
     };
+    const observer = new MutationObserver(() => {
+      if (separator.getAttribute("data-separator") !== "active") {
+        endResize();
+      } else if (resizeRevisionRef.current === null) {
+        const revision = engine.getLatestRevision();
+        resizeRevisionRef.current = revision;
+        engine.emitSurfaceChange({ kind: "resize", revision, active: true });
+      }
+    });
+    observer.observe(separator, { attributes: true, attributeFilter: ["data-separator"] });
     window.addEventListener("pointerup", endResize);
     window.addEventListener("pointercancel", endResize);
     window.addEventListener("blur", endResize);
     return () => {
+      observer.disconnect();
       window.removeEventListener("pointerup", endResize);
       window.removeEventListener("pointercancel", endResize);
       window.removeEventListener("blur", endResize);
       endResize();
     };
-  }, [engine]);
-
-  const resourcesOpen = !effectiveFrame.layout.resources.collapsed;
-  const showDockedResources = resourcesOpen && effectiveFrame.resourcePresentation === "dock";
-  const showSheetResources = resourcesOpen && effectiveFrame.resourcePresentation === "sheet";
-  const showFocusOverlay = effectiveFrame.resourcePresentation === "focus";
+  }, [engine, resourcesPanelRef, showDockedResources]);
 
   const clampedResourcesWidth = clampResourcesWidth(
     effectiveFrame.layout.resources.preferredWidthPx,
@@ -249,7 +235,7 @@ export function PanelsLayoutSurface({
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- applies preferred right-panel width imperatively to react-resizable-panels when frame changes externally
   useEffect(() => {
-    if (!showDockedResources || isResizingRef.current) return;
+    if (!showDockedResources || resizeRevisionRef.current !== null) return;
     const group = groupRef.current;
     const panel = resourcesPanelRef.current;
     if (!group || !panel) return;
@@ -262,7 +248,6 @@ export function PanelsLayoutSurface({
   }, [clampedResourcesWidth, groupRef, resourcesPanelRef, showDockedResources]);
 
   const handleLayoutChanged = (layout: Layout, meta: LayoutChangedMeta) => {
-    setResizing(false);
     if (!meta.isUserInteraction || !showDockedResources) return;
     const pct = meta.requestedLayout?.resources ?? layout.resources;
     if (typeof pct !== "number" || !Number.isFinite(pct)) return;
@@ -273,14 +258,8 @@ export function PanelsLayoutSurface({
     if (nextWidthPx === effectiveFrame.layout.resources.preferredWidthPx) return;
     engine.emitSurfaceChange({
       kind: "user-commit",
-      revision: effectiveFrame.revision,
-      layout: {
-        ...effectiveFrame.layout,
-        resources: {
-          ...effectiveFrame.layout.resources,
-          preferredWidthPx: nextWidthPx,
-        },
-      },
+      revision: resizeRevisionRef.current ?? effectiveFrame.revision,
+      preferredWidthPx: nextWidthPx,
     });
   };
 
@@ -303,9 +282,9 @@ export function PanelsLayoutSurface({
         {showDockedResources ? (
           <Separator
             id="resources-separator"
+            elementRef={separatorRef}
             data-ex-panel-separator=""
             aria-label={gt("Resize resource panel")}
-            onPointerDown={() => setResizing(true)}
           />
         ) : null}
 
@@ -325,7 +304,6 @@ export function PanelsLayoutSurface({
                 slot="resources"
                 outletName="resources"
                 bindOutlet={bindOutlet}
-                onBeforeDetach={onBeforeResourcesDetach}
               />
             </div>
           </Panel>
@@ -349,12 +327,7 @@ export function PanelsLayoutSurface({
             aria-label={gt("Resource panel")}
           >
             {sheetHeader}
-            <LayoutOutletContainer
-              slot="resources"
-              outletName="sheet"
-              bindOutlet={bindOutlet}
-              onBeforeDetach={onBeforeResourcesDetach}
-            />
+            <LayoutOutletContainer slot="resources" outletName="sheet" bindOutlet={bindOutlet} />
           </div>
         </div>
       ) : null}
@@ -362,12 +335,7 @@ export function PanelsLayoutSurface({
       {showFocusOverlay ? (
         <div data-ex-focus-stage="" role="region" aria-label={gt("Focused resource view")}>
           {focusHeader}
-          <LayoutOutletContainer
-            slot="resources"
-            outletName="focus"
-            bindOutlet={bindOutlet}
-            onBeforeDetach={onBeforeResourcesDetach}
-          />
+          <LayoutOutletContainer slot="resources" outletName="focus" bindOutlet={bindOutlet} />
         </div>
       ) : null}
     </>

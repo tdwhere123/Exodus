@@ -4,19 +4,28 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import {
   activateViewInGroup,
+  clampResourcesWidth,
   createBlankSpaceLayout,
   createDefaultSpaceLayout,
   createViewRef,
   decodePersistedSpaces,
   decodePersistedViewAvailability,
+  decodeSpaceLayout,
   DEFAULT_SPACE_ID,
   removeViewFromGroup,
   type PersistedSpacesPayload,
   type ResourcePresentation,
   type SpaceLayout,
   type SpaceRecord,
+  type ViewRef,
   upsertViewInGroup,
 } from "./spaceLayout";
+import {
+  createViewRegistry,
+  type AnyViewManifest,
+  type ContainerKind,
+  type ViewRegistry,
+} from "./viewRegistry";
 
 export const SPACES_STORAGE_KEY = "exodus:spaces:v1";
 export const DISABLED_VIEWS_STORAGE_KEY = "exodus:disabled-views:v1";
@@ -46,6 +55,7 @@ export interface SpaceStoreSnapshot {
   readonly activeSpaceId: string;
   readonly activeSpace: SpaceRecord;
   readonly temporaryStack: readonly TemporaryLayerEntry[];
+  readonly temporaryStacksBySpaceId: ReadonlyMap<string, readonly TemporaryLayerEntry[]>;
   readonly effectiveLayout: SpaceLayout;
   readonly effectivePresentation: ResourcePresentation;
   readonly viewAvailabilityOverrides: Readonly<Partial<Record<ResourceRefKind, boolean>>>;
@@ -55,9 +65,11 @@ export interface SpaceStoreSnapshot {
 export interface SpaceStoreOptions {
   readonly storage?: StorageLike | null;
   readonly persistDebounceMs?: number;
+  readonly viewManifests?: readonly AnyViewManifest[];
 }
 
 export interface SpaceStore {
+  readonly registry: ViewRegistry;
   getSnapshot(): SpaceStoreSnapshot;
   subscribe(listener: () => void): () => void;
   switchSpace(spaceId: string): boolean;
@@ -67,7 +79,7 @@ export interface SpaceStore {
   deleteSpace(spaceId: string): boolean;
   restoreDefaultSpace(): void;
   updateSavedLayout(updater: (layout: SpaceLayout) => SpaceLayout): void;
-  applyLayoutCommit(layout: SpaceLayout): void;
+  commitResourcesWidth(revision: number, preferredWidthPx: number): boolean;
   pushTemporaryLayer(
     layout: SpaceLayout,
     presentation?: ResourcePresentation,
@@ -80,8 +92,8 @@ export interface SpaceStore {
       readonly presentation?: ResourcePresentation;
       readonly label?: string;
     },
-  ): void;
-  openFocusMode(resource?: ResourceRef, label?: string): void;
+  ): boolean;
+  openFocusMode(resource?: ResourceRef, label?: string): boolean;
   popTemporaryLayer(): boolean;
   clearTemporaryLayers(): void;
   pinTemporaryToSaved(): boolean;
@@ -89,7 +101,7 @@ export interface SpaceStore {
   closeView(group: "activity" | "resources", identityKey: string): void;
   toggleNavigationExpanded(): void;
   setResourcesCollapsed(collapsed: boolean): void;
-  setViewKindEnabled(kind: ResourceRefKind, enabled: boolean, disableable?: boolean): boolean;
+  setViewKindEnabled(kind: ResourceRefKind, enabled: boolean): boolean;
   flushPersistence(): void;
   dispose(): void;
 }
@@ -128,19 +140,55 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
 
   let spaces: SpaceRecord[] = [defaultSpaceRecord()];
   let activeSpaceId = DEFAULT_SPACE_ID;
-  let temporaryStacksBySpaceId: Record<string, TemporaryLayerEntry[]> = {};
+  let temporaryStacksBySpaceId = new Map<string, readonly TemporaryLayerEntry[]>();
   let viewAvailabilityOverrides: Partial<Record<ResourceRefKind, boolean>> = {};
+  const registry = createViewRegistry(
+    options?.viewManifests,
+    (kind) => viewAvailabilityOverrides[kind],
+  );
   let revision = 1;
   let persistTimer: ReturnType<typeof setTimeout> | null = null;
   let dirtySpaces = false;
+  let persistenceBlocked = false;
+
+  const allowsContainer = (view: ViewRef, container: ContainerKind) =>
+    registry.get(view.resource.kind)?.containers.includes(container) ?? true;
+
+  const hasAllowedContainers = (layout: SpaceLayout) =>
+    (!layout.navigation.view || allowsContainer(layout.navigation.view, "navigation")) &&
+    layout.activity.views.every((view) => allowsContainer(view, "activity")) &&
+    layout.resources.views.every((view) => allowsContainer(view, "resources"));
+
+  const decodeCollection = (raw: string) => {
+    const decoded = decodePersistedSpaces(raw);
+    return decoded?.spaces.every((space) => hasAllowedContainers(space.saved)) ? decoded : null;
+  };
+
+  const requireLayout = (candidate: SpaceLayout, presentation: ResourcePresentation = "dock") => {
+    const layout = decodeSpaceLayout(candidate);
+    if (!layout || !hasAllowedContainers(layout)) throw new Error("Invalid Space layout");
+    const activeResource = layout.resources.views.find(
+      (view) => view.identityKey === layout.resources.activeKey,
+    );
+    if (
+      activeResource &&
+      presentation !== "dock" &&
+      !allowsContainer(activeResource, presentation)
+    ) {
+      throw new Error("View does not support the requested presentation");
+    }
+    return layout;
+  };
 
   if (storage) {
     const rawSpaces = storage.getItem(SPACES_STORAGE_KEY);
     if (rawSpaces !== null) {
-      const decoded = decodePersistedSpaces(rawSpaces);
+      const decoded = decodeCollection(rawSpaces);
       if (decoded) {
         spaces = [...decoded.spaces];
         activeSpaceId = decoded.activeSpaceId;
+      } else {
+        persistenceBlocked = true;
       }
     }
     const rawOverrides = storage.getItem(DISABLED_VIEWS_STORAGE_KEY);
@@ -157,13 +205,14 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       spaces.find((space) => space.id === activeSpaceId) ??
       spaces.find((space) => space.id === DEFAULT_SPACE_ID) ??
       spaces[0]!;
-    const stack = temporaryStacksBySpaceId[activeSpace.id] ?? [];
+    const stack = temporaryStacksBySpaceId.get(activeSpace.id) ?? [];
     const top = stack.at(-1);
     return {
       spaces,
       activeSpaceId: activeSpace.id,
       activeSpace,
       temporaryStack: stack,
+      temporaryStacksBySpaceId,
       effectiveLayout: top?.layout ?? activeSpace.saved,
       effectivePresentation: top?.presentation ?? "dock",
       viewAvailabilityOverrides,
@@ -175,14 +224,15 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
 
   const writeSpacesNow = () => {
     dirtySpaces = false;
-    if (!storage) return;
+    if (!storage || persistenceBlocked) return;
     const payload: PersistedSpacesPayload = {
       version: 1,
       activeSpaceId,
       spaces,
     };
     try {
-      storage.setItem(SPACES_STORAGE_KEY, JSON.stringify(payload));
+      const serialized = JSON.stringify(payload);
+      if (decodeCollection(serialized)) storage.setItem(SPACES_STORAGE_KEY, serialized);
     } catch {
       // Ignore quota or private-browsing storage failures without breaking runtime state.
     }
@@ -201,8 +251,8 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   };
 
   const scheduleSpacesPersistence = () => {
+    if (!storage || persistenceBlocked) return;
     dirtySpaces = true;
-    if (!storage) return;
     if (persistDebounceMs <= 0) {
       writeSpacesNow();
       return;
@@ -243,42 +293,102 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     window.addEventListener("pagehide", handleBeforeUnload);
   }
 
+  const setTemporaryStack = (spaceId: string, stack: readonly TemporaryLayerEntry[]) => {
+    temporaryStacksBySpaceId = new Map(temporaryStacksBySpaceId);
+    if (stack.length > 0) temporaryStacksBySpaceId.set(spaceId, stack);
+    else temporaryStacksBySpaceId.delete(spaceId);
+  };
+
+  const pushTemporaryLayer = (
+    layout: SpaceLayout,
+    presentation: ResourcePresentation = "dock",
+    label?: string,
+  ) => {
+    const nextLayout = requireLayout(layout, presentation);
+    setTemporaryStack(snapshot.activeSpaceId, [
+      ...snapshot.temporaryStack,
+      { layout: nextLayout, presentation, ...(label ? { label } : {}) },
+    ]);
+    commit(false);
+  };
+
+  const popTemporaryLayer = () => {
+    if (snapshot.temporaryStack.length === 0) return false;
+    setTemporaryStack(snapshot.activeSpaceId, snapshot.temporaryStack.slice(0, -1));
+    commit(false);
+    return true;
+  };
+
   const updateActiveSaved = (updater: (layout: SpaceLayout) => SpaceLayout) => {
     const active = snapshot.activeSpace;
     const nextLayout = updater(active.saved);
     if (nextLayout === active.saved) return;
+    const validatedLayout = requireLayout(nextLayout);
+    spaces = spaces.map((space) =>
+      space.id === active.id ? { ...space, saved: validatedLayout } : space,
+    );
+    commit(true);
+  };
+
+  const updateCurrentLayerLayout = (updater: (layout: SpaceLayout) => SpaceLayout) => {
+    const active = snapshot.activeSpace;
+    const stack = snapshot.temporaryStack;
+    const nextLayout = updater(snapshot.effectiveLayout);
+    if (nextLayout === snapshot.effectiveLayout) return;
+    const top = stack.at(-1);
+    if (top) {
+      setTemporaryStack(active.id, [...stack.slice(0, -1), { ...top, layout: nextLayout }]);
+      commit(false);
+      return;
+    }
     spaces = spaces.map((space) =>
       space.id === active.id ? { ...space, saved: nextLayout } : space,
     );
     commit(true);
   };
 
-  const updateCurrentLayerLayout = (
-    updater: (layout: SpaceLayout) => SpaceLayout,
-    persistWhenSaved: boolean,
+  const openResource = (
+    resource: ResourceRef,
+    {
+      container = "resources",
+      presentation = "dock",
+      label,
+    }: NonNullable<Parameters<SpaceStore["openResourceInTemporaryLayer"]>[1]> = {},
   ) => {
-    const active = snapshot.activeSpace;
-    const stack = temporaryStacksBySpaceId[active.id] ?? [];
-    if (stack.length > 0) {
-      const top = stack.at(-1)!;
-      const nextLayout = updater(top.layout);
-      if (nextLayout === top.layout) return;
-      temporaryStacksBySpaceId = {
-        ...temporaryStacksBySpaceId,
-        [active.id]: [...stack.slice(0, -1), { ...top, layout: nextLayout }],
-      };
-      commit(false);
-      return;
+    const view = createViewRef(resource);
+    if (!allowsContainer(view, container)) return false;
+    if (
+      container === "resources" &&
+      presentation !== "dock" &&
+      !allowsContainer(view, presentation)
+    ) {
+      return false;
     }
-    const nextLayout = updater(active.saved);
-    if (nextLayout === active.saved) return;
-    spaces = spaces.map((space) =>
-      space.id === active.id ? { ...space, saved: nextLayout } : space,
+    const current = snapshot.effectiveLayout;
+    const { identityKey } = view;
+    const { navigation, activity, resources } = current;
+    pushTemporaryLayer(
+      {
+        ...current,
+        navigation:
+          navigation.view?.identityKey === identityKey ? { ...navigation, view: null } : navigation,
+        activity:
+          container === "activity"
+            ? upsertViewInGroup(activity, view)
+            : removeViewFromGroup(activity, identityKey),
+        resources:
+          container === "resources"
+            ? { ...resources, ...upsertViewInGroup(resources, view), collapsed: false }
+            : { ...resources, ...removeViewFromGroup(resources, identityKey) },
+      },
+      presentation,
+      label,
     );
-    commit(persistWhenSaved);
+    return true;
   };
 
   return {
+    registry,
     getSnapshot: () => snapshot,
     subscribe: (listener) => {
       listeners.add(listener);
@@ -348,11 +458,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
         return false;
       }
       spaces = spaces.filter((space) => space.id !== spaceId);
-      if (Object.hasOwn(temporaryStacksBySpaceId, spaceId)) {
-        const nextStacks = { ...temporaryStacksBySpaceId };
-        delete nextStacks[spaceId];
-        temporaryStacksBySpaceId = nextStacks;
-      }
+      setTemporaryStack(spaceId, []);
       if (activeSpaceId === spaceId) {
         activeSpaceId = DEFAULT_SPACE_ID;
       }
@@ -364,177 +470,104 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       spaces = spaces.map((space) =>
         space.id === DEFAULT_SPACE_ID ? { ...space, saved: restored } : space,
       );
-      if (Object.hasOwn(temporaryStacksBySpaceId, DEFAULT_SPACE_ID)) {
-        const nextStacks = { ...temporaryStacksBySpaceId };
-        delete nextStacks[DEFAULT_SPACE_ID];
-        temporaryStacksBySpaceId = nextStacks;
-      }
+      setTemporaryStack(DEFAULT_SPACE_ID, []);
+      persistenceBlocked = false;
       activeSpaceId = DEFAULT_SPACE_ID;
       commit(true);
     },
     updateSavedLayout: (updater) => {
       updateActiveSaved(updater);
     },
-    applyLayoutCommit: (layout) => {
-      updateCurrentLayerLayout(() => layout, true);
-    },
-    pushTemporaryLayer: (layout, presentation = "dock", label) => {
-      const activeId = snapshot.activeSpace.id;
-      const currentStack = temporaryStacksBySpaceId[activeId] ?? [];
-      temporaryStacksBySpaceId = {
-        ...temporaryStacksBySpaceId,
-        [activeId]: [...currentStack, { layout, presentation, ...(label ? { label } : {}) }],
-      };
-      commit(false);
-    },
-    openResourceInTemporaryLayer: (resource, openOptions) => {
-      const current = snapshot.effectiveLayout;
-      const view = createViewRef(resource);
-      const container = openOptions?.container ?? "resources";
-      const nextLayout: SpaceLayout =
-        container === "activity"
-          ? {
-              ...current,
-              activity: upsertViewInGroup(current.activity, view, { activate: true }),
-            }
-          : {
-              ...current,
-              resources: {
-                ...current.resources,
-                ...upsertViewInGroup(current.resources, view, { activate: true }),
-                collapsed: false,
-              },
-            };
-      const activeId = snapshot.activeSpace.id;
-      const currentStack = temporaryStacksBySpaceId[activeId] ?? [];
-      temporaryStacksBySpaceId = {
-        ...temporaryStacksBySpaceId,
-        [activeId]: [
-          ...currentStack,
-          {
-            layout: nextLayout,
-            presentation: openOptions?.presentation ?? "dock",
-            ...(openOptions?.label ? { label: openOptions.label } : {}),
-          },
-        ],
-      };
-      commit(false);
-    },
-    openFocusMode: (resource, label) => {
-      const current = snapshot.effectiveLayout;
-      const nextLayout: SpaceLayout = resource
-        ? {
-            ...current,
-            resources: {
-              ...current.resources,
-              ...upsertViewInGroup(current.resources, createViewRef(resource), { activate: true }),
-              collapsed: false,
-            },
-          }
-        : current;
-      const activeId = snapshot.activeSpace.id;
-      const currentStack = temporaryStacksBySpaceId[activeId] ?? [];
-      temporaryStacksBySpaceId = {
-        ...temporaryStacksBySpaceId,
-        [activeId]: [
-          ...currentStack,
-          {
-            layout: nextLayout,
-            presentation: "focus",
-            ...(label ? { label } : {}),
-          },
-        ],
-      };
-      commit(false);
-    },
-    popTemporaryLayer: () => {
-      const activeId = snapshot.activeSpace.id;
-      const currentStack = temporaryStacksBySpaceId[activeId] ?? [];
-      if (currentStack.length === 0) return false;
-      temporaryStacksBySpaceId = {
-        ...temporaryStacksBySpaceId,
-        [activeId]: currentStack.slice(0, -1),
-      };
-      commit(false);
+    commitResourcesWidth: (expectedRevision, widthPx) => {
+      if (expectedRevision !== revision || !Number.isFinite(widthPx) || widthPx <= 0) return false;
+      const preferredWidthPx = clampResourcesWidth(widthPx, 0);
+      updateCurrentLayerLayout((layout) =>
+        layout.resources.preferredWidthPx === preferredWidthPx
+          ? layout
+          : { ...layout, resources: { ...layout.resources, preferredWidthPx } },
+      );
       return true;
     },
+    pushTemporaryLayer,
+    openResourceInTemporaryLayer: openResource,
+    openFocusMode: (resource, label) => {
+      if (resource) {
+        return openResource(resource, { presentation: "focus", ...(label ? { label } : {}) });
+      }
+      const current = snapshot.effectiveLayout;
+      const activeResource = current.resources.views.find(
+        (view) => view.identityKey === current.resources.activeKey,
+      );
+      if (activeResource && !allowsContainer(activeResource, "focus")) return false;
+      pushTemporaryLayer(current, "focus", label);
+      return true;
+    },
+    popTemporaryLayer,
     clearTemporaryLayers: () => {
       const activeId = snapshot.activeSpace.id;
-      const currentStack = temporaryStacksBySpaceId[activeId] ?? [];
-      if (currentStack.length === 0) return;
-      temporaryStacksBySpaceId = {
-        ...temporaryStacksBySpaceId,
-        [activeId]: [],
-      };
+      if (snapshot.temporaryStack.length === 0) return;
+      setTemporaryStack(activeId, []);
       commit(false);
     },
     pinTemporaryToSaved: () => {
       const active = snapshot.activeSpace;
-      const currentStack = temporaryStacksBySpaceId[active.id] ?? [];
-      if (currentStack.length === 0) return false;
-      const committedLayout = snapshot.effectiveLayout;
+      if (snapshot.temporaryStack.length === 0) return false;
+      const committedLayout = requireLayout(snapshot.effectiveLayout);
       spaces = spaces.map((space) =>
         space.id === active.id ? { ...space, saved: committedLayout } : space,
       );
-      temporaryStacksBySpaceId = {
-        ...temporaryStacksBySpaceId,
-        [active.id]: [],
-      };
+      setTemporaryStack(active.id, []);
       commit(true);
       return true;
     },
     activateView: (group, identityKey) => {
-      updateCurrentLayerLayout(
-        (layout) =>
-          group === "activity"
-            ? { ...layout, activity: activateViewInGroup(layout.activity, identityKey) }
-            : {
-                ...layout,
-                resources: {
-                  ...layout.resources,
-                  ...activateViewInGroup(layout.resources, identityKey),
-                  collapsed: false,
-                },
+      updateCurrentLayerLayout((layout) =>
+        group === "activity"
+          ? { ...layout, activity: activateViewInGroup(layout.activity, identityKey) }
+          : {
+              ...layout,
+              resources: {
+                ...layout.resources,
+                ...activateViewInGroup(layout.resources, identityKey),
+                collapsed: false,
               },
-        true,
+            },
       );
     },
     closeView: (group, identityKey) => {
+      const groupLayout = snapshot.effectiveLayout[group];
+      const remaining = removeViewFromGroup(groupLayout, identityKey);
+      if (remaining === groupLayout) return;
+      if (remaining.views.length === 0 && popTemporaryLayer()) return;
       updateCurrentLayerLayout((layout) => {
         if (group === "activity") {
-          return { ...layout, activity: removeViewFromGroup(layout.activity, identityKey) };
+          return { ...layout, activity: remaining };
         }
-        const nextResources = removeViewFromGroup(layout.resources, identityKey);
         return {
           ...layout,
           resources: {
             ...layout.resources,
-            ...nextResources,
-            collapsed: nextResources.views.length === 0 ? true : layout.resources.collapsed,
+            ...remaining,
+            collapsed: remaining.views.length === 0 || layout.resources.collapsed,
           },
         };
-      }, true);
+      });
     },
     toggleNavigationExpanded: () => {
-      updateCurrentLayerLayout(
-        (layout) => ({
-          ...layout,
-          navigation: { ...layout.navigation, expanded: !layout.navigation.expanded },
-        }),
-        true,
-      );
+      updateCurrentLayerLayout((layout) => ({
+        ...layout,
+        navigation: { ...layout.navigation, expanded: !layout.navigation.expanded },
+      }));
     },
     setResourcesCollapsed: (collapsed) => {
-      updateCurrentLayerLayout(
-        (layout) => ({
-          ...layout,
-          resources: { ...layout.resources, collapsed },
-        }),
-        true,
-      );
+      if (collapsed && snapshot.effectivePresentation === "focus" && popTemporaryLayer()) return;
+      updateCurrentLayerLayout((layout) => ({
+        ...layout,
+        resources: { ...layout.resources, collapsed },
+      }));
     },
-    setViewKindEnabled: (kind, enabled, disableable = true) => {
-      if (!disableable && !enabled) return false;
+    setViewKindEnabled: (kind, enabled) => {
+      if (registry.get(kind)?.disableable === false) return registry.isEnabled(kind) === enabled;
       if (viewAvailabilityOverrides[kind] === enabled) return true;
       viewAvailabilityOverrides = {
         ...viewAvailabilityOverrides,

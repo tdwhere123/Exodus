@@ -18,7 +18,10 @@ export const PANEL_SEPARATOR_WIDTH_PX = 1;
 export const MIN_DOCKED_WORKSPACE_WIDTH_PX =
   CENTER_ACTIVITY_MIN_WIDTH_PX + RESOURCES_MIN_WIDTH_PX + PANEL_SEPARATOR_WIDTH_PX;
 
-const decodeResourceRefOption = Schema.decodeUnknownOption(ResourceRef);
+const decodeResourceRefOption = Schema.decodeUnknownOption(ResourceRef, {
+  onExcessProperty: "error",
+});
+const decodeResourceRefSync = Schema.decodeUnknownSync(ResourceRef, { onExcessProperty: "error" });
 const decodeResourceRefKindOption = Schema.decodeUnknownOption(ResourceRefKind);
 const decodeConversationIdSync = Schema.decodeUnknownSync(ConversationId);
 
@@ -76,7 +79,7 @@ export interface LayoutFrame {
 }
 
 export type LayoutChange =
-  | { readonly kind: "user-commit"; readonly revision: number; readonly layout: SpaceLayout }
+  | { readonly kind: "user-commit"; readonly revision: number; readonly preferredWidthPx: number }
   | { readonly kind: "resize"; readonly revision: number; readonly active: boolean };
 
 export type LayoutOutletSlot = "navigation" | "activity" | "resources";
@@ -108,6 +111,13 @@ export function createViewRef(
     readonly scrollAnchor?: ScrollAnchor;
     readonly selectedItemId?: string;
   },
+): ViewRef {
+  return buildViewRef(decodeResourceRefSync(resource), options);
+}
+
+function buildViewRef(
+  resource: ResourceRefType,
+  options?: Pick<ViewRef, "scrollAnchor" | "selectedItemId">,
 ): ViewRef {
   const identityKey = resourceRefIdentityKey(resource);
   const selectedItemId =
@@ -306,29 +316,27 @@ function decodeViewRef(raw: unknown): ViewRef | null {
   ) {
     return null;
   }
-  return createViewRef(decodedResource.value, {
+  return buildViewRef(decodedResource.value, {
     ...(scrollAnchor ? { scrollAnchor } : {}),
     ...(typeof raw.selectedItemId === "string" ? { selectedItemId: raw.selectedItemId } : {}),
   });
 }
 
-function decodeViewGroup(raw: unknown): ViewGroup | null {
-  if (!isPlainRecord(raw)) return null;
+function decodeViewGroup(raw: Record<string, unknown>, seenKeys: Set<string>): ViewGroup | null {
   if (!Array.isArray(raw.views)) return null;
   if (raw.activeKey !== null && typeof raw.activeKey !== "string") return null;
 
   const views: ViewRef[] = [];
-  const seenKeys = new Set<string>();
   for (const item of raw.views) {
     const view = decodeViewRef(item);
     if (!view) return null;
-    if (seenKeys.has(view.identityKey)) continue;
+    if (seenKeys.has(view.identityKey)) return null;
     seenKeys.add(view.identityKey);
     views.push(view);
   }
 
   const activeKey =
-    typeof raw.activeKey === "string" && seenKeys.has(raw.activeKey)
+    typeof raw.activeKey === "string" && views.some((view) => view.identityKey === raw.activeKey)
       ? raw.activeKey
       : (views[0]?.identityKey ?? null);
 
@@ -337,8 +345,10 @@ function decodeViewGroup(raw: unknown): ViewGroup | null {
 
 export function decodeSpaceLayout(raw: unknown): SpaceLayout | null {
   if (!isPlainRecord(raw)) return null;
+  if (!hasOnlyKeys(raw, ["version", "navigation", "activity", "resources"])) return null;
   if (raw.version !== 1) return null;
   if (!isPlainRecord(raw.navigation)) return null;
+  if (!hasOnlyKeys(raw.navigation, ["expanded", "view"])) return null;
   if (typeof raw.navigation.expanded !== "boolean") return null;
 
   let navigationView: ViewRef | null = null;
@@ -347,10 +357,17 @@ export function decodeSpaceLayout(raw: unknown): SpaceLayout | null {
     if (!navigationView) return null;
   }
 
-  const activity = decodeViewGroup(raw.activity);
+  const seenKeys = new Set(navigationView ? [navigationView.identityKey] : []);
+  if (!isPlainRecord(raw.activity) || !hasOnlyKeys(raw.activity, ["views", "activeKey"])) {
+    return null;
+  }
+  const activity = decodeViewGroup(raw.activity, seenKeys);
   if (!activity) return null;
 
   if (!isPlainRecord(raw.resources)) return null;
+  if (!hasOnlyKeys(raw.resources, ["views", "activeKey", "collapsed", "preferredWidthPx"])) {
+    return null;
+  }
   if (typeof raw.resources.collapsed !== "boolean") return null;
   if (
     typeof raw.resources.preferredWidthPx !== "number" ||
@@ -359,7 +376,7 @@ export function decodeSpaceLayout(raw: unknown): SpaceLayout | null {
   ) {
     return null;
   }
-  const resourcesGroup = decodeViewGroup(raw.resources);
+  const resourcesGroup = decodeViewGroup(raw.resources, seenKeys);
   if (!resourcesGroup) return null;
 
   return {
@@ -380,6 +397,10 @@ export function decodeSpaceLayout(raw: unknown): SpaceLayout | null {
   };
 }
 
+function hasOnlyKeys(record: Record<string, unknown>, keys: readonly string[]): boolean {
+  return Object.keys(record).every((key) => keys.includes(key));
+}
+
 export function decodePersistedSpaces(rawJson: string): PersistedSpacesPayload | null {
   let parsed: unknown;
   try {
@@ -388,6 +409,7 @@ export function decodePersistedSpaces(rawJson: string): PersistedSpacesPayload |
     return null;
   }
   if (!isPlainRecord(parsed) || parsed.version !== 1) return null;
+  if (!hasOnlyKeys(parsed, ["version", "activeSpaceId", "spaces"])) return null;
   if (typeof parsed.activeSpaceId !== "string" || parsed.activeSpaceId.trim().length === 0) {
     return null;
   }
@@ -397,9 +419,11 @@ export function decodePersistedSpaces(rawJson: string): PersistedSpacesPayload |
   const seenIds = new Set<string>();
   for (const candidate of parsed.spaces) {
     if (!isPlainRecord(candidate)) return null;
+    if (!hasOnlyKeys(candidate, ["id", "name", "isDefault", "saved"])) return null;
     if (typeof candidate.id !== "string" || candidate.id.trim().length === 0) return null;
     if (typeof candidate.name !== "string" || candidate.name.trim().length === 0) return null;
     if (typeof candidate.isDefault !== "boolean") return null;
+    if (candidate.isDefault !== (candidate.id === DEFAULT_SPACE_ID)) return null;
     const saved = decodeSpaceLayout(candidate.saved);
     if (!saved) return null;
     if (seenIds.has(candidate.id)) return null;
