@@ -21,10 +21,16 @@ type CheckOptions = {
   baseRef?: string;
   basePolicyPath?: string;
   checkMergeBase?: boolean;
+  renamedFiles?: Map<string, string> | Record<string, string>;
   env: Record<string, string>;
 };
 type StructureChecker = {
   runStructureCheck: (options: CheckOptions) => { ok: boolean; findings: Finding[] };
+  evaluateRatchetExpansion: (options: {
+    basePolicy: Policy;
+    candidatePolicy: Policy;
+    renamedFiles?: Map<string, string> | Record<string, string>;
+  }) => Finding[];
 };
 
 const livePolicyPath = NodePath.join(import.meta.dirname, "repository-structure-policy.json");
@@ -1060,5 +1066,444 @@ describe("Connector, shared legacy, and live naming coverage", () => {
           f.ruleId === "backend-card-id",
       ),
     ).toBe(false);
+  });
+});
+
+describe("Grouped package family ratchets", () => {
+  it("preserves guard coverage across relocated flat packages and rejects narrowed replacements", async () => {
+    const { evaluateRatchetExpansion } = await loadChecker();
+    const basePolicy: Policy = {
+      cycles: [
+        {
+          id: "provider-pi",
+          roots: ["packages/provider-pi/src", "packages/provider-pi/src/**"],
+        },
+        {
+          id: "backend-combined",
+          roots: [
+            "apps/server/src",
+            "packages/provider-core/src",
+            "packages/provider-pi/src",
+            "packages/source-control-core/src",
+            "packages/source-control-github/src",
+          ],
+        },
+      ],
+      testkitIsolation: {
+        productionRoots: ["apps/*/src", "packages/*/src", "packages/provider-*/src"],
+        testkitMatchers: ["packages/provider-testing/**", "packages/source-control-testing/**"],
+      },
+      packageManifestRules: [
+        {
+          id: "pi-isolation",
+          packages: ["packages/provider-pi", "packages/source-control-*"],
+          forbiddenDependencies: ["@exodus/legacy"],
+        },
+      ],
+      disallowedImports: [
+        {
+          id: "pluggable-no-provider-imports",
+          from: ["packages/{source-control-*,secret-provider-*,issue-tracker-*}/src/**"],
+          forbidTargetPaths: ["packages/provider-*/**"],
+          excludeFrom: ["packages/source-control-testing/**"],
+        },
+        {
+          id: "no-direct-concrete-driver-imports",
+          from: ["apps/server/src/**"],
+          forbidTargetPaths: [
+            "packages/{source-control-github,source-control-gitlab,source-control-bitbucket,source-control-forgejo,source-control-azure-devops,issue-tracker-linear,secret-provider-onepassword,provider-pi}/**",
+          ],
+          excludeFrom: ["apps/server/src/composition/**", "packages/provider-pi/src/**"],
+        },
+      ],
+      functionBudgets: {
+        roots: ["apps/server/src", "packages/provider-core/src/server"],
+        excludePaths: ["packages/source-control-github/src/generated/**"],
+        hardMaxLines: 120,
+      },
+      retiredPaths: ["packages/source-control-cursor-origin"],
+      forbiddenIds: {
+        rules: [
+          {
+            id: "legacy-t3-code-mcp-server-name",
+            pattern: "t3-code",
+            paths: ["apps/*/src/**", "packages/provider-pi/**"],
+          },
+        ],
+      },
+    };
+
+    const groupedCandidate = (): Policy => ({
+      cycles: [
+        {
+          id: "provider-pi",
+          roots: ["packages/providers/pi/src", "packages/providers/pi/src/**"],
+        },
+        {
+          id: "backend-combined",
+          roots: [
+            "apps/server/src",
+            "packages/providers/core/src",
+            "packages/providers/pi/src",
+            "packages/source-control/core/src",
+            "packages/source-control/github/src",
+          ],
+        },
+      ],
+      testkitIsolation: {
+        productionRoots: ["apps/*/src", "packages/*/src", "packages/providers/*/src"],
+        testkitMatchers: ["packages/providers/testing/**", "packages/source-control/testing/**"],
+      },
+      packageManifestRules: [
+        {
+          id: "pi-isolation",
+          packages: ["packages/providers/pi", "packages/source-control/*"],
+          forbiddenDependencies: ["@exodus/legacy"],
+        },
+      ],
+      disallowedImports: [
+        {
+          id: "pluggable-no-provider-imports",
+          from: ["packages/{source-control,secret-providers,issue-trackers}/*/src/**"],
+          forbidTargetPaths: ["packages/providers/*/**"],
+          excludeFrom: ["packages/source-control/testing/**"],
+        },
+        {
+          id: "no-direct-concrete-driver-imports",
+          from: ["apps/server/src/**"],
+          forbidTargetPaths: [
+            "packages/source-control/{github,gitlab,bitbucket,forgejo,azure-devops}/**",
+            "packages/issue-trackers/linear/**",
+            "packages/secret-providers/onepassword/**",
+            "packages/providers/pi/**",
+          ],
+          excludeFrom: ["apps/server/src/composition/**", "packages/providers/pi/src/**"],
+        },
+      ],
+      functionBudgets: {
+        roots: ["apps/server/src", "packages/providers/core/src/server"],
+        excludePaths: ["packages/source-control/github/src/generated/**"],
+        hardMaxLines: 120,
+      },
+      retiredPaths: ["packages/source-control-cursor-origin"],
+      forbiddenIds: {
+        rules: [
+          {
+            id: "legacy-t3-code-mcp-server-name",
+            pattern: "t3-code",
+            paths: ["apps/*/src/**", "packages/providers/pi/**"],
+          },
+        ],
+      },
+    });
+
+    expect(
+      evaluateRatchetExpansion({ basePolicy, candidatePolicy: groupedCandidate() }),
+    ).toEqual([]);
+
+    const weakeningCases: Array<{
+      label: string;
+      expectedDetailsLabel: string;
+      mutate: (candidate: Policy) => void;
+    }> = [
+      {
+        label: "dropping bitbucket from forbidTargetPaths",
+        expectedDetailsLabel: "disallowedImports.no-direct-concrete-driver-imports.forbidTargetPaths",
+        mutate: (candidate) => {
+          const [, rule] = candidate.disallowedImports as [
+            Record<string, unknown>,
+            Record<string, unknown>,
+          ];
+          rule.forbidTargetPaths = [
+            "packages/source-control/{github,gitlab,forgejo,azure-devops}/**",
+            "packages/issue-trackers/linear/**",
+            "packages/secret-providers/onepassword/**",
+            "packages/providers/pi/**",
+          ];
+        },
+      },
+      {
+        label: "dropping providers/pi from forbidTargetPaths",
+        expectedDetailsLabel: "disallowedImports.no-direct-concrete-driver-imports.forbidTargetPaths",
+        mutate: (candidate) => {
+          const [, rule] = candidate.disallowedImports as [
+            Record<string, unknown>,
+            Record<string, unknown>,
+          ];
+          rule.forbidTargetPaths = [
+            "packages/source-control/{github,gitlab,bitbucket,forgejo,azure-devops}/**",
+            "packages/issue-trackers/linear/**",
+            "packages/secret-providers/onepassword/**",
+          ];
+        },
+      },
+      {
+        label: "dropping source-control/*/src/** from pluggable-no-provider-imports.from",
+        expectedDetailsLabel: "disallowedImports.pluggable-no-provider-imports.from",
+        mutate: (candidate) => {
+          const [rule] = candidate.disallowedImports as [Record<string, unknown>];
+          rule.from = ["packages/{secret-providers,issue-trackers}/*/src/**"];
+        },
+      },
+      {
+        label: "adding extra excludeFrom in no-direct-concrete-driver-imports",
+        expectedDetailsLabel: "disallowedImports.no-direct-concrete-driver-imports.excludeFrom",
+        mutate: (candidate) => {
+          const [, rule] = candidate.disallowedImports as [
+            Record<string, unknown>,
+            Record<string, unknown>,
+          ];
+          rule.excludeFrom = [
+            ...(rule.excludeFrom as string[]),
+            "apps/server/src/extra/**",
+          ];
+        },
+      },
+      {
+        label: "dropping providers/core/src from cycles.backend-combined.roots",
+        expectedDetailsLabel: "cycles.backend-combined.roots",
+        mutate: (candidate) => {
+          const [, backendCycle] = candidate.cycles as [
+            Record<string, unknown>,
+            Record<string, unknown>,
+          ];
+          backendCycle.roots = [
+            "apps/server/src",
+            "packages/providers/pi/src",
+            "packages/source-control/core/src",
+            "packages/source-control/github/src",
+          ];
+        },
+      },
+      {
+        label: "dropping providers/testing/** from testkitMatchers",
+        expectedDetailsLabel: "testkitIsolation.testkitMatchers",
+        mutate: (candidate) => {
+          const testkit = candidate.testkitIsolation as Record<string, unknown>;
+          testkit.testkitMatchers = ["packages/source-control/testing/**"];
+        },
+      },
+      {
+        label: "keeping stale flat source-control-* in packageManifestRules",
+        expectedDetailsLabel: "packageManifestRules.pi-isolation.packages",
+        mutate: (candidate) => {
+          const [rule] = candidate.packageManifestRules as [Record<string, unknown>];
+          rule.packages = ["packages/providers/pi", "packages/source-control-*"];
+        },
+      },
+      {
+        label: "dropping providers/core/src/server from functionBudgets.roots",
+        expectedDetailsLabel: "functionBudgets.roots",
+        mutate: (candidate) => {
+          const budgets = candidate.functionBudgets as Record<string, unknown>;
+          budgets.roots = ["apps/server/src"];
+        },
+      },
+      {
+        label: "dropping providers/pi/** from legacy-t3-code-mcp-server-name.paths",
+        expectedDetailsLabel: "forbiddenIds.rules.legacy-t3-code-mcp-server-name.paths",
+        mutate: (candidate) => {
+          const forbidden = candidate.forbiddenIds as { rules: [Record<string, unknown>] };
+          forbidden.rules[0].paths = ["apps/*/src/**"];
+        },
+      },
+      {
+        label: "dropping or rewriting retiredPaths",
+        expectedDetailsLabel: "retiredPaths",
+        mutate: (candidate) => {
+          candidate.retiredPaths = ["packages/source-control/cursor-origin"];
+        },
+      },
+    ];
+
+    for (const testCase of weakeningCases) {
+      const mutated = groupedCandidate();
+      testCase.mutate(mutated);
+      const findings = evaluateRatchetExpansion({ basePolicy, candidatePolicy: mutated });
+      expect(
+        findings.some((finding) => finding.details?.label === testCase.expectedDetailsLabel),
+        testCase.label,
+      ).toBe(true);
+    }
+  });
+
+  it("carries siblingBudgets.maxSiblings across full directory moves and rejects partial or inflated moves", async () => {
+    const { runStructureCheck, evaluateRatchetExpansion } = await loadChecker();
+    const basePolicy: Policy = {
+      scan: {
+        extensions: [".ts"],
+        ignoreDirectories: ["node_modules", ".git"],
+        ignoreRelativePaths: [],
+      },
+      siblingBudgets: {
+        roots: ["packages/*/src", "packages/widgets/*/src"],
+        hardMaxSiblings: 1,
+        softWarningSiblings: 1,
+        staleDropThreshold: 3,
+        maxSiblings: {
+          "packages/sample-widget/src/server": 2,
+        },
+      },
+      ratchetOwners: {
+        widgets: {
+          scopes: ["packages/sample-widget/**"],
+          ownerCard: "widget-owner",
+          retirementGate: "widget-retirement",
+        },
+      },
+    };
+
+    const movedCandidate: Policy = {
+      ...basePolicy,
+      siblingBudgets: {
+        ...(basePolicy.siblingBudgets as Record<string, unknown>),
+        maxSiblings: {
+          "packages/widgets/sample/src/server": 2,
+        },
+      },
+      ratchetOwners: {
+        widgets: {
+          scopes: ["packages/widgets/sample/**"],
+          ownerCard: "widget-owner",
+          retirementGate: "widget-retirement",
+        },
+      },
+    };
+
+    const fullMoveRenames = {
+      "packages/sample-widget/src/server/alpha.ts": "packages/widgets/sample/src/server/alpha.ts",
+      "packages/sample-widget/src/server/beta.ts": "packages/widgets/sample/src/server/beta.ts",
+    };
+
+    {
+      using fixture = createFixture({
+        "packages/widgets/sample/src/server/alpha.ts": "export const alpha = 1;\n",
+        "packages/widgets/sample/src/server/beta.ts": "export const beta = 2;\n",
+      });
+      const basePolicyPath = fixture.writePolicy(basePolicy, "baseline.json");
+      const policyPath = fixture.writePolicy(movedCandidate);
+      const report = runStructureCheck({
+        rootDir: fixture.rootDir,
+        policyPath,
+        basePolicyPath,
+        renamedFiles: fullMoveRenames,
+        env: {},
+      });
+      expect(report.findings).toEqual([]);
+      expect(report.ok).toBe(true);
+
+      const inflatedPolicy: Policy = {
+        ...movedCandidate,
+        siblingBudgets: {
+          ...(movedCandidate.siblingBudgets as Record<string, unknown>),
+          maxSiblings: {
+            "packages/widgets/sample/src/server": 3,
+          },
+        },
+      };
+      const inflatedPath = fixture.writePolicy(inflatedPolicy, "inflated.json");
+      const inflatedReport = runStructureCheck({
+        rootDir: fixture.rootDir,
+        policyPath: inflatedPath,
+        basePolicyPath,
+        renamedFiles: fullMoveRenames,
+        env: {},
+      });
+      expect(
+        inflatedReport.findings.some(
+          (finding) =>
+            finding.rule === "ratchet-expansion" &&
+            finding.details?.label === "siblingBudgets.maxSiblings" &&
+            finding.details?.baseCeiling === 2 &&
+            finding.details?.ceiling === 3,
+        ),
+      ).toBe(true);
+    }
+
+    {
+      using preExistingFixture = createFixture({
+        "packages/widgets/sample/src/server/alpha.ts": "export const alpha = 1;\n",
+        "packages/widgets/sample/src/server/beta.ts": "export const beta = 2;\n",
+        "packages/widgets/sample/src/server/existing.ts": "export const existing = 3;\n",
+      });
+      const basePolicyPath = preExistingFixture.writePolicy(basePolicy, "baseline.json");
+      const preExistingPolicy: Policy = {
+        ...movedCandidate,
+        siblingBudgets: {
+          ...(movedCandidate.siblingBudgets as Record<string, unknown>),
+          maxSiblings: {
+            "packages/widgets/sample/src/server": 3,
+          },
+        },
+      };
+      const policyPath = preExistingFixture.writePolicy(preExistingPolicy);
+      const preExistingReport = runStructureCheck({
+        rootDir: preExistingFixture.rootDir,
+        policyPath,
+        basePolicyPath,
+        renamedFiles: fullMoveRenames,
+        env: {},
+      });
+      expect(
+        preExistingReport.findings.some(
+          (finding) =>
+            finding.rule === "ratchet-expansion" &&
+            finding.details?.label === "siblingBudgets.maxSiblings" &&
+            finding.details?.key === "packages/widgets/sample/src/server",
+        ),
+      ).toBe(true);
+    }
+
+    {
+      using splitFixture = createFixture({
+        "packages/widgets/sample/src/server/alpha.ts": "export const alpha = 1;\n",
+        "packages/widgets/other/src/server/beta.ts": "export const beta = 2;\n",
+      });
+      const basePolicyPath = splitFixture.writePolicy(basePolicy, "baseline.json");
+      const splitPolicy: Policy = {
+        ...movedCandidate,
+        siblingBudgets: {
+          ...(movedCandidate.siblingBudgets as Record<string, unknown>),
+          maxSiblings: {
+            "packages/widgets/sample/src/server": 1,
+          },
+        },
+      };
+      const policyPath = splitFixture.writePolicy(splitPolicy);
+      const splitReport = runStructureCheck({
+        rootDir: splitFixture.rootDir,
+        policyPath,
+        basePolicyPath,
+        renamedFiles: {
+          "packages/sample-widget/src/server/alpha.ts":
+            "packages/widgets/sample/src/server/alpha.ts",
+          "packages/sample-widget/src/server/beta.ts":
+            "packages/widgets/other/src/server/beta.ts",
+        },
+        env: {},
+      });
+      expect(
+        splitReport.findings.some(
+          (finding) =>
+            finding.rule === "ratchet-expansion" &&
+            finding.details?.label === "siblingBudgets.maxSiblings",
+        ),
+      ).toBe(true);
+    }
+
+    const singleFileFindings = evaluateRatchetExpansion({
+      basePolicy,
+      candidatePolicy: movedCandidate,
+      renamedFiles: {
+        "packages/sample-widget/src/server/alpha.ts": "packages/widgets/sample/src/server/alpha.ts",
+      },
+    });
+    expect(
+      singleFileFindings.some(
+        (finding) =>
+          finding.rule === "ratchet-expansion" &&
+          finding.details?.label === "siblingBudgets.maxSiblings",
+      ),
+    ).toBe(true);
   });
 });

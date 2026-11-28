@@ -140,7 +140,15 @@ export const checkTopologyTransition = (add, basePolicy, candidatePolicy) => {
     excludeTargetPaths: hasNoEntries,
   });
   checkRule("disallowedImports", "no-direct-concrete-driver-imports", {
-    from: includes("apps/*/src/**", "packages/*/src/**", "packages/connectors/*/src/**"),
+    from: includes(
+      "apps/*/src/**",
+      "packages/*/src/**",
+      "packages/connectors/*/src/**",
+      "packages/issue-trackers/*/src/**",
+      "packages/providers/*/src/**",
+      "packages/secret-providers/*/src/**",
+      "packages/source-control/*/src/**",
+    ),
     forbidTargetPackages: includes(
       "@exodus/provider-pi",
       "@exodus/source-control-github",
@@ -153,7 +161,10 @@ export const checkTopologyTransition = (add, basePolicy, candidatePolicy) => {
       "@exodus/connector-*",
     ),
     forbidTargetPaths: includes(
-      "packages/{provider-pi,source-control-github,source-control-gitlab,source-control-bitbucket,source-control-forgejo,source-control-azure-devops,secret-provider-onepassword,issue-tracker-linear}/**",
+      "packages/providers/pi/**",
+      "packages/source-control/{github,gitlab,bitbucket,forgejo,azure-devops}/**",
+      "packages/secret-providers/onepassword/**",
+      "packages/issue-trackers/linear/**",
       "packages/connectors/*/**",
     ),
     checkTypeEdges: isTrue,
@@ -161,8 +172,8 @@ export const checkTopologyTransition = (add, basePolicy, candidatePolicy) => {
       "apps/server/src/composition/drivers/**",
       "apps/server/src/composition/connectors/**",
       "packages/client-runtime/src/execution/provider/providerClients.ts",
-      "packages/secret-provider-definitions/src/**",
-      "packages/source-control-definitions/src/**",
+      "packages/secret-providers/definitions/src/**",
+      "packages/source-control/definitions/src/**",
     ),
     allowTargetPaths: hasNoEntries,
     excludeTargetPaths: hasNoEntries,
@@ -190,7 +201,7 @@ export const checkTopologyTransition = (add, basePolicy, candidatePolicy) => {
     ["client-runtime", ["packages/client-runtime/src"]],
     ["execution-engine", ["apps/server/src/execution/engine"]],
     ["server-transport", ["apps/server/src/transport"]],
-    ["backend-combined", ["apps/server/src", "packages/provider-core/src", "packages/provider-pi/src"]],
+    ["backend-combined", ["apps/server/src", "packages/providers/core/src", "packages/providers/pi/src"]],
   ]) {
     checkRule("cycles", id, {
       roots: (_, rule) => containsAll(cycleRoots(rule), roots),
@@ -235,7 +246,15 @@ export const checkTopologyTransition = (add, basePolicy, candidatePolicy) => {
   require(isPlainObject(testkit), "testkitIsolation");
   if (isPlainObject(testkit)) {
     require(
-      includes("apps/*/src", "packages/*/src")(testkit.productionRoots),
+      includes(
+        "apps/*/src",
+        "packages/*/src",
+        "packages/connectors/*/src",
+        "packages/issue-trackers/*/src",
+        "packages/providers/*/src",
+        "packages/secret-providers/*/src",
+        "packages/source-control/*/src",
+      )(testkit.productionRoots),
       "testkitIsolation.productionRoots",
     );
     require(

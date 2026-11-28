@@ -47,7 +47,7 @@ const CYCLE_FLDS = ["allowedRuntimeCycles", "allowedTypeCycles"];
 const RANK_FLDS = ["allowedUpwardEdges", "allowedSameRankEdges", "allowedExternalImports"];
 const RATCHET_SPECS = [
   ["map", "sizeBudgets", "maxLines", selfT, "path"],
-  ["map", "siblingBudgets", "maxSiblings", selfT, "none"],
+  ["map", "siblingBudgets", "maxSiblings", selfT, "dir"],
   ["map", "functionBudgets", "maxFunctionLines", (k) => [stripFnSuffix(k)], "fn"],
   ["rule", "cycles", CYCLE_FLDS, cycleT, "cycle", cycleRoot],
   ["rule", "directoryRanks", RANK_FLDS, edgeT, "edge", rootOf],
@@ -119,8 +119,61 @@ export const evaluateRatchetOwners = (policy) => {
   return findings;
 };
 
-const remapByKind = (kind, key, map) => {
+const buildDirRenameMap = (newToOld, graph) => {
+  const byNewDir = new Map();
+  const movedOut = new Map();
+  for (const [newPath, oldPath] of newToOld) {
+    const newDir = NodePath.posix.dirname(newPath);
+    const oldDir = NodePath.posix.dirname(oldPath);
+    if (newDir === oldDir) continue;
+    let entry = byNewDir.get(newDir);
+    if (!entry) {
+      entry = { oldDirs: new Set(), count: 0, newFiles: new Set() };
+      byNewDir.set(newDir, entry);
+    }
+    entry.oldDirs.add(oldDir);
+    entry.count += 1;
+    entry.newFiles.add(newPath);
+    let outDirs = movedOut.get(oldDir);
+    if (!outDirs) {
+      outDirs = new Set();
+      movedOut.set(oldDir, outDirs);
+    }
+    outDirs.add(newDir);
+  }
+  const graphDirFiles = new Map();
+  if (graph?.files) {
+    for (const file of graph.files.values()) {
+      if (file.isTest || file.isTestkit || file.isGenerated) continue;
+      let list = graphDirFiles.get(file.dir);
+      if (!list) {
+        list = [];
+        graphDirFiles.set(file.dir, list);
+      }
+      list.push(file.path);
+    }
+  }
+  const dirMap = new Map();
+  for (const [newDir, info] of byNewDir) {
+    if (info.oldDirs.size !== 1) continue;
+    const [oldDir] = info.oldDirs;
+    if (movedOut.get(oldDir)?.size !== 1) continue;
+    if (graph?.files) {
+      const currentFiles = graphDirFiles.get(newDir) ?? [];
+      if (currentFiles.length === 0 || !currentFiles.every((filePath) => info.newFiles.has(filePath))) {
+        continue;
+      }
+    } else if (info.count < 2) {
+      continue;
+    }
+    dirMap.set(newDir, oldDir);
+  }
+  return dirMap;
+};
+
+const remapByKind = (kind, key, map, dirMap) => {
   if (kind === "path") return map.get(key) ?? null;
+  if (kind === "dir") return dirMap?.get(key) ?? null;
   if (kind === "fn") {
     const sep = key.lastIndexOf("#");
     const mapped = sep === -1 ? undefined : map.get(key.slice(0, sep));
@@ -141,7 +194,7 @@ const remapByKind = (kind, key, map) => {
   return null;
 };
 
-const checkRatchetOwnersExpansion = (add, basePolicy, candidatePolicy, newToOld) => {
+const checkRatchetOwnersExpansion = (add, basePolicy, candidatePolicy, newToOld, dirNewToOld) => {
   const baseOwners = basePolicy.ratchetOwners;
   if (!isPlainObject(baseOwners)) return;
   const candOwners = candidatePolicy.ratchetOwners;
@@ -157,7 +210,7 @@ const checkRatchetOwnersExpansion = (add, basePolicy, candidatePolicy, newToOld)
   const reported = new Set();
   for (const entry of collectPolicyRatchetEntries(candidatePolicy)) {
     const direct = baseEntries.get(`${entry.section}\0${entry.key}`);
-    const oldKey = direct ? null : remapByKind(entry.remap, entry.key, newToOld);
+    const oldKey = direct ? null : remapByKind(entry.remap, entry.key, newToOld, dirNewToOld);
     const baseEntry = direct ?? (oldKey ? baseEntries.get(`${entry.section}\0${oldKey}`) : null);
     if (!baseEntry) continue;
     const fail = (id, msg, label) => {
@@ -197,8 +250,9 @@ const checkRatchetOwnersExpansion = (add, basePolicy, candidatePolicy, newToOld)
   }
 };
 
-const checkMonotonicRatchets = (add, addExp, basePolicy, candidatePolicy, renamedFiles) => {
+const checkMonotonicRatchets = (add, addExp, basePolicy, candidatePolicy, renamedFiles, graph) => {
   const { oldToNew, newToOld } = normalizeRenameMap(renamedFiles);
+  const dirNewToOld = buildDirRenameMap(newToOld, graph);
 
   const checkList = (label, baseList, candList, remap, file = ".", ruleId, oneToOne = false) => {
     const allowed = new Set(baseList ?? []);
@@ -221,7 +275,7 @@ const checkMonotonicRatchets = (add, addExp, basePolicy, candidatePolicy, rename
       const candMap = candidatePolicy[sec]?.[fld] ?? {};
       const label = `${sec}.${fld}`;
       for (const [key, ceiling] of Object.entries(candMap)) {
-        const oldKey = remap !== "none" ? remapByKind(remap, key, newToOld) : null;
+        const oldKey = remap !== "none" ? remapByKind(remap, key, newToOld, dirNewToOld) : null;
         const baseCeiling = Object.hasOwn(baseMap, key)
           ? baseMap[key]
           : oldKey !== null && Object.hasOwn(baseMap, oldKey) && !Object.hasOwn(candMap, oldKey)
@@ -250,7 +304,7 @@ const checkMonotonicRatchets = (add, addExp, basePolicy, candidatePolicy, rename
     }
   }
   checkGuardCoverage(addExp, basePolicy, candidatePolicy);
-  checkRatchetOwnersExpansion(add, basePolicy, candidatePolicy, newToOld);
+  checkRatchetOwnersExpansion(add, basePolicy, candidatePolicy, newToOld, dirNewToOld);
 };
 
 const DOMAIN_TOPOLOGY_V2_BASELINE = "domain-topology-v2";
@@ -261,7 +315,7 @@ export const validatePolicyBaseline = (baseline) => {
   return null;
 };
 
-const comparePolicyRatchets = ({ basePolicy, candidatePolicy, renamedFiles } = {}) => {
+const comparePolicyRatchets = ({ graph, basePolicy, candidatePolicy, renamedFiles } = {}) => {
   const findings = [];
   const add = createCollector(findings, "ratchet-expansion");
   const failMarker = (message) => add("error", ".", message, { details: { label: "policyBaseline" } });
@@ -294,7 +348,7 @@ const comparePolicyRatchets = ({ basePolicy, candidatePolicy, renamedFiles } = {
   }
 
   const addExp = (file, msg, details, ruleId) => add("error", file, msg, { ruleId, details });
-  checkMonotonicRatchets(add, addExp, basePolicy, candidatePolicy, renamedFiles);
+  checkMonotonicRatchets(add, addExp, basePolicy, candidatePolicy, renamedFiles, graph);
   return result;
 };
 
@@ -369,6 +423,7 @@ const checkRenamedOversizedFiles = (add, graph, basePolicy, candidatePolicy, ren
 
 export const compareBaseline = (graph, basePolicy, candidatePolicy, renamedFiles) => {
   const { findings, topologyTransition } = comparePolicyRatchets({
+    graph,
     basePolicy,
     candidatePolicy,
     renamedFiles,

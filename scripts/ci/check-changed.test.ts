@@ -50,6 +50,30 @@ describe("check:changed", () => {
       mirroredTestDir("packages/client-runtime/src/exodus/observation"),
       "packages/client-runtime/test/exodus/observation",
     );
+    assert.strictEqual(mirroredTestDir("infra/relay/src"), "infra/relay/test");
+    assert.strictEqual(mirroredTestDir("infra/relay/src/http"), "infra/relay/test/http");
+    assert.strictEqual(
+      mirroredTestDir("packages/connectors/webhook/src"),
+      "packages/connectors/webhook/test",
+    );
+    assert.strictEqual(
+      mirroredTestDir("packages/issue-trackers/linear/src/server"),
+      "packages/issue-trackers/linear/test/server",
+    );
+    assert.strictEqual(
+      mirroredTestDir("packages/providers/pi/src/server/protocol"),
+      "packages/providers/pi/test/server/protocol",
+    );
+    assert.strictEqual(
+      mirroredTestDir("packages/secret-providers/onepassword/src/server"),
+      "packages/secret-providers/onepassword/test/server",
+    );
+    assert.strictEqual(
+      mirroredTestDir("packages/source-control/github/src/server"),
+      "packages/source-control/github/test/server",
+    );
+    assert.strictEqual(mirroredTestDir("packages/providers/pi/test/server"), undefined);
+    assert.strictEqual(mirroredTestDir("packages/providers/src"), undefined);
     assert.strictEqual(mirroredTestDir("apps/server/test/exodus/main"), undefined);
     assert.strictEqual(mirroredTestDir("scripts/ci"), undefined);
   });

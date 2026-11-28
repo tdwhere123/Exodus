@@ -46,7 +46,7 @@
     },
     {
       "id": "provider-pi",
-      "root": "packages/provider-pi/src",
+      "root": "packages/providers/pi/src",
       "includeTests": false,
       "checkRuntime": true,
       "checkType": true,
@@ -55,7 +55,7 @@
     },
     {
       "id": "provider-core",
-      "root": "packages/provider-core/src",
+      "root": "packages/providers/core/src",
       "includeTests": false,
       "checkRuntime": true,
       "checkType": true,
@@ -181,7 +181,7 @@
     },
     {
       "id": "backend-combined",
-      "roots": ["apps/server/src", "packages/provider-core/src", "packages/provider-pi/src"],
+      "roots": ["apps/server/src", "packages/providers/core/src", "packages/providers/pi/src"],
       "includeTests": false,
       "checkRuntime": true,
       "checkType": true,
@@ -342,13 +342,21 @@
     }
   ],
   "testkitIsolation": {
-    "productionRoots": ["apps/*/src", "packages/*/src", "packages/connectors/*/src"],
+    "productionRoots": [
+      "apps/*/src",
+      "packages/*/src",
+      "packages/connectors/*/src",
+      "packages/issue-trackers/*/src",
+      "packages/providers/*/src",
+      "packages/secret-providers/*/src",
+      "packages/source-control/*/src"
+    ],
     "testkitMatchers": [
       "**/testkit/**",
       "**/testkit.*",
       "**/*.testkit.*",
-      "packages/provider-testing/**",
-      "packages/source-control-testing/**"
+      "packages/providers/testing/**",
+      "packages/source-control/testing/**"
     ],
     "allowedImports": []
   },
@@ -362,7 +370,7 @@
     {
       "id": "pluggable-providers-no-agent-provider-deps",
       "description": "Source control and secret providers must not depend on agent provider packages",
-      "packages": ["packages/source-control-*", "packages/secret-provider-*"],
+      "packages": ["packages/source-control/*", "packages/secret-providers/*"],
       "forbiddenDependencies": ["@exodus/provider-core", "@exodus/provider-pi"],
       "includeDevDependencies": false,
       "allowedPackages": []
@@ -372,7 +380,15 @@
     {
       "id": "no-do-it-or-generated-imports",
       "description": "Product code must not import .do-it docs or generated/workspace-internal directories",
-      "from": ["apps/*/src/**", "packages/*/src/**", "packages/connectors/*/src/**"],
+      "from": [
+        "apps/*/src/**",
+        "packages/*/src/**",
+        "packages/connectors/*/src/**",
+        "packages/issue-trackers/*/src/**",
+        "packages/providers/*/src/**",
+        "packages/secret-providers/*/src/**",
+        "packages/source-control/*/src/**"
+      ],
       "includeTests": true,
       "forbidSpecifiers": ["(?:^|/)\\.do-it(?:/|$)"],
       "forbidTargetPaths": [
@@ -401,7 +417,7 @@
     {
       "id": "pluggable-no-provider-imports",
       "description": "Source control and secret providers must not import provider-core or provider-pi",
-      "from": ["packages/source-control-*/src/**", "packages/secret-provider-*/src/**"],
+      "from": ["packages/source-control/*/src/**", "packages/secret-providers/*/src/**"],
       "includeTests": false,
       "forbidTargetPackages": ["@exodus/provider-core", "@exodus/provider-pi"],
       "allowedEdges": []
@@ -409,13 +425,13 @@
     {
       "id": "shared-forge-definitions-pure",
       "description": "Shared forge definitions load on server and all clients and must stay free of UI/server modules",
-      "from": ["packages/source-control-*/src/shared/**"],
+      "from": ["packages/source-control/*/src/shared/**"],
       "includeTests": false,
       "forbidSpecifiers": ["^react(?:$|/|-)", "^expo(?:$|/|-)", "^lucide-react$"],
       "forbidTargetPackages": ["@exodus/client-runtime"],
       "forbidTargetPaths": [
-        "packages/source-control-*/src/client/**",
-        "packages/source-control-*/src/server/**"
+        "packages/source-control/*/src/client/**",
+        "packages/source-control/*/src/server/**"
       ],
       "allowedEdges": []
     },
@@ -692,13 +708,21 @@
     {
       "id": "no-direct-concrete-driver-imports",
       "description": "Concrete provider, source-control, secret, issue-tracker, and observation-connector drivers may only be imported at composition/drivers, composition/connectors, definitions registries, or within their own package",
-      "from": ["apps/*/src/**", "packages/*/src/**", "packages/connectors/*/src/**"],
+      "from": [
+        "apps/*/src/**",
+        "packages/*/src/**",
+        "packages/connectors/*/src/**",
+        "packages/issue-trackers/*/src/**",
+        "packages/providers/*/src/**",
+        "packages/secret-providers/*/src/**",
+        "packages/source-control/*/src/**"
+      ],
       "excludeFrom": [
         "apps/server/src/composition/drivers/**",
         "apps/server/src/composition/connectors/**",
         "packages/client-runtime/src/execution/provider/providerClients.ts",
-        "packages/secret-provider-definitions/src/**",
-        "packages/source-control-definitions/src/**"
+        "packages/secret-providers/definitions/src/**",
+        "packages/source-control/definitions/src/**"
       ],
       "allowSamePackageSelfImport": true,
       "includeTests": false,
@@ -715,7 +739,10 @@
         "@exodus/connector-*"
       ],
       "forbidTargetPaths": [
-        "packages/{provider-pi,source-control-github,source-control-gitlab,source-control-bitbucket,source-control-forgejo,source-control-azure-devops,secret-provider-onepassword,issue-tracker-linear}/**",
+        "packages/providers/pi/**",
+        "packages/source-control/{github,gitlab,bitbucket,forgejo,azure-devops}/**",
+        "packages/secret-providers/onepassword/**",
+        "packages/issue-trackers/linear/**",
         "packages/connectors/*/**"
       ],
       "allowedEdges": []
@@ -767,7 +794,16 @@
     "packages/client-runtime/src/operations"
   ],
   "sizeBudgets": {
-    "roots": ["apps/*/src", "packages/*/src", "packages/connectors/*/src", "scripts"],
+    "roots": [
+      "apps/*/src",
+      "packages/*/src",
+      "packages/connectors/*/src",
+      "packages/issue-trackers/*/src",
+      "packages/providers/*/src",
+      "packages/secret-providers/*/src",
+      "packages/source-control/*/src",
+      "scripts"
+    ],
     "excludePaths": ["**/*.graphql.ts", "**/*.gen.ts", "**/*.gen.tsx"],
     "softWarningLines": 500,
     "hardMaxLines": 800,
@@ -958,21 +994,21 @@
       "packages/client-runtime/src/workspace/device/stream/stream.ts": 1493,
       "packages/client-runtime/src/workspace/source-control/forge/githubEmojiAliases.ts": 1917,
       "packages/client-runtime/src/workspace/source-control/pull-request/state/pullRequests.ts": 1581,
-      "packages/provider-core/src/server/adapter/ProviderAdapter.ts": 865,
-      "packages/provider-core/src/server/maintenance/maintenanceResolver.ts": 1442,
-      "packages/source-control-azure-devops/src/server/AzureDevOpsIssueTracker.ts": 1042,
-      "packages/source-control-azure-devops/src/server/AzureDevOpsPullRequestCli.ts": 879,
-      "packages/source-control-bitbucket/src/server/BitbucketApi.ts": 1262,
-      "packages/source-control-bitbucket/src/server/BitbucketPullRequestApi.ts": 879,
-      "packages/source-control-core/src/shared/definition.ts": 972,
-      "packages/source-control-github/src/server/GitHubPullRequestApi.ts": 3308,
-      "packages/source-control-github/src/server/GitHubPullRequestProvider.ts": 820,
-      "packages/source-control-github/src/server/GitHubSourceControlProvider.ts": 1237,
-      "packages/source-control-github/src/server/gitHubPullRequestJson.ts": 2006,
-      "packages/source-control-gitlab/src/server/GitLabCli.ts": 867,
-      "packages/source-control-gitlab/src/server/GitLabIssueTracker.ts": 810,
-      "packages/source-control-gitlab/src/server/GitLabPullRequestCli.ts": 3073,
-      "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.ts": 2316,
+      "packages/providers/core/src/server/adapter/ProviderAdapter.ts": 865,
+      "packages/providers/core/src/server/maintenance/maintenanceResolver.ts": 1442,
+      "packages/source-control/azure-devops/src/server/AzureDevOpsIssueTracker.ts": 1042,
+      "packages/source-control/azure-devops/src/server/AzureDevOpsPullRequestCli.ts": 879,
+      "packages/source-control/bitbucket/src/server/BitbucketApi.ts": 1262,
+      "packages/source-control/bitbucket/src/server/BitbucketPullRequestApi.ts": 879,
+      "packages/source-control/core/src/shared/definition.ts": 972,
+      "packages/source-control/github/src/server/GitHubPullRequestApi.ts": 3308,
+      "packages/source-control/github/src/server/GitHubPullRequestProvider.ts": 820,
+      "packages/source-control/github/src/server/GitHubSourceControlProvider.ts": 1237,
+      "packages/source-control/github/src/server/gitHubPullRequestJson.ts": 2006,
+      "packages/source-control/gitlab/src/server/GitLabCli.ts": 867,
+      "packages/source-control/gitlab/src/server/GitLabIssueTracker.ts": 810,
+      "packages/source-control/gitlab/src/server/GitLabPullRequestCli.ts": 3073,
+      "packages/source-control/gitlab/src/server/gitLabMergeRequestJson.ts": 2316,
       "packages/ssh/src/tunnel.ts": 2285,
       "scripts/lib/third-party-licenses.ts": 1072,
       "packages/shared/src/persistence/nodeSqliteClient.ts": 1153,
@@ -987,7 +1023,16 @@
     }
   },
   "siblingBudgets": {
-    "roots": ["apps/*/src", "packages/*/src", "packages/connectors/*/src", "scripts"],
+    "roots": [
+      "apps/*/src",
+      "packages/*/src",
+      "packages/connectors/*/src",
+      "packages/issue-trackers/*/src",
+      "packages/providers/*/src",
+      "packages/secret-providers/*/src",
+      "packages/source-control/*/src",
+      "scripts"
+    ],
     "excludePaths": ["**/*.graphql.ts", "**/*.gen.ts", "**/*.gen.tsx"],
     "softWarningSiblings": 10,
     "hardMaxSiblings": 12,
@@ -1041,13 +1086,22 @@
       "apps/web/src/routes": 47,
       "apps/web/src/speech": 16,
       "apps/web/src/state": 60,
-      "packages/source-control-azure-devops/src/server": 13,
-      "packages/source-control-github/src/server": 26,
+      "packages/source-control/azure-devops/src/server": 13,
+      "packages/source-control/github/src/server": 26,
       "scripts/lib": 20
     }
   },
   "privateBarrels": {
-    "roots": ["apps/*/src", "packages/*/src", "packages/connectors/*/src", "scripts"],
+    "roots": [
+      "apps/*/src",
+      "packages/*/src",
+      "packages/connectors/*/src",
+      "packages/issue-trackers/*/src",
+      "packages/providers/*/src",
+      "packages/secret-providers/*/src",
+      "packages/source-control/*/src",
+      "scripts"
+    ],
     "allowedBarrels": ["apps/web/src/environments/primary/index.ts"]
   },
   "functionBudgets": {
@@ -1064,8 +1118,8 @@
       "apps/server/src/transport/mcp",
       "apps/server/src/work",
       "apps/server/src/workspace/source-control/pull-request",
-      "packages/provider-pi/src/server",
-      "packages/provider-core/src/server"
+      "packages/providers/pi/src/server",
+      "packages/providers/core/src/server"
     ],
     "softWarningLines": 80,
     "hardMaxLines": 120,
@@ -1276,13 +1330,13 @@
       "apps/server/src/workspace/source-control/pull-request/observation/pullRequestWatchEvaluation.ts#evaluatePullRequestWatch": 250,
       "apps/server/src/workspace/source-control/pull-request/review/PullRequestReviewGuideService.ts#PullRequestReviewGuideService.checkoutHead": 179,
       "apps/server/src/workspace/source-control/pull-request/review/pullRequestViewedFiles.ts#make": 182,
-      "packages/provider-core/src/server/catalog/managedProvider.ts#makeManagedServerProvider": 423,
-      "packages/provider-core/src/server/maintenance/maintenanceResolver.ts#resolvePackageManagedProviderMaintenance": 200,
-      "packages/provider-pi/src/server/driver.ts#PiDriver.create": 148,
-      "packages/provider-pi/src/server/protocol/rpc.ts#makePiRpcConnection": 263,
-      "packages/provider-pi/src/server/session/connection.ts#preparePiSessionConnection": 200,
-      "packages/provider-pi/src/server/session/status.ts#checkPiProviderStatus": 177,
-      "packages/provider-pi/src/server/session/textGeneration.ts#makePiTextGeneration": 160
+      "packages/providers/core/src/server/catalog/managedProvider.ts#makeManagedServerProvider": 423,
+      "packages/providers/core/src/server/maintenance/maintenanceResolver.ts#resolvePackageManagedProviderMaintenance": 200,
+      "packages/providers/pi/src/server/driver.ts#PiDriver.create": 148,
+      "packages/providers/pi/src/server/protocol/rpc.ts#makePiRpcConnection": 263,
+      "packages/providers/pi/src/server/session/connection.ts#preparePiSessionConnection": 200,
+      "packages/providers/pi/src/server/session/status.ts#checkPiProviderStatus": 177,
+      "packages/providers/pi/src/server/session/textGeneration.ts#makePiTextGeneration": 160
     }
   },
   "rootFileAllowlists": [
@@ -1651,8 +1705,8 @@
         "paths": [
           "apps/server/src/transport/mcp/**",
           "apps/server/src/execution/engine/**",
-          "packages/provider-pi/**",
-          "packages/provider-core/**",
+          "packages/providers/pi/**",
+          "packages/providers/core/**",
           "packages/contracts/**",
           "packages/client-runtime/**",
           "evals/**"
@@ -1675,8 +1729,8 @@
       "scopes": [
         "packages/contracts/**",
         "packages/shared/**",
-        "packages/source-control-*",
-        "packages/secret-provider-onepassword",
+        "packages/source-control/*",
+        "packages/secret-providers/onepassword",
         "packages/ssh/**"
       ],
       "ownerCard": "B4R3",
@@ -1695,8 +1749,8 @@
     "legacyServerMonoliths": {
       "scopes": [
         "apps/server/src/**",
-        "packages/provider-core/src/**",
-        "packages/provider-pi/src/**"
+        "packages/providers/core/src/**",
+        "packages/providers/pi/src/**"
       ],
       "ownerCard": "post-B4R2-incremental",
       "retirementGate": "Incremental server and provider monolith decomposition and MCP registry decoupling"

@@ -64,15 +64,15 @@ export const isTestOrFixturePath = (relPath) =>
   TEST_SUFFIX_RE.test(relPath) ||
   TEST_SEGMENT_RE.test(relPath) ||
   TESTKIT_BASENAME_RE.test(relPath) ||
-  relPath.startsWith("packages/provider-testing/") ||
-  relPath.startsWith("packages/source-control-testing/");
+  relPath.startsWith("packages/providers/testing/") ||
+  relPath.startsWith("packages/source-control/testing/");
 
 export const isTestkitPath = (relPath) =>
   TESTKIT_SUFFIX_RE.test(relPath) ||
   TESTKIT_SEGMENT_RE.test(relPath) ||
   TESTKIT_BASENAME_RE.test(relPath) ||
-  relPath.startsWith("packages/provider-testing/") ||
-  relPath.startsWith("packages/source-control-testing/");
+  relPath.startsWith("packages/providers/testing/") ||
+  relPath.startsWith("packages/source-control/testing/");
 
 export const isGeneratedCodePath = (relPath) => GENERATED_FILE_RE.test(relPath);
 

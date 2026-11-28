@@ -5,6 +5,10 @@ packages:
   - oxlint-plugin-exodus
   - packages/*
   - packages/connectors/*
+  - packages/issue-trackers/*
+  - packages/providers/*
+  - packages/secret-providers/*
+  - packages/source-control/*
   - scripts
 
 # Successor to onlyBuiltDependencies/ignoredBuiltDependencies (pnpm 11+).

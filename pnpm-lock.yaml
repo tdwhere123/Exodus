@@ -826,37 +826,37 @@ importers:
         version: link:../../packages/connectors/webhook
       '@exodus/issue-tracker-linear':
         specifier: workspace:*
-        version: link:../../packages/issue-tracker-linear
+        version: link:../../packages/issue-trackers/linear
       '@exodus/observation-core':
         specifier: workspace:*
         version: link:../../packages/observation-core
       '@exodus/provider-core':
         specifier: workspace:*
-        version: link:../../packages/provider-core
+        version: link:../../packages/providers/core
       '@exodus/provider-pi':
         specifier: workspace:*
-        version: link:../../packages/provider-pi
+        version: link:../../packages/providers/pi
       '@exodus/source-control-azure-devops':
         specifier: workspace:*
-        version: link:../../packages/source-control-azure-devops
+        version: link:../../packages/source-control/azure-devops
       '@exodus/source-control-bitbucket':
         specifier: workspace:*
-        version: link:../../packages/source-control-bitbucket
+        version: link:../../packages/source-control/bitbucket
       '@exodus/source-control-core':
         specifier: workspace:*
-        version: link:../../packages/source-control-core
+        version: link:../../packages/source-control/core
       '@exodus/source-control-definitions':
         specifier: workspace:*
-        version: link:../../packages/source-control-definitions
+        version: link:../../packages/source-control/definitions
       '@exodus/source-control-forgejo':
         specifier: workspace:*
-        version: link:../../packages/source-control-forgejo
+        version: link:../../packages/source-control/forgejo
       '@exodus/source-control-github':
         specifier: workspace:*
-        version: link:../../packages/source-control-github
+        version: link:../../packages/source-control/github
       '@exodus/source-control-gitlab':
         specifier: workspace:*
-        version: link:../../packages/source-control-gitlab
+        version: link:../../packages/source-control/gitlab
       '@ff-labs/fff-node':
         specifier: 0.11.0
         version: 0.11.0(patch_hash=93f62a76399b435a76588b2bef237db0a1e85880c1ac0d0759c416e9cc579252)
@@ -914,22 +914,22 @@ importers:
         version: link:../../packages/contracts
       '@exodus/provider-testing':
         specifier: workspace:*
-        version: link:../../packages/provider-testing
+        version: link:../../packages/providers/testing
       '@exodus/secret-provider-core':
         specifier: workspace:*
-        version: link:../../packages/secret-provider-core
+        version: link:../../packages/secret-providers/core
       '@exodus/secret-provider-definitions':
         specifier: workspace:*
-        version: link:../../packages/secret-provider-definitions
+        version: link:../../packages/secret-providers/definitions
       '@exodus/secret-provider-onepassword':
         specifier: workspace:*
-        version: link:../../packages/secret-provider-onepassword
+        version: link:../../packages/secret-providers/onepassword
       '@exodus/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       '@exodus/source-control-testing':
         specifier: workspace:*
-        version: link:../../packages/source-control-testing
+        version: link:../../packages/source-control/testing
       '@exodus/ssh':
         specifier: workspace:*
         version: link:../../packages/ssh
@@ -1013,10 +1013,10 @@ importers:
         version: link:../../packages/contracts
       '@exodus/provider-core':
         specifier: workspace:*
-        version: link:../../packages/provider-core
+        version: link:../../packages/providers/core
       '@exodus/secret-provider-definitions':
         specifier: workspace:*
-        version: link:../../packages/secret-provider-definitions
+        version: link:../../packages/secret-providers/definitions
       '@exodus/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -1251,10 +1251,10 @@ importers:
         version: link:../packages/contracts
       '@exodus/provider-core':
         specifier: workspace:*
-        version: link:../packages/provider-core
+        version: link:../packages/providers/core
       '@exodus/provider-pi':
         specifier: workspace:*
-        version: link:../packages/provider-pi
+        version: link:../packages/providers/pi
       '@exodus/shared':
         specifier: workspace:*
         version: link:../packages/shared
@@ -1377,22 +1377,22 @@ importers:
         version: link:../contracts
       '@exodus/provider-core':
         specifier: workspace:*
-        version: link:../provider-core
+        version: link:../providers/core
       '@exodus/provider-pi':
         specifier: workspace:*
-        version: link:../provider-pi
+        version: link:../providers/pi
       '@exodus/secret-provider-definitions':
         specifier: workspace:*
-        version: link:../secret-provider-definitions
+        version: link:../secret-providers/definitions
       '@exodus/shared':
         specifier: workspace:*
         version: link:../shared
       '@exodus/source-control-core':
         specifier: workspace:*
-        version: link:../source-control-core
+        version: link:../source-control/core
       '@exodus/source-control-definitions':
         specifier: workspace:*
-        version: link:../source-control-definitions
+        version: link:../source-control/definitions
       '@pierre/diffs':
         specifier: 1.7.0-beta.4
         version: 1.7.0-beta.4(patch_hash=7edcdd484a99c7ec0b2667499c4cb21d113ec9bea1f8570c0b0a030d33bbf1cd)(@shikijs/themes@4.2.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -1447,7 +1447,7 @@ importers:
         version: link:../../shared
       '@exodus/source-control-core':
         specifier: workspace:*
-        version: link:../../source-control-core
+        version: link:../../source-control/core
       effect:
         specifier: 4.1.5
         version: 4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28)
@@ -1475,7 +1475,7 @@ importers:
         version: link:../../shared
       '@exodus/source-control-core':
         specifier: workspace:*
-        version: link:../../source-control-core
+        version: link:../../source-control/core
       effect:
         specifier: 4.1.5
         version: 4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28)
@@ -1528,14 +1528,14 @@ importers:
         specifier: 1.4.0
         version: 1.4.0(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
 
-  packages/issue-tracker-linear:
+  packages/issue-trackers/linear:
     dependencies:
       '@exodus/contracts':
         specifier: workspace:*
-        version: link:../contracts
+        version: link:../../contracts
       '@exodus/source-control-core':
         specifier: workspace:*
-        version: link:../source-control-core
+        version: link:../../source-control/core
       effect:
         specifier: 4.1.5
         version: 4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28)
@@ -1575,14 +1575,14 @@ importers:
         specifier: 1.4.0
         version: 1.4.0(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
 
-  packages/provider-core:
+  packages/providers/core:
     dependencies:
       '@exodus/contracts':
         specifier: workspace:*
-        version: link:../contracts
+        version: link:../../contracts
       '@exodus/shared':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../../shared
       effect:
         specifier: 4.1.5
         version: 4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28)
@@ -1600,20 +1600,20 @@ importers:
         specifier: 1.4.0
         version: 1.4.0(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
 
-  packages/provider-pi:
+  packages/providers/pi:
     dependencies:
       '@earendil-works/pi-coding-agent':
         specifier: 1.6.0
         version: 1.6.0(@aws-sdk/credential-provider-node@3.972.98)(@smithy/signature-v4@5.7.5)(bufferutil@4.1.0)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(utf-8-validate@6.0.6)(ws@8.22.0(bufferutil@4.1.0)(utf-8-validate@6.0.6))(zod@4.6.7)
       '@exodus/contracts':
         specifier: workspace:*
-        version: link:../contracts
+        version: link:../../contracts
       '@exodus/provider-core':
         specifier: workspace:*
-        version: link:../provider-core
+        version: link:../core
       '@exodus/shared':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../../shared
       effect:
         specifier: 4.1.5
         version: 4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28)
@@ -1626,7 +1626,7 @@ importers:
         version: 4.1.5(patch_hash=dd0bf2b1ae0f63aff0d620ebc67b82d19759b3fa69a608ef85e2a5b40b4d46c5)(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(effect@4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
       '@exodus/provider-testing':
         specifier: workspace:*
-        version: link:../provider-testing
+        version: link:../testing
       '@types/node':
         specifier: 24.12.4
         version: 24.12.4
@@ -1634,20 +1634,20 @@ importers:
         specifier: 1.4.0
         version: 1.4.0(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
 
-  packages/provider-testing:
+  packages/providers/testing:
     dependencies:
       '@effect/platform-node':
         specifier: 4.1.5
         version: 4.1.5(bufferutil@4.1.0)(effect@4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28))(redis@6.2.1)(utf-8-validate@6.0.6)
       '@exodus/contracts':
         specifier: workspace:*
-        version: link:../contracts
+        version: link:../../contracts
       '@exodus/provider-core':
         specifier: workspace:*
-        version: link:../provider-core
+        version: link:../core
       '@exodus/shared':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../../shared
       effect:
         specifier: 4.1.5
         version: 4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28)
@@ -1662,11 +1662,11 @@ importers:
         specifier: 1.4.0
         version: 1.4.0(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
 
-  packages/secret-provider-core:
+  packages/secret-providers/core:
     dependencies:
       '@exodus/contracts':
         specifier: workspace:*
-        version: link:../contracts
+        version: link:../../contracts
       effect:
         specifier: 4.1.5
         version: 4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28)
@@ -1684,32 +1684,32 @@ importers:
         specifier: 1.4.0
         version: 1.4.0(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
 
-  packages/secret-provider-definitions:
+  packages/secret-providers/definitions:
     dependencies:
       '@exodus/contracts':
         specifier: workspace:*
-        version: link:../contracts
+        version: link:../../contracts
       '@exodus/secret-provider-core':
         specifier: workspace:*
-        version: link:../secret-provider-core
+        version: link:../core
       '@exodus/secret-provider-onepassword':
         specifier: workspace:*
-        version: link:../secret-provider-onepassword
+        version: link:../onepassword
       effect:
         specifier: 4.1.5
         version: 4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28)
 
-  packages/secret-provider-onepassword:
+  packages/secret-providers/onepassword:
     dependencies:
       '@exodus/contracts':
         specifier: workspace:*
-        version: link:../contracts
+        version: link:../../contracts
       '@exodus/secret-provider-core':
         specifier: workspace:*
-        version: link:../secret-provider-core
+        version: link:../core
       '@exodus/shared':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../../shared
       effect:
         specifier: 4.1.5
         version: 4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28)
@@ -1821,17 +1821,17 @@ importers:
         specifier: 1.4.0
         version: 1.4.0(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
 
-  packages/source-control-azure-devops:
+  packages/source-control/azure-devops:
     dependencies:
       '@exodus/contracts':
         specifier: workspace:*
-        version: link:../contracts
+        version: link:../../contracts
       '@exodus/shared':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../../shared
       '@exodus/source-control-core':
         specifier: workspace:*
-        version: link:../source-control-core
+        version: link:../core
       diff:
         specifier: 8.0.3
         version: 8.0.3
@@ -1847,7 +1847,7 @@ importers:
         version: 4.1.5(patch_hash=dd0bf2b1ae0f63aff0d620ebc67b82d19759b3fa69a608ef85e2a5b40b4d46c5)(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(effect@4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
       '@exodus/source-control-testing':
         specifier: workspace:*
-        version: link:../source-control-testing
+        version: link:../testing
       '@types/node':
         specifier: 24.12.4
         version: 24.12.4
@@ -1855,17 +1855,17 @@ importers:
         specifier: 1.4.0
         version: 1.4.0(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
 
-  packages/source-control-bitbucket:
+  packages/source-control/bitbucket:
     dependencies:
       '@exodus/contracts':
         specifier: workspace:*
-        version: link:../contracts
+        version: link:../../contracts
       '@exodus/shared':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../../shared
       '@exodus/source-control-core':
         specifier: workspace:*
-        version: link:../source-control-core
+        version: link:../core
       effect:
         specifier: 4.1.5
         version: 4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28)
@@ -1878,7 +1878,7 @@ importers:
         version: 4.1.5(patch_hash=dd0bf2b1ae0f63aff0d620ebc67b82d19759b3fa69a608ef85e2a5b40b4d46c5)(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(effect@4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
       '@exodus/source-control-testing':
         specifier: workspace:*
-        version: link:../source-control-testing
+        version: link:../testing
       '@types/node':
         specifier: 24.12.4
         version: 24.12.4
@@ -1886,14 +1886,14 @@ importers:
         specifier: 1.4.0
         version: 1.4.0(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
 
-  packages/source-control-core:
+  packages/source-control/core:
     dependencies:
       '@exodus/contracts':
         specifier: workspace:*
-        version: link:../contracts
+        version: link:../../contracts
       '@exodus/shared':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../../shared
       effect:
         specifier: 4.1.5
         version: 4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28)
@@ -1908,44 +1908,44 @@ importers:
         specifier: 1.4.0
         version: 1.4.0(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
 
-  packages/source-control-definitions:
+  packages/source-control/definitions:
     dependencies:
       '@exodus/contracts':
         specifier: workspace:*
-        version: link:../contracts
+        version: link:../../contracts
       '@exodus/issue-tracker-linear':
         specifier: workspace:*
-        version: link:../issue-tracker-linear
+        version: link:../../issue-trackers/linear
       '@exodus/source-control-azure-devops':
         specifier: workspace:*
-        version: link:../source-control-azure-devops
+        version: link:../azure-devops
       '@exodus/source-control-bitbucket':
         specifier: workspace:*
-        version: link:../source-control-bitbucket
+        version: link:../bitbucket
       '@exodus/source-control-core':
         specifier: workspace:*
-        version: link:../source-control-core
+        version: link:../core
       '@exodus/source-control-forgejo':
         specifier: workspace:*
-        version: link:../source-control-forgejo
+        version: link:../forgejo
       '@exodus/source-control-github':
         specifier: workspace:*
-        version: link:../source-control-github
+        version: link:../github
       '@exodus/source-control-gitlab':
         specifier: workspace:*
-        version: link:../source-control-gitlab
+        version: link:../gitlab
 
-  packages/source-control-forgejo:
+  packages/source-control/forgejo:
     dependencies:
       '@exodus/contracts':
         specifier: workspace:*
-        version: link:../contracts
+        version: link:../../contracts
       '@exodus/shared':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../../shared
       '@exodus/source-control-core':
         specifier: workspace:*
-        version: link:../source-control-core
+        version: link:../core
       effect:
         specifier: 4.1.5
         version: 4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28)
@@ -1958,7 +1958,7 @@ importers:
         version: 4.1.5(patch_hash=dd0bf2b1ae0f63aff0d620ebc67b82d19759b3fa69a608ef85e2a5b40b4d46c5)(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(effect@4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
       '@exodus/source-control-testing':
         specifier: workspace:*
-        version: link:../source-control-testing
+        version: link:../testing
       '@types/node':
         specifier: 24.12.4
         version: 24.12.4
@@ -1966,20 +1966,20 @@ importers:
         specifier: 1.4.0
         version: 1.4.0(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
 
-  packages/source-control-github:
+  packages/source-control/github:
     dependencies:
       '@effect/platform-node':
         specifier: 4.1.5
         version: 4.1.5(bufferutil@4.1.0)(effect@4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28))(redis@6.2.1)(utf-8-validate@6.0.6)
       '@exodus/contracts':
         specifier: workspace:*
-        version: link:../contracts
+        version: link:../../contracts
       '@exodus/shared':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../../shared
       '@exodus/source-control-core':
         specifier: workspace:*
-        version: link:../source-control-core
+        version: link:../core
       effect:
         specifier: 4.1.5
         version: 4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28)
@@ -1995,7 +1995,7 @@ importers:
         version: 4.1.5(patch_hash=dd0bf2b1ae0f63aff0d620ebc67b82d19759b3fa69a608ef85e2a5b40b4d46c5)(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(effect@4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
       '@exodus/source-control-testing':
         specifier: workspace:*
-        version: link:../source-control-testing
+        version: link:../testing
       '@types/node':
         specifier: 24.12.4
         version: 24.12.4
@@ -2003,17 +2003,17 @@ importers:
         specifier: 1.4.0
         version: 1.4.0(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
 
-  packages/source-control-gitlab:
+  packages/source-control/gitlab:
     dependencies:
       '@exodus/contracts':
         specifier: workspace:*
-        version: link:../contracts
+        version: link:../../contracts
       '@exodus/shared':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../../shared
       '@exodus/source-control-core':
         specifier: workspace:*
-        version: link:../source-control-core
+        version: link:../core
       effect:
         specifier: 4.1.5
         version: 4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28)
@@ -2026,7 +2026,7 @@ importers:
         version: 4.1.5(patch_hash=dd0bf2b1ae0f63aff0d620ebc67b82d19759b3fa69a608ef85e2a5b40b4d46c5)(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(effect@4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
       '@exodus/source-control-testing':
         specifier: workspace:*
-        version: link:../source-control-testing
+        version: link:../testing
       '@types/node':
         specifier: 24.12.4
         version: 24.12.4
@@ -2034,20 +2034,20 @@ importers:
         specifier: 1.4.0
         version: 1.4.0(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
 
-  packages/source-control-testing:
+  packages/source-control/testing:
     dependencies:
       '@effect/platform-node':
         specifier: 4.1.5
         version: 4.1.5(bufferutil@4.1.0)(effect@4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28))(redis@6.2.1)(utf-8-validate@6.0.6)
       '@exodus/contracts':
         specifier: workspace:*
-        version: link:../contracts
+        version: link:../../contracts
       '@exodus/shared':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../../shared
       '@exodus/source-control-core':
         specifier: workspace:*
-        version: link:../source-control-core
+        version: link:../core
       effect:
         specifier: 4.1.5
         version: 4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28)

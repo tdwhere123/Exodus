@@ -182,7 +182,7 @@ export default defineConfig({
       "*.tsbuildinfo",
       "**/routeTree.gen.ts",
       "**/*.graphql.ts",
-      "packages/source-control-github/schema/**",
+      "packages/source-control/github/schema/**",
       "apps/server/schema/**",
       "apps/mobile/android/**",
       "apps/mobile/ios/**",
@@ -214,7 +214,7 @@ export default defineConfig({
       "*.tsbuildinfo",
       "**/routeTree.gen.ts",
       "**/*.graphql.ts",
-      "packages/source-control-github/schema/**",
+      "packages/source-control/github/schema/**",
       "apps/server/schema/**",
       "apps/mobile/android/**",
       "apps/mobile/ios/**",
@@ -322,7 +322,7 @@ export default defineConfig({
         files: [
           "**/*.{test,spec,testkit}.{ts,tsx}",
           "**/{test,tests,testkit,testing,fixtures,integration}/**",
-          "packages/provider-testing/**",
+          "packages/providers/testing/**",
         ],
         rules: { "exodus/prefer-effect-fn": "off" },
       },
@@ -425,7 +425,7 @@ export default defineConfig({
       {
         // The server and every client load a forge's shared definition, so a UI runtime
         // imported there would break the server; client-only forge code goes in `src/client/`.
-        files: ["packages/source-control-*/src/shared/**"],
+        files: ["packages/source-control/*/src/shared/**"],
         rules: {
           "eslint/no-restricted-imports": [
             "error",
@@ -460,7 +460,7 @@ export default defineConfig({
         },
       },
       {
-        files: ["apps/server/src/**", "packages/source-control-*/src/server/**"],
+        files: ["apps/server/src/**", "packages/source-control/*/src/server/**"],
         rules: {
           "eslint/no-restricted-imports": [
             "error",

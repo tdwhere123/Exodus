@@ -8,7 +8,7 @@ async function collectFirstPartyPackageRoots(): Promise<Set<string>> {
   const repo = await NodeFSP.realpath(NodePath.resolve(import.meta.dirname, "../../.."));
   const roots = new Set<string>();
   for await (const relative of NodeFSP.glob(
-    "{package.json,evals/package.json,scripts/package.json,oxlint-plugin-exodus/package.json,apps/*/package.json,packages/*/package.json,packages/connectors/*/package.json,infra/*/package.json}",
+    "{package.json,evals/package.json,scripts/package.json,oxlint-plugin-exodus/package.json,apps/*/package.json,packages/*/package.json,packages/connectors/*/package.json,packages/issue-trackers/*/package.json,packages/providers/*/package.json,packages/secret-providers/*/package.json,packages/source-control/*/package.json,infra/*/package.json}",
     { cwd: repo },
   )) {
     const manifest = NodePath.join(repo, relative);

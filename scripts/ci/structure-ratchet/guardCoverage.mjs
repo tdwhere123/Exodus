@@ -1,7 +1,49 @@
+import { expandBraces } from "../structureGlobs.mjs";
 import { cycleRoots, matchesExternalPrefix } from "../structureRules.mjs";
 import { regexPreservesPattern } from "../structureNaming.mjs";
 
 const DEFAULT_TESTKIT_PRODUCTION_ROOTS = ["apps/*/src", "packages/*/src"];
+
+const FLAT_PACKAGE_RELOCATIONS = [
+  ["packages/issue-tracker-linear", "packages/issue-trackers/linear"],
+  ["packages/issue-tracker-*", "packages/issue-trackers/*"],
+  ["packages/provider-core", "packages/providers/core"],
+  ["packages/provider-pi", "packages/providers/pi"],
+  ["packages/provider-testing", "packages/providers/testing"],
+  ["packages/provider-*", "packages/providers/*"],
+  ["packages/secret-provider-core", "packages/secret-providers/core"],
+  ["packages/secret-provider-definitions", "packages/secret-providers/definitions"],
+  ["packages/secret-provider-onepassword", "packages/secret-providers/onepassword"],
+  ["packages/secret-provider-*", "packages/secret-providers/*"],
+  ["packages/source-control-azure-devops", "packages/source-control/azure-devops"],
+  ["packages/source-control-bitbucket", "packages/source-control/bitbucket"],
+  ["packages/source-control-core", "packages/source-control/core"],
+  ["packages/source-control-definitions", "packages/source-control/definitions"],
+  ["packages/source-control-forgejo", "packages/source-control/forgejo"],
+  ["packages/source-control-github", "packages/source-control/github"],
+  ["packages/source-control-gitlab", "packages/source-control/gitlab"],
+  ["packages/source-control-testing", "packages/source-control/testing"],
+  ["packages/source-control-*", "packages/source-control/*"],
+];
+
+const relocateFlatPackageEntry = (entry) => {
+  if (typeof entry !== "string") return entry;
+  for (const [oldPrefix, newPrefix] of FLAT_PACKAGE_RELOCATIONS) {
+    if (entry === oldPrefix) return newPrefix;
+    if (entry.startsWith(`${oldPrefix}/`)) {
+      return `${newPrefix}${entry.slice(oldPrefix.length)}`;
+    }
+  }
+  return entry;
+};
+
+const expandPatternList = (values) =>
+  Array.isArray(values)
+    ? values.flatMap((entry) => (typeof entry === "string" ? expandBraces(entry) : [entry]))
+    : values;
+
+const relocateBeforePatterns = (values) =>
+  Array.isArray(values) ? expandPatternList(values).map(relocateFlatPackageEntry) : values;
 
 export const isPlainObject = (value) =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -28,8 +70,10 @@ const checkBudgetSection = (report, before, after, section, defaultLimit) => {
     report(section);
     return;
   }
-  if (!preservesRoots(before.roots, after.roots)) report(`${section}.roots`);
-  if (!containsAll(before.excludePaths, after.excludePaths)) report(`${section}.excludePaths`);
+  if (!preservesRoots(relocateBeforePatterns(before.roots), expandPatternList(after.roots)))
+    report(`${section}.roots`);
+  if (!containsAll(relocateBeforePatterns(before.excludePaths), expandPatternList(after.excludePaths)))
+    report(`${section}.excludePaths`);
   if (defaultLimit !== null) {
     const limit = after.hardMaxLines ?? defaultLimit;
     if (!Number.isFinite(limit) || limit > (before.hardMaxLines ?? defaultLimit)) {
@@ -44,9 +88,11 @@ const checkSiblingBudgets = (report, before, after) => {
     report("siblingBudgets");
     return;
   }
-  if (!preservesRoots(before.roots, after.roots)) report("siblingBudgets.roots");
+  if (!preservesRoots(relocateBeforePatterns(before.roots), expandPatternList(after.roots)))
+    report("siblingBudgets.roots");
   for (const field of ["excludePaths", "excludeDirectories"]) {
-    if (!containsAll(before[field], after[field])) report(`siblingBudgets.${field}`);
+    if (!containsAll(relocateBeforePatterns(before[field]), expandPatternList(after[field])))
+      report(`siblingBudgets.${field}`);
   }
   for (const [field, fallback] of [
     ["hardMaxSiblings", 12],
@@ -70,14 +116,22 @@ const checkTestkitIsolation = (report, beforeTestkit, afterTestkit) => {
   const prodRootsPreserved =
     beforeProdRoots === undefined
       ? containsAll(
-          afterTestkit.productionRoots ?? DEFAULT_TESTKIT_PRODUCTION_ROOTS,
+          expandPatternList(afterTestkit.productionRoots ?? DEFAULT_TESTKIT_PRODUCTION_ROOTS),
           DEFAULT_TESTKIT_PRODUCTION_ROOTS,
         )
       : !beforeProdRoots.length ||
         (Array.isArray(afterTestkit.productionRoots) &&
-          containsAll(afterTestkit.productionRoots, beforeProdRoots));
+          containsAll(
+            expandPatternList(afterTestkit.productionRoots),
+            relocateBeforePatterns(beforeProdRoots),
+          ));
   if (!prodRootsPreserved) report("testkitIsolation.productionRoots");
-  if (!containsAll(afterTestkit.testkitMatchers, beforeTestkit.testkitMatchers)) {
+  if (
+    !containsAll(
+      expandPatternList(afterTestkit.testkitMatchers),
+      relocateBeforePatterns(beforeTestkit.testkitMatchers),
+    )
+  ) {
     report("testkitIsolation.testkitMatchers");
   }
 };
@@ -90,7 +144,8 @@ const checkBannedDirectories = (report, before, after) => {
   }
   if (!preservesRoots(before.roots, after.roots)) report("bannedDirectories.roots");
   for (const field of ["excludeDirectories", "excludePaths"]) {
-    if (!containsAll(before[field], after[field])) report(`bannedDirectories.${field}`);
+    if (!containsAll(relocateBeforePatterns(before[field]), expandPatternList(after[field])))
+      report(`bannedDirectories.${field}`);
   }
   const lower = (values) => (values ?? []).map((value) => String(value).toLowerCase());
   if (!containsAll(lower(after.bannedExactNames), lower(before.bannedExactNames))) {
@@ -191,10 +246,15 @@ const checkForbiddenIdRule = (report, beforeRule, afterRule) => {
   if (!beforeRule.codeOnly && afterRule.codeOnly) fail("codeOnly");
   if (beforeRule.includeTests !== false && afterRule.includeTests === false) fail("includeTests");
   for (const field of ["paths", "roots", "include"]) {
-    if (!preservesRoots(beforeRule[field], afterRule[field])) fail(field);
+    if (!preservesRoots(relocateBeforePatterns(beforeRule[field]), expandPatternList(afterRule[field])))
+      fail(field);
   }
-  for (const field of ["excludePaths", "allowPaths", "ignoreLinePatterns"]) {
-    if (!containsAll(beforeRule[field], afterRule[field])) fail(field);
+  for (const field of ["excludePaths", "allowPaths"]) {
+    if (!containsAll(relocateBeforePatterns(beforeRule[field]), expandPatternList(afterRule[field])))
+      fail(field);
+  }
+  if (!containsAll(beforeRule.ignoreLinePatterns, afterRule.ignoreLinePatterns)) {
+    fail("ignoreLinePatterns");
   }
   const beforeFlags = beforeRule.flags ?? "g";
   const afterFlags = afterRule.flags ?? "g";
@@ -249,10 +309,12 @@ const checkForbiddenIds = (report, before, after) => {
     report("forbiddenIds.binaryExtensions");
   }
   for (const field of ["excludePaths", "allowPaths"]) {
-    if (!containsAll(before[field], after[field])) report(`forbiddenIds.${field}`);
+    if (!containsAll(relocateBeforePatterns(before[field]), expandPatternList(after[field])))
+      report(`forbiddenIds.${field}`);
   }
   for (const field of ["roots", "include"]) {
-    if (!preservesRoots(before[field], after[field])) report(`forbiddenIds.${field}`);
+    if (!preservesRoots(relocateBeforePatterns(before[field]), expandPatternList(after[field])))
+      report(`forbiddenIds.${field}`);
   }
   if (before.includeTests !== false && after.includeTests === false) {
     report("forbiddenIds.includeTests");
@@ -325,14 +387,17 @@ export const checkGuardCoverage = (add, basePolicy, candidatePolicy) => {
     }
   });
   compareRule("cycles", (before, after, fail) => {
-    if (!containsAll(cycleRoots(after), cycleRoots(before))) fail("roots");
+    if (!containsAll(expandPatternList(cycleRoots(after)), relocateBeforePatterns(cycleRoots(before))))
+      fail("roots");
     if (before.checkRuntime !== false && after.checkRuntime === false) fail("checkRuntime");
     for (const field of ["includeTests", "checkType"])
       if (before[field] && !after[field]) fail(field);
   });
   compareRule("packageManifestRules", (before, after, fail) => {
-    for (const field of ["packages", "forbiddenDependencies"])
-      if (!containsAll(after[field], before[field])) fail(field);
+    if (!containsAll(expandPatternList(after.packages), relocateBeforePatterns(before.packages)))
+      fail("packages");
+    if (!containsAll(after.forbiddenDependencies, before.forbiddenDependencies))
+      fail("forbiddenDependencies");
     for (const field of ["forbidRootExport", "forbidWildcardExports", "includeDevDependencies"])
       if (before[field] && !after[field]) fail(field);
   });
@@ -342,16 +407,14 @@ export const checkGuardCoverage = (add, basePolicy, candidatePolicy) => {
     if (before.checkTypeEdges !== false && after.checkTypeEdges === false) fail("checkTypeEdges");
     if (before.allowSamePackageSelfImport !== true && after.allowSamePackageSelfImport === true)
       fail("allowSamePackageSelfImport");
-    for (const field of [
-      "from",
-      "forbidSpecifiers",
-      "forbidPackageSubpathPatterns",
-      "forbidTargetPaths",
-      "forbidTargetPackages",
-    ])
+    for (const field of ["from", "forbidTargetPaths"])
+      if (!containsAll(expandPatternList(after[field]), relocateBeforePatterns(before[field])))
+        fail(field);
+    for (const field of ["forbidSpecifiers", "forbidPackageSubpathPatterns", "forbidTargetPackages"])
       if (!containsAll(after[field], before[field])) fail(field);
     for (const field of ["excludeFrom", "allowTargetPaths", "excludeTargetPaths"])
-      if (!containsAll(before[field], after[field])) fail(field);
+      if (!containsAll(relocateBeforePatterns(before[field]), expandPatternList(after[field])))
+        fail(field);
   });
   for (const [section, defaultLimit] of [
     ["sizeBudgets", 800],

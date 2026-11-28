@@ -44,7 +44,7 @@ const stepGlobNonBrace = (str, i) => {
   return i;
 };
 
-const expandBraces = (pattern) => {
+export const expandBraces = (pattern) => {
   let start = -1;
   for (let i = 0; i < pattern.length; i += 1) {
     if (pattern[i] === "{") {

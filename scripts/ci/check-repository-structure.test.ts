@@ -2390,28 +2390,29 @@ describe("CLI execution and live repository verification", () => {
     expect(disallowedImports.map(({ id }) => id).sort()).toEqual(importIds.sort());
 
     using fixture = createFixture({
-      "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
-      "packages/provider-pi/package.json": JSON.stringify({
+      "pnpm-workspace.yaml":
+        "packages:\n  - packages/*\n  - packages/connectors/*\n  - packages/providers/*\n  - packages/source-control/*\n",
+      "packages/providers/pi/package.json": JSON.stringify({
         name: "@exodus/provider-pi",
         exports: { ".": "./src/driver.ts" },
       }),
-      "packages/provider-pi/src/driver.ts": "export type Driver = string;\n",
-      "packages/source-control-github/package.json": JSON.stringify({
+      "packages/providers/pi/src/driver.ts": "export type Driver = string;\n",
+      "packages/source-control/github/package.json": JSON.stringify({
         name: "@exodus/source-control-github",
         exports: { "./server/driver": "./src/b.ts" },
       }),
-      "packages/source-control-github/src/a.ts": [
+      "packages/source-control/github/src/a.ts": [
         'import type { GitLab } from "@exodus/source-control-gitlab";',
         'import type { GitHub } from "./b.ts";',
         'import type { GitHub as Self } from "@exodus/source-control-github/server/driver";',
-        'import type { GitLab as Relative } from "../../source-control-gitlab/src/driver.ts";',
+        'import type { GitLab as Relative } from "../../gitlab/src/driver.ts";',
       ].join("\n"),
-      "packages/source-control-github/src/b.ts": "export type GitHub = string;\n",
-      "packages/source-control-gitlab/package.json": JSON.stringify({
+      "packages/source-control/github/src/b.ts": "export type GitHub = string;\n",
+      "packages/source-control/gitlab/package.json": JSON.stringify({
         name: "@exodus/source-control-gitlab",
         exports: { ".": "./src/driver.ts" },
       }),
-      "packages/source-control-gitlab/src/driver.ts": "export type GitLab = string;\n",
+      "packages/source-control/gitlab/src/driver.ts": "export type GitLab = string;\n",
       "packages/connectors/issue/src/adapter.ts":
         'import type { Driver } from "@exodus/provider-pi";\n',
       "apps/server/src/stray.ts": "export {};\n",
@@ -2431,7 +2432,7 @@ describe("CLI execution and live repository verification", () => {
       "apps/server/src/execution/provider/adapter.ts":
         'export type { Driver } from "@exodus/provider-pi";\n',
       "apps/server/src/execution/provider/relativeAdapter.ts":
-        'export type { Driver } from "../../../../../packages/provider-pi/src/driver.ts";\n',
+        'export type { Driver } from "../../../../../packages/providers/pi/src/driver.ts";\n',
       "apps/server/src/composition/drivers/adapter.ts":
         'export type { Driver } from "@exodus/provider-pi";\n',
       "apps/web/src/settings/wiring.ts":
@@ -2459,15 +2460,15 @@ describe("CLI execution and live repository verification", () => {
         ["no-target-imports-legacy", "apps/server/src/transport/ws/session.ts"],
         ["no-direct-concrete-driver-imports", "apps/server/src/execution/provider/adapter.ts"],
         ["no-direct-concrete-driver-imports", "apps/server/src/execution/provider/relativeAdapter.ts"],
-        ["no-direct-concrete-driver-imports", "packages/source-control-github/src/a.ts"],
-        ["no-direct-concrete-driver-imports", "packages/source-control-github/src/a.ts"],
+        ["no-direct-concrete-driver-imports", "packages/source-control/github/src/a.ts"],
+        ["no-direct-concrete-driver-imports", "packages/source-control/github/src/a.ts"],
         ["no-direct-concrete-driver-imports", "packages/connectors/issue/src/adapter.ts"],
         ["no-browser-server-subpaths", "apps/web/src/settings/wiring.ts"],
       ].sort(),
     );
     expect(
       report.findings
-        .filter(({ file }) => file === "packages/source-control-github/src/a.ts")
+        .filter(({ file }) => file === "packages/source-control/github/src/a.ts")
         .map(({ line }) => line),
     ).toEqual([1, 4]);
   });

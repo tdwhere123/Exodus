@@ -48,6 +48,7 @@ jobs:
             /.github/actions/ci-changes/
             /*/package.json
             /*/*/package.json
+            /*/*/*/package.json
             !/.repos/
           sparse-checkout-cone-mode: false
 
@@ -490,14 +491,14 @@ jobs:
 
       - name: Verify workspace Pi for server tests
         if: steps.changes.outputs.test_server != 'false'
-        working-directory: packages/provider-pi
+        working-directory: packages/providers/pi
         run: |
           node --input-type=module >> "$GITHUB_ENV" <<'NODE'
           import { createHash } from "node:crypto";
           import { readFileSync } from "node:fs";
           import * as Effect from "effect/Effect";
           import { resolvePinnedPiExecutable } from "./src/server/protocol/transportGuard.ts";
-          import pins from "../../pins.json" with { type: "json" };
+          import pins from "../../../pins.json" with { type: "json" };
 
           const executable = Effect.runSync(resolvePinnedPiExecutable);
           const digest = createHash("sha256").update(readFileSync(executable)).digest("hex");

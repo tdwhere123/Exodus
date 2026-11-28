@@ -124,7 +124,7 @@
               "**/testing/**/*",
               "**/fixtures/**/*",
               "**/integration/**/*",
-              "packages/provider-testing/**/*"
+              "packages/providers/testing/**/*"
             ],
             "options": { "diagnosticSeverity": { "effectFnOpportunity": "off" } }
           }

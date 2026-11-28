@@ -268,7 +268,10 @@ const override = Effect.fn("checkChanged.override")(function* (
 // continue selecting tests across both collocated and separated `test/` layouts.
 export const mirroredTestDir = (dir: string): string | undefined => {
   const normalized = dir.replaceAll("\\", "/");
-  const match = /^((?:apps|packages)\/[^/]+)\/src(\/.*)?$/.exec(normalized);
+  const match =
+    /^((?:apps|infra)\/[^/]+|packages\/(?:(?:connectors|issue-trackers|providers|secret-providers|source-control)\/[^/]+|(?!(?:connectors|issue-trackers|providers|secret-providers|source-control)\/)[^/]+))\/src(\/.*)?$/.exec(
+      normalized,
+    );
   if (!match) return undefined;
   return `${match[1]}/test${match[2] ?? ""}`;
 };
@@ -532,8 +535,8 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   // CI's Lint job checks that generated GraphQL operations match their sources.
   const graphql = [
     "apps/server",
-    "packages/issue-tracker-linear",
-    "packages/source-control-github",
+    "packages/issue-trackers/linear",
+    "packages/source-control/github",
   ].filter((dir) => files.some((file) => file.startsWith(`${dir}/`)));
   const filters = (names: ReadonlyArray<string>) => names.flatMap((name) => ["--filter", name]);
   const typecheckWorkers = Math.min(concurrency, affected.length);

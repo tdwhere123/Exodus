@@ -8,8 +8,17 @@ const serverDir = NodePath.resolve(import.meta.dirname, "..");
 const entry = "src/composition/startup/bin.ts";
 const packageDirs = [
   serverDir,
-  ...NodeFS.globSync("../../packages/*/package.json", { cwd: serverDir }).map((file) =>
-    NodePath.resolve(serverDir, NodePath.dirname(file)),
+  ...[
+    "../../packages/*/package.json",
+    "../../packages/connectors/*/package.json",
+    "../../packages/issue-trackers/*/package.json",
+    "../../packages/providers/*/package.json",
+    "../../packages/secret-providers/*/package.json",
+    "../../packages/source-control/*/package.json",
+  ].flatMap((pattern) =>
+    NodeFS.globSync(pattern, { cwd: serverDir }).map((file) =>
+      NodePath.resolve(serverDir, NodePath.dirname(file)),
+    ),
   ),
 ];
 

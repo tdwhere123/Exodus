@@ -138,12 +138,24 @@
       // These workspace packages are private to this monorepo.
       "includeEntryExports": true,
     },
-    "packages/issue-tracker-linear": {
+    "packages/issue-trackers/*": {
+      "includeEntryExports": true,
+    },
+    "packages/providers/*": {
+      "includeEntryExports": true,
+    },
+    "packages/secret-providers/*": {
+      "includeEntryExports": true,
+    },
+    "packages/source-control/*": {
+      "includeEntryExports": true,
+    },
+    "packages/issue-trackers/linear": {
       // graphqlgen reads its config; the generated operations export every selection's class.
       "entry": ["graphql.config.ts"],
       "ignoreIssues": { "**/*.graphql.ts": ["exports", "types", "namespaceMembers"] },
     },
-    "packages/source-control-github": {
+    "packages/source-control/github": {
       // graphqlgen reads its config; the generated operations export every selection's class.
       "entry": ["graphql.config.ts", "scripts/measure-pr-preview.ts"],
       "ignoreIssues": { "**/*.graphql.ts": ["exports", "types", "namespaceMembers"] },
