@@ -76,7 +76,7 @@
 ## 6. 发送、队列、插话、停止与资源等待
 
 - 发送：服务端解析目标 Bot 与当前段，经单一有效模型/Effort 解析器检查生命周期与模型就绪，冻结 `ExecutionSnapshot`，用稳定 `requestId` 提交命令。界面可先显示“发送中”，只有原生回执后才显示排队或运行。
-- Main 中修改模型/Effort 更新 Bot 默认配置，影响之后接受的 Main 与 Room 请求；Fork 中修改只影响该 Fork。查看旧文件、切右栏、点头像不改执行配置。
+- Main 中修改模型/Effort 更新 Bot 默认配置，影响之后接受的 Main 与 Room 请求；Fork 中修改只影响该 Fork。查看旧文件、切右栏、点头像不改执行配置。段内切换模型后在时间线上呈现轻量交接提示（直接延续当前上下文时为单行轻提示；若因新模型窗口收窄或跨 Provider 触发摘要/重装配，自动升级为可展开的“本次带入了什么”交接条目，复用 §4 证据与来源回跳）。
 - **单 binding 有界 FIFO 与统一可执行性判定**：队列作用域为单个独立执行 binding（无 Bot 全局锁、不建第二套队列）。规划器、出队器与恢复查询共用同一可执行性判定，严格区分三层阻断：
   1. **Binding 级硬暂停（D22 Stop）**：`queuePause.hold !== null` 阻塞该 binding 全部新启动，任何新消息、切换供应商、Automation 或限流恢复计时器均不可绕过，直到用户显式带版本处置（`resume` / `clear` / `resume_then_send` / `clear_and_send`）。同时活跃 Run、未就绪 worktree 与未消费/回退中的插话对账亦属于 binding 级门禁。
   2. **行级不可执行（允许有序绕行）**：当且仅当所有更早排队项均已证实处于行级失败挂起（`queueHeld`）、其冻结供应商实例实时限流、或未满足行级前置依赖时，后续自身可执行的排队项才可按原生序位有序绕行；绝不自动篡改已接纳项的冻结模型配置，绝不泛化为任意跨供应商插队，未知资格一律推迟。
@@ -130,7 +130,7 @@
 - `origin` 在创建时按联合类型固定且不可变：
   - **会话起源（`bot`）**：固定原 `conversationId`、`bindingId`、可选 `messageId`、派发 Bot 与发布受众；
   - **后台起源（`automation` / `workflow_step`）**：固定 `originDeliveryId` 与/或 `(workflowRunId, workflowStepName)`、责任 `botId`、真实环境事件 `SourceRef` 修订与不可变结果受众（`conversationId` 与 `bindingId` 为 `null`，绝不为无会话事件伪造用户消息或父 Run）。
-  切页面、换主 Bot、换 Coordinator 都不改变既有 WorkItem 的归属与受众。
+    切页面、换主 Bot、换 Coordinator 都不改变既有 WorkItem 的归属与受众。
 - 成果包含真实文件/产物引用、版本或摘要、执行者、完成条件与未完成部分；不能只凭模型说“完成了”就忽略失败命令或缺失文件。
 - 子任务完成不自动完成父 WorkItem；只有需要独立完成条件的子目标才建子 WorkItem。
 - 原发起会话已归档或来源被撤权时，保留 Worker 受限只读查看与取消控制并说明原因，不私自改投主 Bot 或向更宽受众披露。

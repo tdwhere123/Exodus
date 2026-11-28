@@ -46,13 +46,29 @@
    - `apps/web/src/gallery/specimen/` 瘦身为纯 fixture 壳（直接挂载全部 `F0R3c` 生产组件，删除样板内重复的假 `TopBar` / 假导航槽 / 假 Git 与 `composer.css`/`workbench.css`/`settings.css`，将 `specimen.css` 从 3,590 行压缩至 `<400` 行）；
    - 补齐实机截图矩阵（含：A1/A2/A3 钢笔字标对比、真实空间切换与液体吸附拖拽、Open Vetta Git 更改+图谱+详情、Cursor Diff、伴侣卡↔收件匣同槽切换、≥T3 基准设置页与 ChatGPT 风格个人中心），经独立看图 QA 与用户全屏实机拍板（顺便选定 A1/A2/A3 字标）后解锁 `F1a–F1h`。
 
+4. **Wave 5（`F0R3e` — 产品闭环组件补全、拉丁小写字标、桌面顶栏与多 Bot/Room 分场景实机演示）**：
+   - **拉丁体小写手写 `exodus` 字标 + 统一 Worker 徽标 + 桌面顶栏平衡**（`ui/brand/`、`shell/`、`space/`）：
+     - 在用户偏好 `A2` 方向的基础上迭代 **拉丁文古典手写小写 `exodus`** 三版精选候选（`l1` 文艺复兴秘书体斜体 _Cancellaresca_、`l2` 流畅拉丁连笔 _Cursiva_ / 小写化 A2 进化版、`l3` 人文书手体 _Antiqua_，并保留 `a2` 作对照）；
+     - 新增全站唯一视觉权威 `ui/brand/WorkerAvatar.tsx`（统一中性圆角微盘 + Phosphor Worker 徽标 + 可选 `12px` 派发/责任 Bot 角标）；
+     - `ShellTopBar` 左上角接管 `SidebarSimple` 导航折叠按钮（移除左栏多余空顶行），整条顶栏具桌面拖拽语义（`-webkit-app-region: drag/no-drag`），右上角为未来桌面窗口最小化/最大化/关闭按钮预留独立槽位与 `DesktopWindowControls` 控件（与收件匣以细微 `1px` 分隔隔开、收件匣悬停向左展开互不碰撞）。
+   - **分组通讯录 + 三层未读/待处理/运行中 + 伴侣卡显式开关 + `BotConfigModal` + 新建弹窗**（`domains/relations/{contacts,companion,bot-config}/`）：
+     - 通讯录按「邻居（主 Bot 置顶）」与「聊天室」两类轻分组（含组尾 `+` 新建入口、窄轨横线分隔）与三层双编码提醒（暖点阻塞事由 / 中性未读计数+真实最新消息摘要 / 静默旋转微环零数字）；
+     - 伴侣卡显式接入 `WorkerAvatar` 展示活跃 Worker 与顶部「配置」按钮，新增同构 `RoomCompanionCard`；新增专属居中毛玻璃配置浮窗 `BotConfigModal`（基础与模型、项目准入开关、Skills 开关、人格只读安全阀与版本回退/重置、自动化、危险区）及统一玻璃风 `CreateBotModal` / `CreateRoomModal`。
+   - **工具折叠轨迹 + 模型/换段/压缩交接条 + Room 协作 + Fork + Worker 只读子视图**（`domains/conversation/{trace,handoff,room,fork}/`、`domains/work/worker/`）：
+     - 时间线接入生产级折叠工具轨迹 `ConversationToolTrace`、统一交接细线 `TimelineHandoffDivider`（段内切模型、切项目/重新开始可展开“本次带入了什么”、Pi 压缩）与回合变更胶囊 `TurnChangeCapsule`；
+     - 补齐 `RoomHeader`（含显式伴侣卡开关）、`RoomRecipientBar`、`RoomDeliveryStrip`（逐收件人状态 + 单成员停止）、`ForkHeaderBar`（独立模型 + 「带回结论」）与 `WorkerDelegationCard` / `WorkerReadOnlyView`（Bot 代答署名与用户覆盖 + 仅用户可批的权限审批）。
+   - **Git「工作副本（主工作区 / 独立副本）」选择器 + 双向联动 + 写者冲突条**（`domains/git/`、`domains/files/writer-status/`）：
+     - 将 `git worktree` 转为直白「工作副本」选择器（`主工作区` vs `独立副本 · Worker / 分支`，悬停注明 `Git worktree` 路径），选中独立副本显示来源 Worker 与合并/清理动作条；
+     - Diff / Commit / 文档面板统一提供 **`带入当前对话`**（只写入当前活跃 Composer 草稿引用，严守 D30）；补齐 `FileWriterBanner`（活跃写者只读柔和提示+停止/强编、外部变更三选一冲突条）与 `CommitDetailPane` 语言区时间格式修复。
+   - **多 Bot / Room 分场景真实演示 + 全量产品规范核对清单**：在 `/_gallery/specimen` 不同 Bot 与 Room 聊天记录中分别演示上述全部能力（严守 `specimen.css < 400` 行），经 `@2x` 多模型交叉看图验收 + 全量门禁 + 逐条回查全部产品文档确认零遗漏后交付用户终审拍板。
+
 ## 范围外
 
 - 真实后端业务订阅、WS/RPC 命令接线与 `client-runtime` 投影绑定（`F1a–F1h`）；修改旧 T3 路由与旧 `components/ui/`（严格禁止）。
 
 ## 写入范围
 
-- `apps/web/src/ui/`、`apps/web/src/shell/`、`apps/web/src/space/`、`apps/web/src/domains/conversation/branch-rail/`、`apps/web/src/domains/git/{diff-surface,changes,graph,commit-detail,workbench}/`、`apps/web/src/domains/relations/companion/`、`apps/web/src/domains/work/{automation,inbox}/`、`apps/web/src/domains/settings/`（纯 props 展示层）、`apps/web/src/gallery/specimen/`、`scripts/ci/repository-structure-policy.json`（仅在需要登记跨子域公开入口如 `AutomationRow.tsx` 时按单写者更新）。
+- `apps/web/src/ui/`、`apps/web/src/shell/`、`apps/web/src/space/`、`apps/web/src/domains/conversation/{branch-rail,trace,handoff,room,fork}/`、`apps/web/src/domains/files/writer-status/`、`apps/web/src/domains/git/{diff-surface,changes,graph,commit-detail,workbench}/`、`apps/web/src/domains/relations/{contacts,companion,bot-config}/`、`apps/web/src/domains/work/{automation,inbox,worker}/`、`apps/web/src/domains/settings/`（纯 props 展示层）、`apps/web/src/gallery/specimen/`、`scripts/ci/repository-structure-policy.json`（登记公开子域入口）。
 - 严格禁碰：`apps/web/src/components/`、`apps/web/src/index.css`、`apps/web/src/routes/_chat*`。
 
 ## 分片与并行计划

@@ -19,11 +19,11 @@
   - L1 凹弧连接页签（横向滚动渐隐、`⌄` 溢出、`+` 视图池、按类型分组如「文件 · N」内嵌 L3 `TabStrip`、中键关闭与液体吸附拖拽）；
   - 接入 `ViewManifest.widthHint` 自动拉宽/收窄（窄态列表约 `360px`，阅读型视图自动拉宽至窗宽 `50–55%` 且硬保底对话区 ≥`420px`，关闭最后一个阅读型页签退回 `360px`，关空自动折叠；窄视口转底部 Sheet）；`identityKey` 保证同一资源不重复打开。
 - **文件**（`domains/files/`）：项目文件树与预览（代码、Markdown 预览/源码切换、PDF、Office、图片），复用 `F0R2` 拆洗的预览积木；源文件变化、缺失或撤权显失效。
-- **Cursor 极简 Diff 与 Open Vetta 模式 Git 工作台接线**（直接复用 `F0R3c3` 落盘的 `domains/git/{diff-surface,changes,graph,commit-detail,workbench}/`，接入真实 Git/Diff 投影与命令）：
-  - **三处共用 `DiffSurface`**（回合/工作区 Diff、`Git Changes` 右栏、`Git Graph` Commit 详情）：彻底去除 T3 蓝红大点与臃肿 `ChangedFilesCard`，纯 `--ex-diff-*` 柔底 + 2px 侧边色条 + 28px 极简文件头 + `rail / headers / none` 导航，默认合并视图，分栏/换行收进文件头 `…` 菜单；
-  - **Open Vetta 模式 Git 工作台**（只借模式不抄源码，仅在项目仓库出现）：顶栏单一 L2 分段 `更改 N | 图谱` + 刷新；
+- **Cursor 极简 Diff 与 Open Vetta 模式 Git 工作台接线**（直接复用 `F0R3` 落盘的 `domains/git/{diff-surface,changes,graph,commit-detail,workbench}/`，接入真实 Git/Diff 投影与命令）：
+  - **三处共用 `DiffSurface`**（回合/工作区 Diff、`Git Changes` 右栏、`Git Graph` Commit 详情）：彻底去除 T3 蓝红大点与臃肿 `ChangedFilesCard`，纯 `--ex-diff-*` 柔底 + 2px 侧边色条 + 28px 极简文件头（含统一 **`带入当前对话`** 轻动作，遵循 D30 只写草稿不自动发）+ `rail / headers / none` 导航，默认合并视图，分栏/换行收进文件头 `…` 菜单；
+  - **Open Vetta 模式 Git 工作台 &「工作副本」选择器**（只借模式不抄源码，仅在项目仓库出现）：顶栏提供可切换的**工作副本选择器**（**`主工作区 · <branch>`** 与 **`独立副本 · Worker: <任务> · <branch>`**，底层 `Git worktree` 路径仅在详情/tooltip 注明）+ L2 分段 `更改 N | 图谱` + 刷新；选中独立副本时顶部展示来源 Worker 徽标与 `查看来源 Worker` / `合并回主工作区` / `清理副本` 轻操作条；
     - **`更改` 视图**：CSS 容器查询宽度门控（`≥560px` 左栏分支条/自动增高提交框/冲突·已暂存·未暂存三段列表 + 右栏单文件 `DiffSurface`，`<560px` 单栏点击自动拉宽或下钻）；主按钮按单一纯函数在「提交 / 暂存全部并提交」间切换，「修订提交」收进主按钮下拉；支持拉取/推送/同步；空态显示未推送与近 5 条提交；
-    - **`图谱` 视图**：`≥460px` 主从双栏（左栏 `本地 | 远程` + `全部分支 ∨` + Zed 泳道复用 `computeCommitLanes` 逐行切片虚拟化提交图与分支胶囊；右栏可关闭 `CommitDetailPane`：上半完整提交详情与 `…` 操作，下半文件树/平铺切换 + 单文件 `DiffSurface`；`<460px` 点击下钻）。
+    - **`图谱` 视图**：`≥460px` 主从双栏（左栏 `本地 | 远程` + `全部分支 ∨` + Zed 泳道复用 `computeCommitLanes` 逐行切片虚拟化提交图与分支胶囊；右栏可关闭 `CommitDetailPane`：上半完整提交详情、**`带入当前对话`** 与 `…` 操作，下半文件树/平铺切换 + 单文件 `DiffSurface`；`<460px` 点击下钻）。
 - **终端与浏览器预览**（`domains/environment/`）：复用 `F0R2` 抽出的 Ghostty 终端（`keepAlive`，关视图不停 PTY）与现有预览能力注册为 `preview` 视图。
 - **项目文件编辑与单写者呈现**（`domains/editing/`，议题 D 定稿）：
   - 仅限项目内 Markdown 与代码；保存走版本校验；

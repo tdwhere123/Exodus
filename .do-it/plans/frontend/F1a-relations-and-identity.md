@@ -20,14 +20,14 @@
   - 浅色模式默认**裸透明**不强裁发梢，纯黑暗黑模式启用微亮径向后置柔盘（`--ex-avatar-backdrop`）；状态仅由外部微徽标 + 文字表达，永不改头像色；
   - `headshot` 服务通讯录、顶栏与消息流；`half-body` 服务空态/初见（按已定案的 **方案 C 居中精巧留白**）、选邻居与资料页；
   - Room 为 `headshot` 叠放（Coordinator 主位，底色垫边防粘连）；Worker 用中性 Phosphor 图标无头像。
-- **通讯录视图**（`contacts`，单例，挂导航槽）：
-  - Bot 与 Room 混排，主 Bot 置顶；归档 Bot 弱化或折叠；支持一键收起为 `52–54px` 极窄图标轨；
-  - 每行显示头像、名字、主提示与计数，悬停看六维 Presence 明细与快捷跳转；新建 Bot / Room 入口；底角仅保留唯一「设置」入口位（`F1h` 填充；待处理与动态收敛至右上收件匣，点击在右侧悬浮毛玻璃卡槽位与伴侣卡互斥切换）；
-  - 行右键菜单提供重命名、伴侣卡/完整资料管理、人格查看、归档/删除入口。
-- **Bot 资料分层呈现（`bot-profile` 复用严格 `BotProfileResourceRef { kind: "bot-profile", botId }`，由容器呈现态区分伴侣小卡 vs 完整管理）**：
-  - **高频伴侣小卡接线**（直接复用 `F0R3c4` 落盘的 `domains/relations/companion/CompanionCard` 与 `CompanionAutomationSection`，`280–320px` 悬浮 `ex-dropdown-glass rounded-2xl`，`height: auto`，与右上收件匣共用右侧悬浮卡槽位）：
-    - 接真实投影按频次呈现：头部 → 默认模型（行尾上下文微环）→ 当前项目 → 活跃 Worker（有时才现）→ **「自动化 · N」折叠分组**（过滤 `responsibleBotId === botId` 的 Automation，支持就地暂停/恢复命令、待批准跳收件匣同源审批、`+ 新建` 打开预填该 Bot 的编辑器或仅插入 Composer 草稿不自动发送）→ Skills 折叠行 → 人格只读入口 → `…` 菜单；
-  - **低频完整管理与人格安全阀（右键或伴侣卡 `…` 进入临时层/管理视图）**：修改名称/头像/默认模型；人格只读正文、改动记录分页、回退上一版、重置为空；Skills 逐项开关（按稳定 Skill ID 显式区分未加载/失败/为空）；已授予 Project 准入清单与撤销入口；四维用量摘要；归档/恢复/永久删除（含影响说明与删除进度）。一期不建“长期记忆”空壳页签。
+- **通讯录视图**（`contacts`，单例，挂导航槽，复用 `F0R3e` 落盘的 `domains/relations/contacts/`）：
+  - 按「邻居 / Bot（主 Bot 置顶）」与「聊天室 / Room」两个可折叠轻分组呈现，组尾配 `+` 打开新建轻浮窗；归档 Bot 弱化或折叠；经壳层顶栏左上按钮一键收起为 `52–54px` 极窄图标轨（两组间以细微横线分隔）；
+  - 行尾遵循三层双编码提醒（暖色圆点+阻塞事由 / 提重对象名+真实最新消息摘要+中性灰未读计数 / 仅后台运行极轻旋转微环且零数字零红点），悬停看六维 Presence 明细与快捷跳转；底角仅保留唯一「设置」入口位（`F1h` 填充；待处理与动态收敛至右上收件匣，点击在右侧悬浮毛玻璃卡槽位与伴侣卡互斥切换）；
+  - 行右键菜单提供重命名、伴侣卡/Bot 配置浮窗、人格查看、归档/删除入口。
+- **Bot 资料分层呈现（`bot-profile` 复用严格 `BotProfileResourceRef { kind: "bot-profile", botId }`，由容器呈现态区分伴侣小卡 vs 专属配置浮窗）**：
+  - **高频伴侣小卡接线**（直接复用 `F0R3` 落盘的 `domains/relations/companion/CompanionCard` 与 `CompanionAutomationSection`，`280–320px` 悬浮 `ex-dropdown-glass rounded-2xl`，`height: auto`，与右上收件匣共用右侧悬浮卡槽位，由顶栏显式伴侣卡开关按钮或点对象名触发）：
+    - 接真实投影按频次呈现：头部（含「配置」按钮与 `…`）→ 默认模型（行尾上下文微环）→ 当前项目 → 活跃 Worker（统一 `WorkerAvatar` 中性徽标 + 右下 12px 责任 Bot 角标）→ **「自动化 · N」折叠分组**（过滤 `responsibleBotId === botId` 的 Automation，支持就地暂停/恢复命令、待批准跳收件匣同源审批、`+ 新建` 打开预填该 Bot 的编辑器或仅插入 Composer 草稿不自动发送）→ Skills 折叠行 → 人格只读入口；
+  - **专属 Bot 配置浮窗（直接复用 `F0R3e` 落盘的 `domains/relations/bot-config/BotConfigModal`）**：修改名称/头像/默认模型；人格只读正文、改动记录分页、回退上一版、重置为空；Skills 逐项开关（按稳定 Skill ID 显式区分未加载/失败/为空）；已授予 Project 准入清单与撤销入口；该 Bot 自动化与四维用量摘要；归档/恢复/永久删除（含影响说明与删除进度）。一期不建“长期记忆”空壳页签。
 - **首次启动与创建 Bot**（`domains/relations/onboarding/`）：
   - 首次启动引导：模型连接（复用 Pi provider 设置能力）→ 创建表单（名称、头像、模型、一句话定位作人格种子，无可用模型保存为未就绪）；
   - L1 批量创建结果卡：逐项回执，只重试失败项。
