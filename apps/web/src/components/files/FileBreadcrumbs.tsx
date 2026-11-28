@@ -5,7 +5,7 @@ import { ArrowLeftIcon, ChevronRightIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
-import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon";
+import { PierreEntryIcon } from "~/domains/files/preview-core/PierreEntryIcon";
 import {
   Menu,
   MenuGroup,
@@ -29,7 +29,7 @@ import {
   fileBreadcrumbs,
   isListableHostFolder,
 } from "./filePath";
-import { useProjectEntriesQuery } from "./projectFilesQueryState";
+import { useProjectEntriesQuery } from "~/domains/files/preview-core/state/projectFilesQueryState";
 
 interface FileBreadcrumbsProps {
   readonly cwd: string;

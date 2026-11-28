@@ -3,11 +3,10 @@ import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import { buildRemoteOpenUrl, EditorId } from "@exodus/contracts/workspace";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
-import { T, useGT, useMessages, Var } from "gt-react";
-import { memo, use, useRef } from "react";
+import { useMessages } from "gt-react";
+import { memo, use } from "react";
 import { BackgroundThreadContext } from "./backgroundThread";
 import { shortcutLabelForCommand } from "../../keybindings";
-import { OPEN_FAVORITE_EDITOR_ATTRIBUTE } from "./OpenInPickerShortcut";
 import { usePreferredEditor } from "../../editorPreferences";
 import { editorLabelForPlatform } from "../../editorLabels";
 import type { MessageResolver } from "../../i18n/messages";
@@ -18,27 +17,13 @@ import {
   useRemoteOpenState,
 } from "../../remoteOpen";
 import { useEnvironment } from "../../state/environments";
-import { ChevronDownIcon, FolderClosedIcon, SquareArrowOutUpRightIcon } from "lucide-react";
+import { FolderClosedIcon } from "lucide-react";
 
-import { Group, GroupSeparator } from "../ui/group";
-import {
-  Menu,
-  MenuItem,
-  MenuItemLabel,
-  MenuPopup,
-  MenuShortcut,
-  MenuSub,
-  MenuSubTrigger,
-  MenuSubPopup,
-  MenuTrigger,
-} from "../ui/menu";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   AntigravityIcon,
   CursorIcon,
   FileExplorerIcon,
   FinderIcon,
-  Icon,
   KiroIcon,
   TraeIcon,
   VisualStudioCode,
@@ -60,26 +45,11 @@ import {
   RustRoverIcon,
   WebStormIcon,
 } from "../JetBrainsIcons";
-import { announce } from "~/lib/announce";
-import { cn, isMacPlatform, isWindowsPlatform } from "~/lib/utils";
+import { isMacPlatform, isWindowsPlatform } from "~/lib/utils";
 import { shellEnvironment } from "~/state/shell";
 import { useAtomCommand } from "~/state/use-atom-command";
-import {
-  THREAD_DETAILS_PANEL_CHEVRON_CLASS,
-  THREAD_DETAILS_PANEL_ICON_CLASS,
-  THREAD_DETAILS_PANEL_LABEL_CLASS,
-  THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS,
-  THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS,
-} from "./threadDetailsPanelStyles";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useComposerMenuState } from "./useComposerMenuState";
-
-type OpenInOption = {
-  label: string;
-  Icon: Icon;
-  value: EditorId;
-  kind: "brand" | "generic";
-};
 
 const resolveOpenInOptions = (
   platform: string,
@@ -206,9 +176,10 @@ const resolveOpenInOptions = (
     }));
 };
 
-function getOpenInIconClass(kind: OpenInOption["kind"]) {
-  return cn(kind === "brand" ? "text-foreground opacity-100" : "text-muted-foreground");
-}
+import {
+  OpenInPicker as EditorPicker,
+  type OpenInOption,
+} from "~/domains/git/core/actions/OpenInPicker";
 
 export const OpenInPicker = memo(function OpenInPicker({
   environmentId,
@@ -233,11 +204,7 @@ export const OpenInPicker = memo(function OpenInPicker({
   displayMode?: "toolbar" | "panel";
   revealFileManager?: boolean;
 }) {
-  const gt = useGT();
   const messages = useMessages();
-  const isPanel = displayMode === "panel";
-  const ActionGroup = isPanel ? "div" : Group;
-  const panelAnchorRef = useRef<HTMLDivElement | null>(null);
   const openInEditorMutation = useAtomCommand(shellEnvironment.openInEditor, "open in editor");
   const remote = useRemoteOpenState(environmentId);
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -292,201 +259,26 @@ export const OpenInPicker = memo(function OpenInPicker({
 
   const backgroundThread = use(BackgroundThreadContext);
   const options = resolveOpenInOptions(navigator.platform, effectiveEditors, messages);
-  const primaryOption = options.find(({ value }) => value === preferredEditor) ?? null;
-  const primaryLabel = isPanel
-    ? primaryOption
-      ? gt("Open in {editor}", { editor: primaryOption.label })
-      : gt("Open in editor")
-    : gt("Open", { $context: "verb, opens the project in the preferred editor" });
-
-  const unavailableReason =
-    remote.mode === "remote-unavailable"
-      ? environmentLabel !== null
-        ? gt("No SSH route to {environment}", { environment: environmentLabel })
-        : gt("No SSH route to this machine")
-      : remote.mode === "remote-links" && options.length === 0
-        ? environmentLabel !== null
-          ? gt("Open from a computer to edit on {environment}", { environment: environmentLabel })
-          : gt("Open from a computer to edit on this machine")
-        : null;
-
-  const editorItems = (
-    <>
-      {unavailableReason !== null ? (
-        <MenuItem density={presentation === "menu" ? "touch" : "default"} disabled>
-          {unavailableReason}
-        </MenuItem>
-      ) : (
-        <>
-          {options.length === 0 && (
-            <MenuItem density={presentation === "menu" ? "touch" : "default"} disabled>
-              <T>No installed editors found</T>
-            </MenuItem>
-          )}
-          {options.map(({ label, Icon, value, kind }) => (
-            <MenuItem
-              density={presentation === "menu" ? "touch" : "default"}
-              disabled={!openInCwd || !canOpenEditor}
-              key={value}
-              onClick={() => {
-                if (presentation === "menu") {
-                  void openInEditor(value);
-                } else {
-                  setPreferredEditor(value);
-                }
-              }}
-            >
-              <Icon aria-hidden="true" className={getOpenInIconClass(kind)} />
-              <MenuItemLabel>{label}</MenuItemLabel>
-              {value === preferredEditor && openFavoriteEditorShortcutLabel && (
-                <MenuShortcut>{openFavoriteEditorShortcutLabel}</MenuShortcut>
-              )}
-            </MenuItem>
-          ))}
-          {remote.mode === "remote-links" && !remoteHintSeen && (
-            <MenuItem density={presentation === "menu" ? "touch" : "default"} disabled>
-              {environmentLabel !== null
-                ? gt("Opens over SSH. Needs your key on {environment}", {
-                    environment: environmentLabel,
-                  })
-                : gt("Opens over SSH. Needs your key on this machine")}
-            </MenuItem>
-          )}
-        </>
-      )}
-    </>
-  );
-  if (presentation === "menu") {
-    return (
-      <>
-        {primaryOption && (
-          <MenuItem
-            density={presentation === "menu" ? "touch" : "default"}
-
-            disabled={!openInCwd || !canOpenEditor}
-            onClick={() => openInEditor(preferredEditor)}
-          >
-            <primaryOption.Icon className={cn("size-4", getOpenInIconClass(primaryOption.kind))} />
-            <MenuItemLabel>
-              <T>
-                Open in <Var>{primaryOption.label}</Var>
-              </T>
-            </MenuItemLabel>
-            {openFavoriteEditorShortcutLabel && (
-              <MenuShortcut>{openFavoriteEditorShortcutLabel}</MenuShortcut>
-            )}
-          </MenuItem>
-        )}
-        <MenuSub>
-          <MenuSubTrigger density="touch" disabled={isHostEditorDenied}>
-            <SquareArrowOutUpRightIcon className="size-4" />
-            <MenuItemLabel>
-              <T>Open in…</T>
-            </MenuItemLabel>
-          </MenuSubTrigger>
-          <MenuSubPopup>{editorItems}</MenuSubPopup>
-        </MenuSub>
-      </>
-    );
-  }
-
-  const primaryControlLabel = compact ? gt("Open file in preferred editor") : primaryLabel;
-  const primaryControl = (
-    <ThreadDetailsControl
-      aria-label={primaryControlLabel}
-      // Tooltip replaces the button data-slot, so toolbar theming needs a separate hook.
-      data-toolbar-control=""
-      size={isPanel ? "sm" : "xs"}
-      variant={isPanel ? "ghost" : "outline"}
-      part="primary"
-      panel={isPanel}
-      disabled={!preferredEditor || !openInCwd || !canOpenEditor}
-      {...(enableShortcut && !backgroundThread ? { [OPEN_FAVORITE_EDITOR_ATTRIBUTE]: "" } : {})}
-      onClick={() => {
-        if (!preferredEditor) return;
-        const label = editorLabelForPlatform(preferredEditor, navigator.platform);
-        void openInEditor(preferredEditor).then((opened) => {
-          if (opened) announce(gt("Opened in {editor}", { editor: label }));
-        });
-      }}
-    >
-      {primaryOption?.Icon ? (
-        <primaryOption.Icon
-          aria-hidden="true"
-          className={cn(
-            isPanel ? THREAD_DETAILS_PANEL_ICON_CLASS : "size-3.5",
-            getOpenInIconClass(primaryOption.kind),
-          )}
-        />
-      ) : isPanel ? (
-        <SquareArrowOutUpRightIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-      ) : null}
-      <span
-        className={cn(
-          compact
-            ? "sr-only"
-            : "sr-only @3xl/header-actions:not-sr-only @3xl/header-actions:ml-0.5",
-          isPanel && cn("not-sr-only ml-0 min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS),
-        )}
-      >
-        {primaryLabel}
-      </span>
-    </ThreadDetailsControl>
-  );
-
   return (
-    <ActionGroup
-      aria-label={gt("Open in editor")}
-      role="group"
-      {...(isPanel
-        ? { className: THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS, ref: panelAnchorRef }
-        : {})}
-    >
-      <Tooltip>
-        <TooltipTrigger render={primaryControl} />
-        <TooltipPopup side="top">{primaryControlLabel}</TooltipPopup>
-      </Tooltip>
-      {isPanel ? (
-        <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
-      ) : (
-        <GroupSeparator {...(!compact ? { className: "hidden @3xl/header-actions:block" } : {})} />
-      )}
-      <Menu open={menuOpen} onOpenChange={setMenuOpen}>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <MenuTrigger
-                disabled={isHostEditorDenied}
-                render={
-                  <ThreadDetailsControl
-                    aria-label={gt("Choose editor")}
-                    data-toolbar-control=""
-                    size={isPanel ? "sm" : "icon-xs"}
-                    variant={isPanel ? "ghost" : "outline"}
-                    part="secondary"
-                    panel={isPanel}
-                  />
-                }
-              />
-            }
-          >
-            <ChevronDownIcon
-              aria-hidden="true"
-              className={isPanel ? THREAD_DETAILS_PANEL_CHEVRON_CLASS : "size-4"}
-            />
-          </TooltipTrigger>
-          <TooltipPopup side="top">
-            <T>Choose editor</T>
-          </TooltipPopup>
-        </Tooltip>
-        <MenuPopup
-          align="end"
-          {...(isPanel ? { anchor: panelAnchorRef } : {})}
-          className={isPanel ? "w-(--anchor-width)" : undefined}
-        >
-          {editorItems}
-        </MenuPopup>
-      </Menu>
-    </ActionGroup>
+    <EditorPicker
+      options={options}
+      preferredEditor={preferredEditor}
+      onSelectPreferred={setPreferredEditor}
+      onOpenEditor={openInEditor}
+      hasPath={Boolean(openInCwd)}
+      canOpenEditor={canOpenEditor}
+      isHostEditorDenied={isHostEditorDenied}
+      menuOpen={menuOpen}
+      onMenuChange={setMenuOpen}
+      remoteMode={remote.mode}
+      remoteHintSeen={remoteHintSeen}
+      environmentLabel={environmentLabel}
+      openFavoriteEditorShortcutLabel={openFavoriteEditorShortcutLabel}
+      presentation={presentation}
+      compact={compact}
+      enableShortcut={enableShortcut && !backgroundThread}
+      displayMode={displayMode}
+      Control={ThreadDetailsControl}
+    />
   );
 });

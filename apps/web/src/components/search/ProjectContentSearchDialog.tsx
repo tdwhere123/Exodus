@@ -12,7 +12,7 @@ import { useRightPanelStore } from "~/rightPanelStore";
 import { useProjectContentSearch } from "~/state/queries";
 import { readEnvironmentScope } from "~/state/session";
 
-import { PierreEntryIcon } from "../chat/PierreEntryIcon";
+import { PierreEntryIcon } from "~/domains/files/preview-core/PierreEntryIcon";
 import { CommandPaletteContent } from "../CommandPaletteContent";
 import { ScrollArea } from "../ui/scroll-area";
 import { Toggle } from "../ui/toggle";

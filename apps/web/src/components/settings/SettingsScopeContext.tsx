@@ -7,7 +7,10 @@ import { useMessages } from "gt-react";
 import { createContext, type ReactNode, useContext } from "react";
 
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { getProjectFileQueryAtom, optimisticFileAtom } from "../files/projectFilesQueryState";
+import {
+  getProjectFileQueryAtom,
+  optimisticFileAtom,
+} from "~/domains/files/preview-core/state/projectFilesQueryState";
 import { useSettingsProjectGroups } from "./useSettingsProjectGroups";
 import {
   applyPendingScopedWrites,

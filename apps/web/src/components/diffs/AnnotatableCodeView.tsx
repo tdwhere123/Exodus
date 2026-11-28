@@ -1,15 +1,17 @@
 import type {
+  DiffCodeViewProps,
+  DiffCommentAnnotationEntry,
+  DiffCommentAnnotationGroup,
+} from "~/domains/git/core/diff/DiffCodeView";
+import type {
   AnnotationSide,
   CodeViewDiffItem,
   CodeViewItem,
   DiffLineAnnotation,
-  FileDiffMetadata,
   SelectedLineRange,
 } from "@pierre/diffs";
-import type { CodeViewHandle, CodeViewProps } from "@pierre/diffs/react";
-import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
-import { useState, type ReactNode, type Ref } from "react";
+import { useState } from "react";
 
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { fnv1a32, resolveFileDiffPath, resolveFileDiffPreviousPath } from "~/lib/diffRendering";
@@ -19,24 +21,11 @@ import {
   type ReviewCommentContext,
 } from "~/reviewCommentContext";
 
-import { nextFileCommentId } from "../files/fileCommentAnnotations";
+import { nextFileCommentId } from "~/domains/files/preview-core/state/fileCommentAnnotations";
 import { DiffCommentAnnotation } from "./DiffCommentAnnotation";
-import { StyledDiffCodeView, type StyledDiffCodeViewOptions } from "./StyledDiffCodeView";
-
-interface DiffCommentAnnotationEntry {
-  id: string;
-  kind: "draft" | "comment";
-  range: SelectedLineRange;
-  rangeLabel: string;
-  text: string;
-}
-
-interface DiffCommentAnnotationGroup {
-  entries: DiffCommentAnnotationEntry[];
-}
+import { StyledDiffCodeView } from "~/domains/git/core/diff/StyledDiffCodeView";
 
 type DiffCommentLineAnnotation = DiffLineAnnotation<DiffCommentAnnotationGroup>;
-export type AnnotatableCodeViewHandle = CodeViewHandle<DiffCommentAnnotationGroup, undefined>;
 const EMPTY_REVIEW_COMMENTS: ReadonlyArray<ReviewCommentContext> = [];
 
 function annotationSide(range: SelectedLineRange): AnnotationSide {
@@ -72,36 +61,9 @@ function appendAnnotationEntry(
   );
 }
 
-interface AnnotatableCodeViewProps {
-  environmentId?: EnvironmentId | undefined;
-  projectId?: ProjectId | null | undefined;
-  codeViewKey: string;
-  files: ReadonlyArray<{
-    fileDiff: FileDiffMetadata;
-    filePath: string;
-    fileKey: string;
-    fileVersion: number;
-    collapsed: boolean;
-  }>;
-  pendingFiles: ReadonlyArray<FileDiffMetadata>;
-  sectionId: string;
-  sectionTitle: string;
+type AnnotatableCodeViewProps = DiffCodeViewProps & {
   composerDraftTarget: ScopedThreadRef | DraftId;
-  options: StyledDiffCodeViewOptions<DiffCommentAnnotationGroup>;
-  viewerRef?: Ref<AnnotatableCodeViewHandle>;
-  onScroll?: CodeViewProps<DiffCommentAnnotationGroup, undefined>["onScroll"];
-  className?: string;
-  renderCodeViewFooter?: () => ReactNode;
-  unsafeCSSExtra?: string;
-  renderHeaderMetadata?: (fileDiff: FileDiffMetadata) => ReactNode;
-  renderHeaderFilenameSuffix: (fileDiff: FileDiffMetadata) => ReactNode;
-  renderHeaderPrefix: (
-    fileDiff: FileDiffMetadata,
-    fileKey: string,
-    collapsed: boolean,
-  ) => ReactNode;
-  onFileCollapsedChange: (fileKey: string, collapsed: boolean) => void;
-}
+};
 
 interface DiffSelectionContext {
   item: CodeViewItem<DiffCommentAnnotationGroup>;

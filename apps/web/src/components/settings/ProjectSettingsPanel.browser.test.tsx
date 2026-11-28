@@ -122,7 +122,7 @@ vi.mock(import("./ProjectActionsSettings"), async (original) => ({
   ProjectActionsSettings: (() => null) as never,
 }));
 
-vi.mock(import("../files/projectFilesQueryState"), async (original) => ({
+vi.mock(import("~/domains/files/preview-core/state/projectFilesQueryState"), async (original) => ({
   ...(await original()),
   getProjectFileQueryAtom: () => missingProjectFile,
 }));

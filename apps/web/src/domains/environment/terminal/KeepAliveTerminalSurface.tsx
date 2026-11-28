@@ -1,0 +1,154 @@
+import type { TerminalResourceRef } from "@exodus/contracts/protocol/resource-ref";
+import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
+import { useGT, useMessages } from "gt-react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import type { GhosttyTheme } from "~/terminal/ghostty/core";
+import {
+  GhosttyTerminalSurface,
+  type GhosttyTerminalSurfaceOptions,
+} from "~/terminal/ghostty/surface";
+
+export interface TerminalSurfaceConnection {
+  readonly options: Omit<GhosttyTerminalSurfaceOptions, "theme" | "font" | "visible">;
+  readonly attach: (
+    surface: GhosttyTerminalSurface,
+    onDispose: (dispose: () => void) => void,
+  ) => void;
+}
+
+interface TerminalSurfaceProps {
+  readonly resource: TerminalResourceRef;
+  readonly visible: boolean;
+  readonly readOnly: boolean;
+  readonly fontFamily: string;
+  readonly fontSize: number;
+  readonly getTheme: (element: HTMLElement) => GhosttyTheme;
+  readonly connect: (mount: HTMLDivElement) => TerminalSurfaceConnection;
+  readonly onMount?: (mount: HTMLDivElement) => void | (() => void);
+}
+
+function terminalFontOptions(family: string, size: number): { family?: string; size: number } {
+  const trimmed = family.trim();
+  return trimmed.length > 0 ? { family: trimmed, size } : { size };
+}
+
+export function KeepAliveTerminalSurface({
+  resource,
+  visible,
+  readOnly,
+  fontFamily,
+  fontSize,
+  getTheme,
+  connect,
+  onMount,
+}: TerminalSurfaceProps) {
+  const gt = useGT();
+  const messages = useMessages();
+  const mountRef = useRef<HTMLDivElement>(null);
+  const surfaceRef = useRef<GhosttyTerminalSurface | null>(null);
+  const activateMount = useEffectEvent((mount: HTMLDivElement) => onMount?.(mount));
+  const openConnection = useEffectEvent((mount: HTMLDivElement) => connect(mount));
+  const readTheme = useEffectEvent((mount: HTMLElement) => getTheme(mount));
+  const readVisible = useEffectEvent(() => visible);
+  const readOnlyNow = useEffectEvent(() => readOnly);
+  const readFont = useEffectEvent(() => terminalFontOptions(fontFamily, fontSize));
+  const describeFailure = useEffectEvent((error: unknown) =>
+    gt("{message}. Close and reopen the terminal to retry.", {
+      message: thrownErrorMessage(error, messages) ?? gt("Unable to initialize libghostty-vt"),
+    }),
+  );
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- applies visibility and input permission to the attached renderer
+  useLayoutEffect(() => {
+    const surface = surfaceRef.current;
+    if (!surface) return;
+    surface.setVisible(visible);
+    surface.input.readOnly = readOnly;
+  }, [visible, readOnly]);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- font changes update the live renderer without replacing it
+  useEffect(() => {
+    void surfaceRef.current?.setFont(terminalFontOptions(fontFamily, fontSize));
+  }, [fontFamily, fontSize]);
+
+  const terminalId = resource.terminalId;
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- attaches Ghostty to the stable host and releases it when the resource is retired
+  useEffect(() => {
+    const mount = mountRef.current;
+    if (!mount) return;
+    const cleanups: Array<() => void> = [];
+    let disposed = false;
+    const releaseMount = activateMount(mount);
+    if (releaseMount) cleanups.push(releaseMount);
+    const release = () => {
+      disposed = true;
+      const surface = surfaceRef.current;
+      for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+      surfaceRef.current = null;
+      surface?.dispose();
+    };
+    const setup = async () => {
+      const connection = openConnection(mount);
+      const initialFont = readFont();
+      const surface = await GhosttyTerminalSurface.create(mount, {
+        ...connection.options,
+        theme: readTheme(mount),
+        font: initialFont,
+        get visible() {
+          return readVisible();
+        },
+      });
+      if (disposed) {
+        surface.dispose();
+        return;
+      }
+      surfaceRef.current = surface;
+      surface.setVisible(readVisible());
+      surface.setTheme(readTheme(mount));
+      surface.input.readOnly = readOnlyNow();
+      surface.input.setAttribute("data-workspace-focus-default", "");
+      const font = readFont();
+      if (font.family !== initialFont.family || font.size !== initialFont.size) {
+        void surface.setFont(font);
+      }
+      connection.attach(surface, (dispose) => cleanups.push(dispose));
+
+      const themeObserver = new MutationObserver(() => surface.setTheme(readTheme(mount)));
+      const themeAttributes = {
+        attributes: true,
+        attributeFilter: ["class", "style", "data-exodus-theme"],
+      };
+      themeObserver.observe(document.documentElement, themeAttributes);
+      const shell = mount.closest("[data-exodus-shell]");
+      if (shell) themeObserver.observe(shell, themeAttributes);
+      cleanups.push(() => themeObserver.disconnect());
+      const fitTimer = window.setTimeout(() => {
+        const wasAtBottom = surface.isAtBottom();
+        surface.fit();
+        if (wasAtBottom) surface.scrollToBottom();
+      }, 30);
+      cleanups.push(() => window.clearTimeout(fitTimer));
+    };
+    void setup().catch((error: unknown) => {
+      if (disposed) return;
+      release();
+      mount.textContent = describeFailure(error);
+    });
+
+    return () => {
+      const hadFocus = mount.contains(document.activeElement);
+      release();
+      if (!readOnlyNow() && hadFocus && mount.isConnected) mount.focus({ preventScroll: true });
+    };
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- stable resource identity owns the Ghostty lifetime
+  }, [terminalId]);
+
+  return (
+    <div
+      ref={mountRef}
+      tabIndex={-1}
+      data-terminal-surface={terminalId}
+      className="relative h-full w-full overflow-hidden bg-(--terminal-background)"
+    />
+  );
+}

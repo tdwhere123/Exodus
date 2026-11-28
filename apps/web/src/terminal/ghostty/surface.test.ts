@@ -4,7 +4,7 @@ import {
   INITIAL_TERMINAL_OUTPUT_CURSOR,
   nextTerminalAttachSeedState,
 } from "@exodus/client-runtime/workspace";
-import { synchronizeTerminalSession } from "../../components/ThreadTerminalDrawer";
+import { synchronizeTerminalSession } from "~/domains/environment/terminal/terminalOutput";
 
 import { GhosttyTerminalCore, type GhosttyCell, type GhosttyRow } from "./core";
 import {

@@ -45,7 +45,7 @@ import { ThreadDetailsThreadPrRows } from "./chat/ThreadDetailsPrRows";
 import { ThreadDetailsIssueRows } from "./chat/ThreadDetailsIssueRows";
 import { parsePullRequestReference } from "@exodus/client-runtime/workspace/source-control";
 import { getSourceControlPresentation } from "../sourceControlPresentation";
-import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
+import { changeRequestTermKind } from "~/domains/git/core/actions/changeRequestTerm";
 import { useComposerMenuProps } from "./chat/composerEventScope";
 import {
   type BranchHold,
@@ -70,10 +70,10 @@ import {
   useThreadDisplayedPullRequest,
 } from "./ThreadStatusIndicators";
 
-import { ComboboxItem, ComboboxTrigger } from "./ui/combobox";
+import { ComboboxItem, ComboboxTrigger } from "~/domains/git/core/actions/BranchCombobox";
 import { ComposerControl } from "./chat/ComposerControl";
 import { MiddleTruncate } from "./ui/middle-truncate";
-import { BranchPicker, BranchPickerRefItem } from "./BranchPicker";
+import { BranchPicker, BranchPickerRefItem } from "~/domains/git/core/actions/BranchPicker";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 
 export interface BranchToolbarBranchSelectorHandle {

@@ -13,12 +13,12 @@ import { getLocalFileManagerName, isWindowsPlatform } from "~/lib/utils";
 import { CommandPaletteContent } from "../CommandPaletteContent";
 import type { CommandPaletteActionItem } from "../CommandPalette.logic";
 import { CommandPaletteResults } from "../CommandPaletteResults";
-import { PierreEntryIcon } from "../chat/PierreEntryIcon";
+import { PierreEntryIcon } from "~/domains/files/preview-core/PierreEntryIcon";
 import {
   getProjectFilePickerMatches,
   PROJECT_FILE_PICKER_RESULT_LIMIT,
 } from "../files/ProjectFilePicker.logic";
-import { useProjectFilePickerQuery } from "../files/projectFilesQueryState";
+import { useProjectFilePickerQuery } from "~/domains/files/preview-core/state/projectFilesQueryState";
 import { CommandDialog, CommandDialogPopup, CommandFooterAction } from "../ui/command";
 import { toastManager } from "../ui/toast";
 import { ProjectFaviconThumbnail } from "./ProjectFaviconThumbnail";

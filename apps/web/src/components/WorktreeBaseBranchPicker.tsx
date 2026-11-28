@@ -7,11 +7,11 @@ import { usePaginatedBranches } from "../state/queries";
 import { useEnvironmentQuery } from "../state/query";
 import { useAtomCommand } from "../state/use-atom-command";
 import { vcsEnvironment } from "../state/vcs";
-import { BranchPicker, BranchPickerRefItem } from "./BranchPicker";
+import { BranchPicker, BranchPickerRefItem } from "~/domains/git/core/actions/BranchPicker";
 import { resolveBranchTriggerLabel, sanitizeNewRefName } from "./BranchToolbar.logic";
 import { MiddleTruncate } from "./ui/middle-truncate";
 import { Button } from "./ui/button";
-import { ComboboxTrigger } from "./ui/combobox";
+import { ComboboxTrigger } from "~/domains/git/core/actions/BranchCombobox";
 
 export function WorktreeBaseBranchPicker({
   environmentId,

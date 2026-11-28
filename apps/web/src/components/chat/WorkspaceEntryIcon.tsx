@@ -3,7 +3,7 @@ import { formatAttachmentSize } from "@exodus/client-runtime/content";
 import { useMessages } from "gt-react";
 
 import { useFileMetadata } from "../../hooks/useFileMetadata";
-import { PierreEntryIcon } from "./PierreEntryIcon";
+import { WorkspaceEntryIcon as EntryIcon } from "~/domains/files/preview-core/WorkspaceEntryIcon";
 
 export function WorkspaceEntryIcon(props: {
   path: string;
@@ -12,14 +12,7 @@ export function WorkspaceEntryIcon(props: {
   theme: "light" | "dark";
 }) {
   const metadata = useFileMetadata(props.environmentId, props.path, props.cwd);
-  return (
-    <PierreEntryIcon
-      pathValue={props.path}
-      kind={metadata?.kind === "directory" ? "directory" : "file"}
-      mimeType={metadata?.mimeType}
-      theme={props.theme}
-    />
-  );
+  return <EntryIcon path={props.path} metadata={metadata} theme={props.theme} />;
 }
 
 export function WorkspaceEntryTooltip(props: {

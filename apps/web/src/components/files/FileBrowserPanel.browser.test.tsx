@@ -9,7 +9,7 @@ import { isMacPlatform } from "~/lib/utils";
 import { render } from "../../../test/render";
 import FileBrowserPanel from "./FileBrowserPanel";
 import { dispatchPreviewAction } from "../preview/previewActionBus";
-import { writeExpandedDirectories } from "./fileTreeExpansion";
+import { writeExpandedDirectories } from "~/domains/files/preview-core/state/fileTreeExpansion";
 
 const entries: readonly ProjectEntry[] = [
   { path: "src", kind: "directory" },

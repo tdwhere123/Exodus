@@ -14,7 +14,7 @@ vi.mock(import("~/assets/assetUrls"), async (original) => ({
 }));
 // The real source view highlights through a worker pool; the text it receives is what matters here.
 // Never load the original: its highlighter graph can outlast waitFor on a cold CI browser.
-vi.mock(import("./ReadOnlySourcePreview"), () => ({
+vi.mock(import("~/domains/files/preview-core/source/ReadOnlySourcePreview"), () => ({
   default: ({ text, wordWrap }: { text: string; wordWrap?: boolean }) => (
     <pre data-word-wrap={String(wordWrap)}>{text}</pre>
   ),
@@ -23,7 +23,7 @@ vi.mock(import("./ReadOnlySourcePreview"), () => ({
 // The Word engine compiles about 30 MB of WebAssembly in a fresh worker per document, which took
 // 10-17 s per test on loaded CI runners. These tests cover fetching, preparation and remounts, so
 // the stand-in shows the prepared body's text instead of laying it out.
-vi.mock(import("./office/WordDocument"), async () => {
+vi.mock(import("~/domains/files/preview-core/documents/office/word/WordDocument"), async () => {
   const { use } = await import("react");
   const { default: Zip } = await import("jszip");
   const texts = new WeakMap<ArrayBuffer, Promise<string>>();
@@ -42,15 +42,21 @@ vi.mock(import("./office/WordDocument"), async () => {
 
 import { AttachmentFilePreview } from "./AttachmentFilePreview";
 import JSZip from "jszip";
-import { OFFICE_PREVIEW_MAX_COLUMNS, type OfficeWorkerResult } from "./officePreviewProtocol";
-import { WORD_LIMITS } from "./officeArchive";
-import { previewErrorText, previewFailureText } from "./previewFailureMessages";
+import {
+  OFFICE_PREVIEW_MAX_COLUMNS,
+  type OfficeWorkerResult,
+} from "~/domains/files/preview-core/documents/officePreviewProtocol";
+import { WORD_LIMITS } from "~/domains/files/preview-core/documents/office/word/wordArchive";
+import {
+  previewErrorText,
+  previewFailureText,
+} from "~/domains/files/preview-core/state/previewFailureMessages";
 
 it.each(["<w:body/>", "<w:body></w:body>"])(
   "opens an empty Word document with %s",
   async (body) => {
     const { default: JSZip } = await import("jszip");
-    const { prepareOffice } = await import("./officeArchive");
+    const { prepareOffice } = await import("~/domains/files/preview-core/documents/officeArchive");
     const archive = new JSZip().file(
       "word/document.xml",
       `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${body}</w:document>`,
@@ -78,7 +84,7 @@ it.each([false, true])(
   "rejects excessive archive entries before JSZip (directories: %s)",
   async (directories) => {
     const { default: JSZip } = await import("jszip");
-    const { prepareOffice } = await import("./officeArchive");
+    const { prepareOffice } = await import("~/domains/files/preview-core/documents/officeArchive");
     const archive = new JSZip();
     for (let i = 0; i < 4096; i++)
       archive.file(`entry-${i}${directories ? "/" : ".txt"}`, "", { dir: directories });
@@ -100,7 +106,8 @@ it.each([false, true])(
 );
 
 it("rejects oversized embedded images before decoding pixels and retains ordinary images", async () => {
-  const { officeImageBitmap } = await import("./office/image-bitmap");
+  const { officeImageBitmap } =
+    await import("~/domains/files/preview-core/documents/office/image-bitmap");
   const canvas = new OffscreenCanvas(2, 3);
   canvas.getContext("2d");
   const blob = await canvas.convertToBlob({ type: "image/png" });
@@ -123,7 +130,7 @@ it.each(["utf-16le", "utf-16be", "windows-1252"])(
   "preserves %s Office XML and safe hyperlink targets",
   async (encoding) => {
     const { default: JSZip } = await import("jszip");
-    const { prepareOffice } = await import("./officeArchive");
+    const { prepareOffice } = await import("~/domains/files/preview-core/documents/officeArchive");
     const archive = new JSZip();
     const encode = (text: string) => {
       const xml = `<?xml version="1.0" encoding="${encoding}"?>${text}`;
@@ -201,9 +208,15 @@ it.each([
         ),
     );
     const bytes = await archive.generateAsync({ type: "arraybuffer" });
-    const worker = new Worker(new URL("./officePreview.worker.ts", import.meta.url), {
-      type: "module",
-    });
+    const worker = new Worker(
+      new URL(
+        "../../domains/files/preview-core/documents/officePreview.worker.ts",
+        import.meta.url,
+      ),
+      {
+        type: "module",
+      },
+    );
     try {
       const result = await new Promise<OfficeWorkerResult>((resolve) => {
         worker.addEventListener(
@@ -250,7 +263,7 @@ it.each([
 );
 
 it("reports the final slide at maximum scroll after page visibility changes", async () => {
-  const { OfficePages } = await import("./office/OfficePages");
+  const { OfficePages } = await import("~/domains/files/preview-core/documents/office/OfficePages");
   const changed = vi.fn();
   const container = document.createElement("div");
   container.style.cssText = "display:flex;flex-direction:column;width:400px;height:400px";
@@ -279,7 +292,8 @@ it("reports the final slide at maximum scroll after page visibility changes", as
 });
 
 it("preserves merged text across tile clears", async () => {
-  const { paintFrame } = await import("./office/sheet-frame");
+  const { paintFrame } =
+    await import("~/domains/files/preview-core/documents/office/sheets/sheet-frame");
   const canvas = new OffscreenCanvas(400, 80);
   const context = canvas.getContext("2d")!;
   paintFrame(
@@ -353,9 +367,15 @@ it.each([
   const file = await archive.generateAsync({ type: "blob", compression: "DEFLATE" });
   const src = URL.createObjectURL(file);
   try {
-    const worker = new Worker(new URL("./officePreview.worker.ts", import.meta.url), {
-      type: "module",
-    });
+    const worker = new Worker(
+      new URL(
+        "../../domains/files/preview-core/documents/officePreview.worker.ts",
+        import.meta.url,
+      ),
+      {
+        type: "module",
+      },
+    );
     try {
       const result = await new Promise<OfficeWorkerResult>((resolve) => {
         worker.addEventListener(
@@ -442,9 +462,12 @@ it.each([
         : `<styles>${"<style/>".repeat(WORD_LIMITS.auxiliaryMarkup + 1)}</styles>`,
   );
   const bytes = await archive.generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
-  const worker = new Worker(new URL("./officePreview.worker.ts", import.meta.url), {
-    type: "module",
-  });
+  const worker = new Worker(
+    new URL("../../domains/files/preview-core/documents/officePreview.worker.ts", import.meta.url),
+    {
+      type: "module",
+    },
+  );
   try {
     const result = await new Promise<OfficeWorkerResult>((resolve) => {
       worker.addEventListener(
@@ -538,7 +561,7 @@ it.each(EXPANDED_WORD_ROLES)(
   async (role) => {
     const file = await expandedWordFixture(role);
     const { SaxesParser } = await import("saxes");
-    const { prepareOffice } = await import("./officeArchive");
+    const { prepareOffice } = await import("~/domains/files/preview-core/documents/officeArchive");
     const parse = vi.spyOn(SaxesParser.prototype, "write");
     try {
       const prepared = await prepareOffice(await file.arrayBuffer(), "docx");
@@ -682,7 +705,7 @@ it.each([
       ),
     );
   }
-  const { prepareOffice } = await import("./officeArchive");
+  const { prepareOffice } = await import("~/domains/files/preview-core/documents/officeArchive");
   const prepared = await prepareOffice(
     await archive.generateAsync({ type: "arraybuffer", compression: "DEFLATE" }),
     "docx",
@@ -739,9 +762,15 @@ it.each([false, true])(
       ),
     );
     const file = await archive.generateAsync({ type: "blob", compression: "DEFLATE" });
-    const worker = new Worker(new URL("./officePreview.worker.ts", import.meta.url), {
-      type: "module",
-    });
+    const worker = new Worker(
+      new URL(
+        "../../domains/files/preview-core/documents/officePreview.worker.ts",
+        import.meta.url,
+      ),
+      {
+        type: "module",
+      },
+    );
     try {
       const result = await new Promise<OfficeWorkerResult>((resolve) => {
         worker.addEventListener(
@@ -788,9 +817,15 @@ it.each([1, Math.ceil(WORD_LIMITS.bodyBytes / 5_000 / 4)])(
     const settings = `<w:settings xmlns:w="${ns}"><w:unused>${"s".repeat(120_000)}</w:unused></w:settings>`;
     archive.file("word/settings.xml", settings);
     const bytes = await archive.generateAsync({ type: "arraybuffer" });
-    const worker = new Worker(new URL("./officePreview.worker.ts", import.meta.url), {
-      type: "module",
-    });
+    const worker = new Worker(
+      new URL(
+        "../../domains/files/preview-core/documents/officePreview.worker.ts",
+        import.meta.url,
+      ),
+      {
+        type: "module",
+      },
+    );
     try {
       const result = await new Promise<OfficeWorkerResult>((resolve) => {
         worker.addEventListener(
@@ -839,9 +874,15 @@ it.each(["repeated binary", "XML relationship alias", "duplicate relationship ID
       `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body><w:p>${'<w:r><a:blip r:embed="image"/></w:r>'.repeat(7)}</w:p></w:body></w:document>`,
     );
     const bytes = await archive.generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
-    const worker = new Worker(new URL("./officePreview.worker.ts", import.meta.url), {
-      type: "module",
-    });
+    const worker = new Worker(
+      new URL(
+        "../../domains/files/preview-core/documents/officePreview.worker.ts",
+        import.meta.url,
+      ),
+      {
+        type: "module",
+      },
+    );
     try {
       const result = await new Promise<OfficeWorkerResult>((resolve) => {
         worker.addEventListener(
@@ -879,9 +920,15 @@ it.each(["XFD200", "XFD300", "XFD1048576", "AX500", "AZ9999999"])(
       `<worksheet><dimension ref="A1:${ref}"/><sheetData><row r="1"><c r="A1"><v>7</v></c></row><row r="${ref.replace(/\D/g, "")}">${ref === "XFD300" ? `<c r="${ref}" s="1"/>` : `<c r="${ref}"><v>9</v></c>`}</row></sheetData></worksheet>`,
     );
     const bytes = await archive.generateAsync({ type: "arraybuffer" });
-    const worker = new Worker(new URL("./officePreview.worker.ts", import.meta.url), {
-      type: "module",
-    });
+    const worker = new Worker(
+      new URL(
+        "../../domains/files/preview-core/documents/officePreview.worker.ts",
+        import.meta.url,
+      ),
+      {
+        type: "module",
+      },
+    );
     try {
       const result = await new Promise<OfficeWorkerResult>((resolve) => {
         worker.addEventListener(
@@ -936,7 +983,7 @@ it.each(['<u val="double"/>', '<u val="double"></u>'])(
       "xl/worksheets/sheet1.xml",
       '<worksheet><sheetData><row r="1"><c r="A1" s="1"><v>100</v></c><c r="B1" s="2"><v>44986</v></c><c r="C1" s="3" t="inlineStr"><is><t>Total</t></is></c></row></sheetData></worksheet>',
     );
-    const { prepareOffice } = await import("./officeArchive");
+    const { prepareOffice } = await import("~/domains/files/preview-core/documents/officeArchive");
     const prepared = await prepareOffice(
       await archive.generateAsync({ type: "arraybuffer" }),
       "xlsx",
@@ -947,12 +994,22 @@ it.each(['<u val="double"/>', '<u val="double"></u>'])(
       .file("xl/styles.xml")!
       .async("string");
     expect(styles).toContain("<font><u/>");
-    const worker = new Worker(new URL("./office/spreadsheet.worker.ts", import.meta.url), {
-      type: "module",
-    });
+    const worker = new Worker(
+      new URL(
+        "../../domains/files/preview-core/documents/office/sheets/spreadsheet.worker.ts",
+        import.meta.url,
+      ),
+      {
+        type: "module",
+      },
+    );
     try {
-      const { createWorkerClient } = await import("./office/worker-rpc");
-      const client = createWorkerClient<import("./office/sheet-protocol").SheetMethods>(worker);
+      const { createWorkerClient } =
+        await import("~/domains/files/preview-core/documents/office/worker-rpc");
+      const client =
+        createWorkerClient<
+          import("~/domains/files/preview-core/documents/office/sheets/sheet-protocol").SheetMethods
+        >(worker);
       const bytes = prepared.bytes;
       await client.call("open", { bytes, view: prepared.view! }, { transfer: [bytes] });
       const cells = await client.call("cells", {
@@ -994,7 +1051,7 @@ it("keeps spreadsheet dates on their calendar day west of UTC", async () => {
   );
   const bytes = await archive.generateAsync({ type: "arraybuffer" });
   const workerModule = new URL(
-    "./office/spreadsheet.worker.ts?worker_file&type=module",
+    "../../domains/files/preview-core/documents/office/sheets/spreadsheet.worker.ts?worker_file&type=module",
     import.meta.url,
   ).href;
   // Give the worker a west-of-UTC default while preserving explicit format options.
@@ -1029,8 +1086,12 @@ it("keeps spreadsheet dates on their calendar day west of UTC", async () => {
       );
       worker.addEventListener("error", (event) => reject(new Error(event.message)), { once: true });
     });
-    const { createWorkerClient } = await import("./office/worker-rpc");
-    const client = createWorkerClient<import("./office/sheet-protocol").SheetMethods>(worker);
+    const { createWorkerClient } =
+      await import("~/domains/files/preview-core/documents/office/worker-rpc");
+    const client =
+      createWorkerClient<
+        import("~/domains/files/preview-core/documents/office/sheets/sheet-protocol").SheetMethods
+      >(worker);
     await client.call(
       "open",
       {

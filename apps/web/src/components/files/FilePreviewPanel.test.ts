@@ -1,18 +1,26 @@
+import { workspaceAssetResource } from "./workspacePreviewAsset";
 import JSZip from "jszip";
-import { openRtf, openNotebook, openDocument, openEpub } from "./extendedDocumentPreview";
+import {
+  openRtf,
+  openNotebook,
+  openDocument,
+  openEpub,
+} from "~/domains/files/preview-core/documents/extendedDocumentPreview";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { ProjectReadFileError } from "@exodus/contracts/workspace";
 import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { promptFileCommentEntries, remapFileCommentAnnotations } from "./fileCommentAnnotations";
+import {
+  promptFileCommentEntries,
+  remapFileCommentAnnotations,
+} from "~/domains/files/preview-core/state/fileCommentAnnotations";
 import {
   filePreviewReadErrorMessage,
   isMarkdownPreviewFile,
   resolveFilePreviewPath,
   shouldShowFileExplorer,
-  workspaceAssetResource,
-} from "./filePreviewMode";
+} from "~/domains/files/preview-core/state/filePreviewMode";
 
 const decodeReadError = Schema.decodeSync(ProjectReadFileError);
 

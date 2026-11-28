@@ -15,7 +15,7 @@ import { shellEnvironment } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
 
 /** Marks an OpenInPicker's primary button as the target of `editor.openFavorite`. */
-export const OPEN_FAVORITE_EDITOR_ATTRIBUTE = "data-open-favorite-editor";
+import { OPEN_FAVORITE_EDITOR_ATTRIBUTE } from "~/domains/git/core/actions/OpenInPicker.logic";
 
 /**
  * `editor.openFavorite` presses the marked OpenInPicker primary button, so the shortcut opens

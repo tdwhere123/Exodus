@@ -28,7 +28,7 @@ import {
 } from "~/reviewCommentContext";
 
 import { DiffCommentAnnotation } from "../../diffs/DiffCommentAnnotation";
-import { DIFF_VIEW_UNSAFE_CSS } from "../../diffs/StyledDiffCodeView";
+import { DIFF_VIEW_UNSAFE_CSS } from "~/domains/git/core/diff/StyledDiffCodeView";
 import { Button } from "../../ui/button";
 import {
   getReviewPositionAnchor,

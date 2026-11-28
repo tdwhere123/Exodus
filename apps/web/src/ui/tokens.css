@@ -17,6 +17,38 @@
   --ex-error: var(--error);
   --ex-code-bg: var(--code-background);
 
+  --ex-file-icon-violet-light: #a631be;
+  --ex-file-icon-violet-dark: #d568ea;
+  --ex-file-icon-gold-light: #d5a910;
+  --ex-file-icon-gold-dark: #ffd452;
+  --ex-file-icon-green-light: #199f43;
+  --ex-file-icon-green-dark: #5ecc71;
+  --ex-file-icon-blue-light: #1a85d4;
+  --ex-file-icon-blue-dark: #69b1ff;
+  --ex-file-icon-purple-light: #693acf;
+  --ex-file-icon-purple-dark: #9d6afb;
+  --ex-file-icon-plum-light: #594c5b;
+  --ex-file-icon-plum-dark: #79697b;
+  --ex-file-icon-orange-light: #d47628;
+  --ex-file-icon-orange-dark: #ffa359;
+  --ex-file-icon-neutral-light: #84848a;
+  --ex-file-icon-neutral-dark: #adadb1;
+  --ex-file-icon-git-light: #ff8c5b;
+  --ex-file-icon-git-dark: #d5512f;
+  --ex-file-icon-sky-light: #1ca1c7;
+  --ex-file-icon-sky-dark: #68cdf2;
+  --ex-file-icon-pink-light: #d32a61;
+  --ex-file-icon-pink-dark: #ff678d;
+  --ex-file-icon-teal-light: #17a5af;
+  --ex-file-icon-teal-dark: #64d1db;
+  --ex-file-icon-red-light: #d52c36;
+  --ex-file-icon-red-dark: #ff6762;
+
+  --ex-media-stage: #000;
+  --ex-document-paper: #fff;
+  --ex-document-scrollbar-hover: #bfbfbf;
+  --ex-document-scrollbar: #d9d9d9;
+
   --ex-font-sans:
     "Inter Variable", "Inter", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
     system-ui, sans-serif;

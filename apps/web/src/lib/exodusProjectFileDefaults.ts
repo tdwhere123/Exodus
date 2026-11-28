@@ -11,7 +11,7 @@ import { AsyncResult } from "effect/reactivity";
 import {
   getProjectFileQueryAtom,
   resolveProjectFileQueryData,
-} from "~/components/files/projectFilesQueryState";
+} from "~/domains/files/preview-core/state/projectFilesQueryState";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 
 function toExodusProjectFile(

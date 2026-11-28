@@ -42,7 +42,7 @@ import {
   readExpandedDirectories,
   setAllDirectoriesExpanded,
   writeExpandedDirectories,
-} from "./fileTreeExpansion";
+} from "~/domains/files/preview-core/state/fileTreeExpansion";
 import { buildFileTreePathUpdates, shouldRebuildFileTree } from "./fileTreePathReconciliation";
 import { loadFileAncestors } from "./loadFileAncestors";
 import { useDirectoryEntries } from "./useDirectoryEntries";

@@ -119,7 +119,7 @@ vi.mock(import("~/browser/openFileInPreview"), async (original) => {
   };
 });
 // The Word engine compiles a large WebAssembly bundle; these tests only need the URL it loads.
-vi.mock(import("./OfficeFilePreview"), () => ({
+vi.mock(import("~/domains/files/preview-core/documents/OfficeFilePreview"), () => ({
   OfficeFilePreview: ({ src }: { src: string }) => <div data-testid="office-preview">{src}</div>,
 }));
 vi.mock(import("./FileBreadcrumbs"), () => ({ FileBreadcrumbs: () => <></> }));
@@ -135,10 +135,10 @@ vi.mock(import("./FileBrowserPanel"), () => ({
     </div>
   ),
 }));
-vi.mock(import("../DiffWorkerPoolProvider"), () => ({
+vi.mock(import("~/domains/git/core/diff/DiffWorkerPoolProvider"), () => ({
   DiffWorkerPoolProvider: ({ children }: { children?: ReactNode }) => <>{children}</>,
 }));
-vi.mock(import("./projectFilesQueryState"), async (original) => ({
+vi.mock(import("~/domains/files/preview-core/state/projectFilesQueryState"), async (original) => ({
   ...(await original()),
   useProjectFileQuery: () => ({
     data: state.file,

@@ -92,7 +92,7 @@ import { PreviewFileNotShown, PreviewUnreachable } from "./PreviewUnreachable";
 import type { MessageResolver } from "~/i18n/messages";
 import { revealInFileExplorerLabel } from "./fileExplorerLabel";
 import { Badge } from "~/components/ui/badge";
-import { BrowserSurfaceSlot } from "~/browser/BrowserSurfaceSlot";
+import { PreviewContainerView } from "~/domains/environment/preview/PreviewContainerView";
 import {
   alternatePreviewRuntime,
   useDesktopLoadsLoopback,
@@ -1132,9 +1132,9 @@ export function PreviewView({
           </>
         ) : runtimeTabId && snapshot && !showEmptyState ? (
           previewBridge ? (
-            <BrowserSurfaceSlot
-              key={runtimeTabId}
-              tabId={runtimeTabId}
+            <PreviewContainerView
+              resource={{ kind: "preview", sessionId: snapshot.tabId }}
+              adapter={{ kind: "desktop", runtimeTabId }}
               visible={visible && !isUnreachable}
               className="absolute inset-0 h-full w-full"
             />

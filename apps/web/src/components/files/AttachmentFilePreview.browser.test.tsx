@@ -1,4 +1,6 @@
-import DocumentPages, { sanitizeDocumentHtml } from "./DocumentPages";
+import DocumentPages, {
+  sanitizeDocumentHtml,
+} from "~/domains/files/preview-core/documents/DocumentPages";
 import { act, fakeTimers, render, stubGlobal, type Screen } from "../../../test/render";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -33,7 +35,7 @@ vi.mock(import("~/assets/assetUrls"), async (original) => ({
   useAssetUrlState: assetUrlState,
 }));
 // Hands each document pdf.js opens to the PDF test, which awaits its load instead of a poll window.
-vi.mock(import("./pdfDocument"), async (original) => {
+vi.mock(import("~/domains/files/preview-core/documents/pdf/pdfDocument"), async (original) => {
   const actual = await original();
   return {
     ...actual,
@@ -46,7 +48,7 @@ vi.mock(import("./pdfDocument"), async (original) => {
 });
 // The real source view highlights through a worker pool; the text it receives is what matters here.
 // Never load the original: its highlighter graph can outlast waitFor on a cold CI browser.
-vi.mock(import("./ReadOnlySourcePreview"), () => ({
+vi.mock(import("~/domains/files/preview-core/source/ReadOnlySourcePreview"), () => ({
   default: ({ text, wordWrap }: { text: string; wordWrap?: boolean }) => (
     <pre data-word-wrap={String(wordWrap)}>{text}</pre>
   ),
@@ -55,7 +57,7 @@ vi.mock(import("./ReadOnlySourcePreview"), () => ({
 // The Word engine compiles about 30 MB of WebAssembly in a fresh worker per document, which took
 // 10-17 s per test on loaded CI runners. These tests cover fetching, preparation and remounts, so
 // the stand-in shows the prepared body's text instead of laying it out.
-vi.mock(import("./office/WordDocument"), async () => {
+vi.mock(import("~/domains/files/preview-core/documents/office/word/WordDocument"), async () => {
   const { use } = await import("react");
   const { default: Zip } = await import("jszip");
   const texts = new WeakMap<ArrayBuffer, Promise<string>>();
@@ -74,19 +76,20 @@ vi.mock(import("./office/WordDocument"), async () => {
 
 import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import { AttachmentFilePreview } from "./AttachmentFilePreview";
-import LargeTextViewer from "./LargeTextViewer";
-import VirtualTablePreview from "./VirtualTablePreview";
-import { OfficeFilePreview } from "./OfficeFilePreview";
-import { MermaidFilePreview } from "./MermaidFilePreview";
+import LargeTextViewer from "~/domains/files/preview-core/source/LargeTextViewer";
+import VirtualTablePreview from "~/domains/files/preview-core/data/VirtualTablePreview";
+import { OfficeFilePreview } from "~/domains/files/preview-core/documents/OfficeFilePreview";
+import { MermaidFilePreview } from "~/domains/files/preview-core/data/MermaidFilePreview";
+import { renderMermaid, renderExpandedImage } from "./AttachmentFilePreview";
 import JSZip from "jszip";
 import { boundedZip } from "@exodus/client-runtime/workspace/files/zip";
-import BinaryViewer from "./BinaryViewer";
-import { decodeImagePreview } from "./decodeImagePreview";
-import type { BinaryWorkerResult } from "./binaryPreviewProtocol";
-import type { TextPreviewResult } from "./largeTextProtocol";
+import BinaryViewer from "~/domains/files/preview-core/data/BinaryViewer";
+import { decodeImagePreview } from "~/domains/files/preview-core/media/decodeImagePreview";
+import type { BinaryWorkerResult } from "~/domains/files/preview-core/data/binaryPreviewProtocol";
+import type { TextPreviewResult } from "~/domains/files/preview-core/source/largeTextProtocol";
 import type { ReactElement } from "react";
-import type { OfficeWorkerResult } from "./officePreviewProtocol";
-import { previewErrorText } from "./previewFailureMessages";
+import type { OfficeWorkerResult } from "~/domains/files/preview-core/documents/officePreviewProtocol";
+import { previewErrorText } from "~/domains/files/preview-core/state/previewFailureMessages";
 
 // Real worker imports and WASM initialization can exceed waitFor's default second
 // when the full browser project runs concurrently on CI.
@@ -155,9 +158,12 @@ describe("bounded binary previews", () => {
       bytes.set(chunk, offset);
       offset += chunk.length;
     }
-    const worker = new Worker(new URL("./binaryPreview.worker.ts", import.meta.url), {
-      type: "module",
-    });
+    const worker = new Worker(
+      new URL("../../domains/files/preview-core/data/binaryPreview.worker.ts", import.meta.url),
+      {
+        type: "module",
+      },
+    );
     const request = (input: object) =>
       new Promise<BinaryWorkerResult>((resolve, reject) => {
         worker.addEventListener("message", (event) => resolve(event.data), { once: true });
@@ -554,7 +560,7 @@ describe("bounded binary previews", () => {
 
 describe("large text preview recovery", () => {
   it("retains the workspace viewer across URL renewals and reloads revisions and manual refreshes", async () => {
-    const { WorkspaceLargeTextPreview } = await import("./FilePreviewPanel");
+    const { WorkspaceLargeTextPreview } = await import("~/components/files/FilePreviewPanel");
     const original = URL.createObjectURL(new Blob(["original\n".repeat(1000)]));
     const changed = URL.createObjectURL(new Blob(["changed\n".repeat(1000)]));
     const workers: Worker[] = [];
@@ -1111,7 +1117,13 @@ describe("standalone Mermaid previews", () => {
     using imageSource = vi
       .spyOn(HTMLImageElement.prototype, "src", "set")
       .mockImplementation(() => {});
-    await using screen = await render(<MermaidFilePreview text={`flowchart LR\n${node}`} />);
+    await using screen = await render(
+      <MermaidFilePreview
+        renderMermaid={renderMermaid}
+        renderExpandedImage={renderExpandedImage}
+        text={`flowchart LR\n${node}`}
+      />,
+    );
     // The first case loads the Mermaid viewer chunk, which can take over a second on a slow runner.
     await vi.waitFor(
       () =>
@@ -1125,7 +1137,13 @@ describe("standalone Mermaid previews", () => {
   });
 
   it.each(["<-->", "<==>", "<-.->", "-->"])("renders the %s arrow", async (arrow) => {
-    await using screen = await render(<MermaidFilePreview text={`flowchart LR\nA ${arrow} B`} />);
+    await using screen = await render(
+      <MermaidFilePreview
+        renderMermaid={renderMermaid}
+        renderExpandedImage={renderExpandedImage}
+        text={`flowchart LR\nA ${arrow} B`}
+      />,
+    );
     await vi.waitFor(
       () => {
         const diagram = screen.container.querySelector("svg");
@@ -1256,7 +1274,7 @@ describe("attachment HTML preview recovery", () => {
     now = 61 * 60_000;
     await toggleMode(screen, "Show HTML source");
     await act(async () => {
-      await import("./ReadOnlySourcePreview");
+      await import("~/domains/files/preview-core/source/ReadOnlySourcePreview");
     });
     expect(attachmentFetches()).toEqual([renewedUrl]);
     await vi.waitFor(() =>
@@ -1472,7 +1490,7 @@ it.each([
       `<worksheet><sheetData><row r="${row}"><c r="A${row}" t="inlineStr"><is><t>worksheet value</t></is></c></row></sheetData></worksheet>`,
     );
     const bytes = await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
-    const { prepareOffice } = await import("./officeArchive");
+    const { prepareOffice } = await import("~/domains/files/preview-core/documents/officeArchive");
     if (row > 250000) {
       await expect(
         prepareOffice(bytes, "xlsx").catch((cause: unknown) => previewErrorText(cause, "")),
@@ -1632,7 +1650,7 @@ it("toggles a Mermaid attachment between diagram and source through the lazy pre
 });
 
 it("keeps a workspace PDF open across URL renewals and reloads it when the file changes", async () => {
-  const { WorkspaceBrowserPreview } = await import("./FilePreviewPanel");
+  const { WorkspaceBrowserPreview } = await import("~/components/files/FilePreviewPanel");
   using _native = vi.spyOn(navigator, "pdfViewerEnabled", "get").mockReturnValue(true);
   const original = URL.createObjectURL(new Blob(["%PDF-1.4"], { type: "application/pdf" }));
   const edited = URL.createObjectURL(new Blob(["%PDF-1.4 edited"], { type: "application/pdf" }));
@@ -1699,7 +1717,7 @@ it("keeps a workspace PDF open across URL renewals and reloads it when the file 
 });
 
 it("loads an edited HTML file outside the workspace from a renewed URL", async () => {
-  const { WorkspaceBrowserPreview } = await import("./FilePreviewPanel");
+  const { WorkspaceBrowserPreview } = await import("~/components/files/FilePreviewPanel");
   const preview = (mutation: string) => (
     <WorkspaceBrowserPreview
       environmentId={EnvironmentId.make("test")}
@@ -1734,7 +1752,7 @@ it("loads an edited HTML file outside the workspace from a renewed URL", async (
 });
 
 it("keeps an unchanged workspace HTML page loaded across commands and renews its grant", async () => {
-  const { WorkspaceBrowserPreview } = await import("./FilePreviewPanel");
+  const { WorkspaceBrowserPreview } = await import("~/components/files/FilePreviewPanel");
   const preview = (mutation: string) => (
     <WorkspaceBrowserPreview
       environmentId={EnvironmentId.make("test")}
@@ -1833,7 +1851,7 @@ function nextPdfLoad() {
 it("keeps a workspace PDF's page, offset and zoom when a new revision reloads it", async () => {
   assetUrlState.mockReset();
   pdfOpens.length = 0;
-  const { WorkspaceBrowserPreview } = await import("./FilePreviewPanel");
+  const { WorkspaceBrowserPreview } = await import("~/components/files/FilePreviewPanel");
   using _native = vi.spyOn(navigator, "pdfViewerEnabled", "get").mockReturnValue(false);
   const original = URL.createObjectURL(planningPdf());
   // A taller first page moves page 2, so only a page-relative restore lands on the same spot.
@@ -2005,7 +2023,8 @@ it.each([
   ],
   [String.raw`{\rtf1\ansi\deff1{\fonttbl{\f1\fcharset204 Cyrillic;}}\'c0\plain\'c1}`, "АБ"],
 ])("retains RTF grouped Unicode and font text in %s", async (source, expected) => {
-  const { openRtf } = await import("./extendedDocumentPreview");
+  const { openRtf } =
+    await import("~/domains/files/preview-core/documents/extendedDocumentPreview");
   const result = openRtf(new TextEncoder().encode(source).buffer);
   if (result.type !== "document") throw new Error("Expected rich text document");
   const html = result.pages.map((page) => page.html).join("");
@@ -2018,9 +2037,12 @@ it.each(["odt", "odp"] as const)("preserves rendered %s spaces and tabs", async 
     `<office:document>${kind === "odt" ? "<office:text>" : "<draw:page>"}<text:p>A<text:s text:c="3"/>B<text:tab/>C</text:p>${kind === "odt" ? "</office:text>" : "</draw:page>"}</office:document>`,
   );
   const bytes = await archive.generateAsync({ type: "arraybuffer" });
-  const worker = new Worker(new URL("./officePreview.worker.ts", import.meta.url), {
-    type: "module",
-  });
+  const worker = new Worker(
+    new URL("../../domains/files/preview-core/documents/officePreview.worker.ts", import.meta.url),
+    {
+      type: "module",
+    },
+  );
   try {
     const result = await new Promise<OfficeWorkerResult>((resolve) => {
       worker.addEventListener(
@@ -2080,9 +2102,15 @@ it.each(["rtf", "epub", "ods"] as const)(
           ])
         : await archive.generateAsync({ type: "blob" });
     const bytes = await file.arrayBuffer();
-    const worker = new Worker(new URL("./officePreview.worker.ts", import.meta.url), {
-      type: "module",
-    });
+    const worker = new Worker(
+      new URL(
+        "../../domains/files/preview-core/documents/officePreview.worker.ts",
+        import.meta.url,
+      ),
+      {
+        type: "module",
+      },
+    );
     try {
       const result = await new Promise<OfficeWorkerResult>((resolve) => {
         worker.addEventListener(
@@ -2201,9 +2229,15 @@ it.each(["epub", "odt", "ipynb", "html", "encoded-html"] as const)(
               }),
             ).buffer
           : await archive.generateAsync({ type: "arraybuffer" });
-      const worker = new Worker(new URL("./officePreview.worker.ts", import.meta.url), {
-        type: "module",
-      });
+      const worker = new Worker(
+        new URL(
+          "../../domains/files/preview-core/documents/officePreview.worker.ts",
+          import.meta.url,
+        ),
+        {
+          type: "module",
+        },
+      );
       try {
         const result = await new Promise<OfficeWorkerResult>((resolve) => {
           worker.addEventListener(
@@ -2252,7 +2286,8 @@ it.each([
   ["cMapUrl", "78-EUC-H.bcmap", "cmaps"],
   ["wasmUrl", "openjpeg.wasm", "wasm"],
 ])("validates PDF %s assets before decoding", async (kind, filename, directory) => {
-  const { BinaryDataFactory } = await import("./pdfDocument");
+  const { BinaryDataFactory } =
+    await import("~/domains/files/preview-core/documents/pdf/pdfDocument");
   const factory = new BinaryDataFactory();
   const fetchAsset = vi.fn(
     async () =>

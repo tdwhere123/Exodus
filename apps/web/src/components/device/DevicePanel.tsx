@@ -1,3 +1,4 @@
+import { DeviceContainerView } from "~/domains/environment/device/DeviceContainerView";
 import { DeviceHostUpdates } from "./DeviceHostUpdates";
 import type {
   DevicePlatform,
@@ -249,19 +250,30 @@ export function DevicePanel(props: {
         </div>
         <div className="@container relative flex min-h-0 flex-1">
           {activeDevice && activeSession ? (
-            <DeviceWorkspace
+            <DeviceContainerView
               key={`${environmentId}\u0000${deviceKey(activeDevice)}`}
-              environmentId={environmentId}
-              device={activeDevice}
-              hostLabel={activeHost?.label ?? gt("Device host")}
-              hostKind={activeHost?.kind}
-              hostDiagnostics={
-                diagnostics.find(({ hostId }) => hostId === activeDevice.hostId)?.detail
-              }
+              resource={{ kind: "device", hostId: activeDevice.hostId, deviceId: activeDevice.id }}
               visible={props.visible}
               onFloat={floatActive}
               onClose={() => closeActive(false)}
               onPowerOff={() => closeActive(true)}
+              adapter={{
+                renderWorkspace: ({ visible, onFloat, onClose, onPowerOff }) => (
+                  <DeviceWorkspace
+                    environmentId={environmentId}
+                    device={activeDevice}
+                    hostLabel={activeHost?.label ?? gt("Device host")}
+                    hostKind={activeHost?.kind}
+                    hostDiagnostics={
+                      diagnostics.find(({ hostId }) => hostId === activeDevice.hostId)?.detail
+                    }
+                    visible={visible}
+                    onFloat={onFloat}
+                    onClose={onClose}
+                    onPowerOff={onPowerOff}
+                  />
+                ),
+              }}
             />
           ) : loading ? (
             <DeviceLoadingView

@@ -9,7 +9,7 @@ import {
   type TerminalBufferState,
 } from "@exodus/client-runtime/workspace";
 
-import { writeTerminalOutputUpdate } from "../../components/ThreadTerminalDrawer";
+import { writeTerminalOutputUpdate } from "~/domains/environment/terminal/terminalOutput";
 import { GHOSTTY_CELL_WIDE, GhosttyTerminalCore, ghosttyCellText } from "./core";
 import { loadGhosttyRuntime } from "./runtime";
 import { terminalNavigationShortcutData } from "../../keybindings";

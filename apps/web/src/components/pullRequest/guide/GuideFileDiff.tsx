@@ -12,7 +12,7 @@ import { useRenderedAppearance } from "~/hooks/useTheme";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 
-import { DIFF_VIEW_UNSAFE_CSS } from "../../diffs/StyledDiffCodeView";
+import { DIFF_VIEW_UNSAFE_CSS } from "~/domains/git/core/diff/StyledDiffCodeView";
 import {
   getReviewPositionAnchor,
   PendingReviewCommentCard,

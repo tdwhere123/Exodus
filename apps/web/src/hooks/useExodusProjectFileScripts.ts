@@ -6,7 +6,7 @@ import {
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { parseExodusProjectFile } from "@exodus/shared/exodusProjectFile";
 
-import { useProjectFileQuery } from "~/components/files/projectFilesQueryState";
+import { useProjectFileQuery } from "~/domains/files/preview-core/state/projectFilesQueryState";
 
 const NO_SCRIPTS: ReadonlyArray<ExodusProjectFileScript> = [];
 
