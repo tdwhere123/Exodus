@@ -1,6 +1,6 @@
 ---
 name: redesign-skill
-description: "Repository-local Exodus UI visual QA, real-screenshot audit, and detail polish skill, used by visual reviewers (Opus 5.5 / Neon) and F0R3/F2 polish passes against DESIGN.md (Ember default / Grove / Ocean light + pure-black Sage dark)."
+description: "Repository-local Exodus UI visual QA, real-screenshot audit, and detail polish skill, used by visual reviewers (Opus 5.5 / Neon) during visual north star and final polish passes against DESIGN.md (Ember default / Grove / Ocean light + pure-black Sage dark)."
 ---
 
 # Exodus UI Visual Audit & Detail Polish Skill (`redesign-skill`)
@@ -42,4 +42,4 @@ Inspect every screenshot and rendered DOM tree against these concrete checks:
 ## 3. Severity Bar for Visual Review Findings
 
 - **P0 / P1 (Blocking):** Unreadable contrast, clipped/overlapping interactive controls, broken layout under narrow width or dark theme, top-bar chrome bloat violating `DESIGN.md`, hardcoded non-token colors, legacy `components/ui/` or `index.css` bleed into `exodus/`, broken concave-arc tab seam, fake/misleading state cues, or broken IME/keyboard access.
-- **P2 (Non-blocking polish note):** Minor `2–4px` spacing rhythm refinements, subtle hover transition smoothing, or optional density tuning (fix opportunistically or track for `F2`).
+- **P2 (Non-blocking polish note):** Minor `2–4px` spacing rhythm refinements, subtle hover transition smoothing, or optional density tuning (fix opportunistically or track for final polish).
