@@ -1,0 +1,126 @@
+import { mediaKindFromPath } from "@exodus/shared/mediaPreview";
+import { mediaUrlReference, type MediaReference } from "@exodus/client-runtime/content";
+import type { AssetResource, SnapShotSource } from "@exodus/contracts/content";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+
+export interface ConversationMediaActionSource {
+  readonly kind: "image" | "video";
+  readonly name: string;
+  readonly src: string | null;
+  readonly reference?: MediaReference | undefined;
+  readonly asset?:
+    | {
+        readonly environmentId: EnvironmentId;
+        readonly resource: AssetResource;
+      }
+    | undefined;
+  readonly onOpenFile?: (() => void) | undefined;
+}
+
+export interface ConversationMediaItem {
+  src: string | null;
+  name: string;
+  mimeType?: string | undefined;
+  type?: "video" | undefined;
+  ownsSrc?: boolean | undefined;
+  source?: SnapShotSource | undefined;
+  onCopySnapshot?: (() => Promise<void>) | undefined;
+  autoPlay?: boolean | undefined;
+  originalUrl?: string | undefined;
+  srcFragment?: string | undefined;
+  actionsSource?: ConversationMediaActionSource | undefined;
+}
+
+export interface ConversationImagePreview {
+  images: ConversationMediaItem[];
+  index: number;
+}
+
+export function resolveExternalHttpHost(href: string | undefined): string | null {
+  if (!href) return null;
+  try {
+    const url = new URL(href.startsWith("//") ? `https:${href}` : href);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return url.hostname || null;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveProtocolRelativeMediaHref(src: string): string {
+  if (!src.startsWith("//")) return src;
+  const protocol =
+    typeof window !== "undefined" && window.location.protocol === "http:" ? "http:" : "https:";
+  return `${protocol}${src}`;
+}
+
+export const markdownImageItems = new WeakMap<Element, ConversationMediaItem>();
+
+export function markdownImageGallery(
+  element: Element,
+  selected: ConversationMediaItem,
+): ConversationImagePreview {
+  const scope = element.closest("[data-image-gallery]") ?? element.closest(".chat-markdown");
+  const images: ConversationMediaItem[] = [];
+  let index = -1;
+  for (const image of scope?.querySelectorAll("img") ?? []) {
+    const registered = markdownImageItems.get(image);
+    if (!registered) continue;
+    const link = image.closest("a");
+    const href = link?.getAttribute("href") ?? "";
+    if (link && mediaKindFromPath(href) !== "image") continue;
+    const linkedSource =
+      resolveExternalHttpHost(href) !== null ? resolveProtocolRelativeMediaHref(href) : null;
+    const reference = mediaUrlReference(href);
+    const item: ConversationMediaItem = linkedSource
+      ? {
+          ...registered,
+          src: linkedSource,
+          originalUrl: href,
+          actionsSource: {
+            kind: "image" as const,
+            name: registered.name,
+            src: linkedSource,
+            ...(reference ? { reference } : {}),
+          },
+        }
+      : registered;
+    if (
+      image === element ||
+      (!markdownImageItems.has(element) && index < 0 && item.src === selected.src)
+    ) {
+      index = images.length;
+      images.push(selected);
+    } else {
+      images.push(item);
+    }
+  }
+  return index < 0 ? { images: [selected], index: 0 } : { images, index };
+}
+
+/**
+ * Widens the single-image preview of an image in an expanded tool row to the images its group
+ * viewed. Built from the group's entries: its thumbnail strip can be virtualized out of the DOM.
+ */
+export function workGroupImageGallery(
+  viewedImages: ReadonlyArray<{
+    readonly path: string;
+    readonly item: ConversationMediaItem | null;
+  }>,
+  clickedPath: string | null,
+  preview: ConversationImagePreview,
+): ConversationImagePreview {
+  const selected = preview.images[preview.index];
+  if (preview.images.length !== 1 || !selected) return preview;
+  const images: ConversationMediaItem[] = [];
+  let index = -1;
+  for (const viewed of viewedImages) {
+    if (viewed.path === clickedPath) {
+      index = images.length;
+      images.push(selected);
+    } else if (viewed.item) {
+      images.push(viewed.item);
+    }
+  }
+  return index < 0 ? preview : { images, index };
+}

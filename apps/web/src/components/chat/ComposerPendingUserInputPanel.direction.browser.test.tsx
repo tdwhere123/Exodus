@@ -1,7 +1,7 @@
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 
-vi.mock(import("../ChatMarkdown"), () => ({
+vi.mock(import("~/domains/conversation/markdown/blocks/ChatMarkdown"), () => ({
   default: (({ text }: { text: string }) => <p>{text}</p>) as never,
 }));
 

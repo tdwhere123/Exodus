@@ -14,7 +14,7 @@ import { environmentThreadDetails } from "../../state/threads";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import * as DateTime from "effect/DateTime";
-import { WorkLogRow } from "./WorkLog";
+import { WorkLogRow } from "~/domains/conversation/rows/WorkLog";
 import {
   resolveHandoffEndpoints,
   type HandoffEndpoints,

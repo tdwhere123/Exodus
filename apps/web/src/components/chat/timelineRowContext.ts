@@ -25,7 +25,8 @@ import type { PendingApproval } from "../../session-logic";
 import { type ChatFileAttachment } from "../../types";
 import { type ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
 import { type AssistantCitationTarget } from "./AssistantCitationSource";
-import { type MessagesTimelineRow, type WorkGroupScrollAnchor } from "./MessagesTimeline.logic";
+import { type MessagesTimelineRow } from "./MessagesTimeline.logic";
+import { type WorkGroupScrollAnchor } from "~/domains/conversation/rail-core/timelineScrollGeometry";
 import type { TimestampFormat } from "@exodus/contracts/host/settings";
 import type { TurnItemDetailSource } from "../../state/queries";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
@@ -133,13 +134,6 @@ export interface WorkGroupViewedImage {
   readonly path: string;
   readonly item: ExpandedImageItem | null;
 }
-
-export const WorkGroupViewCtx = createContext<{
-  state: WorkGroupViewState;
-  viewedImages: ReadonlyArray<WorkGroupViewedImage>;
-  onToggleEntry: (collapsed: boolean, entryId: string) => void;
-  onContentReady?: ((entryId: string) => void) | undefined;
-} | null>(null);
 
 export type TimelineWorkEntry = Extract<
   MessagesTimelineRow,

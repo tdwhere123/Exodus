@@ -6,12 +6,12 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import { AudioPreviewUnmountContext } from "../files/AudioPreview";
 import { ThreadFindTimelineContext } from "./ThreadFindProvider";
-import { MarkdownFindContext } from "./markdownFindContext";
+import { MarkdownFindContext } from "~/domains/conversation/markdown/pipeline/markdownFindContext";
 import { useChatCanvas } from "./ChatCanvasContext";
-import { WorkLogBlock } from "./WorkLog";
+import { WorkLogBlock } from "~/domains/conversation/rows/WorkLog";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { WorktreeSetupSnapshot } from "@exodus/contracts/workspace";
-import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
+import { deriveTimelineMinimapItems } from "~/domains/conversation/rail-core/timelineMinimapItems";
 import type { AssistantCitation } from "@exodus/contracts/content";
 import {
   ThreadId,
@@ -31,7 +31,6 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 const NOOP_USE_ARTIFACT_TEMPLATE = () => {};
 const EMPTY_PENDING_APPROVALS: ReadonlyArray<PendingApproval> = [];
 const EMPTY_RESPONDING_REQUEST_IDS: TimelineRowSharedState["respondingRequestIds"] = [];
-
 const NOOP_OPEN_ATTACHMENT = (_attachment: ChatFileAttachment) => {};
 
 import { resolveChatListAnchoredEndSpace } from "@exodus/shared/chatList";
@@ -82,13 +81,15 @@ import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
 import { worktreeSetupAgentStarted } from "@exodus/client-runtime/workspace";
 import { resolveCitationPhase, type CitedHistory } from "./citationProcedure";
 import {
-  resolveTimelineIsAtEnd,
-  resolveTimelineMinimapHasPersistentGutter,
-  resolveTimelineMinimapCurrentIndex,
   isTimelineMinimapTurnVisible,
-  resolveTimelineMinimapVisibleRange,
+  resolveTimelineIsAtEnd,
+  resolveTimelineMinimapCurrentRowIndex,
+  resolveTimelineMinimapHasPersistentGutter,
   resolveTimelineMinimapHitStripWidth,
+  resolveTimelineMinimapVisibleRange,
   TIMELINE_MINIMAP_TARGET_OFFSET,
+} from "~/domains/conversation/rail-core/timelineScrollGeometry";
+import {
   timelineTurnFoldRunIdsByEntryId,
   liveAnswerPreview,
   type MessagesTimelineRow,
@@ -105,13 +106,12 @@ import type { TimestampFormat } from "@exodus/contracts/host/settings";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 
-import { forwardWheelToTimeline } from "./timelineMinimapWheel";
+import { forwardWheelToTimeline } from "~/domains/conversation/rail-core/timelineMinimapWheel";
 import { TimelineMinimap } from "./TimelineMinimap";
 import {
   type TimelineRowSharedState,
   type TimelineRowActivityState,
   TimelineRowCtx,
-  TimelineRowActivityCtx,
   type WorkGroupViewState,
   type TimelineRow,
 } from "./timelineRowContext";
@@ -122,8 +122,9 @@ import {
   ThinkingTimelineRow,
   LiveWorkEntryTimelineRow,
   WorkGroupToggleTimelineRow,
-} from "./TimelineWorkGroupRows";
-import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
+} from "~/domains/conversation/rows/TimelineWorkGroupRows";
+import { ViewedImagesTimelineRow } from "~/domains/conversation/rows/TimelineWorkEntryRow";
+import { EnvironmentTimelineRowsBridge } from "~/hooks/conversation/EnvironmentTimelineRowsBridge";
 import { UserMessageRow } from "./TimelineUserMessageRow";
 import {
   AssistantTimelineRow,
@@ -948,14 +949,21 @@ const ConversationTimeline = memo(function ConversationTimeline({
           viewport.getBoundingClientRect().top -
           firstBufferedRow.getBoundingClientRect().top
         : state.scroll;
-    const visibleRange = resolveTimelineMinimapVisibleRange({ ...state, scroll });
+    const geometryLookup = {
+      startBuffered: state.startBuffered ?? 0,
+      endBuffered: state.endBuffered ?? -1,
+      scrollLength: state.scrollLength,
+      positions: { get: state.positionAtIndex },
+      sizes: { get: state.sizeAtIndex },
+    };
+    const visibleRange = resolveTimelineMinimapVisibleRange({ ...geometryLookup, scroll });
     for (const [index, item] of minimapItems.entries()) {
       const strip = minimapStripMap.get(item.id);
       const inView = isTimelineMinimapTurnVisible(
         item.rowIndex,
         minimapItems[index + 1]?.rowIndex,
-        visibleRange.start,
-        visibleRange.end,
+        visibleRange?.start ?? null,
+        visibleRange?.end ?? null,
       );
       const next = inView ? "true" : "false";
       // Avoid dirtying style state on every scroll tick for unchanged strips.
@@ -967,13 +975,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
     // Next turn keeps retargeting the same row. 1px absorbs device-pixel scroll rounding.
     const currentInset = TIMELINE_MINIMAP_TARGET_OFFSET + 1;
     const currentRange = resolveTimelineMinimapVisibleRange({
-      ...state,
+      ...geometryLookup,
       scroll: scroll + currentInset,
       scrollLength: state.scrollLength - currentInset,
     });
-    const nextCurrentIndex = resolveTimelineMinimapCurrentIndex({
-      visibleStart: currentRange.start,
-      visibleEnd: currentRange.end,
+    const nextCurrentIndex = resolveTimelineMinimapCurrentRowIndex({
+      visibleStart: currentRange?.start ?? null,
+      visibleEnd: currentRange?.end ?? null,
       rowIndices: minimapRowIndices,
     });
     setMinimapCurrentIndex((current) =>
@@ -1375,24 +1383,22 @@ const ConversationTimeline = memo(function ConversationTimeline({
     });
   });
   const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
-    <TimelineRowCtx value={sharedState}>
+    <div
+      className="messages-timeline-row-frame"
+      onPlayCapture={(event) => onAudioPlaybackChange(item.id, event)}
+      onPauseCapture={(event) => onAudioPlaybackChange(item.id, event)}
+      onEndedCapture={(event) => onAudioPlaybackChange(item.id, event)}
+    >
       <div
-        className="messages-timeline-row-frame"
-        onPlayCapture={(event) => onAudioPlaybackChange(item.id, event)}
-        onPauseCapture={(event) => onAudioPlaybackChange(item.id, event)}
-        onEndedCapture={(event) => onAudioPlaybackChange(item.id, event)}
+        ref={observeLaneWidth}
+        className="chat-content-lane overflow-x-clip"
+        data-timeline-root="true"
       >
-        <div
-          ref={observeLaneWidth}
-          className="chat-content-lane overflow-x-clip"
-          data-timeline-root="true"
-        >
-          <AudioPreviewUnmountContext value={onAudioUnmount}>
-            <TimelineRowContent row={item} />
-          </AudioPreviewUnmountContext>
-        </div>
+        <AudioPreviewUnmountContext value={onAudioUnmount}>
+          <TimelineRowContent row={item} />
+        </AudioPreviewUnmountContext>
       </div>
-    </TimelineRowCtx>
+    </div>
   );
   const listExtraData = { identity: listIdentityKey, rowCount: rows.length, sharedState };
   const timelineListFooter = (
@@ -1402,17 +1408,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
     >
       {footer}
       {unmatchedPendingApprovals.length > 0 ? (
-        <TimelineRowCtx value={sharedState}>
-          <div className="messages-timeline-row-frame">
-            <div className="chat-content-lane overflow-x-clip" data-timeline-root="true">
-              <WorkLogBlock>
-                {unmatchedPendingApprovals.map((approval) => (
-                  <TimelinePendingApprovalRow key={approval.requestId} approval={approval} />
-                ))}
-              </WorkLogBlock>
-            </div>
+        <div className="messages-timeline-row-frame">
+          <div className="chat-content-lane overflow-x-clip" data-timeline-root="true">
+            <WorkLogBlock>
+              {unmatchedPendingApprovals.map((approval) => (
+                <TimelinePendingApprovalRow key={approval.requestId} approval={approval} />
+              ))}
+            </WorkLogBlock>
           </div>
-        </TimelineRowCtx>
+        </div>
       ) : null}
     </TimelineListFooter>
   );
@@ -1450,7 +1454,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     <>
       {activityAnnouncer}
       <MarkdownFindContext value={findActive}>
-        <TimelineRowActivityCtx value={activityState}>
+        <EnvironmentTimelineRowsBridge sharedState={sharedState} activityState={activityState}>
           <TooltipScrollDismissArea
             ref={attachTimelineViewportElement}
             className="relative h-full min-h-0"
@@ -1532,7 +1536,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
               }}
             />
           </TooltipScrollDismissArea>
-        </TimelineRowActivityCtx>
+        </EnvironmentTimelineRowsBridge>
       </MarkdownFindContext>
     </>
   );

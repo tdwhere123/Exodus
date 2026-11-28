@@ -3,7 +3,7 @@ import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@exodus/shared/filePreview";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { findRevealRef } from "./markdownFindContext";
+import { findRevealRef } from "~/domains/conversation/markdown/pipeline/markdownFindContext";
 import {
   ThreadId,
   type EnvironmentId,
@@ -30,7 +30,9 @@ import {
   isImageAttachment,
   isVideoAttachment,
 } from "../../types";
-import ChatMarkdown from "../ChatMarkdown";
+import ChatMarkdown, {
+  type ChatMarkdownContextReference,
+} from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import {
   CalendarClockIcon,
   ChevronDownIcon,
@@ -76,7 +78,6 @@ import {
   encodeComposerContextFragment,
 } from "@exodus/shared/composerContextClipboard";
 import { chatMarkdownClipboardPayload } from "../../markdown-clipboard";
-import type { ChatMarkdownContextReference } from "../ChatMarkdown";
 import { cn } from "~/lib/utils";
 import { markdownProseDirection } from "~/textDirection";
 import { useMediaQuery } from "~/hooks/useMediaQuery";

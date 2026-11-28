@@ -94,7 +94,8 @@ import {
   renderMermaid as renderMermaidDiagram,
 } from "./AttachmentFilePreview";
 import { AudioPreview } from "~/domains/files/preview-core/media/AudioPreview";
-import { BrowserDocumentFrame, isPdfPreviewFile } from "./BrowserDocumentFrame";
+import { isPdfPreviewFile } from "~/domains/conversation/html-frame/BrowserDocumentFrame";
+import { EnvironmentBrowserDocumentFrame as BrowserDocumentFrame } from "~/hooks/conversation/EnvironmentDocumentFrames";
 import { PreviewImage } from "~/domains/files/preview-core/media/PreviewImage";
 import FileBrowserPanel from "./FileBrowserPanel";
 import { FileExplorerPane } from "./FileExplorerPane";

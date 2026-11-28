@@ -11,7 +11,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { ToolActivityIconView, type WorkEntryIconName } from "./TimelineToolActivityIcon";
 import { TimelineRowCtx } from "./timelineRowContext";
-import { WorkLogRow } from "./WorkLog";
+import { WorkLogRow } from "~/domains/conversation/rows/WorkLog";
 
 const APPROVAL_PRESENTATION = {
   command: {

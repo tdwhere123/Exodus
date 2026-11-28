@@ -17,7 +17,7 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 import { readThreadShell } from "~/state/entities";
 import { isSvgAttachment } from "@exodus/shared/image";
 import { ReadOnlySourcePreview } from "./files/AttachmentFilePreview";
-import ChatMarkdown from "./ChatMarkdown";
+import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import type {
   ChatAttachment,
   ComposerContextId,

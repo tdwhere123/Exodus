@@ -35,9 +35,11 @@ export interface MediaActionSource {
   readonly kind: "image" | "video";
   readonly name: string;
   readonly src: string | null;
-  readonly reference?: MediaReference;
-  readonly asset?: { readonly environmentId: EnvironmentId; readonly resource: AssetResource };
-  readonly onOpenFile?: () => void;
+  readonly reference?: MediaReference | undefined;
+  readonly asset?:
+    | { readonly environmentId: EnvironmentId; readonly resource: AssetResource }
+    | undefined;
+  readonly onOpenFile?: (() => void) | undefined;
 }
 
 function mediaFileName(source: MediaActionSource): string {

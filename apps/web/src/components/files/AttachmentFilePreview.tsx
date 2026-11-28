@@ -10,10 +10,10 @@ import type {
   RenderMermaid,
   RenderPreviewMarkdown,
 } from "~/domains/files/preview-core/previewRenderers";
-import ChatMarkdown from "../ChatMarkdown";
+import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
+import { EnvironmentBrowserDocumentFrame as BrowserDocumentFrame } from "~/hooks/conversation/EnvironmentDocumentFrames";
 import { ExpandedImageDialog } from "../chat/ExpandedImageDialog";
 import { MermaidDiagram } from "../chat/MermaidDiagram";
-import { BrowserDocumentFrame } from "./BrowserDocumentFrame";
 
 const INERT_MARKDOWN = { inert: true } as const;
 

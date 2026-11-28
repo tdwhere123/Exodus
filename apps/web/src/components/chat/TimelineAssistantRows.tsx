@@ -12,10 +12,10 @@ import { GitForkIcon, ReplyIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
-import { ProposedPlanCard } from "./ProposedPlanCard";
-import { HtmlRenderFrame } from "./HtmlRenderFrame";
+import { ProposedPlanCard } from "~/domains/conversation/rows/ProposedPlanCard";
+import { EnvironmentHtmlRenderFrame as HtmlRenderFrame } from "~/hooks/conversation/EnvironmentDocumentFrames";
 import { ChangedFilesCard, type ChangedFilesGroup } from "./ChangedFilesTree";
-import ChatMarkdown from "../ChatMarkdown";
+import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { changedFileTotals, turnChanges, turnHasChanges } from "@exodus/client-runtime/execution";
 import { useFileContextMenuHandler } from "../../fileContextMenu";
 import {

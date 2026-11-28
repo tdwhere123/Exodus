@@ -1,4 +1,3 @@
-import { decodeHTMLStrict } from "entities";
 import {
   codexArtifactTemplatePresentationLabel,
   resolveCodexArtifactTemplate,
@@ -7,7 +6,6 @@ import {
   codexFileCitationMarkdown,
   resolveCodexFileCitationLink,
 } from "@exodus/shared/codexFileCitations";
-import { isWindowsAbsolutePath } from "@exodus/shared/path";
 
 import { codexDirectiveSources, type CodexDirectiveSource } from "./wordsHast";
 
@@ -59,10 +57,4 @@ export function renderCodexDirectivesForCopy(markdown: string): string {
       ? `${template.displayName} (${codexArtifactTemplatePresentationLabel(template.artifactKind)})`
       : undefined;
   });
-}
-
-/** A link destination as written, with its character references and escapes resolved. */
-export function decodeMarkdownLinkEscapes(href: string): string {
-  const decoded = href.includes("&") ? decodeHTMLStrict(href) : href;
-  return isWindowsAbsolutePath(decoded) ? decoded : decoded.replace(/\\([!-/:-@[-`{-~])/g, "$1");
 }

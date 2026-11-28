@@ -14,7 +14,7 @@ import { Kbd } from "../ui/kbd";
 import { cn } from "~/lib/utils";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { ComposerBanner } from "./ComposerBanner";
-import ChatMarkdown from "../ChatMarkdown";
+import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 
 interface PendingUserInputPanelProps {
   pendingUserInputs: PendingUserInput[];

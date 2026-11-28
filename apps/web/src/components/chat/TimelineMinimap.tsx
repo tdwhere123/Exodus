@@ -1,4 +1,7 @@
-import { resolveTimelineMinimapPreview, type TimelineMinimapItem } from "./timelineMinimapItems";
+import {
+  resolveTimelineMinimapPreview,
+  type TimelineMinimapItem,
+} from "~/domains/conversation/rail-core/timelineMinimapItems";
 import { useRef, useState, type MouseEvent } from "react";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
@@ -9,7 +12,7 @@ import {
   resolveTimelineMinimapNavigationInteractive,
   resolveTimelineMinimapTopPercent,
   TIMELINE_MINIMAP_MIN_ITEMS,
-} from "./MessagesTimeline.logic";
+} from "~/domains/conversation/rail-core/timelineScrollGeometry";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
 

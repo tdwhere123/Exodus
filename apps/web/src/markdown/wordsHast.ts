@@ -20,9 +20,9 @@ import {
   sanitizeChatHast,
 } from "@exodus/shared/markdownHast";
 
-import { rehypeChipPunctuation } from "../components/chat/markdownChipPunctuation";
-import { rehypeHeadingIds } from "../components/chat/markdownFragments";
-import { rehypeTextDirection } from "../components/chat/markdownTextDirection";
+import { rehypeChipPunctuation } from "~/domains/conversation/markdown/pipeline/markdownChipPunctuation";
+import { rehypeHeadingIds } from "~/domains/conversation/markdown/pipeline/markdownFragments";
+import { rehypeTextDirection } from "~/domains/conversation/markdown/pipeline/markdownTextDirection";
 
 /** What a kind of message adds to chat Markdown. Pass a stable object: renderers cache by it. */
 export interface MarkdownExtensions {

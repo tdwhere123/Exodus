@@ -36,13 +36,15 @@ import {
   timelineTurnFoldRunIdsByEntryId,
   liveAnswerPreview,
   deriveMessagesTimelineRowsWithState,
-  isTimelineMinimapTurnVisible,
   resolveAssistantMessageCopyState,
   type MessagesTimelineRow,
-  workEntryDisplayLabel,
-  workEntryReadOutput,
 } from "./MessagesTimeline.logic";
-import { workEntryIconName } from "./TimelineWorkEntryRow.logic";
+import { isTimelineMinimapTurnVisible } from "~/domains/conversation/rail-core/timelineScrollGeometry";
+import {
+  workEntryDisplayLabel,
+  workEntryIconName,
+  workEntryReadOutput,
+} from "~/domains/conversation/rows/TimelineWorkEntryRow.logic";
 
 describe("resolveAssistantMessageCopyState", () => {
   it("copies the rendered representation of Codex directives", () => {

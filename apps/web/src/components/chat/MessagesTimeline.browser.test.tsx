@@ -1,5 +1,5 @@
 import { injectHtmlRenderBootstrap } from "@exodus/shared/htmlRender";
-import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
+import { HtmlRenderDocument } from "~/domains/conversation/html-frame/BrowserDocumentFrame";
 import { flushSync } from "react-dom";
 import { AudioPreview } from "../files/AudioPreview";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
@@ -38,16 +38,20 @@ import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { ChangedFilesCard } from "./ChangedFilesTree";
 import { MessagesTimeline } from "./MessagesTimeline";
 import { createWorkspaceFocusController, workspaceAreaProps } from "../../lib/workspaceFocus";
-import { resolveTimelineIsAtEnd } from "./MessagesTimeline.logic";
+import { resolveTimelineIsAtEnd } from "~/domains/conversation/rail-core/timelineScrollGeometry";
 import { makeStreamingTimelineFixture } from "../../test-fixtures";
 import {
   type PendingApproval,
   deriveTimelineEntriesFromVisibleTurnItems,
 } from "../../session-logic";
-import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
-import { THOUGHT_PREVIEW_MAX_LENGTH, thoughtPreviewMarkdown } from "./TimelineWorkEntryRow.logic";
+import { ViewedImagesTimelineRow } from "~/domains/conversation/rows/TimelineWorkEntryRow";
+import {
+  THOUGHT_PREVIEW_MAX_LENGTH,
+  thoughtPreviewMarkdown,
+} from "~/domains/conversation/rows/TimelineWorkEntryRow.logic";
 import { wordsHast } from "~/markdown/wordsHast";
-import { TimelineRowCtx } from "./timelineRowContext";
+import { WorkRowsHostContext } from "~/domains/conversation/rows/workRowContext";
+import { EnvironmentMarkdownProvider } from "~/hooks/conversation/EnvironmentMarkdownProvider";
 import { searchableMessageSegments } from "@exodus/shared/threadFindText";
 import { countThreadSearchOccurrences } from "@exodus/shared/threadSearch";
 import { collectThreadFindRanges } from "./threadFindHighlights";
@@ -211,10 +215,17 @@ async function renderElement(element: ReactElement, options: { router?: false } 
   });
 }
 
-function renderTimeline(entries: ReadonlyArray<Entry>, props: Partial<TimelineProps> = {}) {
-  return renderElement(
-    <MessagesTimeline {...baseProps()} timelineEntries={entries as Entry[]} {...props} />,
+async function renderTimeline(entries: ReadonlyArray<Entry>, props: Partial<TimelineProps> = {}) {
+  const screen = await renderElement(
+    <EnvironmentMarkdownProvider>
+      <MessagesTimeline {...baseProps()} timelineEntries={entries as Entry[]} {...props} />
+    </EnvironmentMarkdownProvider>,
   );
+  const baseRerender = screen.rerender;
+  return Object.assign(screen, {
+    rerender: (ui: Parameters<typeof baseRerender>[0]) =>
+      baseRerender(<EnvironmentMarkdownProvider>{ui}</EnvironmentMarkdownProvider>),
+  });
 }
 
 async function click(element: HTMLElement) {
@@ -1770,24 +1781,26 @@ describe("MessagesTimeline attachments", () => {
     });
     const onImageExpand = vi.fn<ComponentProps<typeof MessagesTimeline>["onImageExpand"]>();
     await using screen = await renderElement(
-      <TimelineRowCtx
-        value={
-          {
-            threadRef: { environmentId: ENVIRONMENT_ID, threadId: ThreadId.make("thread-1") },
-            workspaceRoot: "/repo",
-            onImageExpand,
-          } as never
-        }
-      >
-        <ViewedImagesTimelineRow
-          row={{
-            kind: "viewed-images",
-            id: "viewed",
-            createdAt: CREATED_AT,
-            paths: ["/repo/first.png", "/repo/second.png", "/repo/third.png"],
-          }}
-        />
-      </TimelineRowCtx>,
+      <EnvironmentMarkdownProvider>
+        <WorkRowsHostContext
+          value={
+            {
+              threadRef: { environmentId: ENVIRONMENT_ID, threadId: ThreadId.make("thread-1") },
+              workspaceRoot: "/repo",
+              onImageExpand,
+            } as never
+          }
+        >
+          <ViewedImagesTimelineRow
+            row={{
+              kind: "viewed-images",
+              id: "viewed",
+              createdAt: CREATED_AT,
+              paths: ["/repo/first.png", "/repo/second.png", "/repo/third.png"],
+            }}
+          />
+        </WorkRowsHostContext>
+      </EnvironmentMarkdownProvider>,
     );
     await screen.getByRole("button", { name: "Preview second.png" }).click();
     expect(onImageExpand).toHaveBeenCalledExactlyOnceWith(

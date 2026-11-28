@@ -1,10 +1,10 @@
 import { RunId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
+import { deriveMessagesTimelineRows } from "./MessagesTimeline.logic";
 import {
-  deriveMessagesTimelineRows,
   liveWorkEntryLabel,
   workEntryDisplayLabel,
-} from "./MessagesTimeline.logic";
+} from "~/domains/conversation/rows/TimelineWorkEntryRow.logic";
 
 describe("long active tool groups", () => {
   it.each([false, true])(

@@ -1,6 +1,6 @@
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 
-import ChatMarkdown from "~/components/ChatMarkdown";
+import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { resolvePathLinkTarget } from "@exodus/shared/fileLinks";
 import { maskMarkdownFrontmatter } from "@exodus/shared/markdownFrontmatter";
 

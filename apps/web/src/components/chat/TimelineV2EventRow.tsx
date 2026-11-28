@@ -1,4 +1,4 @@
-import { WorkLogBlock } from "./WorkLog";
+import { WorkLogBlock } from "~/domains/conversation/rows/WorkLog";
 import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import { useAtomValue } from "@effect/atom-react";
 import { environmentThreadDetails } from "../../state/threads";
@@ -9,8 +9,8 @@ import { ChevronDownIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../ui/collapsible";
 import { EnvironmentSubagentAvatar, SubagentElapsed, V2LifecycleRow } from "./V2LifecycleRow";
-import { LinkRequestCard } from "./LinkRequestCard";
-import { SecretRequestCard } from "./SecretRequestCard";
+import { LinkRequestCard } from "~/domains/conversation/rows/LinkRequestCard";
+import { SecretRequestCard } from "~/domains/conversation/rows/SecretRequestCard";
 import { TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
 import { subagentGroupTiming } from "./TimelineV2EventRow.logic";
 

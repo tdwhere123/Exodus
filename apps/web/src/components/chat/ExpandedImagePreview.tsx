@@ -23,16 +23,16 @@ import { resolveProtocolRelativeMediaUrl } from "../media/mediaContent";
 export interface ExpandedImageItem {
   src: string | null;
   name: string;
-  mimeType?: string;
-  type?: "video";
+  mimeType?: string | undefined;
+  type?: "video" | undefined;
   /** Revoke this owned object URL; other blob URLs belong to the timeline. */
-  ownsSrc?: boolean;
-  source?: SnapShotSource;
+  ownsSrc?: boolean | undefined;
+  source?: SnapShotSource | undefined;
   onCopySnapshot?: (() => Promise<void>) | undefined;
-  autoPlay?: boolean;
-  originalUrl?: string;
-  srcFragment?: string;
-  actionsSource?: MediaActionSource;
+  autoPlay?: boolean | undefined;
+  originalUrl?: string | undefined;
+  srcFragment?: string | undefined;
+  actionsSource?: MediaActionSource | undefined;
 }
 
 export interface ExpandedImagePreview {

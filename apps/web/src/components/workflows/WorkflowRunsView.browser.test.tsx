@@ -131,7 +131,7 @@ vi.mock(import("../../state/environments"), async (original) => ({
     id === environmentId ? environment : null) as never,
 }));
 // The chat's renderer loads its highlighter; a question's body only has to reach the page.
-vi.mock("../ChatMarkdown", () => ({
+vi.mock("../../domains/conversation/markdown/blocks/ChatMarkdown", () => ({
   default: ({ text }: { readonly text: string }) => <div>{text}</div>,
 }));
 

@@ -4,6 +4,7 @@ import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
+import { EnvironmentMarkdownProvider } from "~/hooks/conversation/EnvironmentMarkdownProvider";
 import { PullRequestMarkdown, PullRequestMarkdownContext } from "./PullRequestMarkdown";
 
 const requested = vi.hoisted(() => [] as Array<AssetResource | null>);
@@ -31,14 +32,16 @@ async function renderBody(
     repository,
   };
   return render(
-    <PullRequestMarkdownContext value={context}>
-      <PullRequestMarkdown
-        text={text}
-        cwd="/repo"
-        environmentId={EnvironmentId.make("local")}
-        {...props}
-      />
-    </PullRequestMarkdownContext>,
+    <EnvironmentMarkdownProvider>
+      <PullRequestMarkdownContext value={context}>
+        <PullRequestMarkdown
+          text={text}
+          cwd="/repo"
+          environmentId={EnvironmentId.make("local")}
+          {...props}
+        />
+      </PullRequestMarkdownContext>
+    </EnvironmentMarkdownProvider>,
   );
 }
 

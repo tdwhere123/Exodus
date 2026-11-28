@@ -59,6 +59,7 @@ import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
 import { isGalleryPathname } from "../gallery/galleryGate";
+import { EnvironmentMarkdownProvider } from "../hooks/conversation/EnvironmentMarkdownProvider";
 
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
@@ -229,7 +230,7 @@ function RootRouteBranch() {
   );
 
   return (
-    <>
+    <EnvironmentMarkdownProvider>
       {isWelcome ? (
         <>
           {appHosts}
@@ -249,7 +250,7 @@ function RootRouteBranch() {
       )}
       {/* Above both shells and the router, so drafts survive navigation, including to /welcome. */}
       <ThemeEditorHost />
-    </>
+    </EnvironmentMarkdownProvider>
   );
 }
 

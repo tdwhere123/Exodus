@@ -6,12 +6,9 @@ import { msg } from "gt-react";
 
 import { m } from "../../i18n/messages";
 import type { TimelineEntry, WorkLogEntry } from "../../session-logic";
-import {
-  liveWorkEntryLabel,
-  timelineEntryRunId,
-  timelineEntryStartsResponse,
-} from "./MessagesTimeline.logic";
-import { markdownPlainText } from "./timelineMinimapItems";
+import { timelineEntryRunId, timelineEntryStartsResponse } from "./MessagesTimeline.logic";
+import { markdownPlainText } from "~/domains/conversation/rail-core/timelineMinimapItems";
+import { liveWorkEntryLabel } from "~/domains/conversation/rows/TimelineWorkEntryRow.logic";
 
 export interface TurnMessage {
   readonly id: string;
