@@ -110,7 +110,9 @@ type ViewProps<K extends ResourceKind> = {
 - 两层布局：
   - **保存层**：Space 的长期布局，自动保存（去抖）。
   - **临时层栈**：打开资源、进入 Worker 或 Fork、打开待处理或动态、分屏、专注都压入临时层；“返回”或关闭即弹出并恢复保存层；只有“固定到此空间”才写回保存层。
-- 布局引擎通过适配器接入：`LayoutEngine { mount, apply(layout), read(): SpaceLayout, onChange }`。业务层只认 `SpaceLayout`，不读写引擎自有格式。引擎选型由 `F0R1` 技术验证决定。
+- 布局引擎通过适配器接入：`LayoutEngine { mount(host, bindOutlet), apply(frame: LayoutFrame), read(): SpaceLayout, onChange(listener) }`。业务层只认版本化 `SpaceLayout`（含 `navigation` / `activity` / `resources` 与 `ViewRef`），不读写引擎自有格式。
+  - **已定选型（`F0R1a` 真 DOM 验证结论，2026-11-28）**：采用 **`react-resizable-panels@4.24.3`**（`15.73 kB gzip`，零供应商样式表与默认 chrome 覆盖，原生支持 React 19 + React Compiler，且其 `Workspace` API 已验证可支撑二期窗内分屏/浮动/恢复；相较 `dockview-react@8.10.0` 的 `103.68 kB gzip` + 供应商 CSS 显著更轻）。
+  - **关键实现约束**：① `keepAlive` 由窗口级注册表按 `identityKey` 维护单一稳定 portal 目标，跨容器或进出惰性停放区前捕获并在恢复可测量后还原滚动；② 导航槽置入 resize group 外（锁 `54px / 228px`），切窄屏 Sheet 断点时先移走 View 再卸载 split 组以避免 `ResizeObserver` 警告；③ 扣除分隔条宽度后再钳制右栏，保证对话中栏硬底线 `≥ 420px`（剩余不足 `420 + 280px` 时转 Sheet）；④ 拖拽缩放期间暂停凹弧页签 `layoutId` 投影，并从布局完成回调值持久化（不读取同步 DOM 宽度以兼容键盘缩放）。
 - 一期按客户端本地持久化，键名统一使用 `exodus:` 前缀；跨设备同步后置。
 
 ## 7. 空间生命周期与切换

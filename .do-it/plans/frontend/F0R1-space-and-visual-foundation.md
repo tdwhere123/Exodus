@@ -78,4 +78,6 @@
 
 ## 完成记录
 
-（待填写）
+- **Wave 0 — `F0R1a`（布局引擎真 DOM 验证，Sol `high`，2026-11-28）**：在 `.local/layout-spike`（不合入主树）以 Chromium 156 Playwright（11/11 通过）实测对比 `react-resizable-panels@4.24.3` 与 `dockview-react@8.10.0`。**定案选用 `react-resizable-panels@4.24.3`**（`48.65 kB` min / **`15.73 kB gzip`**，无供应商 CSS，通过 React 19 + React Compiler 校验；对比 `dockview-react@8.10.0` `537.61 kB` min / `103.68 kB gzip`）。通过项：千行滚动列表 + 类终端可编辑宿主在切页签/临时层/专注/折叠/切空间/Sheet 往返保持 DOM 身份、精确滚动偏移与输入值；4 套 `DESIGN.md` 配色 + 8px 凹弧页签 + `1px` 接缝 + `layoutId` 拖拽暂停与键盘缩放；54/228px 锁定导航槽 + `≥ 420px` 对话中栏硬底线；二期 `Workspace` 窗内分屏/浮动/恢复身份保持。`LayoutEngine` 契约与实现要点已回填 `space-architecture.md` §6。`NOT_VERIFIED`：生产 `exodus.css`、真实 LegendList/终端、Electron/WebKit 与跨窗弹出（随 `F0R1d` / `F1` 阶段补验）。
+- **Wave 0 — `F0R1b`（纯包袱与品牌/存储键清理，Hydrogen `high`，2026-11-28）**：合入 `1d160f29`（93 文件，+126/-2614 行），移除 `GitHubStarPrompt`、`canvas-confetti`、`InstallT3Commands`、`components/mcp/`、`T3ChatUserProfilePage`、`useT3ChatLink` 与空设置别名路由，存续键迁移为 `exodus:` / `Exodus`；同步清理 `.agents/skills/redesign-skill/SKILL.md` 违规卡片编号（`e527a365`），`pnpm check:structure` 通过（`errors=0 staleRatchets=0`）。
+- Wave 1（`F0R1c` / `F0R1d`）待执行。
