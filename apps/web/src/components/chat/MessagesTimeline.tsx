@@ -931,10 +931,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
 
   const refreshMinimap = useStableCallback(() => {
     const state = listRef.current?.getState?.();
-    if (restoringThreadPosition || state?.data !== rows) return;
-    if (!state || minimapItems.length === 0) {
+    if (!state || restoringThreadPosition || state.data !== rows || minimapItems.length === 0)
       return;
-    }
 
     const firstBufferedIndex = state.startBuffered;
     const firstBufferedRow: HTMLElement | undefined =
@@ -984,9 +982,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       visibleEnd: currentRange?.end ?? null,
       rowIndices: minimapRowIndices,
     });
-    setMinimapCurrentIndex((current) =>
-      current === nextCurrentIndex ? current : nextCurrentIndex,
-    );
+    setMinimapCurrentIndex(nextCurrentIndex);
     // The exact bottom, not the follow re-arm zone: Next can still scroll inside that zone.
     setMinimapAtEnd(
       viewport !== undefined &&

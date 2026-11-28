@@ -38,7 +38,7 @@ import {
   type EditorOptions,
 } from "@pierre/diffs/edit";
 import { EditProvider, File, Virtualizer } from "@pierre/diffs/react";
-import { DiffWorkerPoolProvider } from "~/domains/git/core/diff/DiffWorkerPoolProvider";
+import { DiffWorkerPoolProvider } from "~/ui/code/DiffWorkerPoolProvider";
 import { useEditableAfterHighlight } from "~/domains/files/preview-core/source/useEditableAfterHighlight";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import {

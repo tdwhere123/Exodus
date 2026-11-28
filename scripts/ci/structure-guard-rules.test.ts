@@ -72,6 +72,138 @@ const createFixture = (files: Record<string, string>) => {
 const workspaceConfig = "packages:\n  - apps/*\n  - packages/*\n";
 const source = "export const value = 1;\n";
 
+describe("Web architecture boundaries", () => {
+  it("rejects legacy imports, composition imports from UI, and sibling domain imports", async () => {
+    const { runStructureCheck } = await loadChecker();
+    const live = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
+      disallowedImports: Array<{ id: string }>;
+      retiredPaths: string[];
+    };
+    const web = "apps/web/src";
+    using fixture = createFixture({
+      "pnpm-workspace.yaml": workspaceConfig,
+      "apps/web/package.json": '{"name":"@exodus/web"}',
+      "apps/web/tsconfig.json": '{"compilerOptions":{"paths":{"~/*":["./src/*"]}}}',
+      [`${web}/domains/conversation/Message.tsx`]: [
+        'import "~/components/ui/button";',
+        'import "~/components/ChatView";',
+        'import "~/composerDraftStore";',
+        'import "~/index.css";',
+      ].join("\n"),
+      [`${web}/ui/dialog.tsx`]: [
+        'export type { SpaceStore } from "~/space/spaceStore";',
+        'export const load = () => import("~/domains/interaction/editor");',
+      ].join("\n"),
+      [`${web}/domains/files/Preview.tsx`]: 'import "~/domains/conversation/Message";',
+      [`${web}/domains/files/Panel.tsx`]: 'import "./Preview";',
+      [`${web}/domains/files/Preview.test.tsx`]: 'import "~/domains/conversation/Message";',
+      [`${web}/components/ui/button.tsx`]: source,
+      [`${web}/components/ChatView.tsx`]: source,
+      [`${web}/composerDraftStore.ts`]: source,
+      [`${web}/index.css`]: "",
+      [`${web}/space/spaceStore.ts`]: source,
+      [`${web}/domains/interaction/editor/index.ts`]: source,
+      [`${web}/exodus/reintroduced.ts`]: source,
+    });
+    const policyPath = fixture.writePolicy({
+      disallowedImports: live.disallowedImports.filter(({ id }) =>
+        [
+          "web-new-architecture-no-legacy",
+          "web-ui-pure-boundary",
+          "web-domains-no-cross-domain-imports",
+        ].includes(id),
+      ),
+      retiredPaths: live.retiredPaths,
+    });
+    const report = runStructureCheck({
+      rootDir: fixture.rootDir,
+      policyPath,
+      checkMergeBase: false,
+      env: {},
+    });
+    expect(report.ok).toBe(false);
+    const errors = report.findings.filter(({ severity }) => severity === "error");
+    expect(errors.map(({ ruleId, details }) => [ruleId, details?.targetPath ?? null])).toEqual([
+      ["web-new-architecture-no-legacy", `${web}/components/ui/button.tsx`],
+      ["web-new-architecture-no-legacy", `${web}/components/ChatView.tsx`],
+      ["web-new-architecture-no-legacy", `${web}/composerDraftStore.ts`],
+      ["web-new-architecture-no-legacy", `${web}/index.css`],
+      ["web-ui-pure-boundary", `${web}/space/spaceStore.ts`],
+      ["web-ui-pure-boundary", `${web}/domains/interaction/editor/index.ts`],
+      ["web-domains-no-cross-domain-imports", `${web}/domains/conversation/Message.tsx`],
+      [undefined, null],
+    ]);
+    expect(errors.at(-1)).toMatchObject({ rule: "retired-paths", file: `${web}/exodus` });
+  });
+
+  it("freezes four direct file inventories and rejects expanding them against the base policy", async () => {
+    const { evaluateRatchetExpansion, runStructureCheck } = await loadChecker();
+    const live = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
+      rootFileAllowlists: Array<{
+        id: string;
+        directory: string;
+        freeze?: boolean;
+        allowedFiles: string[];
+      }>;
+    };
+    const rules = live.rootFileAllowlists
+      .filter(({ freeze }) => freeze)
+      .map((rule) => ({ ...rule, allowedFiles: ["retained.ts", "removed.ts"] }));
+    expect(rules.map(({ directory }) => directory)).toEqual([
+      "apps/web/src",
+      "apps/web/src/components",
+      "apps/web/src/components/chat",
+      "apps/web/src/components/ui",
+    ]);
+    using fixture = createFixture(
+      Object.fromEntries(
+        rules.flatMap(({ directory }) => [
+          [`${directory}/retained.ts`, source],
+          [`${directory}/new.css`, ""],
+          [`${directory}/new.test.ts`, source],
+          [`${directory}/nested/new.ts`, source],
+        ]),
+      ),
+    );
+    const basePolicy = { ratchetOwners: {}, rootFileAllowlists: rules };
+    const policyPath = fixture.writePolicy(basePolicy);
+    const report = runStructureCheck({
+      rootDir: fixture.rootDir,
+      policyPath,
+      checkMergeBase: false,
+      env: {},
+    });
+    expect(report.ok).toBe(false);
+    expect(report.findings.map(({ rule, severity, file }) => [rule, severity, file])).toEqual(
+      rules.flatMap(({ directory }) => [
+        ["root-file-allowlist", "error", `${directory}/new.css`],
+        ["root-file-allowlist", "stale-ratchet", `${directory}/removed.ts`],
+      ]),
+    );
+
+    const compare = (rootFileAllowlists: typeof rules) =>
+      evaluateRatchetExpansion({
+        basePolicy,
+        candidatePolicy: { ...basePolicy, rootFileAllowlists },
+      });
+    expect(compare(rules.map((rule) => ({ ...rule, allowedFiles: ["retained.ts"] })))).toEqual([]);
+    expect(
+      compare(rules.map((rule) => ({ ...rule, allowedFiles: ["retained.ts", "new.css"] }))),
+    ).toHaveLength(4);
+    expect(compare(rules.map((rule) => ({ ...rule, freeze: false })))).toHaveLength(4);
+    expect(compare([])).toHaveLength(4);
+
+    const ui = "apps/web/src/components/ui";
+    NodeFS.rmSync(NodePath.join(fixture.rootDir, ui), { recursive: true });
+    expect(
+      runStructureCheck({ rootDir: fixture.rootDir, policyPath, checkMergeBase: false, env: {} })
+        .findings,
+    ).toContainEqual(
+      expect.objectContaining({ severity: "stale-ratchet", file: `${ui}/retained.ts` }),
+    );
+  });
+});
+
 describe("Recursive directory ownership", () => {
   it("guards root files and segment-boundary prefixes throughout source and test trees", async () => {
     const { runStructureCheck } = await loadChecker();
@@ -931,7 +1063,8 @@ describe("Connector, shared legacy, and live naming coverage", () => {
     expect(noDoIt).toBeDefined();
     expect(noLegacy).toBeDefined();
 
-    const tooManyLines = Array.from({ length: 801 }, (_, idx) => `export const n${idx} = ${idx};`).join("\n") + "\n";
+    const tooManyLines =
+      Array.from({ length: 801 }, (_, idx) => `export const n${idx} = ${idx};`).join("\n") + "\n";
     const cardIds = ["15", "16", "17", "18", "19"].map((n) => ["B", n].join(""));
     const decisionId = ["D", "2", "9"].join("");
     const invCardId = ["B", "1", "7"].join("");
@@ -1054,11 +1187,9 @@ describe("Connector, shared legacy, and live naming coverage", () => {
           f.ruleId === "backend-card-id",
       ),
     ).toHaveLength(cardIds.length);
-    expect(
-      report.findings.some(
-        (f) => f.file === "apps/server/src/legacy-ade/INVENTORY.md",
-      ),
-    ).toBe(false);
+    expect(report.findings.some((f) => f.file === "apps/server/src/legacy-ade/INVENTORY.md")).toBe(
+      false,
+    );
     expect(
       report.findings.some(
         (f) =>
@@ -1197,9 +1328,9 @@ describe("Grouped package family ratchets", () => {
       },
     });
 
-    expect(
-      evaluateRatchetExpansion({ basePolicy, candidatePolicy: groupedCandidate() }),
-    ).toEqual([]);
+    expect(evaluateRatchetExpansion({ basePolicy, candidatePolicy: groupedCandidate() })).toEqual(
+      [],
+    );
 
     const weakeningCases: Array<{
       label: string;
@@ -1208,7 +1339,8 @@ describe("Grouped package family ratchets", () => {
     }> = [
       {
         label: "dropping bitbucket from forbidTargetPaths",
-        expectedDetailsLabel: "disallowedImports.no-direct-concrete-driver-imports.forbidTargetPaths",
+        expectedDetailsLabel:
+          "disallowedImports.no-direct-concrete-driver-imports.forbidTargetPaths",
         mutate: (candidate) => {
           const [, rule] = candidate.disallowedImports as [
             Record<string, unknown>,
@@ -1224,7 +1356,8 @@ describe("Grouped package family ratchets", () => {
       },
       {
         label: "dropping providers/pi from forbidTargetPaths",
-        expectedDetailsLabel: "disallowedImports.no-direct-concrete-driver-imports.forbidTargetPaths",
+        expectedDetailsLabel:
+          "disallowedImports.no-direct-concrete-driver-imports.forbidTargetPaths",
         mutate: (candidate) => {
           const [, rule] = candidate.disallowedImports as [
             Record<string, unknown>,
@@ -1253,10 +1386,7 @@ describe("Grouped package family ratchets", () => {
             Record<string, unknown>,
             Record<string, unknown>,
           ];
-          rule.excludeFrom = [
-            ...(rule.excludeFrom as string[]),
-            "apps/server/src/extra/**",
-          ];
+          rule.excludeFrom = [...(rule.excludeFrom as string[]), "apps/server/src/extra/**"];
         },
       },
       {
@@ -1477,8 +1607,7 @@ describe("Grouped package family ratchets", () => {
         renamedFiles: {
           "packages/sample-widget/src/server/alpha.ts":
             "packages/widgets/sample/src/server/alpha.ts",
-          "packages/sample-widget/src/server/beta.ts":
-            "packages/widgets/other/src/server/beta.ts",
+          "packages/sample-widget/src/server/beta.ts": "packages/widgets/other/src/server/beta.ts",
         },
         env: {},
       });

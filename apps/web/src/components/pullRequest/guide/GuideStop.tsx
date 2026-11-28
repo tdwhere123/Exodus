@@ -19,7 +19,7 @@ import type { ReactNode } from "react";
 import { getDiffLineStat } from "~/lib/diffRendering";
 import { cn } from "~/lib/utils";
 
-import { DiffWorkerPoolProvider } from "~/domains/git/core/diff/DiffWorkerPoolProvider";
+import { DiffWorkerPoolProvider } from "~/ui/code/DiffWorkerPoolProvider";
 import { Alert, AlertDescription, AlertTitle } from "../../ui/alert";
 import { Button } from "../../ui/button";
 import { Kbd } from "../../ui/kbd";

@@ -1,5 +1,5 @@
 import { parseFileUrlHref, resolvePathLinkTarget } from "@exodus/shared/fileLinks";
-import { isMacPlatform } from "./lib/utils";
+import { isMacPlatform } from "@exodus/shared/keybindings";
 
 export type TerminalLinkKind = "url" | "path";
 

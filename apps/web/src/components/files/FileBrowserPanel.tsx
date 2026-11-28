@@ -37,12 +37,14 @@ import {
 import { joinHostPath } from "./filePath";
 import { createFileTreeDragMentionController } from "./fileTreeDragMention";
 import {
-  areAllDirectoriesExpanded,
-  coalesceReentrantCalls,
   readExpandedDirectories,
-  setAllDirectoriesExpanded,
   writeExpandedDirectories,
 } from "~/domains/files/preview-core/state/fileTreeExpansion";
+import {
+  areAllDirectoriesExpanded,
+  coalesceReentrantCalls,
+  setAllDirectoriesExpanded,
+} from "~/ui/file-tree/fileTreeExpansion";
 import { buildFileTreePathUpdates, shouldRebuildFileTree } from "./fileTreePathReconciliation";
 import { loadFileAncestors } from "./loadFileAncestors";
 import { useDirectoryEntries } from "./useDirectoryEntries";

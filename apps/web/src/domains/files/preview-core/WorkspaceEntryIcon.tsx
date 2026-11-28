@@ -1,4 +1,4 @@
-import { PierreEntryIcon } from "./PierreEntryIcon";
+import { PierreEntryIcon } from "~/ui/file-tree/PierreEntryIcon";
 
 export function WorkspaceEntryIcon({
   path,

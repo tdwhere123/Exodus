@@ -147,6 +147,48 @@ const browserTestProject = {
       instances: [{ browser: "chromium" }],
       screenshotFailures: false,
       commands: {
+        readColdGallery: async ({ page }) => {
+          const freshPage = await page.context().browser()!.newPage();
+          try {
+            // The app page uses Vitest-transformed modules outside the test iframe.
+            await freshPage.addInitScript(() => {
+              Object.defineProperty(globalThis, "__vitest_browser_runner__", {
+                value: { wrapDynamicImport: (load: () => Promise<unknown>) => load() },
+              });
+            });
+            const errors: string[] = [];
+            const fonts = new Set<string>();
+            freshPage.on("request", (request) => {
+              if (request.resourceType() === "font") {
+                const name = new URL(request.url()).pathname.split("/").pop();
+                if (name) fonts.add(name);
+              }
+            });
+            freshPage.on("pageerror", (error) => errors.push(error.message));
+            freshPage.on("console", (message) => {
+              if (message.type() === "error") errors.push(message.text());
+            });
+            const response = await freshPage.goto(new URL("/_gallery", page.url()).href, {
+              waitUntil: "commit",
+              timeout: 5_000,
+            });
+            await freshPage
+              .getByRole("tab", { name: "Foundations", selected: true })
+              .waitFor({ timeout: 8_000 })
+              .catch((cause: unknown) => {
+                throw new Error(
+                  `Gallery did not mount (HTTP ${response?.status()}): ${errors.join("\n")}`,
+                  { cause },
+                );
+              });
+            await freshPage.evaluate(async () => {
+              await document.fonts.ready;
+            });
+            return { fonts: [...fonts].sort(), errors };
+          } finally {
+            await freshPage.context().close();
+          }
+        },
         // Playwright's mouse outlives each test, so whatever mounts under its last
         // position starts hovered. test/browserSetup.ts parks it off the page before each test.
         resetPointer: async ({ page }) => {

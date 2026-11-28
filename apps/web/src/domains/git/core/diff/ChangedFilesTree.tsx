@@ -18,7 +18,7 @@ import {
 } from "@phosphor-icons/react";
 import { cn } from "~/ui/cn";
 import { DiffStatLabel, hasNonZeroStat } from "./DiffStatLabel";
-import { PierreEntryIcon } from "~/domains/files/preview-core/PierreEntryIcon";
+import { PierreEntryIcon } from "~/ui/file-tree/PierreEntryIcon";
 import { Button } from "~/ui/primitives/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { MiddleTruncate } from "~/ui/layout/middle-truncate";

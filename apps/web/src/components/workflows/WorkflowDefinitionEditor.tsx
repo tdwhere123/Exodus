@@ -22,7 +22,7 @@ import { isMacPlatform } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { DiffWorkerPoolProvider } from "~/domains/git/core/diff/DiffWorkerPoolProvider";
+import { DiffWorkerPoolProvider } from "~/ui/code/DiffWorkerPoolProvider";
 import { useEditableAfterHighlight } from "~/domains/files/preview-core/source/useEditableAfterHighlight";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";

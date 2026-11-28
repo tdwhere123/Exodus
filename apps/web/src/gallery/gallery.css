@@ -111,6 +111,58 @@
   width: 100%;
 }
 
+[data-exodus-shell] [data-ex-gallery-cards] {
+  display: grid;
+  gap: 16px;
+}
+
+[data-exodus-shell] [data-ex-gallery-tab-indicator] {
+  position: absolute;
+  left: var(--active-tab-left);
+  top: var(--active-tab-top);
+  width: var(--active-tab-width);
+  height: var(--active-tab-height);
+  border-radius: var(--ex-radius-control);
+  background: var(--ex-surface);
+}
+
+[data-exodus-shell] [data-ex-domain-crates] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
+[data-exodus-shell] [data-ex-domain-crate] {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-card);
+}
+
+[data-exodus-shell] [data-ex-domain-crate] h3 {
+  margin: 0;
+  font-size: var(--ex-text-ui);
+}
+
+[data-exodus-shell] [data-ex-domain-draft] {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 10px;
+  min-width: 0;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-row);
+}
+
+[data-exodus-shell] [data-ex-domain-file] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 [data-exodus-shell] [data-ex-gallery-card] {
   border: 1px solid var(--ex-border);
   border-radius: var(--ex-radius-card);

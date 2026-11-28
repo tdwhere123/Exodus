@@ -615,37 +615,40 @@ describe("Rule 2: Directory ranks and testkit isolation", () => {
 });
 
 describe("Rule 3: Package manifests and disallowed import boundaries", () => {
-  it.each(["./*", "./host/*"])("rejects the wildcard subpath export %s in contracts", async (key) => {
-    const { cli } = await loadModules();
-    using fixture = createFixture({
-      "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
-      "packages/contracts/package.json": JSON.stringify({
-        name: "@exodus/contracts",
-        exports: { [key]: "./src/*.ts" },
-      }),
-    });
-    const policyPath = fixture.writePolicy({
-      packageManifestRules: [
-        {
-          id: "shared-no-root-barrel",
-          packages: ["packages/contracts"],
-          forbidRootExport: true,
-          forbidWildcardExports: true,
-        },
-      ],
-      ratchetOwners: defaultOwners(),
-    });
-    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath, env: {} });
-    expect(report.ok).toBe(false);
-    expect(report.findings).toEqual([
-      expect.objectContaining({
-        severity: "error",
-        ruleId: "shared-no-root-barrel",
-        file: "packages/contracts/package.json",
-        message: expect.stringContaining("wildcard subpath exports"),
-      }),
-    ]);
-  });
+  it.each(["./*", "./host/*"])(
+    "rejects the wildcard subpath export %s in contracts",
+    async (key) => {
+      const { cli } = await loadModules();
+      using fixture = createFixture({
+        "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
+        "packages/contracts/package.json": JSON.stringify({
+          name: "@exodus/contracts",
+          exports: { [key]: "./src/*.ts" },
+        }),
+      });
+      const policyPath = fixture.writePolicy({
+        packageManifestRules: [
+          {
+            id: "shared-no-root-barrel",
+            packages: ["packages/contracts"],
+            forbidRootExport: true,
+            forbidWildcardExports: true,
+          },
+        ],
+        ratchetOwners: defaultOwners(),
+      });
+      const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath, env: {} });
+      expect(report.ok).toBe(false);
+      expect(report.findings).toEqual([
+        expect.objectContaining({
+          severity: "error",
+          ruleId: "shared-no-root-barrel",
+          file: "packages/contracts/package.json",
+          message: expect.stringContaining("wildcard subpath exports"),
+        }),
+      ]);
+    },
+  );
 
   it("catches root barrel exports, forbidden manifest dependencies, and cross-package/layer imports", async () => {
     const { cli } = await loadModules();
@@ -1653,7 +1656,11 @@ describe("Monotonic merge-base ratchet enforcement", () => {
     for (const [label, change] of cases) {
       const candidatePolicy = { ...basePolicy, ...change };
       expect(cli.evaluateRatchetExpansion({ basePolicy, candidatePolicy }), label).toEqual([
-        expect.objectContaining({ rule: "ratchet-expansion", severity: "error", details: { label } }),
+        expect.objectContaining({
+          rule: "ratchet-expansion",
+          severity: "error",
+          details: { label },
+        }),
       ]);
     }
     const candidatePolicy = {
@@ -1683,7 +1690,12 @@ describe("Monotonic merge-base ratchet enforcement", () => {
       ["directoryRanks", "execution-engine-dag", "allowedExternalImports", ["from -> to"]],
       ["disallowedImports", "no-target-imports-legacy", "from", []],
       ["disallowedImports", "no-direct-concrete-driver-imports", "allowedEdges", ["from -> to"]],
-      ["disallowedImports", "no-direct-concrete-driver-imports", "allowSamePackageSelfImport", false],
+      [
+        "disallowedImports",
+        "no-direct-concrete-driver-imports",
+        "allowSamePackageSelfImport",
+        false,
+      ],
       ["disallowedImports", "no-direct-concrete-driver-imports", "excludeFrom", ["packages/*/**"]],
       ["disallowedImports", "no-direct-concrete-driver-imports", "forbidTargetPackages", []],
       ["disallowedImports", "no-browser-server-subpaths", "allowedEdges", ["from -> to"]],
@@ -1726,8 +1738,13 @@ describe("Monotonic merge-base ratchet enforcement", () => {
       ["functionBudgets", 121],
     ] as const) {
       const weakened = { ...candidatePolicy, [section]: { hardMaxLines: limit } };
-      expect(cli.evaluateRatchetExpansion({ basePolicy, candidatePolicy: weakened })).toContainEqual(
-        expect.objectContaining({ details: { label: `${section}.hardMaxLines` }, severity: "error" }),
+      expect(
+        cli.evaluateRatchetExpansion({ basePolicy, candidatePolicy: weakened }),
+      ).toContainEqual(
+        expect.objectContaining({
+          details: { label: `${section}.hardMaxLines` },
+          severity: "error",
+        }),
       );
     }
     for (const policyBaseline of ["domain-topology-v3", undefined]) {
@@ -1914,7 +1931,11 @@ describe("Monotonic merge-base ratchet enforcement", () => {
       disallowedImports: Array<{ id: string; allowedEdges?: string[] }>;
       cycles: Array<{ allowedRuntimeCycles?: string[]; allowedTypeCycles?: string[] }>;
       packageManifestRules: Array<{ allowedPackages?: string[] }>;
-      rootFileAllowlists: Array<{ directory: string; legacyAllowedFiles?: string[] }>;
+      rootFileAllowlists: Array<{
+        directory: string;
+        legacyAllowedFiles?: string[];
+        freeze?: boolean;
+      }>;
     };
     const oldFile = "scripts/ci/old.ts";
     const newFile = "scripts/ci/new.ts";
@@ -1933,10 +1954,9 @@ describe("Monotonic merge-base ratchet enforcement", () => {
         ...rule,
         allowedPackages: [],
       })),
-      rootFileAllowlists: live.rootFileAllowlists.map((rule) => ({
-        ...rule,
-        legacyAllowedFiles: [],
-      })),
+      rootFileAllowlists: live.rootFileAllowlists
+        .filter((rule) => !rule.freeze)
+        .map((rule) => ({ ...rule, legacyAllowedFiles: [] })),
       sizeBudgets: { maxLines: { [newFile]: 810 } },
       functionBudgets: { hardMaxLines: 120 },
       ratchetOwners: defaultOwners(),
@@ -1985,7 +2005,9 @@ describe("Monotonic merge-base ratchet enforcement", () => {
         }),
         expect.objectContaining({
           rule: "ratchet-expansion",
-          message: expect.stringContaining("Renamed oversized file must stay within its size budget"),
+          message: expect.stringContaining(
+            "Renamed oversized file must stay within its size budget",
+          ),
         }),
       ]),
     );
@@ -2137,13 +2159,20 @@ describe("Monotonic merge-base ratchet enforcement", () => {
         }),
         label,
       ).toContainEqual(
-        expect.objectContaining({ rule: "ratchet-expansion", severity: "error", details: { label } }),
+        expect.objectContaining({
+          rule: "ratchet-expansion",
+          severity: "error",
+          details: { label },
+        }),
       );
     }
 
     expect(
       cli.evaluateRatchetExpansion({
-        basePolicy: { policyBaseline: "domain-topology-v2", testkitIsolation: { allowedImports: [] } },
+        basePolicy: {
+          policyBaseline: "domain-topology-v2",
+          testkitIsolation: { allowedImports: [] },
+        },
         candidatePolicy: {
           policyBaseline: "domain-topology-v2",
           testkitIsolation: { productionRoots: [], allowedImports: [] },
@@ -2459,7 +2488,10 @@ describe("CLI execution and live repository verification", () => {
         ["execution-engine-dag", "apps/server/src/execution/engine/policy/policy.ts"],
         ["no-target-imports-legacy", "apps/server/src/transport/ws/session.ts"],
         ["no-direct-concrete-driver-imports", "apps/server/src/execution/provider/adapter.ts"],
-        ["no-direct-concrete-driver-imports", "apps/server/src/execution/provider/relativeAdapter.ts"],
+        [
+          "no-direct-concrete-driver-imports",
+          "apps/server/src/execution/provider/relativeAdapter.ts",
+        ],
         ["no-direct-concrete-driver-imports", "packages/source-control/github/src/a.ts"],
         ["no-direct-concrete-driver-imports", "packages/source-control/github/src/a.ts"],
         ["no-direct-concrete-driver-imports", "packages/connectors/issue/src/adapter.ts"],
@@ -3713,7 +3745,10 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
     expect(report.findings.map((f) => [f.ruleId, f.file])).toEqual(
       expect.arrayContaining([
         ["contracts-identity-bottom-layer", "packages/contracts/src/protocol/identity/auth.ts"],
-        ["contracts-domains-no-rpc-or-root-index", "packages/contracts/src/host/connection/server.ts"],
+        [
+          "contracts-domains-no-rpc-or-root-index",
+          "packages/contracts/src/host/connection/server.ts",
+        ],
         ["contracts-src-root", "packages/contracts/src/stray.ts"],
         ["shared-src-root", "packages/shared/src/stray.ts"],
         ["scripts-root", "scripts/stray.ts"],

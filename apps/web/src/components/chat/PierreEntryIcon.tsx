@@ -1,1 +1,1 @@
-export { PierreEntryIcon } from "~/domains/files/preview-core/PierreEntryIcon";
+export { PierreEntryIcon } from "~/ui/file-tree/PierreEntryIcon";

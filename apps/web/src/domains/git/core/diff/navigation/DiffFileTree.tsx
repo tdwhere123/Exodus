@@ -18,7 +18,7 @@ import {
   areAllDirectoriesExpanded,
   setAllDirectoriesExpanded,
   subscribeOncePerTask,
-} from "~/domains/files/preview-core/state/fileTreeExpansion";
+} from "~/ui/file-tree/fileTreeExpansion";
 import { Button } from "~/ui/primitives/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import {

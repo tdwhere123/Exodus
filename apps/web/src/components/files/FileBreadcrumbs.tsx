@@ -5,7 +5,7 @@ import { ArrowLeftIcon, ChevronRightIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
-import { PierreEntryIcon } from "~/domains/files/preview-core/PierreEntryIcon";
+import { PierreEntryIcon } from "~/ui/file-tree/PierreEntryIcon";
 import {
   Menu,
   MenuGroup,

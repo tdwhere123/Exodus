@@ -6,6 +6,7 @@ import noDomTestEnvironment from "./rules/testing/no-dom-test-environment.ts";
 import noEmDashCopy from "./rules/ui/no-em-dash-copy.ts";
 import noFrameWaitsInBrowserTests from "./rules/testing/no-frame-waits-in-browser-tests.ts";
 import noGlobalProcessRuntime from "./rules/effect/no-global-process-runtime.ts";
+import noHardcodedColorLiterals from "./rules/design/no-hardcoded-color-literals.ts";
 import noHermesUnsupportedApis from "./rules/mobile/no-hermes-unsupported-apis.ts";
 import noHooklessUseFunction from "./rules/ui/no-hookless-use-function.ts";
 import noInlineSchemaCompile from "./rules/effect/no-inline-schema-compile.ts";
@@ -47,6 +48,7 @@ export default definePlugin({
     "no-em-dash-copy": noEmDashCopy,
     "no-frame-waits-in-browser-tests": noFrameWaitsInBrowserTests,
     "no-global-process-runtime": noGlobalProcessRuntime,
+    "no-hardcoded-color-literals": noHardcodedColorLiterals,
     "no-hermes-unsupported-apis": noHermesUnsupportedApis,
     "no-hookless-use-function": noHooklessUseFunction,
     "no-inline-schema-compile": noInlineSchemaCompile,

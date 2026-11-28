@@ -259,6 +259,17 @@ const evaluateFunctionBudgets = (graph, policy) => {
   };
 };
 
+const listDirectFiles = (rootDir, directory) => {
+  try {
+    return NodeFS.readdirSync(NodePath.join(rootDir, directory), { withFileTypes: true })
+      .filter((entry) => !entry.isDirectory())
+      .map((entry) => `${directory}/${entry.name}`);
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return [];
+    throw error;
+  }
+};
+
 const evaluateRootFileAllowlists = (graph, policy) => {
   const findings = [];
   const add = createCollector(findings, "root-file-allowlist");
@@ -269,7 +280,12 @@ const evaluateRootFileAllowlists = (graph, policy) => {
     const allowed = new Set(rule.allowedFiles ?? []);
     const legacy = new Set(rule.legacyAllowedFiles ?? []);
     const seen = new Set();
-    const paths = prefixes === undefined ? graph.files.keys() : graph.allFiles;
+    const paths =
+      rule.freeze === true
+        ? listDirectFiles(graph.rootDir, dir)
+        : prefixes === undefined
+          ? graph.files.keys()
+          : graph.allFiles;
     for (const filePath of paths) {
       if (!filePath.startsWith(root) || (!rule.includeTests && isTestOrFixturePath(filePath)))
         continue;
@@ -286,14 +302,17 @@ const evaluateRootFileAllowlists = (graph, policy) => {
           );
         continue;
       }
-      if (allowed.has(relative)) continue;
+      if (allowed.has(relative)) {
+        if (rule.freeze === true) seen.add(relative);
+        continue;
+      }
       if (legacy.has(relative)) seen.add(relative);
       else
         add("error", filePath, `Unallowed root file in ${dir}/ (${rule.id}): ${relative}`, {
           ruleId: rule.id,
         });
     }
-    for (const stale of legacy) {
+    for (const stale of rule.freeze === true ? [...allowed, ...legacy] : legacy) {
       if (!seen.has(stale)) {
         add(
           "stale-ratchet",

@@ -238,9 +238,14 @@ export const evaluateDirectoryRanks = (graph, policy) => {
       for (let nextIndex = index + 1; nextIndex < buckets.length; nextIndex += 1) {
         const next = buckets[nextIndex];
         if (bucket !== next && !(bucket.endsWith("/") && next.startsWith(bucket))) break;
-        add("error", rule.root, `Overlapping rank buckets in ${rule.id}: "${bucket}" and "${next}"`, {
-          ruleId: rule.id,
-        });
+        add(
+          "error",
+          rule.root,
+          `Overlapping rank buckets in ${rule.id}: "${bucket}" and "${next}"`,
+          {
+            ruleId: rule.id,
+          },
+        );
       }
     }
     if (findings.length === previousCount) evaluateDirectoryRankRule(graph, rule, add);
@@ -359,6 +364,11 @@ export const evaluatePackageManifests = (graph, policy) => {
   return findings;
 };
 
+const siblingUnder = (path, root) => {
+  const prefix = `${root}/`;
+  return path.startsWith(prefix) ? path.slice(prefix.length).split("/", 1)[0] : undefined;
+};
+
 export const evaluateDisallowedImports = (graph, policy) => {
   const findings = [];
   const add = createCollector(findings, "disallowed-imports");
@@ -371,9 +381,10 @@ export const evaluateDisallowedImports = (graph, policy) => {
     ];
     const allowed = new Set(rule.allowedEdges ?? []);
     const seen = new Set();
-    const workspaces = rule.allowSamePackageSelfImport === true
-      ? [...graph.workspaces].sort((a, b) => b.dir.length - a.dir.length)
-      : [];
+    const workspaces =
+      rule.allowSamePackageSelfImport === true
+        ? [...graph.workspaces].sort((a, b) => b.dir.length - a.dir.length)
+        : [];
     for (const file of graph.files.values()) {
       if (
         !matchesAnyGlob(file.path, rule.from) ||
@@ -382,11 +393,16 @@ export const evaluateDisallowedImports = (graph, policy) => {
       )
         continue;
       const sourceWorkspace = workspaces.find((ws) => file.path.startsWith(`${ws.dir}/`));
+      const sourceSibling =
+        rule.forbidCrossSiblingUnder && siblingUnder(file.path, rule.forbidCrossSiblingUnder);
       for (const edge of file.edges) {
         if (rule.checkTypeEdges === false && edge.kind === "type") continue;
         const targetPath = edge.resolvedFile ?? edge.tentativeTargetPath ?? "";
         const normalizedSpec = normalizedEdgeSpecifier(edge);
+        const targetSibling =
+          sourceSibling && siblingUnder(targetPath, rule.forbidCrossSiblingUnder);
         const hit =
+          (targetSibling && sourceSibling !== targetSibling) ||
           (rule.forbidBuiltins && edge.isBuiltin) ||
           specRegexes.some((re) => re.test(normalizedSpec)) ||
           specGlobs.some((match) => match(normalizedSpec)) ||

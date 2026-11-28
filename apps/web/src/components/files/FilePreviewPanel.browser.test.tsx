@@ -135,7 +135,7 @@ vi.mock(import("./FileBrowserPanel"), () => ({
     </div>
   ),
 }));
-vi.mock(import("~/domains/git/core/diff/DiffWorkerPoolProvider"), () => ({
+vi.mock(import("~/ui/code/DiffWorkerPoolProvider"), () => ({
   DiffWorkerPoolProvider: ({ children }: { children?: ReactNode }) => <>{children}</>,
 }));
 vi.mock(import("~/domains/files/preview-core/state/projectFilesQueryState"), async (original) => ({

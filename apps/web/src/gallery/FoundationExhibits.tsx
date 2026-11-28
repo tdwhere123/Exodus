@@ -1,7 +1,7 @@
 import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
 import { msg, T, useGT } from "gt-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { UI_CRATE_EXHIBIT } from "./UiCrateExhibit";
 
@@ -26,6 +26,8 @@ import { defineViewManifest, type ViewProps } from "../space/viewRegistry";
 import type { ExhibitRenderContext, GalleryExhibit } from "./galleryRegistry";
 
 const DEMO_PROJECT_ID = "exodus-demo" as ProjectId;
+const DomainCratesExhibit = lazy(() => import("./DomainCratesExhibit"));
+export const DOMAIN_CRATES_ID = "domain-crates";
 
 function DemoContactsView({ visible }: ViewProps<"contacts">) {
   const gt = useGT();
@@ -542,4 +544,17 @@ export const FOUNDATION_EXHIBITS: readonly GalleryExhibit[] = [
     render: (ctx) => <TypographyAndGlassExhibit {...ctx} />,
   },
   UI_CRATE_EXHIBIT,
+  {
+    id: DOMAIN_CRATES_ID,
+    title: msg("Domain Crates"),
+    domain: msg("Domains"),
+    description: msg(
+      "Try standalone conversation, interaction, Git, file, and environment components.",
+    ),
+    render: (ctx) => (
+      <Suspense fallback={<ExhibitStateBanner state="loading" />}>
+        <DomainCratesExhibit {...ctx} />
+      </Suspense>
+    ),
+  },
 ];

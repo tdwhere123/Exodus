@@ -32,7 +32,7 @@
       "bundles": ["web"],
       "license": "MIT",
       "sourceUrl": "https://github.com/anomalyco/opencode",
-      "noticeFile": "apps/web/src/components/files/office/LICENSE.opencode"
+      "noticeFile": "apps/web/src/domains/files/preview-core/documents/office/LICENSE.opencode"
     },
     {
       "bundles": ["desktop", "web"],

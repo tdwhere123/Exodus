@@ -1,7 +1,7 @@
 import { File, type FileOptions, Virtualizer } from "@pierre/diffs/react";
 import { type ClipboardEvent, useEffect, useRef, useState } from "react";
 
-import { DiffWorkerPoolProvider } from "~/domains/git/core/diff/DiffWorkerPoolProvider";
+import { DiffWorkerPoolProvider } from "~/ui/code/DiffWorkerPoolProvider";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { resolveDiffThemeName } from "~/lib/diffRendering";

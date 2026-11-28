@@ -14,7 +14,8 @@ import {
   type ExodusThemeId,
   resolveExodusThemeAttributes,
 } from "~/ui/theme";
-import { FOUNDATION_EXHIBITS } from "./FoundationExhibits";
+import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "~/ui/layout/tabs";
+import { DOMAIN_CRATES_ID, FOUNDATION_EXHIBITS } from "./FoundationExhibits";
 import zh from "./gallery.zh.json";
 import {
   type ExhibitState,
@@ -181,6 +182,39 @@ function ExhibitCard({
   );
 }
 
+function ExhibitSwitcher({
+  exhibits,
+  context,
+}: {
+  readonly exhibits: readonly GalleryExhibit[];
+  readonly context: Parameters<GalleryExhibit["render"]>[0];
+}) {
+  const gt = useGT();
+  const translate = useMessages();
+  const domainCrates = exhibits.find(({ id }) => id === DOMAIN_CRATES_ID);
+  const foundationCards = exhibits
+    .filter(({ id }) => id !== DOMAIN_CRATES_ID)
+    .map((exhibit) => <ExhibitCard key={exhibit.id} exhibit={exhibit} context={context} />);
+  if (!domainCrates) return foundationCards;
+  return (
+    <Tabs defaultValue="foundations">
+      <TabsList variant="pill" aria-label={gt("Gallery exhibits")}>
+        <TabsTab value="foundations">
+          <T>Foundations</T>
+        </TabsTab>
+        <TabsTab value={DOMAIN_CRATES_ID}>{translate(domainCrates.title)}</TabsTab>
+        <TabsIndicator data-ex-gallery-tab-indicator="" />
+      </TabsList>
+      <TabsPanel value="foundations">
+        <div data-ex-gallery-cards="">{foundationCards}</div>
+      </TabsPanel>
+      <TabsPanel value={DOMAIN_CRATES_ID}>
+        <ExhibitCard exhibit={domainCrates} context={context} />
+      </TabsPanel>
+    </Tabs>
+  );
+}
+
 export function GalleryPage({
   registry,
   initialTheme = DEFAULT_EXODUS_THEME_ID,
@@ -223,13 +257,7 @@ export function GalleryPage({
             />
             <div data-ex-gallery-scroll="">
               <div data-ex-gallery-frame="" data-viewport={viewport}>
-                {exhibits.map((exhibit) => (
-                  <ExhibitCard
-                    key={exhibit.id}
-                    exhibit={exhibit}
-                    context={{ state, theme, locale, viewport }}
-                  />
-                ))}
+                <ExhibitSwitcher exhibits={exhibits} context={{ state, theme, locale, viewport }} />
               </div>
             </div>
           </div>
