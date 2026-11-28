@@ -26,6 +26,14 @@ describe("Visual north star specimen", () => {
     await expect.element(screen.getByText("已停止 · 3 条排队已暂停")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "待处理演示" }));
     await expect.element(screen.getByRole("button", { name: "2 项待处理" })).toBeVisible();
+
+    await userEvent.click(screen.getByTestId("specimen-model-picker-trigger"));
+    await expect.element(page.getByTestId("specimen-model-picker-popover")).toBeVisible();
+    await userEvent.click(page.getByRole("radio", { name: "深入" }));
+    await userEvent.click(page.getByRole("option", { name: /GPT-5\.4/ }));
+    await expect
+      .element(screen.getByTestId("specimen-model-picker-trigger"))
+      .toHaveTextContent("GPT-5.4");
   });
 
   it("switches to a fork from the rail and back to the main line", async () => {
@@ -72,7 +80,7 @@ describe("Visual north star specimen", () => {
 
     await openScene(screen, "companion-card");
     await expect.element(screen.getByRole("complementary", { name: "Mira" })).toBeVisible();
-    await expect.element(screen.getByText("sonnet-4.5").first()).toBeVisible();
+    await expect.element(screen.getByText("Claude Sonnet 4.5").first()).toBeVisible();
 
     await openScene(screen, "precision-workbench");
     await expect.element(screen.getByRole("tablist", { name: "资源区" })).toBeVisible();
@@ -93,6 +101,8 @@ describe("Visual north star specimen", () => {
 
     await openScene(screen, "settings");
     await expect.element(screen.getByTestId("specimen-settings-page")).toBeVisible();
+    await userEvent.click(screen.getByTestId("specimen-settings-nav-models"));
+    await expect.element(screen.getByTestId("specimen-settings-model-list")).toBeVisible();
 
     await openScene(screen, "neighbor-bench");
     expect(screen.container.querySelectorAll('[data-testid^="specimen-bench-"]')).toHaveLength(12);

@@ -302,6 +302,7 @@ export function StudyConversation({
           <SpecimenComposer
             context={context}
             recipientName={companion.displayName}
+            scope={viewingFork ? "fork" : "main"}
             onSend={(text) => {
               const parentId = path.at(-1)?.id ?? null;
               const next: SpecimenMessage = {

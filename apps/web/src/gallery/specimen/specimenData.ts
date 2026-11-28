@@ -4,6 +4,7 @@ import {
   type NeighborAvatarEntry,
   type NeighborAvatarId,
 } from "~/assets/avatars/avatarCatalog";
+import type { SpecimenModelStore } from "./composer/modelCatalog";
 
 export type SpecimenLocale = "zh" | "en";
 
@@ -37,6 +38,9 @@ export interface SpecimenContext {
   readonly pendingCount: number;
   readonly queuePaused: boolean;
   readonly onQueuePausedChange: (paused: boolean) => void;
+  readonly models: SpecimenModelStore;
+  readonly initialSettingsSection?: string;
+  readonly onOpenSettingsSection?: (sectionId: string) => void;
 }
 
 export const SPECIMEN_SCENES: readonly {

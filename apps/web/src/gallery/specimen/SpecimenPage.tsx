@@ -16,6 +16,16 @@ import {
 } from "~/ui/theme";
 import { TooltipProvider } from "~/ui/overlays/tooltip";
 
+import {
+  type EffortDisplayMode,
+  type EffortLevelId,
+  inferSubProviderFromSlug,
+  INITIAL_FAVORITE_SLUGS,
+  INITIAL_HIDDEN_SLUGS,
+  INITIAL_SPECIMEN_MODELS,
+  type SpecimenModelEntry,
+  type SpecimenModelStore,
+} from "./composer/modelCatalog";
 import { GALLERY_ROUTE_PATH } from "../galleryGate";
 import { SceneCompanionCard } from "./SceneCompanionCard";
 import { SceneEmptyOptionC } from "./SceneEmptyOptionC";
@@ -215,6 +225,16 @@ function SceneOutlet({ context }: { readonly context: SpecimenContext }) {
 
 export function SpecimenPage() {
   const [state, setState] = useState(readInitialState);
+  const [settingsSection, setSettingsSection] = useState<string>("general");
+  const [catalog, setCatalog] = useState<readonly SpecimenModelEntry[]>(INITIAL_SPECIMEN_MODELS);
+  const [favoriteSlugs, setFavoriteSlugs] = useState<readonly string[]>(INITIAL_FAVORITE_SLUGS);
+  const [hiddenSlugs, setHiddenSlugs] = useState<readonly string[]>(INITIAL_HIDDEN_SLUGS);
+  const [activeSlug, setActiveSlug] = useState<string>(INITIAL_SPECIMEN_MODELS[0]!.slug);
+  const [effortId, setEffortId] = useState<EffortLevelId>("medium");
+  const [fastMode, setFastMode] = useState(false);
+  const [effortDisplay, setEffortDisplay] = useState<EffortDisplayMode>("bars");
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+
   const update = (patch: Partial<SpecimenState>) => {
     const next = { ...state, ...patch };
     setState(next);
@@ -232,6 +252,71 @@ export function SpecimenPage() {
     };
   }, [state.theme]);
 
+  const models: SpecimenModelStore = {
+    catalog,
+    favoriteSlugs,
+    hiddenSlugs,
+    activeSlug,
+    effortId,
+    fastMode,
+    effortDisplay,
+    activeProjectId,
+    onSelectModel: (slug) => {
+      setActiveSlug(slug);
+      const chosen = catalog.find((entry) => entry.slug === slug);
+      if (chosen && !chosen.supportsFastMode) setFastMode(false);
+    },
+    onSelectEffort: (next) => setEffortId(next),
+    onFastModeChange: (next) => setFastMode(next),
+    onToggleFavorite: (slug) =>
+      setFavoriteSlugs((prev) =>
+        prev.includes(slug) ? prev.filter((item) => item !== slug) : [...prev, slug],
+      ),
+    onToggleHidden: (slug) =>
+      setHiddenSlugs((prev) =>
+        prev.includes(slug) ? prev.filter((item) => item !== slug) : [...prev, slug],
+      ),
+    onBulkToggleHidden: () => {
+      const builtIn = catalog.filter((entry) => !entry.isCustom).map((entry) => entry.slug);
+      const allHidden = builtIn.every((slug) => hiddenSlugs.includes(slug));
+      setHiddenSlugs(allHidden ? [] : builtIn);
+    },
+    onMoveModel: (slug, direction) =>
+      setCatalog((prev) => {
+        const index = prev.findIndex((entry) => entry.slug === slug);
+        const target = index + direction;
+        if (index < 0 || target < 0 || target >= prev.length) return prev;
+        const copy = [...prev];
+        [copy[index], copy[target]] = [copy[target]!, copy[index]!];
+        return copy;
+      }),
+    onAddCustomModel: (rawSlug) => {
+      const slug = rawSlug.trim();
+      if (!slug || catalog.some((entry) => entry.slug === slug)) return;
+      const tail = slug.includes("/") ? slug.slice(slug.indexOf("/") + 1) : slug;
+      const entry: SpecimenModelEntry = {
+        slug,
+        name: tail,
+        shortName: tail,
+        subProvider: inferSubProviderFromSlug(slug),
+        contextWindow: "200K",
+        effortLevels: INITIAL_SPECIMEN_MODELS[0]!.effortLevels,
+        supportsFastMode: false,
+        isCustom: true,
+      };
+      setCatalog((prev) => [...prev, entry]);
+      setFavoriteSlugs((prev) => (prev.includes(slug) ? prev : [...prev, slug]));
+    },
+    onRemoveCustomModel: (slug) => {
+      setCatalog((prev) => prev.filter((entry) => entry.slug !== slug));
+      setFavoriteSlugs((prev) => prev.filter((item) => item !== slug));
+      setHiddenSlugs((prev) => prev.filter((item) => item !== slug));
+      if (activeSlug === slug) setActiveSlug(INITIAL_SPECIMEN_MODELS[0]!.slug);
+    },
+    onEffortDisplayChange: (next) => setEffortDisplay(next),
+    onActiveProjectChange: (next) => setActiveProjectId(next),
+  };
+
   const context: SpecimenContext = {
     scene: state.scene,
     locale: state.locale,
@@ -243,6 +328,12 @@ export function SpecimenPage() {
     pendingCount: state.pending ? 2 : 0,
     queuePaused: state.queuePaused,
     onQueuePausedChange: (queuePaused) => update({ queuePaused }),
+    models,
+    initialSettingsSection: settingsSection,
+    onOpenSettingsSection: (sectionId) => {
+      setSettingsSection(sectionId);
+      update({ scene: "settings" });
+    },
   };
 
   return (
