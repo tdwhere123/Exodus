@@ -1,3 +1,4 @@
+import type { ToastNotice } from "~/ui/layout/toast";
 import type { SecretRequestItem } from "@exodus/client-runtime/access";
 import type { LinkRequestItem } from "@exodus/client-runtime/host/connection";
 import type {
@@ -261,6 +262,7 @@ export interface WorkRowsHostValue {
         readonly cwd: string | undefined;
         readonly workspaceRoot: string | undefined;
         readonly findActive?: boolean | undefined;
+        readonly onNotify?: ((notice: ToastNotice) => void) | undefined;
       }) => ReactNode)
     | undefined;
   readonly renderConnectedSecretRequestCard?:

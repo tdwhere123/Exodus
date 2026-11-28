@@ -1,3 +1,4 @@
+import { resolveDocumentCanvasColors } from "~/ui/documentCanvasColors";
 import { createElement } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import JSZip from "jszip";
@@ -63,6 +64,7 @@ it.each([false, true])(
       expect(opened!.layout.chartHeight).toBeGreaterThan(0);
       if (frozen) {
         const viewport = {
+          engineGridline: resolveDocumentCanvasColors().sheet.engineGridline,
           sheet: 0,
           width: 400,
           height: 200,
@@ -106,6 +108,7 @@ it.each([false, true])(
         await client.call("cells", { sheet: 0, range: { top: 0, bottom: 0, left: 0, right: 0 } }),
       ).toEqual([["42"]]);
       const frame = await client.call("frame", {
+        engineGridline: resolveDocumentCanvasColors().sheet.engineGridline,
         sheet: 0,
         x: 0,
         y: 0,
@@ -127,6 +130,7 @@ it.each([false, true])(
       await client.call("resize", { sheet: 0, axis: "column", index: 0, delta: 10_000 });
       await client.call("resize", { sheet: 0, axis: "row", index: 0, delta: -10_000 });
       const limited = await client.call("frame", {
+        engineGridline: resolveDocumentCanvasColors().sheet.engineGridline,
         sheet: 0,
         x: 0,
         y: 0,

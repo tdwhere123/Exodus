@@ -1,10 +1,11 @@
-import { BotId } from "@exodus/contracts/protocol/identity";
-import type { TiptapEditorHTMLElement } from "@tiptap/core";
+import { BotId, ConversationId } from "@exodus/contracts/protocol/identity";
+import type { JSONContent, TiptapEditorHTMLElement } from "@tiptap/core";
 import { createRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../../test/render";
+import { createInteractionTargetStore } from "../target/interactionTargetStore";
 import { serializeEditorDoc } from "./doc/composerDocSerialization";
 import { BOT_MENTION_NODE_NAME, serializeBotMention } from "./doc/botMention";
 import {
@@ -19,8 +20,21 @@ it("commits Chinese once in Chromium, keeps the confirmation key inside IME, and
   const submit = vi.fn();
   const parentEnter = vi.fn();
 
-  function Composer({ initialValue }: { initialValue: string }) {
-    const [draft, setDraft] = useState({ value: initialValue, cursor: initialValue.length });
+  const conversationId = ConversationId.make("ime-bot-mention");
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  };
+  const store = createInteractionTargetStore({ storage, persistDebounceMs: 0 });
+
+  function Composer({ initialValue, richDoc }: { initialValue: string; richDoc?: JSONContent }) {
+    const [draft, setDraft] = useState({
+      value: initialValue,
+      cursor: initialValue.length,
+      richDoc,
+    });
     return (
       <form
         onSubmit={(event) => {
@@ -34,12 +48,14 @@ it("commits Chinese once in Chromium, keeps the confirmation key inside IME, and
         <ComposerPromptEditorTiptap
           editorRef={editorRef}
           value={draft.value}
+          richDoc={draft.richDoc}
           cursor={draft.cursor}
           richTextEnabled
           skills={[]}
           disabled={false}
           placeholder=""
-          onChange={(value, cursor) => setDraft({ value, cursor })}
+          onChange={(value, cursor) => setDraft((draft) => ({ ...draft, value, cursor }))}
+          onRichDocChange={(_value, richDoc) => setDraft((draft) => ({ ...draft, richDoc }))}
           onCommandKeyDown={(key) => {
             if (key !== "Enter") return false;
             submit();
@@ -140,7 +156,17 @@ it("commits Chinese once in Chromium, keeps the confirmation key inside IME, and
 
   expect(serializeEditorDoc(editor!.schema.nodeFromJSON(richDoc)).value).toBe(prompt);
 
-  await screen.rerender(<Composer key="restored" initialValue={prompt} />);
+  store.setDraftText(conversationId, prompt, richDoc);
+  const reload = createInteractionTargetStore({ storage, persistDebounceMs: 0 });
+  const persisted = reload.getDraft(conversationId)!;
+  expect(persisted.richDoc).toEqual(richDoc);
+  await screen.rerender(
+    <Composer
+      key="restored"
+      initialValue={persisted.text}
+      richDoc={persisted.richDoc as JSONContent}
+    />,
+  );
   expect(editorRef.current?.readRichDoc()).toEqual(richDoc);
   const chip = screen.container.querySelector("[data-bot-id]");
   expect(chip?.textContent).toBe("@研究 Bot");
@@ -158,6 +184,12 @@ it("commits Chinese once in Chromium, keeps the confirmation key inside IME, and
   await userEvent.keyboard("{Backspace}");
   expect(snapshot()).toBe("你好");
   expect(screen.container.querySelector("[data-bot-id]")).toBeNull();
+  reload.setDraftText(conversationId, snapshot()!, editorRef.current?.readRichDoc());
+  expect(createInteractionTargetStore({ storage }).getDraft(conversationId)?.richDoc).toMatchObject(
+    {
+      content: [{ type: "paragraph", content: [{ type: "text", text: "你好" }] }],
+    },
+  );
   await userEvent.keyboard("{Enter}");
   expect(submit).toHaveBeenCalledTimes(1);
 });

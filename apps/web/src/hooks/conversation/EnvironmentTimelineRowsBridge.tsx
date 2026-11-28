@@ -1,3 +1,5 @@
+import { toastManager } from "~/components/ui/toast";
+import type { ProposedPlanCardProps } from "~/domains/conversation/rows/ProposedPlanCard";
 import type {
   EnvironmentId,
   RuntimeRequestId,
@@ -201,6 +203,7 @@ function ConnectedProposedPlanCard(props: {
   readonly cwd: string | undefined;
   readonly workspaceRoot: string | undefined;
   readonly findActive?: boolean | undefined;
+  readonly onNotify?: ProposedPlanCardProps["onNotify"];
 }) {
   const resolve = useMessages();
   const gt = useGT();
@@ -217,6 +220,7 @@ function ConnectedProposedPlanCard(props: {
       workspaceRoot={props.workspaceRoot}
       findActive={props.findActive}
       canWriteFiles={canWriteFiles}
+      onNotify={props.onNotify ?? toastManager.add}
       onSaveToWorkspace={async ({ cwd, relativePath, contents }) => {
         const result = await writeFile({
           environmentId: props.environmentId,

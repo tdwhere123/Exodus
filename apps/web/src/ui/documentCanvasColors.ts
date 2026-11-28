@@ -1,17 +1,25 @@
-// Canvas and offscreen workers need concrete colors for the fixed light document surface.
-export const documentCanvasColors = {
-  paper: "#fff",
-  ink: "#000000",
-  unavailableImage: "#e6e6e6",
-  sheet: {
-    header: "#f5f5f5",
-    label: "#5c5c5c",
-    line: "#d4d4d4",
-    edge: "#bdbdbd",
-    corner: "#c8c8c8",
-    selectedHeader: "#d3ecdd",
-    selectedLabel: "#185c37",
-    accent: "#217346",
-    selection: "rgba(33, 115, 70, 0.12)",
-  },
-};
+import "./tokens.css";
+
+export function resolveDocumentCanvasColors(element: Element = document.documentElement) {
+  const style = getComputedStyle(element);
+  const read = (name: string) => style.getPropertyValue(name).trim();
+  return {
+    paper: read("--ex-document-paper"),
+    ink: read("--ex-document-ink"),
+    unavailableImage: read("--ex-document-unavailable-image"),
+    sheet: {
+      header: read("--ex-sheet-header"),
+      label: read("--ex-sheet-label"),
+      line: read("--ex-sheet-line"),
+      edge: read("--ex-sheet-edge"),
+      corner: read("--ex-sheet-corner"),
+      selectedHeader: read("--ex-sheet-selected-header"),
+      selectedLabel: read("--ex-sheet-selected-label"),
+      accent: read("--ex-sheet-accent"),
+      selection: read("--ex-sheet-selection"),
+      engineGridline: read("--ex-sheet-engine-gridline"),
+    },
+  };
+}
+
+export type DocumentCanvasColors = ReturnType<typeof resolveDocumentCanvasColors>;

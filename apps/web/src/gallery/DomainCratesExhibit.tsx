@@ -1,5 +1,5 @@
 import { BotId, ConversationId, EnvironmentId, RunId } from "@exodus/contracts/protocol/identity";
-import { DeviceHostId, DeviceId } from "@exodus/contracts/workspace";
+import type { JSONContent } from "@tiptap/core";
 import { T, useGT } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
 
@@ -7,8 +7,17 @@ import { HtmlRenderFrame } from "~/domains/conversation/html-frame/HtmlRenderFra
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { ProposedPlanCard } from "~/domains/conversation/rows/ProposedPlanCard";
 import { WorkLogBlock, WorkLogRow } from "~/domains/conversation/rows/WorkLog";
-import { DeviceContainerView } from "~/domains/environment/device/DeviceContainerView";
-import { PreviewContainerView } from "~/domains/environment/preview/PreviewContainerView";
+import { AttachmentFilePreview } from "~/domains/files/preview-core/AttachmentFilePreview";
+import { DiffPanel } from "~/domains/git/core/DiffPanel";
+import type { DiffPanelContent } from "~/domains/git/core/diffPanelProps";
+import { DiffStatLabel } from "~/domains/git/core/diff/DiffStatLabel";
+import { diffFileTreeEntries } from "~/domains/git/core/diff/navigation/diffFileTree.logic";
+import {
+  buildFileDiffEntries,
+  getRenderablePatch,
+  resolveDiffThemeName,
+  resolveFileDiffPath,
+} from "~/lib/diffRendering";
 import { WorkspaceEntryIcon } from "~/domains/files/preview-core/WorkspaceEntryIcon";
 import { ChangedFilesCard } from "~/domains/git/core/diff/ChangedFilesTree";
 import { FileTagChipContent } from "~/domains/interaction/controls/FileTagChip";
@@ -22,24 +31,16 @@ import {
   createInteractionTargetStore,
   type InteractionTargetStore,
 } from "~/domains/interaction/target/interactionTargetStore";
-import type { InteractionTarget } from "~/domains/interaction/target/interactionTargetTypes";
 import { useConversationDraft } from "~/domains/interaction/target/useInteractionTarget";
 import { Button } from "~/ui/primitives/button";
 
+import { DomainEnvironmentExhibit } from "./DomainEnvironmentExhibit";
 import type { ExhibitRenderContext } from "./galleryRegistry";
 
-const DRAFT_TARGET: InteractionTarget = {
-  conversationId: ConversationId.make("gallery-conversation"),
-};
 const BOT_ID = BotId.make("gallery-bot");
+const REVIEWER_ID = BotId.make("gallery-reviewer");
 const ENVIRONMENT_ID = EnvironmentId.make("gallery-environment");
 const RUN_ID = RunId.make("gallery-run");
-const DEVICE_RESOURCE = {
-  kind: "device",
-  hostId: DeviceHostId.make("gallery-host"),
-  deviceId: DeviceId.make("gallery-device"),
-} as const;
-const PREVIEW_RESOURCE = { kind: "preview", sessionId: "gallery-preview" } as const;
 const SAMPLE_PATH = "src/preview.ts";
 const CHANGED_FILES = [
   { path: SAMPLE_PATH, kind: "modified", additions: 12, deletions: 3 },
@@ -48,6 +49,26 @@ const CHANGED_FILES = [
 const FILE_TOTALS = { count: 2, additions: 16, deletions: 3 };
 
 type Appearance = "light" | "dark";
+type ExhibitState = ExhibitRenderContext["state"];
+
+const PREVIEW_TEXT = "export const preview = true;";
+const PREVIEW_PATCH = `diff --git a/src/preview.ts b/src/preview.ts
+--- a/src/preview.ts
++++ b/src/preview.ts
+@@ -1 +1 @@
+-export const preview = false;
++${PREVIEW_TEXT}
+`;
+const parsedPatch = getRenderablePatch(PREVIEW_PATCH, "gallery-preview");
+const patchFiles = parsedPatch?.kind === "files" ? parsedPatch.files : [];
+const previewTree = diffFileTreeEntries(patchFiles);
+const previewFiles = buildFileDiffEntries(patchFiles);
+const previewFile = new Blob(["## Preview notes\n\nReady for review."], { type: "text/markdown" });
+const emptyPreviewFile = new Blob([], { type: "text/markdown" });
+const pendingPreview = () => new Promise<null>(() => {});
+const unavailablePreview = async () => {
+  throw new Error("Preview file could not be read.");
+};
 
 function Crate({
   title,
@@ -63,26 +84,18 @@ function Crate({
   return (
     <section data-ex-domain-crate="" data-testid={`domain-crate-${name}`} data-state={state}>
       <h3>{title}</h3>
-      {state === "loading" ? (
-        <div role="status">
-          <T>Loading sample…</T>
-        </div>
-      ) : state === "empty" ? (
-        <div>
-          <T>No sample data.</T>
-        </div>
-      ) : state === "error" ? (
-        <div role="alert">
-          <T>Sample could not load.</T>
-        </div>
-      ) : (
-        children
-      )}
+      {children}
     </section>
   );
 }
 
-function ConversationSample({ appearance }: { readonly appearance: Appearance }) {
+function ConversationSample({
+  appearance,
+  state,
+}: {
+  readonly appearance: Appearance;
+  readonly state: ExhibitState;
+}) {
   const gt = useGT();
   const [checked, setChecked] = useState(false);
   const markdown = [
@@ -93,9 +106,18 @@ function ConversationSample({ appearance }: { readonly appearance: Appearance })
     `| \`${SAMPLE_PATH}\` | ${gt("Ready")} |`,
     "",
     "```ts",
-    "export const preview = true;",
+    PREVIEW_TEXT,
     "```",
   ].join("\n");
+  const ready = state === "normal" || state === "interactive";
+  const step =
+    state === "loading"
+      ? gt("Preparing preview")
+      : state === "error"
+        ? gt("Preview generation failed")
+        : state === "empty"
+          ? gt("No recorded steps")
+          : gt("Preview prepared");
   const title = gt("Preview document");
   const frameSource = `data:text/html;charset=utf-8,${encodeURIComponent(
     `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'"><p>${title}</p>`,
@@ -103,16 +125,19 @@ function ConversationSample({ appearance }: { readonly appearance: Appearance })
   return (
     <>
       <ChatMarkdown
-        text={markdown}
+        text={ready ? markdown : state === "empty" ? "" : `**${step}**`}
+        isStreaming={state === "loading"}
         cwd={undefined}
         theme={appearance}
-        onTaskListChange={({ checked }) => setChecked(checked)}
+        onTaskListChange={
+          state === "interactive" ? ({ checked }) => setChecked(checked) : undefined
+        }
       />
       <WorkLogBlock>
-        <WorkLogRow label={<T>Preview prepared</T>} />
+        <WorkLogRow label={step} />
       </WorkLogBlock>
       <ProposedPlanCard
-        planMarkdown={`- ${gt("Review the preview")}`}
+        planMarkdown={state === "empty" ? "" : `- ${ready ? gt("Review the preview") : step}`}
         environmentId={ENVIRONMENT_ID}
         cwd={undefined}
         workspaceRoot={undefined}
@@ -121,7 +146,8 @@ function ConversationSample({ appearance }: { readonly appearance: Appearance })
       <HtmlRenderFrame
         key={title}
         htmlRender={{ attachmentId: "gallery-preview", title, height: 95 }}
-        src={frameSource}
+        src={ready ? frameSource : null}
+        failed={state === "error"}
       />
     </>
   );
@@ -129,37 +155,49 @@ function ConversationSample({ appearance }: { readonly appearance: Appearance })
 
 function DraftEditor({
   store,
+  conversationId,
   label,
+  state,
 }: {
+  readonly state: ExhibitState;
   readonly store: InteractionTargetStore;
+  readonly conversationId: ConversationId;
   readonly label: string;
 }) {
   const gt = useGT();
-  const { conversationId } = DRAFT_TARGET;
   const draft = useConversationDraft(conversationId, store);
   const [cursor, setCursor] = useState(0);
   const editorRef = useRef<ComposerPromptEditorHandle>(null);
+  const disabled = state === "loading" || state === "error";
   return (
-    <div data-ex-domain-draft="">
+    <div data-ex-domain-draft="" aria-busy={state === "loading"}>
       <ComposerPromptEditorTiptap
         ariaLabel={label}
         value={draft?.text ?? ""}
+        richDoc={draft?.richDoc as JSONContent | undefined}
         cursor={cursor}
         richTextEnabled
-        disabled={false}
+        disabled={disabled}
         skills={[]}
-        placeholder={label}
+        placeholder={
+          state === "loading"
+            ? gt("Loading draft…")
+            : state === "error"
+              ? gt("Draft unavailable")
+              : label
+        }
         editorRef={editorRef}
         onPaste={() => {}}
-        onChange={(text, nextCursor, _expandedCursor, _adjacent, _context, textChanged) => {
-          setCursor(nextCursor);
-          if (textChanged) store.setDraftText(conversationId, text);
-        }}
+        onChange={(_text, nextCursor) => setCursor(nextCursor)}
+        onRichDocChange={(text, richDoc) => store.setDraftText(conversationId, text, richDoc)}
       />
       <Button
         size="sm"
         variant="outline"
-        onClick={() => editorRef.current?.insertBotMention({ botId: BOT_ID, label: gt("Bot") })}
+        disabled={disabled}
+        onClick={() =>
+          editorRef.current?.insertBotMention({ botId: REVIEWER_ID, label: gt("Reviewer") })
+        }
       >
         <T>Insert Bot mention</T>
       </Button>
@@ -167,22 +205,53 @@ function DraftEditor({
   );
 }
 
-function InteractionSample() {
+function createSampleDraftStorage() {
+  const records = new Map<string, string>();
+  return {
+    getItem: (key: string) => records.get(key) ?? null,
+    setItem: (key: string, value: string) => records.set(key, value),
+    removeItem: (key: string) => records.delete(key),
+  };
+}
+
+function InteractionSample({
+  state,
+  locale,
+  storage,
+}: {
+  readonly state: ExhibitState;
+  readonly locale: ExhibitRenderContext["locale"];
+  readonly storage: ReturnType<typeof createSampleDraftStorage>;
+}) {
   const gt = useGT();
+  const conversationId = ConversationId.make(`gallery-draft:${locale}:${state}`);
   const [store] = useState(() => {
-    const draftStore = createInteractionTargetStore({ storage: null });
-    draftStore.setExplicitTarget(DRAFT_TARGET, "user-select");
-    draftStore.setDraftText(
-      DRAFT_TARGET.conversationId,
-      serializeBotMention({ botId: BOT_ID, label: gt("Bot") }),
-    );
+    const draftStore = createInteractionTargetStore({ storage, persistDebounceMs: 0 });
+    draftStore.setExplicitTarget({ conversationId }, "user-select");
+    const ready = state === "normal" || state === "interactive";
+    if (ready && !draftStore.getDraft(conversationId)) {
+      draftStore.setDraftText(
+        conversationId,
+        serializeBotMention({ botId: BOT_ID, label: gt("Bot") }),
+      );
+    }
     return draftStore;
   });
   const [voiceActive, setVoiceActive] = useState(false);
   return (
     <>
-      <DraftEditor store={store} label={gt("Primary draft")} />
-      <DraftEditor store={store} label={gt("Mirrored draft")} />
+      <DraftEditor
+        state={state}
+        store={store}
+        conversationId={conversationId}
+        label={gt("Primary draft")}
+      />
+      <DraftEditor
+        state={state}
+        store={store}
+        conversationId={conversationId}
+        label={gt("Mirrored draft")}
+      />
       <div data-ex-gallery-action-row="">
         <span data-ex-domain-file="">
           <FileTagChipContent label={SAMPLE_PATH} />
@@ -191,6 +260,7 @@ function InteractionSample() {
           <Button
             size="xs"
             variant="ghost"
+            disabled={state === "loading" || state === "error"}
             aria-pressed={voiceActive}
             onClick={() => setVoiceActive(!voiceActive)}
           >
@@ -205,19 +275,87 @@ function InteractionSample() {
 
 function WorkspaceSample({
   appearance,
-  interactive,
+  state,
 }: {
   readonly appearance: Appearance;
-  readonly interactive: boolean;
+  readonly state: ExhibitState;
 }) {
-  const [expanded, setExpanded] = useState(interactive);
+  const gt = useGT();
+  const [expanded, setExpanded] = useState(state === "interactive");
   const [selected, setSelected] = useState<string | undefined>();
+  const [collapsed, setCollapsed] = useState(false);
+  const ready = state === "normal" || state === "interactive";
+  const content: DiffPanelContent = ready
+    ? {
+        kind: "diff",
+        codeView: {
+          codeViewKey: "preview-diff",
+          sectionId: "preview",
+          sectionTitle: gt("Preview changes"),
+          className: "h-full min-h-0 overflow-auto",
+          files: previewFiles.map((file) => ({
+            ...file,
+            filePath: resolveFileDiffPath(file.fileDiff),
+            collapsed,
+          })),
+          pendingFiles: [],
+          options: {
+            diffStyle: "unified",
+            theme: resolveDiffThemeName(appearance),
+            themeType: appearance,
+          },
+          renderHeaderFilenameSuffix: () => null,
+          renderHeaderPrefix: () => null,
+          onFileCollapsedChange: (_key, value) => setCollapsed(value),
+        },
+        fileTree: {
+          resolvedTheme: appearance,
+          entries: previewTree,
+          selectedPath: selected ?? null,
+          ariaLabel: gt("Preview change files"),
+          onSelectFile: setSelected,
+        },
+        onOpenFile: setSelected,
+        onToggleFile: () => setCollapsed(!collapsed),
+      }
+    : {
+        kind: state,
+        message:
+          state === "loading"
+            ? gt("Loading changes...")
+            : state === "error"
+              ? gt("Preview changes could not be loaded.")
+              : gt("No net changes in this selection."),
+      };
+  const load = state === "loading" ? pendingPreview : state === "error" ? unavailablePreview : null;
   return (
     <>
+      <div data-ex-domain-surface="">
+        <DiffPanel
+          scope={<span>{gt("Preview changes")}</span>}
+          displayControls={ready && <DiffStatLabel additions={1} deletions={1} />}
+          content={content}
+        />
+      </div>
+      <div data-ex-domain-surface="">
+        <AttachmentFilePreview
+          name="preview.md"
+          mimeType="text/markdown"
+          sizeBytes={ready ? previewFile.size : 0}
+          file={ready ? previewFile : state === "empty" ? emptyPreviewFile : null}
+          source={load ? { load, download: load } : undefined}
+          renderMarkdown={({ text, className }) => (
+            <ChatMarkdown text={text} cwd={undefined} theme={appearance} className={className} />
+          )}
+          renderDocumentFrame={() => null}
+          renderExpandedImage={() => null}
+          renderMermaid={() => null}
+        />
+      </div>
       <ChangedFilesCard
         runId={RUN_ID}
-        files={CHANGED_FILES}
-        totals={FILE_TOTALS}
+        files={ready ? CHANGED_FILES : []}
+        totals={ready ? FILE_TOTALS : { count: 0, additions: 0, deletions: 0 }}
         allDirectoriesExpanded={expanded}
         resolvedTheme={appearance}
         onToggleAllDirectories={() => setExpanded(!expanded)}
@@ -231,84 +369,28 @@ function WorkspaceSample({
   );
 }
 
-function EnvironmentSample() {
-  const [previewVisible, setPreviewVisible] = useState(true);
-  const [deviceState, setDeviceState] = useState<"docked" | "floating" | "off">("docked");
-  return (
-    <>
-      <Button
-        size="sm"
-        variant="outline"
-        aria-pressed={previewVisible}
-        onClick={() => setPreviewVisible(!previewVisible)}
-      >
-        <T>Toggle browser preview</T>
-      </Button>
-      <PreviewContainerView
-        resource={PREVIEW_RESOURCE}
-        visible={previewVisible}
-        adapter={{
-          kind: "stream",
-          renderStream: (_resource, visible) => (
-            <div role="status">
-              {visible ? <T>Browser preview connected</T> : <T>Browser preview hidden</T>}
-            </div>
-          ),
-        }}
-      />
-      {deviceState === "off" ? (
-        <Button size="sm" variant="outline" onClick={() => setDeviceState("docked")}>
-          <T>Restart sample device</T>
-        </Button>
-      ) : (
-        <DeviceContainerView
-          resource={DEVICE_RESOURCE}
-          visible
-          onClose={() => setDeviceState("off")}
-          onPowerOff={() => setDeviceState("off")}
-          onFloat={() => setDeviceState(deviceState === "floating" ? "docked" : "floating")}
-          adapter={{
-            renderWorkspace: ({ onFloat, onPowerOff }) => (
-              <div data-ex-gallery-action-row="">
-                <Button size="sm" variant="outline" onClick={onFloat}>
-                  {deviceState === "floating" ? (
-                    <T>Dock sample device</T>
-                  ) : (
-                    <T>Float sample device</T>
-                  )}
-                </Button>
-                <Button size="sm" variant="outline" onClick={onPowerOff}>
-                  <T>Power off sample device</T>
-                </Button>
-              </div>
-            ),
-          }}
-        />
-      )}
-    </>
-  );
-}
-
 export default function DomainCratesExhibit({ state, theme, locale }: ExhibitRenderContext) {
   const gt = useGT();
   const appearance = theme === "dark" ? "dark" : "light";
+  const [draftStorage] = useState(createSampleDraftStorage);
   return (
     <div data-ex-domain-crates="">
       <Crate name="conversation" title={gt("Conversation")} state={state}>
-        <ConversationSample appearance={appearance} />
+        <ConversationSample key={state} appearance={appearance} state={state} />
       </Crate>
       <Crate name="interaction" title={gt("Interaction")} state={state}>
-        <InteractionSample key={locale} />
-      </Crate>
-      <Crate name="workspace" title={gt("Git and files")} state={state}>
-        <WorkspaceSample
-          key={state}
-          appearance={appearance}
-          interactive={state === "interactive"}
+        <InteractionSample
+          key={`${locale}:${state}`}
+          state={state}
+          locale={locale}
+          storage={draftStorage}
         />
       </Crate>
+      <Crate name="workspace" title={gt("Git and files")} state={state}>
+        <WorkspaceSample key={state} appearance={appearance} state={state} />
+      </Crate>
       <Crate name="environment" title={gt("Environment")} state={state}>
-        <EnvironmentSample />
+        <DomainEnvironmentExhibit key={state} state={state} />
       </Crate>
     </div>
   );

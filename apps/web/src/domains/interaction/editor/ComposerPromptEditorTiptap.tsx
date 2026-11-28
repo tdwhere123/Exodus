@@ -87,6 +87,7 @@ export interface ComposerPromptEditorHandle {
 export interface ComposerPromptEditorProps {
   draftKey?: string;
   value: string;
+  richDoc?: JSONContent | undefined;
   cursor: number;
   richTextEnabled?: boolean;
   literalText?: boolean;
@@ -125,6 +126,7 @@ export interface ComposerPromptEditorProps {
     /** True when the change came from undo or redo. */
     fromHistory?: boolean,
   ) => void;
+  onRichDocChange?: (value: string, richDoc: JSONContent) => void;
   onVisibleSelectionChange?: () => void;
   onCommandKeyDown?: (key: string, event: KeyboardEvent, isTaskItem?: boolean) => boolean;
   onPageScrollKeyDown?: (key: "PageUp" | "PageDown") => void;
@@ -198,6 +200,7 @@ function ComposerPromptEditorTiptapInner(
 ) {
   const {
     value,
+    richDoc,
     cursor,
     richTextEnabled,
     literalText = false,
@@ -221,6 +224,7 @@ function ComposerPromptEditorTiptapInner(
     placeholderClassName,
     placeholderSuffix,
     onChange,
+    onRichDocChange,
     onVisibleSelectionChange,
     onCommandKeyDown,
     onPageScrollKeyDown,
@@ -247,6 +251,7 @@ function ComposerPromptEditorTiptapInner(
   // The editor config is built once, so its handlers reach the current callbacks through here.
   const readCallbacks = useStableCallback(() => ({
     onChange,
+    onRichDocChange,
     onVisibleSelectionChange,
     onCommandKeyDown,
     isPathQueryActive,
@@ -272,6 +277,7 @@ function ComposerPromptEditorTiptapInner(
   });
   const selectionRangeRef = useRef({ start: initialExpandedCursor, end: initialExpandedCursor });
   const isApplyingControlledUpdateRef = useRef(false);
+  const appliedRichDocRef = useRef<JSONContent | undefined>(undefined);
   const hasAppliedControlledSelectionRef = useRef(false);
   const citationRequestRef = useRef<ComposerCitationCommentRequest | null>(null);
   const [openCitation, setOpenCitation] = useState<OpenCitationComment | null>(null);
@@ -296,7 +302,11 @@ function ComposerPromptEditorTiptapInner(
     onSubmitAndSend: onCitationSubmitAndSend ?? (() => false),
   };
 
-  const handleEditorChange = (updated: TiptapEditor, transaction: Transaction) => {
+  const handleEditorChange = (
+    updated: TiptapEditor,
+    transaction: Transaction,
+    documentUpdated: boolean,
+  ) => {
     const map = serializeEditorDoc(updated.state.doc);
     const contextIds = literalText ? [] : [...map.contextIds];
     const { from, to } = updated.state.selection;
@@ -324,6 +334,10 @@ function ComposerPromptEditorTiptapInner(
       previousSnapshot.contextIds.every((id, index) => id === contextIds[index])
     );
     if (isApplyingControlledUpdateRef.current || transaction.getMeta(SILENT_SELECTION_META)) return;
+    const callbacks = readCallbacks();
+    if (richText && documentUpdated && callbacks.onRichDocChange) {
+      callbacks.onRichDocChange(nextValue, updated.getJSON());
+    }
     if (!snapshotChanged) {
       if (didComposerSelectionChangeVisibly(previousSelectionRange, nextSelectionRange)) {
         readCallbacks().onVisibleSelectionChange?.();
@@ -348,7 +362,7 @@ function ComposerPromptEditorTiptapInner(
       [updated.state.selection.$from.nodeBefore, updated.state.selection.$from.nodeAfter].some(
         (node) => node?.isInline && node.isAtom && !node.isText && node.type.name !== "hardBreak",
       );
-    readCallbacks().onChange(
+    callbacks.onChange(
       nextValue,
       nextCursor,
       nextExpandedCursor,
@@ -388,11 +402,13 @@ function ComposerPromptEditorTiptapInner(
   const editor = useEditor(
     {
       extensions: richText ? RICH_TEXT_EXTENSIONS : PLAIN_TEXT_EXTENSIONS,
-      content: buildDocJson(value, (name) => composerSkillMeta(skills, name), {
-        styling: richText,
-        literalText,
-        isKnownModel: isKnownModel,
-      }),
+      content:
+        (richText ? richDoc : undefined) ??
+        buildDocJson(value, (name) => composerSkillMeta(skills, name), {
+          styling: richText,
+          literalText,
+          isKnownModel: isKnownModel,
+        }),
       editable: !disabled,
       editorProps: {
         attributes: editorAttributes,
@@ -412,10 +428,10 @@ function ComposerPromptEditorTiptapInner(
             return;
           }
         }
-        handleEditorChange(updated, transaction);
+        handleEditorChange(updated, transaction, true);
       },
       onSelectionUpdate: ({ editor: updated, transaction }) => {
-        handleEditorChange(updated, transaction);
+        handleEditorChange(updated, transaction, false);
       },
     },
     [],
@@ -520,7 +536,12 @@ function ComposerPromptEditorTiptapInner(
     hasAppliedControlledSelectionRef.current = true;
     const normalizedCursor = clampEditorCursor(value, cursor);
     const previousSnapshot = snapshotRef.current;
+    const incomingDoc = richText && appliedRichDocRef.current !== richDoc ? richDoc : undefined;
+    appliedRichDocRef.current = richDoc;
+    const changedDoc =
+      incomingDoc !== undefined && !editor.state.doc.eq(editor.schema.nodeFromJSON(incomingDoc));
     if (
+      !changedDoc &&
       !initialSelection &&
       previousSnapshot.value === value &&
       previousSnapshot.cursor === normalizedCursor
@@ -543,15 +564,16 @@ function ComposerPromptEditorTiptapInner(
     setIsEmpty(value.length === 0);
     const rootElement = editor.view.dom;
     const isFocused = Boolean(rootElement && document.activeElement === rootElement);
-    if (!initialSelection && previousSnapshot.value === value && !isFocused) return;
+    if (!changedDoc && !initialSelection && previousSnapshot.value === value && !isFocused) return;
 
     isApplyingControlledUpdateRef.current = true;
     const pendingCitation =
       citationRequestRef.current?.value === value ? citationRequestRef.current : null;
-    if (previousSnapshot.value !== value) {
+    if (changedDoc || previousSnapshot.value !== value) {
       saveCitationDraft(editor, previousSnapshot.value);
       editor.commands.setContent(
-        buildDocJson(value, skillLabelFor, { styling: richText, literalText, isKnownModel }),
+        incomingDoc ??
+          buildDocJson(value, skillLabelFor, { styling: richText, literalText, isKnownModel }),
         {
           emitUpdate: false,
         },
@@ -596,6 +618,7 @@ function ComposerPromptEditorTiptapInner(
     expandEditorCursor,
     initialExpandedCursor,
     literalText,
+    richDoc,
     richText,
     skillLabelFor,
     isKnownModel,

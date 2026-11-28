@@ -4,7 +4,6 @@ import { m } from "~/i18n/messages";
 import { Spinner } from "~/ui/layout/spinner";
 import { parseDelimitedPreview } from "@exodus/shared/delimitedPreview";
 import { formatAttachmentSize } from "@exodus/client-runtime/content";
-import { useClientSettings } from "~/hooks/useSettings";
 import {
   FileSurfaceFailure,
   FileSurfaceLoading,
@@ -92,8 +91,7 @@ export default function LargeTextViewer(props: {
     reject: (cause: Error) => void;
   } | null>(null);
   const pending = useRef(new Set<number>());
-  const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
-  const wordWrap = props.wordWrap ?? defaultWordWrap;
+  const wordWrap = props.wordWrap ?? true;
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Own the prefix fetch and indexing worker, cancelling requests and pending copies when the source changes or unmounts.
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- A replacement source must discard the previous worker's error and pages.

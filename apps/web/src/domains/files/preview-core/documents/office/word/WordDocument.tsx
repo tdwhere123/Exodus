@@ -1,3 +1,4 @@
+import { resolveDocumentCanvasColors } from "~/ui/documentCanvasColors";
 /* oxlint-disable react/no-array-index-key -- Text spans retain their order within an immutable page. */
 /* oxlint-disable react/no-unstable-nested-components -- These callbacks return overlays, and are invoked as render functions. */
 import { Tooltip, TooltipTrigger, TooltipPopup } from "~/ui/overlays/tooltip";
@@ -82,7 +83,11 @@ export default function WordDocument(props: {
       if (!signal.aborted) await paint(index, canvas, scale, signal, true);
     };
     void engine
-      .call("open", { bytes: buffer }, { transfer: [buffer], signal: controller.signal })
+      .call(
+        "open",
+        { bytes: buffer, unavailableImage: resolveDocumentCanvasColors().unavailableImage },
+        { transfer: [buffer], signal: controller.signal },
+      )
       .then(async (first) => {
         if (controller.signal.aborted) return;
         setOpened({ pages: first.pages, paint, engine });

@@ -1,7 +1,7 @@
 import type { TerminalResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
-import { useGT, useMessages } from "gt-react";
-import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import { T, useGT, useMessages } from "gt-react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { GhosttyTheme } from "~/terminal/ghostty/core";
 import {
   GhosttyTerminalSurface,
@@ -23,7 +23,12 @@ interface TerminalSurfaceProps {
   readonly fontFamily: string;
   readonly fontSize: number;
   readonly getTheme: (element: HTMLElement) => GhosttyTheme;
-  readonly connect: (mount: HTMLDivElement) => TerminalSurfaceConnection;
+  readonly connect:
+    | ((
+        mount: HTMLDivElement,
+        signal: AbortSignal,
+      ) => TerminalSurfaceConnection | Promise<TerminalSurfaceConnection>)
+    | null;
   readonly onMount?: (mount: HTMLDivElement) => void | (() => void);
 }
 
@@ -44,10 +49,13 @@ export function KeepAliveTerminalSurface({
 }: TerminalSurfaceProps) {
   const gt = useGT();
   const messages = useMessages();
+  const [connection, setConnection] = useState<{ terminalId: string; error: string | null }>();
   const mountRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<GhosttyTerminalSurface | null>(null);
   const activateMount = useEffectEvent((mount: HTMLDivElement) => onMount?.(mount));
-  const openConnection = useEffectEvent((mount: HTMLDivElement) => connect(mount));
+  const openConnection = useEffectEvent((mount: HTMLDivElement, signal: AbortSignal) =>
+    connect?.(mount, signal),
+  );
   const readTheme = useEffectEvent((mount: HTMLElement) => getTheme(mount));
   const readVisible = useEffectEvent(() => visible);
   const readOnlyNow = useEffectEvent(() => readOnly);
@@ -72,23 +80,28 @@ export function KeepAliveTerminalSurface({
   }, [fontFamily, fontSize]);
 
   const terminalId = resource.terminalId;
+  const hasConnector = connect !== null;
+  const current = hasConnector && connection?.terminalId === terminalId ? connection : undefined;
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- attaches Ghostty to the stable host and releases it when the resource is retired
   useEffect(() => {
     const mount = mountRef.current;
-    if (!mount) return;
+    if (!mount || !hasConnector) return;
+    const controller = new AbortController();
     const cleanups: Array<() => void> = [];
     let disposed = false;
     const releaseMount = activateMount(mount);
     if (releaseMount) cleanups.push(releaseMount);
     const release = () => {
       disposed = true;
+      controller.abort();
       const surface = surfaceRef.current;
       for (const cleanup of cleanups.splice(0).reverse()) cleanup();
       surfaceRef.current = null;
       surface?.dispose();
     };
     const setup = async () => {
-      const connection = openConnection(mount);
+      const connection = await openConnection(mount, controller.signal);
+      if (!connection || disposed) return;
       const initialFont = readFont();
       const surface = await GhosttyTerminalSurface.create(mount, {
         ...connection.options,
@@ -112,6 +125,7 @@ export function KeepAliveTerminalSurface({
         void surface.setFont(font);
       }
       connection.attach(surface, (dispose) => cleanups.push(dispose));
+      setConnection({ terminalId, error: null });
 
       const themeObserver = new MutationObserver(() => surface.setTheme(readTheme(mount)));
       const themeAttributes = {
@@ -132,7 +146,7 @@ export function KeepAliveTerminalSurface({
     void setup().catch((error: unknown) => {
       if (disposed) return;
       release();
-      mount.textContent = describeFailure(error);
+      setConnection({ terminalId, error: describeFailure(error) });
     });
 
     return () => {
@@ -140,15 +154,27 @@ export function KeepAliveTerminalSurface({
       release();
       if (!readOnlyNow() && hadFocus && mount.isConnected) mount.focus({ preventScroll: true });
     };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- stable resource identity owns the Ghostty lifetime
-  }, [terminalId]);
+  }, [terminalId, hasConnector]);
 
   return (
     <div
-      ref={mountRef}
-      tabIndex={-1}
       data-terminal-surface={terminalId}
       className="relative h-full w-full overflow-hidden bg-(--terminal-background)"
-    />
+    >
+      <div ref={mountRef} tabIndex={-1} className="absolute inset-0" />
+      {!hasConnector ? (
+        <p className="relative p-3 text-xs text-(color:--ex-text-muted)">
+          <T>No terminal session.</T>
+        </p>
+      ) : current === undefined ? (
+        <p role="status" className="relative p-3 text-xs text-(color:--ex-text-muted)">
+          <T>Connecting terminal…</T>
+        </p>
+      ) : current.error !== null ? (
+        <p role="alert" className="relative p-3 text-xs text-(--ex-error)">
+          {current.error}
+        </p>
+      ) : null}
+    </div>
   );
 }

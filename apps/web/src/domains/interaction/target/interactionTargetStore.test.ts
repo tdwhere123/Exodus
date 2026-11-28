@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { createInteractionTargetStore } from "./interactionTargetStore";
 import type { DraftAttachmentRef, SelectionReference } from "./interactionTargetTypes";
 
-const storageKey = "exodus:interaction-drafts:v1";
+const storageKey = (id: ConversationId) => `exodus:interaction-draft:v1:${id}`;
 const first = ConversationId.make("main-alex");
 const second = ConversationId.make("room-research");
 const attachment: DraftAttachmentRef = {
@@ -20,11 +20,12 @@ const selection: SelectionReference = {
   range: { startLine: 4, endLine: 4 },
 };
 
-function memoryStorage(initial?: string) {
-  const values = new Map(initial === undefined ? [] : [[storageKey, initial]]);
+function memoryStorage(initial?: ReadonlyArray<readonly [string, string]>) {
+  const values = new Map(initial);
   return {
     getItem: (key: string) => values.get(key) ?? null,
     setItem: vi.fn((key: string, value: string) => values.set(key, value)),
+    removeItem: vi.fn((key: string) => values.delete(key)),
   };
 }
 
@@ -58,6 +59,7 @@ describe("interaction target store", () => {
 
   it("debounces edits and reloads a detached, immutable rich document and references", () => {
     vi.useFakeTimers();
+    vi.setSystemTime(new Date(0));
     try {
       const storage = memoryStorage();
       const store = createInteractionTargetStore({ storage, persistDebounceMs: 100 });
@@ -68,6 +70,8 @@ describe("interaction target store", () => {
       store.addDraftAttachment(first, attachment);
       store.setDraftSelection(first, selection);
       const snapshot = store.getDraft(first);
+      expect(snapshot?.revision).toBe(3);
+      expect(snapshot?.updatedAtMs).toBe(71);
       expect(snapshot?.richDoc).toEqual(document);
       textNode.text = "outside mutation";
       expect(snapshot?.richDoc).not.toEqual(document);
@@ -95,7 +99,7 @@ describe("interaction target store", () => {
     expect(store.getDraft(first)?.selection).toEqual(selection);
     store.setDraftSelection(first, null);
     expect(store.getDraft(first)).toBeUndefined();
-    expect(JSON.parse(storage.getItem(storageKey)!)).toEqual({ version: 1, drafts: [] });
+    expect(storage.getItem(storageKey(first))).toBeNull();
   });
 
   it("keeps edits made while a submitted snapshot is awaiting its receipt", () => {
@@ -113,24 +117,27 @@ describe("interaction target store", () => {
     "rejects extra %s fields in persisted drafts and attachments and during attachment edits",
     (field) => {
       const extra = { [field]: "unexpected" };
+      const editable = createInteractionTargetStore({ storage: null });
+      expect(() => editable.addDraftAttachment(first, { ...attachment, ...extra })).toThrow();
       const valid = {
         version: 1,
         conversationId: first,
         text: "Input",
         attachments: [],
         updatedAtMs: 1,
+        revision: 1,
       };
       for (const draft of [
         { ...valid, ...extra },
         { ...valid, attachments: [{ ...attachment, ...extra }] },
       ]) {
-        const raw = JSON.stringify({ version: 1, drafts: [draft] });
-        const storage = memoryStorage(raw);
+        const raw = JSON.stringify(draft);
+        const storage = memoryStorage([[storageKey(first), raw]]);
         const store = createInteractionTargetStore({ storage, persistDebounceMs: 0 });
         expect(store.getDraft(first)).toBeUndefined();
-        expect(() => store.addDraftAttachment(first, { ...attachment, ...extra })).toThrow();
+        store.addDraftAttachment(first, { ...attachment, ...extra });
         store.flushPersistence();
-        expect(storage.getItem(storageKey)).toBe(raw);
+        expect(storage.getItem(storageKey(first))).toBe(raw);
         expect(storage.setItem).not.toHaveBeenCalled();
       }
     },
@@ -155,7 +162,12 @@ describe("interaction target store", () => {
     for (const invalidDoc of [
       { type: "doc", projectId: "untrusted" },
       { type: "doc", content: [{ type: "paragraph", queue: [] }] },
-      { type: "doc", content: [{ type: "botMention", attrs: { model: "untrusted" } }] },
+      ...[
+        { botId: "", label: "Bot" },
+        { label: "Bot" },
+        { botId: "assistant" },
+        { botId: "assistant", label: "Bot", cwd: "/tmp" },
+      ].map((attrs) => ({ type: "doc", content: [{ type: "composer-bot-mention", attrs }] })),
       { type: "doc", content: [{ type: "composer-model" }] },
       { type: "doc", content: [{ type: "image", attrs: { src: "data:image/png;base64,YQ==" } }] },
       { type: "doc", attrs: { file: new Uint8Array([1]) } },
@@ -166,24 +178,56 @@ describe("interaction target store", () => {
     }
   });
 
-  it.each(["edit", "clear"] as const)(
-    "preserves unreadable storage until an explicit %s",
-    (action) => {
-      const raw = "{not JSON";
-      const storage = memoryStorage(raw);
-      const store = createInteractionTargetStore({ storage, persistDebounceMs: 0 });
-      expect(store.getDraft(first)).toBeUndefined();
-      store.setExplicitTarget({ conversationId: first }, "composer-focus");
-      store.flushPersistence();
-      expect(storage.getItem(storageKey)).toBe(raw);
-      expect(storage.setItem).not.toHaveBeenCalled();
+  it("preserves a corrupt record and valid drafts across unrelated writes until explicitly reset", () => {
+    const corrupt = ConversationId.make("corrupt-draft");
+    const raw = "{not JSON";
+    const storage = memoryStorage([[storageKey(corrupt), raw]]);
+    const original = createInteractionTargetStore({ storage, persistDebounceMs: 0 });
+    original.setDraftText(second, "Valid draft");
+    const store = createInteractionTargetStore({ storage, persistDebounceMs: 0 });
+    expect(store.getDraft(corrupt)).toBeUndefined();
+    store.setDraftText(first, "Unrelated edit");
+    store.setDraftText(corrupt, "Unconfirmed replacement");
+    expect(store.getDraft(corrupt)).toBeUndefined();
+    const reloaded = createInteractionTargetStore({ storage });
+    expect(reloaded.getDraft(second)?.text).toBe("Valid draft");
+    expect(reloaded.getDraft(first)?.text).toBe("Unrelated edit");
+    expect(storage.getItem(storageKey(corrupt))).toBe(raw);
 
-      if (action === "edit") store.setDraftText(first, "Start over");
-      else store.clearDraft(first);
-      expect(storage.setItem).toHaveBeenCalledTimes(1);
-      expect(createInteractionTargetStore({ storage }).getDraft(first)).toEqual(
-        store.getDraft(first),
-      );
+    store.clearDraft(corrupt);
+    expect(storage.getItem(storageKey(corrupt))).toBeNull();
+    store.setDraftText(corrupt, "Recovered draft");
+    expect(reloaded.getDraft(corrupt)?.text).toBe("Recovered draft");
+  });
+
+  it("persists two independently debounced conversations without losing either snapshot", () => {
+    const storage = memoryStorage();
+    const one = createInteractionTargetStore({ storage });
+    const two = createInteractionTargetStore({ storage });
+    one.setDraftText(first, "First draft");
+    two.setDraftText(second, "Second draft");
+    one.flushPersistence();
+    two.flushPersistence();
+    const reloaded = createInteractionTargetStore({ storage });
+    expect(reloaded.getDraft(first)?.text).toBe("First draft");
+    expect(reloaded.getDraft(second)?.text).toBe("Second draft");
+  });
+
+  it.each([0, 150])(
+    "preserves another tab's edit before its storage event (debounce %d)",
+    (persistDebounceMs) => {
+      const storage = memoryStorage();
+      const sender = createInteractionTargetStore({ storage, persistDebounceMs });
+      const otherTab = createInteractionTargetStore({ storage, persistDebounceMs: 0 });
+      sender.setDraftText(first, "Submitted draft");
+      const submitted = sender.getDraft(first)!;
+      otherTab.setDraftText(first, "Newer edit");
+
+      sender.clearDraft(first, submitted);
+      sender.flushPersistence();
+      expect(storage.removeItem).not.toHaveBeenCalled();
+      expect(createInteractionTargetStore({ storage }).getDraft(first)?.text).toBe("Newer edit");
+      expect(sender.getDraft(first)?.text).toBe("Newer edit");
     },
   );
 
@@ -195,7 +239,7 @@ describe("interaction target store", () => {
     const store = createInteractionTargetStore({ storage, persistDebounceMs: 0 });
     store.setDraftText(first, "Recoverable text");
     expect(store.getDraft(first)?.text).toBe("Recoverable text");
-    expect(storage.getItem(storageKey)).toBeNull();
+    expect(storage.getItem(storageKey(first))).toBeNull();
     store.flushPersistence();
     expect(createInteractionTargetStore({ storage }).getDraft(first)?.text).toBe(
       "Recoverable text",

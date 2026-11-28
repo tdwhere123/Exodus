@@ -78,7 +78,11 @@ type Lazy<T> = { value: T | undefined };
  * Opens the document and lays out its first pages; the rest lay out a `step` at a time. `fonts` is the font set the
  * painting canvas draws text with, if it has one.
  */
-export async function openWordDocument(bytes: Uint8Array, fonts: FontFaceSet | undefined) {
+export async function openWordDocument(
+  bytes: Uint8Array,
+  fonts: FontFaceSet | undefined,
+  unavailableImage: string,
+) {
   const session = await createYrsSession();
   const document = session.openDocx(bytes, true, { mediaTokens: true }).document;
   const settings = document.package.settings;
@@ -228,7 +232,7 @@ export async function openWordDocument(bytes: Uint8Array, fonts: FontFaceSet | u
       return session.outlineGlyphJson(font, glyph);
     },
   });
-  const images = createBitmapImageResolver((token) => session.mediaSource(token));
+  const images = createBitmapImageResolver((token) => session.mediaSource(token), unavailableImage);
   const surface = new OffscreenCanvas(1, 1);
   const fitting = new OffscreenCanvas(1, 1).getContext("2d");
   const painted = new WeakMap<DisplayPage, DisplayPage>();

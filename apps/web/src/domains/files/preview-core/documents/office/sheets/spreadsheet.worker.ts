@@ -116,7 +116,9 @@ serveWorker<SheetMethods>({
     if (!frame) return undefined;
 
     const drawn = chartFonts(
-      opened.hiddenGridlines.has(input.sheet) ? withoutGridlines(frame) : frame,
+      opened.hiddenGridlines.has(input.sheet)
+        ? withoutGridlines(frame, input.engineGridline)
+        : frame,
       opened.themeFonts,
     );
 

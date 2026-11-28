@@ -14,7 +14,7 @@ import { useActiveInteractionTarget, useConversationDraft } from "./useInteracti
 
 const conversationId = ConversationId.make("main-browser-test");
 const attachment = { id: "notes", name: "notes.txt", mimeType: "text/plain", sizeBytes: 42 };
-const storageKey = "exodus:interaction-drafts:v1";
+const storageKey = `exodus:interaction-draft:v1:${conversationId}`;
 const fileView = defineViewManifest({
   kind: "file",
   domain: "files",

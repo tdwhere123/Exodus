@@ -6,7 +6,6 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { buildFileDiffEntries, getDiffLineStat, resolveFileDiffPath } from "~/lib/diffRendering";
 import { areAllDiffFilesCollapsed, toggleAllDiffFiles } from "~/lib/diffCollapse";
 import type { DiffCodeViewHandle } from "../DiffCodeView";
-import type { DiffPanelProps } from "../../diffPanelProps";
 import { diffFileTreeEntries } from "./diffFileTree.logic";
 import { useCodeViewFileReveal } from "./useCodeViewFileReveal";
 import { useCodeViewScrollRestore } from "./useCodeViewScrollRestore";
@@ -21,8 +20,12 @@ interface DiffFileNavigationProps {
   selectedFileRevealRequestId: number;
   diffFilesCollapsed: boolean;
   collapseScopeKey: string | null;
-  collapsedFiles: DiffPanelProps["collapsedFiles"];
-  onUpdateCollapsedFiles: DiffPanelProps["onUpdateCollapsedFiles"];
+  collapsedFiles: Readonly<Record<string, ReadonlySet<string>>>;
+  onUpdateCollapsedFiles: (
+    key: string,
+    defaults: ReadonlySet<string>,
+    update: (current: ReadonlySet<string>) => ReadonlySet<string>,
+  ) => void;
   remainingFileCount: number;
   loadNextFiles: () => void;
   isRefreshingDiff: boolean;

@@ -10,7 +10,7 @@ import {
 import { useGT } from "gt-react";
 import type { Ref } from "react";
 
-import { DIFF_SURFACE_THEME_UNSAFE_CSS } from "~/lib/diffRendering";
+import { DIFF_SURFACE_THEME_UNSAFE_CSS, resolveDiffThemeName } from "~/lib/diffRendering";
 import { DiffWorkerPoolProvider } from "~/ui/code/DiffWorkerPoolProvider";
 
 export const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
@@ -244,8 +244,16 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
 [data-indicators="bars"] [data-line][data-line-type="change-addition"]::before {
   content: "" / ${JSON.stringify(gt("Added", { $context: "diff line, read by screen readers" }))};
 }`;
+  const appearance =
+    options?.themeType === "light" || options?.themeType === "dark"
+      ? options.themeType
+      : options?.theme === resolveDiffThemeName("dark")
+        ? "dark"
+        : options?.theme === resolveDiffThemeName("light")
+          ? "light"
+          : undefined;
   return (
-    <DiffWorkerPoolProvider>
+    <DiffWorkerPoolProvider appearance={appearance}>
       <CodeView<LAnnotation>
         {...props}
         {...(viewerRef ? { ref: viewerRef } : {})}

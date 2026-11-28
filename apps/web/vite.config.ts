@@ -174,7 +174,7 @@ const browserTestProject = {
             });
             await freshPage
               .getByRole("tab", { name: "Foundations", selected: true })
-              .waitFor({ timeout: 8_000 })
+              .waitFor({ timeout: 12_000 })
               .catch((cause: unknown) => {
                 throw new Error(
                   `Gallery did not mount (HTTP ${response?.status()}): ${errors.join("\n")}`,

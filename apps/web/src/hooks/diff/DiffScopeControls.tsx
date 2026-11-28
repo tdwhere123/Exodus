@@ -13,7 +13,7 @@ import {
   ComboboxList,
   ComboboxPopup,
   ComboboxTrigger,
-} from "../../actions/BranchCombobox";
+} from "~/domains/git/core/actions/BranchCombobox";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,7 +27,7 @@ import {
 } from "~/ui/overlays/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { projectCommitUrl } from "@exodus/client-runtime/workspace/source-control";
-import type { useDiffPanelModel } from "../../useDiffPanelModel";
+import type { useDiffPanelModel } from "./useDiffPanelModel";
 
 export function DiffScopeControls({
   baseRefChoices,

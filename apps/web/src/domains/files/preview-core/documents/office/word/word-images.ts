@@ -1,5 +1,4 @@
 // Adapted from opencode (MIT). Copyright (c) 2025 opencode. See LICENSE.opencode.
-import { documentCanvasColors } from "~/ui/documentCanvasColors";
 import type { ImageResolver } from "@betteroffice/docx/layout/render";
 import type { YrsMediaSource } from "@betteroffice/docx/yrs";
 import { officeImageBitmap } from "~/domains/files/preview-core/documents/office/image-bitmap";
@@ -29,9 +28,12 @@ type Decoded = {
  * `blob:` ones in place, and nothing else, so painting never makes a request. Undecodable parts paint a grey box. SVG
  * pictures, which the engine converts WMF and EMF ones to, need the window: `vectors` lists them, `provide` takes them.
  */
-export function createBitmapImageResolver(media: (token: string) => YrsMediaSource | null) {
+export function createBitmapImageResolver(
+  media: (token: string) => YrsMediaSource | null,
+  unavailableImage: string,
+) {
   const cache = new Map<string, Decoded>();
-  const placeholder = greyBox();
+  const placeholder = greyBox(unavailableImage);
   // The SVG pictures the paint since the last `vectors` drew.
   const drawn = new Set<string>();
 
@@ -159,13 +161,13 @@ function covers(bitmap: Size, size: Size) {
 }
 
 /** The grey box a missing image paints: one pixel the painter stretches over the image's place. */
-function greyBox() {
+function greyBox(color: string) {
   const canvas = new OffscreenCanvas(1, 1);
   const context = canvas.getContext("2d");
 
   if (!context) return null;
 
-  context.fillStyle = documentCanvasColors.unavailableImage;
+  context.fillStyle = color;
   context.fillRect(0, 0, 1, 1);
 
   return canvas;

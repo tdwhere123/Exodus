@@ -1,10 +1,10 @@
 // Adapted from opencode (MIT). Copyright (c) 2025 opencode. See LICENSE.opencode.
-import { documentCanvasColors } from "~/ui/documentCanvasColors";
+import type { DocumentCanvasColors } from "~/ui/documentCanvasColors";
 import { rangeRect, type CellRange, type GridMeta } from "@betteroffice/xlsx/headless";
 import { columnName } from "./sheet-cells";
 import type { SheetFrame, SheetFrameRequest } from "./sheet-protocol";
 
-const colours = documentCanvasColors.sheet;
+type SheetColors = DocumentCanvasColors["sheet"];
 
 const font = "11px ui-sans-serif, system-ui, sans-serif";
 
@@ -189,6 +189,7 @@ function trackIndex(start: number, indices: readonly number[] | undefined, posit
  */
 export function paintHeaders(
   context: CanvasRenderingContext2D,
+  colours: SheetColors,
   input: {
     readonly grid: GridMeta;
     readonly ratio: number;
@@ -214,7 +215,7 @@ export function paintHeaders(
   grid.colOffsets.slice(0, -1).forEach((offset, position) => {
     const index = trackIndex(grid.startCol, grid.colIndices, position);
 
-    paintHeader(context, {
+    paintHeader(context, colours, {
       x: headers.width + offset,
       y: 0,
       width: grid.colOffsets[position + 1]! - offset,
@@ -227,7 +228,7 @@ export function paintHeaders(
   grid.rowOffsets.slice(0, -1).forEach((offset, position) => {
     const index = trackIndex(grid.startRow, grid.rowIndices, position);
 
-    paintHeader(context, {
+    paintHeader(context, colours, {
       x: 0,
       y: headers.height + offset,
       width: headers.width,
@@ -254,6 +255,7 @@ export function paintHeaders(
 /** Outlines the selected range and tints it, leaving its active cell clear, in the cells beside the headers. */
 export function paintSelection(
   context: CanvasRenderingContext2D,
+  colours: SheetColors,
   input: {
     readonly grid: GridMeta;
     readonly ratio: number;
@@ -301,6 +303,7 @@ export function paintSelection(
 
 function paintHeader(
   context: CanvasRenderingContext2D,
+  colours: SheetColors,
   header: {
     readonly x: number;
     readonly y: number;

@@ -1,4 +1,4 @@
-import { documentCanvasColors } from "~/ui/documentCanvasColors";
+import { resolveDocumentCanvasColors } from "~/ui/documentCanvasColors";
 import JSZip from "jszip";
 import { expect, it, vi } from "vite-plus/test";
 import type { DisplayPage, GlyphRunPrimitive } from "@betteroffice/docx/layout/render";
@@ -41,7 +41,11 @@ function document_() {
 }
 
 it("draws list numbers with the document's faces, and text no bundled face covers with the system's", async () => {
-  const opened = await openWordDocument(await document_(), document.fonts);
+  const opened = await openWordDocument(
+    await document_(),
+    document.fonts,
+    resolveDocumentCanvasColors().unavailableImage,
+  );
   const drawn: { text: string; font: string }[] = [];
   using _fillText = vi
     .spyOn(OffscreenCanvasRenderingContext2D.prototype, "fillText")
@@ -62,7 +66,7 @@ it("joins missing glyphs only across runs styled alike, with clusters into the j
       kind: "glyphRun",
       fontId: 2,
       size: 16,
-      color: documentCanvasColors.ink,
+      color: resolveDocumentCanvasColors().ink,
       text,
       glyphs: [{ id: 0, x: at * 10, y: 20, cluster: 0, advance: 10 }],
       docStart: at,

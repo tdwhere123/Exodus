@@ -1370,19 +1370,23 @@ describe("document output sanitization", () => {
   });
 });
 it("keeps an attachment URL when the parent passes a fresh asset object for the same attachment", async () => {
-  const url = URL.createObjectURL(new Blob(["%PDF-1.4"], { type: "application/pdf" }));
+  const image = new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>'], {
+    type: "image/svg+xml",
+  });
+  const url = URL.createObjectURL(image);
   refresh.mockReset().mockResolvedValue(url);
   const preview = () => (
     <AttachmentFilePreview
-      name="report.pdf"
-      mimeType="application/pdf"
-      sizeBytes={8}
-      asset={{ environmentId: EnvironmentId.make("test"), attachmentId: "report" }}
+      name="preview.svg"
+      mimeType={image.type}
+      sizeBytes={image.size}
+      asset={{ environmentId: EnvironmentId.make("test"), attachmentId: "preview" }}
     />
   );
   try {
     await using screen = await render(preview());
-    await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await expect.element(screen.getByRole("img", { name: "preview.svg" })).toBeVisible();
+    expect(refresh).toHaveBeenCalledTimes(1);
     // FilePreviewPanel rebuilds `asset` when an agent command completes.
     await screen.rerender(preview());
     expect(refresh).toHaveBeenCalledTimes(1);

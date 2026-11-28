@@ -3,7 +3,6 @@ import * as Schema from "effect/Schema";
 
 import {
   decodeConversationDraft,
-  decodeDraftCollection,
   decodeExplicitTargetReason,
   decodeInteractionTarget,
   type ConversationDraft,
@@ -13,12 +12,25 @@ import {
   type SelectionReference,
 } from "./interactionTargetTypes";
 
-const DRAFTS_STORAGE_KEY = "exodus:interaction-drafts:v1";
+const DRAFT_KEY_PREFIX = "exodus:interaction-draft:v1:";
 const decodeConversationId = Schema.decodeUnknownSync(ConversationId);
+const storageKey = (id: ConversationId) => DRAFT_KEY_PREFIX + id;
 
 interface InteractionTargetStoreOptions {
-  readonly storage?: Pick<Storage, "getItem" | "setItem"> | null;
+  readonly storage?: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
   readonly persistDebounceMs?: number;
+}
+
+type StoredDraft =
+  | { kind: "missing"; raw: null }
+  | { kind: "corrupt"; raw: string }
+  | { kind: "valid"; raw: string; draft: ConversationDraft };
+
+const missing: StoredDraft = { kind: "missing", raw: null };
+
+interface DraftEntry {
+  stored: StoredDraft;
+  pending?: { draft: ConversationDraft | undefined };
 }
 
 function resolveBrowserStorage() {
@@ -43,11 +55,20 @@ function isEmptyDraft(draft: ConversationDraft) {
   return draft.text.trim() === "" && draft.attachments.length === 0 && draft.selection == null;
 }
 
-function readDrafts(storage: InteractionTargetStoreOptions["storage"]) {
-  const raw = storage?.getItem(DRAFTS_STORAGE_KEY);
-  if (raw == null) return [];
-  const collection = decodeDraftCollection(JSON.parse(raw));
-  return collection.drafts.filter((draft) => !isEmptyDraft(draft)).map(freezeSnapshot);
+function decodeStoredDraft(id: ConversationId, raw: string | null): StoredDraft {
+  if (raw === null) return missing;
+  try {
+    const draft = decodeConversationDraft(JSON.parse(raw));
+    if (draft.conversationId === id) return { kind: "valid", raw, draft: freezeSnapshot(draft) };
+  } catch {
+    // Keep the raw record available for explicit recovery.
+  }
+  return { kind: "corrupt", raw };
+}
+
+function visibleDraft(entry: DraftEntry) {
+  if (entry.pending) return entry.pending.draft;
+  return entry.stored.kind === "valid" ? entry.stored.draft : undefined;
 }
 
 type DraftEdit = Partial<{
@@ -60,70 +81,132 @@ type DraftEdit = Partial<{
 export type InteractionTargetStore = ReturnType<typeof createInteractionTargetStore>;
 
 export function createInteractionTargetStore(options?: InteractionTargetStoreOptions) {
-  const storage = options?.storage === undefined ? resolveBrowserStorage() : options.storage;
+  const browserStorage = resolveBrowserStorage();
+  const storage = options?.storage === undefined ? browserStorage : options.storage;
   const debounceMs = options?.persistDebounceMs ?? 150;
   const listeners = new Set<() => void>();
-  const drafts = new Map<ConversationId, ConversationDraft>();
+  const entries = new Map<ConversationId, DraftEntry>();
+  const pendingIds = new Set<ConversationId>();
+  const timers = new Map<ConversationId, ReturnType<typeof setTimeout>>();
   let activeTarget: InteractionTarget | null = null;
-  let unreadableStorage = false;
-  let dirty = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
 
-  try {
-    for (const draft of readDrafts(storage)) drafts.set(draft.conversationId, draft);
-  } catch {
-    unreadableStorage = true;
-  }
+  const cancelTimer = (id: ConversationId) => {
+    clearTimeout(timers.get(id));
+    timers.delete(id);
+  };
 
   const notify = () => {
     for (const listener of listeners) listener();
   };
 
-  const flushPersistence = () => {
-    clearTimeout(timer);
-    timer = undefined;
-    if (!storage || !dirty) return;
-
+  const read = (id: ConversationId) => {
+    let entry = entries.get(id);
+    if (!entry) {
+      entry = { stored: missing };
+      entries.set(id, entry);
+    }
+    if (!storage) return { entry, available: true };
     try {
-      storage.setItem(
-        DRAFTS_STORAGE_KEY,
-        JSON.stringify({ version: 1, drafts: [...drafts.values()] }),
-      );
-      dirty = false;
-      unreadableStorage = false;
+      const raw = storage.getItem(storageKey(id));
+      if (entry.stored.raw !== raw) {
+        // An edit based on a replaced record must never overwrite that record.
+        entry.stored = decodeStoredDraft(id, raw);
+        delete entry.pending;
+        pendingIds.delete(id);
+        cancelTimer(id);
+      }
+      return { entry, available: true };
     } catch {
-      // Keep the in-memory drafts and allow a later edit or flush to retry.
+      return { entry, available: false };
     }
   };
 
-  const commitDraft = (conversationId: ConversationId, draft: ConversationDraft | undefined) => {
-    const changed = draft === undefined ? drafts.delete(conversationId) : true;
-    if (draft !== undefined) drafts.set(conversationId, draft);
-
-    if (storage && (changed || unreadableStorage)) {
-      dirty = true;
-      clearTimeout(timer);
-      if (debounceMs <= 0) flushPersistence();
-      else timer = setTimeout(flushPersistence, debounceMs);
+  const persistDraft = (id: ConversationId) => {
+    cancelTimer(id);
+    if (!storage) return;
+    const before = entries.get(id)?.pending?.draft;
+    const { entry, available } = read(id);
+    if (!available) return;
+    if (!entry.pending) {
+      if (visibleDraft(entry) !== before) notify();
+      return;
     }
-    if (changed) notify();
+    const { draft } = entry.pending;
+    try {
+      if (draft === undefined) {
+        storage.removeItem(storageKey(id));
+        entry.stored = missing;
+      } else {
+        const raw = JSON.stringify(draft);
+        storage.setItem(storageKey(id), raw);
+        entry.stored = { kind: "valid", raw, draft };
+      }
+      delete entry.pending;
+      pendingIds.delete(id);
+    } catch {
+      // Preserve the in-memory edit for a later retry.
+    }
   };
+
+  const flushPersistence = () => {
+    for (const id of pendingIds) persistDraft(id);
+  };
+
+  const commitDraft = (
+    id: ConversationId,
+    entry: DraftEntry,
+    draft: ConversationDraft | undefined,
+  ) => {
+    if (visibleDraft(entry) === draft) return;
+    entry.pending = { draft };
+    if (storage) {
+      pendingIds.add(id);
+      cancelTimer(id);
+      if (debounceMs <= 0) persistDraft(id);
+      else
+        timers.set(
+          id,
+          setTimeout(() => persistDraft(id), debounceMs),
+        );
+    }
+    notify();
+  };
+
+  const getDraft = (id: ConversationId) => visibleDraft(read(id).entry);
 
   const editDraft = (conversationId: ConversationId, edit: DraftEdit) => {
-    const current = drafts.get(conversationId);
+    const id = decodeConversationId(conversationId);
+    const { entry } = read(id);
+    if (entry.stored.kind === "corrupt") return;
+    const current = visibleDraft(entry);
+    const baseline = current ?? (entry.stored.kind === "valid" ? entry.stored.draft : undefined);
     const { richDoc, ...candidate } = {
       text: "",
       attachments: [],
       ...current,
       ...edit,
       version: 1,
-      conversationId,
-      updatedAtMs: Date.now(),
+      conversationId: id,
+      updatedAtMs: Math.max(Date.now(), (baseline?.updatedAtMs ?? -1) + 1),
+      revision: (baseline?.revision ?? 0) + 1,
     };
     const draft = decodeConversationDraft(
       structuredClone({ ...candidate, ...(richDoc === undefined ? {} : { richDoc }) }),
     );
-    commitDraft(draft.conversationId, isEmptyDraft(draft) ? undefined : freezeSnapshot(draft));
+    commitDraft(id, entry, isEmptyDraft(draft) ? undefined : freezeSnapshot(draft));
+  };
+
+  const onStorage = (event: StorageEvent) => {
+    if (event.storageArea !== storage) return;
+    if (event.key === null) {
+      for (const id of entries.keys()) read(id);
+    } else if (event.key.startsWith(DRAFT_KEY_PREFIX)) {
+      const id = event.key.slice(DRAFT_KEY_PREFIX.length) as ConversationId;
+      if (entries.has(id)) read(id);
+    } else {
+      return;
+    }
+    notify();
   };
 
   return {
@@ -135,19 +218,19 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
       activeTarget = next;
       notify();
     },
-    getDraft: (conversationId: ConversationId) => drafts.get(conversationId),
+    getDraft,
     setDraftText: (conversationId: ConversationId, text: string, richDoc?: unknown) => {
       editDraft(conversationId, { text, richDoc });
     },
     addDraftAttachment: (conversationId: ConversationId, attachment: DraftAttachmentRef) => {
-      const attachments = drafts.get(conversationId)?.attachments ?? [];
+      const attachments = getDraft(conversationId)?.attachments ?? [];
       const index = attachments.findIndex((ref) => ref.id === attachment.id);
       editDraft(conversationId, {
         attachments: index < 0 ? [...attachments, attachment] : attachments.with(index, attachment),
       });
     },
     removeDraftAttachment: (conversationId: ConversationId, id: DraftAttachmentRef["id"]) => {
-      const current = drafts.get(conversationId);
+      const current = getDraft(conversationId);
       if (!current) return;
       const attachments = current.attachments.filter((ref) => ref.id !== id);
       if (attachments.length !== current.attachments.length)
@@ -156,17 +239,33 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
     setDraftSelection: (conversationId: ConversationId, selection: SelectionReference | null) => {
       editDraft(conversationId, { selection });
     },
-    // A send receipt can clear the snapshot it submitted while preserving newer edits.
+    // Read storage before acting on a receipt, including before its storage event arrives.
     clearDraft: (conversationId: ConversationId, submittedDraft?: ConversationDraft) => {
       const id = decodeConversationId(conversationId);
-      if (submittedDraft !== undefined && drafts.get(id) !== submittedDraft) return;
-      commitDraft(id, undefined);
+      const { entry, available } = read(id);
+      if (!available) return;
+      if (submittedDraft !== undefined && visibleDraft(entry) !== submittedDraft) return;
+      try {
+        storage?.removeItem(storageKey(id));
+      } catch {
+        return;
+      }
+      entries.delete(id);
+      pendingIds.delete(id);
+      cancelTimer(id);
+      notify();
     },
     flushPersistence,
     subscribe: (listener: () => void) => {
+      if (storage && storage === browserStorage && listeners.size === 0) {
+        window.addEventListener("storage", onStorage);
+      }
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
+        if (storage && storage === browserStorage && listeners.size === 0) {
+          window.removeEventListener("storage", onStorage);
+        }
       };
     },
   };

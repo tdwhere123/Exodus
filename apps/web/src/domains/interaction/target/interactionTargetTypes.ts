@@ -9,6 +9,7 @@ import {
 import { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { BOT_MENTION_NODE_NAME } from "../editor/doc/botMention";
 
 const strict = { onExcessProperty: "error" } as const;
 const Target = Schema.Struct({ conversationId: ConversationId });
@@ -58,8 +59,6 @@ const EditorAttributes = Schema.Struct({
   prefix: OptionalText,
   source: OptionalText,
   path: OptionalText,
-  botId: Schema.optionalKey(Schema.toType(BotId)),
-  label: OptionalText,
 });
 
 const EditorMark = Schema.Struct({
@@ -89,27 +88,38 @@ const EditorNodeType = Schema.Literals([
   "listItem",
   "taskList",
   "taskItem",
-  "botMention",
+  BOT_MENTION_NODE_NAME,
   "composer-mention",
 ]);
 
 interface EditorNode {
   readonly type: typeof EditorNodeType.Type;
-  readonly attrs?: typeof EditorAttributes.Type;
+  readonly attrs?: typeof EditorAttributes.Type | typeof BotMentionAttributes.Type;
   readonly content?: readonly EditorNode[];
   readonly marks?: readonly (typeof EditorMark.Type)[];
   readonly text?: string;
 }
 
+const BotMentionAttributes = Schema.Struct({
+  botId: Schema.toType(BotId),
+  label: Schema.String,
+});
+
 const EditorNode: Schema.Codec<EditorNode> = Schema.Struct({
   type: EditorNodeType,
-  attrs: Schema.optionalKey(EditorAttributes),
+  attrs: Schema.optionalKey(Schema.Union([EditorAttributes, BotMentionAttributes])),
   content: Schema.optionalKey(
     Schema.Array(Schema.suspend((): Schema.Codec<EditorNode> => EditorNode)),
   ),
   marks: Schema.optionalKey(Schema.Array(EditorMark)),
   text: Schema.optionalKey(Schema.String),
-});
+}).check(
+  Schema.makeFilter(
+    (node) =>
+      (node.type === BOT_MENTION_NODE_NAME) === (node.attrs !== undefined && "botId" in node.attrs),
+    { expected: "Bot mention attributes on a Bot mention node" },
+  ),
+);
 
 const decodeEditorDocument = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -137,21 +147,11 @@ const Draft = Schema.Struct({
   ),
   selection: Schema.optionalKey(Schema.NullOr(Selection)),
   updatedAtMs: NonNegativeInt,
+  revision: PositiveInt,
 });
 export type ConversationDraft = typeof Draft.Type;
 
-const DraftCollection = Schema.Struct({
-  version: Schema.Literal(1),
-  drafts: Schema.Array(Draft).check(
-    Schema.makeFilter(
-      (drafts) => new Set(drafts.map((draft) => draft.conversationId)).size === drafts.length,
-      { expected: "unique conversation IDs" },
-    ),
-  ),
-});
-
 export const decodeConversationDraft = Schema.decodeUnknownSync(Draft, strict);
-export const decodeDraftCollection = Schema.decodeUnknownSync(DraftCollection, strict);
 export const decodeInteractionTarget = Schema.decodeUnknownSync(Target, strict);
 const ExplicitTargetReason = Schema.Literals(["user-select", "composer-focus", "command"]);
 export type ExplicitTargetReason = typeof ExplicitTargetReason.Type;

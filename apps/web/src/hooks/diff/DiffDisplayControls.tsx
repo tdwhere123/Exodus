@@ -14,7 +14,7 @@ import { DiffStatLabel } from "~/domains/git/core/diff/DiffStatLabel";
 import { Button } from "~/ui/primitives/button";
 import { ToggleGroup, Toggle } from "~/ui/primitives/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
-import type { useDiffPanelModel } from "../../useDiffPanelModel";
+import type { useDiffPanelModel } from "./useDiffPanelModel";
 
 export function DiffDisplayControls({
   allDiffFilesCollapsed,

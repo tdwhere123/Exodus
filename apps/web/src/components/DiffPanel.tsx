@@ -9,7 +9,7 @@ import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { anchoredToastManager } from "./ui/toast";
 import { useGT, useMessages } from "gt-react";
 
-import { DiffPanel } from "~/domains/git/core/DiffPanel";
+import { ConnectedDiffPanel } from "~/hooks/diff/ConnectedDiffPanel";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import {
   useProject,
@@ -101,7 +101,7 @@ export default function ThreadDiffPanel({
   const openLink = useOpenLink(threadRef);
 
   return (
-    <DiffPanel
+    <ConnectedDiffPanel
       visible={visible}
       workspaceMutationId={workspaceMutationId}
       resolvedTheme={resolvedTheme}

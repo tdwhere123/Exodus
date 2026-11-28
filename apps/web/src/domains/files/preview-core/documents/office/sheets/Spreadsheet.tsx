@@ -1,4 +1,4 @@
-import { documentCanvasColors } from "~/ui/documentCanvasColors";
+import { resolveDocumentCanvasColors } from "~/ui/documentCanvasColors";
 import * as Schema from "effect/Schema";
 import { observeResize } from "~/lib/observeResize";
 import { msg, useGT } from "gt-react";
@@ -277,7 +277,9 @@ function SpreadsheetGrid(props: {
       resizeArea();
       const viewport = { x: left, y: top, ...size };
       drawn = painted ? cachedViewport(painted.frame.viewport, viewport) : viewport;
+      const colors = resolveDocumentCanvasColors(root);
       const input: SheetFrameRequest = {
+        engineGridline: colors.sheet.engineGridline,
         sheet,
         x: left,
         y: top,
@@ -348,7 +350,7 @@ function SpreadsheetGrid(props: {
         target.style.height = `${height}px`;
       }
       if (!painted) {
-        context.fillStyle = documentCanvasColors.paper;
+        context.fillStyle = colors.paper;
         context.fillRect(0, 0, target.width, target.height);
         return;
       }
@@ -361,7 +363,7 @@ function SpreadsheetGrid(props: {
         });
       if (!grid) return;
       const anchor = selection.anchor;
-      paintSelection(context, {
+      paintSelection(context, colors.sheet, {
         grid,
         ratio,
         headers,
@@ -372,12 +374,19 @@ function SpreadsheetGrid(props: {
           layout.merges,
         ),
       });
-      paintHeaders(context, { grid, ratio, headers, width, height, selected: range() });
+      paintHeaders(context, colors.sheet, {
+        grid,
+        ratio,
+        headers,
+        width,
+        height,
+        selected: range(),
+      });
       if (resizing) {
         const edge = resizing.edge + resizing.delta;
         context.save();
         context.setTransform(ratio, 0, 0, ratio, 0, 0);
-        context.strokeStyle = documentCanvasColors.sheet.accent;
+        context.strokeStyle = colors.sheet.accent;
         context.lineWidth = 1;
         context.setLineDash([4, 3]);
         context.beginPath();

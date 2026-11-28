@@ -6,7 +6,6 @@ import { ArrowsInLineVertical as ChevronsDownUpIcon } from "@phosphor-icons/reac
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { useTheme } from "~/hooks/useTheme";
 import { cn } from "~/ui/cn";
 import {
   PIERRE_TREE_UNSAFE_CSS,
@@ -33,6 +32,7 @@ import { diffFileTreePositions } from "@exodus/client-runtime/workspace/source-c
 export type { DiffFileTreeEntry } from "./diffFileTree.logic";
 
 interface DiffFileTreeProps {
+  readonly resolvedTheme?: "light" | "dark";
   readonly entries: ReadonlyArray<DiffFileTreeEntry>;
   readonly onSelectFile: (path: string) => void;
   readonly selectedPath?: string | null;
@@ -44,6 +44,7 @@ interface DiffFileTreeProps {
 }
 
 export function DiffFileTree({
+  resolvedTheme = "light",
   entries,
   onSelectFile,
   selectedPath = null,
@@ -54,7 +55,6 @@ export function DiffFileTree({
   className,
 }: DiffFileTreeProps) {
   const gt = useGT();
-  const { resolvedTheme } = useTheme();
   const paths = entries.map((entry) => entry.path);
   const presented = diffFileTreeModel(paths);
   const modelPaths = presented.paths;

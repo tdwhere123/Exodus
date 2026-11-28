@@ -4,20 +4,25 @@ import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/i
 import type { EditorId, ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
 import type { AssetUrlState } from "~/assets/assetUrls";
+import { ToastProvider, toastManager } from "~/components/ui/toast";
+import { ProposedPlanCard } from "~/domains/conversation/rows/ProposedPlanCard";
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { useRightPanelStore } from "~/rightPanelStore";
 
 import { EnvironmentHtmlRenderFrame } from "./EnvironmentDocumentFrames";
 import { EnvironmentMarkdownProvider } from "./EnvironmentMarkdownProvider";
+import { EnvironmentTimelineRowsBridge } from "./EnvironmentTimelineRowsBridge";
 
 const state = vi.hoisted(() => ({
   allowed: true,
   listeners: new Set<() => void>(),
   openEditor: vi.fn(),
+  writeFile: vi.fn(),
+  refreshAssetUrl: vi.fn(),
   link: vi.fn(),
   unlink: vi.fn(),
   search: vi.fn(),
@@ -34,16 +39,31 @@ vi.mock(import("~/state/use-atom-query-runner"), async (original) => ({
   ...(await original()),
   useAtomQueryRunner: (() => state.search) as never,
 }));
+vi.mock(import("~/state/projects"), async (original) => {
+  const actual = await original();
+  const { Atom } = await import("effect/reactivity");
+  const allowed = Atom.make(true);
+  return {
+    ...actual,
+    projectEnvironment: {
+      ...actual.projectEnvironment,
+      writeFile: { ...actual.projectEnvironment.writeFile, permissionAtom: () => allowed },
+    },
+  };
+});
 vi.mock(import("~/state/use-atom-command"), async (original) => {
   const { threadEnvironment } = await import("~/state/threads");
+  const { projectEnvironment } = await import("~/state/projects");
   return {
     ...(await original()),
     useAtomCommand: ((command: unknown) =>
-      command === threadEnvironment.linkPullRequest
-        ? state.link
-        : command === threadEnvironment.unlinkPullRequest
-          ? state.unlink
-          : state.openEditor) as never,
+      command === projectEnvironment.writeFile
+        ? state.writeFile
+        : command === threadEnvironment.linkPullRequest
+          ? state.link
+          : command === threadEnvironment.unlinkPullRequest
+            ? state.unlink
+            : state.openEditor) as never,
   };
 });
 vi.mock(import("~/state/session"), async (original) => {
@@ -102,6 +122,7 @@ vi.mock(import("~/assets/assetUrls"), async (original) => {
   const actual = await original();
   return {
     ...actual,
+    useAssetUrlRefresh: () => state.refreshAssetUrl,
     useAssetUrlState: (...args: Parameters<typeof actual.useAssetUrlState>) => {
       const real = actual.useAssetUrlState(...args);
       return state.assetUrlState ?? real;
@@ -142,6 +163,8 @@ function setup() {
   state.pullRequests = [];
   state.assetUrlState = null;
   state.longLivedAssetUrl = { _tag: "Success", url: "https://asset.example/report-1.html" };
+  state.writeFile.mockReset();
+  state.refreshAssetUrl.mockReset();
   state.openEditor.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.link.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.unlink.mockReset().mockResolvedValue(AsyncResult.success(undefined));
@@ -340,6 +363,94 @@ it("keeps EnvironmentHtmlRenderFrame pinned to the first signed URL across renew
     </EnvironmentMarkdownProvider>,
   );
   expect(iframe.getAttribute("src")?.split("#", 1)[0]).toBe("https://asset.example/report-1.html");
+});
+
+it("sends HTML expansion and plan save failures to the legacy toast provider", async () => {
+  using _setup = setup();
+  using notify = vi.spyOn(toastManager, "add");
+  state.refreshAssetUrl.mockResolvedValue(null);
+  state.writeFile.mockResolvedValue(AsyncResult.fail(new Error("Workspace is read-only")));
+  const noop = () => {};
+  await using screen = await render(
+    <ToastProvider>
+      <EnvironmentMarkdownProvider>
+        <EnvironmentHtmlRenderFrame
+          environmentId={threadRef.environmentId}
+          htmlRender={{ attachmentId: "unavailable", title: "Preview", height: 95 }}
+        />
+        <EnvironmentTimelineRowsBridge
+          sharedState={{
+            pendingApprovals: new Map(),
+            respondingRequestIds: [],
+            canOperateThread: true,
+            onRespondToApproval: undefined,
+            citationRequest: null,
+            onReplyToResponse: undefined,
+            listRef: { current: null },
+            timestampFormat: "locale",
+            routeThreadKey: "thread",
+            threadRef,
+            markdownCwd: "/work",
+            resolvedTheme: "light",
+            workspaceRoot: "/work",
+            skills: [],
+            runs: [],
+            activeThreadEnvironmentId: threadRef.environmentId,
+            onRevertToTurnCount: noop,
+            onUseArtifactTemplate: noop,
+            onViewerFullscreenChange: noop,
+            onRunShellCommand: undefined,
+            findActive: false,
+            onImageExpand: noop,
+            onOpenToolDiff: undefined,
+            onOpenTurnDiff: undefined,
+            renderHtmlRender: undefined,
+            turnItemSource: undefined,
+            onOpenThread: noop,
+            workflowOpening: null,
+            onForkFromRun: undefined,
+            onToggleTurnFold: noop,
+            onToggleAttemptFold: noop,
+            onFileOpen: noop,
+            onFileDownload: noop,
+            openPullRequest: noop,
+            onToggleWorkGroup: noop,
+            onToggleWorkEntry: noop,
+            onCancelWorktreeSetup: null,
+            retryableWorkspacePreparationRunIds: new Set(),
+            onRetryWorkspacePreparation: null,
+            onWorktreeSetupWorkLocally: null,
+            onOpenWorktreeSetupTerminal: null,
+            workGroupViewState: { scrollPositions: new Map(), expandedEntries: new Set() },
+          }}
+        >
+          <ProposedPlanCard
+            planMarkdown="# Review plan"
+            environmentId={threadRef.environmentId}
+            cwd="/work"
+            workspaceRoot="/work"
+          />
+        </EnvironmentTimelineRowsBridge>
+      </EnvironmentMarkdownProvider>
+    </ToastProvider>,
+  );
+
+  await userEvent.click(screen.getByRole("button", { name: "Open full screen" }));
+  await expect.element(page.getByText("Page unavailable")).toBeVisible();
+  expect(notify).toHaveBeenCalledWith(
+    expect.objectContaining({ type: "error", title: "Page unavailable" }),
+  );
+
+  await userEvent.click(screen.getByRole("button", { name: "Plan actions" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Save to workspace" }));
+  await userEvent.click(page.getByRole("button", { name: "Save", exact: true }));
+  await expect
+    .poll(() => notify.mock.calls.at(-1)?.[0])
+    .toMatchObject({
+      type: "error",
+      title: "Could not save plan",
+      description: "Workspace is read-only",
+    });
 });
 
 it("shows MISSING_FILE_ACCESS_MESSAGE when host image access is revoked", async () => {

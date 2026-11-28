@@ -45,7 +45,20 @@
   --ex-file-icon-red-dark: #ff6762;
 
   --ex-media-stage: #000;
+  /* Native document previews keep their paper palette in every shell theme. */
   --ex-document-paper: #fff;
+  --ex-document-ink: #000;
+  --ex-document-unavailable-image: #e6e6e6;
+  --ex-sheet-header: #f5f5f5;
+  --ex-sheet-label: #5c5c5c;
+  --ex-sheet-engine-gridline: #d4d4d4;
+  --ex-sheet-line: var(--ex-sheet-engine-gridline);
+  --ex-sheet-edge: #bdbdbd;
+  --ex-sheet-corner: #c8c8c8;
+  --ex-sheet-selected-header: #d3ecdd;
+  --ex-sheet-selected-label: #185c37;
+  --ex-sheet-accent: #217346;
+  --ex-sheet-selection: rgba(33, 115, 70, 0.12);
   --ex-document-scrollbar-hover: #bfbfbf;
   --ex-document-scrollbar: #d9d9d9;
 

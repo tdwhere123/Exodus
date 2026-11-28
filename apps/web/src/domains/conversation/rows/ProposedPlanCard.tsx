@@ -13,7 +13,7 @@ import {
 } from "~/proposedPlan";
 import { cn } from "~/ui/cn";
 import { DotsThree } from "~/ui/icons";
-import { stackedThreadToast, toastManager } from "~/ui/layout/toast";
+import { stackedThreadToast, toastManager, type ToastNotice } from "~/ui/layout/toast";
 import {
   Dialog,
   DialogDescription,
@@ -45,6 +45,7 @@ export interface ProposedPlanCardProps {
   readonly workspaceRoot: string | undefined;
   readonly findActive?: boolean | undefined;
   readonly canWriteFiles?: boolean | undefined;
+  readonly onNotify?: ((notice: ToastNotice) => void) | undefined;
   readonly onSaveToWorkspace?:
     | ((input: {
         readonly cwd: string;
@@ -68,6 +69,7 @@ export const ProposedPlanCard = memo(function ProposedPlanCard(props: ProposedPl
       cwd: props.cwd,
       workspaceRoot: props.workspaceRoot,
       findActive: props.findActive,
+      onNotify: props.onNotify,
     });
   }
   return <PureProposedPlanCard {...props} />;
@@ -82,9 +84,15 @@ function PureProposedPlanCard({
   findActive = false,
   canWriteFiles = false,
   onSaveToWorkspace,
+  onNotify,
 }: ProposedPlanCardProps) {
   const gt = useGT();
   const messages = useMessages();
+  const notify =
+    onNotify ??
+    ((notice: ToastNotice) => {
+      toastManager.add(notice.type === "error" ? stackedThreadToast(notice) : notice);
+    });
   const [expanded, setExpanded] = useState(false);
   const [isSaveDialogOpen, setIsSaveDialogOpen] = useState(false);
   const [lastSavePath, setLastSavePath] = useState("");
@@ -96,14 +104,12 @@ function PureProposedPlanCard({
       failureMessage: msg("Failed to copy plan to the clipboard."),
     },
     onError: (error) => {
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: gt("Could not copy plan"),
-          description:
-            error instanceof Error ? error.message : gt("An error occurred while copying."),
-        }),
-      );
+      notify({
+        type: "error",
+        title: gt("Could not copy plan"),
+        description:
+          error instanceof Error ? error.message : gt("An error occurred while copying."),
+      });
     },
   });
   const title = proposedPlanTitle(planMarkdown) ?? gt("Proposed plan");
@@ -132,13 +138,11 @@ function PureProposedPlanCard({
   const openSaveDialog = () => {
     if (!canWriteFiles || !onSaveToWorkspace) return;
     if (!workspaceRoot) {
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: gt("Workspace path is unavailable"),
-          description: gt("This thread does not have a workspace path to save into."),
-        }),
-      );
+      notify({
+        type: "error",
+        title: gt("Workspace path is unavailable"),
+        description: gt("This thread does not have a workspace path to save into."),
+      });
       return;
     }
     setIsSaveDialogOpen(true);
@@ -148,7 +152,7 @@ function PureProposedPlanCard({
     const relativePath = savePath.trim();
     if (!workspaceRoot || !canWriteFiles || !onSaveToWorkspace) return;
     if (!relativePath) {
-      toastManager.add({
+      notify({
         type: "warning",
         title: gt("Enter a workspace path"),
       });
@@ -165,7 +169,7 @@ function PureProposedPlanCard({
       setIsSavingToWorkspace(false);
       if (outcome.status === "saved") {
         setIsSaveDialogOpen(false);
-        toastManager.add({
+        notify({
           type: "success",
           title: gt("Plan saved to workspace"),
           description: outcome.relativePath,
@@ -173,13 +177,11 @@ function PureProposedPlanCard({
         return;
       }
       if (outcome.status === "error") {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt("Could not save plan"),
-            description: outcome.message ?? gt("An error occurred while saving."),
-          }),
-        );
+        notify({
+          type: "error",
+          title: gt("Could not save plan"),
+          description: outcome.message ?? gt("An error occurred while saving."),
+        });
       }
     });
   };

@@ -491,20 +491,6 @@ export function getThemeSnapshot(): ThemeSnapshot {
   return getSnapshot();
 }
 
-/** For code outside React (worker pools) that follows the rendered appearance. */
-export function subscribeRenderedAppearance(listener: () => void): () => void {
-  const unsubscribeTheme = subscribe(listener);
-  const unsubscribePreview = subscribeToThemePreview(listener);
-  return () => {
-    unsubscribeTheme();
-    unsubscribePreview();
-  };
-}
-
-export function getRenderedAppearance(): ThemeAppearance {
-  return getThemePreviewAppearance() ?? getSnapshot().resolvedTheme;
-}
-
 export function useRenderedAppearance() {
   const { resolvedTheme } = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const previewAppearance = useSyncExternalStore(

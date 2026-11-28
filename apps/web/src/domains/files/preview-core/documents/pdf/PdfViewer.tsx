@@ -1,3 +1,4 @@
+import { resolveDocumentCanvasColors } from "~/ui/documentCanvasColors";
 import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import {
   useEffect,
@@ -124,7 +125,7 @@ function PdfPage(props: {
         canvas: buffer,
         viewport,
         transform: [ratio, 0, 0, ratio, 0, 0],
-        background: "white",
+        background: resolveDocumentCanvasColors(canvas.current ?? undefined).paper,
       });
       text.current.replaceChildren();
       text.current.style.setProperty("--total-scale-factor", String(viewport.scale));

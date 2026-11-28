@@ -34,6 +34,7 @@ export type SheetViewport = {
 
 /** The cells of one viewport. */
 export type SheetFrameRequest = {
+  readonly engineGridline: string;
   readonly sheet: number;
   readonly x: number;
   readonly y: number;

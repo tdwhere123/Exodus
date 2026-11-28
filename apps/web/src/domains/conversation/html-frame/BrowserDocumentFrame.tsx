@@ -1,3 +1,4 @@
+import type { ToastNotice } from "~/ui/layout/toast";
 import {
   HTML_RENDER_DEFAULT_FONTS,
   HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
@@ -63,6 +64,7 @@ export interface PdfDocumentViewState {
 }
 
 export interface HtmlRenderHostValue {
+  readonly onNotify?: ((notice: ToastNotice) => void) | undefined;
   readonly theme?: HtmlRenderTheme | undefined;
   readonly shortcuts?: ReadonlyArray<HtmlRenderShortcut> | undefined;
   readonly blockedShortcuts?: ReadonlyArray<HtmlRenderShortcut> | undefined;

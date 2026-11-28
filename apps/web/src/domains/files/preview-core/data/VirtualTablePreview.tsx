@@ -1,7 +1,7 @@
+import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 import { RowPage, type VirtualTablePreviewProps } from "./VirtualTableRowPage";
 /* oxlint-disable react/no-array-index-key -- Positions identify source rows and columns. */
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { useClientSettings } from "~/hooks/useSettings";
 import { observeResize } from "~/lib/observeResize";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { PREVIEW_PAGE_ROWS } from "~/domains/files/preview-core/source/largeTextProtocol";
@@ -171,6 +171,7 @@ function ScaledRows(
   const ref = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const rowProbeRef = useRef<HTMLDivElement>(null);
+  const { theme, attachTheme } = useSurfaceTheme();
   const rowHeightCacheRef = useRef<{
     key: string;
     entries: Map<number, CachedRowHeight>;
@@ -180,9 +181,6 @@ function ScaledRows(
     heights: ReadonlyMap<number, number>;
   }>({ key: "", heights: new Map() });
   const [, setRowMeasureTick] = useState(0);
-  const typographyKey = useClientSettings(
-    (settings) => `${settings.fontFamilySans}:${settings.fontSizeInterface}`,
-  );
   const [layout, setLayout] = useState({ offset: 0, height: 0, rowHeight: 29 });
   const [top, setTop] = useState(0);
   const handledReveal = useRef<string | null>(null);
@@ -272,7 +270,7 @@ function ScaledRows(
   }, []);
   const page = Math.floor(first / PREVIEW_PAGE_ROWS);
   const visibleEnd = (first % PREVIEW_PAGE_ROWS) + Math.ceil(position.height / 29) + 1;
-  const sizesKey = `${props.sizes.join(",")}|${typographyKey}`;
+  const sizesKey = `${props.sizes.join(",")}|${theme.font}`;
   const pageCount = Math.min(
     Math.ceil(visibleEnd / PREVIEW_PAGE_ROWS),
     Math.ceil(props.count / PREVIEW_PAGE_ROWS) - page,
@@ -470,7 +468,10 @@ function ScaledRows(
       <div className="relative" style={{ height: scrollHeight }}>
         {!props.source ? (
           <div
-            ref={rowProbeRef}
+            ref={(element) => {
+              rowProbeRef.current = element;
+              return attachTheme(element);
+            }}
             aria-hidden="true"
             className="pointer-events-none invisible absolute top-0 left-0 h-0 w-0 overflow-hidden"
           />

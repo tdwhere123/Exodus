@@ -1,7 +1,10 @@
-import type { DiffPanelProps, DiffSelection } from "./diffPanelProps";
-import { AUTOMATIC_BASE_REF, useDiffBaseRefs } from "./diff/panel/useDiffBaseRefs";
-import { useDiffFileNavigation } from "./diff/navigation/useDiffFileNavigation";
-import { DiffFileCollapseToggle, DiffFileHeaderSuffix } from "./diff/panel/DiffFileHeaderActions";
+import type { ConnectedDiffPanelProps, DiffSelection } from "./diffPanelProps";
+import { AUTOMATIC_BASE_REF, useDiffBaseRefs } from "./useDiffBaseRefs";
+import { useDiffFileNavigation } from "~/domains/git/core/diff/navigation/useDiffFileNavigation";
+import {
+  DiffFileCollapseToggle,
+  DiffFileHeaderSuffix,
+} from "~/domains/git/core/diff/panel/DiffFileHeaderActions";
 import { useGT, useMessages } from "gt-react";
 import type { FileDiffContentsLoader, FileDiffMetadata } from "@pierre/diffs";
 import {
@@ -25,7 +28,6 @@ import {
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import { LIVE_REFRESH_MIN_INTERVAL_MS, useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { DiffStatLabel } from "~/domains/git/core/diff/DiffStatLabel";
-import { DiffFileTree } from "~/domains/git/core/diff/navigation/DiffFileTree";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { reviewEnvironment } from "~/state/review";
@@ -42,7 +44,7 @@ import {
   turnDiffSections,
   type TurnDiffSection,
 } from "@exodus/client-runtime/execution";
-import type { DiffCodeViewProps } from "./diff/DiffCodeView";
+import type { DiffCodeViewProps } from "~/domains/git/core/diff/DiffCodeView";
 
 const ALL_REPOSITORIES = "__all_repositories__";
 const THREAD_FOLDER = "__thread_folder__";
@@ -81,7 +83,7 @@ export function useDiffPanelModel({
   onOpenFile,
   renderFileTree,
   renderCodeView,
-}: DiffPanelProps) {
+}: ConnectedDiffPanelProps) {
   const gt = useGT();
   const messages = useMessages();
   const diffLayout = settings.diffLayout;
@@ -599,15 +601,16 @@ export function useDiffPanelModel({
   // Two pickers leave no room for these in a phone-width panel, where a split view cannot fit anyway.
   const narrowHeaderHidden =
     repositorySections.length > 0 ? "@max-[30rem]/diff-header:hidden" : undefined;
-  const fileTree = fileTreeOpen ? (
-    <DiffFileTree
-      ariaLabel={gt("{section} files", { section: reviewSectionTitle })}
-      entries={fileTreeEntries}
-      selectedPath={selectedFilePath}
-      revealRequestId={selectedFileRevealRequestId}
-      onSelectFile={revealDiffFile}
-    />
-  ) : null;
+  const fileTree = fileTreeOpen
+    ? {
+        resolvedTheme,
+        ariaLabel: gt("{section} files", { section: reviewSectionTitle }),
+        entries: fileTreeEntries,
+        selectedPath: selectedFilePath,
+        revealRequestId: selectedFileRevealRequestId,
+        onSelectFile: revealDiffFile,
+      }
+    : undefined;
 
   const codeViewProps: DiffCodeViewProps = {
     environmentId: workspace?.environmentId,

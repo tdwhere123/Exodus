@@ -90,8 +90,6 @@ vi.mock("~/hooks/useSettings", () => ({
 }));
 vi.mock("~/hooks/useTheme", () => ({
   useRenderedAppearance: () => "dark",
-  getRenderedAppearance: () => "dark",
-  subscribeRenderedAppearance: () => () => {},
 }));
 vi.mock("~/state/queries", () => ({
   useCheckpointDiff: () => ({ data: state.checkpointDiff, error: null, isPending: false }),

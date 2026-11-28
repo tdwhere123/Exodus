@@ -453,7 +453,7 @@ function PullRequestCodeTab({
   const fixFindingLabel = requestedFixFindingLabel ?? gt("Fix in a thread");
   const resolvedTheme = useRenderedAppearance();
   // Initialize the shared tokenizer and workers while the diff request is still pending.
-  const workerPoolReady = useDiffWorkerPoolReady(useDiffWorkerPool());
+  const workerPoolReady = useDiffWorkerPoolReady(useDiffWorkerPool(resolvedTheme));
   const settings = useClientSettings((settings) => ({
     diffFilesCollapsed: settings.diffFilesCollapsed,
     diffIgnoreWhitespace: settings.diffIgnoreWhitespace,
@@ -2013,6 +2013,7 @@ function PullRequestCodeTab({
             resizeLabel={gt("Resize PR Code files")}
           >
             <DiffFileTree
+              resolvedTheme={resolvedTheme}
               ariaLabel={gt(
                 "{term, select, mr {Merge request} cr {Change request} other {Pull request}} #{number} files",
                 {

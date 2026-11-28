@@ -26,6 +26,12 @@ import { Button, buttonVariants, type ButtonVariant } from "../primitives/button
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../overlays/tooltip";
 import { Spinner } from "./spinner";
 
+export type ToastNotice = {
+  type: "success" | "error" | "info" | "warning";
+  title: string;
+  description?: string;
+};
+
 export type ThreadToastData = {
   leadingIcon?: ReactNode;
   tooltipStyle?: boolean;

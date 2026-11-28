@@ -1,3 +1,4 @@
+import { toastManager } from "~/components/ui/toast";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { htmlRenderFileName, type HtmlRenderReference } from "@exodus/shared/htmlRender";
@@ -41,6 +42,7 @@ export function EnvironmentHtmlRenderFrame(props: {
     <HtmlRenderFrame
       htmlRender={props.htmlRender}
       src={src}
+      onNotify={toastManager.add}
       failed={assetUrl._tag === "Failure"}
       onRequestExpandedSrc={refreshAssetUrl}
       onFullscreenChange={props.onFullscreenChange}

@@ -351,3 +351,18 @@
   font-size: var(--ex-text-caption);
   z-index: 3;
 }
+
+[data-exodus-shell] [data-ex-domain-surface] {
+  height: 13rem;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-row);
+}
+
+[data-exodus-shell] [data-ex-domain-terminal] {
+  height: 6rem;
+  overflow: hidden;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-row);
+}

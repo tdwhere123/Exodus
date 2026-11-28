@@ -6,7 +6,7 @@ import {
   type HtmlRenderTheme,
 } from "@exodus/shared/htmlRender";
 import { T, useGT, Var } from "gt-react";
-import { useEffect, useState } from "react";
+import { use, useEffect, useState } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 import { ArrowsOutSimple } from "~/ui/icons";
@@ -14,7 +14,11 @@ import { toastManager } from "~/ui/layout/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
 
-import { HtmlRenderDocument, type HtmlRenderHostValue } from "./BrowserDocumentFrame";
+import {
+  HtmlRenderDocument,
+  HtmlRenderHostContext,
+  type HtmlRenderHostValue,
+} from "./BrowserDocumentFrame";
 import { HtmlRenderDialog } from "./HtmlRenderDialog";
 
 const MAX_MEASURED_CONTENT_HEIGHTS = 200;
@@ -40,11 +44,14 @@ export function HtmlRenderFrame(props: {
   readonly theme?: HtmlRenderTheme | undefined;
   readonly shortcuts?: ReadonlyArray<HtmlRenderShortcut> | undefined;
   readonly blockedShortcuts?: ReadonlyArray<HtmlRenderShortcut> | undefined;
+  readonly onNotify?: HtmlRenderHostValue["onNotify"];
   readonly onOpenLink?: HtmlRenderHostValue["onOpenLink"];
   readonly onOpenImage?: HtmlRenderHostValue["onOpenImage"];
   readonly renderExpandedImage?: HtmlRenderHostValue["renderExpandedImage"];
 }) {
   const gt = useGT();
+  const host = use(HtmlRenderHostContext);
+  const notify = props.onNotify ?? host?.onNotify ?? toastManager.add;
   const { attachmentId, title } = props.htmlRender;
   const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
   const observeBox = (box: HTMLDivElement) => {
@@ -111,7 +118,7 @@ export function HtmlRenderFrame(props: {
                       if (url !== null) {
                         setExpandedSrc(url);
                       } else {
-                        toastManager.add({
+                        notify({
                           type: "error",
                           title: gt("Page unavailable"),
                           description: gt("Reconnect to the environment and try again."),

@@ -2,8 +2,7 @@ import { File, type FileOptions, Virtualizer } from "@pierre/diffs/react";
 import { type ClipboardEvent, useEffect, useRef, useState } from "react";
 
 import { DiffWorkerPoolProvider } from "~/ui/code/DiffWorkerPoolProvider";
-import { useClientSettings } from "~/hooks/useSettings";
-import { useRenderedAppearance } from "~/hooks/useTheme";
+import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 
@@ -15,14 +14,16 @@ export default function ReadOnlySourcePreview(props: {
   readonly text: string;
   readonly cacheKey?: string;
   readonly onPostRender?: FileOptions<unknown, undefined>["onPostRender"];
-  /** A preview's own wrap toggle; omitted follows the word wrap setting. */
+  /** A preview's own wrap toggle; provided by the preview host. */
   readonly wordWrap?: boolean;
   /** Files with more lines than this render without highlighting; omitted keeps Pierre's limit. */
   readonly tokenizeMaxLength?: number;
 }) {
-  const resolvedTheme = useRenderedAppearance();
-  const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
-  const wordWrap = props.wordWrap ?? defaultWordWrap;
+  const {
+    theme: { appearance: resolvedTheme },
+    attachTheme,
+  } = useSurfaceTheme();
+  const wordWrap = props.wordWrap ?? true;
   const { text, onPostRender } = props;
   const wrapper = useRef<HTMLDivElement>(null);
   const [selection] = useState(() => new SourceSelection());
@@ -59,9 +60,12 @@ export default function ReadOnlySourcePreview(props: {
     return onPostRender?.(node, instance, phase);
   };
   return (
-    <DiffWorkerPoolProvider>
+    <DiffWorkerPoolProvider appearance={resolvedTheme}>
       <div
-        ref={wrapper}
+        ref={(element) => {
+          wrapper.current = element;
+          return attachTheme(element);
+        }}
         className="contents"
         onCopy={copySelection}
         onPointerDown={(event) => selection.press(event.button !== 0 || event.shiftKey)}

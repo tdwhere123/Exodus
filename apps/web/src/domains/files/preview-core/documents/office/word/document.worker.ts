@@ -18,7 +18,11 @@ serveWorker<WordMethods>({
     // SAFETY: a worker's global scope is a FontFaceSource, whose `fonts` is a FontFaceSet (CSS Font Loading, exposed to
     // workers). The window's types declare it on documents only. Without one, the canvas keeps the system's fonts.
     const fonts = "fonts" in self ? (self.fonts as FontFaceSet) : undefined;
-    const loaded = await openWordDocument(new Uint8Array(input.bytes), fonts);
+    const loaded = await openWordDocument(
+      new Uint8Array(input.bytes),
+      fonts,
+      input.unavailableImage,
+    );
 
     opened.value = loaded;
 

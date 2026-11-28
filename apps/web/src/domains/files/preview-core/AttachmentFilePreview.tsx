@@ -6,8 +6,6 @@ import type {
 } from "./previewRenderers";
 import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { filePreviewDelimiter } from "@exodus/shared/delimitedPreview";
-import type { AssetResource } from "@exodus/contracts/content";
-import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { formatAttachmentSize } from "@exodus/client-runtime/content";
 import { readFilePreviewResponse } from "@exodus/client-runtime/workspace";
 import { settlePromise } from "@exodus/client-runtime/transport/rpc";
@@ -36,12 +34,10 @@ import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { m, type MessageResolver } from "~/i18n/messages";
 
-import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { maskMarkdownFrontmatter } from "@exodus/shared/markdownFrontmatter";
 import { ScrollArea } from "~/ui/layout/scroll-area";
 import { toastManager } from "~/ui/layout/toast";
 import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/ui/cn";
 
 import { BinaryFilePreview } from "~/domains/files/preview-core/data/BinaryFilePreview";
@@ -117,12 +113,15 @@ export function AttachmentFilePreview(props: {
   mimeType: string;
   sizeBytes: number;
   file?: Blob | null;
-  asset?:
-    | { environmentId: EnvironmentId; attachmentId: string }
+  source?:
     | {
-        environmentId: EnvironmentId;
-        resource: Extract<AssetResource, { _tag: "media-file" | "draft-workspace-file" }>;
-      };
+        readonly load: () => Promise<string | null>;
+        readonly download: () => Promise<string | null>;
+        readonly positionKey?: string | undefined;
+        readonly sizeUnknown?: boolean;
+      }
+    | undefined;
+  defaultWordWrap?: boolean;
   htmlRender?: boolean;
   renderMarkdown: RenderPreviewMarkdown;
   renderDocumentFrame: RenderDocumentFrame;
@@ -146,8 +145,6 @@ export function AttachmentFilePreview(props: {
           : delimiter
             ? "table"
             : null;
-  const attachmentId =
-    props.asset && "attachmentId" in props.asset ? props.asset.attachmentId : undefined;
   const gt = useGT();
   const messages = useMessages();
   const notifyError =
@@ -155,29 +152,8 @@ export function AttachmentFilePreview(props: {
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: namedClipboardTarget(props.name),
   });
-  // useAssetUrlRefresh keys its callback on these objects, so they must stay cached. Parents
-  // rebuild `asset` on every render, so the attachment resource derives only from its fields.
-  const assetResource = props.asset && "resource" in props.asset ? props.asset.resource : null;
-  const attachmentResource = attachmentId
-    ? {
-        _tag: "attachment" as const,
-        attachmentId,
-        fileName: props.name,
-        mimeType: props.mimeType,
-        disposition: "inline" as const,
-      }
-    : null;
-  const resource = assetResource ?? attachmentResource;
-  const downloadResource = resource
-    ? resource._tag === "draft-workspace-file"
-      ? resource
-      : { ...resource, disposition: "attachment" as const }
-    : null;
-  const refresh = useAssetUrlRefresh(
-    props.file ? null : (props.asset?.environmentId ?? null),
-    props.file ? null : resource,
-  );
-  const prepareDownload = useAssetUrlRefresh(props.asset?.environmentId ?? null, downloadResource);
+  const refresh = props.source?.load;
+  const prepareDownload = props.source?.download;
   const [saving, setSaving] = useState(false);
   const [localUrl, setLocalUrl] = useState<string | null>(null);
   const [remoteUrl, setRemoteUrl] = useState<string | null>(null);
@@ -198,7 +174,7 @@ export function AttachmentFilePreview(props: {
   }, [props.file]);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- authorizes a remote attachment URL from the server and ignores the result after cleanup
   useEffect(() => {
-    if (props.file) return;
+    if (props.file || !refresh) return;
     let cancelled = false;
     // oxlint-disable-next-line react/set-state-in-effect -- A new preview request clears its previous URL and error.
     setRemoteUrl(null);
@@ -222,8 +198,7 @@ export function AttachmentFilePreview(props: {
   const url = props.file ? localUrl : remoteUrl;
   const streamsText =
     kind === "text" &&
-    (props.sizeBytes > FILE_TEXT_PREVIEW_MAX_BYTES ||
-      (props.sizeBytes === 0 && (!resource || resource._tag === "attachment")));
+    (props.sizeBytes > FILE_TEXT_PREVIEW_MAX_BYTES || props.source?.sizeUnknown === true);
   const needsText =
     kind === "text" || kind === "markdown" || kind === "mermaid" || (kind === "html" && !rendered);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- fetches the file's text from its URL or Blob stream and aborts the request on cleanup
@@ -236,7 +211,7 @@ export function AttachmentFilePreview(props: {
     const file = props.file;
     void (async () => {
       if (!file && Date.now() - authorizedAt.current > STALE_URL_MS) {
-        const target = await refresh();
+        const target = await refresh?.();
         if (controller.signal.aborted) return;
         if (!target) throw new Error(m(msg("Reconnect to the environment and try again.")));
         authorizedAt.current = Date.now();
@@ -262,10 +237,12 @@ export function AttachmentFilePreview(props: {
     });
     return () => controller.abort();
   }, [url, needsText, streamsText, revision, props.sizeBytes, props.file, refresh]);
-  const failure = error ?? (needsText ? contentError : null);
-  const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
+  const failure =
+    !props.file && !refresh
+      ? gt("The attachment is unavailable.")
+      : (error ?? (needsText ? contentError : null));
   const [wordWrapOverride, setWordWrapOverride] = useState<boolean | null>(null);
-  const wordWrap = wordWrapOverride ?? defaultWordWrap;
+  const wordWrap = wordWrapOverride ?? props.defaultWordWrap ?? true;
   const showsRawText =
     failure === null &&
     needsText &&
@@ -278,7 +255,7 @@ export function AttachmentFilePreview(props: {
     void settlePromise(async () => {
       let file = props.file;
       if (!file) {
-        const target = await prepareDownload();
+        const target = await prepareDownload?.();
         if (!target) throw new Error(gt("Reconnect to the environment and try again."));
         const response = await fetch(target);
         if (!response.ok) throw new Error(gt("The file could not be loaded. Try again."));
@@ -312,6 +289,10 @@ export function AttachmentFilePreview(props: {
         setRevision((value) => value + 1);
       }}
     />
+  ) : props.file?.size === 0 ? (
+    <p className="p-4 text-sm text-(color:--ex-text-muted)">
+      <T>This file is empty.</T>
+    </p>
   ) : streamsText && url ? (
     <Suspense fallback={<FileSurfaceLoading />}>
       <LargeTextViewer
@@ -379,13 +360,7 @@ export function AttachmentFilePreview(props: {
       htmlRender: props.htmlRender === true,
       // Signed and Blob URLs change across visits; keep the file's identity stable.
       documentKey:
-        kind !== "pdf"
-          ? undefined
-          : props.file
-            ? blobKey(props.file)
-            : props.asset && "attachmentId" in props.asset
-              ? `${props.asset.environmentId}:${props.asset.attachmentId}`
-              : undefined,
+        kind !== "pdf" ? undefined : props.file ? blobKey(props.file) : props.source?.positionKey,
     })
   ) : kind === "audio" ? (
     <AudioPreview

@@ -1,3 +1,4 @@
+import { toastManager } from "~/components/ui/toast";
 import { collectComposerModelMentions } from "@exodus/client-runtime/conversation";
 import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import type { KeybindingShortcut } from "@exodus/contracts/content";
@@ -343,6 +344,7 @@ export function EnvironmentMarkdownProvider({ children }: { readonly children: R
   };
 
   const htmlHost: HtmlRenderHostValue = {
+    onNotify: toastManager.add,
     theme: htmlTheme,
     shortcuts,
     blockedShortcuts,

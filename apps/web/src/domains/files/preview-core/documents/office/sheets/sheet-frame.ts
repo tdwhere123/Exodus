@@ -1,5 +1,4 @@
 // Adapted from opencode (MIT). Copyright (c) 2025 opencode. See LICENSE.opencode.
-import { documentCanvasColors } from "~/ui/documentCanvasColors";
 import {
   paintDisplayList,
   type DisplayList,
@@ -85,19 +84,19 @@ export function drawFrame(
 }
 
 /** The engine's screen gridlines: one-pixel solid lines in its gridline grey, unlike any border it draws. */
-const gridline = (command: DisplayList["commands"][number]) =>
-  command.op === "line" &&
-  command.color === documentCanvasColors.sheet.line &&
-  command.width === 1 &&
-  !command.style;
+const gridline = (command: DisplayList["commands"][number], color: string) =>
+  command.op === "line" && command.color === color && command.width === 1 && !command.style;
 
 /** A frame without the gridlines the engine draws on every sheet, for a sheet whose view hides them. */
-export function withoutGridlines(frame: Frame): Frame {
+export function withoutGridlines(frame: Frame, color: string): Frame {
   return {
     ...frame,
     tiles: frame.tiles.map((tile) => ({
       ...tile,
-      list: { ...tile.list, commands: tile.list.commands.filter((command) => !gridline(command)) },
+      list: {
+        ...tile.list,
+        commands: tile.list.commands.filter((command) => !gridline(command, color)),
+      },
     })),
   };
 }
