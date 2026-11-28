@@ -1,4 +1,7 @@
-@import "../ui/tokens.css";
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "../ui/crate.css";
 
 [data-exodus-shell][data-ex-gallery-root] {
   display: flex;

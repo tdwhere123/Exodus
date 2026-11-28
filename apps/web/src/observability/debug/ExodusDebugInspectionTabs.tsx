@@ -13,18 +13,17 @@ import type {
 } from "@exodus/contracts/bot";
 import { useState } from "react";
 
-import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
-import { Badge } from "~/components/ui/badge";
-import { Button } from "~/components/ui/button";
-import { Input } from "~/components/ui/input";
-import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
+import { Alert, AlertDescription, AlertTitle } from "~/ui/layout/alert";
+import { Badge } from "~/ui/primitives/badge";
+import { Button } from "~/ui/primitives/button";
+import { Input } from "~/ui/primitives/input";
+import { Toggle, ToggleGroup } from "~/ui/primitives/toggle-group";
 import { toEvidenceQueryRequest } from "./exodusDebugClient";
-import type {
-  ExodusDebugInspectorController,
-  ObservationCoverageLabel,
-} from "./exodusDebugTypes";
+import type { ExodusDebugInspectorController, ObservationCoverageLabel } from "./exodusDebugTypes";
 
-function coverageBadgeVariant(label: ObservationCoverageLabel): "success" | "warning" | "error" | "outline" {
+function coverageBadgeVariant(
+  label: ObservationCoverageLabel,
+): "success" | "warning" | "error" | "outline" {
   switch (label) {
     case "complete":
       return "success";
@@ -91,7 +90,8 @@ export function ExodusDebugObservationTab({
           awaiting approval: {health.awaitingApprovalRuleCount}
         </Badge>
         <Badge size="sm" variant="outline">
-          grants: {health.activeAutomationGrantCount} auto / {health.activeDisclosureGrantCount} disc
+          grants: {health.activeAutomationGrantCount} auto / {health.activeDisclosureGrantCount}{" "}
+          disc
         </Badge>
         <Badge size="sm" variant="outline">
           suppressed offline: {health.suppressed.suppressedOffline}
@@ -267,8 +267,7 @@ export function ExodusDebugEvidenceTab({
                   key={`${native.commandId}:${native.threadId}`}
                   className="text-muted-foreground"
                 >
-                  - cmd {native.commandId} | thread {native.threadId} | run{" "}
-                  {native.runId ?? "none"}
+                  - cmd {native.commandId} | thread {native.threadId} | run {native.runId ?? "none"}
                 </div>
               ))}
             </div>

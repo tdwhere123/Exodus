@@ -466,7 +466,9 @@ describe("buildObservationHealthView", () => {
               grantRevision: Revision.make(1),
               coalesceKey: "k-paused",
               eventIds: [ObservationEventId.make("obs-evt-paused")],
-              sourceRefs: [{ sourceId: SourceId.make("src-obs-paused"), revision: Revision.make(1) }],
+              sourceRefs: [
+                { sourceId: SourceId.make("src-obs-paused"), revision: Revision.make(1) },
+              ],
               sealedAction: null,
               timingGeneration: null,
               dueMonoMs: null,
@@ -853,28 +855,29 @@ describe("buildDebugRuntimeTelemetry", () => {
     expect(bots.map((entry) => entry.name)).toEqual(["Atlas", "Lyra"]);
     expect(rooms.map((entry) => entry.name)).toEqual(["Design Room"]);
 
-    const threadShells: ReadonlyArray<Pick<EnvironmentThreadShell, "id" | "latestRun" | "runtime">> =
-      [
-        {
-          id: mainThreadId,
-          latestRun: {
-            runId: completedRunId,
-            status: "completed",
-            requestedAt: T0,
-            startedAt: T0,
-            completedAt: T1,
-            assistantMessageId: null,
-          },
-          runtime: {
-            status: "running",
-            activeRunId,
-            providerInstanceId: ProviderInstanceId.make("pi-default"),
-            providerName: "Pi",
-            lastError: null,
-            updatedAt: T2,
-          },
+    const threadShells: ReadonlyArray<
+      Pick<EnvironmentThreadShell, "id" | "latestRun" | "runtime">
+    > = [
+      {
+        id: mainThreadId,
+        latestRun: {
+          runId: completedRunId,
+          status: "completed",
+          requestedAt: T0,
+          startedAt: T0,
+          completedAt: T1,
+          assistantMessageId: null,
         },
-      ];
+        runtime: {
+          status: "running",
+          activeRunId,
+          providerInstanceId: ProviderInstanceId.make("pi-default"),
+          providerName: "Pi",
+          lastError: null,
+          updatedAt: T2,
+        },
+      },
+    ];
 
     const lastReceipt = summarizeCommandReceipt(
       decodeReceipt({

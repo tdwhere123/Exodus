@@ -1,16 +1,10 @@
 /* oxlint-disable exodus/no-untranslated-copy -- dev-only debug drawer intentionally stays untranslated English */
 import type { EvidenceQueryRequest } from "@exodus/contracts/source";
 
-import { ScrollArea } from "~/components/ui/scroll-area";
-import { Separator } from "~/components/ui/separator";
-import {
-  Sheet,
-  SheetDescription,
-  SheetHeader,
-  SheetPopup,
-  SheetTitle,
-} from "~/components/ui/sheet";
-import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
+import { ScrollArea } from "~/ui/layout/scroll-area";
+import { Separator } from "~/ui/layout/separator";
+import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "~/ui/overlays/sheet";
+import { Toggle, ToggleGroup } from "~/ui/primitives/toggle-group";
 import {
   ExodusDebugEvidenceTab,
   ExodusDebugObservationTab,
@@ -101,7 +95,9 @@ export function ExodusDebugDetailsDrawer({
               <ExodusDebugEvidenceTab
                 key={evidenceSeed ? `${evidenceSeed.kind}:${evidenceSeed.id}` : "default"}
                 controller={controller}
-                {...(evidenceSeed ? { initialKind: evidenceSeed.kind, initialId: evidenceSeed.id } : {})}
+                {...(evidenceSeed
+                  ? { initialKind: evidenceSeed.kind, initialId: evidenceSeed.id }
+                  : {})}
               />
             ) : (
               <ExodusDebugPersonaTab controller={controller} />

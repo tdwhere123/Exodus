@@ -21,7 +21,7 @@ import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
 import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
 import { DevReplayHost } from "../components/DevReplayHost";
-import { isExodusDebugBarEnabled } from "../exodus/debug/debugGate";
+import { isExodusDebugBarEnabled } from "../observability/debug/debugGate";
 import { FirstRunGate } from "../components/onboarding/FirstRunGate";
 import { ConnectOnboardingDialog } from "../components/cloud/ConnectOnboardingDialog";
 import { RelayClientInstallDialog } from "../components/cloud/RelayClientInstallDialog";
@@ -112,7 +112,7 @@ export const Route = createRootRoute({
 });
 
 const ExodusDebugBarHost = lazy(() =>
-  import("../exodus/debug/ExodusDebugBarHost").then((module) => ({
+  import("../observability/debug/ExodusDebugBarHost").then((module) => ({
     default: module.ExodusDebugBarHost,
   })),
 );

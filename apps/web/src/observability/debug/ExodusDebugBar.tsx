@@ -1,18 +1,18 @@
 /* oxlint-disable exodus/no-untranslated-copy -- dev-only debug bar intentionally uses untranslated English labels */
 import type { ProjectId, BotId, RoomId } from "@exodus/contracts/protocol/identity";
-import { BugIcon, ChevronDownIcon, ChevronUpIcon, RefreshCwIcon } from "lucide-react";
+import { ArrowClockwise, Bug, CaretDown, CaretUp } from "~/ui/icons";
 import { useState } from "react";
 
-import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
-import { Badge } from "~/components/ui/badge";
-import { Button } from "~/components/ui/button";
+import { Alert, AlertDescription, AlertTitle } from "~/ui/layout/alert";
+import { Badge } from "~/ui/primitives/badge";
+import { Button } from "~/ui/primitives/button";
 import {
   Select,
   SelectItem,
   SelectPopup,
   SelectTrigger,
   SelectValue,
-} from "~/components/ui/select";
+} from "~/ui/primitives/select";
 import { toEvidenceQueryRequest } from "./exodusDebugClient";
 import { ExodusDebugDetailsDrawer } from "./ExodusDebugDetailsDrawer";
 import type {
@@ -32,7 +32,9 @@ export interface ExodusDebugBarProps {
   readonly defaultTab?: DebugDetailsTab;
 }
 
-function statusBadgeVariant(status: DebugInspectorStatus): "success" | "warning" | "error" | "info" {
+function statusBadgeVariant(
+  status: DebugInspectorStatus,
+): "success" | "warning" | "error" | "info" {
   switch (status) {
     case "ready":
       return "success";
@@ -99,7 +101,7 @@ export function ExodusDebugBar({
       >
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5">
-            <BugIcon className="size-3.5 text-muted-foreground" />
+            <Bug className="size-3.5 text-muted-foreground" />
             <span className="text-xs font-semibold text-foreground">Exodus Debug</span>
             <Badge size="sm" variant={statusBadgeVariant(controller.status)}>
               {controller.status}
@@ -112,7 +114,7 @@ export function ExodusDebugBar({
             aria-label={expanded ? "Collapse debug bar" : "Expand debug bar"}
             onClick={() => setExpanded((current) => !current)}
           >
-            {expanded ? <ChevronDownIcon /> : <ChevronUpIcon />}
+            {expanded ? <CaretDown /> : <CaretUp />}
             {expanded ? "Hide" : "Show"}
           </Button>
           <Button size="xs" variant="outline" onClick={() => openTab(activeTab)}>
@@ -254,7 +256,7 @@ export function ExodusDebugBar({
                 aria-label="Refresh observation sync"
                 onClick={() => void controller.observation.refresh()}
               >
-                <RefreshCwIcon />
+                <ArrowClockwise />
                 Obs
               </Button>
               <Button size="xs" variant="ghost" onClick={() => openTab("evidence")}>
@@ -269,8 +271,8 @@ export function ExodusDebugBar({
               <span>{summarizeObservationText(controller)}</span>
               <span>|</span>
               <span>
-                res: {controller.physicalResource.status} (
-                {controller.physicalResource.containment})
+                res: {controller.physicalResource.status} ({controller.physicalResource.containment}
+                )
               </span>
               <span>|</span>
               <span>

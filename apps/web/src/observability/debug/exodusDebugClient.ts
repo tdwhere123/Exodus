@@ -96,7 +96,9 @@ export function formatDebugFailureCause(cause: Cause.Cause<unknown>): string {
   return "Environment request failed.";
 }
 
-function mapObservationCoverageLabel(cursorHealth: ObservationCursorHealthView): ObservationCoverageLabel {
+function mapObservationCoverageLabel(
+  cursorHealth: ObservationCursorHealthView,
+): ObservationCoverageLabel {
   if (cursorHealth.coverageMode === "uninitialized") {
     return "uninitialized";
   }
@@ -387,9 +389,7 @@ export function buildSegmentRestartDebugEnvelope(input: {
   });
 }
 
-export function summarizeCommandReceipt(
-  receipt: CommandReceipt,
-): DebugCommandReceiptSummary {
+export function summarizeCommandReceipt(receipt: CommandReceipt): DebugCommandReceiptSummary {
   const command = receipt.command;
   const rawPayload =
     receipt.outcome.kind === "success" ? receipt.outcome.value : receipt.outcome.error;

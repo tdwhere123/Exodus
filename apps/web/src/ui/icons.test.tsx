@@ -1,13 +1,17 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  ArrowClockwise,
   ArrowCounterClockwise,
   ArrowsInSimple,
   ArrowsOutSimple,
   Bell,
+  Bug,
   CaretDown,
   CaretLeft,
   CaretRight,
+  CaretUp,
+  CaretUpDown,
   ChatCircle,
   Check,
   CheckCircle,
@@ -87,13 +91,17 @@ describe("icons", () => {
 
   it("renders every curated Phosphor UI icon export cleanly", () => {
     const iconEntries = [
+      ["ArrowClockwise", ArrowClockwise],
       ["ArrowCounterClockwise", ArrowCounterClockwise],
       ["ArrowsInSimple", ArrowsInSimple],
       ["ArrowsOutSimple", ArrowsOutSimple],
       ["Bell", Bell],
+      ["Bug", Bug],
       ["CaretDown", CaretDown],
       ["CaretLeft", CaretLeft],
       ["CaretRight", CaretRight],
+      ["CaretUp", CaretUp],
+      ["CaretUpDown", CaretUpDown],
       ["ChatCircle", ChatCircle],
       ["Check", Check],
       ["CheckCircle", CheckCircle],

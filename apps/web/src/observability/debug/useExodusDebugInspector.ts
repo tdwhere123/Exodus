@@ -237,9 +237,7 @@ function useObservationInspector(
       ? "ready"
       : activeManual === null && observationSubResult._tag === "Initial"
         ? "loading"
-        : activeManual === null &&
-            observationSubResult._tag === "Failure" &&
-            subState === null
+        : activeManual === null && observationSubResult._tag === "Failure" && subState === null
           ? "error"
           : "ready";
 
@@ -538,8 +536,9 @@ export function useExodusDebugInspector(): ExodusDebugInspectorController {
   const [projectOverride, setProjectOverride] = useState<ScopedValue<ProjectId | null> | null>(
     null,
   );
-  const [receiptState, setReceiptState] =
-    useState<ScopedValue<DebugCommandReceiptSummary> | null>(null);
+  const [receiptState, setReceiptState] = useState<ScopedValue<DebugCommandReceiptSummary> | null>(
+    null,
+  );
 
   const projection = AsyncResult.getOrElse(projectionResult, () => emptyDomainProjectionState);
   const physicalResource = selectPhysicalResourceWaitSummary(

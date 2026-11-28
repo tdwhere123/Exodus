@@ -2,15 +2,12 @@
 import type { ForkMode, SegmentRestartMode } from "@exodus/contracts/conversation";
 import { useState } from "react";
 
-import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
-import { Badge } from "~/components/ui/badge";
-import { Button } from "~/components/ui/button";
-import { Input } from "~/components/ui/input";
-import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
-import type {
-  DebugEvidenceCandidate,
-  ExodusDebugInspectorController,
-} from "./exodusDebugTypes";
+import { Alert, AlertDescription, AlertTitle } from "~/ui/layout/alert";
+import { Badge } from "~/ui/primitives/badge";
+import { Button } from "~/ui/primitives/button";
+import { Input } from "~/ui/primitives/input";
+import { Toggle, ToggleGroup } from "~/ui/primitives/toggle-group";
+import type { DebugEvidenceCandidate, ExodusDebugInspectorController } from "./exodusDebugTypes";
 
 function TelemetryField({ label, value }: { readonly label: string; readonly value: string }) {
   return (
@@ -202,14 +199,8 @@ function RuntimeIdentitySection({
               : "none"
           }
         />
-        <TelemetryField
-          label="Main Conversation"
-          value={telemetry.mainConversationId ?? "none"}
-        />
-        <TelemetryField
-          label="Main Binding"
-          value={telemetry.mainBinding?.bindingId ?? "none"}
-        />
+        <TelemetryField label="Main Conversation" value={telemetry.mainConversationId ?? "none"} />
+        <TelemetryField label="Main Binding" value={telemetry.mainBinding?.bindingId ?? "none"} />
         <TelemetryField
           label="Segment Generation"
           value={
@@ -230,7 +221,7 @@ function RuntimeIdentitySection({
           value={
             telemetry.activeThreadRunId
               ? `${telemetry.activeThreadRunId} (${telemetry.activeThreadRunStatus ?? "unknown"})`
-              : telemetry.activeThreadRunStatus ?? "idle"
+              : (telemetry.activeThreadRunStatus ?? "idle")
           }
         />
         <TelemetryField

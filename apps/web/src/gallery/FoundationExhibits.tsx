@@ -3,6 +3,8 @@ import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource
 import { msg, T, useGT } from "gt-react";
 import { useState } from "react";
 
+import { UI_CRATE_EXHIBIT } from "./UiCrateExhibit";
+
 import { NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
 import {
   Bell,
@@ -539,4 +541,5 @@ export const FOUNDATION_EXHIBITS: readonly GalleryExhibit[] = [
     ),
     render: (ctx) => <TypographyAndGlassExhibit {...ctx} />,
   },
+  UI_CRATE_EXHIBIT,
 ];

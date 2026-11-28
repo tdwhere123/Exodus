@@ -1,12 +1,16 @@
 import type { ReactNode } from "react";
 import {
+  ArrowClockwise,
   ArrowCounterClockwise,
   ArrowsInSimple,
   ArrowsOutSimple,
   Bell,
+  Bug,
   CaretDown,
   CaretLeft,
   CaretRight,
+  CaretUp,
+  CaretUpDown,
   ChatCircle,
   Check,
   CheckCircle,
@@ -89,13 +93,17 @@ export function ExodusIconProvider({
 export type { Icon, IconProps, IconWeight };
 
 export {
+  ArrowClockwise,
   ArrowCounterClockwise,
   ArrowsInSimple,
   ArrowsOutSimple,
   Bell,
+  Bug,
   CaretDown,
   CaretLeft,
   CaretRight,
+  CaretUp,
+  CaretUpDown,
   ChatCircle,
   Check,
   CheckCircle,
